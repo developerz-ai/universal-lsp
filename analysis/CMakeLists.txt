@@ -65,6 +65,7 @@ add_library(ulsp_analysis STATIC
     src/parse/lua_pattern.cpp
     src/parse/parent_cache.cpp
     src/parse/parser_pool.cpp
+    src/parse/query_predicates.cpp
     src/parse/query_runner.cpp
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp

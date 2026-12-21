@@ -66,6 +66,9 @@ enum class PredicateOp : std::uint8_t {
     /// Neovim's #has-ancestor? / #not-has-ancestor?: `literals` are node types.
     has_ancestor,
     not_has_ancestor,
+    /// #has-ancestor-through? @c through a b: past the ancestors of type
+    /// `through`, the first other is of a type in `literals`.
+    has_ancestor_through,
 };
 
 struct Predicate {
@@ -75,6 +78,8 @@ struct Predicate {
     std::uint32_t other_capture = kNoCapture;
     /// #eq? literal, or the literal alternatives of a `^(a|b)$` regex / #any-of?.
     TextSet literals;
+    /// #has-ancestor-through?'s node type to pass.
+    std::string through;
     std::optional<std::regex> regex;
 };
 

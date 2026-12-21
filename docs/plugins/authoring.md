@@ -163,7 +163,10 @@ Extraction reads `tags`, `facts`, `locals` and `injections`. A plugin without
 `tags` extracts with its grammar's own `tags.scm`. `locals` runs only when a
 `tags` or `facts` pattern uses `#is? local` / `#is-not? local` or captures
 `@reference.local`. The predicate tests `@name`, or the capture it names:
-`(#is-not? local @_req)` keeps a `require(...)` no parameter or local shadows. `injections`
+`(#is-not? local @_req)` keeps a `require(...)` no parameter or local shadows.
+`(#has-ancestor-through? @c call_expression directly_assignable_expression)` holds when,
+past any ancestors of the first type, the next is of one of the rest: a nesting of any
+depth one pattern cannot spell (Swift's `self.cube[0][1][2] = l`). `injections`
 are analysed, not only highlighted: inject a region only when it really is that
 language (Rust macro token trees are not Rust items, so plugins/rust injects
 nothing). `facts` speaks the capture vocabulary in

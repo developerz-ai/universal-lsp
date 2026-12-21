@@ -7,11 +7,12 @@ L15 struct Order
 L16 var lines
 L17 var totals
 L18 var grid
-L19 var tags
-L20 var log
-L21 let memo
-L23 func add
-L35 func count
+L19 var cube
+L20 var tags
+L21 var log
+L22 let memo
+L24 func add
+L37 func count
 
 ## facts
 language swift
@@ -19,15 +20,16 @@ def class Log @4:1-6:2 name@4:13-4:16 mods=final sig="final class Log"
   def method Log.append @5:5-5:35 name@5:10-5:16 sig="func append(_ text: String)"
 def class Memo @8:1-13:2 name@8:13-8:17 mods=final sig="final class Memo"
   def method Memo.subscript @9:5-12:6 name@9:5-9:14 sig="subscript(key: String) -> Int {"
-def type Order @15:1-40:2 name@15:8-15:13 sig="struct Order"
+def type Order @15:1-42:2 name@15:8-15:13 sig="struct Order"
   def field Order.lines @16:5-16:26 name@16:9-16:14 type=Array sig="var lines: [Int] = []"
   def field Order.totals @17:5-17:36 name@17:9-17:15 type=Dictionary sig="var totals: [String: Int] = [:]"
   def field Order.grid @18:5-18:27 name@18:9-18:13 type=Array sig="var grid: [[Int]] = []"
-  def field Order.tags @19:5-19:31 name@19:9-19:13 type=Set sig="var tags: Set<String> = []"
-  def field Order.log @20:5-20:20 name@20:9-20:12 type=Log sig="var log = Log()"
-  def field Order.memo @21:5-21:22 name@21:9-21:13 type=Memo sig="let memo = Memo()"
-  def method Order.add @23:5-33:6 name@23:19-23:22 sig="mutating func add(_ l: Int)"
-  def method Order.count @35:5-39:6 name@35:10-35:15 type=Int sig="func count() -> Int"
+  def field Order.cube @19:5-19:29 name@19:9-19:13 type=Array sig="var cube: [[[Int]]] = []"
+  def field Order.tags @20:5-20:31 name@20:9-20:13 type=Set sig="var tags: Set<String> = []"
+  def field Order.log @21:5-21:20 name@21:9-21:12 type=Log sig="var log = Log()"
+  def field Order.memo @22:5-22:22 name@22:9-22:13 type=Memo sig="let memo = Memo()"
+  def method Order.add @24:5-35:6 name@24:19-24:22 sig="mutating func add(_ l: Int)"
+  def method Order.count @37:5-41:6 name@37:10-37:15 type=Int sig="func count() -> Int"
 ref type String @5:25-5:31 in=Log.append
 ref type String @9:20-9:26 in=Memo.subscript
 ref type Int @9:31-9:34 in=Memo.subscript
@@ -35,26 +37,28 @@ ref type Int @16:17-16:20 in=Order.lines
 ref type String @17:18-17:24 in=Order.totals
 ref type Int @17:26-17:29 in=Order.totals
 ref type Int @18:17-18:20 in=Order.grid
-ref type Set @19:15-19:18 in=Order.tags
-ref type String @19:19-19:25 in=Order.tags
-ref call Log @20:15-20:18 in=Order.log
-ref call Memo @21:16-21:20 in=Order.memo
-ref type Int @23:28-23:31 in=Order.add
-ref write lines @24:14-24:19 in=Order.add recv=self rtype=Order
-ref write totals @25:14-25:20 in=Order.add recv=self rtype=Order
-ref write grid @26:14-26:18 in=Order.add recv=self rtype=Order
-ref write lines @27:9-27:14 in=Order.add
-ref write lines @28:14-28:19 in=Order.add recv=self rtype=Order
-ref call append @28:20-28:26 in=Order.add recv=lines rtype=Array
-ref write tags @29:14-29:18 in=Order.add recv=self rtype=Order
-ref call insert @29:19-29:25 in=Order.add recv=tags rtype=Set
-ref read log @30:14-30:17 in=Order.add recv=self rtype=Order
-ref call append @30:18-30:24 in=Order.add recv=log rtype=Log
-ref write totals @31:14-31:20 in=Order.add recv=self rtype=Order
-ref call updateValue @31:21-31:32 in=Order.add recv=totals rtype=Dictionary
-ref read memo @32:14-32:18 in=Order.add recv=self rtype=Order
-ref type Int @35:21-35:24 in=Order.count
-ref read lines @36:25-36:30 in=Order.count recv=self rtype=Order
+ref type Int @19:18-19:21 in=Order.cube
+ref type Set @20:15-20:18 in=Order.tags
+ref type String @20:19-20:25 in=Order.tags
+ref call Log @21:15-21:18 in=Order.log
+ref call Memo @22:16-22:20 in=Order.memo
+ref type Int @24:28-24:31 in=Order.add
+ref write lines @25:14-25:19 in=Order.add recv=self rtype=Order
+ref write totals @26:14-26:20 in=Order.add recv=self rtype=Order
+ref write grid @27:14-27:18 in=Order.add recv=self rtype=Order
+ref write cube @28:14-28:18 in=Order.add recv=self rtype=Order
+ref write lines @29:9-29:14 in=Order.add
+ref write lines @30:14-30:19 in=Order.add recv=self rtype=Order
+ref call append @30:20-30:26 in=Order.add recv=lines rtype=Array
+ref write tags @31:14-31:18 in=Order.add recv=self rtype=Order
+ref call insert @31:19-31:25 in=Order.add recv=tags rtype=Set
+ref read log @32:14-32:17 in=Order.add recv=self rtype=Order
+ref call append @32:18-32:24 in=Order.add recv=log rtype=Log
+ref write totals @33:14-33:20 in=Order.add recv=self rtype=Order
+ref call updateValue @33:21-33:32 in=Order.add recv=totals rtype=Dictionary
+ref read memo @34:14-34:18 in=Order.add recv=self rtype=Order
+ref type Int @37:21-37:24 in=Order.count
+ref read lines @38:25-38:30 in=Order.count recv=self rtype=Order
 bind text: String in=Log.append
 bind key: String in=Memo.subscript
 bind tags: Set in=Order
@@ -67,6 +71,7 @@ Values.swift:Order.add -calls[resolved]-> Values.swift:Log.append
 Values.swift:Order.add -calls_candidate[heuristic of 1]-> Values.swift:Log.append
 Values.swift:Order.add -reads[resolved]-> Values.swift:Order.log
 Values.swift:Order.add -reads[resolved]-> Values.swift:Order.memo
+Values.swift:Order.add -writes[resolved]-> Values.swift:Order.cube
 Values.swift:Order.add -writes[resolved]-> Values.swift:Order.grid
 Values.swift:Order.add -writes[resolved]-> Values.swift:Order.lines
 Values.swift:Order.add -writes[resolved]-> Values.swift:Order.tags

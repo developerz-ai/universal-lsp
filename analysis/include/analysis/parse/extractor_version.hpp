@@ -11,7 +11,7 @@ namespace ulsp::analysis::parse {
 
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
-inline constexpr std::string_view kExtractorRevision = "filefacts-40";
+inline constexpr std::string_view kExtractorRevision = "filefacts-41";
 
 /// One language's query files; a view is empty when it has none.
 struct QuerySources {

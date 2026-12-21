@@ -27,20 +27,26 @@ void expect_no(const std::string& found, const std::string& part) {
 }
 
 // Swift arrays and dictionaries are values: writing an element writes the
-// property, `+=` too. A local of the name is written, no property.
+// property, `+=` too, through any depth of subscripts. A local of the name is
+// written, no property; a property read in an index is read.
 TEST(SwiftValues, ASwiftPropertyIsWrittenThroughASubscript) {
     const auto found = edges(
         {{"a.swift", "struct Order {\n  var lines: [Int] = []\n  var totals: [String: Int] = [:]\n"
-                     "  var grid: [[Int]] = []\n"
+                     "  var grid: [[Int]] = []\n  var cube: [[[Int]]] = []\n"
                      "  mutating func add(_ l: Int) {\n    self.lines[0] = l\n"
-                     "    self.totals[\"a\"] += l\n    self.grid[0][1] = l\n  }\n"
+                     "    self.totals[\"a\", default: 0] += l\n    self.grid[0][1] = l\n"
+                     "    self.cube[0][1][2] = l\n  }\n"
                      "  mutating func bare(_ l: Int) {\n    lines[0] = l\n    totals[\"b\"] = l\n"
-                     "    grid[0][1] = l\n  }\n"
-                     "  func local() {\n    var lines = [1]\n    lines[0] = 2\n  }\n}\n"
+                     "    grid[0][1] = l\n    cube[0][1][2] = l\n  }\n"
+                     "  func local() {\n    var lines = [1]\n    lines[0] = 2\n"
+                     "    var cube = [[[1]]]\n    cube[0][0][0] = 2\n  }\n"
+                     "  func index() {\n    var copy = [1]\n    copy[self.grid[0][0]] = 1\n  }\n}\n"
                      "final class Box {\n  var order = Order()\n  func go() { self.order.lines[0] "
                      "= 1 }\n}\n"}});
+    expect(found, "a.swift:Order.index -reads[resolved]-> a.swift:Order.grid");
+    expect_no(found, "a.swift:Order.index -writes");
     for (const std::string method : {"add", "bare"}) {
-        for (const std::string member : {"lines", "totals", "grid"}) {
+        for (const std::string member : {"lines", "totals", "grid", "cube"}) {
             expect(found,
                    "a.swift:Order." + method + " -writes[resolved]-> a.swift:Order." + member);
         }

@@ -5,6 +5,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "engine/core/error.hpp"
+#include "query_predicates.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -117,108 +118,6 @@ public:
     CursorLease(CursorLease&&) = delete;
     CursorLease& operator=(CursorLease&&) = delete;
 };
-
-bool text_test(const Predicate& p, std::string_view text) {
-    switch (p.op) {
-    case PredicateOp::eq:
-    case PredicateOp::any_of:
-        return p.literals.contains(text);
-    case PredicateOp::not_eq_:
-    case PredicateOp::not_any_of:
-        return !p.literals.contains(text);
-    case PredicateOp::match:
-        return p.regex ? std::regex_search(text.begin(), text.end(), *p.regex)
-                       : p.literals.contains(text);
-    case PredicateOp::not_match:
-        return p.regex ? !std::regex_search(text.begin(), text.end(), *p.regex)
-                       : !p.literals.contains(text);
-    default:
-        return true;
-    }
-}
-
-// Through the extraction's ParentCache: ts_node_parent walks from the root,
-// along each level's children from the first, so a capture in each of a
-// file's thousands of top-level declarations cost their square.
-bool has_ancestor(TSNode node, const TextSet& types) {
-    for (TSNode up = parent_of(node); !ts_node_is_null(up); up = parent_of(up)) {
-        if (types.contains(std::string_view(ts_node_type(up)))) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool satisfies(const Predicate& p, std::span<const Capture> captures, std::string_view source,
-               const LocalsIndex* locals) {
-    if (p.op == PredicateOp::strip || p.op == PredicateOp::select_adjacent) {
-        return true;
-    }
-    if (p.op == PredicateOp::is_local || p.op == PredicateOp::is_not_local) {
-        // tree-sitter-tags semantics: tests the @name capture (every capture
-        // when the pattern has none).
-        const bool want_local = p.op == PredicateOp::is_local;
-        for (const auto& c : captures) {
-            if (p.capture != kNoCapture && c.id != p.capture) {
-                continue;
-            }
-            const bool local = locals != nullptr && locals->is_local(c.node, source);
-            if (local != want_local) {
-                return false;
-            }
-        }
-        return true;
-    }
-    if (p.op == PredicateOp::has_ancestor || p.op == PredicateOp::not_has_ancestor) {
-        for (const auto& c : captures) {
-            if (c.id == p.capture &&
-                has_ancestor(c.node, p.literals) != (p.op == PredicateOp::has_ancestor)) {
-                return false;
-            }
-        }
-        return true;
-    }
-    for (const auto& c : captures) {
-        if (c.id != p.capture) {
-            continue;
-        }
-        const auto text = node_text(c.node, source);
-        if (p.other_capture != kNoCapture) {
-            const bool want_equal = p.op == PredicateOp::eq;
-            for (const auto& o : captures) {
-                if (o.id == p.other_capture && (node_text(o.node, source) == text) != want_equal) {
-                    return false;
-                }
-            }
-        } else if (!text_test(p, text)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// #select-adjacent! @doc @anchor: keep only the run of @doc nodes that ends on
-// the line before (or the line of) the anchor, each at most one line from the next.
-void select_adjacent(const Predicate& p, std::vector<Capture>& captures) {
-    const auto anchor = std::ranges::find(captures, p.other_capture, &Capture::id);
-    if (anchor == captures.end()) {
-        return;
-    }
-    std::uint32_t next_row = ts_node_start_point(anchor->node).row;
-    bool detached = false; // everything before a gap is detached too
-    for (std::size_t i = captures.size(); i-- > 0;) {
-        if (captures[i].id != p.capture) {
-            continue;
-        }
-        const auto end_row = ts_node_end_point(captures[i].node).row;
-        detached = detached || end_row + 1 < next_row || end_row > next_row;
-        next_row = ts_node_start_point(captures[i].node).row;
-        if (detached) {
-            captures[i].id = kNoCapture;
-        }
-    }
-    std::erase_if(captures, [](const Capture& c) { return c.id == kNoCapture; });
-}
 
 bool progress_stop(TSQueryCursorState* state) {
     return static_cast<const std::stop_token*>(state->payload)->stop_requested();
@@ -358,6 +257,18 @@ void CompiledQuery::read_predicates(std::uint32_t pattern) {
             for (std::size_t k = 1; k < args.size(); ++k) {
                 p.literals.insert(string_arg(k));
             }
+        } else if (name == "has-ancestor-through?") {
+            if (args.size() < 3) {
+                throw fail("#" + name +
+                           " needs a capture, the node type to pass and at least "
+                           "one ancestor type");
+            }
+            p.op = PredicateOp::has_ancestor_through;
+            p.capture = capture_arg(0);
+            p.through = string_arg(1);
+            for (std::size_t k = 2; k < args.size(); ++k) {
+                p.literals.insert(string_arg(k));
+            }
         } else if (name == "select-adjacent!" || name == "set-adjacent!") {
             p.op = PredicateOp::select_adjacent;
             p.capture = capture_arg(0);
@@ -470,14 +381,14 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
         }
         const auto predicates = query.predicates(match.pattern_index);
         const bool ok = std::ranges::all_of(predicates, [&](const Predicate& p) {
-            return satisfies(p, captures, source, options.locals);
+            return detail::satisfies(p, captures, source, options.locals);
         });
         if (!ok) {
             continue;
         }
         for (const auto& p : predicates) {
             if (p.op == PredicateOp::select_adjacent) {
-                select_adjacent(p, captures);
+                detail::select_adjacent(p, captures);
             }
         }
         on_match(context, Match{match.pattern_index, captures});

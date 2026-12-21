@@ -16,14 +16,16 @@ struct Order {
     var lines: [Int] = []
     var totals: [String: Int] = [:]
     var grid: [[Int]] = []
+    var cube: [[[Int]]] = []
     var tags: Set<String> = []
     var log = Log()
     let memo = Memo()
 
     mutating func add(_ l: Int) {
         self.lines[0] = l
-        self.totals["a"] += l
+        self.totals["a", default: 0] += l
         self.grid[0][1] = l
+        self.cube[0][1][2] = l
         lines[1] = l
         self.lines.append(l)
         self.tags.insert("new")

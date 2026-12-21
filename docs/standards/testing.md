@@ -69,12 +69,16 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
   Guard: `scripts/lint/no-test-sleep.ts`, with a path-pinned allowlist for the
   two waits that have no event (another process's state; the idle daemon's
   quiet window, which is the measurement).
-- **No test over 10 s in the dev build.** ctest runs one process per test on
+- **No test over 10 s of CPU in the dev build.** ctest runs one process per test on
   every core, so the slowest test bounds the suite's wall time. `bin/check` and
-  CI's build job run `scripts/test-budget.ts` over the last run; a test over
-  budget there is run again alone and judged by the CPU time it burned (user +
-  system), with wall time only a 60 s hang guard: a test blocked on a loaded
-  disk or core does not fail the gate, a test that burns 10 s always does. Over budget:
+  CI's build job run `scripts/test-budget.ts` over the last run: the CPU each
+  test burned in it (user + system, every thread and reaped child), which every
+  suite records as it ends (`tests/support/cpu_record.cpp`) — wall time bounds no
+  CPU, as a test on four threads burns four times it. A test over budget there
+  is run again alone and judged by the CPU it burns, with wall time only a 60 s
+  hang guard: a test blocked on a loaded disk or core does not fail the gate, a
+  test that burns 10 s always does. Not on Windows, which cannot count a child's
+  CPU: the step refuses to run there. Over budget:
   make it cheaper (fake clock, smaller input whose size is not the property),
   or split it — a loop over every language or seed becomes a `TEST_P`, one
   ctest entry each. Only when the cost IS the property, name the test in

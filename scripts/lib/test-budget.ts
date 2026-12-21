@@ -14,17 +14,19 @@ import { scratchDir } from './scratch.ts';
  * one landing unnoticed: green is green, and nobody reads the timings.
  *
  * Read from what ctest already writes: Testing/Temporary/LastTest.log, the
- * times of the last run.
+ * tests of the last run, and the CPU each burned in it (ctest-cpu.ts).
  *
  * JUDGED ON CPU TIME: a suite run's wall time is the test's own work plus
  * whatever it waited on — cores its siblings held at -j nproc, another
  * checkout's build, a disk journal stalled by a neighbour's fsyncs. The
  * evidence: the eight identical TruncationSweep shards (#157) took 2-10 s when
- * they started first and 0.04-0.3 s after, the same work 100x apart. So a test
- * over the budget in the suite is run again by itself and judged by the CPU
- * time it burned (user + system, from rusage): what the test COSTS. Wall time
- * stays only as a hang guard, WALL_GUARD_SECONDS, far looser. A test that
- * burns the core fails every time; one that only waited never does.
+ * they started first and 0.04-0.3 s after, the same work 100x apart. Nor does
+ * wall time bound CPU: a test on four threads for 3 s burns 12 s (#393). So
+ * the screen is the CPU each test burned in the suite run, and a test over
+ * the budget there is run again by itself and judged by the CPU time it burns
+ * alone (user + system, from rusage): what the test COSTS. Wall time stays
+ * only as a hang guard, WALL_GUARD_SECONDS, far looser. A test that burns the
+ * core fails every time; one that only waited never does.
  */
 
 /**
@@ -112,7 +114,7 @@ export function registeredCommand(
 
 export interface Overrun {
   name: string;
-  /** Its time in the suite run: wall for ctest, CPU for the script tests. */
+  /** Its CPU in the suite run; its wall time there for a test whose CPU no one recorded. */
   seconds: number;
 }
 
@@ -167,19 +169,25 @@ export function describeOverrun(
  * Every unexempt test over the budget in the suite run AND, run alone by
  * `measure`, over it in CPU time or over the wall hang guard. Slowest in the
  * suite first. Only suite overruns are re-run, so `times` must bound each
- * test's CPU from above: the CPU it burned in the suite (the script tests), or
- * its wall time where a test runs on one core, as only a single-threaded test
- * cannot burn more CPU than wall time.
+ * test's CPU from above: the CPU it burned in the suite, never its wall time,
+ * which bounds no CPU for a test on several threads. A test whose CPU in the
+ * suite is unknown is named in `unmeasured`, with its suite wall time: each is
+ * run alone whatever that was.
  */
 export async function overBudgetAlone(
   times: Map<string, number>,
   measure: (name: string) => Promise<Measurement>,
   exempt: Record<string, string> = EXEMPT,
   budget: number = BUDGET_SECONDS,
+  unmeasured: Map<string, number> = new Map(),
 ): Promise<AloneOverrun[]> {
   const over: AloneOverrun[] = [];
+  const candidates = [
+    ...overBudget(times, exempt, budget),
+    ...overBudget(unmeasured, exempt, Number.NEGATIVE_INFINITY),
+  ];
   // One at a time: two re-runs side by side would be the load again.
-  for (const { name, seconds } of overBudget(times, exempt, budget)) {
+  for (const { name, seconds } of candidates) {
     let stopped = false;
     const { wall, cpu } = await measure(name).catch((error: unknown) => {
       if (!(error instanceof WallGuardError)) throw error;

@@ -141,7 +141,7 @@ export const GATE_STEPS: GateStep[] = [
   {
     // One slow test bounds the whole parallel suite (scripts/lib/test-budget.ts).
     id: 'test-budget',
-    label: 'per-test time budget (dev)',
+    label: 'per-test CPU budget (dev)',
     tree: 'dev',
     argv: ['bun', 'run', 'scripts/test-budget.ts'],
     scope: 'build',

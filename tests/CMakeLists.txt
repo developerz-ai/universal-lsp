@@ -10,6 +10,14 @@
 add_library(ulsp_test_support STATIC support/process_cpu.cpp)
 target_include_directories(ulsp_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(ulsp_test_support PRIVATE ulsp_warnings ulsp_sanitizers)
+# What each suite's run cost in CPU, for the per-test budget (support/cpu_record.cpp).
+# An object library: its objects are linked into every suite whether or not one
+# names a symbol of it, so the recorder registers itself in each. gtest's headers
+# only: its symbols come from whichever gtest the suite links (GTEST_MAIN).
+add_library(ulsp_test_cpu_record OBJECT support/cpu_record.cpp)
+target_include_directories(ulsp_test_cpu_record SYSTEM PRIVATE
+    $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(ulsp_test_cpu_record PRIVATE ulsp_warnings ulsp_sanitizers)
 
 # One helper so every suite is registered with CTest the same way. A suite added
 # by hand is a suite that eventually stops being run.
@@ -33,8 +41,8 @@ function(ulsp_add_test name)
     endif()
     add_executable(${name} ${T_SOURCES})
     # ulsp_test_support: helpers every suite may use, whatever its subsystem.
-    target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ulsp_test_support ulsp_warnings
-        ulsp_sanitizers)
+    target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ulsp_test_support
+        ulsp_test_cpu_record ulsp_warnings ulsp_sanitizers)
     # gtest.h is most of every suite's compile time, so it is parsed once: the
     # first suite precompiles it and the rest reuse that file. Only headers
     # gtest.h already pulls in are listed — a suite still names what it uses.
@@ -56,7 +64,9 @@ function(ulsp_add_test name)
         # Prefix ctest names with the suite name (graph_lite_store_test.Store…)
         # so scoped runs select by the subsystem prefixes in scripts/lib/affected.ts.
         TEST_PREFIX "${name}."
+        # Where each test's CPU is recorded (support/cpu_record.cpp, scripts/lib/ctest-cpu.ts).
         PROPERTIES LABELS "unit" ${serial}
+            ENVIRONMENT "ULSP_TEST_CPU_DIR=${CMAKE_BINARY_DIR}/Testing/cpu/${name}"
         DISCOVERY_TIMEOUT 30)
     if(T_LABELS)
         # gtest_discover_tests passes PROPERTIES through a command line that

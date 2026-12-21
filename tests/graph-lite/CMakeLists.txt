@@ -156,10 +156,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # label is fixed. Same registration otherwise.
     add_executable(graph_lite_persistence_big_file_test persistence_big_file_test.cpp)
     target_link_libraries(graph_lite_persistence_big_file_test PRIVATE graph-lite::graph-lite
-        graph_lite_xxhash GTest::gtest_main ulsp_warnings ulsp_sanitizers)
+        graph_lite_xxhash GTest::gtest_main ulsp_test_cpu_record ulsp_warnings ulsp_sanitizers)
     gtest_discover_tests(graph_lite_persistence_big_file_test
         TEST_PREFIX "graph_lite_persistence_big_file_test."
         PROPERTIES LABELS "integration"
+            ENVIRONMENT
+            "ULSP_TEST_CPU_DIR=${CMAKE_BINARY_DIR}/Testing/cpu/graph_lite_persistence_big_file_test"
         DISCOVERY_TIMEOUT 30)
 
     # Crash consistency: kill a save at every filesystem step, expect old-or-new.

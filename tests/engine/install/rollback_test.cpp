@@ -70,6 +70,15 @@ protected:
 INSTANTIATE_TEST_SUITE_P(Umask, RollbackTest, ulsp::test::umasks());
 
 #if !defined(_WIN32)
+/// The last `n` bytes of the file at `path`.
+std::string tail(const fs::path& path, std::size_t n) {
+    std::ifstream in(path, std::ios::binary);
+    in.seekg(-static_cast<std::streamoff>(n), std::ios::end);
+    std::string out(n, '\0');
+    in.read(out.data(), static_cast<std::streamsize>(n));
+    return in ? out : std::string{};
+}
+
 TEST_P(RollbackTest, ARollbackSettlesAnUpdateKilledAfterItsJournal) {
     spit(env_.home / ".claude.json", "{\n  \"starts\": 1\n}\n");
     const auto before = snapshot(env_.home);
@@ -95,19 +104,26 @@ TEST_P(RollbackTest, ARollbackSettlesAnUpdateKilledAfterItsJournal) {
     ASSERT_NE(previous_format_problem(slurp(record)), "") << "the reader must refuse a journal";
 
     // An installed binary with the one an update replaced beside it, told apart
-    // by bytes appended to the older one (an executable runs with them).
+    // by bytes appended to the older one (an executable runs with them). Told by
+    // size and those bytes, not read whole: four reads of a debug build's
+    // 350 MB cost seconds of CPU (issue #393).
     const fs::path bin = root_.path() / "bin";
     fs::create_directories(bin);
     fs::copy_file(ULSP_BINARY, bin / "ulsp");
     fs::copy_file(ULSP_BINARY, bin / ".ulsp.previous");
-    std::ofstream(bin / ".ulsp.previous", std::ios::binary | std::ios::app)
-        << "\nthe previous build\n";
-    const std::string current = slurp(bin / "ulsp");
-    const std::string previous = slurp(bin / ".ulsp.previous");
-    ASSERT_NE(current, previous);
+    const std::string marker = "\nthe previous build\n";
+    std::ofstream(bin / ".ulsp.previous", std::ios::binary | std::ios::app) << marker;
+    const auto size = fs::file_size(bin / "ulsp");
+    const auto is_previous = [&](const fs::path& at) {
+        return fs::file_size(at) == size + marker.size() && tail(at, marker.size()) == marker;
+    };
+    const auto is_current = [&](const fs::path& at) {
+        return fs::file_size(at) == size && tail(at, marker.size()) != marker;
+    };
+    ASSERT_TRUE(is_current(bin / "ulsp") && is_previous(bin / ".ulsp.previous"));
     ASSERT_EQ(ulsp(bin / "ulsp", {"update", "--rollback"}), 0);
-    EXPECT_TRUE(slurp(bin / "ulsp") == previous) << "the previous build is not the active one";
-    EXPECT_TRUE(slurp(bin / ".ulsp.previous") == current) << "the replaced build is not kept";
+    EXPECT_TRUE(is_previous(bin / "ulsp")) << "the previous build is not the active one";
+    EXPECT_TRUE(is_current(bin / ".ulsp.previous")) << "the replaced build is not kept";
 
     const std::string settled = slurp(record);
     EXPECT_EQ(previous_format_problem(settled), "") << settled;

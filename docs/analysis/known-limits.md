@@ -39,6 +39,37 @@ the behaviour changes, so that change updates it and this page.
   Repo.create()` gives `made` no type, so `made.cached().put()` stays a candidate set.
   Pinned: `PinnedAPythonClassmethodOfAnImportedClassTypesNothing`.
 
+## Writes
+
+- **Swift: a mutating call on a property is a write only where the standard
+  library's value type is proven.** `self.lines.append(l)` writes `lines` when
+  Tier 3 proves the receiver an `Array` (`[T]`), `Set`, `Dictionary` (`[K: V]`
+  too) or `String` and the plugin's `types.mutating` lists the method
+  (`types/annotate.cpp`). A workspace struct's `mutating func` is not told from
+  another (no modifier says it), and a bare `lines.append(l)` has no reference
+  to mark: the first is a read, the second no edge. An extension that gives one
+  of those types a non-mutating method of a listed name (`func append(to:)`)
+  would be taken as mutating. Pinned: `AWorkspaceMutatingMethodIsARead`,
+  `AnUnprovenCallLeavesTheRead`, `resolve_swift_values_test.cpp`.
+- **Swift: a subscript assignment writes the property unless its type is a
+  class this file declares.** `self.lines[0] = l` writes `lines` (arrays and
+  dictionaries are values: `queries/facts.scm`). Where Tier 3 proves the
+  property of a class declared in the same file, the subscript's setter runs on
+  the object and the property is read (`types/annotate.cpp`,
+  `ASubscriptOfAProvenClassIsARead`). A class of another file, or of a library
+  (`NSMutableDictionary`), is no type extraction can tell from a struct, since
+  each file is extracted alone: that subscript set stays a write. Pinned:
+  `ASubscriptOfAnUnprovenTypeIsAWrite`.
+- **Swift: a file type named as a standard value type proves neither.** Tier 3
+  names `[Int]` `Array`, as it does a `class Array` of the same file: beside
+  such a type no `Array` site is proven either, so `self.lines[0] = l` stays a
+  write and `self.lines.append(l)` a read. Pinned:
+  `AFileClassNamedLikeAValueTypeProvesNothing`.
+- **No value-type element writes elsewhere.** PHP's are writes (arrays are
+  values). Go, Rust, C and C++ record no field reads or writes at all; in C#,
+  Java, Kotlin, JavaScript, Python and Ruby an element write goes through a
+  reference and writes no field.
+
 ## Speed
 
 - **A range request runs the locals and injection queries over the whole

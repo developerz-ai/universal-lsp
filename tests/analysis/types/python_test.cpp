@@ -52,6 +52,13 @@ TEST(TypesPython, AnnotationsTypeCallsMembersAndSelf) {
     EXPECT_EQ(in.types->error_count(), 0U);
 }
 
+// `seen[key] = 1` writes an element: `seen` and `key` keep their types, nothing is declared.
+TEST(TypesPython, AnElementWriteDeclaresNoName) {
+    const std::string text = "key = Store()\nseen = {}\nseen[key] = 1\nkept = key\n";
+    const auto in = test::infer_text("python", kRepo + text);
+    EXPECT_EQ(test::type_at(in, kRepo + text, "kept ="), "Store");
+}
+
 TEST(TypesPython, LiteralsHaveTheirBuiltinTypes) {
     const std::string text = "a = 1\nb = 1.5\nc = 's'\nd = True\ne = None\nf = [1, 2]\n"
                              "g = a < 2\n";

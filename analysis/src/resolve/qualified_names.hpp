@@ -77,8 +77,9 @@ public:
     std::span<const SymRef> included(Sid name) const;
     /// `qname` names a namespace and no class.
     bool is_namespace(Sid qname) const;
-    /// A file of `family` has a project-wide import of `spec` (C# `global using`).
-    bool project_using(Sid family, Sid spec) const;
+    /// The files of `family` with a project-wide import of `spec` (C# `global using`),
+    /// once per such import.
+    std::span<const FileId> project_usings(Sid family, Sid spec) const;
 
 private:
     FlatMap<Sid, NameEntries> names_;
@@ -87,7 +88,7 @@ private:
     FlatMap<std::uint64_t, std::vector<SymRef>> constants_; // family << 32 | name
     FlatMap<Sid, Extensions> extensions_;
     FlatMap<Sid, std::vector<SymRef>> included_;
-    FlatMap<std::uint64_t, std::uint32_t> project_usings_; // family << 32 | spec: how many
+    FlatMap<std::uint64_t, std::vector<FileId>> project_usings_; // family << 32 | spec
 };
 
 /// Per import row, the innermost namespace it is written in (C# `namespace A { using

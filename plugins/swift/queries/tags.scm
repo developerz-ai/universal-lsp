@@ -131,6 +131,15 @@
     (simple_identifier) @name (#not-eq? @name "_"))) @reference.write
 ; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
 (assignment target: (directly_assignable_expression (simple_identifier) @reference.local))
+; `lines[0] = l`, `cube[0][1][2] = l`: an element of a value is the value's (facts.scm).
+((call_expression
+   . (simple_identifier) @name
+   . (call_suffix (value_arguments "[")) .) @reference.write
+  (#has-ancestor-through? @reference.write call_expression directly_assignable_expression))
+((call_expression
+   . (simple_identifier) @reference.local
+   . (call_suffix (value_arguments "[")) .) @_subscript
+  (#has-ancestor-through? @_subscript call_expression directly_assignable_expression))
 (assignment
   target: (directly_assignable_expression
     (navigation_expression

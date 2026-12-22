@@ -213,8 +213,24 @@ limit (see Gaps). `fuzz_extract` is the open-ended version (`bin/check --deep`, 
 
 `graph::CodeGraph` takes FileFacts per file (`upsert`, `remove`) and build
 files as data (`set_config`: tsconfig.json, package.json, go.mod, composer.json,
-compile_commands.json — never a compiler), then `settle()` resolves the dirty
-files and rewrites only their edges.
+compile_commands.json, .csproj and Directory.Build.props/.targets — never a compiler
+or MSBuild), then `settle()` resolves the dirty files and rewrites only their edges.
+
+- **C# projects** (`resolve/csharp_projects.hpp`): a `global using` (a source file's,
+  a `<Using>` item, the SDK's `<ImplicitUsings>`) holds in the files its own project
+  compiles: SDK default globbing (every `.cs` under the project's directory but its own
+  `bin/`, `obj/`; a nested project's files are the outer one's too, as in MSBuild),
+  then `<Compile Include/Exclude/Remove>` in order, then what targets do; the nearest
+  Directory.Build.props before the project's body and .targets after (an SDK project's
+  only, as its import switches say). An extension in scope only through one is
+  certain when every project that may compile the call's file compiles it and has
+  the using. Any C# extension is certain only where the call's compilation sees its
+  assembly: its own project, or one it names in a `<ProjectReference>` (public only).
+  A condition, a `$(property)`, an `<Import>`, a target, alias or static `<Using>`
+  metadata, an SDK whose implicit usings are not listed, a file in no project, or a
+  reference not modelled (a package, a transitive one): a candidate. With no project
+  file at all, every file sees every other's, and a global using is a candidate. A changed project file re-resolves
+  every file; an unreadable one is kept as a project of unknown content.
 
 - **Vocabulary** (`graph/vocabulary.hpp`): node kinds (file, module, class,
   function, method, field, …, plus `type` and `macro` until plugin rules split

@@ -135,11 +135,17 @@ protected:
     };
 
     Session mcp(const std::filesystem::path& cwd, bool no_daemon = false) const {
+        auto s = mcp_started(cwd, no_daemon);
+        s.client->initialize();
+        return s;
+    }
+
+    /// The same, before its first request.
+    Session mcp_started(const std::filesystem::path& cwd, bool no_daemon = false) const {
         Session s;
         s.process = no_daemon ? ulsp({"serve", "--mcp", "--no-daemon"}, cwd)
                               : ulsp({"serve", "--mcp"}, cwd);
         s.client = std::make_unique<McpClient>(*s.process);
-        s.client->initialize();
         return s;
     }
 

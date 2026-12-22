@@ -113,7 +113,7 @@ return {
   -- an extension adds (in another file too), optionals: `?.`, `!`, `??`, `as?`,
   -- `if let`, `guard let`. Unknown: literals (their type follows their use),
   -- what a pattern binds, `try?`, a closure's result unless declared, tuples,
-  -- dictionaries, `some`/`any` types, and what a protocol's extension gives.
+  -- dictionary literals, `some`/`any` types, and what a protocol's extension gives.
   types = {
     style = "swift",
     nullish = { "nil" },
@@ -121,6 +121,41 @@ return {
     open_classes = true,
     static_receivers = true,
     bare_members = true,
+    -- Values a method changes in place: `self.lines.append(l)` writes `lines`.
+    -- Only names no non-mutating overload of the standard library or
+    -- Foundation shares (`String.write(to:)` is not, so `write` is left out).
+    mutating = {
+      {
+        type = "Array",
+        methods = {
+          "append", "insert", "remove", "removeFirst", "removeLast", "removeAll",
+          "removeSubrange", "replaceSubrange", "popLast", "reserveCapacity", "sort",
+          "reverse", "shuffle", "swapAt", "partition",
+        },
+      },
+      {
+        type = "Set",
+        methods = {
+          "insert", "remove", "removeFirst", "removeAll", "update", "popFirst",
+          "formUnion", "formIntersection", "formSymmetricDifference", "subtract",
+          "reserveCapacity",
+        },
+      },
+      {
+        type = "Dictionary",
+        methods = {
+          "updateValue", "removeValue", "removeAll", "merge", "remove", "popFirst",
+          "reserveCapacity",
+        },
+      },
+      {
+        type = "String",
+        methods = {
+          "append", "insert", "remove", "removeFirst", "removeLast", "removeAll",
+          "removeSubrange", "replaceSubrange", "popLast", "reserveCapacity",
+        },
+      },
+    },
     nodes = {
       { node = "nil_literal", role = "literal", type = "nil" },
       { node = "simple_identifier", role = "identifier" },
@@ -130,6 +165,7 @@ return {
       { node = "type_annotation", role = "annotation", form = "wrapper" },
       { node = "optional_type", role = "annotation", form = "optional" },
       { node = "array_type", role = "annotation", form = "array" },
+      { node = "dictionary_type", role = "annotation", form = "generic", type = "Dictionary" },
 
       -- `let a = x, b: T = y`: each name with the annotation and value after it.
       {

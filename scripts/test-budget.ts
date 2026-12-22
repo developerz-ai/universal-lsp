@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from './lib/cmd.ts';
+import { recordedRun, suiteCpu } from './lib/ctest-cpu.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import { scratchDir } from './lib/scratch.ts';
@@ -13,11 +14,11 @@ import {
   measureCommand,
   overBudget,
   overBudgetAlone,
-  parseLastTestLog,
   registeredCommand,
   type TestCommand,
   WALL_GUARD_SECONDS,
 } from './lib/test-budget.ts';
+import { assertCpuAccounting } from './lib/test-cpu.ts';
 
 const build = `${REPO_ROOT}/build/dev`;
 
@@ -66,15 +67,23 @@ async function alone(name: string): Promise<Measurement> {
 }
 
 async function main(): Promise<number> {
-  const log = `${build}/Testing/Temporary/LastTest.log`;
-  const times = parseLastTestLog(await Bun.file(log).text());
-  const over = await overBudgetAlone(times, alone);
+  // Windows records no test's CPU (tests/support/cpu_record.cpp): refused, never half-judged.
+  assertCpuAccounting();
+  // The run scripts/ctest.ts started: what it ran, its report and its records, never the
+  // tree's LastTest.log, which any plain ctest rewrites.
+  const { wall, commands, read } = recordedRun(build);
+  // CPU, not wall: wall time bounds no CPU, as a test may run a pool on every core.
+  const { cpu, unrecorded } = suiteCpu(wall, commands, read);
+  const unmeasured = new Map(unrecorded.map((name) => [name, wall.get(name) ?? 0]));
+  const over = await overBudgetAlone(cpu, alone, undefined, undefined, unmeasured);
   if (over.length === 0) {
-    const slowest = Math.max(...times.values());
-    const rerun = overBudget(times).length;
-    const note = rerun > 0 ? `; ${rerun} over it in wall time were within it in CPU alone` : '';
+    const costliest = Math.max(...cpu.values());
+    const rerun = overBudget(cpu).length;
+    const note = rerun > 0 ? `; ${rerun} over it in the suite were within it alone` : '';
     ok(
-      `${times.size} tests within ${BUDGET_SECONDS}s each (slowest ${slowest.toFixed(2)}s${note})`,
+      `${wall.size} tests within ${BUDGET_SECONDS}s CPU each (costliest ` +
+        `${costliest.toFixed(2)}s CPU in the suite${note}; ${unrecorded.length} not gtests, ` +
+        'measured alone)',
     );
     return 0;
   }
@@ -94,6 +103,6 @@ try {
   process.exit(await main());
 } catch (error) {
   // Every message here names the test and the fix; a stack trace would bury it.
-  fail(`per-test time budget: ${(error as Error).message}`);
+  fail(`per-test CPU budget: ${(error as Error).message}`);
   process.exit(1);
 }

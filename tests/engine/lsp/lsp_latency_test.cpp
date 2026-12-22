@@ -5,8 +5,9 @@
 //
 // Wall-clock timing is measured here, not slept on. The budget is the
 // spec's 30 ms p99 in optimised builds; debug and sanitizer builds run the
-// same scenario against a scaled budget (their timing says little; the
-// scenario still proves nothing blocks on the indexer).
+// same scenario against a scaled budget (their timing says little). That
+// nothing interactive waits on the indexer is proved without a clock, by
+// holding every index worker: lsp_starvation_test.cpp.
 #include "lsp_fixture.hpp"
 
 #include <algorithm>

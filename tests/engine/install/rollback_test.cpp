@@ -11,8 +11,10 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -70,6 +72,28 @@ protected:
 INSTANTIATE_TEST_SUITE_P(Umask, RollbackTest, ulsp::test::umasks());
 
 #if !defined(_WIN32)
+/// Whether the file at `path` holds the bytes of `base`, then `suffix`: read a
+/// block at a time, as a debug build's binary is 350 MB (issue #393).
+bool holds(const fs::path& path, const fs::path& base, std::string_view suffix) {
+    if (fs::file_size(path) != fs::file_size(base) + suffix.size()) {
+        return false;
+    }
+    std::ifstream in(path, std::ios::binary);
+    std::ifstream expected(base, std::ios::binary);
+    std::vector<char> got(std::size_t{1} << 20);
+    std::vector<char> want(got.size());
+    while (expected) {
+        expected.read(want.data(), static_cast<std::streamsize>(want.size()));
+        const auto n = expected.gcount();
+        if (!in.read(got.data(), n) || !std::equal(got.begin(), got.begin() + n, want.begin())) {
+            return false;
+        }
+    }
+    std::string rest(suffix.size(), '\0');
+    in.read(rest.data(), static_cast<std::streamsize>(rest.size()));
+    return in.gcount() == static_cast<std::streamsize>(suffix.size()) && rest == suffix;
+}
+
 TEST_P(RollbackTest, ARollbackSettlesAnUpdateKilledAfterItsJournal) {
     spit(env_.home / ".claude.json", "{\n  \"starts\": 1\n}\n");
     const auto before = snapshot(env_.home);
@@ -95,19 +119,22 @@ TEST_P(RollbackTest, ARollbackSettlesAnUpdateKilledAfterItsJournal) {
     ASSERT_NE(previous_format_problem(slurp(record)), "") << "the reader must refuse a journal";
 
     // An installed binary with the one an update replaced beside it, told apart
-    // by bytes appended to the older one (an executable runs with them).
+    // by bytes appended to the older one (an executable runs with them). After
+    // the rollback each is compared with the build byte for byte, a block at a
+    // time: read whole, a debug build's 350 MB cost seconds of CPU (issue #393).
     const fs::path bin = root_.path() / "bin";
     fs::create_directories(bin);
     fs::copy_file(ULSP_BINARY, bin / "ulsp");
     fs::copy_file(ULSP_BINARY, bin / ".ulsp.previous");
-    std::ofstream(bin / ".ulsp.previous", std::ios::binary | std::ios::app)
-        << "\nthe previous build\n";
-    const std::string current = slurp(bin / "ulsp");
-    const std::string previous = slurp(bin / ".ulsp.previous");
-    ASSERT_NE(current, previous);
+    const std::string marker = "\nthe previous build\n";
+    std::ofstream(bin / ".ulsp.previous", std::ios::binary | std::ios::app) << marker;
+    const auto is_previous = [&](const fs::path& at) { return holds(at, ULSP_BINARY, marker); };
+    const auto is_current = [&](const fs::path& at) { return holds(at, ULSP_BINARY, ""); };
+    // Copies of the build, just made: their sizes tell them apart before the rollback.
+    ASSERT_EQ(fs::file_size(bin / ".ulsp.previous"), fs::file_size(bin / "ulsp") + marker.size());
     ASSERT_EQ(ulsp(bin / "ulsp", {"update", "--rollback"}), 0);
-    EXPECT_TRUE(slurp(bin / "ulsp") == previous) << "the previous build is not the active one";
-    EXPECT_TRUE(slurp(bin / ".ulsp.previous") == current) << "the replaced build is not kept";
+    EXPECT_TRUE(is_previous(bin / "ulsp")) << "the previous build is not the active one";
+    EXPECT_TRUE(is_current(bin / ".ulsp.previous")) << "the replaced build is not kept";
 
     const std::string settled = slurp(record);
     EXPECT_EQ(previous_format_problem(settled), "") << settled;

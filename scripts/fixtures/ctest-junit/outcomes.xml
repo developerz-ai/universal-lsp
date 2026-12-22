@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ctest 3.28.3 --output-junit report of the run below, captured as is but for paths and the timestamp.
+     g.* are gtest_discover_tests tests: S.Pass, S.Skipped (GTEST_SKIP), S.DISABLED_Off and
+     DISABLED_Suite.Off. plain_* are add_test commands: DISABLED, SKIP_RETURN_CODE 77,
+     SKIP_REGULAR_EXPRESSION, and REQUIRED_FILES missing (which ctest counts as failed). -->
+<testsuite name="(empty)"
+	tests="9"
+	failures="0"
+	disabled="3"
+	skipped="4"
+	hostname=""
+	time="0"
+	timestamp="2026-01-01T00:00:00"
+	>
+	<testcase name="g.S.Pass" classname="g.S.Pass" time="0.0193508" status="run">
+		<properties/>
+		<system-out>Running main() from /cpm/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = S.Pass
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from S
+[ RUN      ] S.Pass
+[       OK ] S.Pass (0 ms)
+[----------] 1 test from S (5 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (11 ms total)
+[  PASSED  ] 1 test.
+</system-out>
+	</testcase>
+	<testcase name="g.S.Skipped" classname="g.S.Skipped" time="0.0139192" status="notrun">
+		<skipped message="SKIP_REGULAR_EXPRESSION_MATCHED"/>
+		<properties/>
+		<system-out>Running main() from /cpm/googletest/googletest/src/gtest_main.cc
+Note: Google Test filter = S.Skipped
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from S
+[ RUN      ] S.Skipped
+/src/g.cpp:3: Skipped
+not here
+
+[  SKIPPED ] S.Skipped (0 ms)
+[----------] 1 test from S (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1 ms total)
+[  PASSED  ] 0 tests.
+[  SKIPPED ] 1 test, listed below:
+[  SKIPPED ] S.Skipped
+</system-out>
+	</testcase>
+	<testcase name="g.S.Off" classname="g.S.Off" time="0" status="disabled">
+		<properties/>
+		<system-out>Disabled</system-out>
+	</testcase>
+	<testcase name="g.Suite.Off" classname="g.Suite.Off" time="0" status="disabled">
+		<properties/>
+		<system-out>Disabled</system-out>
+	</testcase>
+	<testcase name="plain_pass" classname="plain_pass" time="0.0055366" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="plain_disabled" classname="plain_disabled" time="0" status="disabled">
+		<properties/>
+		<system-out>Disabled</system-out>
+	</testcase>
+	<testcase name="plain_skip_code" classname="plain_skip_code" time="0.00313175" status="notrun">
+		<skipped message="SKIP_RETURN_CODE=77"/>
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+	<testcase name="plain_skip_regex" classname="plain_skip_regex" time="0.0104489" status="notrun">
+		<skipped message="SKIP_REGULAR_EXPRESSION_MATCHED"/>
+		<properties/>
+		<system-out>SKIPME
+</system-out>
+	</testcase>
+	<testcase name="plain_needs_fixture" classname="plain_needs_fixture" time="0" status="notrun">
+		<skipped message="Required Files Missing"/>
+		<properties/>
+		<system-out>Unable to find required file: /nonexistent/file</system-out>
+	</testcase>
+</testsuite>

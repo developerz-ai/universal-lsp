@@ -284,9 +284,14 @@ private:
                               std::uint32_t enclosing);
     enum class InScope : std::uint8_t { no, maybe, yes };
     /// C#: extension `e` may be called at `enclosing`: accessible there, its namespace
-    /// around it or under a using (yes), or named by a global using of some project
-    /// (maybe).
+    /// around it, under a using, or under a global using of every project that compiles
+    /// this file (yes), or of a project that may (maybe; csharp_projects.hpp); and its
+    /// assembly seen by this file's compilation (csharp_sees).
     InScope csharp_in_scope(SymRef e, std::uint32_t enclosing);
+    /// Namespace `space` in scope at `enclosing`; the global-using part cached per batch.
+    Tri csharp_named(std::string_view space, std::uint32_t enclosing);
+    /// What `e`'s file declares is seen here: CSharpProjects::visible, cached per batch.
+    Tri csharp_sees(SymRef e);
     /// Kotlin: a certain top-level extension no import or package shows to this file
     /// (found through its receiver's member table) becomes a candidate.
     void kotlin_unseen_extension(Outcome& o);

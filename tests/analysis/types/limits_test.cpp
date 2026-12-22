@@ -1,8 +1,8 @@
 // What bounds the walk, in every language with type rules: nesting too deep to
-// read makes a type unknown, never a crash, and a node with thousands of
-// children is read once per child.
+// read makes a type unknown, never a crash. That a node with thousands of
+// children is read once per child, and nesting costs no more than the walk, is
+// counted in work_test.cpp.
 #include "analysis/parse/language_registry.hpp"
-#include "process_cpu.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -146,40 +146,6 @@ TEST(TypesLimits, ARowWhoseListsAreEmptyIsNoCrash) {
             r.operators = {"return"};
         },
         "def f(x)\n  x\nend\n"));
-}
-
-/// Processor seconds of inferring `text`, the lesser of two.
-double seconds(std::string_view language, const std::string& text) {
-    double least = 1e9;
-    for (int i = 0; i < 2; ++i) {
-        const auto begin = ulsp::test::process_cpu_seconds();
-        (void)test::infer_text(language, text);
-        least = std::min(least, ulsp::test::process_cpu_seconds() - begin);
-    }
-    return least;
-}
-
-TEST(TypesLimits, AWideNodeIsReadOncePerChild) {
-    // Four times the children: four times the work, not sixteen.
-    const auto cost = [](std::string_view language, const std::string& head, std::string_view each,
-                         const std::string& tail) {
-        const auto few = seconds(language, head + repeated(each, 1500) + tail);
-        const auto many = seconds(language, head + repeated(each, 6000) + tail);
-        return many / few;
-    };
-    EXPECT_LT(cost("kotlin", "fun f(", "a: Int = 1, ", "b: Int) {}\n"), 9);
-    EXPECT_LT(cost("kotlin", "fun f(k: Int) { val x = when (k) {\n", "1 -> 2\n", "else -> 3 } }\n"),
-              9);
-    EXPECT_LT(cost("php", "<?php $x = match ($k) { ", "1 => 2, ", "default => 3 };\n"), 9);
-    EXPECT_LT(cost("ruby", "def f(k)\n  case k\n", "  when 1 then 2\n", "  end\nend\n"), 9);
-}
-
-TEST(TypesLimits, TypesInTypesCostNoMoreThanTheWalk) {
-    // The path of each holds all before it: 20,000 of them were 600 MB of names.
-    const auto cost = [](std::size_t times) {
-        return seconds("ruby", nested("", "class A\n", "end\n", times));
-    };
-    EXPECT_LT(cost(12000) / cost(3000), 9);
 }
 
 } // namespace

@@ -100,9 +100,10 @@ TEST(CSharpExtensionMethods, CertainInItsOwnNamespaceAndWhereAGlobalUsingNamesIt
     EXPECT_EQ(calls(within, "Ext/App.cs:Ext.Inner.A.F"), kShout);
 }
 
-// A `global using` holds in every file of its project, and nothing read here says
-// which project a file is of: one in another project may be what puts it in scope.
-// A candidate then; an alias (`global using E = Ext;`) imports no extension at all.
+// A `global using` holds in every file of its project, and with no project file in
+// the workspace nothing says which project a file is of: one in another project may
+// be what puts it in scope. A candidate then (resolve_csharp_projects_test: certain
+// in its own project); an alias (`global using E = Ext;`) imports no extension at all.
 TEST(CSharpExtensionMethods, AGlobalUsingIsNoProofOfScope) {
     auto global = app("using Shop;\n");
     global.emplace("GlobalUsings.cs", "global using Ext;\n");

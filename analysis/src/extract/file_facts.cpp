@@ -172,7 +172,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         if (context.stop.stop_requested()) {
             return core::fail(cancelled());
         }
-        types::annotate(*inferred, facts);
+        types::annotate(*inferred, facts, root, bytes);
     }
     return facts;
 }

@@ -362,7 +362,7 @@ failed, and the one that goes on from there: `bin/check --from <step>`. The step
 before it ran on the tree before your fix, so such a run never counts as the gate and
 says so; run the whole of `bin/check` before you push.
 
-A test that fails "per-test time budget" is reported with its CPU time and the machine's
+A test that fails "per-test CPU budget" is reported with its CPU time and the machine's
 load beside its wall time. Little CPU under a high load is the machine, not the test:
 run that step again when it is quiet. The limit does not move.
 

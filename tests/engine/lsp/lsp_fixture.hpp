@@ -133,6 +133,7 @@ protected:
         registry.host.clock = &clock_;
         registry.host.cache_env = cache_env();
         registry.host.threads = index_threads_;
+        registry.host.extract_fault = extract_fault_;
         registry.host.watcher = [this](const fs::path&) {
             if (on_load_) {
                 on_load_();
@@ -278,6 +279,8 @@ protected:
     core::FakeClock clock_;
     /// Runs on the host thread as it begins to load an index; set while none is.
     std::function<void()> on_load_;
+    /// Runs in each background extraction job before its file is parsed.
+    indexer::ExtractFault extract_fault_;
     core::Logger logger_{quiet_log(), clock_};
     core::InteractivePool pool_{4};
     MessageLog log_;

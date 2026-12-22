@@ -4,69 +4,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  ALONE_RUNS,
   BUDGET_SECONDS,
   describeOverrun,
   EXEMPT,
   measureCommand,
   overBudget,
   overBudgetAlone,
-  parseLastTestLog,
   registeredCommand,
   WALL_GUARD_SECONDS,
 } from './test-budget.ts';
 
-/** The shape `ctest` writes to Testing/Temporary/LastTest.log, trimmed. */
-const log = (entries: Array<[string, number]>) =>
-  entries
-    .map(
-      ([name, secs], i) =>
-        `${i + 1}/${entries.length} Testing: ${name}\n` +
-        `${i + 1}/${entries.length} Test: ${name}\n` +
-        'Command: "/build/x" "--gtest_filter=A.B"\n' +
-        'Output:\n----------------------------------------------------------\n' +
-        '[==========] Running 1 test\n' +
-        `<end of output>\nTest time = ${secs.toFixed(2).padStart(7)} sec\n` +
-        '----------------------------------------------------------\nTest Passed.\n',
-    )
-    .join('\n');
-
 describe('test budget', () => {
-  it('reads every test and its time from the last run', () => {
-    const times = parseLastTestLog(
-      log([
-        ['a.A.fast', 0.08],
-        ['b.B.slow', 31.5],
-      ]),
-    );
-    expect([...times]).toEqual([
-      ['a.A.fast', 0.08],
-      ['b.B.slow', 31.5],
-    ]);
-  });
-
-  it("reads ctest's timing, never a look-alike line the test itself printed", () => {
-    const text = log([['liar.L.prints', 12]]).replace(
-      '[==========] Running 1 test\n',
-      '[==========] Running 1 test\nTest time =    0.01 sec\n',
-    );
-    expect([...parseLastTestLog(text)]).toEqual([['liar.L.prints', 12]]);
-  });
-
-  it('fails closed on a log with no timings: an empty run proves nothing', () => {
-    expect(() => parseLastTestLog('Start testing: Dec 08\nEnd testing: Dec 08\n')).toThrow(
-      /no test timings/,
-    );
-  });
-
   it('flags a test over budget, slowest first, and spares an exempt one', () => {
-    const times = parseLastTestLog(
-      log([
-        ['under', BUDGET_SECONDS - 0.01],
-        ['over', BUDGET_SECONDS + 1],
-        ['worst', BUDGET_SECONDS * 3],
-        ['labelled', BUDGET_SECONDS * 9],
-      ]),
-    );
+    const times = new Map([
+      ['under', BUDGET_SECONDS - 0.01],
+      ['over', BUDGET_SECONDS + 1],
+      ['worst', BUDGET_SECONDS * 3],
+      ['labelled', BUDGET_SECONDS * 9],
+    ]);
     expect(overBudget(times, { labelled: 'its cost is the property' })).toEqual([
       { name: 'worst', seconds: BUDGET_SECONDS * 3 },
       { name: 'over', seconds: BUDGET_SECONDS + 1 },
@@ -97,9 +53,10 @@ describe('test budget', () => {
       measured.push(name);
       return alone[name] ?? { wall: 0, cpu: 0 };
     });
-    // Only suite overruns are re-run; CPU decides, wall only past the hang guard.
+    // Only suite overruns are re-run; CPU decides, wall only past the hang guard. A CPU
+    // overrun is measured ALONE_RUNS times: one that is over every time is the test's own.
     expect(measured.sort()).toEqual([
-      'cpu.T.burnsTheCore',
+      ...Array<string>(ALONE_RUNS).fill('cpu.T.burnsTheCore'),
       'hang.T.wallOverTheGuard',
       'io.T.blockedOnFsync',
     ]);
@@ -113,6 +70,31 @@ describe('test budget', () => {
         ...ran,
       },
       { name: 'cpu.T.burnsTheCore', seconds: 14, wall: 12.6, cpu: 12.5, ...ran },
+    ]);
+  });
+
+  it('judges a CPU overrun by its cheapest run alone: a neighbour inflates one sample, not all', async () => {
+    const samples: Record<string, number[]> = {
+      'noisy.T.oneBadSample': [BUDGET_SECONDS * 1.3, BUDGET_SECONDS * 0.6],
+      'heavy.T.alwaysOver': [BUDGET_SECONDS * 1.5, BUDGET_SECONDS * 1.4, BUDGET_SECONDS * 1.6],
+    };
+    const runs: Record<string, number> = {};
+    const over = await overBudgetAlone(
+      new Map([
+        ['noisy.T.oneBadSample', BUDGET_SECONDS * 2],
+        ['heavy.T.alwaysOver', BUDGET_SECONDS * 2],
+      ]),
+      async (name) => {
+        const i = runs[name] ?? 0;
+        runs[name] = i + 1;
+        const cpu = samples[name]?.[i] ?? Number.NaN;
+        return { wall: cpu, cpu };
+      },
+    );
+    // The noisy one stops at its first run within budget; the heavy one is over every time.
+    expect(runs).toEqual({ 'noisy.T.oneBadSample': 2, 'heavy.T.alwaysOver': ALONE_RUNS });
+    expect(over.map((o) => [o.name, o.cpu])).toEqual([
+      ['heavy.T.alwaysOver', BUDGET_SECONDS * 1.4],
     ]);
   });
 
@@ -156,12 +138,15 @@ describe('test budget', () => {
       const child = [
         process.execPath,
         '-e',
-        'await Bun.sleep(300); await Bun.write(process.argv[1], "finished")',
+        'await Bun.sleep(1000); await Bun.write(process.argv[1], "finished")',
         completed,
       ];
+      // A second between the deadline and the child's finish: a loaded machine fires the
+      // deadline late, never that late. Then past the finish, so a child left alive shows.
       await expect(measureCommand(child, scratch, 0.05)).rejects.toThrow(
         'exceeded the 0.05s wall deadline',
       );
+      await Bun.sleep(1300);
       expect(await Bun.file(completed).exists()).toBe(false);
     } finally {
       await rm(scratch, { recursive: true, force: true });

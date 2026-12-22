@@ -57,6 +57,14 @@ TermId Generator::annotation(TSNode n, int depth) {
         return by_text(name);
     }
     case AnnotationForm::generic: {
+        if (!r->type.empty()) { // Swift's `[K: V]`: the name is the row's, every child an argument
+            std::vector<TermId> args;
+            args.reserve(inner.size());
+            for (const auto a : inner) {
+                args.push_back(annotation(a, depth + 1));
+            }
+            return store_.nominal(store_.intern(r->type), args);
+        }
         // Absent fields: the first named child names it, the last holds the
         // arguments (Python `list[int]`).
         const auto name =

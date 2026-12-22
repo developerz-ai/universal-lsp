@@ -6,6 +6,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/project_config.hpp"
 #include "cpp_names.hpp"
+#include "csharp_projects.hpp"
 #include "file_set.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
@@ -39,6 +40,8 @@ struct Workspace {
     StringPool strings;
     FileSet files;
     ProjectConfig config;
+    /// C# compilation projects: what a global using's scope is.
+    CSharpProjects csharp;
     std::vector<FileRecord> records;
     QualifiedNames names;
     CppNames cpp_names;
@@ -76,6 +79,17 @@ struct Workspace {
     /// scope names its bases. Meeting one again is a cycle, with no answer
     /// (Lookup::proven_base). Innermost last.
     std::vector<std::uint64_t> bases_open;
+
+    /// C#, for the same batch: (file << 32 | namespace) -> whether a global using of it
+    /// holds in the file; (file << 32 | declaring file) -> whether the file's
+    /// compilations see what is declared there, public or of its own assembly only.
+    struct CSharpAnswers {
+        FlatMap<std::uint64_t, Tri> scope;
+        FlatMap<std::uint64_t, Tri> sees;
+        FlatMap<std::uint64_t, Tri> sees_internal;
+    };
+
+    CSharpAnswers csharp_answers;
 };
 
 } // namespace ulsp::analysis::resolve

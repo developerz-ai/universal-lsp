@@ -307,6 +307,12 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         site(property, SiteKind::member, read);
         return kNoId;
     }
+    // `list[0] = 1`, Swift's `lines[0] = l` (a call node): an element of what is
+    // read, no pattern; declaring its names would hide `list` and `0`'s own.
+    if (tr != nullptr && (tr->role == Role::index || tr->role == Role::call)) {
+        (void)expr(target, depth + 1);
+        return kNoId;
+    }
     // A pattern (destructuring, `a, b = ...`): its names, declared or
     // assigned, have no known type from here on.
     declare_unknown(target);

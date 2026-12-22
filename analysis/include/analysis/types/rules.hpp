@@ -203,6 +203,14 @@ struct AttributeRule {
     friend bool operator==(const AttributeRule&, const AttributeRule&) = default;
 };
 
+/// `Array` and its `append`: a call of one on a property writes the property.
+struct MutatingRule {
+    std::string type;
+    std::vector<std::string> methods;
+
+    friend bool operator==(const MutatingRule&, const MutatingRule&) = default;
+};
+
 struct TypeRules {
     Style style = Style::typescript;
     std::vector<NodeRule> nodes;
@@ -263,6 +271,8 @@ struct TypeRules {
     bool bare_members = false;
     /// A property and a method may share a name (PHP).
     bool properties_apart = false;
+    /// Value types and their methods that change the value in place.
+    std::vector<MutatingRule> mutating;
 
     friend bool operator==(const TypeRules&, const TypeRules&) = default;
 };

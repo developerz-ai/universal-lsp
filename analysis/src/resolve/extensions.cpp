@@ -228,9 +228,26 @@ Lookup::InScope Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
         (e.file != file_ || !encloses(facts_, defs.parent[e.def], enclosing))) {
         return InScope::no;
     }
-    const auto space = namespace_of(rec(e.file).surface(), e.def);
+    // In scope by its namespace's name, and seen: declared in an assembly the call's
+    // compilation has (csharp_projects.hpp).
+    const auto named = csharp_named(namespace_of(rec(e.file).surface(), e.def), enclosing);
+    if (named == Tri::no) {
+        return InScope::no;
+    }
+    switch (tri_min(named, csharp_sees(e))) {
+    case Tri::yes:
+        return InScope::yes;
+    case Tri::maybe:
+        return InScope::maybe;
+    case Tri::no:
+        break;
+    }
+    return InScope::no;
+}
+
+Tri Lookup::csharp_named(std::string_view space, std::uint32_t enclosing) {
     if (space.empty()) {
-        return InScope::yes; // the global namespace's: in scope everywhere
+        return Tri::yes; // the global namespace's: in scope everywhere
     }
     // Recorded: a global using of it, added or removed anywhere, re-resolves this.
     const auto sid = consult(space);
@@ -241,7 +258,7 @@ Lookup::InScope Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
         }
         const auto around = facts_.str(facts_.defs.qualified_name[p]);
         if (around == space || (around.starts_with(space) && around[space.size()] == '.')) {
-            return InScope::yes;
+            return Tri::yes;
         }
     }
     // A using the call is under: at the top of the file, or in a namespace around it.
@@ -250,12 +267,44 @@ Lookup::InScope Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
         const auto& imp = self_.imports[row];
         if ((in == extract::kNone || encloses(facts_, in, enclosing)) && !imp.external &&
             imp.original == space) {
-            return InScope::yes;
+            return Tri::yes;
         }
     }
-    // A global using holds in its own project's files, and which project a file is
-    // of is read nowhere: one in another project proves nothing here.
-    return ws_.names.project_using(self_.family, sid) ? InScope::maybe : InScope::no;
+    // A global using holds in the files of its own project (csharp_projects.hpp): a
+    // source file's, a project file's `<Using>`, the SDK's implicit ones. The same for
+    // every call of the file: asked once per batch.
+    const auto key = (std::uint64_t{file_} << 32U) | sid;
+    if (const auto it = ws_.csharp_answers.scope.find(key); it != ws_.csharp_answers.scope.end()) {
+        return it->second;
+    }
+    const auto holding = ws_.names.project_usings(self_.family, sid);
+    std::vector<std::string_view> holders;
+    holders.reserve(holding.size());
+    for (const auto f : holding) {
+        holders.push_back(ws_.files.path(f));
+    }
+    ws_.candidates_examined += holders.size();
+    const auto r = ws_.csharp.scope(ws_.files.path(file_), space, holders);
+    ws_.csharp_answers.scope.emplace(key, r);
+    return r;
+}
+
+Tri Lookup::csharp_sees(SymRef e) {
+    const auto& defs = rec(e.file).surface().defs;
+    // Another assembly sees it only when it and every type around it are public.
+    bool own_assembly = defs.visibility[e.def] != extract::Visibility::public_;
+    for (auto p = defs.parent[e.def]; p != extract::kNone && !own_assembly; p = defs.parent[p]) {
+        own_assembly =
+            defs.kind[p] != DefKind::module && defs.visibility[p] != extract::Visibility::public_;
+    }
+    auto& cache = own_assembly ? ws_.csharp_answers.sees_internal : ws_.csharp_answers.sees;
+    const auto key = (std::uint64_t{file_} << 32U) | e.file;
+    if (const auto it = cache.find(key); it != cache.end()) {
+        return it->second;
+    }
+    const auto r = ws_.csharp.visible(ws_.files.path(file_), ws_.files.path(e.file), own_assembly);
+    cache.emplace(key, r);
+    return r;
 }
 
 void Lookup::kotlin_unseen_extension(Outcome& o) {

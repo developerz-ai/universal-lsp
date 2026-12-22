@@ -230,6 +230,13 @@ struct TypeAttributeRule {
     bool writes = false;
 };
 
+/// A value type and its methods that change the value in place (Swift's
+/// `Array` and `append`).
+struct TypeMutatingRule {
+    std::string type;
+    std::vector<std::string> methods;
+};
+
 struct TypeRuleTables {
     std::string style;
     std::vector<TypeNodeRule> nodes;
@@ -264,6 +271,7 @@ struct TypeRuleTables {
     /// A class's methods read its fields and properties without `this`.
     bool bare_members = false;
     bool properties_apart = false;
+    std::vector<TypeMutatingRule> mutating;
 };
 
 struct Rules {

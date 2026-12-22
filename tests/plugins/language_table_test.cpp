@@ -82,7 +82,7 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
                  class_factories, visibility_calls, ancestor_calls, attributes, never,
                  returns_receiver, rebinds_self, implicit_parameters, self_name, closed_classes,
                  strict_arity, open_classes, agreeing_writes, self_calls, static_receivers,
-                 bare_members, properties_apart] = tables;
+                 bare_members, properties_apart, mutating] = tables;
     std::string out = style;
     frame(out, std::to_string(nodes.size()));
     for (const auto& rule : nodes) {
@@ -149,6 +149,13 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
         frame(out, call);
         frame(out, prefix);
         frame(out, std::to_string((reads ? 1 : 0) + (writes ? 2 : 0)));
+    }
+    if (!mutating.empty()) { // absent, a table hashes what it did before them
+        frame(out, std::to_string(mutating.size()));
+        for (const auto& [type, methods] : mutating) {
+            frame(out, type);
+            frame_all(out, methods);
+        }
     }
     return out;
 }
@@ -241,6 +248,7 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
     tables.rebinds_self = {"instance_eval"};
     tables.implicit_parameters = {"_1"};
     tables.self_name = "$this";
+    tables.mutating = {{.type = "Array", .methods = {"append", "insert"}}};
     tables.nodes = {{.node = "n0",
                      .role = "binding",
                      .form = "generic",
@@ -281,7 +289,8 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
         "1:15:raise"
         "1:16:freeze1:113:instance_eval1:12:_1"
         "4:list9:Awaitable8:Optional5:Union6:closed5:loose2:::3:new5:$this1:0"
-        "1:211:attr_reader1:@1:111:attr_writer0:1:2";
+        "1:211:attr_reader1:@1:111:attr_writer0:1:2"
+        "1:15:Array1:26:append6:insert";
     EXPECT_EQ(analysis::types::fingerprint(analysis::types::from_plugin(tables)), expected);
     EXPECT_EQ(type_bytes(tables), expected) << "the transcription above";
 

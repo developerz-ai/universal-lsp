@@ -271,6 +271,9 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                                   .reads = flag_at(*a, "reads"),
                                   .writes = flag_at(*a, "writes")});
     }
+    for (const Table* m : tables_at(table, "mutating")) {
+        out.mutating.push_back({.type = text_at(*m, "type"), .methods = strings_at(*m, "methods")});
+    }
     const auto nodes = tables_at(table, "nodes");
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const Table& n = *nodes[i];

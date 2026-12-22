@@ -135,13 +135,14 @@ export const GATE_STEPS: GateStep[] = [
     id: 'test',
     label: 'ctest (dev)',
     tree: 'dev',
-    argv: ['ctest', '--preset', 'dev'],
+    // ctest, in a run of its own that the budget below reads each test's CPU from.
+    argv: ['bun', 'run', 'scripts/ctest.ts', '--preset', 'dev'],
     scope: 'build',
   },
   {
     // One slow test bounds the whole parallel suite (scripts/lib/test-budget.ts).
     id: 'test-budget',
-    label: 'per-test time budget (dev)',
+    label: 'per-test CPU budget (dev)',
     tree: 'dev',
     argv: ['bun', 'run', 'scripts/test-budget.ts'],
     scope: 'build',

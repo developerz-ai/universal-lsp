@@ -66,6 +66,8 @@ jobs:
       ulsp_tag: ${{ steps.release.outputs.release_created && steps.release.outputs.tag_name || '' }}
       graph_lite_tag: ${{ steps.release.outputs['graph-lite--release_created'] && steps.release.outputs['graph-lite--tag_name'] || '' }}
     steps:
+      # release-please 17.6.0. scripts/release/commit-message.ts ports its commit parsing:
+      # a bump re-reads build/src/commit.js against it.
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
         with:

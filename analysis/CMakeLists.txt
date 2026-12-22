@@ -65,6 +65,7 @@ add_library(ulsp_analysis STATIC
     src/parse/lua_pattern.cpp
     src/parse/parent_cache.cpp
     src/parse/parser_pool.cpp
+    src/parse/query_predicates.cpp
     src/parse/query_runner.cpp
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp
@@ -97,6 +98,10 @@ add_library(ulsp_analysis STATIC
     src/resolve/extensions.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
+    src/resolve/csharp_projects.cpp
+    src/resolve/msbuild.cpp
+    src/resolve/msbuild_items.cpp
+    src/resolve/xml.cpp
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp

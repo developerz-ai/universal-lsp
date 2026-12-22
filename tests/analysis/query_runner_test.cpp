@@ -92,6 +92,20 @@ TEST_F(QueryRunner, NeovimPredicatesTheBreadthGrammarsShip) {
               (V{"ALPHA_1", "beta"}));
 }
 
+TEST_F(QueryRunner, HasAncestorThroughSkipsOneNodeTypeOnly) {
+    // The first ancestor not of the first type is of one of the rest: `a()()`
+    // and `b()` stand in their statements, `c()` in an assignment, `e()` in an
+    // argument list.
+    using V = std::vector<std::string>;
+    EXPECT_EQ(names(R"(((call function: (identifier) @name) @_c)"
+                    R"( (#has-ancestor-through? @_c call expression_statement)))",
+                    "a()()\nb()\nx = c()\nd(e())\n"),
+              (V{"a", "b", "d"}));
+    EXPECT_THROW(
+        CompiledQuery(lang().ts_language(), R"(((call) @c (#has-ancestor-through? @c call)))", "q"),
+        ulsp::core::ConfigError);
+}
+
 TEST(LuaPattern, TranslatesToAnEquivalentRegex) {
     EXPECT_EQ(parse::lua_pattern_to_regex("^[%u@][%u%d_]+$"), "^[A-Z@][A-Z0-9_]+$");
     EXPECT_EQ(parse::lua_pattern_to_regex("[-][-][-][%s]*@"), R"([-][-][-][\s]*@)");

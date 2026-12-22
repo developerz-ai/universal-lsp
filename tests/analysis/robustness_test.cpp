@@ -69,11 +69,24 @@ private:
     std::jthread timer_;
 };
 
+/// What the first file of a language does before it is parsed, and no request stops: 3.5 s
+/// of processor time for Swift under ASan, 15 s of wall time beside six other builds.
+void compile_queries(const parse::Language& language) {
+    const ulsp::core::ArenaScope scope;
+    ASSERT_TRUE(extract::extract_file_facts(language, "x\n",
+                                            {.registry = &parse::LanguageRegistry::builtin(),
+                                             .stop = {},
+                                             .scratch = scope.resource(),
+                                             .skip = kParseAnything})
+                    .has_value());
+}
+
 /// Extracts under the budget and checks what comes back: FileFacts, or
 /// Cancelled when the budget ran out — and then soon after it did.
 void expect_survives(const parse::Language& language, std::string_view text,
                      const extract::SkipPolicy& skip = kParseAnything,
                      std::chrono::seconds budget = kBudget) {
+    compile_queries(language);
     const Deadline deadline(budget);
     const ulsp::core::ArenaScope scope;
     const auto start = std::chrono::steady_clock::now();

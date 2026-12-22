@@ -50,18 +50,19 @@ std::uint32_t owner_row(const FileFacts& f, std::uint32_t member) {
     return kNone;
 }
 
-// `Foo` in TypeScript's `Foo[]`, `Foo<T>[]` and `Foo["key"]`: what has the
-// annotation is no Foo. From the tree: a comment may stand before the bracket.
+// `Foo` in TypeScript's `Foo[]`, `Foo<T>[]`, `Foo["key"]` and Swift's `[K: Foo]`
+// (`K:` names no variable): what has the annotation is no Foo. From the tree: a
+// comment may stand before the bracket.
 bool element_of(TSNode type) {
     auto parent = parse::parent_of(type);
     const auto wraps = [](std::string_view kind) {
-        return kind == "generic_type" || kind == "nested_type_identifier";
+        return kind == "generic_type" || kind == "nested_type_identifier" || kind == "user_type";
     };
     while (!ts_node_is_null(parent) && wraps(ts_node_type(parent))) {
         parent = parse::parent_of(parent);
     }
     const std::string_view around = ts_node_is_null(parent) ? "" : ts_node_type(parent);
-    return around == "array_type" || around == "lookup_type";
+    return around == "array_type" || around == "lookup_type" || around == "dictionary_type";
 }
 
 // `Foo` in Kotlin's `vararg x: Foo` and Python's `*x: Foo`, `**x: Foo`: the

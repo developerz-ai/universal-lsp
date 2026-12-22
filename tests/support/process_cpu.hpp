@@ -7,6 +7,7 @@
 // must reach no suite that includes this.
 
 #include <stdexcept>
+#include <utility>
 
 namespace ulsp::test {
 
@@ -18,5 +19,21 @@ public:
 
 /// Throws ProcessCpuError when the platform cannot say.
 double process_cpu_seconds();
+
+/// Processor seconds one call of `run` costs, averaged over as many calls as fill
+/// `at_least` seconds. A ratio test compares two of these: Windows counts processor time in
+/// 15.6 ms ticks, so a single cheap call reads 0 there and any ratio over it is noise.
+template <class Run>
+double cpu_seconds_per_call(Run&& run, double at_least = 0.2) {
+    int calls = 0;
+    const double start = process_cpu_seconds();
+    double spent = 0;
+    do {
+        std::forward<Run>(run)();
+        ++calls;
+        spent = process_cpu_seconds() - start;
+    } while (spent < at_least);
+    return spent / calls;
+}
 
 } // namespace ulsp::test

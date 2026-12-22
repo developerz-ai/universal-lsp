@@ -13,18 +13,20 @@ import { scratchDir } from './scratch.ts';
  * cores for most of it. A budget checked on every run is what stops the next
  * one landing unnoticed: green is green, and nobody reads the timings.
  *
- * Read from what ctest already writes: Testing/Temporary/LastTest.log, the
- * times of the last run.
+ * Read from the gate's own ctest run (scripts/ctest.ts): its tests, their
+ * wall times, and the CPU each burned in it (ctest-cpu.ts).
  *
  * JUDGED ON CPU TIME: a suite run's wall time is the test's own work plus
  * whatever it waited on — cores its siblings held at -j nproc, another
  * checkout's build, a disk journal stalled by a neighbour's fsyncs. The
  * evidence: the eight identical TruncationSweep shards (#157) took 2-10 s when
- * they started first and 0.04-0.3 s after, the same work 100x apart. So a test
- * over the budget in the suite is run again by itself and judged by the CPU
- * time it burned (user + system, from rusage): what the test COSTS. Wall time
- * stays only as a hang guard, WALL_GUARD_SECONDS, far looser. A test that
- * burns the core fails every time; one that only waited never does.
+ * they started first and 0.04-0.3 s after, the same work 100x apart. Nor does
+ * wall time bound CPU: a test on four threads for 3 s burns 12 s (#393). So
+ * the screen is the CPU each test burned in the suite run, and a test over
+ * the budget there is run again by itself and judged by the CPU time it burns
+ * alone (user + system, from rusage): what the test COSTS. Wall time stays
+ * only as a hang guard, WALL_GUARD_SECONDS, far looser. A test that burns the
+ * core fails every time; one that only waited never does.
  */
 
 /**
@@ -34,6 +36,9 @@ import { scratchDir } from './scratch.ts';
  */
 export const BUDGET_SECONDS = 10;
 
+/** Most runs alone of one CPU overrun; its cheapest decides. */
+export const ALONE_RUNS = 3;
+
 /**
  * Tests allowed over the budget, by exact ctest name, each with the reason its
  * cost IS the property under test. Per test, never per suite: a suite-wide
@@ -42,35 +47,9 @@ export const BUDGET_SECONDS = 10;
 export const EXEMPT: Record<string, string> = {
   'engine_daemon_idle_test.DaemonIdleTest.FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmallHeap':
     'measures whether the idle daemon wakes at all, over two real 2.5 s quiet windows',
+  'engine_mcp_memory_test.McpMemoryTest.TheSoakOpMixPlateausTheLiveHeapAndWritesNoCheckpointPerEdit':
+    'a leak is found by its span: 180 rounds of the whole tool mix put a 16 KiB retained allocation under the 256 B a round it must catch',
 };
-
-/**
- * name → seconds, in run order. Throws on a log that holds no timings.
- *
- * ctest writes a test's `Test time` line after its output, so within one
- * test's block the LAST such line is ctest's: one the test printed itself
- * comes earlier and is overwritten.
- */
-export function parseLastTestLog(text: string): Map<string, number> {
-  const times = new Map<string, number>();
-  let current: string | undefined;
-  for (const line of text.split('\n')) {
-    const test = /^\d+\/\d+ Test: (.+)$/.exec(line);
-    if (test) {
-      current = test[1];
-      continue;
-    }
-    const time = /^Test time =\s*([\d.]+) sec$/.exec(line);
-    if (time && current !== undefined) times.set(current, Number(time[1]));
-  }
-  if (times.size === 0) {
-    throw new Error(
-      'LastTest.log holds no test timings: run `ctest --preset dev` first. ' +
-        'An empty run proves nothing about the budget.',
-    );
-  }
-  return times;
-}
 
 export interface TestCommand {
   argv: string[];
@@ -80,7 +59,7 @@ export interface TestCommand {
 /**
  * The command and directory ctest has REGISTERED for `name`, from the output
  * of `ctest --show-only=json-v1`: what the build defined, never what a test's
- * output in LastTest.log could imitate. Undefined when ctest lists no such test.
+ * output could imitate. Undefined when ctest lists no such test.
  *
  * A test with no directory of its own gets the one of the CTestTestfile.cmake that
  * names it. Listed from a `copy` of those files, that is mapped back to `build`.
@@ -112,7 +91,7 @@ export function registeredCommand(
 
 export interface Overrun {
   name: string;
-  /** Its time in the suite run: wall for ctest, CPU for the script tests. */
+  /** Its CPU in the suite run; its wall time there for a test whose CPU no one recorded. */
   seconds: number;
 }
 
@@ -165,27 +144,42 @@ export function describeOverrun(
 
 /**
  * Every unexempt test over the budget in the suite run AND, run alone by
- * `measure`, over it in CPU time or over the wall hang guard. Slowest in the
+ * `measure` (up to ALONE_RUNS times, its cheapest run deciding), over it in CPU
+ * time or over the wall hang guard. Slowest in the
  * suite first. Only suite overruns are re-run, so `times` must bound each
- * test's CPU from above: the CPU it burned in the suite (the script tests), or
- * its wall time where a test runs on one core, as only a single-threaded test
- * cannot burn more CPU than wall time.
+ * test's CPU from above: the CPU it burned in the suite, never its wall time,
+ * which bounds no CPU for a test on several threads. A test whose CPU in the
+ * suite is unknown is named in `unmeasured`, with its suite wall time: each is
+ * run alone whatever that was.
  */
 export async function overBudgetAlone(
   times: Map<string, number>,
   measure: (name: string) => Promise<Measurement>,
   exempt: Record<string, string> = EXEMPT,
   budget: number = BUDGET_SECONDS,
+  unmeasured: Map<string, number> = new Map(),
 ): Promise<AloneOverrun[]> {
   const over: AloneOverrun[] = [];
+  const candidates = [
+    ...overBudget(times, exempt, budget),
+    ...overBudget(unmeasured, exempt, Number.NEGATIVE_INFINITY),
+  ];
   // One at a time: two re-runs side by side would be the load again.
-  for (const { name, seconds } of overBudget(times, exempt, budget)) {
+  for (const { name, seconds } of candidates) {
+    let best: Measurement | undefined;
     let stopped = false;
-    const { wall, cpu } = await measure(name).catch((error: unknown) => {
-      if (!(error instanceof WallGuardError)) throw error;
-      stopped = true;
-      return error.measured;
-    });
+    // A CPU overrun is measured again, up to ALONE_RUNS times, and judged by its cheapest
+    // run: another gate on the machine inflates a sample, never every one. A hang is not.
+    for (let run = 0; run < ALONE_RUNS && !stopped; ++run) {
+      const measured = await measure(name).catch((error: unknown) => {
+        if (!(error instanceof WallGuardError)) throw error;
+        stopped = true;
+        return error.measured;
+      });
+      if (best === undefined || measured.cpu < best.cpu) best = measured;
+      if (stopped || best.cpu <= budget || measured.wall > WALL_GUARD_SECONDS) break;
+    }
+    const { wall, cpu } = best as Measurement;
     if (stopped || cpu > budget || wall > WALL_GUARD_SECONDS)
       over.push({ name, seconds, wall, cpu, stopped, load: loadavg()[0] ?? 0 });
   }

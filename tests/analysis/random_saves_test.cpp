@@ -36,8 +36,11 @@ TEST_P(RandomSaves, LeaveWhatAFreshGraphSays) {
 }
 
 // A `.h` goes from C to C++ and back as its text does, its names and the
-// edges to them with it, whoever includes it.
-TEST(RandomSavesOfHeaders, ChangeLanguageAndLeaveWhatAFreshGraphSays) {
+// edges to them with it, whoever includes it. One ctest entry per seed: all
+// twelve in one were 8 s of CPU, at the per-test budget under load.
+class RandomSavesOfHeaders : public testing::TestWithParam<std::uint32_t> {};
+
+TEST_P(RandomSavesOfHeaders, ChangeLanguageAndLeaveWhatAFreshGraphSays) {
     const test::Project project{
         {"include/shape.h", "struct shape { int sides; };\nint area(struct shape *s);\n"
                             "int scale(int n);\n"},
@@ -48,13 +51,14 @@ TEST(RandomSavesOfHeaders, ChangeLanguageAndLeaveWhatAFreshGraphSays) {
         {"src/box.cpp", "#include \"../include/box.h\"\nnamespace box {\n"
                         "int Box::area() const { return scale(2); }\n}\n"
                         "int use() { box::Box b; return b.grow(1) + b.area(); }\n"}};
-    for (std::uint32_t seed = 1; seed <= 12; ++seed) {
-        test::RandomSaves saves(project, seed);
-        for (int edit = 0; edit < 60; ++edit) {
-            ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
-        }
+    const std::uint32_t seed = GetParam();
+    test::RandomSaves saves(project, seed);
+    for (int edit = 0; edit < 60; ++edit) {
+        ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(Seeds, RandomSavesOfHeaders, testing::Range(1U, 13U));
 
 // Imports of one block, one inline module and one class, names that get another one
 // on the way, globs both ways: what a file depends on reaches through all of them.

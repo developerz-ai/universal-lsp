@@ -61,17 +61,21 @@ Resolver::Resolver(const parse::LanguageRegistry& languages, std::string root)
 Resolver::~Resolver() = default;
 
 bool Resolver::is_config(std::string_view path) noexcept {
-    return ProjectConfig::is_config(path);
+    return ProjectConfig::is_config(path) || CSharpProjects::is_config(path);
 }
 
 core::Result<bool> Resolver::set_config(std::string_view path, std::string_view content) {
     all_dirty_ = true;
-    return ws_->config.set(path, content);
+    return restore_config(path, content);
 }
 
 void Resolver::remove_config(std::string_view path) {
     all_dirty_ = true;
-    ws_->config.remove(path);
+    if (CSharpProjects::is_config(path)) {
+        ws_->csharp.remove(path);
+    } else {
+        ws_->config.remove(path);
+    }
 }
 
 FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource> facts) {
@@ -163,7 +167,8 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSourc
 }
 
 core::Result<bool> Resolver::restore_config(std::string_view path, std::string_view content) {
-    return ws_->config.set(path, content);
+    return CSharpProjects::is_config(path) ? ws_->csharp.set(path, content)
+                                           : ws_->config.set(path, content);
 }
 
 FileResolution Resolver::resolution(FileId file) const {
@@ -260,6 +265,7 @@ void Resolver::resolve(const EdgeSink& sink) {
     ws_->cpp_units.clear();
     ws_->cpp_functions.clear();
     ws_->cpp_one_std.reset();
+    ws_->csharp_answers = {};
     if (all_dirty_) {
         all_dirty_ = false;
         for (FileId f = 0; f < file_end(); ++f) {

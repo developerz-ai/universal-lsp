@@ -152,42 +152,41 @@ TEST(CSharpProjectUpdates, AnUpdateFindsItsItemsByValue) {
         CSharpProjects p;
         EXPECT_TRUE(p.set("A/A.csproj", sdk("<ItemGroup>" + body + "</ItemGroup>")));
         EXPECT_EQ(p.scope("A/App.cs", "N0", {}), Tri::maybe); // links
-        const auto start = ulsp::test::process_cpu_seconds();
-        for (int q = 0; q < 4; ++q) {
-            EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::no);
-        }
-        return ulsp::test::process_cpu_seconds() - start;
+        return ulsp::test::cpu_seconds_per_call(
+            [&] { EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::no); });
     };
     const double few = cpu_seconds(1000);
     const double many = cpu_seconds(8000);
     // Linear, 8x the items cost 8x; scanning the items before each update measured 64x.
-    EXPECT_LE(many, (16 * few) + 0.05)
-        << "8000 items cost " << many << " s of CPU, 1000 cost " << few << " s";
+    EXPECT_LE(many, 16 * few) << "8000 items cost " << many << " s of CPU, 1000 cost " << few
+                              << " s";
 }
 
 // N projects each reference `../Shared/*.csproj`, a folder of one project: the glob's
 // fixed directory narrows the projects it is matched against, so linking is linear, not
 // N*N. Measured in CPU time.
 TEST(CSharpProjectUpdates, AGlobReferenceIsMatchedOnlyUnderItsFixedDirectory) {
+    // Setting the projects and the first question, which links them: both linear when
+    // linking is, so the unit repeated is the whole of it.
     const auto cpu_seconds = [](int projects) {
-        CSharpProjects p;
-        EXPECT_TRUE(p.set("Shared/Lib.csproj", sdk("")));
-        for (int i = 0; i < projects; ++i) {
-            const auto n = "P" + std::to_string(i);
-            EXPECT_TRUE(p.set(n + "/" + n + ".csproj",
-                              sdk("<ItemGroup><Compile Include=\"../Common/Caller.cs\" />"
-                                  "<ProjectReference Include=\"../Shared/*.csproj\" />"
-                                  "</ItemGroup>")));
-        }
-        const auto start = ulsp::test::process_cpu_seconds();
-        EXPECT_EQ(p.visible("Common/Caller.cs", "Shared/X.cs", false), Tri::yes); // links
-        return ulsp::test::process_cpu_seconds() - start;
+        return ulsp::test::cpu_seconds_per_call([projects] {
+            CSharpProjects p;
+            EXPECT_TRUE(p.set("Shared/Lib.csproj", sdk("")));
+            for (int i = 0; i < projects; ++i) {
+                const auto n = "P" + std::to_string(i);
+                EXPECT_TRUE(p.set(n + "/" + n + ".csproj",
+                                  sdk("<ItemGroup><Compile Include=\"../Common/Caller.cs\" />"
+                                      "<ProjectReference Include=\"../Shared/*.csproj\" />"
+                                      "</ItemGroup>")));
+            }
+            EXPECT_EQ(p.visible("Common/Caller.cs", "Shared/X.cs", false), Tri::yes); // links
+        });
     };
     const double few = cpu_seconds(100);
     const double many = cpu_seconds(800);
     // Linear, 8x the projects cost 8x; matching every project measured 64x.
-    EXPECT_LE(many, (16 * few) + 0.05)
-        << "800 projects cost " << many << " s of CPU, 100 cost " << few << " s";
+    EXPECT_LE(many, 16 * few) << "800 projects cost " << many << " s of CPU, 100 cost " << few
+                              << " s";
     // What the narrowing must keep: a nested folder under `**`, a glob in the folder.
     CSharpProjects g;
     EXPECT_TRUE(g.set("Shared/Deep/Lib.csproj", sdk("")));

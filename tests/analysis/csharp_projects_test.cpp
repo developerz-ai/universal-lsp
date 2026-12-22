@@ -280,17 +280,15 @@ TEST(CSharpProjects, SeeingThroughAReferenceDoesNotScanEveryProject) {
                                   "</ItemGroup>")));
         }
         EXPECT_EQ(p.visible("Shared/Caller.cs", "Z/X.cs", false), Tri::yes); // links
-        const auto start = ulsp::test::process_cpu_seconds();
-        for (int i = 0; i < 5; ++i) {
-            EXPECT_EQ(p.visible("Shared/Caller.cs", "Z/X.cs", false), Tri::yes);
-        }
-        return ulsp::test::process_cpu_seconds() - start;
+        return ulsp::test::cpu_seconds_per_call(
+            [&] { EXPECT_EQ(p.visible("Shared/Caller.cs", "Z/X.cs", false), Tri::yes); });
     };
-    const double few = cpu_seconds(50);
-    const double many = cpu_seconds(400);
+    // 200 and up, past where the projects fit in cache: 50 against 100 costs 3x on its own.
+    const double few = cpu_seconds(200);
+    const double many = cpu_seconds(1600);
     // Linear, 8x the projects cost 8x; the scan this replaced measured 64x.
-    EXPECT_LE(many, (16 * few) + 0.05)
-        << "400 projects cost " << many << " s of CPU, 50 cost " << few << " s";
+    EXPECT_LE(many, 16 * few) << "1600 projects cost " << many << " s of CPU, 200 cost " << few
+                              << " s";
 }
 
 TEST(MsBuildGlob, ALongPatternOrPathIsBoundedNotRecursedInto) {

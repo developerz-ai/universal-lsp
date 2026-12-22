@@ -97,7 +97,10 @@ async function approve(listings: Listing[] | Record<number, Listing[]>, prs = [7
     ].join('\n'),
   );
   writeFileSync(join(dir, 'sleep'), '#!/bin/sh\n');
-  for (const bin of ['gh', 'sleep']) chmodSync(join(dir, bin), 0o755);
+  // The step polls `seq 30` times; three polls cover every listing here, and polling out
+  // after three is the same path as after thirty, at a tenth of the fake gh's processes.
+  writeFileSync(join(dir, 'seq'), `#!/bin/sh\nprintf '%s\\n' 1 2 3\n`);
+  for (const bin of ['gh', 'sleep', 'seq']) chmodSync(join(dir, bin), 0o755);
   const proc = Bun.spawn(['bash', '-c', step?.run ?? 'exit 99'], {
     env: {
       PATH: `${dir}:${process.env.PATH}`,
@@ -174,7 +177,7 @@ describe("the release PR's held runs", () => {
   });
 
   // #7 fails at its first poll (a run naming two PRs); #8 is whole at once. Polling out is
-  // 'names the workflow that never appeared': 30 polls of a fake gh are seconds of CPU.
+  // 'names the workflow that never appeared': each poll of the fake gh is several processes.
   it('goes on to the next release PR when one fails, then fails', async () => {
     const shared = { pull_requests: [{ number: 7 }, { number: 9 }] };
     const { code, out, approved } = await approve(

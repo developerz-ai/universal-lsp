@@ -18,9 +18,27 @@ const LISTS = ['add_library', 'add_executable', 'target_sources', 'ulsp_add_test
 const OPENS = /^(?:if|foreach|while|function|macro)$/i;
 const CLOSES = /^end(?:if|foreach|while|function|macro)$/i;
 
+/** What each argument of `ulsp_add_test` may hold in a suite that builds alike everywhere. */
+const PLAIN: Record<string, RegExp> = {
+  SOURCES: SOURCE,
+  LINK: /^(?:(?:ulsp|vendor|graph-lite)::[\w-]+|(?:ulsp|graph_lite|analysis)_\w+)$/,
+  LABELS: /^\w+$/,
+  PROCESSORS: /^\d+$/,
+  SERIAL: /^$/,
+};
+
+/** Of `(name SOURCES ... LINK ...)`: only sources, and only our own targets to link? */
+function plain(args: readonly string[]): boolean {
+  let key = '';
+  return args.slice(2, -1).every((word) => {
+    if (word in PLAIN) key = word;
+    return word === key || (PLAIN[key]?.test(word) ?? false);
+  });
+}
+
 interface Command {
   text: string;
-  /** The suite it registers, outside every block. */
+  /** The suite it registers, outside every block and with nothing one system alone may lack. */
   suite?: string;
 }
 
@@ -43,7 +61,8 @@ function commands(text: string): Command[] {
     else if (CLOSES.test(name)) blocks--;
     const listed = blocks === 0 && LISTS.includes(name);
     const kept = listed ? args.filter((word) => !SOURCE.test(word)) : args;
-    const suite = listed && name === 'ulsp_add_test' ? { suite: args[1] as string } : {};
+    const suite =
+      listed && name === 'ulsp_add_test' && plain(args) ? { suite: args[1] as string } : {};
     found.push({ text: [name, ...kept].join(' '), ...suite });
   }
   return found;
@@ -54,7 +73,10 @@ export const buildRules = (text: string): string =>
     .map((command) => command.text)
     .join('\n');
 
-/** Do both say the same, but for a suite only one of them registers? */
+/**
+ * Do both say the same, but for a plain suite only one of them registers? A library of one
+ * system's, a variable or a generator expression among its arguments makes it a rule.
+ */
 export function sameRules(before: string, after: string): boolean {
   const [was, is] = [commands(before), commands(after)];
   const said = (mine: Command[], other: Command[]) => {

@@ -7,7 +7,7 @@
  * READ FROM THE CONTENT, both sides of it; a side that cannot be read is a change.
  */
 import { UNKNOWN_BASE } from './affected.ts';
-import { buildRules } from './cmake-rules.ts';
+import { sameRules } from './cmake-rules.ts';
 import { run } from './cmd.ts';
 import { filesAt, REPO_ROOT } from './git.ts';
 
@@ -30,16 +30,19 @@ function portabilityJob(yaml: string): string {
   }
 }
 
-/** How to read what `path` says to a cell; undefined for a file any change of which it sees. */
-const sayingOf = (path: string) =>
-  path === CI ? portabilityJob : path.endsWith('CMakeLists.txt') ? buildRules : undefined;
+const sameCells = (before: string, after: string) =>
+  portabilityJob(before) === portabilityJob(after);
+
+/** Do both sides of `path` say the same to a cell? undefined: it sees any change of that file. */
+const comparison = (path: string) =>
+  path === CI ? sameCells : path.endsWith('CMakeLists.txt') ? sameRules : undefined;
 
 export function seenOffLinux(changed: readonly string[], before: Tree, after: Tree): string[] {
   return changed.filter((path) => {
-    const saying = sayingOf(path);
-    if (saying === undefined) return true;
+    const same = comparison(path);
+    if (same === undefined) return true;
     const [was, is] = [before(path), after(path)];
-    return was === undefined || is === undefined || saying(was) !== saying(is);
+    return was === undefined || is === undefined || !same(was, is);
   });
 }
 
@@ -52,6 +55,6 @@ export async function portableChange(
   if (changed.includes(UNKNOWN_BASE)) return [...changed];
   const fork = await run(['git', 'merge-base', baseRef, 'HEAD'], root);
   if (fork.code !== 0) return [...changed];
-  const read = (ref: string) => filesAt(ref, changed.filter(sayingOf), root);
+  const read = (ref: string) => filesAt(ref, changed.filter(comparison), root);
   return seenOffLinux(changed, await read(fork.stdout.trim()), await read('HEAD'));
 }

@@ -10,9 +10,12 @@
  * THE TRUST BOUNDARY, held here: main's caches hold only work main's own runs did. `fetch`
  * refuses to run for any event but a pull request, so nothing a pull request made (an earlier
  * push may hold code no reviewer saw) can be laid in a directory main then saves; main
- * compiles and lints its own (ci.yml `fill`, `tidy`). Within one pull request a donor is the
- * same branch's earlier run, and even so only its regular files are laid: a link or a device
- * in an archive stays in the staging directory.
+ * compiles and lints its own (ci.yml `fill`, `tidy`). Within one pull request a donor is a run of
+ * a commit the head still holds (donor-runs.ts), and even so only cache entries are laid, known
+ * by name (ENTRY): never a configuration, which could name a command for the compiler cache to
+ * run, nor a link or a device. The jobs that take entries also read no configuration from the
+ * cache directory (CCACHE_CONFIGPATH in ci.yml). An entry's content is the donor's word: who can
+ * push to the branch can forge a result for the checks of this pull request, and of nothing else.
  *
  *   handover.ts fetch <dir> <artifact>                 lay the newest donor's files over <dir>
  *   handover.ts pack <dir> <out> [--keep] [--own]      what this job added to <dir>
@@ -58,14 +61,21 @@ interface Before {
 
 export class HandoverError extends Error {}
 
-/** Every file under `dir` but ccache's bookkeeping: counters true of one directory only. */
+/**
+ * All that is handed on: a compiled result or a manifest as ccache names one, two to four
+ * directories deep (4.9: a hash and `R` or `M`; 4.14: a hash alone), and a clang-tidy verdict
+ * (tidy-cache.ts). Not what else ccache keeps there: its configuration, counters and locks.
+ */
+const ENTRY = /^(?:[0-9a-f]\/(?:[0-9a-f]\/){1,3}[0-9a-v]{20,}[RM]?|[0-9a-f]{32}\.json)$/;
+
+/** Every entry under `dir`. */
 function filesIn(dir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
     .map((file) => file.replaceAll('\\', '/'))
-    .filter((file) => !/(?:^|\/)(?:stats|CACHEDIR\.TAG|lock|tmp)(?:\/|$)/.test(file))
+    .filter((file) => ENTRY.test(file))
     .sort();
 }
 
@@ -94,21 +104,21 @@ async function fetch(dir: string, pattern: string): Promise<void> {
 }
 
 /**
- * Copies the regular files under `from` into `to`; returns how many entries were not one.
+ * Copies the cache entries under `from` into `to`; returns how many files were none.
  * `laid` holds the time of each file this donor gave already: the first clang-tidy shard hands
  * on what its own donor gave, so an old verdict and the new one of the shard that made it come
  * in two artifacts, in whatever order the directory lists them.
  */
-function layRegular(from: string, to: string, laid: Map<string, number>): number {
+function layEntries(from: string, to: string, laid: Map<string, number>): number {
   let refused = 0;
   for (const entry of readdirSync(from, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue;
-    if (!entry.isFile()) {
+    const source = join(entry.parentPath, entry.name);
+    const file = source.slice(from.length + 1).replaceAll('\\', '/');
+    if (!entry.isFile() || !ENTRY.test(file)) {
       refused++;
       continue;
     }
-    const source = join(entry.parentPath, entry.name);
-    const file = source.slice(from.length + 1);
     const { atime, mtime } = statSync(source);
     if ((laid.get(file) ?? Number.NEGATIVE_INFINITY) >= mtime.getTime()) continue;
     laid.set(file, mtime.getTime());
@@ -141,11 +151,11 @@ async function lay(dir: string, pattern: string): Promise<void> {
         console.log(`::warning::${artifact} of run ${donor} does not unpack: ${unpacked.stderr}`);
         continue;
       }
-      const refused = layRegular(staging.dir, dir, laid);
+      const refused = layEntries(staging.dir, dir, laid);
       console.log(`${artifact}: from run ${donor}`);
       if (refused > 0)
         console.log(
-          `::warning::${artifact} of run ${donor}: ${refused} ${refused === 1 ? 'entry that is' : 'entries that are'} not a regular file left out`,
+          `::warning::${artifact} of run ${donor}: ${refused} ${refused === 1 ? 'file that is' : 'files that are'} no cache entry left out`,
         );
     }
     if (artifacts.length > 0) return;

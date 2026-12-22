@@ -359,6 +359,28 @@ describe('reference checks', () => {
     expect(inventoryProblems(doc, inventory, '/repo')).toHaveLength(2);
   });
 
+  it('asks both shards for a test that two suites compile and neither registers', () => {
+    const doc = '## Contract\n| 1 | `tests/shared_test.cpp::S.Gone` |';
+    const graph = buildGraph(
+      [
+        ...['a', 'b'].flatMap((name) => [
+          `build tests/${name}.cpp.o: CXX /repo/tests/shared_test.cpp`,
+          `build tests/${name}_test: LINK tests/${name}.cpp.o`,
+        ]),
+        'build all: phony tests/a_test tests/b_test\n',
+      ].join('\n'),
+    );
+    for (const other of ['a_test', 'b_test']) {
+      const inventory = {
+        backtraceGraph: { files: [], nodes: [] },
+        tests: [{ name: `${other}_NOT_BUILT`, backtrace: null }],
+      };
+      const unbuilt = unbuiltSources(inventory, graph, '/repo');
+      const problems = inventoryProblems(doc, inventory, '/repo', new Map(), unbuilt);
+      expect({ other, problems: problems.length }).toEqual({ other, problems: 1 });
+    }
+  });
+
   it('requires an enabled mapped CTest', () => {
     const doc = '## Contract\n| 1 | `tests/CMakeLists.txt::mapped` |';
     const backtraceGraph = { files: ['tests/CMakeLists.txt'], nodes: [{ file: 0 }] };

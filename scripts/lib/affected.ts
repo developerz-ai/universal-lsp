@@ -74,12 +74,10 @@ export const MACOS_SOURCES = [
 
 /**
  * How the C++ is built: the CMake files and the pinned third-party code. A change here can break
- * one platform's build alone. Not the registration of the suites a pull request's cells leave
- * out (suite-shards.ts, platformNeutral).
+ * one platform's build alone. Not tests/plugins/<language>/: those are samples of the language.
  */
 const isBuildInput = (file: string): boolean =>
-  (/(?:^|\/)CMakeLists\.txt$|\.cmake$/.test(file) &&
-    !/^tests\/(?:analysis|plugins)\//.test(file)) ||
+  (/(?:^|\/)CMakeLists\.txt$|\.cmake$/.test(file) && !/^tests\/plugins\/[^/]+\//.test(file)) ||
   ['CMakePresets.json', 'cmake/', 'third_party/'].some((path) => file.startsWith(path));
 
 /**

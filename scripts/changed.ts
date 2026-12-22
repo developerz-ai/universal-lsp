@@ -106,6 +106,10 @@ async function donors(event: CiEvent): Promise<number[]> {
       branch: pull.head.ref,
       repository: pull.head.repo.id,
       run: Number(process.env.GITHUB_RUN_ID),
+      // The checkout is the merge commit: its second parent is the pull request's head. A commit
+      // that was pushed over is not in the checkout, and git's refusal is a no.
+      holds: async (sha) =>
+        (await run(['git', 'merge-base', '--is-ancestor', sha, 'HEAD^2'])).code === 0,
     });
   } catch (error) {
     console.log(`::warning::cannot list this pull request's earlier runs: ${error}`);

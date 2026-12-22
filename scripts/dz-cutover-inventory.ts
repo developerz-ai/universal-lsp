@@ -4,7 +4,7 @@ import {
   type BuildGraph,
   buildGraph,
   defaultOutputs,
-  sourcesOf,
+  ownSources,
   targetOf,
 } from './lib/build-graph.ts';
 import { run } from './lib/cmd.ts';
@@ -101,8 +101,10 @@ export async function compiledSources(
 }
 
 /**
- * The sources of the suites this tree has not built: ctest lists one as `<suite>_NOT_BUILT`,
- * none of its tests. In CI another shard of the suite builds it, and answers for them there.
+ * The sources that only suites this tree has not built compile: ctest lists such a suite as
+ * `<suite>_NOT_BUILT`, none of its tests. In CI another shard builds it, and answers for them
+ * there. Not a source that a suite built here compiles too: each of two such shards would leave
+ * a test that neither registers to the other.
  */
 export function unbuiltSources(
   inventory: CtestInventory,
@@ -114,12 +116,13 @@ export function unbuiltSources(
       .filter(({ name }) => name.endsWith('_NOT_BUILT'))
       .map(({ name }) => name.slice(0, -'_NOT_BUILT'.length)),
   );
-  return new Set(
+  const sources = (built: boolean) =>
     defaultOutputs(graph)
-      .filter((output) => unbuilt.has(targetOf(output)))
-      .flatMap((output) => sourcesOf(graph, output))
-      .map((file) => slash(relative(root, resolve(root, 'build/dev', file)))),
-  );
+      .filter((output) => built !== unbuilt.has(targetOf(output)))
+      .flatMap((output) => ownSources(graph, output))
+      .map((file) => slash(relative(root, resolve(root, 'build/dev', file))));
+  const here = new Set(sources(true));
+  return new Set(sources(false).filter((file) => !here.has(file)));
 }
 
 export function inventoryProblems(

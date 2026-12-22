@@ -15,6 +15,8 @@
  * added one test linted all 385 headers again, a quarter of a full run. Here the choice is ours
  * (`standIn`), and the file keys on the flags it was linted with.
  */
+import { resolve } from 'node:path';
+
 import { argvOf, type CompileCommand } from './compile-commands.ts';
 
 export class TidyDbError extends Error {}
@@ -49,7 +51,8 @@ const stem = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.
 /**
  * The source whose flags lint `file`, which has none, of the repo-relative `sources`: of its
  * subsystem, in the module nearest to its own, one with its name when there is one, else the
- * first by name.
+ * first by name. A file of no subsystem that is built (a scratch file nobody added yet) takes
+ * some source's: with none it would stop the lint of every other file.
  */
 export function standIn(file: string, sources: readonly string[]): string | undefined {
   const wanted = moduleOf(file);
@@ -61,9 +64,10 @@ export function standIn(file: string, sources: readonly string[]): string | unde
     return shared * 1000 - (module.length - shared) * 10 + (stem(source) === stem(file) ? 1 : 0);
   };
   const [subsystem] = file.split('/');
-  return sources
-    .filter((source) => source.split('/')[0] === subsystem)
-    .toSorted((a, b) => near(b) - near(a) || (a < b ? -1 : 1))[0];
+  const own = sources.filter((source) => source.split('/')[0] === subsystem);
+  return (own.length > 0 ? own : sources).toSorted(
+    (a, b) => near(b) - near(a) || (a < b ? -1 : 1),
+  )[0];
 }
 
 /** Flags that name what a compile makes: its stand-in's, not the file's. */
@@ -87,15 +91,17 @@ export function missingEntries(
       const source = standIn(path, sources);
       if (source === undefined)
         throw new TidyDbError(
-          `${path}: the compile database has no source of its subsystem, so nothing says how to ` +
-            'read it. Fix: cmake --preset dev, or teach standIn in scripts/lib/tidy-db.ts',
+          `${path}: the compile database has no source of this tree, so nothing says how to ` +
+            'read it. Fix: cmake --preset dev',
         );
       const entry = known.get(source) as CompileCommand;
       const flags = argvOf(entry).filter(
         (arg, i, argv) =>
           !OUTPUT_FLAGS.includes(arg) &&
           !OUTPUT_FLAGS.includes(argv[i - 1] ?? '') &&
-          !['-c', '-MD', entry.file].includes(arg),
+          !['-c', '-MD'].includes(arg) &&
+          // The source, which a command may name from its own directory.
+          (arg.startsWith('-') || resolve(entry.directory, arg) !== entry.file),
       );
       const file = `${root}/${path}`;
       const language = /\.(?:h|hpp)$/.test(path) ? ['-x', 'c++-header'] : [];

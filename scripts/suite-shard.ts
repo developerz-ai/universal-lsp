@@ -100,10 +100,16 @@ async function build(tree: ShardedTree, chosen: Selection, keepGoing: boolean, f
 async function test(tree: ShardedTree, chosen: Selection, fds: number[]) {
   if (chosen.owns.length === 0 && chosen.build?.length === 0) return 0;
   const plain = ['ctest', '--preset', tree, ...chosen.ctest];
-  const listing = await run([...plain, '-N'], REPO_ROOT, undefined, undefined, fds);
+  const listing = await run(
+    [...plain, '--show-only=json-v1'],
+    REPO_ROOT,
+    undefined,
+    undefined,
+    fds,
+  );
   if (listing.code !== 0) {
     throw new SuiteShardError(
-      `\`${plain.join(' ')} -N\` exited ${listing.code}:\n${listing.stderr}`,
+      `\`${plain.join(' ')} --show-only=json-v1\` exited ${listing.code}:\n${listing.stderr}`,
     );
   }
   const listed = listedTests(listing.stdout);

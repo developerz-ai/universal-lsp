@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'bun:test';
+import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
+import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 import {
   hostProblem,
+  macosDevEnvironment,
   NATIVE_TARGETS,
   parseArgs,
   parseSetOutput,
@@ -91,5 +95,36 @@ describe('native release build', () => {
 
   it('requires the Visual Studio clang, so its STL never meets an older standalone LLVM', () => {
     expect(VS_COMPONENTS).toContain('Microsoft.VisualStudio.Component.VC.Llvm.Clang');
+  });
+});
+
+const tools = Bun.which('ccache') !== null && Bun.which('g++') !== null;
+describe.skipIf(!tools)('the macOS compiler cache', () => {
+  it('misses once the compiler it runs is another behind the same file, whatever `c++` is', async () => {
+    // /usr/bin/c++ is such a file, and so is the launcher of a Clang that Homebrew upgraded.
+    using scratch = scratchDir('ulsp-native-build-');
+    const { dir } = scratch;
+    const compiler = join(dir, 'cxx');
+    await Bun.write(
+      compiler,
+      `#!/bin/sh\n[ "$1" = --version ] && exec cat "${dir}/version"\nexec g++ "$@"\n`,
+    );
+    chmodSync(compiler, 0o755);
+    await Bun.write(join(dir, 'a.cpp'), 'int f() { return 1; }\n');
+    const env = {
+      ...macosDevEnvironment(process.env, 1),
+      CCACHE_DIR: join(dir, 'cache'),
+      CCACHE_CONFIGPATH: join(dir, 'none'),
+    };
+    const misses: string[] = [];
+    for (const version of ['1.0', '1.0', '2.0']) {
+      await Bun.write(join(dir, 'version'), version);
+      await run(['ccache', '--zero-stats'], dir, env);
+      const built = await run(['ccache', compiler, '-c', 'a.cpp', '-o', 'a.o'], dir, env);
+      expect(built.code).toBe(0);
+      const stats = (await run(['ccache', '--print-stats'], dir, env)).stdout;
+      misses.push(/^cache_miss\t(\d+)$/m.exec(stats)?.[1] ?? 'unread');
+    }
+    expect(misses).toEqual(['1', '0', '1']);
   });
 });

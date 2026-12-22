@@ -202,7 +202,9 @@ add_custom_command(
     # active code page, which may not spell the build directory.
     COMMAND ulsp_language_table grammars.spec language_table.inc
     WORKING_DIRECTORY "${_generated}"
-    DEPENDS ulsp_language_table "${_generated}/grammars.spec"
+    # The plugins are text inside ulsp_plugin. Where that is a shared library, the
+    # program is not linked again when it changes: it has to be named here.
+    DEPENDS ulsp_language_table ulsp_plugin "${_generated}/grammars.spec"
     COMMENT "Reading the official plugins into language_table.inc"
     VERBATIM)
 target_sources(ulsp_analysis PRIVATE "${_generated}/language_table.inc")

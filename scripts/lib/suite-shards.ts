@@ -159,8 +159,8 @@ function fill(
 
 /**
  * `suites` split into `total` shards, the costliest as cheap as a simple search finds: the least
- * `most`, tried from an even share upwards, at which filling one shard after the other places
- * every suite. Upwards, not by halves: with more room a shard takes suites that share less, so
+ * `most`, tried upwards from an even share or the costliest suite, at which filling one shard
+ * after the other places every suite. Upwards, not by halves: with more room a shard takes suites that share less, so
  * a split can fit at one limit and not at a higher one. Those made from the most objects go
  * first, so the suites that need the whole engine end up together. `rest` is what shard 1
  * compiles whatever it owns. Every suite lands in exactly one shard whatever the costs say:
@@ -171,14 +171,21 @@ export function partition(
   total: number,
   rest: ReadonlySet<string> = new Set(),
 ): string[][] {
+  if (total > suites.length) {
+    throw new SuiteShardError(
+      `${total} shards of ${suites.length} suite(s): some would run nothing. Fix: ask for fewer`,
+    );
+  }
   const order = [...suites].sort(
     (a, b) =>
       b.objects.size - a.objects.size || b.seconds - a.seconds || (a.name < b.name ? -1 : 1),
   );
   const objects = new Set([...rest, ...order.flatMap((suite) => [...suite.objects])]);
   const all = order.reduce((sum, suite) => sum + suite.seconds, 0) + objects.size * OBJECT_SECONDS;
+  const costliest = order.map(({ seconds, objects: { size } }) => seconds + size * OBJECT_SECONDS);
+  const least = Math.max(all / total, ...costliest);
   // Ends by itself: at `all` the first shard takes every suite.
-  for (let most = all / total; ; most += all / total / 100) {
+  for (let most = least; ; most += least / 100) {
     const shards = fill(order, total, rest, most);
     if (shards !== undefined) return shards;
   }
@@ -255,6 +262,7 @@ export function shardArgv(
 export interface ListedTest {
   name: string;
   command?: string[];
+  properties?: Array<{ name: string; value: unknown }>;
 }
 
 export const listedTests = (json: string): ListedTest[] =>
@@ -266,17 +274,21 @@ export const listedTests = (json: string): ListedTest[] =>
  * `<target>_NOT_BUILT`, and one that discovered no test lists nothing at all: both are a shard
  * that would go green over tests it never ran. Only a test GoogleTest discovered counts, by the
  * filter it runs with: a bare `add_test` may carry the suite's name (`engine_cli_smoke.version`).
+ * And only one that is enabled: ctest lists a DISABLED test and does not run it.
  */
 export function listingProblems(listed: readonly ListedTest[], owns: readonly string[]): string[] {
   const problems = listed
     .filter(({ name }) => name.endsWith('_NOT_BUILT'))
     .map(({ name }) => `${name}: the binary was not built, so none of its tests are registered`);
-  const discovered = listed.filter(({ command }) =>
-    command?.some((word) => word.startsWith('--gtest_filter=')),
+  const discovered = listed.filter(
+    ({ command, properties }) =>
+      command?.some((word) => word.startsWith('--gtest_filter=')) &&
+      !properties?.some(({ name, value }) => name === 'DISABLED' && value === true),
   );
   const seen = new Set(discovered.map(({ name }) => name.split('.')[0]));
   for (const target of owns) {
-    if (!seen.has(target)) problems.push(`${target}: ctest lists no test of this suite`);
+    if (!seen.has(target))
+      problems.push(`${target}: ctest lists no test of this suite that is enabled`);
   }
   return problems;
 }

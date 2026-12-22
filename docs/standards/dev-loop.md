@@ -237,9 +237,16 @@ Where the shortcuts come from, and what holds them:
   base the diff, and so the lanes the PR ran, differ (`scripts/lib/verified-tree.ts`). Any
   doubt runs everything.
 - **The next push of a pull request starts from the last one's results**: compiled objects and
-  clang-tidy verdicts travel as artifacts (`scripts/ci/handover.ts`), after a red run too, and
-  only regular files are laid from them. Each clang-tidy shard hands on its own verdicts; the
-  first also carries the donor's.
+  clang-tidy verdicts travel as artifacts (`scripts/ci/handover.ts`), after a red run too. Each
+  clang-tidy shard hands on its own verdicts; the first also carries the donor's.
+- **What a push may hand on is cache entries, of commits the head still holds.** Forks give and
+  take nothing. A donor whose commit was pushed over is passed by
+  (`scripts/lib/donor-runs.ts`), files are laid by the names of ccache's and clang-tidy's
+  entries, and ccache reads no configuration from its directory (`CCACHE_CONFIGPATH`): a
+  `ccache.conf` there can name a command to run. What is left: who can push to the branch can
+  forge an entry's content, and so a green check of that pull request, from a commit that stays
+  in its list. `main` skips the lanes a green pull request ran, but compiles its own objects, runs
+  the gcc and Windows suites on them, and a release builds the tag from nothing.
 - **`main`'s caches hold only `main`'s own work.** `handover.ts` refuses to fetch outside a
   pull request, so nothing a PR made reaches a directory `main` saves. A proven merge compiles
   its own objects (`fill`, which waits for the guards and which `Aggregate CI` does not wait for).

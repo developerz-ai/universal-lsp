@@ -4,7 +4,9 @@
  * changed and not all the PR changed. A cancelled run counts: what it finished is as good.
  *
  * Every branch and fork can run the workflow, so a run is this PR's only when its head
- * repository and branch both are.
+ * repository and branch both are, and its commit is one the head still holds: what a force push
+ * took away is in no diff and no list of commits, so nobody can have reviewed it. Of 63 pushes to
+ * open pull requests before 2026-12-22, 5 were such, and those start from main's caches.
  */
 import type { Api } from './verified-tree.ts';
 
@@ -16,10 +18,13 @@ export interface Head {
   repository: number;
   /** The run that asks. */
   run: number;
+  /** Is this commit the head, or an ancestor of it? */
+  holds: (sha: string) => Promise<boolean>;
 }
 
 interface WorkflowRun {
   id: number;
+  head_sha: string;
   head_branch: string | null;
   head_repository: { id: number } | null;
 }
@@ -29,14 +34,16 @@ export async function donorRuns(api: Api, repo: string, head: Head): Promise<num
     `repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&per_page=30` +
       `&branch=${encodeURIComponent(head.branch)}`,
   )) as { workflow_runs: WorkflowRun[] };
-  return runs
+  const earlier = runs
     .filter(
       (r) =>
         r.id < head.run &&
         r.head_branch === head.branch &&
         r.head_repository?.id === head.repository,
     )
-    .map((r) => r.id)
-    .sort((a, b) => b - a)
-    .slice(0, MAX_DONORS);
+    .sort((a, b) => b.id - a.id);
+  const donors: number[] = [];
+  for (const { id, head_sha } of earlier)
+    if (donors.length < MAX_DONORS && (await head.holds(head_sha))) donors.push(id);
+  return donors;
 }

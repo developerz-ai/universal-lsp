@@ -42,6 +42,10 @@ function(ulsp_test_pch out gtest_main link)
         add_library(${pch} OBJECT "${PROJECT_SOURCE_DIR}/tests/support/pch.cpp")
         target_link_libraries(${pch} PRIVATE ${library} ${gtest_main} ulsp_warnings
             ulsp_sanitizers)
+        # Compiled as an executable's code is, which is what reuses it: a compiler refuses a
+        # precompiled header made with -fPIC in a file compiled with -fPIE.
+        set_target_properties(${pch} PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+        target_compile_options(${pch} PRIVATE ${CMAKE_CXX_COMPILE_OPTIONS_PIE})
         ulsp_precompile(${pch} ${headers})
     endif()
     set(${out} ${pch} PARENT_SCOPE)

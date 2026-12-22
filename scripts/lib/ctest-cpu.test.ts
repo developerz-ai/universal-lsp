@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-
 import {
   CTEST_CPU_DIR,
   CTEST_CPU_RUN_FILE,
@@ -19,6 +18,7 @@ import {
   startRun,
   suiteCpu,
 } from './ctest-cpu.ts';
+import { REPO_ROOT } from './git.ts';
 import { scratchDir } from './scratch.ts';
 import { BUDGET_SECONDS, overBudgetAlone } from './test-budget.ts';
 
@@ -78,7 +78,7 @@ describe('ctest CPU', () => {
 
   it('decodes a name the report escapes', () => {
     const xml =
-      '<testsuite><testcase name="a&amp;&lt;b&gt;&quot;c" time="1"></testcase></testsuite>';
+      '<testsuite><testcase name="a&amp;&lt;b&gt;&quot;c" time="1" status="run"></testcase></testsuite>';
     expect([...parseCtestJunit(xml)]).toEqual([['a&<b>"c', 1]]);
   });
 
@@ -88,6 +88,74 @@ describe('ctest CPU', () => {
     );
     expect(() => parseShowOnlyCommands('{"tests":[{"name":"a.A.b"}]}')).toThrow(CtestCpuError);
     expect(() => parseShowOnlyCommands('{}')).toThrow(/no `tests` array/);
+  });
+
+  /** The testcases of a real ctest report (scripts/fixtures/ctest-junit/outcomes.xml), by name. */
+  const captured = new Map(
+    [
+      ...readFileSync(
+        join(REPO_ROOT, 'scripts/fixtures/ctest-junit/outcomes.xml'),
+        'utf8',
+      ).matchAll(/<testcase name="([^"]*)"[\s\S]*?<\/testcase>/g),
+    ].map(([element, name]) => [name, element]),
+  );
+  /** A report of the captured testcases `names`. */
+  const report = (...names: string[]) =>
+    `<testsuite>\n${names.map((n) => captured.get(n) ?? `missing ${n}`).join('\n')}\n</testsuite>\n`;
+
+  it('reads the tests that ran, skipped ones included, and none that ctest did not start', () => {
+    const wall = parseCtestJunit(
+      report(...captured.keys().filter((n) => n !== 'plain_needs_fixture')),
+    );
+    // A skipped test ran its program (GTEST_SKIP, SKIP_RETURN_CODE, SKIP_REGULAR_EXPRESSION):
+    // a gtest's record is written as it ends. A disabled one ran nothing and has no record.
+    expect([...wall.keys()]).toEqual([
+      'g.S.Pass',
+      'g.S.Skipped',
+      'plain_pass',
+      'plain_skip_code',
+      'plain_skip_regex',
+    ]);
+    expect(wall.get('g.S.Skipped')).toBe(0.0139192);
+  });
+
+  it('judges no CPU record for a disabled gtest: it never ran', () => {
+    const [, commands] = ran([
+      ['g.S.Pass', gtest('g', 'S.Pass'), 0],
+      ['g.S.Off', gtest('g', 'S.DISABLED_Off'), 0],
+      ['g.Suite.Off', gtest('g', 'DISABLED_Suite.Off'), 0],
+    ]);
+    const wall = parseCtestJunit(report('g.S.Pass', 'g.S.Off', 'g.Suite.Off'));
+    const records = new Map([['g\nS.Pass', record('S.Pass', 0.01)]]);
+    expect([...suiteCpu(wall, commands, reader(records)).cpu]).toEqual([['g.S.Pass', 0.01]]);
+  });
+
+  it('refuses a testcase whose outcome it does not know', () => {
+    // Not run for a reason other than a skip: no program ran, yet ctest calls it no skip.
+    expect(() => parseCtestJunit(report('plain_pass', 'plain_needs_fixture'))).toThrow(
+      /'plain_needs_fixture'.*notrun.*Required Files Missing/,
+    );
+    const one =
+      (attrs: string, body = '') =>
+      () =>
+        parseCtestJunit(
+          `<testsuite><testcase name="a.B" time="1"${attrs}>${body}</testcase></testsuite>`,
+        );
+    expect(one(' status="fail"', '<failure message="Failed"/>')).toThrow(/'a\.B'.*status 'fail'/);
+    expect(one(' status="timeout"')).toThrow(/'a\.B'.*status 'timeout'/);
+    expect(one('')).toThrow(/'a\.B'.*no status/);
+    expect(one(' status="notrun"')).toThrow(/'a\.B'.*notrun/);
+    // Only the report's own children count: an escaped look-alike in the output is text.
+    expect(
+      one(
+        ' status="notrun"',
+        '<system-out>&lt;skipped message="SKIP_RETURN_CODE=1"/&gt;</system-out>',
+      ),
+    ).toThrow(CtestCpuError);
+  });
+
+  it('refuses a report every test of which was disabled: nothing ran', () => {
+    expect(() => parseCtestJunit(report('g.S.Off', 'plain_disabled'))).toThrow(/holds no test/);
   });
 
   // The reproducer of issue #393: N threads spinning for B/N + 1 s each passed a wall screen.

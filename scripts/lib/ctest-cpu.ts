@@ -18,9 +18,9 @@
  * without the commands.
  *
  * A record is matched to its test by what ctest ran: the suite (the command's program) and
- * its `--gtest_filter`, both from `tests.json`. Only the records of the tests in the run's
- * report are read, and only from the run the gate started: another run's, whole or cut short,
- * is never read.
+ * its `--gtest_filter`, both from `tests.json`. Only the records of the tests the run's report
+ * says ran are read (it lists a disabled test too), and only from the run the gate started:
+ * another run's, whole or cut short, is never read.
  *
  * A test with no filter is not a gtest (`add_test` by hand): it records nothing, and the
  * budget runs it alone to measure it. A gtest with no record of this run is an error, never
@@ -170,23 +170,47 @@ export interface RanAs {
   filter: string | undefined;
 }
 
+/** Why ctest skipped a test whose program ran: its exit code, or a line it printed. */
+const SKIPPED_AFTER_RUNNING = /^(SKIP_RETURN_CODE=\d+|SKIP_REGULAR_EXPRESSION_MATCHED)$/;
+
 /**
- * name → seconds, in run order, from ctest's `--output-junit` report. A test's output is
- * escaped inside it, so a start tag it prints is never read as one. Throws on a report that
- * holds no test: an empty run proves nothing about the budget.
+ * Whether ctest ran the program of a test, by its testcase's `status` and its first child
+ * (`skipped`, start tag) in the report. `run`: it ran. `disabled` (the DISABLED property;
+ * gtest_discover_tests sets it on a DISABLED_ gtest): nothing ran. `notrun` with a skip
+ * message: it ran and was skipped (GTEST_SKIP matches the SKIP_REGULAR_EXPRESSION that
+ * gtest_discover_tests sets), so a gtest left a record as it ended. Anything else, a failure
+ * or a test ctest did not start for another reason, is no outcome of a run that passed: thrown.
+ */
+function ranProgram(name: string, status: string | undefined, skipped: string | undefined) {
+  if (status === 'run') return true;
+  if (status === 'disabled') return false;
+  const why = skipped === undefined ? undefined : attr(skipped, 'message');
+  if (status === 'notrun' && why !== undefined && SKIPPED_AFTER_RUNNING.test(why)) return true;
+  throw new CtestCpuError(
+    `the run's JUnit report says '${name}' ${status === undefined ? 'has no status' : `has status '${status}'`}` +
+      `${why === undefined ? '' : ` (${why})`}: no outcome of a run that passed. If a newer ctest ` +
+      'writes it for a test that passed or was skipped, teach ranProgram (scripts/lib/ctest-cpu.ts).',
+  );
+}
+
+/**
+ * name → seconds, in run order, of the tests whose program ran, from ctest's `--output-junit`
+ * report; a disabled test, listed though nothing ran, is left out. A test's output is escaped
+ * inside it, so a tag it prints is never read as one. Throws on a report that holds no test
+ * that ran: an empty run proves nothing about the budget.
  */
 export function parseCtestJunit(xml: string): Map<string, number> {
   const times = new Map<string, number>();
-  for (const [tag] of xml.matchAll(/<testcase\b[^>]*>/g)) {
+  for (const [, tag = '', skipped] of xml.matchAll(/(<testcase\b[^>]*>)\s*(<skipped\b[^>]*>)?/g)) {
     const name = attr(tag, 'name');
     const seconds = Number(attr(tag, 'time'));
     if (name === undefined || !Number.isFinite(seconds))
       throw new CtestCpuError(`a ctest JUnit testcase without name or time: ${tag}`);
-    times.set(name, seconds);
+    if (ranProgram(name, attr(tag, 'status'), skipped)) times.set(name, seconds);
   }
   if (times.size === 0)
     throw new CtestCpuError(
-      "the run's JUnit report holds no test: run them as the gate does: " +
+      "the run's JUnit report holds no test that ran: run them as the gate does: " +
         'bun run scripts/ctest.ts --preset dev. An empty run proves nothing about the budget.',
     );
   return times;

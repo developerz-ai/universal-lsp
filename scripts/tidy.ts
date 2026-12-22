@@ -158,7 +158,9 @@ const costs = parseTidyCosts(await Bun.file(`${REPO_ROOT}/${COSTS}`).json(), COS
 const ruleFiles: Record<string, string> = {};
 for (const path of tree.filter((p) => RULE_FILES.test(p)))
   ruleFiles[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
-const rules = treeRules(ruleFiles);
+// Set on a GitHub runner alone, where the plan and the lint are two machines.
+const { ImageOS = '', ImageVersion = '' } = process.env;
+const rules = treeRules(ruleFiles, `${ImageOS}-${ImageVersion}`);
 
 if (plan) {
   // Whatever the change can reach: its own last run may have linted that already.

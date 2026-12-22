@@ -11,8 +11,10 @@ import {
   soakMarkdown,
 } from './verdicts.ts';
 
+/** An answer 5 ms after its request, unless `sentS` says otherwise. */
 const sample = (o: Partial<Sample> = {}): Sample => ({
   repo: 'ruby-small',
+  sentS: (o.atS ?? 10) - 0.005,
   atS: 10,
   ms: 5,
   tool: 'search',
@@ -165,6 +167,17 @@ describe('daemon soak verdicts', () => {
       ],
     };
     expect(failed(close)).toEqual([]);
+  });
+
+  it('count no answer to a request sent before the kill as served after it', () => {
+    // Sent at 99.9 s, answered before the kill at 100 s, read from the pipe just after it.
+    const buffered = sample({ sentS: 99.9, atS: 100.01 });
+    const rest = [sample({ atS: 210, kind: 'after-kill' }), sample({ kind: 'after-offload' })];
+    expect(soakChecks(measure({ samples: [buffered, ...rest] }))[3]?.detail).toBe(
+      '1: ruby-small after the kill at 100 s',
+    );
+    const asked = sample({ sentS: 100.02, atS: 101, kind: 'after-kill' });
+    expect(failed(measure({ samples: [buffered, asked, ...rest] }))).toEqual([]);
   });
 
   it('fail a run in which no idle workspace was offloaded', () => {

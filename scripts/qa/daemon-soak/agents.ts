@@ -17,6 +17,7 @@ import {
   killBetween,
   retryAfter,
   type SampleKind,
+  waitToAskAgain,
 } from './plan.ts';
 import { foundMarker, markerFile, type SoakRepo, writeIn } from './repos.ts';
 import type { SoakMeasure } from './verdicts.ts';
@@ -57,6 +58,9 @@ export interface Session {
   binary: 'old' | 'new';
 }
 
+/** What a scenario asks of a session (a test's answers from a function: fake-session.ts). */
+export type Asks = Pick<McpClient, 'request' | 'open'>;
+
 const now = (s: RunState) => performance.now() - s.started;
 
 export async function open(s: RunState, repo: SoakRepo): Promise<Session> {
@@ -92,27 +96,28 @@ export async function close(s: RunState, session: Session): Promise<void> {
 
 /**
  * Until the session's workspace has nothing pending: ms, or null past `capMs` or once the
- * session is lost — `last` says which. A closed session answers nothing ever again.
+ * session is lost — `last` says which. A closed session answers nothing ever again. A
+ * request gets no more than what is left of the cap, and an answer after it does not count.
  */
 export async function settle(
-  c: McpClient,
+  c: Asks,
   capMs: number,
+  clock = () => performance.now(),
 ): Promise<{ ms: number | null; last: string }> {
-  const started = performance.now();
-  let last = '';
-  while (performance.now() - started < capMs) {
+  const started = clock();
+  let last = 'no answer';
+  for (let left = capMs; left > 0; left = capMs - (clock() - started)) {
     const r = await c.request(
       'tools/call',
-      { name: 'settle', arguments: { timeout_ms: 8000 } },
-      AGENT.callTimeoutMs,
+      { name: 'settle', arguments: { timeout_ms: Math.floor(Math.min(8000, left)) } },
+      Math.min(AGENT.callTimeoutMs, left),
     );
     if (!c.open) return { ms: null, last: 'session lost' };
     const result = resultOf(r.msg);
-    last =
-      result === null
-        ? 'no answer'
-        : (/^index: .*$/m.exec(textOf(result))?.[0] ?? textOf(result).slice(0, 120));
-    if (/pending 0 files/.test(last)) return { ms: performance.now() - started, last };
+    if (result !== null)
+      last = /^index: .*$/m.exec(textOf(result))?.[0] ?? textOf(result).slice(0, 120);
+    const ms = clock() - started;
+    if (/pending 0 files/.test(last) && ms <= capMs) return { ms, last };
   }
   return { ms: null, last };
 }
@@ -162,7 +167,9 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
   let lostAt: number | null = null;
   let quiet = false;
   let lastAnswer = 0;
-  for (let turn = 0; performance.now() < s.deadline; turn++) {
+  const cut = (why: 'loading' | 'partial', askedMs: number, detail: string) =>
+    s.m.incomplete.push({ repo: repo.label, why, askedS: askedMs / 1000, detail });
+  turns: for (let turn = 0; performance.now() < s.deadline; turn++) {
     // An idle agent restarts on the new binary too: the old daemon waits for its last session.
     const roll =
       s.upgradeAt === null
@@ -202,10 +209,16 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
     const known = repo.names[Math.floor(rand() * repo.names.length)] ?? 'main';
     // The old binary is only asked what every version answers.
     const tool = names.length || turn % 3 === 1 || session.binary === 'old' ? 'search' : 'explore';
-    calls: for (const query of names.length ? names.toReversed() : [known]) {
+    for (const query of names.length ? names.toReversed() : [known]) {
       let asked = now(s);
       let retries = 0;
+      let told: 'loading' | 'partial' | null = null;
       for (;;) {
+        // The run is over: nothing is asked any more, and a call told to wait stays incomplete.
+        if (performance.now() >= s.deadline) {
+          if (told !== null) cut(told, asked, `${tool} ${query}`);
+          break turns;
+        }
         const sent = now(s);
         owe(s, repo, sent);
         const r = await ask(session, tool, query);
@@ -220,6 +233,7 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
           // A session lost again before answering: a daemon that cannot come back. Report, pace, go on.
           if (lostAt !== null) await Bun.sleep(1000);
           if (performance.now() > s.deadline) return;
+          told = null;
           lostAt ??= at;
           session = await open(s, repo);
           pending = 'after-kill';
@@ -230,20 +244,17 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
         if (r.answered) session.since = sent;
         // The contract: still loading, or partial, says when to ask again. An agent does.
         const retry = retryAfter(r.text);
-        // Out of time to ask again: an incomplete call, never a sample of a complete one.
-        if (retry !== null && performance.now() >= s.deadline) {
-          s.m.incomplete.push({
-            repo: repo.label,
-            why: retry.why,
-            askedS: asked / 1000,
-            detail: `${tool} ${query}`,
-          });
-          break calls;
-        }
         if (retry !== null) {
+          const wait = waitToAskAgain(retry.seconds, performance.now(), s.deadline);
+          // Out of time to ask again: an incomplete call, never a sample of a complete one.
+          if (wait === null) {
+            cut(retry.why, asked, `${tool} ${query}`);
+            break turns;
+          }
+          told = retry.why;
           s.m.retried.push({ repo: repo.label, why: retry.why });
           retries++;
-          await Bun.sleep(retry.seconds * 1000);
+          await Bun.sleep(wait);
           continue;
         }
         const at = now(s);
@@ -257,6 +268,7 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
           const ms = retries > 0 ? at - asked : r.ms;
           s.m.samples.push({
             repo: repo.label,
+            sentS: sent / 1000,
             atS: at / 1000,
             ms,
             tool,

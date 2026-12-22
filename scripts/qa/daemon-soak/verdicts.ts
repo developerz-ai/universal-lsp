@@ -10,6 +10,8 @@ import { aggressive, CALL_TIMEOUT_MS, type EventKind, type SampleKind } from './
 
 export interface Sample {
   repo: string;
+  /** When the request this answers was sent (the last one, after retries), and when its answer was read. */
+  sentS: number;
   atS: number;
   ms: number;
   tool: string;
@@ -229,11 +231,12 @@ export function soakChecks(m: SoakMeasure): Check[] {
   const timeoutS = CALL_TIMEOUT_MS / 1000;
   // Each kill in its own interval, up to the next kill: a repository that asked in it, with
   // time left for its call to time out, owes an answer in it. One idle throughout does not.
+  // The request must be sent in it too: an answer sent before the kill may be read after it.
   const unserved = kills.flatMap((k) => {
     const until = kills.find((n) => n.atS > k.atS)?.atS ?? endS;
     return m.askedAfterKill
       .filter((a) => a.killS === k.atS && a.atS <= until - timeoutS)
-      .filter((a) => !m.samples.some((s) => s.repo === a.repo && s.atS > k.atS && s.atS <= until))
+      .filter((a) => !m.samples.some((s) => s.repo === a.repo && s.sentS > k.atS && s.atS <= until))
       .map((a) => `${a.repo} after the kill at ${k.atS.toFixed(0)} s`);
   });
   const killed = `${kills.length} of ${m.planned.kills} planned kills ran`;

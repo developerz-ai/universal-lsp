@@ -206,3 +206,12 @@ export function retryAfter(text: string): { why: 'loading' | 'partial'; seconds:
     return { why: 'partial', seconds: Number(partial[1]) };
   return null;
 }
+
+/**
+ * Pure: how long to wait, ms, before the call is asked again; null when the run ends first:
+ * the call stays incomplete then, and nothing is asked once the run is over.
+ */
+export function waitToAskAgain(seconds: number, nowMs: number, deadlineMs: number): number | null {
+  const ms = seconds * 1000;
+  return nowMs + ms < deadlineMs ? ms : null;
+}

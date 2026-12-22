@@ -14,7 +14,7 @@ import { step } from '../../lib/log.ts';
 import { fnv1a } from '../lib/stats.ts';
 import { McpClient } from '../mcp/client.ts';
 import { resultOf, textOf } from '../mcp/shapes.ts';
-import { settle } from './agents.ts';
+import { AGENT, type Asks, settle } from './agents.ts';
 import { SoakDaemon } from './daemon.ts';
 import { foundMarker, markerFile, type SoakRepo, writeIn } from './repos.ts';
 import type { WatchLimitRecord } from './verdicts.ts';
@@ -106,21 +106,74 @@ async function why(): Promise<string | null> {
   return null;
 }
 
-async function call(c: McpClient, name: string, args: Record<string, string | number>) {
-  const r = await c.request('tools/call', { name, arguments: args }, 60_000);
+async function call(
+  c: Asks,
+  name: string,
+  args: Record<string, string | number>,
+  timeoutMs: number = AGENT.callTimeoutMs,
+) {
+  const r = await c.request('tools/call', { name, arguments: args }, timeoutMs);
   const result = resultOf(r.msg);
   return result === null ? '' : textOf(result);
 }
 
-/** How long until a search answers with `name`; null past the cap or once the session is lost. */
-async function seenAfter(c: McpClient, name: string, path: string): Promise<number | null> {
-  const started = performance.now();
-  while (performance.now() - started < SEEN_CAP_MS && c.open) {
-    if (foundMarker(await call(c, 'search', { query: name }), name, path))
-      return performance.now() - started;
+/**
+ * How long until a search answers with `name`; null past the cap or once the session is
+ * lost. A search gets no more than what is left of the cap, and a later answer is too late.
+ */
+export async function seenAfter(
+  c: Asks,
+  name: string,
+  path: string,
+  clock = () => performance.now(),
+): Promise<number | null> {
+  const started = clock();
+  for (let left = SEEN_CAP_MS; left > 0 && c.open; left = SEEN_CAP_MS - (clock() - started)) {
+    const answer = await call(c, 'search', { query: name }, Math.min(AGENT.callTimeoutMs, left));
+    const ms = clock() - started;
+    if (foundMarker(answer, name, path)) return ms <= SEEN_CAP_MS ? ms : null;
     await Bun.sleep(500);
   }
   return null;
+}
+
+type Edits = Pick<WatchLimitRecord, 'degraded' | 'problem' | 'watchedMs' | 'unwatchedMs'>;
+
+/**
+ * An edit where the daemon watches and one where it does not, each timed until a search
+ * answers with it; a string: why they could not be. `watched` reads what the daemon watches.
+ */
+export async function probeEdits(
+  c: Asks,
+  scratch: string,
+  repo: Pick<SoakRepo, 'root' | 'language'>,
+  watched: () => Promise<Set<bigint>>,
+  clock = () => performance.now(),
+): Promise<Edits | string> {
+  const settled = await settle(c, SETTLE_CAP_MS, clock);
+  if (settled.ms === null) return `the workspace did not settle before the edits: ${settled.last}`;
+  // Its /proc entries are root's (it was started from root's credentials): "degraded" in
+  // its own status is the proof the namespace's limit holds, its fdinfo which directories.
+  const status = await call(c, 'status', {});
+  // Read before the first edit: an edit made first could be indexed while root's scan runs.
+  const watches = await watched();
+  // The root is the first directory watched; a deep one is past any low limit.
+  if (!watches.has(statSync(repo.root, { bigint: true }).ino))
+    return `the repository root is not among the ${watches.size} directories the daemon watches`;
+  const deep = unwatchedDirectory(directories(repo.root), watches);
+  if (deep === null) return `every directory is among the ${watches.size} the daemon watches`;
+  const edit = async (dir: string, slot: number, name: string) => {
+    const marker = markerFile(repo.language, 9, slot, name);
+    const path = join(dir, `${name}.${marker.path.split('.').pop()}`);
+    writeIn(scratch, repo.root, path, marker.text);
+    return seenAfter(c, name, path, clock);
+  };
+  return {
+    degraded: /^\s*watch: native, degraded$/m.test(status),
+    problem: /^\s*watch_problem: (.*)$/m.exec(status)?.[1] ?? '',
+    watchedMs: await edit('.', 0, 'soak_watch_root'),
+    unwatchedMs: await edit(deep, 1, 'soak_watch_deep'),
+  };
 }
 
 /** The phase's daemon directory: made before the main run, so a bad path fails at once, not after an hour. */
@@ -196,37 +249,11 @@ export async function watchLimitPhase(
       clientInfo: { name: 'qa', version: '0' },
     });
     c.notify('notifications/initialized');
-    const settled = await settle(c, SETTLE_CAP_MS);
-    if (!c.open) return failed(`the session to the namespace's daemon was lost: ${settled.last}`);
-    // Its /proc entries are root's (it was started from root's credentials): "degraded" in
-    // its own status is the proof the namespace's limit holds, its fdinfo which directories.
-    const status = await call(c, 'status', {});
-    const problem = /^\s*watch_problem: (.*)$/m.exec(status)?.[1] ?? '';
-    // The root is the first directory watched; a deep one is past any low limit.
-    const watched = markerFile(repo.language, 9, 0, 'soak_watch_root');
-    const atRoot = `soak_watch_root.${watched.path.split('.').pop()}`;
-    writeIn(scratch, repo.root, atRoot, watched.text);
-    const watches = await watchedBy(pid);
-    if (!watches.has(statSync(repo.root, { bigint: true }).ino))
-      return failed(`the repository root is not among the ${watches.size} watches of pid ${pid}`);
-    const watchedMs = await seenAfter(c, 'soak_watch_root', atRoot);
-    const deep = unwatchedDirectory(directories(repo.root), watches);
-    if (deep === null)
-      return failed(`every directory is among the ${watches.size} watches of pid ${pid}`);
-    const unwatched = markerFile(repo.language, 9, 1, 'soak_watch_deep');
-    const inDeep = join(deep, `soak_watch_deep.${unwatched.path.split('.').pop()}`);
-    writeIn(scratch, repo.root, inDeep, unwatched.text);
-    const unwatchedMs = await seenAfter(c, 'soak_watch_deep', inDeep);
+    const daemonPid = pid;
+    const edits = await probeEdits(c, scratch, repo, () => watchedBy(daemonPid));
     if (!c.open) return failed("the session to the namespace's daemon was lost");
-    return {
-      limit,
-      failure: null,
-      degraded: /^\s*watch: native, degraded$/m.test(status),
-      problem,
-      watchedMs,
-      unwatchedMs,
-      alive: (await daemon.pid()) === pid,
-    };
+    if (typeof edits === 'string') return failed(edits);
+    return { limit, failure: null, ...edits, alive: (await daemon.pid()) === pid };
   } finally {
     await daemon.control('stop');
     await Promise.race([exited, Bun.sleep(30_000)]);

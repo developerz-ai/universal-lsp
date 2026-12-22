@@ -10,6 +10,7 @@ import {
   refuseUnsupported,
   retryAfter,
   schedule,
+  waitToAskAgain,
 } from './plan.ts';
 
 describe('a repository in the report', () => {
@@ -126,6 +127,16 @@ describe('an answer that asks to be asked again', () => {
     expect(retryAfter('status: ok\nsummary: 1 matches\n')).toBeNull();
     expect(retryAfter('status: ok\n  retry_after: 1s\n')).toBeNull();
     expect(retryAfter('status: ok\nretry_after: 1s\n')).toBeNull();
+  });
+});
+
+describe('asking again near the end of the run', () => {
+  it('waits what the answer asked for, unless the run is over by then', () => {
+    expect(waitToAskAgain(1, 98_900, 100_000)).toBe(1000);
+    // 100 ms are left: neither a shorter wait than asked for, nor a call after the end.
+    expect(waitToAskAgain(1, 99_900, 100_000)).toBeNull();
+    expect(waitToAskAgain(1, 99_000, 100_000)).toBeNull();
+    expect(waitToAskAgain(0, 100_001, 100_000)).toBeNull();
   });
 });
 

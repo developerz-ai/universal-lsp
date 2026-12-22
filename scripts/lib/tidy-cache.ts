@@ -42,6 +42,7 @@
 import { lstat, mkdir, readlink, rename, rm } from 'node:fs/promises';
 import { basename, isAbsolute, resolve, sep } from 'node:path';
 
+import { argvOf, type CompileCommand } from './compile-commands.ts';
 import { fileChangedAt } from './file-changed.ts';
 import { TIDY_BUILD_DIR } from './tidy-scope.ts';
 
@@ -112,13 +113,6 @@ export function fileHasher(): HashFile {
   };
 }
 
-interface CompileCommand {
-  directory: string;
-  file: string;
-  command?: string;
-  arguments?: string[];
-}
-
 export class TidyCacheError extends Error {
   constructor(problem: string) {
     super(
@@ -170,6 +164,21 @@ export function compileDirectory(database: unknown): (absPath: string) => string
     const found = dirs.get(absPath);
     return found?.size === 1 ? [...found][0] : undefined;
   };
+}
+
+/** The directories a database's commands search for headers. */
+export function includeDirs(database: readonly CompileCommand[]): string[] {
+  const dirs = new Set<string>();
+  for (const entry of database) {
+    const argv = argvOf(entry);
+    argv.forEach((arg, i) => {
+      const flag = /^-(?:isystem|iquote|idirafter|I)/.exec(arg)?.[0];
+      if (flag === undefined) return;
+      const dir = arg.length > flag.length ? arg.slice(flag.length) : argv[i + 1];
+      if (dir !== undefined) dirs.add(resolve(entry.directory, dir));
+    });
+  }
+  return [...dirs];
 }
 
 /**

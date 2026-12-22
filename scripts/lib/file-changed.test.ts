@@ -3,8 +3,14 @@ import { mkdtemp, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { fileChangedAt } from './file-changed.ts';
-import { compileDirectory, compileFlags, fileHasher, TidyCache } from './tidy-cache.ts';
+import { fileChangedAt, standingAbove } from './file-changed.ts';
+import {
+  compileDirectory,
+  compileFlags,
+  fileHasher,
+  includeDirs,
+  TidyCache,
+} from './tidy-cache.ts';
 
 let root: string;
 beforeEach(async () => {
@@ -23,7 +29,14 @@ async function tree(files: Record<string, string>) {
  * target keeps OLD times: utimes() itself makes the target's ctime new. Any
  * path not listed is a directory unchanged since long ago.
  */
-type FakeNode = { at: number; ctime?: number; link?: string; gone?: boolean; swapped?: boolean };
+type FakeNode = {
+  at: number;
+  ctime?: number;
+  ino?: number;
+  link?: string;
+  gone?: boolean;
+  swapped?: boolean;
+};
 const fakeFs = (nodes: Record<string, FakeNode>) => {
   const node = (path: string) => {
     const n = nodes[path] ?? { at: 1 };
@@ -34,6 +47,8 @@ const fakeFs = (nodes: Record<string, FakeNode>) => {
     lstat: async (path: string) => {
       const n = node(path);
       return {
+        dev: 1,
+        ino: n.ino ?? 0,
         mtimeMs: n.at,
         ctimeMs: n.ctime ?? n.at,
         isSymbolicLink: () => n.link !== undefined,
@@ -56,6 +71,32 @@ describe('fileChangedAt', () => {
   it('a replacement that kept its old mtime (cp -p): only its ctime is new', async () => {
     const fs = fakeFs({ '/r/inc/a.hpp': { at: 5, ctime: 600 } });
     expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(600);
+  });
+
+  it('a directory above the search roots that is still itself: what is written in it is not news', async () => {
+    // Something writes to a home directory every few seconds.
+    const roots = ['/home/u/repo', '/home/u/.cache/dep/include'];
+    const before = await standingAbove(roots, fakeFs({ '/home/u': { at: 1, ino: 7 } }));
+    const busy = { '/home/u': { at: 900, ino: 7 }, '/home/u/repo/a.hpp': { at: 5 } };
+    expect(await fileChangedAt('/home/u/repo/a.hpp', fakeFs(busy), before)).toBe(5);
+    // Another directory under its name is another tree.
+    const moved = { ...busy, '/home/u': { at: 1, ctime: 900, ino: 8 } };
+    expect(await fileChangedAt('/home/u/repo/a.hpp', fakeFs(moved), before)).toBe(900);
+    // In a root, or below one, a new file may be the header an include now finds.
+    for (const dir of ['/home/u/repo', '/home/u/repo/src', '/home/u/.cache/dep/include']) {
+      const added = fakeFs({ [dir]: { at: 900 } });
+      expect(await fileChangedAt(`${dir}/a.hpp`, added, before)).toBe(900);
+    }
+  });
+
+  it('finds the search roots in the compile commands', () => {
+    const command = 'c++ -Iinc -isystem "/my deps/x" -I /abs -iquote q -c a.cpp';
+    expect(includeDirs([{ directory: '/b', file: 'a.cpp', command }])).toEqual([
+      '/b/inc',
+      '/my deps/x',
+      '/abs',
+      '/b/q',
+    ]);
   });
 
   it('a link that stops being one mid-resolution: unresolved, never an error', async () => {

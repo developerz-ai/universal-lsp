@@ -38,6 +38,7 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 
 import { usageExit, wantsHelp } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
+import { fileChangedAt, standingAbove } from './lib/file-changed.ts';
 import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
 import { planWorkers } from './lib/mem-budget.ts';
@@ -50,6 +51,7 @@ import {
   entriesInTree,
   fileHasher,
   INCLUDE_TRACE_ARGS,
+  includeDirs,
   likelyStale,
   splitIncludeTrace,
   TIDY_CACHE_DIR,
@@ -101,8 +103,8 @@ if (!plan && !existsSync(`${REPO_ROOT}/${built}`)) {
   );
   process.exit(1);
 }
-// What clang-tidy reads: the same flags, precompiled headers as text. Written before the run
-// begins, like the cache directory below: the copies are headers clang-tidy reads.
+// What clang-tidy reads: the same flags, without precompiled headers. Written before the run
+// begins, like the cache directory below.
 const database = `${TIDY_DB_DIR}/compile_commands.json`;
 if (!plan)
   await writePchFreeDatabase(`${REPO_ROOT}/${TIDY_BUILD_DIR}`, `${REPO_ROOT}/${TIDY_DB_DIR}`);
@@ -207,6 +209,7 @@ if (extra.length === 0) {
   }
   linksAtStart = await treeLinks(REPO_ROOT, tree);
   const commands = await Bun.file(`${REPO_ROOT}/${database}`).json();
+  const standing = await standingAbove([REPO_ROOT, ...includeDirs(commands)]);
   cache = new TidyCache({
     dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
     root: REPO_ROOT,
@@ -216,6 +219,7 @@ if (extra.length === 0) {
     hash: fileHasher(),
     tree,
     since: began,
+    changedAt: (path) => fileChangedAt(path, undefined, standing),
     // Read once above, read again by every clang-tidy process: an edit to one
     // mid-run would store a verdict under a key it was not produced with.
     inputs: [database, ...Object.keys(configFiles)].map((path) => `${REPO_ROOT}/${path}`),

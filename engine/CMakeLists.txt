@@ -100,8 +100,9 @@ elseif(APPLE)
     # core/heap.cpp references mimalloc's mi_collect weakly: null in a binary
     # that links no mimalloc (tests, sanitizer builds). ELF leaves an undefined
     # weak reference null by itself; Apple's linker must be told the symbol may
-    # stay undefined, or the link fails.
-    target_link_options(ulsp_engine INTERFACE "LINKER:-U,_mi_collect")
+    # stay undefined, or the link fails: that of the library, where it is shared, and of
+    # each binary, where it is not.
+    target_link_options(ulsp_engine PUBLIC "LINKER:-U,_mi_collect")
 else()
     target_sources(ulsp_engine PRIVATE src/crash/handler_posix.cpp src/crash/unwind_linux.cpp
         src/watch/inotify.cpp src/workspace/dir_reader_posix.cpp)

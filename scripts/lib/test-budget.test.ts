@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  ALONE_RUNS,
   BUDGET_SECONDS,
   describeOverrun,
   EXEMPT,
@@ -52,9 +53,10 @@ describe('test budget', () => {
       measured.push(name);
       return alone[name] ?? { wall: 0, cpu: 0 };
     });
-    // Only suite overruns are re-run; CPU decides, wall only past the hang guard.
+    // Only suite overruns are re-run; CPU decides, wall only past the hang guard. A CPU
+    // overrun is measured ALONE_RUNS times: one that is over every time is the test's own.
     expect(measured.sort()).toEqual([
-      'cpu.T.burnsTheCore',
+      ...Array<string>(ALONE_RUNS).fill('cpu.T.burnsTheCore'),
       'hang.T.wallOverTheGuard',
       'io.T.blockedOnFsync',
     ]);
@@ -68,6 +70,31 @@ describe('test budget', () => {
         ...ran,
       },
       { name: 'cpu.T.burnsTheCore', seconds: 14, wall: 12.6, cpu: 12.5, ...ran },
+    ]);
+  });
+
+  it('judges a CPU overrun by its cheapest run alone: a neighbour inflates one sample, not all', async () => {
+    const samples: Record<string, number[]> = {
+      'noisy.T.oneBadSample': [BUDGET_SECONDS * 1.3, BUDGET_SECONDS * 0.6],
+      'heavy.T.alwaysOver': [BUDGET_SECONDS * 1.5, BUDGET_SECONDS * 1.4, BUDGET_SECONDS * 1.6],
+    };
+    const runs: Record<string, number> = {};
+    const over = await overBudgetAlone(
+      new Map([
+        ['noisy.T.oneBadSample', BUDGET_SECONDS * 2],
+        ['heavy.T.alwaysOver', BUDGET_SECONDS * 2],
+      ]),
+      async (name) => {
+        const i = runs[name] ?? 0;
+        runs[name] = i + 1;
+        const cpu = samples[name]?.[i] ?? Number.NaN;
+        return { wall: cpu, cpu };
+      },
+    );
+    // The noisy one stops at its first run within budget; the heavy one is over every time.
+    expect(runs).toEqual({ 'noisy.T.oneBadSample': 2, 'heavy.T.alwaysOver': ALONE_RUNS });
+    expect(over.map((o) => [o.name, o.cpu])).toEqual([
+      ['heavy.T.alwaysOver', BUDGET_SECONDS * 1.4],
     ]);
   });
 

@@ -76,8 +76,9 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
   test burned in it (user + system, every thread and reaped child), which every
   suite records as it ends (`tests/support/cpu_record.cpp`) — wall time bounds no
   CPU, as a test on four threads burns four times it. A test over budget there
-  is run again alone and judged by the CPU it burns, with wall time only a 60 s
-  hang guard: a test blocked on a loaded disk or core does not fail the gate, a
+  is run again alone, up to three times, and judged by the least CPU it burns
+  (another gate on the machine inflates a sample, never every one), with wall
+  time only a 60 s hang guard: a test blocked on a loaded disk or core does not fail the gate, a
   test that burns 10 s always does. Not on Windows, which cannot count a child's
   CPU: the step refuses to run there. Over budget:
   make it cheaper (fake clock, smaller input whose size is not the property),

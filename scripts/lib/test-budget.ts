@@ -36,6 +36,9 @@ import { scratchDir } from './scratch.ts';
  */
 export const BUDGET_SECONDS = 10;
 
+/** Most runs alone of one CPU overrun; its cheapest decides. */
+export const ALONE_RUNS = 3;
+
 /**
  * Tests allowed over the budget, by exact ctest name, each with the reason its
  * cost IS the property under test. Per test, never per suite: a suite-wide
@@ -139,7 +142,8 @@ export function describeOverrun(
 
 /**
  * Every unexempt test over the budget in the suite run AND, run alone by
- * `measure`, over it in CPU time or over the wall hang guard. Slowest in the
+ * `measure` (up to ALONE_RUNS times, its cheapest run deciding), over it in CPU
+ * time or over the wall hang guard. Slowest in the
  * suite first. Only suite overruns are re-run, so `times` must bound each
  * test's CPU from above: the CPU it burned in the suite, never its wall time,
  * which bounds no CPU for a test on several threads. A test whose CPU in the
@@ -160,12 +164,20 @@ export async function overBudgetAlone(
   ];
   // One at a time: two re-runs side by side would be the load again.
   for (const { name, seconds } of candidates) {
+    let best: Measurement | undefined;
     let stopped = false;
-    const { wall, cpu } = await measure(name).catch((error: unknown) => {
-      if (!(error instanceof WallGuardError)) throw error;
-      stopped = true;
-      return error.measured;
-    });
+    // A CPU overrun is measured again, up to ALONE_RUNS times, and judged by its cheapest
+    // run: another gate on the machine inflates a sample, never every one. A hang is not.
+    for (let run = 0; run < ALONE_RUNS && !stopped; ++run) {
+      const measured = await measure(name).catch((error: unknown) => {
+        if (!(error instanceof WallGuardError)) throw error;
+        stopped = true;
+        return error.measured;
+      });
+      if (best === undefined || measured.cpu < best.cpu) best = measured;
+      if (stopped || best.cpu <= budget || measured.wall > WALL_GUARD_SECONDS) break;
+    }
+    const { wall, cpu } = best as Measurement;
     if (stopped || cpu > budget || wall > WALL_GUARD_SECONDS)
       over.push({ name, seconds, wall, cpu, stopped, load: loadavg()[0] ?? 0 });
   }

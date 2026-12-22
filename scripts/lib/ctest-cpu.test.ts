@@ -20,7 +20,7 @@ import {
 } from './ctest-cpu.ts';
 import { REPO_ROOT } from './git.ts';
 import { scratchDir } from './scratch.ts';
-import { BUDGET_SECONDS, overBudgetAlone } from './test-budget.ts';
+import { ALONE_RUNS, BUDGET_SECONDS, overBudgetAlone } from './test-budget.ts';
 
 type Entry = [name: string, argv: string[], wall: number];
 
@@ -177,7 +177,7 @@ describe('ctest CPU', () => {
       measured.push(name);
       return { wall, cpu: threads * wall };
     });
-    expect(measured).toEqual(['engine_pool_test.Pool.Spins']);
+    expect(measured).toEqual(Array<string>(ALONE_RUNS).fill('engine_pool_test.Pool.Spins'));
     expect(over.map((o) => o.name)).toEqual(['engine_pool_test.Pool.Spins']);
   });
 

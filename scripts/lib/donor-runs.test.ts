@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
+import type { Graph } from './branch-base.ts';
 import { donorRuns, MAX_DONORS } from './donor-runs.ts';
 
 const run = (id: number, branch: string | null = 'feat/a', repository: number | null = 1) => ({
@@ -8,9 +9,28 @@ const run = (id: number, branch: string | null = 'feat/a', repository: number | 
   head_branch: branch,
   head_repository: repository === null ? null : { id: repository },
 });
-const head = { branch: 'feat/a', repository: 1, run: 50, holds: async () => true };
-const ask = (runs: ReturnType<typeof run>[]) =>
-  donorRuns(async () => ({ workflow_runs: runs }), 'o/r', head);
+const head = {
+  number: 7,
+  branch: 'feat/a',
+  repository: 1,
+  base: 'main',
+  run: 50,
+  holds: async () => true,
+};
+/** The branch's pull requests: 7 into main, and one more into each of `others`. */
+const graphOf =
+  (...others: string[]): Graph =>
+  async () => {
+    const nodes = ['main', ...others].map((baseRefName, i) => ({
+      number: 7 + i,
+      baseRefName,
+      headRepository: { databaseId: 1 },
+      timelineItems: { filteredCount: 0 },
+    }));
+    return { data: { repository: { pullRequests: { totalCount: nodes.length, nodes } } } };
+  };
+const ask = (runs: ReturnType<typeof run>[], graph = graphOf()) =>
+  donorRuns(async () => ({ workflow_runs: runs }), graph, 'o/r', head);
 
 describe("a pull request's earlier runs", () => {
   it('are named newest first, and only so many', async () => {
@@ -27,8 +47,15 @@ describe("a pull request's earlier runs", () => {
     // Nobody reviews a commit that is no longer in the pull request.
     const runs = [44, 43, 42, 41, 40, 39].map((id) => run(id));
     const holds = async (sha: string) => sha !== 'sha44' && sha !== 'sha42';
-    const given = await donorRuns(async () => ({ workflow_runs: runs }), 'o/r', { ...head, holds });
+    const answer = async () => ({ workflow_runs: runs });
+    const given = await donorRuns(answer, graphOf(), 'o/r', { ...head, holds });
     expect(given).toEqual([43, 41, 40, 39]);
+  });
+
+  it('are none once the branch also went into another base: whose they are cannot be told', async () => {
+    // That pull request's run of the very same commit compiled the other base's code with it.
+    expect(await ask([run(44)], graphOf('main'))).toEqual([44]);
+    expect(await ask([run(44)], graphOf('anybodys'))).toEqual([]);
   });
 
   it('asks for the branch by its encoded name', async () => {
@@ -38,6 +65,7 @@ describe("a pull request's earlier runs", () => {
         asked.push(path);
         return { workflow_runs: [] };
       },
+      graphOf(),
       'o/r',
       { ...head, branch: 'feat/a&b=c' },
     );

@@ -237,6 +237,12 @@ Where the shortcuts come from, and what holds them:
   this commit, from its branch of this repository, over the push's own `before`: over another
   base the diff, and so the lanes the PR ran, differ (`scripts/lib/verified-tree.ts`). Any
   doubt runs everything.
+- **A branch that went into two bases proves and hands on nothing.** GitHub names a run by its
+  head, not by its pull request, and one into another base ran the same commit with that base's
+  code and `ci.yml`. So every pull request there was from the branch, open or closed, must have
+  gone into the same base and never have changed it (`scripts/lib/branch-base.ts`). A stacked
+  pull request is such a branch once the one below it merges: it starts from main's caches, and
+  its merge runs every lane main has. A new branch gets both back.
 - **The next push of a pull request starts from the last one's results**: compiled objects and
   clang-tidy verdicts travel as artifacts (`scripts/ci/handover.ts`), after a red run too. Each
   clang-tidy shard hands on its own verdicts; the first also carries the donor's.

@@ -12,6 +12,10 @@
 //              messages) never overlap and start in the order they came;
 //              other tasks of that key may pass one that waits for its serial
 //
+// What may run is kept apart from what is blocked: `pop` looks at one key and
+// one task, however many wait for their serial or their key's cap, because
+// every session's submissions wait for the lock it runs under.
+//
 // Not thread-safe: the pool calls it under its own lock.
 #ifndef ULSP_ENGINE_CORE_FAIR_QUEUE_HPP
 #define ULSP_ENGINE_CORE_FAIR_QUEUE_HPP
@@ -24,7 +28,6 @@
 #include <functional>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 
@@ -32,15 +35,22 @@ namespace ulsp::core::detail {
 
 class FairQueue {
     struct Entry {
+        /// The order tasks came in, over the whole queue.
+        std::uint64_t arrival = 0;
         std::optional<std::uint32_t> serial;
         QueuedTask task;
     };
 
     struct Key {
-        std::deque<Entry> waiting;
+        /// Tasks that wait for nothing but the cap, by arrival: at most one per serial.
+        std::map<std::uint64_t, Entry> ready;
+        /// Every serial with a task ready or running, and the tasks behind that one.
+        std::map<std::uint32_t, std::deque<Entry>> serials;
+        /// Its queued tasks: those ready and those behind a serial.
+        std::size_t waiting = 0;
         std::size_t running = 0;
-        /// The serial numbers of this key's running tasks.
-        std::set<std::uint32_t> busy;
+        /// Its place in the line, kept while it has tasks queued.
+        std::uint64_t turn = 0;
     };
 
     using Keys = std::map<std::string, Key, std::less<>>;
@@ -78,25 +88,29 @@ public:
     void done(const Ticket& ticket);
 
     /// A task may run now: `pop` would return one.
-    bool runnable() const;
+    bool runnable() const noexcept { return !line_.empty(); }
 
     /// Tasks queued, running ones not counted.
     std::size_t waiting() const noexcept { return waiting_; }
+
+    /// Queued tasks `pop` and `done` have looked at so far: what they cost.
+    std::size_t looked_at() const noexcept { return looked_at_; }
 
     /// Every queued task, in no particular order; the queue is empty after.
     std::deque<QueuedTask> take_all();
 
 private:
-    /// The first task of `key` that may run now; `waiting.end()` when none.
-    std::deque<Entry>::iterator next_of(Key& key) const;
-    /// The position in `turns_` of the first key with a task that may run.
-    std::optional<std::size_t> next_turn() const;
+    /// Puts `key` in the line at its turn when one of its tasks may run, else takes it out.
+    void place(Keys::iterator key);
 
     std::size_t cap_;
     std::size_t waiting_ = 0;
+    std::size_t looked_at_ = 0;
+    /// The last arrival or turn given out.
+    std::uint64_t last_ = 0;
     Keys keys_;
-    /// Keys with queued tasks, the next to be served first.
-    std::deque<Keys::iterator> turns_;
+    /// The keys with a task that may run now, by turn: the next to be served first.
+    std::map<std::uint64_t, Keys::iterator> line_;
 };
 
 } // namespace ulsp::core::detail

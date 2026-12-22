@@ -2,7 +2,6 @@
 
 #include "engine/core/error.hpp"
 
-#include <algorithm>
 #include <utility>
 
 namespace ulsp::core::detail {
@@ -19,52 +18,40 @@ void FairQueue::push(std::string_view key, std::optional<std::uint32_t> serial, 
     if (found == keys_.end()) {
         found = keys_.emplace(std::string(key), Key{}).first;
     }
-    if (found->second.waiting.empty()) {
-        turns_.push_back(found);
+    Key& to = found->second;
+    if (to.waiting == 0) {
+        to.turn = ++last_; // the back of the line
     }
-    found->second.waiting.push_back(Entry{serial, std::move(task)});
+    ++to.waiting;
     ++waiting_;
-}
-
-std::deque<FairQueue::Entry>::iterator FairQueue::next_of(Key& key) const {
-    if (key.running >= cap_) {
-        return key.waiting.end();
-    }
-    return std::ranges::find_if(key.waiting, [&key](const Entry& entry) {
-        return !entry.serial || !key.busy.contains(*entry.serial);
-    });
-}
-
-std::optional<std::size_t> FairQueue::next_turn() const {
-    for (std::size_t at = 0; at < turns_.size(); ++at) {
-        Key& key = turns_[at]->second;
-        if (next_of(key) != key.waiting.end()) {
-            return at;
+    Entry entry{++last_, serial, std::move(task)};
+    if (serial) {
+        const auto [behind, first] = to.serials.try_emplace(*serial);
+        if (!first) {
+            behind->second.push_back(std::move(entry));
+            return;
         }
     }
-    return std::nullopt;
+    to.ready.emplace(entry.arrival, std::move(entry));
+    place(found);
 }
 
 std::optional<FairQueue::Taken> FairQueue::pop() {
-    const auto turn = next_turn();
-    if (!turn) {
+    if (line_.empty()) {
         return std::nullopt;
     }
-    const Keys::iterator found = turns_[*turn];
+    const Keys::iterator found = line_.begin()->second;
+    line_.erase(line_.begin());
     Key& key = found->second;
-    const auto entry = next_of(key);
-    Taken taken{std::move(entry->task), Ticket(found, entry->serial)};
-    key.waiting.erase(entry);
+    const auto first = key.ready.begin();
+    ++looked_at_;
+    Taken taken{std::move(first->second.task), Ticket(found, first->second.serial)};
+    key.ready.erase(first);
+    --key.waiting;
     --waiting_;
     ++key.running;
-    if (taken.ticket.serial_) {
-        key.busy.insert(*taken.ticket.serial_);
-    }
-    // Served: to the back of the line, or out of it with nothing left queued.
-    turns_.erase(turns_.begin() + static_cast<std::ptrdiff_t>(*turn));
-    if (!key.waiting.empty()) {
-        turns_.push_back(found);
-    }
+    key.turn = ++last_; // served: to the back of the line
+    place(found);
     return taken;
 }
 
@@ -72,26 +59,55 @@ void FairQueue::done(const Ticket& ticket) {
     Key& key = ticket.key_->second;
     --key.running;
     if (ticket.serial_) {
-        key.busy.erase(*ticket.serial_);
+        const auto behind = key.serials.find(*ticket.serial_);
+        if (behind->second.empty()) {
+            key.serials.erase(behind);
+        } else {
+            Entry& next = behind->second.front();
+            ++looked_at_;
+            key.ready.emplace(next.arrival, std::move(next));
+            behind->second.pop_front();
+        }
     }
-    if (key.running == 0 && key.waiting.empty()) {
-        keys_.erase(ticket.key_); // not in turns_: nothing of it is queued
+    if (key.running == 0 && key.waiting == 0) {
+        keys_.erase(ticket.key_); // not in line_: nothing of it is queued
+        return;
     }
+    place(ticket.key_);
 }
 
-bool FairQueue::runnable() const {
-    return next_turn().has_value();
+void FairQueue::place(Keys::iterator key) {
+    const Key& at = key->second;
+    if (at.running < cap_ && !at.ready.empty()) {
+        line_.try_emplace(at.turn, key);
+    } else {
+        line_.erase(at.turn);
+    }
 }
 
 std::deque<QueuedTask> FairQueue::take_all() {
     std::deque<QueuedTask> all;
     for (auto& [name, key] : keys_) {
-        for (auto& entry : key.waiting) {
+        for (auto& [arrival, entry] : key.ready) {
             all.push_back(std::move(entry.task));
+            if (entry.serial) {
+                // The first of its serial was queued, not running: the serial is free after.
+                auto behind = key.serials.extract(*entry.serial);
+                for (auto& later : behind.mapped()) {
+                    all.push_back(std::move(later.task));
+                }
+            }
         }
-        key.waiting.clear();
+        key.ready.clear();
+        for (auto& [serial, behind] : key.serials) { // each has a running task
+            for (auto& entry : behind) {
+                all.push_back(std::move(entry.task));
+            }
+            behind.clear();
+        }
+        key.waiting = 0;
     }
-    turns_.clear();
+    line_.clear();
     waiting_ = 0;
     std::erase_if(keys_, [](const auto& item) { return item.second.running == 0; });
     return all;

@@ -150,6 +150,85 @@ TEST_F(EngineFairQueue, TakeAllLeavesNothingQueuedAndRunningTasksStillFinish) {
     EXPECT_EQ(start(queue), "a4");
 }
 
+// Every dequeue holds the lock all sessions submit under, so what is blocked
+// must cost nothing to what may run: counted, a clock would say little.
+TEST_F(EngineFairQueue, EditsWaitingForTheirDocumentAreNotLookedAtForOtherTasks) {
+    constexpr std::size_t edits = 1000;
+    constexpr std::size_t others = 100;
+    FairQueue queue(2);
+    for (std::size_t i = 0; i <= edits; ++i) {
+        push(queue, "a", "edit", 1);
+    }
+    EXPECT_EQ(start(queue), "edit"); // the rest wait for this one
+    for (std::size_t i = 0; i < others; ++i) {
+        push(queue, "a", "other");
+    }
+    const std::size_t before = queue.looked_at();
+    for (std::size_t i = 1; i <= others; ++i) {
+        EXPECT_TRUE(queue.runnable());
+        EXPECT_EQ(start(queue), "other");
+        finish(queue, i);
+    }
+    EXPECT_FALSE(queue.runnable());
+    EXPECT_LE(queue.looked_at() - before, others);
+    EXPECT_EQ(queue.waiting(), edits);
+}
+
+TEST_F(EngineFairQueue, KeysAtTheirCapAreNotLookedAtForOtherKeys) {
+    constexpr std::size_t full = 1000;
+    constexpr std::size_t others = 100;
+    FairQueue queue(1);
+    for (std::size_t i = 0; i < full; ++i) {
+        push(queue, "full" + std::to_string(i), "running");
+        push(queue, "full" + std::to_string(i), "capped");
+        EXPECT_EQ(start(queue), "running");
+    }
+    for (std::size_t i = 0; i < others; ++i) {
+        push(queue, "other" + std::to_string(i), "other");
+    }
+    const std::size_t before = queue.looked_at();
+    for (std::size_t i = 0; i < others; ++i) {
+        EXPECT_TRUE(queue.runnable());
+        EXPECT_EQ(start(queue), "other");
+        finish(queue, full + i);
+    }
+    EXPECT_FALSE(queue.runnable());
+    EXPECT_LE(queue.looked_at() - before, others);
+    EXPECT_EQ(queue.waiting(), full);
+}
+
+// What one finished edit lets through is the next one of its document, in the
+// place it was queued at: ahead of what came after it.
+TEST_F(EngineFairQueue, ATaskThatWaitedForItsSerialKeepsItsPlaceInTheKey) {
+    FairQueue queue(8);
+    push(queue, "a", "edit1", 1);
+    push(queue, "a", "edit2", 1);
+    EXPECT_EQ(start(queue), "edit1");
+    push(queue, "a", "later");
+    push(queue, "a", "edit3", 1);
+    finish(queue, 0);
+    EXPECT_EQ(start(queue), "edit2");
+    EXPECT_EQ(start(queue), "later");
+    EXPECT_EQ(start(queue), "");
+    finish(queue, 1);
+    EXPECT_EQ(start(queue), "edit3");
+}
+
+TEST_F(EngineFairQueue, TakeAllForgetsQueuedSerialsAndRemembersRunningOnes) {
+    FairQueue queue(8);
+    push(queue, "a", "running", 1);
+    EXPECT_EQ(start(queue), "running");
+    push(queue, "a", "waiting", 1);
+    push(queue, "a", "queued", 2);
+    EXPECT_EQ(queue.take_all().size(), 2U);
+    push(queue, "a", "after1", 1);
+    push(queue, "a", "after2", 2);
+    EXPECT_EQ(start(queue), "after2");
+    EXPECT_EQ(start(queue), ""); // its document's task still runs
+    finish(queue, 0);
+    EXPECT_EQ(start(queue), "after1");
+}
+
 TEST_F(EngineFairQueue, ACapOfZeroIsAnInvariantError) {
     EXPECT_THROW(FairQueue{0}, InvariantError);
 }

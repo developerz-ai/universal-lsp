@@ -25,11 +25,34 @@ describe('how a CMakeLists.txt builds, whatever it builds', () => {
   it('is unchanged by a source, a suite, a comment or the layout', () => {
     expect(same(BASE.replace('    src/b.cpp)', '    src/b.cpp\n    src/new/c.cpp)'))).toBe(true);
     expect(same(BASE.replace('    src/a.cpp   # one\n', ''))).toBe(true);
-    expect(same(`${BASE}\nulsp_add_test(engine_new_test SERIAL\n  SOURCES n.cpp (x))\n`)).toBe(
-      true,
-    );
+    expect(same(`${BASE}\nulsp_add_test(engine_new_test SERIAL\n  SOURCES n.cpp)\n`)).toBe(true);
     expect(same(BASE.replace('# The engine.', '# Something ( else "entirely'))).toBe(true);
     expect(same(BASE.replaceAll('\n    ', '\n'))).toBe(true);
+  });
+
+  it('is changed by a new suite only when it links more than our own targets', () => {
+    const added = (rest: string) => same(`${BASE}ulsp_add_test(engine_new_test ${rest})\n`);
+    for (const rest of [
+      'SOURCES n_test.cpp LINK ulsp::engine vendor::asio graph-lite::graph-lite ulsp_micro_kernels',
+      'SERIAL SOURCES n_test.cpp PROCESSORS 4 LABELS concurrency integration LINK ulsp::index',
+    ])
+      expect({ rest, same: added(rest) }).toEqual({ rest, same: true });
+    const variable = '$' + '{chosen_elsewhere}';
+    for (const rest of [
+      'SOURCES n_test.cpp LINK ulsp::engine ws2_32',
+      'SOURCES n_test.cpp LINK DBGHELP',
+      'SOURCES n_test.cpp LINK constructor',
+      'SOURCES n_test.cpp LINK "$<$<PLATFORM_ID:Windows>:ulsp::engine>"',
+      'SOURCES n_test.cpp LINK "-framework CoreServices"',
+      `SOURCES ${variable} LINK ulsp::engine`,
+      `SOURCES n_test.cpp GTEST_MAIN ${variable} LINK ulsp::engine`,
+    ])
+      expect({ rest, same: added(rest) }).toEqual({ rest, same: false });
+    // Below a way out of the file, every line stands in the condition that did not take it.
+    const left = `${BASE}if(NOT WIN32)\n  return()\nendif()\n`;
+    expect(sameRules(left, `${left}ulsp_add_test(engine_new_test SOURCES n.cpp)\n`)).toBe(false);
+    // One that is there and starts to: the suite's name is no excuse.
+    expect(same(BASE.replace('ulsp::engine)', 'ulsp::engine ws2_32)'))).toBe(false);
   });
 
   it('is changed by how a suite that was there is built, not by its sources', () => {

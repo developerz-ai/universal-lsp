@@ -136,7 +136,7 @@ const { args, switches } = cli({
 });
 const [command = '', tree = '', spec = ''] = args;
 const platform = switches.has('--platform');
-const isTree = (name: string): name is ShardedTree => name in SHARDED_TREES;
+const isTree = (name: string): name is ShardedTree => Object.hasOwn(SHARDED_TREES, name);
 try {
   if (!isTree(tree)) usageExit(`no suite of '${tree}' is split`, USAGE);
   if (command === 'plan') {

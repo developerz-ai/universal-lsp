@@ -95,8 +95,8 @@ void lower_this_thread() noexcept {
 
 } // namespace
 
-Lane::Lane(std::size_t threads, bool lpt, Priority priority)
-    : lpt_(lpt), running_(threads, std::stop_source{std::nostopstate}),
+Lane::Lane(std::size_t threads, Priority priority)
+    : running_(threads, std::stop_source{std::nostopstate}),
       to_stop_(threads, std::stop_source{std::nostopstate}) {
     if (threads == 0) {
         throw InvariantError("core::Lane", "a worker pool needs at least one thread",
@@ -172,18 +172,17 @@ void Lane::push(QueuedTask task) {
 }
 
 std::optional<QueuedTask> Lane::pop_locked() {
-    if (lpt_ && window_.empty()) {
+    if (window_.empty()) {
         const auto take = static_cast<std::ptrdiff_t>(std::min(lpt_window, fifo_.size()));
         std::move(fifo_.begin(), fifo_.begin() + take, std::back_inserter(window_));
         fifo_.erase(fifo_.begin(), fifo_.begin() + take);
         std::ranges::stable_sort(window_, std::ranges::greater{}, &QueuedTask::cost);
     }
-    auto& source = lpt_ ? window_ : fifo_;
-    if (source.empty()) {
+    if (window_.empty()) {
         return std::nullopt;
     }
-    QueuedTask task = std::move(source.front());
-    source.pop_front();
+    QueuedTask task = std::move(window_.front());
+    window_.pop_front();
     return task;
 }
 
@@ -221,54 +220,8 @@ void Lane::work(const std::stop_token& stop, std::size_t slot) {
 
 } // namespace detail
 
-namespace {
-
-/// splitmix64 finaliser: sequential FileIds must spread across workers.
-constexpr std::uint64_t mix(std::uint64_t x) noexcept {
-    x += 0x9E3779B97F4A7C15ULL;
-    x = (x ^ (x >> 30U)) * 0xBF58476D1CE4E5B9ULL;
-    x = (x ^ (x >> 27U)) * 0x94D049BB133111EBULL;
-    return x ^ (x >> 31U);
-}
-
-} // namespace
-
-InteractivePool::InteractivePool(std::size_t threads) {
-    if (threads == 0) {
-        throw InvariantError("core::InteractivePool", "a worker pool needs at least one thread",
-                             "size pools with core::thread_count(), which never returns 0");
-    }
-    lanes_.reserve(threads);
-    for (std::size_t i = 0; i < threads; ++i) {
-        lanes_.push_back(std::make_unique<detail::Lane>(1, false));
-    }
-}
-
-InteractivePool::~InteractivePool() {
-    // Every queue first: a stop callback on one lane may wait on a handle
-    // queued on another.
-    for (auto& lane : lanes_) {
-        lane->cancel_queued();
-    }
-    for (auto& lane : lanes_) {
-        lane->stop_running();
-    }
-    // `lanes_` is destroyed next: each lane joins, every lane already stopped.
-}
-
-void InteractivePool::release_free_heaps() {
-    for (auto& lane : lanes_) {
-        // Any task will do: a worker releases its heap when it runs out of them.
-        lane->push(detail::make_task([](const std::stop_token& /*stop*/) {}, 0));
-    }
-}
-
-std::size_t InteractivePool::worker_for(FileId document) const noexcept {
-    return static_cast<std::size_t>(mix(document.value()) % lanes_.size());
-}
-
 BackgroundPool::BackgroundPool(std::size_t threads, Priority priority)
-    : threads_(threads), lane_(threads, true, priority) {}
+    : threads_(threads), lane_(threads, priority) {}
 
 std::size_t thread_count(unsigned hardware, std::optional<unsigned> cgroup_cpus,
                          const char* max_threads_env) {

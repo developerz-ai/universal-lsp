@@ -204,9 +204,9 @@ void Dispatcher::dispatch_request(const std::shared_ptr<const JsonDoc>& doc, con
         run_request(method, id, params, std::stop_token{}, reply);
         return;
     }
-    std::uint32_t lane = 0;
+    Route where;
     try {
-        lane = lane_for(method, params);
+        where = route(method, params);
     } catch (const core::ProtocolError& e) {
         reject(reply, id, ErrorCode::invalid_params, e.what());
         return;
@@ -221,15 +221,17 @@ void Dispatcher::dispatch_request(const std::shared_ptr<const JsonDoc>& doc, con
         }
         ++pending_;
     }
-    pool_.submit(core::FileId{lane}, [this, doc, &method, id = std::move(id), params, stop,
-                                      reply](const std::stop_token& pool_stop) mutable {
-        worker_job([&] {
-            // Pool shutdown stops the request too; the client's cancel arrives on `stop`.
-            const std::stop_callback link(pool_stop, [&stop] { stop.request_stop(); });
-            run_request(method, id, params, stop.get_token(), reply);
-            finish_job(id);
-        });
-    });
+    pool_.submit(where.queue, where.serial,
+                 [this, doc, &method, id = std::move(id), params, stop,
+                  reply](const std::stop_token& pool_stop) mutable {
+                     worker_job([&] {
+                         // Pool shutdown stops the request too; the client's cancel arrives on
+                         // `stop`.
+                         const std::stop_callback link(pool_stop, [&stop] { stop.request_stop(); });
+                         run_request(method, id, params, stop.get_token(), reply);
+                         finish_job(id);
+                     });
+                 });
 }
 
 void Dispatcher::dispatch_notification(const std::shared_ptr<const JsonDoc>& doc,
@@ -239,9 +241,9 @@ void Dispatcher::dispatch_notification(const std::shared_ptr<const JsonDoc>& doc
         run_notification(name, method, params);
         return;
     }
-    std::uint32_t lane = 0;
+    Route where;
     try {
-        lane = lane_for(method, params);
+        where = route(method, params);
     } catch (const core::ProtocolError& e) {
         log_.log(core::LogLevel::error, e.what());
         return;
@@ -250,7 +252,7 @@ void Dispatcher::dispatch_notification(const std::shared_ptr<const JsonDoc>& doc
         const std::scoped_lock lock(mutex_);
         ++pending_;
     }
-    pool_.submit(core::FileId{lane},
+    pool_.submit(where.queue, where.serial,
                  [this, doc, name, &method, params](const std::stop_token& /*stop*/) {
                      worker_job([&] {
                          run_notification(name, method, params);
@@ -311,8 +313,19 @@ void Dispatcher::run_notification(std::string_view name, const Method& method,
     }
 }
 
-std::uint32_t Dispatcher::lane_for(const Method& method, const JsonValue& params) {
-    return method.options.lane ? method.options.lane(params) : next_lane_++;
+Dispatcher::Route Dispatcher::route(const Method& method, const JsonValue& params) const {
+    Route where;
+    if (queue_key_) {
+        where.queue = queue_key_(method.name, params);
+    }
+    if (method.options.serial) {
+        where.serial = method.options.serial(params);
+    }
+    return where;
+}
+
+void Dispatcher::set_queue_key(QueueKey key) {
+    queue_key_ = std::move(key);
 }
 
 void Dispatcher::cancel(const JsonValue& params) {

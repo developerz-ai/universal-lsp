@@ -83,12 +83,16 @@ std::string watch_lines(std::string_view kind, const WatchHealth& watch) {
 Session::Session(WorkspaceRegistry& registry, fs::path default_root, const ProcessInfo& process)
     : registry_(registry), process_(process), default_root_(std::move(default_root)) {}
 
-WorkspaceHost& Session::workspace(std::string_view project_path) {
-    fs::path root = default_root();
-    if (!project_path.empty()) {
-        fs::path named(project_path);
-        root = named.is_relative() ? root / named : named;
+fs::path Session::named_root(std::string_view project_path) const {
+    if (project_path.empty()) {
+        return default_root();
     }
+    fs::path named(project_path);
+    return named.is_relative() ? default_root() / named : named;
+}
+
+WorkspaceHost& Session::workspace(std::string_view project_path) {
+    const fs::path root = named_root(project_path);
     std::error_code ec;
     const fs::path real = fs::canonical(root, ec);
     const std::scoped_lock lock(mutex_);

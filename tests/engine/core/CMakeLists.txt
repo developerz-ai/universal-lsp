@@ -19,9 +19,13 @@ ulsp_add_test(engine_stdio_test
     LINK    ulsp::engine)
 
 ulsp_add_test(engine_pool_test
-    SOURCES pool_test.cpp sizing_test.cpp
+    SOURCES pool_test.cpp interactive_pool_test.cpp sizing_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
+
+ulsp_add_test(engine_fair_queue_test
+    SOURCES fair_queue_test.cpp
+    LINK    ulsp::engine)
 
 ulsp_add_test(engine_cancel_test
     SOURCES cancel_test.cpp

@@ -44,6 +44,10 @@ public:
     /// Throws ConfigError when it is not a directory.
     WorkspaceHost& workspace(std::string_view project_path);
 
+    /// The root `project_path` names, as `workspace` resolves it before it
+    /// asks the filesystem: absolute, or joined to the default root.
+    std::filesystem::path named_root(std::string_view project_path) const;
+
     /// Replaces the default root (LSP: the first workspace folder).
     void set_default_root(std::filesystem::path root);
 

@@ -5,8 +5,8 @@
 #define ULSP_TESTS_ENGINE_RPC_HARNESS_HPP
 
 #include "engine/core/clock.hpp"
+#include "engine/core/interactive_pool.hpp"
 #include "engine/core/log.hpp"
-#include "engine/core/thread_pool.hpp"
 #include "engine/rpc/dispatcher.hpp"
 #include "engine/rpc/json.hpp"
 

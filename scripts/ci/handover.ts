@@ -17,7 +17,8 @@
  *   handover.ts fetch <dir> <artifact>                 lay the newest donor's files over <dir>
  *   handover.ts pack <dir> <out> [--keep] [--own]      what this job added to <dir>
  *
- * <artifact> is a name or a pattern (`objects-tidy-*`). `fetch` runs after the restore from
+ * <artifact> is a name or a pattern (`objects-tidy-*`): of a file that several artifacts of the
+ * donor hold, the newest is laid. `fetch` runs after the restore from
  * main's cache and first records what that held, so `pack` leaves main's files out. `pack` also
  * leaves out what nothing used since: ccache renews a file's time on every hit. --keep is for a
  * directory whose reader renews nothing (the clang-tidy verdicts). --own leaves out what the
@@ -37,7 +38,7 @@ import {
   utimesSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { cli, usageExit } from '../lib/cli.ts';
 import { run } from '../lib/cmd.ts';
@@ -45,6 +46,7 @@ import { scratchDir } from '../lib/scratch.ts';
 
 const USAGE =
   'bun run scripts/ci/handover.ts fetch <dir> <artifact> | pack <dir> <out> [--keep] [--own]';
+/** Named to tar without its directory: GNU tar, which Git for Windows brings, reads `D:` as a host. */
 const ARCHIVE = 'added.tar';
 
 /** Path -> content hash of every file under `dir` before and after the donor's, and when. */
@@ -62,6 +64,7 @@ function filesIn(dir: string): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
+    .map((file) => file.replaceAll('\\', '/'))
     .filter((file) => !/(?:^|\/)(?:stats|CACHEDIR\.TAG|lock|tmp)(?:\/|$)/.test(file))
     .sort();
 }
@@ -90,8 +93,13 @@ async function fetch(dir: string, pattern: string): Promise<void> {
   await Bun.write(marks(), JSON.stringify({ at: Date.now(), files, laid } satisfies Before));
 }
 
-/** Copies the regular files under `from` into `to`; returns how many entries were not one. */
-function layRegular(from: string, to: string): number {
+/**
+ * Copies the regular files under `from` into `to`; returns how many entries were not one.
+ * `laid` holds the time of each file this donor gave already: the first clang-tidy shard hands
+ * on what its own donor gave, so an old verdict and the new one of the shard that made it come
+ * in two artifacts, in whatever order the directory lists them.
+ */
+function layRegular(from: string, to: string, laid: Map<string, number>): number {
   let refused = 0;
   for (const entry of readdirSync(from, { recursive: true, withFileTypes: true })) {
     if (entry.isDirectory()) continue;
@@ -100,13 +108,16 @@ function layRegular(from: string, to: string): number {
       continue;
     }
     const source = join(entry.parentPath, entry.name);
-    const target = join(to, source.slice(from.length + 1));
+    const file = source.slice(from.length + 1);
+    const { atime, mtime } = statSync(source);
+    if ((laid.get(file) ?? Number.NEGATIVE_INFINITY) >= mtime.getTime()) continue;
+    laid.set(file, mtime.getTime());
+    const target = join(to, file);
     mkdirSync(dirname(target), { recursive: true });
     rmSync(target, { force: true });
     copyFileSync(source, target);
     // The donor's times, not the copy's: a laid file is no use of this run's, and a
     // copy made in the millisecond fetch marks would otherwise count as one.
-    const { atime, mtime } = statSync(source);
     utimesSync(target, atime, mtime);
   }
   return refused;
@@ -120,16 +131,17 @@ async function lay(dir: string, pattern: string): Promise<void> {
     // -p: each artifact in a directory of its own, whether one matches or six.
     const download = ['gh', 'run', 'download', String(donor), '-R', repo, '-p', pattern];
     const got = await run([...download, '-D', scratch.dir]);
-    const artifacts = got.code === 0 ? readdirSync(scratch.dir) : [];
+    const artifacts = got.code === 0 ? readdirSync(scratch.dir).sort() : [];
+    const laid = new Map<string, number>();
     for (const artifact of artifacts) {
-      const archive = join(scratch.dir, artifact, ARCHIVE);
       using staging = scratchDir('ulsp-handover-staging-');
-      const unpacked = await run(['tar', '--no-same-owner', '-xf', archive, '-C', staging.dir]);
+      const unpack = ['tar', '--no-same-owner', '-xf', ARCHIVE, '-C', staging.dir];
+      const unpacked = await run(unpack, join(scratch.dir, artifact));
       if (unpacked.code !== 0) {
         console.log(`::warning::${artifact} of run ${donor} does not unpack: ${unpacked.stderr}`);
         continue;
       }
-      const refused = layRegular(staging.dir, dir);
+      const refused = layRegular(staging.dir, dir, laid);
       console.log(`${artifact}: from run ${donor}`);
       if (refused > 0)
         console.log(
@@ -155,7 +167,7 @@ async function pack(dir: string, out: string, keep: boolean, own: boolean): Prom
   using scratch = scratchDir('ulsp-handover-');
   const list = join(scratch.dir, 'files');
   await Bun.write(list, added.join('\n'));
-  const packed = await run(['tar', '-cf', join(out, ARCHIVE), '-C', dir, '-T', list]);
+  const packed = await run(['tar', '-cf', ARCHIVE, '-C', resolve(dir), '-T', list], out);
   if (packed.code !== 0) throw new Error(`tar of ${added.length} files: ${packed.stderr}`);
   console.log(`${added.length} file(s) to hand over`);
 }

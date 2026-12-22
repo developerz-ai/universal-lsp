@@ -124,6 +124,31 @@ describe('the handover between CI runs', () => {
     expect(await inTar(out)).toEqual(['ownVerdict']);
   });
 
+  it('of a verdict two shards hand on, lays the newer one, whichever artifact comes first', async () => {
+    // Shard 1 carries what its own donor gave: verdicts the other shards have made again since.
+    // Laid after theirs, those threw away the work of four shards of six, on every push.
+    using b = await bench();
+    for (const [artifact, old, fresh] of [
+      ['objects-tidy-0', 'b', 'a'],
+      ['objects-tidy-1', 'a', 'b'],
+    ] as const) {
+      const giver = b.job(artifact);
+      await giver.script('fetch', giver.dir, 'objects-tidy-*');
+      await giver.write(old, 'stale', DAY);
+      await giver.write(fresh, 'fresh');
+      await giver.script('pack', giver.dir, join(b.served, '11', artifact), '--keep');
+      // Served last: a giver must not find the other's.
+      await run(['mv', join(b.served, '11'), join(b.served, `held-${artifact}`)]);
+    }
+    mkdirSync(join(b.served, '12'));
+    for (const artifact of ['objects-tidy-0', 'objects-tidy-1'])
+      await run(['mv', join(b.served, `held-${artifact}`, artifact), join(b.served, '12')]);
+    const job = b.job('taker');
+    await job.write('a', 'main has this too');
+    await job.script('fetch', job.dir, 'objects-tidy-*');
+    expect([await job.read('a'), await job.read('b')]).toEqual(['fresh', 'fresh']);
+  });
+
   it('lays only regular files: a link in a donor archive never lands', async () => {
     using b = await bench();
     const giver = join(b.served, '12/objects-tidy-0');

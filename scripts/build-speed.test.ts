@@ -138,7 +138,8 @@ describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang 
       const build = async (checkout: string, tree = 'build', says = checkout) => {
         const at = `${root}/${checkout}`;
         mkdirSync(`${at}/cmake`, { recursive: true });
-        copyFileSync(`${REPO_ROOT}/cmake/BuildSpeed.cmake`, `${at}/cmake/BuildSpeed.cmake`);
+        for (const file of ['cmake/BuildSpeed.cmake', 'cmake/ccache-size.sh'])
+          copyFileSync(`${REPO_ROOT}/${file}`, `${at}/${file}`);
         // A source of its own: an unchanged one is a hit too, and nothing reads the PCH.
         await Bun.write(`${at}/main.cpp`, `int main() { return sizeof("${says}") > 1 ? 0 : 1; }\n`);
         await Bun.write(
@@ -208,9 +209,25 @@ describe('cmake/BuildSpeed.cmake', () => {
         await Bun.write(ccache, `#!/bin/sh\n${says}\nexec "$@"\n`);
         return (await configure()).launcher;
       };
-      expect(await launcher('(default)')).toContain(';CCACHE_MAXSIZE=20G;');
-      expect(await launcher('(environment)')).not.toContain('CCACHE_MAXSIZE');
-      expect(await launcher('(/home/u/.config/ccache/ccache.conf)')).not.toContain('MAXSIZE');
+      const raises = 'cmake/ccache-size.sh';
+      expect((await launcher('(default)')).split(';')[0]).toBe(`${REPO_ROOT}/${raises}`);
+      expect(await launcher('(environment)')).not.toContain(raises);
+      expect(await launcher('(/home/u/.config/ccache/ccache.conf)')).not.toContain(raises);
+      // A size given to the build, after the tree was configured, wins as well.
+      const size = async (env: Record<string, string>) => {
+        const print = [
+          `${REPO_ROOT}/${raises}`,
+          'sh',
+          '-c',
+          'echo "$CCACHE_MAXSIZE $1"',
+          '-',
+          'a b',
+        ];
+        const { CCACHE_MAXSIZE: _, ...clean } = process.env;
+        return (await run(print, undefined, { ...clean, ...env })).stdout.trim();
+      };
+      expect(await size({})).toBe('20G a b');
+      expect(await size({ CCACHE_MAXSIZE: '2G' })).toBe('2G a b');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

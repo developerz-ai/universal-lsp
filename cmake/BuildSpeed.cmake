@@ -36,27 +36,28 @@ endfunction()
 #                        a header saved mid-compile from caching the old object under
 #                        the new header's hash, and an agent saving mid-build is normal
 #   DEPEND               a miss skips the extra preprocessor run (ninja passes -MD)
-#   MAXSIZE              only where nobody chose one. ccache's own 5 GiB is less than two
+#   ccache-size.sh       20 GB where nobody chose a size. ccache's own 5 GiB is less than two
 #                        branches' trees, and every compile trims the cache to the size it
 #                        is told: one build started without this evicts what the others
-#                        stored (13 340 cleanups and 44% hits before it was here)
+#                        stored (13 340 cleanups and 44% hits before it was here). Not on
+#                        Windows, which has no sh to run it
 ulsp_forget_missing_program(ULSP_CCACHE)
 find_program(ULSP_CCACHE ccache)
 if(ULSP_CCACHE)
     execute_process(COMMAND "${ULSP_CCACHE}" --show-config
         OUTPUT_VARIABLE ulsp_ccache_config ERROR_QUIET)
     set(ulsp_ccache_size "")
-    if(ulsp_ccache_config MATCHES "\\(default\\) max_size = ")
-        set(ulsp_ccache_size "CCACHE_MAXSIZE=20G")
+    if(NOT WIN32 AND ulsp_ccache_config MATCHES "\\(default\\) max_size = ")
+        set(ulsp_ccache_size "${CMAKE_CURRENT_LIST_DIR}/ccache-size.sh")
     endif()
     set(ulsp_ccache_launcher
+        ${ulsp_ccache_size}
         "${CMAKE_COMMAND}" -E env
         "CCACHE_BASEDIR=${PROJECT_SOURCE_DIR}"
         CCACHE_NOHASHDIR=true
         CCACHE_SLOPPINESS=pch_defines,time_macros
         CCACHE_COMPRESS=true
         CCACHE_DEPEND=true
-        ${ulsp_ccache_size}
         "${ULSP_CCACHE}")
     foreach(lang C CXX)
         if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)

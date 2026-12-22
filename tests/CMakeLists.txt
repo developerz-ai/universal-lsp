@@ -84,6 +84,15 @@ function(ulsp_add_test name)
             endif()
         endforeach()
     endif()
+    # A suite whose cases are a list a library holds (every language, every plugin) is linked
+    # again when a library changes, shared or not: its tests are listed when it is linked,
+    # and a new language would have none.
+    foreach(source IN LISTS T_SOURCES)
+        file(STRINGS "${source}" listed REGEX "ValuesIn\\(")
+        if(listed)
+            set_target_properties(${name} PROPERTIES LINK_DEPENDS_NO_SHARED OFF)
+        endif()
+    endforeach()
     gtest_discover_tests(${name}
         # Prefix ctest names with the suite name (graph_lite_store_test.Store…)
         # so scoped runs select by the subsystem prefixes in scripts/lib/affected.ts.

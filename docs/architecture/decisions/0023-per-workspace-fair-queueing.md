@@ -31,8 +31,11 @@
 - **Interactive requests queue per workspace.** A worker that comes free takes the next
   request of the next workspace with one waiting, in turn: a free worker serves another
   workspace before it serves this one twice.
-- **One workspace holds at most half the workers.** Its further requests wait in its own
-  queue, not on a worker, however many sessions ask.
+- **One workspace holds at most half the workers, and never fewer than one:** its cap is
+  `max(1, workers / 2)`, rounded down. Its further requests wait in its own queue, not on
+  a worker, however many sessions ask. The floor is what keeps a one-worker pool (a
+  single-core host) serving at all: there half the pool is zero workers, and every
+  request would wait forever; with it one workspace may hold the only worker.
 - **FIFO within a workspace, no priorities.** No priority classes, no per-session
   shares, no focused-document queue: the soak found no case they would fix, and every
   one is a state nobody has run.
@@ -41,14 +44,17 @@
 ## Consequences
 
 - A workspace that loads, reloads, settles or indexes on demand delays its own requests,
-  and no other workspace's beyond the half of the workers it may hold.
+  and no other workspace's beyond the half of the workers it may hold. On a one-worker
+  pool the floor gives that one worker to whichever workspace has it: there no cap can
+  isolate workspaces, and a waiting request delays every other until it answers.
 - An aggressive session still slows its neighbours' median through the CPU it uses:
   measured at about 2× on a warm workspace, and accepted.
 - The thread pool's "FIFO per pool, deliberately" comment and daemon.md's "Scheduling"
   section describe today's pool until this is built.
-- Pinned when built: an in-process test of the soak's probe — a warm workspace's p99
-  beside a cold one's waiting requests stays within a fixed factor of its p99 alone —
-  and `bin/qa daemon-soak`'s calm-window p99 per workspace.
+- Pinned when built: an in-process test of the soak's probe (a warm workspace's p99
+  beside a cold one's waiting requests stays within a fixed factor of its p99 alone),
+  one of a one-worker pool answering every workspace's requests, and
+  `bin/qa daemon-soak`'s calm-window p99 per workspace.
 
 ## Alternatives rejected
 

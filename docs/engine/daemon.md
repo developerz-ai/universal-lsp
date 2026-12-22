@@ -140,8 +140,9 @@ wait holds a worker up to the 8 s answer deadline, twelve of them fill eight lan
 a 1 ms question about another repository waited 7.6 s (p90). Decided in
 [ADR 0023](../architecture/decisions/0023-per-workspace-fair-queueing.md), not built
 yet: requests queue per workspace, workspaces take turns for a free worker, one holds
-at most half the workers. FIFO within a workspace; still no priorities and no
-per-session shares.
+at most half the workers and never fewer than one (`max(1, workers / 2)`: a one-worker
+pool still serves). FIFO within a workspace; still no priorities and no per-session
+shares.
 
 ## Federation
 

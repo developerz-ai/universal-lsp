@@ -123,8 +123,9 @@ private:
 };
 
 /// The items of one type, by value, folded one operation at a time; linear in the
-/// operations: an operation finds the items of a value by index. Items whose values
-/// differ in case only share an index entry: MSBuild may match them on Windows.
+/// operations: an operation finds the items of a value by index. Items are kept by their
+/// exact spelling; an update or removal reaches the spellings that differ in case only
+/// as `maybe`, through the case-folded index: MSBuild may match them on Windows.
 class ItemFold {
 public:
     /// `op` acting on the items of the value spelt `value`; `names`: whether its value
@@ -137,13 +138,12 @@ public:
     void add(std::string_view value, Tri exists);
 
     /// `fn(value, exact, states)` per value with items left. `exact`: every item is
-    /// spelt `value`; otherwise some may be spelt in another case, or (value empty)
-    /// be of any value.
+    /// spelt `value`; otherwise (value empty) they may be of any value.
     template <class Fn>
     void each(const Fn& fn) {
         for (auto& [key, b] : by_value_) {
             settle(b);
-            fn(std::string_view(b.value), !b.mixed, std::as_const(b.states));
+            fn(std::string_view(key), true, std::as_const(b.states));
         }
         settle(any_);
         fn(std::string_view{}, false, std::as_const(any_.states));
@@ -162,8 +162,6 @@ private:
     };
 
     struct Entry {
-        std::string value;
-        bool mixed = false;
         ItemStates states;
         Marks seen;
     };
@@ -171,8 +169,9 @@ private:
     void settle(Entry& e) const;
     Entry& entry(std::string_view value);
 
-    std::unordered_map<std::string, Entry> by_value_;
-    Entry any_{.value = {}, .mixed = true, .states = {}, .seen = {}};
+    std::unordered_map<std::string, Entry> by_value_;                     // exact spelling
+    std::unordered_map<std::string, std::vector<std::string>> spellings_; // folded: exact
+    Entry any_;
     Marks marks_;
 };
 

@@ -70,10 +70,10 @@ Tri Exclusions::of(std::string_view v) const {
 }
 
 ItemFold::Entry& ItemFold::entry(std::string_view value) {
-    auto [it, added] = by_value_.try_emplace(fold(value));
+    auto [it, added] = by_value_.try_emplace(std::string(value));
     if (added) {
-        it->second.value = std::string(value);
         it->second.seen = marks_;
+        spellings_[fold(value)].emplace_back(value);
     }
     return it->second;
 }
@@ -88,12 +88,6 @@ void ItemFold::act(const ItemOp& op, std::string_view value, Tri names) {
     if (!op.remove && !op.update) {
         auto& e = entry(value);
         settle(e);
-        if (e.states.empty()) {
-            e.value = std::string(value);
-            e.mixed = false;
-        } else if (e.value != value) {
-            e.mixed = true;
-        }
         e.states.add({.exists = names, .does = op.does, .may_static = op.names_any});
         return;
     }
@@ -104,19 +98,20 @@ void ItemFold::act(const ItemOp& op, std::string_view value, Tri names) {
     } else {
         update(any_.states, op.does, op.names_any, Tri::maybe);
     }
-    const auto it = by_value_.find(fold(value));
-    if (it == by_value_.end()) {
+    const auto spelt = spellings_.find(fold(value));
+    if (spelt == spellings_.end()) {
         return; // no item of the value: none to remove, none to update
     }
-    auto& e = it->second;
-    settle(e);
-    if (e.mixed || e.value != value) {
-        names = tri_min(names, Tri::maybe); // MSBuild may match another case, or not
-    }
-    if (op.remove) {
-        remove(e.states, names);
-    } else {
-        update(e.states, op.does, op.names_any, names);
+    for (const auto& spelling : spelt->second) {
+        auto& e = by_value_.at(spelling);
+        settle(e);
+        // MSBuild may match another case, or not.
+        const Tri reaches = spelling == value ? names : tri_min(names, Tri::maybe);
+        if (op.remove) {
+            remove(e.states, reaches);
+        } else {
+            update(e.states, op.does, op.names_any, reaches);
+        }
     }
 }
 

@@ -16,7 +16,9 @@
 
 #include <gtest/gtest.h>
 
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -35,6 +37,7 @@ protected:
         session::RegistryOptions o;
         o.host.registry = &analysis::parse::LanguageRegistry::builtin();
         o.host.clock = &clock_;
+        o.host.log = &log_;
         o.host.cache_env.xdg_cache_home = (scratch_.path() / "cache").string();
         o.host.watcher = [](const fs::path&) { return std::make_unique<watch::NullWatcher>(); };
         o.host.threads = 2;
@@ -53,8 +56,16 @@ protected:
         }
     }
 
-    core::FakeClock clock_;
+    std::string log_text() const {
+        std::ifstream in(scratch_.path() / "ulsp.log");
+        std::stringstream text;
+        text << in.rdbuf();
+        return text.str();
+    }
+
     test::TempDir scratch_;
+    core::FakeClock clock_;
+    core::Logger log_{core::LogConfig{scratch_.path() / "ulsp.log"}, clock_};
 };
 
 TEST_F(UnreadableWriterTest, IndexesOnItsOwnKeepsItsIndexAndWritesFromItWhenTheWriterLeaves) {
@@ -77,8 +88,15 @@ TEST_F(UnreadableWriterTest, IndexesOnItsOwnKeepsItsIndexAndWritesFromItWhenTheW
         << lease.host().status().files_pending << " files never indexed: waiting for checkpoints "
         << "this binary cannot read";
 
-    // The old daemon checkpoints again, then exits: the index built here stays.
+    // The old daemon checkpoints again while it still holds the lock: the host sees it
+    // and keeps the index built here. Only then does the old daemon exit.
     test::write_file(cache_dir / "index.ulix", "a later index of another version\n");
+    ASSERT_TRUE(test::wait_until([&] {
+        return log_text().find("kept this process's index") != std::string::npos;
+    })) << "the host never handled the checkpoint published under the lock:\n"
+        << log_text();
+    ASSERT_EQ(lease.host().status().role, session::CacheRole::reader);
+    EXPECT_EQ(lease.host().status().reloads, 0U) << "reopened a cache it cannot read";
     old_writer.reset();
     ASSERT_TRUE(
         test::wait_until([&] { return lease.host().status().role == session::CacheRole::writer; }));

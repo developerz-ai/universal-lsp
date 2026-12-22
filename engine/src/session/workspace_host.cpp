@@ -390,6 +390,9 @@ bool WorkspaceHost::background_step() {
                     log(core::LogLevel::info,
                         "the cache writer left: taking over writing from this process's index");
                     publish_status();
+                } else {
+                    log(core::LogLevel::info, "the cache writer checkpointed in a format this "
+                                              "binary cannot read: kept this process's index");
                 }
             } else if (published) {
                 log(core::LogLevel::info, takeover ? "the cache writer left: taking over writing"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { UNKNOWN_BASE } from './affected.ts';
+import { macosEngine, UNKNOWN_BASE, windowsEngine } from './affected.ts';
 import { REPO_ROOT } from './git.ts';
 import { portableChange, seenOffLinux } from './portable-change.ts';
 
@@ -21,6 +21,21 @@ describe('the files of a change a macOS or Windows cell can see', () => {
   it('leaves out a CMake file that only lists another source or suite', () => {
     expect(seen(LISTS, lists, lists.replace('a.cpp', 'a.cpp new.cpp'))).toEqual([]);
     expect(seen(LISTS, lists, `${lists}ulsp_add_test(n_test SOURCES n_test.cpp)\n`)).toEqual([]);
+  });
+
+  it('tells a new suite from new flags under tests/analysis, whose suites the cells run too', () => {
+    const suites = 'tests/analysis/CMakeLists.txt';
+    const text = 'ulsp_add_test(analysis_robustness_test SOURCES r_test.cpp LINK a)\n';
+    const flags = 'if(APPLE)\n  add_compile_options(-fno-inline)\nendif()\n';
+    const cells = (after: string) => {
+      const portable = seen(suites, text, after);
+      return [macosEngine(portable), windowsEngine(portable)];
+    };
+    expect(cells(`${text}ulsp_add_test(analysis_new_test SOURCES n_test.cpp)\n`)).toEqual([
+      false,
+      false,
+    ]);
+    expect(cells(`${flags}${text}`)).toEqual([true, true]);
   });
 
   it('keeps one that changes how code is built, or what one system builds', () => {

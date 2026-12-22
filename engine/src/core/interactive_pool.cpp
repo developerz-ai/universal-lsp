@@ -26,7 +26,8 @@ std::size_t checked(std::size_t threads) {
 
 InteractivePool::InteractivePool(std::size_t threads)
     : cap_(std::max<std::size_t>(checked(threads) / 2, 1)), queue_(cap_),
-      running_(threads, std::stop_source{std::nostopstate}) {
+      running_(threads, std::stop_source{std::nostopstate}),
+      to_stop_(threads, std::stop_source{std::nostopstate}) {
     threads_.reserve(threads);
     for (std::size_t slot = 0; slot < threads; ++slot) {
         threads_.emplace_back([this, slot](const std::stop_token& stop) {
@@ -38,18 +39,17 @@ InteractivePool::InteractivePool(std::size_t threads)
 
 InteractivePool::~InteractivePool() {
     std::deque<detail::QueuedTask> queued;
-    std::vector<std::stop_source> to_stop;
     {
         const std::scoped_lock lock(mutex_);
         stopping_ = true;
         queued = queue_.take_all();
-        to_stop = running_;
+        std::ranges::copy(running_, to_stop_.begin());
     }
     // Every queued handle first: a running task's stop callback may wait on one.
     for (auto& task : queued) {
         complete_cancelled(task);
     }
-    for (auto& source : to_stop) {
+    for (auto& source : to_stop_) {
         source.request_stop();
     }
     for (auto& thread : threads_) {

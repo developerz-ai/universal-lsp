@@ -74,6 +74,9 @@ private:
     bool stopping_ = false;
     detail::FairQueue queue_;
     std::vector<std::stop_source> running_;
+    /// Sized with `running_`: the destructor copies the running sources here
+    /// under the lock and requests stop after releasing it.
+    std::vector<std::stop_source> to_stop_;
     /// Bumped by `release_free_heaps`: a worker that has not seen this value
     /// releases its heap before it next sleeps.
     std::uint64_t release_ = 0;

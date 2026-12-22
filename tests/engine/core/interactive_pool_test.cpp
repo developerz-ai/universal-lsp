@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <future>
 #include <latch>
 #include <map>
 #include <mutex>
@@ -96,9 +97,43 @@ TEST(EngineInteractivePool, AWorkspaceHoldsAtMostHalfTheWorkersAndAnotherRunsBes
     EXPECT_EQ(started.load(), 12);
 }
 
-TEST(EngineInteractivePool, OneWorkerIsAlsoTheCapOfEveryWorkspace) {
-    const InteractivePool pool(1);
+// Half of one worker rounds down to none: a cap of 0 would leave every request
+// of a single-core host queued forever. The cap is at least one.
+TEST(EngineInteractivePool, OneWorkerRunsEveryWorkspaceInTurn) {
+    InteractivePool pool(1);
     EXPECT_EQ(pool.cap(), 1U);
+    std::vector<std::string> ran; // one worker: one writer at a time
+    std::vector<TaskHandle> handles;
+    for (const char* key : {"a", "a", "b"}) {
+        handles.push_back(pool.submit(
+            key, std::nullopt, [&ran, key](const std::stop_token&) { ran.emplace_back(key); }));
+    }
+    for (const auto& h : handles) {
+        h.wait();
+    }
+    EXPECT_EQ(ran.size(), 3U);
+}
+
+TEST(EngineInteractivePool, TwoWorkersGiveEachWorkspaceOneAndAnotherRunsBeside) {
+    InteractivePool pool(2);
+    ASSERT_EQ(pool.cap(), 1U);
+    std::promise<void> release;
+    const std::shared_future<void> released = release.get_future().share();
+    std::atomic<int> started{0};
+    std::vector<TaskHandle> stuck;
+    for (int i = 0; i < 3; ++i) {
+        stuck.push_back(pool.submit("stuck", std::nullopt, [&](const std::stop_token&) {
+            started.fetch_add(1);
+            released.wait();
+        }));
+    }
+    pool.submit("warm", std::nullopt, [](const std::stop_token&) {}).wait();
+    EXPECT_LE(started.load(), 1);
+    release.set_value();
+    for (const auto& h : stuck) {
+        h.wait();
+    }
+    EXPECT_EQ(started.load(), 3);
 }
 
 TEST(EngineInteractivePool, CancelledBeforeStartNeverRunsAndWaitThrowsCancelled) {

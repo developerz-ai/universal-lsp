@@ -45,8 +45,10 @@ pool from the memory this process may use: the tightest cgroup cap, else the
 machine's RAM less 1 GiB (`scripts/lib/mem-budget.ts`). The gate's other process
 pools (clang-format, clang-tidy and the query-cost callgrind run) use the same
 memory-derived `aux` count. `bin/check` prints the plan, including `aux`, first.
-It does not know about other builds on the machine. For four worktrees on
-32 GB, give each its share, or set one level by hand; what you set always wins:
+`bin/dev` also hands ninja the core count as a load limit (`-l`): while other worktrees keep
+the machine busier than that, a build starts no second compiler. Memory it cannot see: for
+four worktrees on 32 GB, give each its share, or set one level by hand; what you set always
+wins:
 
 ```bash
 ULSP_MEMORY_BUDGET_MIB=8192 bin/check
@@ -152,10 +154,24 @@ the objects, so a fresh worktree's first build is ~97% hits. Two consequences:
 - A compile definition holding an absolute path (`-DFIXTURE_DIR="/home/…"`) makes
   that one translation unit miss in every other checkout. Three do today.
 
-The test suites share one precompiled `gtest.h`. Clang omits header timestamps
-from that artifact so a cache hit remains usable across worktrees. Ninja still
-tracks the header dependencies. Links run at most one per 2 GB of RAM so a small
-box does not swap.
+**A Debug tree links shared libraries** (`cmake/LibraryType.cmake`): `ulsp_engine`,
+`ulsp_analysis`, `ulsp_index` and the rest, the grammars in one `ulsp_grammars`, the vendored
+code. Linked statically, each of some 150 test binaries held its own copy of all of it: 26 GB
+a tree, and one edited engine file relinked every one. Shared, a tree is about 5 GB and the
+edit relinks one library; no suite links again, because a binary depends on its own objects
+only (`CMAKE_LINK_DEPENDS_NO_SHARED`). A library that uses a symbol of one it does not link
+fails its own link (`-z defs`), so a layer that reaches up shows at once. Release, perf, bench
+and fuzz trees link statically: they ship, or are measured. `-DBUILD_SHARED_LIBS=OFF` gives a
+static Debug tree.
+
+**Most of a compile is headers, most of them ours.** `ulsp_precompile(<target> <headers…>)`
+(`cmake/BuildSpeed.cmake`) parses the ones nearly every file includes once: `file_facts.hpp`
+for the analysis, `index_snapshot.hpp` for the index, and per layer for the test suites
+(`ulsp_test_pch`, `tests/CMakeLists.txt`). It takes 25-43% off a file. Add a header there only
+when most files of the target include it: an edit to it rebuilds the target. The release build
+and clang-tidy compile without any of it, so a file still has to include what it uses. Clang
+omits header timestamps from the artifact so a cache hit remains usable across worktrees.
+Links run at most one per 2 GB of RAM so a small box does not swap.
 
 **The cache must hold every branch you build.** ccache's own default is 5 GiB, less than two
 branches' trees: the launcher raises it to 20 GB for every build of this repo, a bare

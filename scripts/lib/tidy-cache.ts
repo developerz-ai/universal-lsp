@@ -9,9 +9,9 @@
  *   config   the clang-tidy binary (`--version`), every `.clang-tidy` and
  *            `.clang-format` in the tree, CACHE_FORMAT. A run with extra
  *            arguments (a `--config-file`, a plugin…) does not use the cache.
- *   flags    a translation unit: every compile_commands.json entry it has. A header
- *            is not in the database — clang-tidy borrows the flags of a file it
- *            picks from the WHOLE database — so a header keys on all of it.
+ *   flags    every compile_commands.json entry it has. The database is tidy-db.ts's,
+ *            which gives each header one. A file with none keys on the WHOLE
+ *            database: clang-tidy borrows the flags of a file it picks there.
  *   deps     the file itself and every header the frontend opened, system and
  *            third-party ones included, by sha256 of their contents. The list
  *            is clang's own `-H` include trace, recorded on the miss that
@@ -42,7 +42,9 @@
 import { lstat, mkdir, readlink, rename, rm } from 'node:fs/promises';
 import { basename, isAbsolute, resolve, sep } from 'node:path';
 
+import { buildRules } from './cmake-rules.ts';
 import { fileChangedAt } from './file-changed.ts';
+import { PINNED_CLANG_TIDY } from './prereqs.ts';
 import { TIDY_BUILD_DIR } from './tidy-scope.ts';
 
 /** Where the entries live: beside the compile database they were keyed on. */
@@ -130,9 +132,9 @@ export class TidyCacheError extends Error {
 }
 
 /**
- * The `flags` key of every file, from the parsed compile_commands.json. A
- * translation unit keys on its own entry; any other file on the whole database,
- * which is what clang-tidy interpolates a header's flags from.
+ * The `flags` key of every file, from the parsed compile_commands.json. A file
+ * keys on its own entry; one that has none on the whole database, which is what
+ * clang-tidy interpolates its flags from.
  */
 export function compileFlags(database: unknown, source: string): (absPath: string) => string {
   if (!Array.isArray(database) || database.length === 0) {
@@ -205,10 +207,30 @@ export interface TidyOutput {
   stderr: string;
 }
 
+/**
+ * The files that decide every entry's flags and checks: the build's own, not a test's, and the
+ * two configurations. Read by the plan, which runs before anything is configured.
+ */
+export const RULE_FILES =
+  /^(?!tests\/)(?:.*\/)?CMakeLists\.txt$|^CMakePresets\.json$|^cmake\/|^third_party\/manifest\.json$|(?:^|\/)\.clang-(?:tidy|format)$/;
+
+/**
+ * Digest of what RULE_FILES say, `files` being path -> text: how the code is built and checked,
+ * with the lists of what is built left out (buildRules), so that adding a source changes none.
+ */
+export function treeRules(files: Record<string, string>): string {
+  const rules = Object.entries(files)
+    .map(([path, text]) => [path, path.endsWith('CMakeLists.txt') ? buildRules(text) : text])
+    .sort(([a = ''], [b = '']) => (a < b ? -1 : a > b ? 1 : 0));
+  return sha256(JSON.stringify([CACHE_FORMAT, PINNED_CLANG_TIDY, rules]));
+}
+
 interface Entry extends TidyOutput {
   file: string;
   config: string;
   flags: string;
+  /** treeRules of the run that made it: for the plan alone (likelyStale), never for a lookup. */
+  rules: string;
   /** Absolute path -> sha256, the file itself included. */
   deps: Record<string, string>;
   /** Digest of every tree path sharing a basename with a dep. */
@@ -221,6 +243,7 @@ export interface TidyCacheOptions {
   /** Absolute repo root: linted files are repo-relative. */
   root: string;
   config: string;
+  rules: string;
   flags: (absPath: string) => string;
   hash: HashFile;
   /** The working tree's files, repo-relative: where a shadowing header would appear. */
@@ -236,25 +259,27 @@ export interface TidyCacheOptions {
 }
 
 /**
- * The files whose verdict `dir` cannot replay as far as the tree alone can tell: no entry, or
- * an input in it that differs now. An ESTIMATE, made before anything is configured (the flags
- * and the binary are not known yet), and used only to plan how many jobs share the work: what
- * each file gets is decided by `TidyCache.lookup`. An input that is not on this machine, or not
- * generated yet, says nothing.
+ * The files whose verdict `dir` cannot replay as far as the tree alone can tell: no entry, one
+ * made under other `rules` (treeRules), or an input in it that differs now. An ESTIMATE, made
+ * before anything is configured (the flags and the binary are not known yet), and used only to
+ * plan how many jobs share the work: what each file gets is decided by `TidyCache.lookup`. An
+ * input that is not on this machine, or not generated yet, says nothing.
  */
 export async function likelyStale(
   dir: string,
   root: string,
   files: readonly string[],
   hash: HashFile,
+  rules: string,
 ): Promise<string[]> {
   const inTree = (path: string) =>
     path.startsWith(`${root}${sep}`) && !path.startsWith(`${root}${sep}build${sep}`);
   const stale: string[] = [];
   for (const file of files) {
     const stored = Bun.file(entryFile(dir, file));
-    const deps = (await stored.exists()) ? ((await stored.json()) as Partial<Entry>).deps : null;
-    let same = typeof deps === 'object' && deps !== null;
+    const entry = (await stored.exists()) ? ((await stored.json()) as Partial<Entry>) : {};
+    const { deps } = entry;
+    let same = entry.rules === rules && typeof deps === 'object' && deps !== null;
     for (const [dep, digest] of Object.entries(deps ?? {})) {
       const now = await hash(dep);
       if (now === undefined ? inTree(dep) : now !== digest) same = false;
@@ -358,7 +383,7 @@ export class TidyCache {
    * one file.
    */
   async store(file: string, headers: string[], output: TidyOutput): Promise<boolean> {
-    const { dir, root, config, flags, hash, inputs, directory } = this.options;
+    const { dir, root, config, rules, flags, hash, inputs, directory } = this.options;
     const self = resolve(root, file);
     const cwd = directory(self);
     const paths: string[] = [self];
@@ -383,6 +408,7 @@ export class TidyCache {
       file,
       config,
       flags: flags(self),
+      rules,
       deps,
       shadows: this.shadows(Object.keys(deps)),
       ...output,

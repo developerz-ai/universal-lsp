@@ -5,7 +5,8 @@ import { run } from './cmd.ts';
 import type { CompileCommand } from './compile-commands.ts';
 import { fixture } from './fixture.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
-import { pchFree, writePchFreeDatabase } from './tidy-db.ts';
+import { compileFlags } from './tidy-cache.ts';
+import { headerEntries, pchFree, standIn, TidyDbError, writeTidyDatabase } from './tidy-db.ts';
 
 const PCH = '/b/tests/CMakeFiles/t.dir/cmake_pch.hxx';
 
@@ -80,12 +81,70 @@ describe('the compile database clang-tidy reads', () => {
       ]),
     });
     try {
-      await expect(writePchFreeDatabase(`${fx.root}/b`, `${fx.root}/b/tidy-db`)).rejects.toThrow(
-        `${PCH} is missing`,
-      );
+      await expect(
+        writeTidyDatabase(`${fx.root}/b`, `${fx.root}/b/tidy-db`, fx.root, []),
+      ).rejects.toThrow(`${PCH} is missing`);
     } finally {
       fx.dispose();
     }
+  });
+});
+
+describe('the flags of a linted header', () => {
+  const sources = [
+    'engine/src/core/arena.cpp',
+    'engine/src/core/once.cpp',
+    'engine/src/mcp/tools/map.cpp',
+    'engine/src/version.cpp',
+    'graph-lite/bench/bench.cpp',
+    'graph-lite/src/store.cpp',
+    'tests/engine/core/abc_test.cpp',
+  ];
+
+  it('are those of its own name in its module, else of a source beside it', () => {
+    for (const [file, from] of [
+      ['engine/include/engine/core/once.hpp', 'engine/src/core/once.cpp'],
+      ['engine/include/engine/core/handles.hpp', 'engine/src/core/arena.cpp'],
+      ['engine/src/mcp/tools/new.hpp', 'engine/src/mcp/tools/map.cpp'],
+      ['engine/include/engine/version.h', 'engine/src/version.cpp'],
+      ['engine/include/engine/nowhere/x.hpp', 'engine/src/version.cpp'],
+      ['graph-lite/include/graph-lite/algo.h', 'graph-lite/src/store.cpp'],
+    ] as const)
+      expect({ file, from: standIn(file, sources) }).toEqual({ file, from });
+    expect(standIn('cli/x.hpp', sources)).toBeUndefined();
+  });
+
+  const entry = (file: string, flags: string) => ({
+    directory: '/s/b',
+    file: `/s/${file}`,
+    command: `c++ ${flags} -MD -MT ${file}.o -MF ${file}.d -o ${file}.o -c /s/${file}`,
+  });
+  const built = [entry('engine/src/core/arena.cpp', '-Iinc'), entry('engine/src/a.cpp', '-DA')];
+
+  it('name the file and nothing its stand-in makes', () => {
+    // A source keeps its own entry, and one that has none (another OS's) gets none.
+    const files = ['engine/src/a.cpp', 'engine/src/core/x.hpp', 'engine/src/core/y_win.cpp'];
+    expect(headerEntries(built, '/s', files)).toEqual([
+      {
+        directory: '/s/b',
+        file: '/s/engine/src/core/x.hpp',
+        arguments: ['c++', '-Iinc', '-x', 'c++-header', '/s/engine/src/core/x.hpp'],
+      },
+    ]);
+    expect(() => headerEntries(built, '/s', ['cli/x.hpp'])).toThrow(TidyDbError);
+  });
+
+  it('stay as they were when the change adds a source or a test: the cached verdict holds', () => {
+    // Every header keyed on the whole database: one new test linted 385 of them again.
+    const key = (database: CompileCommand[]) => {
+      const file = 'engine/src/core/x.hpp';
+      const all = [...database, ...headerEntries(database, '/s', [file])];
+      return compileFlags(all, 'db')(`/s/${file}`);
+    };
+    const added = ['engine/src/core/aaa.cpp', 'tests/engine/core/x_test.cpp'];
+    expect(key([...built, ...added.map((file) => entry(file, '-Iinc'))])).toBe(key(built));
+    // Its own flags are what it keys on.
+    expect(key([entry('engine/src/core/arena.cpp', '-Iother')])).not.toBe(key(built));
   });
 });
 
@@ -117,7 +176,7 @@ describe.skipIf(!tools)("a GCC-built tree's precompiled header", () => {
       const refused = await tidy(`${root}/b`);
       expect(refused.code).not.toBe(0);
       expect(refused.stdout + refused.stderr).toContain('is not a clang PCH file');
-      await writePchFreeDatabase(`${root}/b`, `${root}/b/tidy-db`);
+      await writeTidyDatabase(`${root}/b`, `${root}/b/tidy-db`, root, []);
       expect(existsSync(`${root}/b/tidy-db/pch/0/cmake_pch.hxx.gch`)).toBe(false);
       expect((await tidy(`${root}/b/tidy-db`)).code).toBe(0);
     } finally {

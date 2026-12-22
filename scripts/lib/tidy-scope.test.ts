@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { UNKNOWN_BASE } from './affected.ts';
-import { REPO_ROOT } from './git.ts';
+import { REPO_ROOT, trackedFiles } from './git.ts';
 import { importClosure, relativeImports } from './script-imports.ts';
 import {
   enforcedChecks,
@@ -333,6 +333,15 @@ describe('shards', () => {
 });
 
 describe('the cost table', () => {
+  it('knows most of what is linted today', async () => {
+    // At 326 unknown files of 821, each at the median, one shard ran 528 s beside one of 301.
+    const costs = await Bun.file(`${REPO_ROOT}/scripts/lib/tidy-costs.json`).json();
+    const files = lintSources(await trackedFiles());
+    const unknown = files.filter((file) => !(file in costs));
+    const fix = '(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/tidy-costs.ts';
+    expect({ fix, stale: unknown.length > files.length / 5 }).toEqual({ fix, stale: false });
+  });
+
   it('rejects anything but positive seconds, naming the file', () => {
     expect(() => parseTidyCosts([], 'x.json')).toThrow('expected an object');
     expect(() => parseTidyCosts({}, 'x.json')).toThrow('no entries');

@@ -9,6 +9,12 @@
  * names its compiled header outright (`-Xclang -include-pch -Xclang <file>.pch`): that goes,
  * and the text include stays. Each command is rewritten as an argv, never as text: CMake
  * quotes a path with a space in it.
+ *
+ * EVERY HEADER GETS AN ENTRY. Without one clang-tidy borrows the flags of whichever file in the
+ * whole database looks most like it, so the cached verdict had to key on the whole database: a
+ * change that added one test linted all 385 headers again, a quarter of a full run. Here the
+ * choice is ours (`standIn`), and the header keys on the flags it was linted with. The few
+ * sources this tree does not build (another OS's, graph-lite's standalone test) still borrow.
  */
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -55,8 +61,80 @@ export function pchFree(
   };
 }
 
-/** Writes `<dir>/compile_commands.json` from `<tree>/compile_commands.json`, copies included. */
-export async function writePchFreeDatabase(tree: string, dir: string): Promise<void> {
+/** `engine/include/engine/mcp/tools/map.hpp` -> [`mcp`, `tools`]: where a file sits in its subsystem. */
+function moduleOf(path: string): string[] {
+  const [subsystem, ...dirs] = path.split('/').slice(0, -1);
+  return dirs.filter((dir) => dir !== 'src' && dir !== 'include' && dir !== subsystem);
+}
+
+const stem = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
+
+/**
+ * The source whose flags lint the header `file`, of the repo-relative `sources`: of its
+ * subsystem, in the module nearest to its own, one with its name when there is one, else the
+ * first by name.
+ */
+export function standIn(file: string, sources: readonly string[]): string | undefined {
+  const wanted = moduleOf(file);
+  const near = (source: string) => {
+    const module = moduleOf(source);
+    const apart = wanted.findIndex((dir, i) => module[i] !== dir);
+    const shared = apart === -1 ? wanted.length : apart;
+    // Of two that share as much, the one that goes less far elsewhere.
+    return shared * 1000 - (module.length - shared) * 10 + (stem(source) === stem(file) ? 1 : 0);
+  };
+  const [subsystem] = file.split('/');
+  return sources
+    .filter((source) => source.split('/')[0] === subsystem)
+    .toSorted((a, b) => near(b) - near(a) || (a < b ? -1 : 1))[0];
+}
+
+/** Flags that name what a compile makes: its stand-in's, not the file's. */
+const OUTPUT_FLAGS = ['-o', '-MF', '-MT', '-MQ'];
+
+/** An entry, with its stand-in's flags, for each header among `files` (repo-relative). */
+export function headerEntries(
+  database: readonly CompileCommand[],
+  root: string,
+  files: readonly string[],
+): CompileCommand[] {
+  const known = new Map(
+    database
+      .filter(({ file }) => file.startsWith(`${root}/`))
+      .map((entry) => [entry.file.slice(root.length + 1), entry]),
+  );
+  const sources = [...known.keys()].filter((source) => source.endsWith('.cpp'));
+  return files
+    .filter((path) => /\.(?:h|hpp)$/.test(path))
+    .map((path) => {
+      const source = standIn(path, sources);
+      if (source === undefined)
+        throw new TidyDbError(
+          `${path}: the compile database has no source of its subsystem, so nothing says how to ` +
+            'read it. Fix: cmake --preset dev, or teach standIn in scripts/lib/tidy-db.ts',
+        );
+      const entry = known.get(source) as CompileCommand;
+      const flags = argvOf(entry).filter(
+        (arg, i, argv) =>
+          !OUTPUT_FLAGS.includes(arg) &&
+          !OUTPUT_FLAGS.includes(argv[i - 1] ?? '') &&
+          !['-c', '-MD', entry.file].includes(arg),
+      );
+      const file = `${root}/${path}`;
+      return { directory: entry.directory, file, arguments: [...flags, '-x', 'c++-header', file] };
+    });
+}
+
+/**
+ * Writes `<dir>/compile_commands.json` from `<tree>/compile_commands.json`: copies included, and
+ * an entry for each header among `files`, the repo-relative paths under `root` that are linted.
+ */
+export async function writeTidyDatabase(
+  tree: string,
+  dir: string,
+  root: string,
+  files: readonly string[],
+): Promise<void> {
   const source = `${tree}/compile_commands.json`;
   const { database, copies } = pchFree((await Bun.file(source).json()) as CompileCommand[], dir);
   for (const [from, to] of copies) {
@@ -67,5 +145,6 @@ export async function writePchFreeDatabase(tree: string, dir: string): Promise<v
     mkdirSync(dirname(to), { recursive: true });
     copyFileSync(from, to);
   }
-  await Bun.write(`${dir}/compile_commands.json`, JSON.stringify(database, null, 1));
+  const entries = [...database, ...headerEntries(database, root, files)];
+  await Bun.write(`${dir}/compile_commands.json`, JSON.stringify(entries, null, 1));
 }

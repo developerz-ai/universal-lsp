@@ -10,11 +10,13 @@ import {
   entriesInTree,
   fileHasher,
   likelyStale,
+  RULE_FILES,
   splitIncludeTrace,
   TIDY_CACHE_DIR,
   TidyCache,
   TidyCacheError,
   treeLinks,
+  treeRules,
 } from './tidy-cache.ts';
 
 let root: string;
@@ -48,11 +50,13 @@ const cache = (
   database: unknown = DATABASE(),
   // The run began after every file the test wrote: nothing changed under it.
   since = Date.now() + 60_000,
+  rules = 'rules',
 ) =>
   new TidyCache({
     dir: join(root, 'cache'),
     root,
     config,
+    rules,
     flags: compileFlags(database, 'compile_commands.json'),
     hash: fileHasher(),
     tree: listing,
@@ -60,6 +64,39 @@ const cache = (
     inputs: [],
     directory: compileDirectory(DATABASE()),
   });
+
+describe('the rules every verdict was made by', () => {
+  const files = {
+    'CMakeLists.txt': 'project(x)\nadd_library(x a.cpp)\n',
+    '.clang-tidy': 'Checks: a\n',
+  };
+  const changed = (path: string, text: string) => treeRules({ ...files, [path]: text });
+
+  it('stay when a source is listed, and change with an option or a check', () => {
+    expect(changed('CMakeLists.txt', 'project(x)\nadd_library(x a.cpp b.cpp)\n')).toBe(
+      treeRules(files),
+    );
+    const option = `${files['CMakeLists.txt']}add_compile_options(-O1)\n`;
+    expect(changed('CMakeLists.txt', option)).not.toBe(treeRules(files));
+    expect(changed('.clang-tidy', 'Checks: b\n')).not.toBe(treeRules(files));
+  });
+
+  it('are read from the build files, never from a suite of tests', () => {
+    const rules = (path: string) => RULE_FILES.test(path);
+    for (const path of [
+      'CMakeLists.txt',
+      'engine/CMakeLists.txt',
+      'CMakePresets.json',
+      'cmake/Grammars.cmake',
+      'third_party/manifest.json',
+      '.clang-tidy',
+      'engine/.clang-tidy',
+    ])
+      expect({ path, rules: rules(path) }).toEqual({ path, rules: true });
+    for (const path of ['tests/engine/CMakeLists.txt', 'engine/src/a.cpp', 'docs/CMakeLists.md'])
+      expect({ path, rules: rules(path) }).toEqual({ path, rules: false });
+  });
+});
 
 describe('splitIncludeTrace', () => {
   it('takes the -H lines out of stderr and keeps everything else verbatim', () => {
@@ -318,8 +355,8 @@ describe('TidyCache', () => {
 
   it('likelyStale names the files with no entry or with an input that changed', async () => {
     await tree({ ...FILES, 'src/b.cpp': 'int b;\n', 'build/dev/made.inc': '1\n' });
-    const stale = () =>
-      likelyStale(join(root, 'cache'), root, ['src/a.cpp', 'src/b.cpp'], fileHasher());
+    const stale = (rules = 'rules') =>
+      likelyStale(join(root, 'cache'), root, ['src/a.cpp', 'src/b.cpp'], fileHasher(), rules);
     expect(await stale()).toEqual(['src/a.cpp', 'src/b.cpp']);
     await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     await cache().store('src/b.cpp', [join(root, 'build/dev/made.inc')], CLEAN);
@@ -327,6 +364,8 @@ describe('TidyCache', () => {
     // Before anything is configured, what the build generates is not there to compare.
     await rm(join(root, 'build'), { recursive: true });
     expect(await stale()).toEqual([]);
+    // Built or checked by other rules than the entry was: nothing is expected of it.
+    expect(await stale('other rules')).toEqual(['src/a.cpp', 'src/b.cpp']);
     await tree({ 'inc/a.hpp': 'int a; // edited\n' });
     expect(await stale()).toEqual(['src/a.cpp']);
     await rm(join(root, 'inc/a.hpp'));

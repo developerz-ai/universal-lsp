@@ -66,7 +66,8 @@ describe('timing an edit', () => {
   });
 });
 
-describe('the edits of the probe', () => {
+// writeIn, which writes them, needs Linux's /proc.
+describe.skipIf(process.platform !== 'linux')('the edits of the probe', () => {
   const repoIn = (scratch: Scratch) => {
     const root = join(scratch.dir, 'repos', 'r0');
     mkdirSync(join(root, 'lib', 'deep'), { recursive: true });

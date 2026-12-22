@@ -23,6 +23,9 @@ import {
   writeIn,
 } from './repos.ts';
 
+/** The soak runs on Linux only: writeIn opens each directory through /proc. */
+const LINUX = process.platform === 'linux';
+
 function fixtureGit(root: string) {
   return (...args: string[]) => {
     const r = Bun.spawnSync([
@@ -87,7 +90,7 @@ describe('the files an agent writes', () => {
       expect(() => inScratch('/tmp/s', bad)).toThrow('outside the soak');
   });
 
-  it('never follow a symlink, in a directory or as the file itself', () => {
+  it.skipIf(!LINUX)('never follow a symlink, in a directory or as the file itself', () => {
     using scratch = new Scratch('soak-symlink');
     const outside = join(scratch.dir, 'outside');
     const s = join(scratch.dir, 'scratch');
@@ -111,7 +114,7 @@ describe('the files an agent writes', () => {
   });
 });
 
-describe.skipIf(process.platform !== 'linux')('a write beside a branch checkout', () => {
+describe.skipIf(!LINUX)('a write beside a branch checkout', () => {
   it('creates nothing outside the scratch directory, whenever a parent becomes a symlink', async () => {
     using scratch = new Scratch('soak-swap');
     const outside = join(scratch.dir, 'outside');

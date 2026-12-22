@@ -111,7 +111,70 @@ describe('the files an agent writes', () => {
   });
 });
 
+describe.skipIf(process.platform !== 'linux')('a write beside a branch checkout', () => {
+  it('creates nothing outside the scratch directory, whenever a parent becomes a symlink', async () => {
+    using scratch = new Scratch('soak-swap');
+    const outside = join(scratch.dir, 'outside');
+    const s = join(scratch.dir, 'scratch');
+    const root = join(s, 'r0');
+    for (const d of [outside, join(root, 'dir')]) mkdirSync(d, { recursive: true });
+    // Another process, as git is: `dir` is a directory, a link to `outside` or gone, in turn.
+    const swap = `
+      const fs = require('node:fs');
+      process.chdir(${JSON.stringify(root)});
+      const attempt = (step) => { try { step(); } catch {} };
+      fs.writeSync(1, 'go');
+      for (;;) {
+        attempt(() => fs.rmSync('dir', { recursive: true }));
+        attempt(() => fs.symlinkSync(${JSON.stringify(outside)}, 'dir'));
+        attempt(() => fs.unlinkSync('dir'));
+        attempt(() => fs.mkdirSync('dir'));
+      }`;
+    const swapper = Bun.spawn([process.execPath, '-e', swap], { stdout: 'pipe' });
+    try {
+      await swapper.stdout.getReader().read();
+      for (let i = 0; i < 2000; i++) {
+        try {
+          writeIn(s, root, `dir/w${i}.rb`, 'x');
+        } catch {
+          // Refused, or the directory went away: either way nothing may be left outside.
+        }
+      }
+    } finally {
+      swapper.kill('SIGKILL');
+      await swapper.exited;
+    }
+    expect(readdirSync(outside)).toEqual([]);
+  });
+});
+
 describe('a clone', () => {
+  it('is sampled from its regular files: no symlink, dangling or not, and no submodule', async () => {
+    using scratch = new Scratch('soak-links');
+    const src = join(scratch.dir, 'src');
+    mkdirSync(src);
+    const git = fixtureGit(src);
+    git('init', '-q');
+    // Its only TypeScript: a tracked link to a generated file nobody committed, and a submodule.
+    symlinkSync('build/generated.ts', join(src, 'generated.ts'));
+    git('add', '.');
+    git('commit', '-qm', 'links');
+    const sha = git('rev-parse', 'HEAD');
+    git('update-index', '--add', '--cacheinfo', `160000,${sha},vendor/lib.ts`);
+    git('commit', '-qm', 'submodule');
+    const s = join(scratch.dir, 's');
+    mkdirSync(s);
+    const only = await cloneRepo(src, s, 0);
+    expect(only.language).toBe('typescript');
+    expect(only.names).toEqual([]);
+
+    writeFileSync(join(src, 'real.ts'), 'export function realDefinition() {}\n');
+    symlinkSync('real.ts', join(src, 'alias.ts'));
+    git('add', 'real.ts', 'alias.ts');
+    git('commit', '-qm', 'real');
+    expect((await cloneRepo(src, s, 1)).names).toEqual(['realDefinition']);
+  });
+
   it('lists paths verbatim, reads a bounded prefix of each file, and stops at the name budget', async () => {
     using scratch = new Scratch('soak-clone');
     const src = join(scratch.dir, 'src');

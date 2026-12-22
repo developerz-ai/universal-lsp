@@ -12,7 +12,6 @@ import {
   mkdirSync,
   openSync,
   readSync,
-  realpathSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -79,11 +78,14 @@ export function inScratch(scratch: string, path: string): string {
   return full;
 }
 
+/** `name` in the directory open as `dir`: openat(2), which node:fs lacks, by Linux's /proc. */
+const entry = (dir: number, name: string) => `/proc/self/fd/${dir}/${name}`;
+
 /**
  * Writes `rel` under `root`, inside `scratch` — every write the soak makes goes through
- * here. A clone checks out whatever its repository tracks, symlinks included, so the
- * lexical check is not enough: no component below `scratch` may be a symlink, the file
- * is opened without following one, and its directory is checked again once it is open.
+ * here. A clone checks out whatever its repository tracks, symlinks included, and a
+ * checkout may run right now, so the lexical check is not enough: each component below
+ * `scratch` is made and opened in the directory opened before it, never through a symlink.
  */
 export function writeIn(
   scratch: string,
@@ -93,27 +95,37 @@ export function writeIn(
   mode = 0o644,
 ): void {
   const full = inScratch(scratch, join(root, rel));
-  const refuse = (what: string) =>
-    new QaError(`refusing to write ${full}: ${what} is a symlink or not a directory`);
   const parts = relative(resolve(scratch), full).split(sep);
   const name = parts.pop() as string;
-  let dir = realpathSync(scratch);
-  for (const part of parts) {
-    dir = join(dir, part);
-    const st = lstatSync(dir, { throwIfNoEntry: false });
-    if (st === undefined) mkdirSync(dir);
-    else if (!st.isDirectory()) throw refuse(dir);
-  }
-  const path = join(dir, name);
-  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw refuse(path);
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW, mode);
+  const open = (path: string, flags: number, what: string) => {
+    try {
+      return openSync(path, flags | constants.O_NOFOLLOW, mode);
+    } catch (error) {
+      if (!['ELOOP', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      throw new QaError(`refusing to write ${full}: ${what} is a symlink or not a directory`);
+    }
+  };
+  let dir = openSync(resolve(scratch), constants.O_RDONLY | constants.O_DIRECTORY);
   try {
-    // A directory swapped for a symlink after the walk would have put the file elsewhere.
-    if (realpathSync(dir) !== dir) throw refuse(dir);
-    ftruncateSync(fd, 0);
-    writeFileSync(fd, data);
+    for (const part of parts) {
+      try {
+        mkdirSync(entry(dir, part));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      const next = open(entry(dir, part), constants.O_RDONLY | constants.O_DIRECTORY, part);
+      closeSync(dir);
+      dir = next;
+    }
+    const file = open(entry(dir, name), constants.O_WRONLY | constants.O_CREAT, name);
+    try {
+      ftruncateSync(file, 0);
+      writeFileSync(file, data);
+    } finally {
+      closeSync(file);
+    }
   } finally {
-    closeSync(fd);
+    closeSync(dir);
   }
 }
 
@@ -174,7 +186,9 @@ export async function cloneRepo(source: string, scratch: string, index: number):
   await git(['clone', '--quiet', '--local', '--no-hardlinks', resolve(source), root], scratch);
   const paths = (await gitRaw(['ls-files', '-z'], root)).split('\0').filter(Boolean);
   const cls = classify(paths);
-  const sources = paths.filter((p) => classify([p]).language === cls.language);
+  // Regular files only: a tracked symlink may dangle, a submodule is a directory.
+  const regular = (p: string) => lstatSync(join(root, p), { throwIfNoEntry: false })?.isFile();
+  const sources = paths.filter((p) => classify([p]).language === cls.language && regular(p));
   const names = sampledNames(root, samplePaths(sources, 60), 60);
   const head = await git(['rev-parse', 'HEAD'], root);
   const listed = await git(

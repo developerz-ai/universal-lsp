@@ -8,6 +8,7 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "facts_invariants.hpp"
 #include "fixture_corpus.hpp"
+#include "process_cpu.hpp"
 #include "small_stack.hpp"
 #include "support.hpp"
 
@@ -76,18 +77,21 @@ void expect_survives(const parse::Language& language, std::string_view text,
                      std::chrono::seconds budget = kBudget) {
     const Deadline deadline(budget);
     const ulsp::core::ArenaScope scope;
-    const auto start = std::chrono::steady_clock::now();
+    const double start = ulsp::test::process_cpu_seconds();
     const auto facts = extract::extract_file_facts(language, text,
                                                    {.registry = &parse::LanguageRegistry::builtin(),
                                                     .stop = deadline.token(),
                                                     .scratch = scope.resource(),
                                                     .skip = skip});
-    const auto took = std::chrono::steady_clock::now() - start;
+    const double took = ulsp::test::process_cpu_seconds() - start;
     // What can be stopped is tree-sitter's parse and its query cursor. The
     // extractor's own passes after them cannot, so they have to be quick: one
-    // that is quadratic in a file's depth or width shows up here.
-    ASSERT_LT(took, budget + kGrace) << "the stop request was not honoured: " << text.size()
-                                     << " bytes starting '" << text.substr(0, 40) << "'";
+    // that is quadratic in a file's depth or width shows up here. In processor time:
+    // the first file of a language also compiles its queries (3.5 s for Swift under
+    // ASan), which took 15 s of wall time on a machine with six other builds.
+    ASSERT_LT(took, std::chrono::duration<double>(budget + kGrace).count())
+        << "the stop request was not honoured: " << text.size() << " bytes starting '"
+        << text.substr(0, 40) << "'";
     if (!facts.has_value()) {
         ASSERT_EQ(facts.error().code(), ulsp::core::ErrorCode::cancelled);
         // Not a failure, but what a file that stalls an index worker looks like.

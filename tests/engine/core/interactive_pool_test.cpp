@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <latch>
 #include <map>
@@ -72,29 +73,48 @@ TEST(EngineInteractivePool, ADocumentNeverRunsTwiceAtOnce) {
     }
 }
 
-// The soak's head-of-line blocking, at the pool: one workspace's tasks that
-// wait take half the workers, and another workspace's task runs beside them.
-TEST(EngineInteractivePool, AWorkspaceHoldsAtMostHalfTheWorkersAndAnotherRunsBeside) {
-    InteractivePool pool(4);
-    ASSERT_EQ(pool.cap(), 2U);
+/// Queues `stuck` tasks of one workspace that wait for the test, then tasks of
+/// another, one after the other: how many of the stuck ones held a worker when
+/// the last of those had run, nullopt when one did not run while they waited.
+/// One more than there are workers: without a cap each of them lets another
+/// stuck task have its worker, until none is left. The stuck tasks are let go
+/// either way, so a cap that no longer holds fails the test and does not hang it.
+std::optional<int> stuck_beside_warm_tasks(InteractivePool& pool, int stuck) {
     std::promise<void> release;
     const std::shared_future<void> released = release.get_future().share();
     std::atomic<int> started{0};
-    std::vector<TaskHandle> stuck;
-    for (int i = 0; i < 12; ++i) {
-        stuck.push_back(pool.submit("stuck", std::nullopt, [&](const std::stop_token&) {
+    std::vector<TaskHandle> handles;
+    for (int i = 0; i < stuck; ++i) {
+        handles.push_back(pool.submit("stuck", std::nullopt, [&](const std::stop_token&) {
             started.fetch_add(1);
             released.wait();
         }));
     }
-    // Runs only if a worker is free while every stuck task still waits.
-    pool.submit("warm", std::nullopt, [](const std::stop_token&) {}).wait();
-    EXPECT_LE(started.load(), 2) << "one workspace ran on more than half the workers";
+    std::vector<std::promise<void>> ran(pool.size() + 1);
+    bool all_ran = true;
+    for (std::size_t i = 0; i < ran.size() && all_ran; ++i) {
+        handles.push_back(pool.submit("warm", std::nullopt,
+                                      [&ran, i](const std::stop_token&) { ran[i].set_value(); }));
+        all_ran =
+            ran[i].get_future().wait_for(std::chrono::seconds{30}) == std::future_status::ready;
+    }
+    const int beside = started.load();
     release.set_value();
-    for (const auto& h : stuck) {
+    for (const auto& h : handles) {
         h.wait();
     }
-    EXPECT_EQ(started.load(), 12);
+    EXPECT_EQ(started.load(), stuck);
+    return all_ran ? std::optional{beside} : std::nullopt;
+}
+
+// The soak's head-of-line blocking, at the pool: one workspace's tasks that
+// wait take half the workers, and another workspace's tasks run beside them.
+TEST(EngineInteractivePool, AWorkspaceHoldsAtMostHalfTheWorkersAndAnotherRunsBeside) {
+    InteractivePool pool(4);
+    ASSERT_EQ(pool.cap(), 2U);
+    const std::optional<int> beside = stuck_beside_warm_tasks(pool, 12);
+    ASSERT_TRUE(beside) << "the other workspace's tasks waited for the stuck ones";
+    EXPECT_LE(*beside, 2) << "one workspace ran on more than half the workers";
 }
 
 // Half of one worker rounds down to none: a cap of 0 would leave every request
@@ -117,23 +137,9 @@ TEST(EngineInteractivePool, OneWorkerRunsEveryWorkspaceInTurn) {
 TEST(EngineInteractivePool, TwoWorkersGiveEachWorkspaceOneAndAnotherRunsBeside) {
     InteractivePool pool(2);
     ASSERT_EQ(pool.cap(), 1U);
-    std::promise<void> release;
-    const std::shared_future<void> released = release.get_future().share();
-    std::atomic<int> started{0};
-    std::vector<TaskHandle> stuck;
-    for (int i = 0; i < 3; ++i) {
-        stuck.push_back(pool.submit("stuck", std::nullopt, [&](const std::stop_token&) {
-            started.fetch_add(1);
-            released.wait();
-        }));
-    }
-    pool.submit("warm", std::nullopt, [](const std::stop_token&) {}).wait();
-    EXPECT_LE(started.load(), 1);
-    release.set_value();
-    for (const auto& h : stuck) {
-        h.wait();
-    }
-    EXPECT_EQ(started.load(), 3);
+    const std::optional<int> beside = stuck_beside_warm_tasks(pool, 3);
+    ASSERT_TRUE(beside) << "the other workspace's tasks waited for the stuck ones";
+    EXPECT_LE(*beside, 1);
 }
 
 TEST(EngineInteractivePool, CancelledBeforeStartNeverRunsAndWaitThrowsCancelled) {

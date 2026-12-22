@@ -66,7 +66,7 @@ bump re-measures; other targets keep the absolute budgets.
 `bin/qa daemon-soak <repo...>` is the long day of one daemon. Each target is cloned
 (`git clone --local --no-hardlinks`) into the scratch directory; the clones are what agents
 write to and `git checkout` switches, and `repos.ts` refuses a write outside the scratch
-directory. The daemon is the run's own: its binary sits at an install path of its own, its
+directory or through a symlink in any path component. The daemon is the run's own: its binary sits at an install path of its own, its
 socket and cache in the scratch directory, and it is killed only after `/proc/<pid>/exe`
 says it runs that binary. Repositories are reported as `<language>-<size>`, never by name.
 
@@ -78,6 +78,14 @@ says it runs that binary. Repositories are reported as `<language>-<size>`, neve
 | Daemon kill   | SIGKILL at 35 % and 70 % of the run. Every session ends; its agent opens a new one, which spawns a daemon that loads from the cache.                                                                                                                                                                                                                                                                                                                                                                                                                                | a repository never served after a kill                                               |
 | Upgrade       | At 8 %, `--upgrade-from`'s binary is replaced by `ULSP_BIN` with one rename, as `ulsp update` does. Old sessions keep asking for 20 s, then each agent restarts its session: the first one makes the old daemon hand off.                                                                                                                                                                                                                                                                                                                                           | old sessions not answered, the old daemon still running 2 min after its last session |
 | Watch limit   | After the run, a daemon in its own user namespace whose `max_inotify_watches` is `--watch-limit` (the machine's limit is untouched) indexes the largest repository; an edit at the root and one in a deep directory must be answered. Needs passwordless sudo, `unshare` and `setpriv`, else a gap.                                                                                                                                                                                                                                                                 | not degraded, or an edit never answered in 90 s                                      |
+
+It runs on Linux only, needs at least two repositories (one floods, the rest supply the
+idle cohort), and refuses root with `--watch-limit`; each is refused before anything
+starts. A scenario that could not happen is a gap, never a pass: no idle period, no
+planned switch (single-commit repositories), no watch-limit prerequisites. A scenario
+that should have run and did not (a planned switch or kill that never happened, a
+watch-limit daemon that never listened) fails. Each kill is judged on its own interval,
+up to the next kill.
 
 Writes `tmp/qa/<date>/daemon-soak.{json,md}` and the daemon's log. Results of the first
 run, and the fairness decision they fed: [daemon-soak results](../research/2026-12-daemon-soak.md).

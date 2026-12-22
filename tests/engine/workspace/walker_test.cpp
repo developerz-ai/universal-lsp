@@ -94,6 +94,21 @@ TEST(EngineWalker, SymlinkLoopsTerminateAndLinksAreNotIndexed) {
     EXPECT_EQ(result.symlinks_skipped, 5U);
 }
 
+#ifdef _WIN32
+/// Turns off the privilege to read past every permission. An administrator's Git bash has it
+/// on, and so has whatever it starts: no directory is unreadable there.
+void drop_backup_privilege() {
+    HANDLE token = nullptr;
+    ASSERT_NE(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token), FALSE);
+    const std::unique_ptr<void, decltype(&CloseHandle)> owned(token, CloseHandle);
+    TOKEN_PRIVILEGES backup{};
+    backup.PrivilegeCount = 1; // its Attributes are 0: disabled
+    ASSERT_NE(LookupPrivilegeValueW(nullptr, L"SeBackupPrivilege", &backup.Privileges[0].Luid),
+              FALSE);
+    ASSERT_NE(AdjustTokenPrivileges(token, FALSE, &backup, 0, nullptr, nullptr), FALSE);
+}
+#endif
+
 TEST(EngineWalker, UnreadableDirectoryIsReportedAndSkipped) {
 #ifndef _WIN32
     if (::geteuid() == 0) {
@@ -105,6 +120,7 @@ TEST(EngineWalker, UnreadableDirectoryIsReportedAndSkipped) {
     fx.file("locked/b.c");
     const auto locked = fx.dir.path() / "locked";
 #ifdef _WIN32
+    ASSERT_NO_FATAL_FAILURE(drop_backup_privilege());
     auto native = locked.native();
     PACL original = nullptr;
     PSECURITY_DESCRIPTOR descriptor = nullptr;

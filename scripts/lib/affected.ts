@@ -77,8 +77,7 @@ export const MACOS_SOURCES = [
  * one platform's build alone. Not tests/plugins/<language>/: those are samples of the language.
  */
 const isBuildInput = (file: string): boolean =>
-  (/(?:^|\/)CMakeLists\.txt$|\.cmake$/.test(file) &&
-    !/^tests\/plugins\/[^/]+\//.test(file)) ||
+  (/(?:^|\/)CMakeLists\.txt$|\.cmake$/.test(file) && !/^tests\/plugins\/[^/]+\//.test(file)) ||
   ['CMakePresets.json', 'cmake/', 'third_party/'].some((path) => file.startsWith(path));
 
 /**

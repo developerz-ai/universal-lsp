@@ -308,8 +308,8 @@ of the plan compiles. A slow runner took 1.7 times as long. Read the next 20 run
 The merge costs what it makes stale: every cache is compiled for, and clang-tidy runs, on
 objects and files the pull request changed. The pull requests after it save that.
 
-Of the last 54 merges that built anything, 44 had brought a macOS or Windows cell, whole;
-under the present rules 31 would, and run the shorter part (replayed over the history).
+Of the last 55 merges that built anything, 45 had brought a macOS or Windows cell, whole;
+under the present rules 32 would, and run the shorter part (replayed over the history).
 
 ## Presets
 

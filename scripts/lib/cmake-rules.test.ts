@@ -43,7 +43,9 @@ describe('how a CMakeLists.txt builds, whatever it builds', () => {
 
   it('is changed by which source has a setting of its own', () => {
     expect(same(BASE.replace('properties(src/a.cpp', 'properties(src/b.cpp'))).toBe(false);
-    expect(same(BASE.replace('properties(src/a.cpp', 'properties(src/a.cpp src/b.cpp'))).toBe(false);
+    expect(same(BASE.replace('properties(src/a.cpp', 'properties(src/a.cpp src/b.cpp'))).toBe(
+      false,
+    );
   });
 
   it('is changed by an option, a library, and what one platform alone builds', () => {

@@ -8,8 +8,12 @@
 | Interactive pool | open/focused documents   | be blocked by background work            |
 | Background pool  | whole-workspace indexing | outrank an interactive request           |
 
-An open document is consistently routed to the **same** interactive worker, so its
-syntax tree needs no cross-thread lock — routing is the synchronisation.
+An open document's messages run **one at a time, in arrival order**, on whichever
+interactive worker is free, so its syntax tree needs no cross-thread lock — the
+pool's ordering is the synchronisation. The interactive pool queues per workspace:
+workspaces take turns for a free worker and one holds at most half of them
+([ADR 0023](../architecture/decisions/0023-per-workspace-fair-queueing.md),
+`core::InteractivePool`).
 
 In the daemon each workspace has its own background pool, its threads at background
 OS priority (`core::Priority::background`), so one repository indexing on every core

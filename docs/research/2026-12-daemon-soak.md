@@ -165,6 +165,22 @@ waiting for its workspace (demand indexing, a reload, `settle`) holds its worker
 repository queues behind them. That is the per-workspace fairness problem; a busy agent on
 a warm workspace is not.
 
+**After ADR 0023 (2026-12-22).** The same probe, scripted, old and new release builds
+back to back on the same host (load average 20–30 from other agents' builds, so compare
+the rows, not with the table above): a 245-file warm workspace's `search`, 45 s,
+beside nothing and beside 12 no-think-time clients of a 14,398-file workspace indexed
+from a cold cache, `ULSP_MAX_THREADS=8`, an isolated runtime directory per run.
+
+| build                | beside                    | n   | p50    | p90    | p99    | max    |
+| -------------------- | ------------------------- | --- | ------ | ------ | ------ | ------ |
+| round-robin lanes    | nothing                   | 141 | 9.2 ms | 111 ms | 3.22 s | 8.08 s |
+| round-robin lanes    | 12 clients of the indexed | 7   | 6.3 ms | 91.0 s | 91.0 s | 91.0 s |
+| per-workspace queues | nothing                   | 173 | 3.9 ms | 50 ms  | 768 ms | 5.71 s |
+| per-workspace queues | 12 clients of the indexed | 191 | 5.3 ms | 85 ms  | 320 ms | 492 ms |
+
+Before, the probe got 7 answers in 45 s and one of them waited 91 s; after, the warm
+workspace's latency beside the indexing one is what it is alone.
+
 ## The settle bench on the flush path
 
 `settle_p50_ms` (one comment-only save of `crates/searcher/src/searcher/mod.rs` →

@@ -32,9 +32,9 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 ```
 I/O thread          transport decode/encode ONLY — no parsing, no analysis
   │
-  ├─ interactive pool   open/focused documents. Latency budget. One document is
-  │                     always routed to the same worker, so its syntax tree
-  │                     needs no cross-thread lock.
+  ├─ interactive pool   requests and open documents. Latency budget. Queued
+  │                     per workspace, which take turns (ADR 0023); one
+  │                     document's messages run one at a time, in order.
   └─ background pool    whole-workspace indexing. Lower priority. Cancellable,
                         and superseded the moment its file becomes interactive.
 ```

@@ -1,6 +1,6 @@
 # 0023 — Interactive requests queue per workspace; FIFO within one, no priorities
 
-**Status:** Accepted (not built yet: the interactive pool still takes requests round-robin)
+**Status:** Accepted; built 2026-12-22 (see Implementation)
 **Date:** 2026-12-21
 
 ## Context
@@ -69,3 +69,24 @@
 - **Priority for the focused document or for humans** (the spec's "cheap refinement").
   Agents, the primary client, have no focused document; and the delay measured is
   between workspaces, not between kinds of client.
+
+## Implementation (2026-12-22)
+
+- `core::InteractivePool` over `core::detail::FairQueue` replaces the per-worker lanes.
+  The cap is `max(1, workers / 2)`: a one-worker pool still runs every workspace (FIFO,
+  as before), and it holds when the pool is otherwise idle, or the next workspace's
+  first request would wait for a worker — the measured case.
+- An MCP call's queue is the root its `projectPath` names, joined to the session's
+  working directory and normalised lexically (the I/O thread never touches the disk;
+  a root spelled through a symlink is a queue of its own). An LSP session is one queue,
+  under its working directory: a document's order holds within one queue only.
+- A document's messages carry a serial key: never two at once, in arrival order, on
+  whichever worker is free. The old same-worker stickiness bought exactly that.
+- Releasing the worker while a request waits was reconsidered in two cheaper forms and
+  rejected again: re-running the handler once the host is ready needs every handler,
+  the write tools included, to be safe to run twice; managed blocking (a spare thread
+  takes the slot of a waiting one) grows threads with waiting requests, not cores.
+- Pinned by `engine_mcp_fairness_test` (failed before: twelve sessions whose workspace
+  never finishes loading, and a warm workspace's search answered beside them),
+  `engine_fair_queue_test` (the order, by counting) and `engine_pool_test` (the cap on
+  one- and two-worker pools).

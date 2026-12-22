@@ -177,9 +177,12 @@ describe('a server that dies', () => {
 describe('closing a session', () => {
   it('gives up after the time it was told on a server that does not exit', async () => {
     const { McpClient } = await import('./client.ts');
-    await using c = new McpClient(['sleep', '60'], '/', {});
-    const started = performance.now();
-    expect(await c.closeAndTimeExit(200)).toEqual({ ms: null, code: null });
-    expect(performance.now() - started).toBeLessThan(3_000);
+    // Then one that does, and leaves its output to a child.
+    for (const server of ['exec sleep 60', 'sleep 60 & read -r _']) {
+      await using c = new McpClient(['sh', '-c', server], '/', {});
+      const started = performance.now();
+      expect(await c.closeAndTimeExit(200)).toEqual({ ms: null, code: null });
+      expect(performance.now() - started).toBeLessThan(3_000);
+    }
   });
 });

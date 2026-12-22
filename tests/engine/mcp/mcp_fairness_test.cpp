@@ -74,6 +74,19 @@ private:
 /// calls' wait, minutes; the longest a loaded box takes for one search is seconds.
 constexpr std::chrono::seconds reply_limit{30};
 
+/// Whether `reply` answers a search with the definition of `name`: an error or
+/// a "0 matches" may name it too.
+bool defines(const std::string& reply, const std::string& name) {
+    if (reply.empty()) {
+        return false;
+    }
+    const auto doc = rpc::JsonDoc::parse(reply);
+    const auto result = doc.root().field("result");
+    return result.present() && !result.require("isError").as_bool() &&
+           result.require("content").elements().at(0).require("text").as_string().find(
+               " function " + name + " ") != std::string_view::npos;
+}
+
 /// One client: its dispatcher on a shared pool, its front-end (declared last:
 /// destroyed, and drained, first).
 struct Client {
@@ -245,7 +258,7 @@ TEST_F(EngineMcpFairness, AWarmWorkspaceIsAnsweredBesideAnotherWorkspacesWaitsAs
     Client& beside = connect(repo());
     for (Client* client : {&alone, &beside}) {
         client->search(1, "parseConfig"); // loads it: from here on the workspace is warm
-        ASSERT_NE(client->out.wait(2, reply_limit).find("parseConfig"), std::string::npos);
+        ASSERT_TRUE(defines(client->out.wait(2, reply_limit), "parseConfig"));
     }
     const std::size_t warm_clients = clients_.size();
     for (int i = 0; i < stuck_clients; ++i) {
@@ -263,7 +276,7 @@ TEST_F(EngineMcpFairness, AWarmWorkspaceIsAnsweredBesideAnotherWorkspacesWaitsAs
             if (asked > 1) { // an error would be quick, and no answer
                 const std::string reply =
                     beside.out.wait(static_cast<std::size_t>(asked) + 1, reply_limit);
-                ASSERT_NE(reply.find("parseConfig"), std::string::npos) << reply;
+                ASSERT_TRUE(defines(reply, "parseConfig")) << reply;
                 meanwhile.push_back(round - asked_at);
             }
             beside.search(++asked, "parseConfig");
@@ -271,14 +284,14 @@ TEST_F(EngineMcpFairness, AWarmWorkspaceIsAnsweredBesideAnotherWorkspacesWaitsAs
         }
         alone.search(round + 1, "parseConfig");
         const std::string reply = alone.out.wait(static_cast<std::size_t>(round) + 2, reply_limit);
-        ASSERT_NE(reply.find("parseConfig"), std::string::npos) << reply;
+        ASSERT_TRUE(defines(reply, "parseConfig")) << reply;
     }
     ASSERT_EQ(meanwhile.size(), answers)
         << "beside the stuck workspace, for " << give_up << " alone";
     std::ranges::nth_element(meanwhile, meanwhile.begin() + answers / 2);
     EXPECT_LE(meanwhile[answers / 2], 10) << "answers alone for one beside the stuck workspace";
     const std::string last = beside.out.wait(static_cast<std::size_t>(asked) + 1, reply_limit);
-    EXPECT_NE(last.find("parseConfig"), std::string::npos) << last;
+    EXPECT_TRUE(defines(last, "parseConfig")) << last;
     for (std::size_t i = warm_clients; i < clients_.size(); ++i) {
         // The probe held: every answer above came while every stuck call still waited.
         EXPECT_EQ(clients_[i]->answered(), 0);
@@ -289,7 +302,7 @@ TEST_F(EngineMcpFairness, AWarmWorkspaceIsAnsweredBesideAnotherWorkspacesWaitsAs
         for (int call = 1; call <= stuck_calls; ++call) {
             const std::string reply =
                 clients_[i]->out.wait(static_cast<std::size_t>(call) + 1, reply_limit);
-            EXPECT_NE(reply.find("stuckOne"), std::string::npos) << reply;
+            EXPECT_TRUE(defines(reply, "stuckOne")) << reply;
         }
     }
 }

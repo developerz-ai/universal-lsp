@@ -17,8 +17,7 @@ import { intFlag, parseArgs } from '../lib/args.ts';
 import { reportDir, Scratch, ulspBin, writeReport } from '../lib/paths.ts';
 import { memoryOf } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
-import { McpClient } from '../mcp/client.ts';
-import { agent, type RunState, settle } from './agents.ts';
+import { agent, connect, type RunState, settle } from './agents.ts';
 import { Crew } from './crew.ts';
 import { parseWorkspaces, SoakDaemon } from './daemon.ts';
 import { labels, type PlannedEvent, refuseUnsupported, schedule } from './plan.ts';
@@ -40,14 +39,14 @@ const now = (s: RunState) => performance.now() - s.started;
 
 /** Waits for `atMs`; false when the run is stopped before. */
 async function until(s: RunState, atMs: number): Promise<boolean> {
-  for (let wait = atMs - now(s); wait > 0 && !s.stopped; wait = atMs - now(s))
+  for (let wait = atMs - now(s); wait > 0 && !s.stop.signal.aborted; wait = atMs - now(s))
     await Bun.sleep(Math.min(wait, 500));
-  return !s.stopped;
+  return !s.stop.signal.aborted;
 }
 
 /** A session of the driver's own: settles the workspace a switch changed, as an agent would. */
 async function settled(s: RunState, repo: SoakRepo): Promise<{ ms: number | null; last: string }> {
-  const c = new McpClient([s.daemon.bin, 'serve', '--mcp'], repo.root, s.daemon.env);
+  const c = connect(s, repo.root);
   try {
     await c.request('initialize', {
       protocolVersion: '2025-06-18',
@@ -55,7 +54,7 @@ async function settled(s: RunState, repo: SoakRepo): Promise<{ ms: number | null
       clientInfo: { name: 'qa', version: '0' },
     });
     c.notify('notifications/initialized');
-    return await settle(c, SOAK.settleCapMs);
+    return await settle(c, SOAK.settleCapMs, undefined, s.stop.signal);
   } finally {
     await c[Symbol.asyncDispose]();
   }
@@ -221,7 +220,7 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
     m,
     started,
     deadline: started + minutes * 60_000,
-    stopped: false,
+    stop: new AbortController(),
     cycle: { activeMs: Math.max(60_000, idleMs * 0.75), idleMs: idleMs + 60_000 },
     kills: [],
     upgradeAt: null,
@@ -258,8 +257,8 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
       lingering: oldBin === null ? null : await linger(s, repos),
     };
     const crew = new Crew(() => {
-      s.stopped = true;
       s.deadline = performance.now(); // where the agents end
+      s.stop.abort();
     });
     const driver = async () => {
       for (const e of events) {

@@ -20,6 +20,7 @@ describe('the upgrade overlap', () => {
     const s = {
       started: performance.now(),
       upgradeAt: 0,
+      stop: new AbortController(),
       daemon: { control: refuse },
     } as unknown as RunState;
     const repo = { root: '/', names: ['main'] } as unknown as SoakRepo;
@@ -41,6 +42,7 @@ describe('the upgrade overlap', () => {
     const s = {
       started: performance.now(),
       upgradeAt: 0,
+      stop: new AbortController(),
       daemon: { control: async () => status('0.7.0', newRole) },
     } as unknown as RunState;
     const session = { client, since: 0, binary: 'old' } as unknown as Session;
@@ -63,7 +65,12 @@ describe('the upgrade overlap', () => {
         pass('the new one');
         return status('0.7.0', 'reader');
       };
-      const s = { started: 0, upgradeAt: 0, daemon: { control } } as unknown as RunState;
+      const s = {
+        started: 0,
+        upgradeAt: 0,
+        stop: new AbortController(),
+        daemon: { control },
+      } as unknown as RunState;
       const session = { client, since: 0, binary: 'old' } as unknown as Session;
       const repo = { root: '/r', names: ['main'] } as unknown as SoakRepo;
       expect(await overlap(s, '0.7.0', { session, repo }, () => now)).toBeNull();
@@ -98,6 +105,7 @@ read -r _
     const s = {
       started: performance.now(),
       upgradeAt: null,
+      stop: new AbortController(),
       binary: 'old',
       oldSessions: 0,
       daemon: { bin, env: {} },

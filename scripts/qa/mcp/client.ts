@@ -151,16 +151,16 @@ export class McpClient implements AsyncDisposable {
     for (const settle of [...this.waiters.values()]) settle(null);
   }
 
-  /** Close stdin and time the exit; null if it is still running after `limitMs`. */
+  /** Close stdin and time the exit, its output read to the end; null if that is not so after `limitMs`. */
   async closeAndTimeExit(limitMs: number): Promise<{ ms: number | null; code: number | null }> {
     const started = performance.now();
     this.proc.stdin.end();
     const exited = await Promise.race([
-      this.proc.exited.then((code) => ({ code })),
+      // A child of the server's may hold the pipe open after it.
+      Promise.all([this.proc.exited, this.pump]).then(([code]) => ({ code })),
       Bun.sleep(limitMs).then(() => null),
     ]);
     if (exited === null) return { ms: null, code: null };
-    await this.pump;
     return { ms: performance.now() - started, code: exited.code };
   }
 

@@ -79,7 +79,7 @@ export async function overlap(
   const started = clock();
   const left = () => UPGRADE.overlapCapMs - (clock() - started);
   let asked = Number.NEGATIVE_INFINITY;
-  while (left() > 0 && !s.stopped) {
+  while (left() > 0 && !s.stop.signal.aborted) {
     if (clock() - asked >= UPGRADE.askEveryMs) {
       asked = clock();
       if (!(await answers(l.session, l.repo, Math.min(60_000, left())))) return null;

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { Scratch } from '../lib/paths.ts';
 import { McpClient } from '../mcp/client.ts';
-import { AGENT, agent, type RunState, settle } from './agents.ts';
+import { AGENT, agent, connect, type RunState, settle } from './agents.ts';
 import { fakeSession } from './fake-session.ts';
 import type { SoakRepo } from './repos.ts';
 
@@ -53,12 +53,32 @@ describe('settling a workspace', () => {
     });
     expect((await settle(c, 300_000, () => now)).ms).toBeNull();
   });
+
+  it('is given up at once when the run is stopped, the call in flight included', async () => {
+    const stop = new AbortController();
+    using scratch = new Scratch('soak-stop');
+    const bin = join(scratch.dir, 'ulsp');
+    writeFileSync(bin, '#!/bin/sh\nread -r _; read -r _\n');
+    chmodSync(bin, 0o755);
+    const s = { stop, daemon: { bin, env: {} } } as unknown as RunState;
+    await using c = connect(s, '/'); // answers nothing
+    const started = performance.now();
+    setTimeout(() => stop.abort(), 100);
+    expect(await settle(c, 300_000, undefined, stop.signal)).toEqual({
+      ms: null,
+      last: 'no answer',
+    });
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
 });
 
 // writeIn, which an agent writes its definitions with, needs Linux's /proc.
 describe.skipIf(process.platform !== 'linux')('an agent at the end of the run', () => {
-  /** An agent whose first search is answered with `text` after `delayS`, or when it hangs up. */
-  async function ended(text: string, delayS: number, ms: number) {
+  /**
+   * An agent whose first search is answered with `text` after `delayS`, or when it hangs up.
+   * The run lasts `ms`, unless `stopAfterMs` ends it while the search is out.
+   */
+  async function ended(text: string, delayS: number, ms: number, stopAfterMs?: number) {
     using scratch = new Scratch('soak-end');
     const bin = join(scratch.dir, 'ulsp');
     writeFileSync(
@@ -82,12 +102,17 @@ read -r _
       m,
       started,
       deadline: started + ms,
+      stop: new AbortController(),
       kills: [],
       upgradeAt: null,
       binary: 'new',
       switchedAt: new Map(),
     } as unknown as RunState;
     const repo = { index: 0, label: 'go-small', language: 'go', root, names: ['main'] };
+    if (stopAfterMs !== undefined)
+      setTimeout(() => {
+        s.deadline = performance.now();
+      }, stopAfterMs);
     await agent(s, repo as unknown as SoakRepo, 0);
     expect(m).toMatchObject({ retried: [], samples: [], errors: [] });
     return { incomplete: s.m.incomplete, took: performance.now() - started };
@@ -104,7 +129,13 @@ read -r _
     expect(incomplete).toEqual([call('partial')]);
   });
 
-  it('waits no longer than the end, and an answer after it is no sample', async () => {
+  it('takes no sample from a good answer that comes after the end', async () => {
+    // The call was sent with half an hour left: it is waited for, and it is answered.
+    const { incomplete } = await ended('status: ok', 1, 1_800_000, 300);
+    expect(incomplete).toEqual([call('unanswered')]);
+  });
+
+  it('waits no longer than the end', async () => {
     const { incomplete, took } = await ended('status: ok', 30, 700);
     expect(incomplete).toEqual([call('unanswered')]);
     expect(took).toBeLessThan(20_000);

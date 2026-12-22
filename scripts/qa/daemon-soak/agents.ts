@@ -38,8 +38,8 @@ export interface RunState {
   m: SoakMeasure;
   started: number;
   deadline: number;
-  /** A part of the run failed: what is planned from here on is not done. */
-  stopped: boolean;
+  /** Aborted when a part of the run failed: what is planned from there on is not done. */
+  stop: AbortController;
   cycle: IdleCycle;
   /** Run times (ms since start) of every kill so far. */
   kills: number[];
@@ -65,9 +65,16 @@ export type Asks = Pick<McpClient, 'request' | 'open'>;
 
 const now = (s: RunState) => performance.now() - s.started;
 
+/** A client of the run: once that is stopped, its calls in flight end at once, unanswered. */
+export function connect(s: RunState, root: string): McpClient {
+  const client = new McpClient([s.daemon.bin, 'serve', '--mcp'], root, s.daemon.env);
+  s.stop.signal.addEventListener('abort', () => client.abandon());
+  return client;
+}
+
 export async function open(s: RunState, repo: SoakRepo): Promise<Session> {
   const binary = s.binary;
-  const client = new McpClient([s.daemon.bin, 'serve', '--mcp'], repo.root, s.daemon.env);
+  const client = connect(s, repo.root);
   const openedAt = now(s);
   const hello = await client.request(
     'initialize',
@@ -100,15 +107,17 @@ export async function close(s: RunState, session: Session): Promise<void> {
  * Until the session's workspace has nothing pending: ms, or null past `capMs` or once the
  * session is lost — `last` says which. A closed session answers nothing ever again. A
  * request gets no more than what is left of the cap, and an answer after it does not count.
+ * Nothing more is asked once `stop` is aborted.
  */
 export async function settle(
   c: Asks,
   capMs: number,
   clock = () => performance.now(),
+  stop?: AbortSignal,
 ): Promise<{ ms: number | null; last: string }> {
   const started = clock();
   let last = 'no answer';
-  for (let left = capMs; left > 0; left = capMs - (clock() - started)) {
+  for (let left = capMs; left > 0 && !stop?.aborted; left = capMs - (clock() - started)) {
     const r = await c.request(
       'tools/call',
       { name: 'settle', arguments: { timeout_ms: Math.floor(Math.min(8000, left)) } },
@@ -252,7 +261,7 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
         if (r.answered) session.since = sent;
         const retry = retryAfter(r.text);
         // Too late to be a sample, whatever it says: the run it would speak of is over.
-        if (performance.now() > s.deadline) {
+        if (performance.now() >= s.deadline) {
           cut(retry?.why ?? 'unanswered', asked, `${tool} ${query}`);
           break turns;
         }

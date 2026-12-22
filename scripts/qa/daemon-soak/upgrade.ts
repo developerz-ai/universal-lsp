@@ -38,24 +38,32 @@ async function answers(session: Session, repo: SoakRepo): Promise<boolean> {
   return result !== null && !/^status: error$/m.test(textOf(result));
 }
 
+/** What the lingering session's own daemon is to its workspace's cache; null: no answer. */
+async function roleOfOld(l: Lingering): Promise<string | null> {
+  // Asked through the session: the control socket is the new daemon's by now.
+  const r = await l.session.client.request('tools/call', { name: 'status', arguments: {} }, 60_000);
+  const rows = parseWorkspaces(textOf(resultOf(r.msg)));
+  return rows.find((w) => w.root === l.repo.root)?.role ?? null;
+}
+
 /** Before the run: an old session on the largest repository that never idles. */
 export async function linger(s: RunState, repos: SoakRepo[]): Promise<Lingering> {
   const active = repos.filter((r) => r.index % 2 === 0);
   const repo = active.reduce((a, b) => (b.files > a.files ? b : a));
   const session = await open(s, repo);
-  if (!(await answers(session, repo)))
-    throw new QaError(
-      `the lingering old session on ${repo.label} did not answer a search before the run: ` +
-        `the upgrade overlap could not be measured (stderr: ${session.client.stderr.slice(0, 200) || 'none'})`,
-    );
-  return { session, repo };
+  if (await answers(session, repo)) return { session, repo };
+  await session.client[Symbol.asyncDispose]();
+  throw new QaError(
+    `the lingering old session on ${repo.label} did not answer a search before the run: ` +
+      `the upgrade overlap could not be measured (stderr: ${session.client.stderr.slice(0, 200) || 'none'})`,
+  );
 }
 
 /**
- * Until the new daemon (its `version`) holds all of the lingering workspace while the
- * lingering session still answers: the overlap is that session's, so it must answer at
- * every ask and once more when the new daemon is complete. Null past the cap, or once it
- * does not.
+ * Until the new daemon (its `version`) holds all of the lingering workspace, as a reader of
+ * the cache the old daemon still writes: that is the overlap, and each side says its own
+ * role. The lingering session must answer at every ask and say its daemon's role when the
+ * new one is complete. Null past the cap, or once either does not hold.
  */
 export async function overlap(s: RunState, version: string, l: Lingering): Promise<number | null> {
   const started = performance.now();
@@ -69,7 +77,7 @@ export async function overlap(s: RunState, version: string, l: Lingering): Promi
     const row = parseWorkspaces(status).find((w) => w.root === l.repo.root);
     if (parseVersion(status) === version && row?.state === 'warm' && row.pending === 0) {
       const at = now(s) - (s.upgradeAt ?? 0);
-      return (await answers(l.session, l.repo)) ? at : null;
+      return row.role === 'reader' && (await roleOfOld(l)) === 'writer' ? at : null;
     }
     await Bun.sleep(2000);
   }

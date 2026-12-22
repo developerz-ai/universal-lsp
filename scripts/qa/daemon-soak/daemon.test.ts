@@ -10,12 +10,14 @@ version: 0.7.0
 workspaces: 2
 - root: /tmp/s/repos/r0
   state: warm
+  cache_role: writer
   files_pending: 0
   sessions: 1
   reloads: 0
   watch: native, ok
 - root: /tmp/s/repos/r1
   state: evicted
+  cache_role: none
   files_pending: 12
   sessions: 1
   reloads: 3
@@ -28,8 +30,22 @@ describe("the soak daemon's control answers", () => {
     expect(parseVersion(STATUS)).toBe('0.7.0');
     expect(parseVersion('daemon: not running\n')).toBeNull();
     expect(parseWorkspaces(STATUS)).toEqual([
-      { root: '/tmp/s/repos/r0', state: 'warm', pending: 0, sessions: 1, reloads: 0 },
-      { root: '/tmp/s/repos/r1', state: 'evicted', pending: 12, sessions: 1, reloads: 3 },
+      {
+        root: '/tmp/s/repos/r0',
+        state: 'warm',
+        role: 'writer',
+        pending: 0,
+        sessions: 1,
+        reloads: 0,
+      },
+      {
+        root: '/tmp/s/repos/r1',
+        state: 'evicted',
+        role: 'none',
+        pending: 12,
+        sessions: 1,
+        reloads: 3,
+      },
     ]);
     expect(parseWorkspaces('status: ok\nworkspaces: 0\n')).toEqual([]);
   });

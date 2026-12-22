@@ -16,6 +16,8 @@ const SUN_PATH = 108;
 export interface WorkspaceRow {
   root: string;
   state: string;
+  /** What the daemon is to the workspace's cache: writer, reader or none. */
+  role: string;
   pending: number;
   sessions: number;
   reloads: number;
@@ -39,6 +41,7 @@ export function parseWorkspaces(status: string): WorkspaceRow[] {
     rows.push({
       root: block.split('\n', 1)[0]?.trim() ?? '',
       state: field('state'),
+      role: field('cache_role'),
       pending: Number(field('files_pending') || 0),
       sessions: Number(field('sessions') || 0),
       reloads: Number(field('reloads') || 0),

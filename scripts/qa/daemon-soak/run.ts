@@ -244,24 +244,25 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
   // The finally below awaits it and rethrows its failure once the daemon is stopped; until
   // then a rejection must not end the process unhandled, with the daemon left running.
   sampler.catch(() => undefined);
-  const d: Driver = {
-    repos,
-    away: new Map(),
-    bin,
-    version: await version(bin),
-    lingering: oldBin === null ? null : await linger(s, repos),
-  };
-  const driver = (async () => {
-    // The upgrade's overlap lasts minutes: switches and kills go on beside it.
-    const beside: Array<Promise<void>> = [];
-    for (const e of events) {
-      await until(s, e.atMs);
-      if (e.kind === 'upgrade') beside.push(fire(s, e, d));
-      else await fire(s, e, d);
-    }
-    await Promise.all(beside);
-  })();
   try {
+    // Inside: a lingering session that fails leaves no daemon and no sampler running.
+    const d: Driver = {
+      repos,
+      away: new Map(),
+      bin,
+      version: await version(bin),
+      lingering: oldBin === null ? null : await linger(s, repos),
+    };
+    const driver = (async () => {
+      // The upgrade's overlap lasts minutes: switches and kills go on beside it.
+      const beside: Array<Promise<void>> = [];
+      for (const e of events) {
+        await until(s, e.atMs);
+        if (e.kind === 'upgrade') beside.push(fire(s, e, d));
+        else await fire(s, e, d);
+      }
+      await Promise.all(beside);
+    })();
     await Promise.all(
       repos.flatMap((r) => Array.from({ length: agents }, (_, n) => agent(s, r, n))),
     );
@@ -282,7 +283,7 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
   if (m.upgrade !== null && s.upgradeAt !== null) {
     const after = (s.upgradeAt ?? 0) / 1000;
     m.upgrade.oldAnsweredAfter = m.samples.filter(
-      (x) => x.binary === 'old' && x.atS > after,
+      (x) => x.binary === 'old' && x.sentS > after,
     ).length;
   }
   if (watchLimit !== null) {

@@ -47,6 +47,7 @@ export const TIDY_DRIVER = [
   'scripts/tidy.ts',
   'scripts/lib/affected.ts',
   'scripts/lib/cli.ts',
+  'scripts/lib/cmake-rules.ts',
   'scripts/lib/cmd.ts',
   'scripts/lib/compile-commands.ts',
   'scripts/lib/git.ts',
@@ -212,12 +213,13 @@ export function parseTidyLog(log: string): TidyCosts {
 }
 
 /**
- * Summed per-file seconds one shard is planned to hold: ~4 minutes of a 4-core runner's wall
- * time with `--enforced` (~0.23 s of wall per second of cost), beside ~45 s of setup. A full
+ * Summed per-file seconds one shard is planned to hold: ~5 minutes of a 4-core runner's wall
+ * time with `--enforced` (~0.23 s of wall per second of cost), beside ~45 s of setup: as long
+ * as the shortest ASan shard, so fewer of them would not end the run sooner. A full
  * run is ~9 000 s, so 6 shards — the most the CI job budget allows: every shard is a runner
  * slot the org's other runs queue for.
  */
-const SHARD_BUDGET_SECONDS = 1000;
+const SHARD_BUDGET_SECONDS = 1300;
 export const MAX_TIDY_SHARDS = 6;
 
 /** What replaying a cached verdict costs: a few hashes. */
@@ -246,6 +248,17 @@ function costOf(costs: TidyCosts): (file: string) => number {
   const median = sorted[Math.floor(sorted.length / 2)] ?? 1;
   return (file) => costs[file] ?? median;
 }
+
+/** As many sources one push may leave to compile and still be told `narrow`. */
+export const NARROW_SOURCES = 40;
+
+/**
+ * How much of the C++ a push has to compile, from the files whose clang-tidy verdict no earlier
+ * push of the pull request, nor main, can replay: a verdict and an object are made from the
+ * same bytes. It splits the suites (ci-plan.ts); a wrong guess costs minutes, never a test.
+ */
+export const reachOf = (stale: readonly string[]): 'narrow' | 'wide' =>
+  stale.filter((file) => file.endsWith('.cpp')).length > NARROW_SOURCES ? 'wide' : 'narrow';
 
 /**
  * How many CI jobs a selection is split across, as the `--shard` values of the

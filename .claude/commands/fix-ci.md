@@ -17,7 +17,7 @@ allowed-tools: Bash, Read, Edit
    | Build + test        | `bin/dev test`                                                                                             |
    | Release build smoke | `bin/dev build release && bun run scripts/grammar-smoke.ts`                                                |
    | ↳ graph-lite steps  | `cmake -S graph-lite -B build/graph-lite-standalone -G Ninja && cmake --build build/graph-lite-standalone` |
-   | ASan + UBSan (I/N)  | `bun run scripts/asan-shard.ts build I/N && bun run scripts/asan-shard.ts test I/N`, or `bin/dev asan`     |
+   | ASan + UBSan (I/N)  | `bin/dev asan '^<the failing suite>\.'`, or `bun run scripts/suite-shard.ts build asan I/N`, then `test`   |
    | clang-tidy          | `clang-tidy -p build/dev <file>`                                                                           |
 
 4. Reproduce **locally first**. A fix pushed without reproducing is a guess with a

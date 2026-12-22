@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import { PORTABILITY_RUNNERS } from './lib/affected.ts';
-import { selection, shardArgv } from './lib/asan-shards.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
+import { selection, shardArgv } from './lib/suite-shards.ts';
 import { TIDY_CACHE_DIR, TIDY_SHARD_EXPORT_DIR } from './lib/tidy-cache.ts';
 import { tidyArgv } from './lib/tidy-scope.ts';
 
@@ -53,12 +53,15 @@ const TIDY_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD" --e
 const TIDY_PLAN_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --plan';
 const TIDY_SCOPE = '$' + "{{ github.event_name == 'pull_request' && '--changed' || '--all' }}";
 /**
- * Gate steps CI runs through the ASan shard driver, which appends a shard's
- * targets or test filter to the gate's own argv (scripts/lib/asan-shards.ts).
+ * Gate steps CI runs through the shard driver, which appends a shard's targets or
+ * test filter to the gate's own argv (scripts/lib/suite-shards.ts), and the job.
  */
-const SHARDED: Record<string, string> = {
-  'asan-build': 'bun run scripts/asan-shard.ts build "$SHARD"',
-  'asan-test': 'CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/asan-shard.ts test "$SHARD"',
+const DRIVER = 'bun run scripts/suite-shard.ts';
+const SHARDED: Record<string, [job: string, command: string]> = {
+  build: ['build', `${DRIVER} build dev "$SHARD"`],
+  test: ['build', `CTEST_PARALLEL_LEVEL="$(nproc)" ${DRIVER} test dev "$SHARD"`],
+  'asan-build': ['sanitizers', `${DRIVER} build asan "$SHARD"`],
+  'asan-test': ['sanitizers', `CTEST_PARALLEL_LEVEL="$(nproc)" ${DRIVER} test asan "$SHARD"`],
 };
 
 /** Gate steps CI runs in another form, and the line of that form. */
@@ -100,25 +103,35 @@ describe('CI parity', () => {
     expect(missing.map(stepCommand)).toEqual([]);
   });
 
-  it('CI runs the ASan build and suite through the shard driver, which runs the gate argv', () => {
-    // The two commands are not in ci.yml as text: a shard builds and runs a part
-    // of them. So hold both ends: the job runs the driver, unconditionally, and
-    // the driver's commands for the one-shard plan are the gate's, word for word.
-    const steps = ciJobs.sanitizers?.steps ?? [];
-    for (const [id, command] of Object.entries(SHARDED)) {
-      const step = steps.find((s) => s.run === command);
+  it('CI builds and runs both suites through the shard driver, which runs the gate argv', () => {
+    // The commands are not in ci.yml as text: a shard builds and runs a part of them. So hold
+    // both ends: the job runs the driver, unconditionally, and the driver's commands for the
+    // one-shard plan are the gate's, word for word.
+    for (const [id, [job, command]] of Object.entries(SHARDED)) {
+      const step = ciJobs[job]?.steps.find((s) => s.run === command);
       expect({ id, found: step !== undefined, if: step?.if }).toEqual({ id, found: true });
+      expect(ciJobs[job]?.env?.SHARD).toBe('$' + '{{ matrix.shard }}');
     }
     const gate = (id: string) => GATE_STEPS.find((s) => s.id === id)?.argv;
     expect(Object.keys(SHARDED).map(gate)).not.toContain(undefined);
-    expect(shardArgv(selection([['a_test']], { index: 1, total: 1 }))).toEqual({
+    const whole = selection([['a_test']], { index: 1, total: 1 });
+    expect(shardArgv('dev', whole)).toEqual({
+      build: gate('build') as string[],
+      test: gate('test') as string[],
+    });
+    expect(shardArgv('asan', whole)).toEqual({
       build: gate('asan-build') as string[],
       test: gate('asan-test') as string[],
     });
-    const driver = steps.findIndex((s) => s.run === SHARDED['asan-build']);
-    const configure = steps.findIndex((s) => s.run === 'cmake --preset asan');
-    expect(configure).toBeGreaterThan(-1);
-    expect(configure).toBeLessThan(driver);
+    for (const [job, preset] of [
+      ['build', 'dev'],
+      ['sanitizers', 'asan'],
+    ] as const) {
+      const steps = ciJobs[job]?.steps ?? [];
+      const configure = steps.findIndex((s) => s.run === `cmake --preset ${preset}`);
+      expect(configure).toBeGreaterThan(-1);
+      expect(configure).toBeLessThan(steps.findIndex((s) => s.name === 'Build'));
+    }
   });
 
   it('CI pins runners deliberately', () => {
@@ -133,9 +146,7 @@ describe('CI parity', () => {
     const offLinux = Object.entries(ciJobs).filter(([, job]) => job['runs-on'] !== 'ubuntu-latest');
     expect(offLinux.map(([id]) => id)).toEqual(['portability']);
     expect(ciJobs.portability?.['runs-on']).toBe('$' + '{{ matrix.runner }}');
-    expect(ciJobs.portability?.strategy?.matrix.runner).toBe(
-      '$' + '{{ fromJSON(needs.detect.outputs.portability_runners) }}',
-    );
+    // Which labels those are is the plan's (scripts/lib/ci-plan.ts).
     expect(PORTABILITY_RUNNERS).toEqual(['macos-15', 'windows-2025']);
     const cells = (jobsOf(release).native?.strategy?.matrix.include ?? []) as Array<{
       runner: string;

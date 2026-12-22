@@ -19,6 +19,10 @@
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#elif defined(__APPLE__)
+#include <pthread.h>
+#include <pthread/qos.h>
+#include <sys/resource.h>
 #endif
 
 namespace {
@@ -377,6 +381,29 @@ TEST(EnginePool, NormalPriorityThreadsKeepTheCallersPriority) {
         .wait();
     EXPECT_EQ(seen.nice, caller.nice);
     EXPECT_EQ(seen.ioprio, caller.ioprio);
+}
+
+#elif defined(__APPLE__)
+
+TEST(EnginePool, BackgroundThreadsRunLowerAndTheKernelThrottlesNoneOfTheirReads) {
+    struct {
+        qos_class_t qos = QOS_CLASS_UNSPECIFIED;
+        int relative = 0;
+        int darwin_background = -1;
+    } seen;
+
+    ulsp::core::BackgroundPool pool(1, ulsp::core::Priority::background);
+    pool.submit(0,
+                [&seen](const std::stop_token&) {
+                    ::pthread_get_qos_class_np(::pthread_self(), &seen.qos, &seen.relative);
+                    seen.darwin_background = ::getpriority(PRIO_DARWIN_THREAD, 0);
+                })
+        .wait();
+    // A class below the default one, or Darwin's background state, throttles disk reads: a
+    // request whose files are indexed here then waits for every other program on the machine.
+    EXPECT_EQ(seen.qos, QOS_CLASS_DEFAULT);
+    EXPECT_EQ(seen.relative, QOS_MIN_RELATIVE_PRIORITY);
+    EXPECT_EQ(seen.darwin_background, 0);
 }
 
 #endif

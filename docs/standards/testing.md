@@ -42,19 +42,27 @@ The `asan` preset pins clang: only clang has `-fsanitize=function`, which catche
 callback called through an incompatible function type (a grammar scanner did, #121).
 GCC still builds and tests every PR's `release` tree and the `dev` matrix on main.
 
-In CI the ASan suite is split across three jobs, `ASan + UBSan (I/3)`, by test
-binary (`scripts/lib/asan-shards.ts`): a shard builds the suites it owns and
-runs their tests (`ctest --preset asan -R '^(<suites>)\.'`). Shard 1 builds the
-whole tree, as `bin/dev asan` does, and runs every test no other shard owns, by
-exclusion, so a test the plan does not know (a bare `add_test`, a new suite)
-still runs. Before its tests a shard lists them and fails if a suite it owns
-registered none. `bun run scripts/asan-shard.ts plan 3` prints which suites
-each shard owns once `build/asan` is configured. To rerun a red shard locally,
-run its failing suite: `bin/dev asan '^analysis_resolve_test\.'`.
-`scripts/lib/asan-shards.test.ts` checks, against ctest itself, that the shards
-select every test exactly once.
+In CI a suite is split by test binary (`scripts/lib/suite-shards.ts`): the ASan suite
+across the jobs `ASan + UBSan (I/N)`, and, on a pull request with much to compile, the dev
+suite and the macOS and Windows cells too. A shard builds the suites it owns and runs their
+tests (`ctest --preset asan -R '^(<suites>)(\.|_NOT_BUILT$)'`). Shard 1 also builds
+everything no suite owns, and runs every test no other shard owns, by exclusion, so a
+test the plan does not know (a bare `add_test`, a new suite) still runs; that is also why a
+bare `add_test` may not run the binary of a gtest suite. Before its tests a shard lists them
+and fails if a suite it owns registered none.
 
-The dev suite runs whole in one job per compiler (`scripts/ci-shards.test.ts`).
+Which suites go together is decided by their measured time (`scripts/lib/suite-costs.json`)
+and by what each binary is compiled from, read from the tree's `build.ninja`: those that need
+the same objects share a shard, so fewer are compiled twice. Once `build/asan` is configured,
+`bun run scripts/suite-shard.ts plan asan 5` prints which suites each shard owns. To rerun a
+red shard locally, run its failing suite: `bin/dev asan '^analysis_resolve_test\.'`.
+`scripts/lib/suite-shards.test.ts` checks, against ctest itself, that the shards select every
+test exactly once.
+
+A pull request's macOS and Windows cells leave out the suites under `tests/analysis/` and
+`tests/plugins/`, which say the same on every system, but those in `PLATFORM_SUITES`: a suite
+there whose code asks which system it runs on has to be in that list
+(`scripts/ci-portability.test.ts`). The run on `main` has them all.
 
 The preset compiles our code at `-O1` with line tables, as the sanitizers' documentation
 advises: the checks are put in before the optimiser runs, reports still name file and line,
@@ -122,8 +130,9 @@ Each layer has one home, cheapest first:
 | Soak (`bin/qa soak 10`)                                                | `bin/check --deep`, release build                              | before a release                           |
 | TSan over the `concurrency`-labelled suites                            | `bin/check --deep` (`bin/dev tsan <regex>` for one)            | before a release                           |
 | Fuzz, all 8 libFuzzer targets, 30 min each                             | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |
-| The whole suite on macOS (`native-build.ts --macos-dev`)               | `ci.yml` `portability`; `release.yml` `macos`                  | a PR that names macOS code; every release  |
-| The whole suite on Windows (`native-build.ts --windows-dev`)           | `ci.yml` `portability`, `dev` preset on `windows-2025`         | main; a PR that names Windows code         |
+| The suites that may differ on macOS and Windows                        | `ci.yml` `portability` (`native-build.ts … platform I/N`)      | a PR that names that system's code         |
+| The whole suite on macOS (`native-build.ts --macos-dev`)               | `ci.yml` `portability`; `release.yml` `macos`                  | such a PR's merge to main; every release   |
+| The whole suite on Windows (`native-build.ts --windows-dev`)           | `ci.yml` `portability`, `dev` preset on `windows-2025`         | main                                       |
 | Smoke on any repo, MCP session, codegraph differential, sandbox, evals | `bin/qa …` on a dev box ([docs/engine/qa.md](../engine/qa.md)) | before a perf/behaviour PR, before cutover |
 
 Nothing under `bin/qa` is a PR gate: it needs the network, docker, codegraph or a

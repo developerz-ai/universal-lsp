@@ -12,6 +12,7 @@ import { cli } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
 import { donorRuns } from './lib/donor-runs.ts';
 import { changedFiles } from './lib/git.ts';
+import { portableChange } from './lib/portable-change.ts';
 import { releaseOnly } from './lib/release-only.ts';
 import { type Proof, provenBy } from './lib/verified-tree.ts';
 
@@ -36,16 +37,21 @@ if (GITHUB_OUTPUT) {
   const base =
     event === 'pull_request' ? (await run(['git', 'rev-parse', 'HEAD^1'])).stdout.trim() : '';
   const proof = event === 'push' ? await proven(tree, baseRef) : undefined;
-  const plan = planCi({
+  const facts = {
     event,
     changed: files,
+    portable: await portableChange(baseRef, files),
     releaseOnly: bump,
     proven: proof !== undefined,
-  });
+  };
+  // How much there is to compile is known after the clang-tidy plan, which needs this one's
+  // scope: both answers go out, and ci.yml takes the one `tidy.ts --plan` names.
+  const plan = planCi({ ...facts, reach: 'wide' });
+  const narrow = planCi({ ...facts, reach: 'narrow' });
   if (bump) console.log('only the version bump release-please writes: the guards alone run');
   if (proof)
     console.log(`tree ${tree} was green in run ${proof.run} of #${proof.pull}: not run again`);
-  console.log(JSON.stringify(plan, null, 2));
+  console.log(JSON.stringify({ ...plan, narrow }, null, 2));
   // APPEND: $GITHUB_OUTPUT accumulates across every step in the job; writing truncates the
   // ones before.
   appendFileSync(
@@ -54,13 +60,15 @@ if (GITHUB_OUTPUT) {
       `tree=${tree}`,
       `base=${base}`,
       `build_needed=${plan.build}`,
-      `compilers=${JSON.stringify(plan.compilers)}`,
-      `subsystems=${plan.subsystems.join(',')}`,
-      `portability_runners=${JSON.stringify(plan.portability)}`,
-      `macos_engine=${plan.macosEngine}`,
+      `dev=${JSON.stringify(plan.dev)}`,
+      `dev_narrow=${JSON.stringify(narrow.dev)}`,
+      `asan=${JSON.stringify(plan.asan)}`,
+      `asan_narrow=${JSON.stringify(narrow.asan)}`,
+      `portability=${JSON.stringify(plan.portability)}`,
+      `portability_narrow=${JSON.stringify(narrow.portability)}`,
       `tidy_scope=${plan.tidy ?? ''}`,
       `donor_runs=${JSON.stringify(await donors(event))}`,
-      `fill=${plan.fill}`,
+      `fill=${JSON.stringify(plan.fill)}`,
     ].join('\n')}\n`,
   );
 }

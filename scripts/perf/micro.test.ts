@@ -104,7 +104,7 @@ describe('micro gate: which kernels a change reaches', () => {
     // The parsed workflow, not its text: each of these once passed a regex guard.
     const at = (line: string, extra: string) => yml.replace(line, `${line}\n${extra}`);
     const never = `if: $${'{{ false }}'}`;
-    expect(gateEscapes(at('    timeout-minutes: 45', `    ${never}`))).toEqual(['job: if']);
+    expect(gateEscapes(at('    timeout-minutes: 25', `    ${never}`))).toEqual(['job: if']);
     expect(gateEscapes(at('      - name: Gate', `        ${never}`))).toEqual(['Gate: if']);
     expect(gateEscapes(at('      - name: Gate', '        continue-on-error: true'))).toEqual([
       'Gate: continue-on-error',

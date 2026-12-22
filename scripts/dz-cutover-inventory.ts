@@ -1,5 +1,12 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
+import {
+  type BuildGraph,
+  buildGraph,
+  defaultOutputs,
+  sourcesOf,
+  targetOf,
+} from './lib/build-graph.ts';
 import { run } from './lib/cmd.ts';
 import { CUTOVER_DOC, cutoverRows, referencesIn } from './lib/dz-cutover.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -93,11 +100,34 @@ export async function compiledSources(
   );
 }
 
+/**
+ * The sources of the suites this tree has not built: ctest lists one as `<suite>_NOT_BUILT`,
+ * none of its tests. In CI another shard of the suite builds it, and answers for them there.
+ */
+export function unbuiltSources(
+  inventory: CtestInventory,
+  graph: BuildGraph,
+  root: string,
+): Set<string> {
+  const unbuilt = new Set(
+    inventory.tests
+      .filter(({ name }) => name.endsWith('_NOT_BUILT'))
+      .map(({ name }) => name.slice(0, -'_NOT_BUILT'.length)),
+  );
+  return new Set(
+    defaultOutputs(graph)
+      .filter((output) => unbuilt.has(targetOf(output)))
+      .flatMap((output) => sourcesOf(graph, output))
+      .map((file) => slash(relative(root, resolve(root, 'build/dev', file)))),
+  );
+}
+
 export function inventoryProblems(
   doc: string,
   inventory: CtestInventory,
   root: string,
   compiled: CompiledSources = new Map(),
+  unbuilt: ReadonlySet<string> = new Set(),
 ): string[] {
   const files = inventory.backtraceGraph.files.map((file) =>
     slash(relative(root, resolve(root, file))),
@@ -127,7 +157,7 @@ export function inventoryProblems(
           const executable = gtestExecutable(test, name);
           return executable !== undefined && compiled.get(slash(executable))?.has(path);
         });
-    return found
+    return found || unbuilt.has(path)
       ? []
       : [`#${item} ${path}::${name} has no enabled registration in the configured CTest suite`];
   });
@@ -140,7 +170,9 @@ if (import.meta.main) {
   const doc = await Bun.file(resolve(REPO_ROOT, CUTOVER_DOC)).text();
   const inventory: CtestInventory = JSON.parse(result.stdout);
   const compiled = await compiledSources(doc, inventory, REPO_ROOT);
-  const problems = inventoryProblems(doc, inventory, REPO_ROOT, compiled);
+  const graph = buildGraph(await Bun.file(resolve(REPO_ROOT, 'build/dev/build.ninja')).text());
+  const unbuilt = unbuiltSources(inventory, graph, REPO_ROOT);
+  const problems = inventoryProblems(doc, inventory, REPO_ROOT, compiled, unbuilt);
   if (problems.length) {
     console.error(problems.join('\n'));
     process.exit(1);

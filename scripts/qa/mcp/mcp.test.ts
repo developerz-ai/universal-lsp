@@ -160,11 +160,14 @@ describe("dz's explore regexes", () => {
 describe('a server that dies', () => {
   it('answers every request in flight, and every later one, with nothing at once', async () => {
     const { McpClient } = await import('./client.ts');
-    // Reads one line, then exits: the request below is in flight when it dies.
-    await using c = new McpClient(['sh', '-c', 'read -r _'], '/', {});
+    // Reads both requests, then exits: two are in flight when it dies.
+    await using c = new McpClient(['sh', '-c', 'read -r _; read -r _'], '/', {});
     const started = performance.now();
-    const lost = await c.request('ping', undefined, 30_000);
-    expect(lost.msg).toBeNull();
+    const lost = await Promise.all([
+      c.request('ping', undefined, 30_000),
+      c.request('ping', undefined, 30_000),
+    ]);
+    expect(lost.map((r) => r.msg)).toEqual([null, null]);
     expect(c.open).toBe(false);
     expect((await c.request('ping', undefined, 30_000)).msg).toBeNull();
     expect(performance.now() - started).toBeLessThan(10_000);

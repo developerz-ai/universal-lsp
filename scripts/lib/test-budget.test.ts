@@ -138,12 +138,15 @@ describe('test budget', () => {
       const child = [
         process.execPath,
         '-e',
-        'await Bun.sleep(300); await Bun.write(process.argv[1], "finished")',
+        'await Bun.sleep(1000); await Bun.write(process.argv[1], "finished")',
         completed,
       ];
+      // A second between the deadline and the child's finish: a loaded machine fires the
+      // deadline late, never that late. Then past the finish, so a child left alive shows.
       await expect(measureCommand(child, scratch, 0.05)).rejects.toThrow(
         'exceeded the 0.05s wall deadline',
       );
+      await Bun.sleep(1300);
       expect(await Bun.file(completed).exists()).toBe(false);
     } finally {
       await rm(scratch, { recursive: true, force: true });

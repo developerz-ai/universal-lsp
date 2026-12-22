@@ -8,6 +8,7 @@
 # registry; this is its --check.
 
 ulsp_add_test(plugins_official_test
+    LISTED_CASES
     SOURCES official_plugins_test.cpp
     LINK    ulsp::engine ulsp::analysis)
 
@@ -16,6 +17,7 @@ ulsp_add_test(plugins_language_table_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(plugins_golden_test
+    LISTED_CASES
     SOURCES golden_test.cpp
     LINK    ulsp::index ulsp::analysis)
 target_compile_definitions(plugins_golden_test PRIVATE

@@ -1,4 +1,5 @@
 ulsp_add_test(engine_position_test
+    LISTED_CASES
     SOURCES position_test.cpp round_trip_test.cpp
     LINK    ulsp::engine)
 

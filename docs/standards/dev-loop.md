@@ -179,8 +179,7 @@ Links run at most one per 2 GB of RAM so a small box does not swap.
 
 **The cache must hold every branch you build.** ccache's own default is 5 GiB, less than two
 branches' trees: the launcher raises it to 20 GB for every build of this repo, a bare
-`cmake --build` too, unless you chose a size (in `CCACHE_MAXSIZE`, or in a configuration file
-before the tree is configured). With `CCACHE_DIR` set, ccache reads
+`cmake --build` too, unless you chose a size. With `CCACHE_DIR` set, ccache reads
 `$CCACHE_DIR/ccache.conf` and not `~/.config/ccache/ccache.conf`: a size written in the
 latter then does nothing. `ccache --show-config | grep max_size` says which one counts.
 
@@ -247,7 +246,8 @@ Where the shortcuts come from, and what holds them:
   clang-tidy verdicts travel as artifacts (`scripts/ci/handover.ts`), after a red run too. Each
   clang-tidy shard hands on its own verdicts; the first also carries the donor's.
 - **What a push may hand on is cache entries, of commits the head still holds.** Forks give and
-  take nothing. A donor whose commit was pushed over is passed by
+  take nothing, and neither does a pull request stacked on another's branch: a force push may
+  have taken base commits that a donor compiled. A donor whose commit was pushed over is passed by
   (`scripts/lib/donor-runs.ts`), files are laid by the names of ccache's and clang-tidy's
   entries, and ccache reads no configuration from its directory (`CCACHE_CONFIGPATH`): a
   `ccache.conf` there can name a command to run. What is left: who can push to the branch can

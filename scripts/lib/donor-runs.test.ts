@@ -14,6 +14,7 @@ const head = {
   branch: 'feat/a',
   repository: 1,
   base: 'main',
+  protectedBase: true,
   run: 50,
   holds: async () => true,
 };
@@ -56,6 +57,13 @@ describe("a pull request's earlier runs", () => {
     // That pull request's run of the very same commit compiled the other base's code with it.
     expect(await ask([run(44)], graphOf('main'))).toEqual([44]);
     expect(await ask([run(44)], graphOf('anybodys'))).toEqual([]);
+  });
+
+  it('are none for a pull request stacked on a branch that a force push can rewrite', async () => {
+    // Its runs compiled that base too, and the commits they had of it may be gone from it.
+    const stacked = { ...head, protectedBase: false };
+    const answer = async () => ({ workflow_runs: [run(44)] });
+    expect(await donorRuns(answer, graphOf(), 'o/r', stacked)).toEqual([]);
   });
 
   it('asks for the branch by its encoded name', async () => {

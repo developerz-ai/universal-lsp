@@ -106,7 +106,7 @@ async function donors(event: CiEvent): Promise<number[]> {
       pull_request: {
         number: number;
         head: { ref: string; repo: { id: number } | null };
-        base: { ref: string; repo: { id: number } };
+        base: { ref: string; repo: { id: number; default_branch: string } };
       };
     };
     // A fork's run starts from main's caches alone.
@@ -114,6 +114,7 @@ async function donors(event: CiEvent): Promise<number[]> {
     return await donorRuns(api, graph, GITHUB_REPOSITORY ?? '', {
       number: pull.number,
       base: pull.base.ref,
+      protectedBase: pull.base.ref === pull.base.repo.default_branch,
       branch: pull.head.ref,
       repository: pull.head.repo.id,
       run: Number(process.env.GITHUB_RUN_ID),

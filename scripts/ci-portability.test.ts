@@ -106,13 +106,20 @@ describe('the portability cells', () => {
       'cmake/CompilerWarnings.cmake',
       'engine/CMakeLists.txt',
       'tests/engine/lsp/CMakeLists.txt',
+      // Its flags are those of suites the cells do run (PLATFORM_SUITES).
+      'tests/analysis/CMakeLists.txt',
+      'tests/plugins/CMakeLists.txt',
       'third_party/manifest.json',
       'tests/support/cpu_record.cpp',
       ...PORTABILITY_DRIVERS,
     ])
       expect({ file, cells: cells([file], true) }).toEqual({ file, cells: BOTH });
-    // Not for CI's other scripts, nor the suites a pull request's cells leave out.
-    for (const file of ['scripts/tidy.ts', 'scripts/lib/gate.ts', 'tests/analysis/CMakeLists.txt'])
+    // Not for CI's other scripts, nor a sample of a language that is CMake.
+    for (const file of [
+      'scripts/tidy.ts',
+      'scripts/lib/gate.ts',
+      'tests/plugins/cmake/CMakeLists.txt',
+    ])
       expect({ file, cells: cells([file], true) }).toEqual({ file, cells: [] });
   });
 

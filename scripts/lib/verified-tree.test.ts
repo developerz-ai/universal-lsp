@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
+import type { Graph } from './branch-base.ts';
 import { type Api, provenBy } from './verified-tree.ts';
 
 const COMMIT = 'c'.repeat(40);
@@ -30,6 +31,8 @@ function answers() {
       status: 'completed',
       conclusion: 'success' as string | null,
     },
+    /** The bases of every pull request there was from its branch. */
+    bases: ['main'],
   };
 }
 const apiOf =
@@ -42,19 +45,35 @@ const apiOf =
     throw new Error(`unexpected request ${path}`);
   };
 
+const graphOf =
+  ({ bases }: ReturnType<typeof answers>): Graph =>
+  async () => {
+    const nodes = bases.map((baseRefName, i) => ({
+      number: 7 + i,
+      baseRefName,
+      headRepository: { databaseId: 1 },
+      timelineItems: { filteredCount: 0 },
+    }));
+    return { data: { repository: { pullRequests: { totalCount: nodes.length, nodes } } } };
+  };
+
 describe('a tree its pull request already proved', () => {
   it('is proven by the green run of the merged pull request, and names both', async () => {
-    expect(await provenBy(apiOf(answers()), 'o/r', COMMIT, TREE, BASE)).toEqual({
-      pull: 7,
-      run: 99,
-    });
+    expect(await provenBy(apiOf(answers()), graphOf(answers()), 'o/r', COMMIT, TREE, BASE)).toEqual(
+      {
+        pull: 7,
+        run: 99,
+      },
+    );
   });
 
   const unproven = (what: string, change: (a: ReturnType<typeof answers>) => void) =>
     it(`is not proven by ${what}`, async () => {
       const given = answers();
       change(given);
-      expect(await provenBy(apiOf(given), 'o/r', COMMIT, TREE, BASE)).toBeUndefined();
+      expect(
+        await provenBy(apiOf(given), graphOf(given), 'o/r', COMMIT, TREE, BASE),
+      ).toBeUndefined();
     });
   unproven('a red run', (a) => {
     a.run.conclusion = 'failure';
@@ -88,6 +107,10 @@ describe('a tree its pull request already proved', () => {
   unproven("another pull request's run at the same commit", (a) => {
     a.run.head_branch = 'feat/y';
   });
+  // The same commit and branch, and a ci.yml that merged in whatever that base says of it.
+  unproven('a run that may be of a second pull request, into another base', (a) => {
+    a.bases.push('anybodys');
+  });
   unproven('a pull request that was not merged as this commit', (a) => {
     a.pull.merge_commit_sha = 'd'.repeat(40);
   });
@@ -109,8 +132,10 @@ describe('a tree its pull request already proved', () => {
     const never: Api = async (path) => {
       throw new Error(`asked ${path}`);
     };
-    expect(await provenBy(never, 'o/r', 'main', TREE, BASE)).toBeUndefined();
-    expect(await provenBy(never, 'o/r', COMMIT, '', BASE)).toBeUndefined();
-    expect(await provenBy(never, 'o/r', COMMIT, TREE, '0'.repeat(39))).toBeUndefined();
+    expect(await provenBy(never, graphOf(answers()), 'o/r', 'main', TREE, BASE)).toBeUndefined();
+    expect(await provenBy(never, graphOf(answers()), 'o/r', COMMIT, '', BASE)).toBeUndefined();
+    expect(
+      await provenBy(never, graphOf(answers()), 'o/r', COMMIT, TREE, '0'.repeat(39)),
+    ).toBeUndefined();
   });
 });

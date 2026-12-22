@@ -271,6 +271,17 @@ export function windowsDevEnvironment(
   };
 }
 
+/**
+ * ccache knows a compiler by its file's size and time. /usr/bin/c++ is a stub that stays as it is
+ * when the Xcode behind it changes, so ccache asks the compiler it is about to run which one it
+ * is: ~20 ms a compile, and true of any other compiler CC and CXX name.
+ */
+export const macosDevEnvironment = (env: Record<string, string | undefined>, workers: number) => ({
+  ...env,
+  CCACHE_COMPILERCHECK: '%compiler% --version',
+  CTEST_PARALLEL_LEVEL: String(workers),
+});
+
 /** The environment of the `dev` preset's build and suite on this machine. */
 async function devEnvironment(kind: 'windows-dev' | 'macos-dev') {
   const workers = availableParallelism();
@@ -282,15 +293,7 @@ async function devEnvironment(kind: 'windows-dev' | 'macos-dev') {
   if (process.platform !== 'darwin') {
     throw new Error(`--macos-dev runs on macOS; this host is ${process.platform}`);
   }
-  const env = await toolchain();
-  // ccache knows a compiler by its file's size and time. /usr/bin/c++ is a stub that stays as it
-  // is when the Xcode behind it changes, so it is known here by what it says it is.
-  const version = (await capture(['c++', '--version'], env)).trim();
-  return {
-    ...env,
-    CCACHE_COMPILERCHECK: `string:${version}`,
-    CTEST_PARALLEL_LEVEL: String(workers),
-  };
+  return macosDevEnvironment(await toolchain(), workers);
 }
 
 /** The suites that must be there on Windows whatever the shard: a plan without them tests nothing. */

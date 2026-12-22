@@ -80,10 +80,18 @@ async function api(path: string): Promise<unknown> {
   return JSON.parse(answer.stdout);
 }
 
+/** GitHub's GraphQL API, the same way; `gh` fails on an answer that holds errors. */
+async function graph(query: string, variables: Record<string, string>): Promise<unknown> {
+  const fields = Object.entries({ query, ...variables }).flatMap(([k, v]) => ['-f', `${k}=${v}`]);
+  const answer = await run(['gh', 'api', 'graphql', ...fields]);
+  if (answer.code !== 0) throw new Error(`gh api graphql: ${answer.stderr.trim()}`);
+  return JSON.parse(answer.stdout);
+}
+
 /** The run that proved this tree over `before`. An error is no proof: it costs a full run. */
 async function proven(tree: string, before: string): Promise<Proof | undefined> {
   try {
-    return await provenBy(api, GITHUB_REPOSITORY ?? '', GITHUB_SHA ?? '', tree, before);
+    return await provenBy(api, graph, GITHUB_REPOSITORY ?? '', GITHUB_SHA ?? '', tree, before);
   } catch (error) {
     console.log(`::warning::cannot ask whether this tree is proven, so every lane runs: ${error}`);
     return undefined;
@@ -96,16 +104,23 @@ async function donors(event: CiEvent): Promise<number[]> {
   try {
     const { pull_request: pull } = (await Bun.file(process.env.GITHUB_EVENT_PATH ?? '').json()) as {
       pull_request: {
+        number: number;
         head: { ref: string; repo: { id: number } | null };
-        base: { repo: { id: number } };
+        base: { ref: string; repo: { id: number } };
       };
     };
     // A fork's run starts from main's caches alone.
     if (pull.head.repo?.id !== pull.base.repo.id) return [];
-    return await donorRuns(api, GITHUB_REPOSITORY ?? '', {
+    return await donorRuns(api, graph, GITHUB_REPOSITORY ?? '', {
+      number: pull.number,
+      base: pull.base.ref,
       branch: pull.head.ref,
       repository: pull.head.repo.id,
       run: Number(process.env.GITHUB_RUN_ID),
+      // The checkout is the merge commit: its second parent is the pull request's head. A commit
+      // that was pushed over is not in the checkout, and git's refusal is a no.
+      holds: async (sha) =>
+        (await run(['git', 'merge-base', '--is-ancestor', sha, 'HEAD^2'])).code === 0,
     });
   } catch (error) {
     console.log(`::warning::cannot list this pull request's earlier runs: ${error}`);

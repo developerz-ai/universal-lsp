@@ -54,7 +54,7 @@ describe('the shard plan', () => {
 
   it('puts every suite in exactly one shard, whatever the costs say', () => {
     const odd = [...suites, suite('huge_test', 90_000), suite('free_test', 0.1)];
-    for (const total of [1, 2, 3, 6, 100]) {
+    for (const total of [1, 2, 3, 6, 62]) {
       const groups = partition(odd, total);
       expect(groups).toHaveLength(total);
       expect(groups.flat().sort()).toEqual(odd.map((s) => s.name).sort());
@@ -76,6 +76,30 @@ describe('the shard plan', () => {
     // No shard is far over an even share of the time, everything compiled once.
     const even = (cost(suites.map((s) => s.name)) + 2 * engine.length * OBJECT_SECONDS) / 3;
     expect(Math.max(...groups.map((names) => cost(names)))).toBeLessThan(even * 1.15);
+  });
+
+  it('finds the pair of shards that share the most, though a little more room hides it', () => {
+    // At 8.2 s a shard, the first and third suite fill one; at 11.5 s the first takes the second
+    // in too, and then two suites fit nowhere. A bisection that saw 11.5 fail never tried 8.2.
+    const four = [
+      suite('a_test', 0.1, '1', '2', '3'),
+      suite('b_test', 0.1, '1', '4', '5'),
+      suite('c_test', 0.1, '2', '3', '6'),
+      suite('d_test', 0.1, '4', '5', '7'),
+    ];
+    expect(partition(four, 2)).toEqual([
+      ['a_test', 'c_test'],
+      ['b_test', 'd_test'],
+    ]);
+  });
+
+  it('refuses more shards than suites, before it looks for a split', () => {
+    // `plan dev 100000` ran for hours, a hundredth of an even share of next to nothing at a time.
+    expect(() => partition(suites, 100_000)).toThrow(
+      /100000 shards of 60 suite\(s\).*ask for fewer/,
+    );
+    const alone = partition(suites, suites.length);
+    expect(alone.flat().sort()).toEqual(suites.map((s) => s.name).sort());
   });
 
   it('starts shard 1 with what no suite owns', () => {
@@ -159,7 +183,11 @@ describe('the shard plan', () => {
           'cmake_minimum_required(VERSION 3.24)',
           'project(shards NONE)',
           'enable_testing()',
-          ...names.map((name) => `add_test(NAME ${name} COMMAND true)`),
+          // As gtest_discover_tests registers one, but for the bare ones.
+          ...names.map((name) => {
+            const bare = /version$|^plain$|_NOT_BUILT$/.test(name);
+            return `add_test(NAME ${name} COMMAND true${bare ? '' : ` --gtest_filter=${name}`})`;
+          }),
         ]
           .join('\n')
           .concat('\n'),
@@ -170,14 +198,21 @@ describe('the shard plan', () => {
       const ran: string[] = [];
       for (let index = 1; index <= 3; index++) {
         const chosen = selection(groups, { index, total: 3 });
-        const listed = await run(['ctest', '--test-dir', `${root}/build`, '-N', ...chosen.ctest]);
+        const listed = await run([
+          'ctest',
+          '--test-dir',
+          `${root}/build`,
+          '--show-only=json-v1',
+          ...chosen.ctest,
+        ]);
         if (listed.code !== 0) throw new Error(`ctest failed:\n${listed.stderr}`);
         const mine = listedTests(listed.stdout);
         // Its own suite unbuilt is a problem; another shard's is not its to see.
         expect(listingProblems(mine, chosen.owns)).toHaveLength(index === 3 ? 1 : 0);
         // What no shard owns runs in shard 1, never in another.
-        if (index > 1) expect(mine).not.toContain('plain');
-        ran.push(...mine);
+        const names = mine.map(({ name }) => name);
+        if (index > 1) expect(names).not.toContain('plain');
+        ran.push(...names);
       }
       expect(ran.sort()).toEqual([...names].sort());
     } finally {
@@ -186,15 +221,22 @@ describe('the shard plan', () => {
   });
 
   it('refuses a shard that would go green over a suite it did not run', () => {
-    expect(listingProblems(['a_test.S.One', 'b_test.S.One'], ['a_test', 'b_test'])).toEqual([]);
+    const found = (name: string) => ({ name, command: ['/b/x', `--gtest_filter=${name}`] });
+    const both = [found('a_test.S.One'), found('b_test.S.One')];
+    expect(listingProblems(both, ['a_test', 'b_test'])).toEqual([]);
     // Not built: gtest_discover_tests registers one placeholder for the binary.
-    expect(listingProblems(['a_test.S.One', 'b_test_NOT_BUILT'], ['a_test'])).toEqual([
-      'b_test_NOT_BUILT: the binary was not built, so none of its tests are registered',
-    ]);
-    // Built, and discovered nothing — or filtered away by a regex that misses it.
-    expect(listingProblems(['a_test.S.One'], ['a_test', 'b_test'])).toEqual([
-      'b_test: ctest lists no test of this suite',
-    ]);
+    expect(
+      listingProblems([found('a_test.S.One'), { name: 'b_test_NOT_BUILT' }], ['a_test']),
+    ).toEqual(['b_test_NOT_BUILT: the binary was not built, so none of its tests are registered']);
+    // Discovered, and every one of them DISABLED: ctest lists it, runs none and is green.
+    const off = { ...found('b_test.S.One'), properties: [{ name: 'DISABLED', value: true }] };
+    const none = ['b_test: ctest lists no test of this suite that is enabled'];
+    expect(listingProblems([found('a_test.S.One'), off], ['a_test', 'b_test'])).toEqual(none);
+    expect(listingProblems([off, found('b_test.S.Two')], ['b_test'])).toEqual([]);
+    // Built, and discovered nothing, or filtered away by a regex that misses it. A bare add_test
+    // with the suite's name is not one of its tests.
+    const bare = { name: 'b_test.version', command: ['/b/ulsp', '--version'] };
+    expect(listingProblems([found('a_test.S.One'), bare], ['a_test', 'b_test'])).toEqual(none);
   });
 });
 

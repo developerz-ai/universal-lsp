@@ -58,9 +58,16 @@ export function defaultOutputs(graph: BuildGraph): string[] {
   return [...made].sort();
 }
 
-/** The sources compiled into `output`, as build.ninja names them. */
-export const sourcesOf = (graph: BuildGraph, output: string): string[] =>
-  [...objectsOf(graph, output)].flatMap((object) => graph.get(object)?.inputs.slice(0, 1) ?? []);
+const isObject = (path: string) => /\.(?:cpp|cc)\.(?:o|obj)$/.test(path);
+
+/**
+ * The sources of `output` itself, as build.ninja names them: not a library's it links, nor those
+ * of the target whose precompiled header it takes.
+ */
+export const ownSources = (graph: BuildGraph, output: string): string[] =>
+  (graph.get(output)?.inputs ?? [])
+    .filter(isObject)
+    .flatMap((object) => graph.get(object)?.inputs.slice(0, 1) ?? []);
 
 /** The compiled C++ objects `output` needs. A C object is a grammar's or a pinned library's: cached. */
 export function objectsOf(graph: BuildGraph, output: string): Set<string> {
@@ -70,7 +77,7 @@ export function objectsOf(graph: BuildGraph, output: string): Set<string> {
   for (let name = open.pop(); name !== undefined; name = open.pop()) {
     if (seen.has(name)) continue;
     seen.add(name);
-    if (/\.(?:cpp|cc)\.(?:o|obj)$/.test(name)) objects.add(name);
+    if (isObject(name)) objects.add(name);
     open.push(...(graph.get(name)?.inputs ?? []));
   }
   return objects;

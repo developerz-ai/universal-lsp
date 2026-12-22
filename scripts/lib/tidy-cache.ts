@@ -226,19 +226,21 @@ export const RULE_FILES =
 /**
  * Digest of what RULE_FILES say, `files` being path -> text: how the code is built and checked,
  * with the lists of what is built left out (buildRules), so that adding a source changes none.
+ * And of the `machine`, a runner's image: its packages decide which clang-tidy and which C++
+ * library there are, and the plan runs where no clang-tidy is installed to ask.
  */
-export function treeRules(files: Record<string, string>): string {
+export function treeRules(files: Record<string, string>, machine: string): string {
   const rules = Object.entries(files)
     .map(([path, text]) => [path, path.endsWith('CMakeLists.txt') ? buildRules(text) : text])
     .sort(([a = ''], [b = '']) => (a < b ? -1 : a > b ? 1 : 0));
-  return sha256(JSON.stringify([CACHE_FORMAT, PINNED_CLANG_TIDY, rules]));
+  return sha256(JSON.stringify([CACHE_FORMAT, PINNED_CLANG_TIDY, machine, rules]));
 }
 
 interface Entry extends TidyOutput {
   file: string;
   config: string;
   flags: string;
-  /** treeRules of the run that made it: for the plan alone (likelyStale), never for a lookup. */
+  /** treeRules of the last run it held in: for the plan alone (likelyStale), never for a lookup. */
   rules: string;
   /** Absolute path -> sha256, the file itself included. */
   deps: Record<string, string>;
@@ -334,7 +336,7 @@ export class TidyCache {
 
   /** The stored clean result when every input is unchanged; undefined on any difference. */
   async lookup(file: string): Promise<TidyOutput | undefined> {
-    const { root, config, flags, hash } = this.options;
+    const { root, config, rules, flags, hash } = this.options;
     const path = this.entryPath(file);
     const stored = Bun.file(path);
     if (!(await stored.exists())) return undefined;
@@ -353,7 +355,17 @@ export class TidyCache {
       if ((await hash(dep)) !== digest) return undefined;
     }
     this.hits.set(file, Object.keys(entry.deps));
+    // It holds under these rules too: else every later plan counts it as work.
+    if (entry.rules !== rules) await this.write({ ...entry, rules });
     return { stdout: entry.stdout, stderr: entry.stderr };
+  }
+
+  private async write(entry: Entry): Promise<void> {
+    await mkdir(this.options.dir, { recursive: true });
+    const path = this.entryPath(entry.file);
+    const temp = `${path}.${process.pid}.tmp`;
+    await Bun.write(temp, JSON.stringify(entry));
+    await rename(temp, path);
   }
 
   /**
@@ -392,7 +404,7 @@ export class TidyCache {
    * one file.
    */
   async store(file: string, headers: string[], output: TidyOutput): Promise<boolean> {
-    const { dir, root, config, rules, flags, hash, inputs, directory } = this.options;
+    const { root, config, rules, flags, hash, inputs, directory } = this.options;
     const self = resolve(root, file);
     const cwd = directory(self);
     const paths: string[] = [self];
@@ -413,7 +425,7 @@ export class TidyCache {
     for (const input of inputs) {
       if (await this.unstable(input)) return false;
     }
-    const entry: Entry = {
+    await this.write({
       file,
       config,
       flags: flags(self),
@@ -421,12 +433,7 @@ export class TidyCache {
       deps,
       shadows: this.shadows(Object.keys(deps)),
       ...output,
-    };
-    await mkdir(dir, { recursive: true });
-    const path = this.entryPath(file);
-    const temp = `${path}.${process.pid}.tmp`;
-    await Bun.write(temp, JSON.stringify(entry));
-    await rename(temp, path);
+    });
     return true;
   }
 

@@ -5,7 +5,7 @@ import {
   buildGraph,
   defaultOutputs,
   objectsOf,
-  sourcesOf,
+  ownSources,
   targetOf,
 } from './build-graph.ts';
 
@@ -32,13 +32,10 @@ describe('what a build tree makes, and from what', () => {
     expect(defaultOutputs(graph)).toEqual(['engine/libe.a', 'tests/a_test', 'tests/b_test']);
   });
 
-  it('follows a binary to every C++ object it is made from, and to their sources', () => {
+  it('follows a binary to every C++ object it is made from, and knows its own sources', () => {
     const a = ['engine/CMakeFiles/e.dir/src/a.cpp.o', 'tests/CMakeFiles/a_test.dir/a_test.cpp.o'];
     expect([...objectsOf(graph, 'tests/a_test')].sort()).toEqual(a);
-    expect(sourcesOf(graph, 'tests/a_test').sort()).toEqual([
-      '/s/engine/src/a.cpp',
-      '/s/tests/a_test.cpp',
-    ]);
+    expect(ownSources(graph, 'tests/a_test')).toEqual(['/s/tests/a_test.cpp']);
     expect([...objectsOf(graph, 'tests/b_test')]).toEqual(['tests/b b_test.cpp.o']);
   });
 
@@ -53,7 +50,7 @@ describe('what a build tree makes, and from what', () => {
     );
     expect(defaultOutputs(windows)).toEqual(['tests/a_test.exe']);
     expect(targetOf('tests/a_test.exe')).toBe('a_test');
-    expect(sourcesOf(windows, 'tests/a_test.exe')).toEqual(['D:/s/tests/a_test.cpp']);
+    expect(ownSources(windows, 'tests/a_test.exe')).toEqual(['D:/s/tests/a_test.cpp']);
   });
 
   it('refuses a file that is no build tree', () => {

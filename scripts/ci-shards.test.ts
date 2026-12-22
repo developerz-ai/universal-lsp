@@ -1,6 +1,6 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { planCi } from './lib/ci-plan.ts';
-import { REPO_ROOT } from './lib/git.ts';
+import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { MAX_TIDY_SHARDS } from './lib/tidy-scope.ts';
 import { LANE_JOBS } from './suite-costs.ts';
 
@@ -152,6 +152,20 @@ describe('ccache size', () => {
     expect(ccacheJobs.map(([name]) => name).sort()).toEqual(Object.keys(floor).sort());
     for (const [name, job] of ccacheJobs) {
       expect(mib(job.env?.CCACHE_MAXSIZE ?? '')).toBeGreaterThanOrEqual(floor[name] as number);
+    }
+  });
+
+  it('no ccache job takes its configuration from the cache directory', async () => {
+    // `prefix_command` in <CCACHE_DIR>/ccache.conf runs before every compile, and that directory
+    // holds what an earlier push handed over. ccache reads the file CCACHE_CONFIGPATH names
+    // instead, and there is none: the workflow and cmake/BuildSpeed.cmake say it all.
+    const root = '$' + '{{ github.workspace }}/';
+    const tracked = await trackedFiles();
+    for (const [name, job] of ccacheJobs) {
+      const path = String(job.env?.CCACHE_CONFIGPATH ?? '');
+      expect({ name, set: path.startsWith(root) }).toEqual({ name, set: true });
+      expect(path).not.toStartWith(`${job.env?.CCACHE_DIR}/`);
+      expect(tracked).not.toContain(path.slice(root.length));
     }
   });
 

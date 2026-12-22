@@ -75,7 +75,10 @@ describe('the flags of a linted file the tree does not build', () => {
       ['graph-lite/tests/standalone_smoke_test.cpp', 'graph-lite/src/store.cpp'],
     ] as const)
       expect({ file, from: standIn(file, sources) }).toEqual({ file, from });
-    expect(standIn('cli/x.hpp', sources)).toBeUndefined();
+    // Of no subsystem that is built: a scratch file somebody left. It is linted by some flags,
+    // where it stopped the lint of every other file.
+    expect(standIn('notes/scratch.cpp', sources)).toBe('engine/src/version.cpp');
+    expect(standIn('notes/scratch.cpp', [])).toBeUndefined();
   });
 
   const entry = (file: string, flags: string) => ({
@@ -100,7 +103,17 @@ describe('the flags of a linted file the tree does not build', () => {
         arguments: ['c++', '-Iinc', '/s/engine/src/core/y_win.cpp'],
       },
     ]);
-    expect(() => missingEntries(built, '/s', ['cli/x.hpp'])).toThrow(TidyDbError);
+    expect(() => missingEntries([], '/s', ['cli/x.hpp'])).toThrow(TidyDbError);
+  });
+
+  it('name one source, however its stand-in was named: a second one fails clang-tidy', () => {
+    const relative = {
+      directory: '/s/b',
+      file: '/s/engine/src/a.cpp',
+      command: 'c++ -Iinc -o a.o -c ../engine/src/a.cpp',
+    };
+    const [made] = missingEntries([relative], '/s', ['engine/src/x.hpp']);
+    expect(made?.arguments).toEqual(['c++', '-Iinc', '-x', 'c++-header', '/s/engine/src/x.hpp']);
   });
 
   it('stay as they were when the change adds a source or a test: the cached verdict holds', () => {

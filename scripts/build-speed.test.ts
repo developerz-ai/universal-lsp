@@ -206,16 +206,16 @@ describe('cmake/BuildSpeed.cmake', () => {
       const [raises, asks] = (await configure()).launcher.split(';') as [string, string];
       expect([raises, asks]).toEqual([`${REPO_ROOT}/cmake/ccache-size.sh`, ccache]);
       // What `ccache --show-config` prints: who set the value, then the value.
-      const size = async (from: string) => {
+      const size = async (from: string, given: Record<string, string> = {}) => {
         const says = `[ "$1" = --show-config ] && echo '${from} max_size = 5.0 GiB' && exit`;
         await Bun.write(ccache, `#!/bin/sh\n${says}\nexec "$@"\n`);
         const { CCACHE_MAXSIZE: _, ...env } = process.env;
         const print = ['sh', '-c', `echo "${v('CCACHE_MAXSIZE-unset')} $1"`, '-', 'a b'];
-        return (await run([raises, asks, ...print], undefined, env)).stdout.trim();
+        return (await run([raises, asks, ...print], undefined, { ...env, ...given })).stdout.trim();
       };
       // One tree, configured once: a size chosen since counts from the next compile on.
       expect(await size('(default)')).toBe('20G a b');
-      expect(await size('(environment)')).toBe('unset a b');
+      expect(await size('(environment)', { CCACHE_MAXSIZE: '2G' })).toBe('2G a b');
       expect(await size('(/home/u/.config/ccache/ccache.conf)')).toBe('unset a b');
       expect(await size('(default)')).toBe('20G a b');
     } finally {

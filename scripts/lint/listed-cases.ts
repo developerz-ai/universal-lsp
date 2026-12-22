@@ -10,7 +10,7 @@
  * SCANNED: every ulsp_add_test under tests/, and the sources it names.
  * Fix: add LISTED_CASES to the registration, or remove it where no source has a list.
  */
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Glob } from 'bun';
 
@@ -31,11 +31,13 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   for await (const file of new Glob('tests/**/CMakeLists.txt').scan({ cwd: root })) {
     const text = await read(`${root}/${file}`, /#.*/g);
     for (const { 1: suite = '', 2: args = '', index } of text.matchAll(SUITE)) {
-      const words = args.split(/\s+/);
+      const words = args.split(/[\s"]+/).filter(Boolean);
       let source: string | undefined;
-      for (const word of words.filter((w) => w.endsWith('.cpp'))) {
+      // Whatever names a file is a source; a target, a label or a flag names none.
+      for (const word of words) {
         const path = `${root}/${dirname(file)}/${word}`;
-        if (existsSync(path) && LIST.test(await read(path, /\/\/.*/g))) source ??= word;
+        if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+        if (LIST.test(await read(path, /\/\/.*/g))) source ??= word;
       }
       if (words.includes('LISTED_CASES') === (source !== undefined)) continue;
       const what = source

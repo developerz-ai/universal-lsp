@@ -23,6 +23,16 @@ describe('listed-cases', () => {
     expect(found[0]?.message).toContain('one.cpp');
   });
 
+  it('reads a source however it is written: quoted, or C', async () => {
+    const fx = await fixture({
+      'tests/engine/CMakeLists.txt':
+        'ulsp_add_test(one SOURCES "one.cpp")\nulsp_add_test(two\n  SOURCES two.cc\n  LINK x)\n',
+      'tests/engine/one.cpp': LISTED,
+      'tests/engine/two.cc': LISTED,
+    });
+    expect((await run(fx.root)).map((f) => f.line)).toEqual([1, 2]);
+  });
+
   it('flags a flag that no list explains: each one costs a link at every library change', async () => {
     const fx = await fixture({
       'tests/engine/text/CMakeLists.txt': `\n${suite('one', '\n    LISTED_CASES')}`,

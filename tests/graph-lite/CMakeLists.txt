@@ -173,7 +173,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         GRAPH_LITE_FAILURE_INJECTION="$<TARGET_FILE:graph_lite_failure_injection>")
 endif()
 
-if(NOT WIN32)
+# Where the platform's save writes at an offset the test can fail: Linux only.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 # The save path linked statically, so the test binary's own write/mkdirat
 # definitions interpose on the library's calls.
 ulsp_add_test(graph_lite_offset_save_test SOURCES persistence_offset_save_test.cpp

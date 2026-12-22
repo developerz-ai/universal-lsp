@@ -8,11 +8,12 @@
  * -include-pch -Xclang <file>.pch`): that goes too. Each command is rewritten as an argv,
  * never as text: CMake quotes a path with a space in it.
  *
- * EVERY HEADER GETS AN ENTRY. Without one clang-tidy borrows the flags of whichever file in the
- * whole database looks most like it, so the cached verdict had to key on the whole database: a
- * change that added one test linted all 385 headers again, a quarter of a full run. Here the
- * choice is ours (`standIn`), and the header keys on the flags it was linted with. The few
- * sources this tree does not build (another OS's, graph-lite's standalone test) still borrow.
+ * EVERY LINTED FILE HAS AN ENTRY, headers and the few sources this tree does not build (another
+ * OS's, graph-lite's standalone test) too. Without one clang-tidy borrows the flags of whichever
+ * file in the whole database looks most like it. So a new entry elsewhere could take a file's
+ * include path away, and the cached verdict had to key on the whole database: a change that
+ * added one test linted all 385 headers again, a quarter of a full run. Here the choice is ours
+ * (`standIn`), and the file keys on the flags it was linted with.
  */
 import { argvOf, type CompileCommand } from './compile-commands.ts';
 
@@ -46,7 +47,7 @@ function moduleOf(path: string): string[] {
 const stem = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
 
 /**
- * The source whose flags lint the header `file`, of the repo-relative `sources`: of its
+ * The source whose flags lint `file`, which has none, of the repo-relative `sources`: of its
  * subsystem, in the module nearest to its own, one with its name when there is one, else the
  * first by name.
  */
@@ -68,8 +69,8 @@ export function standIn(file: string, sources: readonly string[]): string | unde
 /** Flags that name what a compile makes: its stand-in's, not the file's. */
 const OUTPUT_FLAGS = ['-o', '-MF', '-MT', '-MQ'];
 
-/** An entry, with its stand-in's flags, for each header among `files` (repo-relative). */
-export function headerEntries(
+/** An entry, with its stand-in's flags, for each of `files` (repo-relative) that has none. */
+export function missingEntries(
   database: readonly CompileCommand[],
   root: string,
   files: readonly string[],
@@ -81,7 +82,7 @@ export function headerEntries(
   );
   const sources = [...known.keys()].filter((source) => source.endsWith('.cpp'));
   return files
-    .filter((path) => /\.(?:h|hpp)$/.test(path))
+    .filter((path) => !known.has(path))
     .map((path) => {
       const source = standIn(path, sources);
       if (source === undefined)
@@ -97,13 +98,14 @@ export function headerEntries(
           !['-c', '-MD', entry.file].includes(arg),
       );
       const file = `${root}/${path}`;
-      return { directory: entry.directory, file, arguments: [...flags, '-x', 'c++-header', file] };
+      const language = /\.(?:h|hpp)$/.test(path) ? ['-x', 'c++-header'] : [];
+      return { directory: entry.directory, file, arguments: [...flags, ...language, file] };
     });
 }
 
 /**
  * Writes `<dir>/compile_commands.json` from `<tree>/compile_commands.json`, with an entry for
- * each header among `files`, the repo-relative paths under `root` that are linted.
+ * each of `files` that has none: the repo-relative paths under `root` that are linted.
  */
 export async function writeTidyDatabase(
   tree: string,
@@ -116,6 +118,6 @@ export async function writeTidyDatabase(
     const { command: _command, arguments: _arguments, ...rest } = entry;
     return { ...rest, arguments: pchFree(argvOf(entry)) };
   });
-  const entries = [...database, ...headerEntries(database, root, files)];
+  const entries = [...database, ...missingEntries(database, root, files)];
   await Bun.write(`${dir}/compile_commands.json`, JSON.stringify(entries, null, 1));
 }

@@ -10,7 +10,7 @@
  *            `.clang-format` in the tree, CACHE_FORMAT. A run with extra
  *            arguments (a `--config-file`, a plugin…) does not use the cache.
  *   flags    every compile_commands.json entry it has. The database is tidy-db.ts's,
- *            which gives each header one. A file with none keys on the WHOLE
+ *            which gives each linted file one. A file with none keys on the WHOLE
  *            database: clang-tidy borrows the flags of a file it picks there.
  *   deps     the file itself and every header the frontend opened, system and
  *            third-party ones included, by sha256 of their contents. The list

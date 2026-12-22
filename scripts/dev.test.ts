@@ -95,6 +95,15 @@ describe('a fresh checkout', () => {
     return { ...result, calls: calls.map((call) => call.replace(/ \[.*/, '')), levels: calls };
   }
 
+  it('gives ninja its arguments once: a second `--` is a target to it', async () => {
+    for (const argv of [['tidy'], ['build'], ['test', 'Store']]) {
+      const builds = (await command(['bin/dev', ...argv])).calls.filter((c) => c.includes(' -- '));
+      const ninja = builds.map((call) => call.split(' -- ').slice(1));
+      const quiet = argv[0] === 'tidy' ? '--quiet ' : '';
+      expect({ argv, ninja }).toEqual({ argv, ninja: [[quiet + YIELDS.slice(3)]] });
+    }
+  });
+
   it('configures before the first test run, and builds only what the regex selects', async () => {
     const first = await command(['bin/dev', 'test', 'Store']);
     expect(first).toMatchObject({ code: 0, stderr: '' });

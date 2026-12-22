@@ -134,6 +134,11 @@ TEST_F(ServiceTest, LaunchdPlistCarriesTheLiteralSocketPathEscaped) {
     EXPECT_NE(files[0].contents.find("<string>/var/folders/x/T/ulsp-501/501.sock</string>"),
               std::string::npos);
     EXPECT_NE(files[0].contents.find("<string>768M</string>"), std::string::npos);
+    // Either one has the kernel hold back every disk read of the daemon, an agent's question
+    // included, while another program reads. Nice alone, as under systemd.
+    EXPECT_EQ(files[0].contents.find("LowPriorityIO"), std::string::npos);
+    EXPECT_EQ(files[0].contents.find("ProcessType"), std::string::npos);
+    EXPECT_NE(files[0].contents.find("<key>Nice</key>"), std::string::npos);
 }
 
 TEST_F(ServiceTest, InstallThenUninstallLeavesTheDirectoryByteIdentical) {

@@ -113,3 +113,20 @@ bans the other. For any other C function that calls back into C++, catch inside 
 callback. To see the stack: `bun run scripts/symbolize.ts <crash file>`
 ([crash-reports.md](engine/crash-reports.md)).
 _(2026-12)_
+
+---
+
+### On macOS a request waits a minute for a small repository, or a daemon test times out
+
+"the workspace … is still loading" for 90 s on 1500 files, and the daemon suites ran 5 to 90
+times as long as on Linux while the pure-CPU suites kept pace. Red now and then, by what else
+ran on the machine.
+
+**Cause:** background threads ran under `PRIO_DARWIN_BG`. That is not "nice": while any other
+program does disk I/O the kernel lets such a thread start one read per 85 ms (xnu
+`LOWPRI_TIER2_IO_PERIOD_MSECS`; 15 ms on an SSD). A demand index reads on those threads.
+**Fix:** `lower_this_thread` in `engine/src/core/thread_pool.cpp` takes the lowest place in the
+default QoS class, which is lower CPU priority and unthrottled I/O; `pool_test.cpp` holds it on
+macOS. The launchd plist said the same twice (`ProcessType Background`, `LowPriorityIO`) and no
+longer does.
+_(2026-12)_

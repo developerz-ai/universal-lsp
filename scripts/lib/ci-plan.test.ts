@@ -1,36 +1,63 @@
 import { describe, expect, it } from 'bun:test';
 
 import { UNKNOWN_BASE } from './affected.ts';
-import { type CiEvent, type Plan, planCi } from './ci-plan.ts';
+import { type CiEvent, type Plan, type PlanInput, planCi, SHARDS } from './ci-plan.ts';
 
-const plan = (event: CiEvent, changed: string[], facts: { bump?: true; proven?: true } = {}) =>
+const plan = (event: CiEvent, changed: string[], facts: Partial<PlanInput> = {}) =>
   planCi({
     event,
     changed,
-    releaseOnly: facts.bump ?? false,
-    proven: facts.proven ?? false,
+    portable: changed,
+    releaseOnly: false,
+    proven: false,
+    reach: 'narrow',
+    ...facts,
   });
 const ENGINE = ['engine/src/lsp/hierarchy.cpp', 'tests/engine/lsp/hierarchy_test.cpp'];
 const lanes = ({ subsystems: _, ...rest }: Plan) => rest;
 const NOTHING = {
-  compilers: [],
+  dev: [],
+  asan: [],
   build: false,
   portability: [],
-  macosEngine: false,
   tidy: undefined,
-  fill: false,
+  fill: [],
 };
+const WINDOWS_WHOLE = { runner: 'windows-2025', suite: 'whole', shard: '1/1', graph_lite: false };
+/** `macos-15 platform 1/2`, `+` for a cell that also builds graph-lite on its own. */
+const cells = ({ portability }: Plan) =>
+  portability.map(
+    ({ runner, suite, shard, graph_lite }) =>
+      `${runner} ${suite} ${shard}${graph_lite ? ' +' : ''}`,
+  );
 
 describe('which lanes a CI run needs', () => {
   it('an engine pull request: clang, ASan and release, and clang-tidy on what it reaches', () => {
     expect(lanes(plan('pull_request', ENGINE))).toEqual({
-      compilers: ['clang'],
+      ...NOTHING,
+      dev: [{ compiler: 'clang', shard: '1/1' }],
+      asan: ['1/4', '2/4', '3/4', '4/4'],
       build: true,
-      portability: [],
-      macosEngine: false,
       tidy: '--changed',
-      fill: false,
     });
+  });
+
+  it('splits the suites further when most of the engine is to compile again', () => {
+    const wide = plan('pull_request', [...ENGINE, 'CMakePresets.json'], { reach: 'wide' });
+    expect(wide.dev).toEqual([
+      { compiler: 'clang', shard: '1/2' },
+      { compiler: 'clang', shard: '2/2' },
+    ]);
+    expect(wide.asan).toEqual(['1/5', '2/5', '3/5', '4/5', '5/5']);
+    // graph-lite's own build rides with the shard that builds less.
+    expect(cells(wide)).toEqual([
+      'macos-15 platform 1/2',
+      'macos-15 platform 2/2 +',
+      'windows-2025 platform 1/2',
+      'windows-2025 platform 2/2 +',
+    ]);
+    for (const lane of ['dev', 'asan', 'portability'] as const)
+      expect(SHARDS.wide[lane]).toBeGreaterThan(SHARDS.narrow[lane]);
   });
 
   it('a docs-only pull request builds nothing', () => {
@@ -43,30 +70,28 @@ describe('which lanes a CI run needs', () => {
   it('a version bump runs the guards alone, on every event', () => {
     const bump = ['CMakeLists.txt', 'engine/include/engine/version.h', 'CHANGELOG.md'];
     for (const event of ['pull_request', 'push', 'workflow_dispatch', 'merge_group'] as const) {
-      expect({ event, ...lanes(plan(event, bump, { bump: true })) }).toEqual({ event, ...NOTHING });
+      const released = plan(event, bump, { releaseOnly: true });
+      expect({ event, ...lanes(released) }).toEqual({ event, ...NOTHING });
       // The same files with anything more in them run everything.
       expect(plan(event, bump).build).toBe(true);
     }
   });
 
-  it('a proven push runs what the pull request did not: gcc, Windows, and the caches', () => {
+  it('a proven push runs what the pull request did not, and refreshes every cache', () => {
     expect(lanes(plan('push', ENGINE, { proven: true }))).toEqual({
-      compilers: ['gcc'],
-      build: false,
-      portability: ['windows-2025'],
-      macosEngine: false,
-      tidy: undefined,
-      fill: true,
+      ...NOTHING,
+      dev: [{ compiler: 'gcc', shard: '1/1' }],
+      portability: [WINDOWS_WHOLE],
+      // What is not replayed: the files the merge brought. The next pull request starts there.
+      tidy: '--all',
+      fill: ['dev-clang', 'asan', 'release'],
     });
-    // Its pull request already ran both cells.
-    for (const file of ['graph-lite/src/model.cpp', 'engine/src/watch/rdcw.cpp']) {
-      const { portability, compilers } = plan('push', [file], { proven: true });
-      expect({ file, portability, compilers }).toEqual({
-        file,
-        portability: [],
-        compilers: ['gcc'],
-      });
-    }
+    // The pull request's own cells left out the suites that say the same on every system.
+    const mac = plan('push', ['engine/src/watch/fsevents.cpp'], { proven: true });
+    expect(cells(mac)).toEqual(['macos-15 whole 1/1', 'windows-2025 whole 1/1']);
+    // This one it ran whole: graph-lite alone, on macOS.
+    const model = plan('push', ['graph-lite/src/model.cpp'], { proven: true });
+    expect(cells(model)).toEqual(['windows-2025 whole 1/1 +']);
     expect(lanes(plan('push', ['docs/spec.md'], { proven: true }))).toEqual(NOTHING);
   });
 
@@ -74,12 +99,16 @@ describe('which lanes a CI run needs', () => {
     for (const event of ['push', 'merge_group', 'workflow_dispatch'] as const)
       expect({ event, ...lanes(plan(event, ENGINE)) }).toEqual({
         event,
-        compilers: ['clang', 'gcc'],
+        dev: [
+          { compiler: 'clang', shard: '1/1' },
+          { compiler: 'gcc', shard: '1/1' },
+        ],
+        asan: ['1/4', '2/4', '3/4', '4/4'],
         build: true,
-        portability: ['windows-2025'],
-        macosEngine: false,
+        portability: [WINDOWS_WHOLE as Plan['portability'][number]],
         tidy: '--all',
-        fill: false,
+        // No ASan shard compiles every object; only a push saves what it compiled.
+        fill: event === 'push' ? ['asan'] : [],
       });
   });
 
@@ -89,46 +118,18 @@ describe('which lanes a CI run needs', () => {
   });
 
   it('an unknown base runs every lane there is', () => {
-    expect(lanes(plan('push', [UNKNOWN_BASE]))).toEqual({
-      compilers: ['clang', 'gcc'],
-      build: true,
-      portability: ['macos-15', 'windows-2025'],
-      macosEngine: true,
-      tidy: '--all',
-      fill: false,
-    });
+    const all = plan('push', [UNKNOWN_BASE]);
+    expect(all.dev.map(({ compiler }) => compiler)).toEqual(['clang', 'gcc']);
+    expect(cells(all)).toEqual(['macos-15 whole 1/1 +', 'windows-2025 whole 1/1 +']);
+    expect(all).toMatchObject({ build: true, tidy: '--all', fill: ['asan'] });
   });
 
-  it('runs the engine suite on macOS for code macOS runs differently, and not for other code', () => {
-    const suite = (file: string) => {
-      const { portability, macosEngine } = plan('pull_request', [file]);
-      return { file, portability, macosEngine };
-    };
-    for (const file of [
-      'engine/src/watch/fsevents.cpp',
-      'engine/src/cache/marker_posix.cpp',
-      'engine/src/core/private_dir_acl_mac.hpp',
-    ])
-      expect(suite(file)).toEqual({ file, portability: ['macos-15'], macosEngine: true });
-    const persistence = 'graph-lite/src/persistence_replace.cpp';
-    expect(suite(persistence)).toMatchObject({ macosEngine: true });
-    // The build itself: a change to how the engine compiles can break only Apple's build.
-    for (const file of [
-      'CMakeLists.txt',
-      'cmake/Warnings.cmake',
-      'engine/CMakeLists.txt',
-      'CMakePresets.json',
-      'third_party/manifest.json',
-    ])
-      expect(suite(file)).toMatchObject({ file, macosEngine: true });
-    // CI's own files are no build input: the Linux lanes check them.
-    for (const file of ['.github/workflows/ci.yml', 'scripts/asan-shard.ts'])
-      expect(suite(file)).toMatchObject({ file, macosEngine: false });
-    const model = 'graph-lite/src/model.cpp';
-    expect(suite(model)).toEqual({
-      file: model,
-      portability: ['macos-15', 'windows-2025'],
-      macosEngine: false,
-    });
+  it('asks a cell only of the files one can see, and every other lane of all of them', () => {
+    // A CMakeLists.txt that lists one more test (portable-change.ts).
+    const changed = [...ENGINE, 'tests/engine/lsp/CMakeLists.txt'];
+    expect(cells(plan('pull_request', changed))).not.toEqual([]);
+    const seen = plan('pull_request', changed, { portable: ENGINE });
+    expect(cells(seen)).toEqual([]);
+    expect(seen.asan).toHaveLength(4);
   });
 });

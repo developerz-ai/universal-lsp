@@ -36,10 +36,20 @@ endfunction()
 #                        a header saved mid-compile from caching the old object under
 #                        the new header's hash, and an agent saving mid-build is normal
 #   DEPEND               a miss skips the extra preprocessor run (ninja passes -MD)
+#   ccache-size.sh       20 GB where nobody chose a size. ccache's own 5 GiB is less than two
+#                        branches' trees, and every compile trims the cache to the size it
+#                        is told: one build started without this evicts what the others
+#                        stored (13 340 cleanups and 44% hits before it was here). Not on
+#                        Windows, which has no sh to run it
 ulsp_forget_missing_program(ULSP_CCACHE)
 find_program(ULSP_CCACHE ccache)
 if(ULSP_CCACHE)
+    set(ulsp_ccache_size "")
+    if(NOT WIN32)
+        set(ulsp_ccache_size "${CMAKE_CURRENT_LIST_DIR}/ccache-size.sh" "${ULSP_CCACHE}")
+    endif()
     set(ulsp_ccache_launcher
+        ${ulsp_ccache_size}
         "${CMAKE_COMMAND}" -E env
         "CCACHE_BASEDIR=${PROJECT_SOURCE_DIR}"
         CCACHE_NOHASHDIR=true
@@ -70,6 +80,32 @@ function(ulsp_cacheable_pch target)
             # Clang takes the flag and does nothing with it; ccache hashes it.
             "$<$<COMPILE_LANGUAGE:CXX>:-frandom-seed=${tree}>")
     endif()
+endfunction()
+
+# Parses the headers most of `target`'s files include once, in the trees people build in all
+# day. Two thirds of a compile was headers, most of it ours: the PCH takes 25-43% off a file.
+# List a header only when most files include it: an edit to it rebuilds the whole target.
+# Debug only (ULSP_PRECOMPILE): the release build and clang-tidy (scripts/lib/tidy-db.ts) read
+# every file without it, so a file that forgot an include still fails.
+#
+# Not on Windows: clang forgets, in a precompiled header, that a thrown exception has a copy
+# constructor (scripts/pch-exceptions.test.ts). std::exception_ptr then copies its bytes, and
+# an error carried from a worker thread to its caller is freed twice.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT WIN32)
+    set(ULSP_PRECOMPILE ON)
+else()
+    set(ULSP_PRECOMPILE OFF)
+endif()
+function(ulsp_precompile target)
+    if(NOT ULSP_PRECOMPILE)
+        return()
+    endif()
+    set(headers "")
+    foreach(header IN LISTS ARGN)
+        list(APPEND headers "$<$<COMPILE_LANGUAGE:CXX>:<${header}$<ANGLE-R>>")
+    endforeach()
+    target_precompile_headers(${target} PRIVATE ${headers})
+    ulsp_cacheable_pch(${target})
 endfunction()
 
 # Debug info of a Debug build stays beside its object (`x.cpp.dwo`) and out of the link.

@@ -7,7 +7,7 @@
 set(_dir "${mbedtls_SOURCE_DIR}")
 file(GLOB _mbedtls_sources "${_dir}/library/*.c")
 
-add_library(vendor_mbedtls STATIC ${_mbedtls_sources})
+add_library(vendor_mbedtls ${_mbedtls_sources})
 add_library(vendor::mbedtls ALIAS vendor_mbedtls)
 
 target_include_directories(vendor_mbedtls SYSTEM PUBLIC "${_dir}/include")

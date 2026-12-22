@@ -88,19 +88,33 @@ int main(int argc, char** argv) {
 
     ulsp::core::SystemClock clock;
     ulsp::core::BackgroundPool pool(ulsp::core::default_thread_count());
-    ulsp::indexer::IndexOptions options;
-    options.registry =
-        ulsp::analysis::parse::borrowed(ulsp::analysis::parse::LanguageRegistry::builtin());
-    options.pool = &pool;
-    options.clock = &clock;
-    options.watcher = [](const std::filesystem::path& r) {
-        return ulsp::watch::make_native_watcher(r);
+    const auto options = [&] {
+        ulsp::indexer::IndexOptions o;
+        o.registry =
+            ulsp::analysis::parse::borrowed(ulsp::analysis::parse::LanguageRegistry::builtin());
+        o.pool = &pool;
+        o.clock = &clock;
+        o.watcher = [](const std::filesystem::path& r) {
+            return ulsp::watch::make_native_watcher(r);
+        };
+        o.cache_env = ulsp::cache::cache_env_from_environment();
+        o.cache_dir = ulsp::cache::cache_dir_for(root, o.cache_env);
+        return o;
     };
-    options.cache_env = ulsp::cache::cache_env_from_environment();
-    options.cache_dir = ulsp::cache::cache_dir_for(root, options.cache_env);
 
-    const auto t_open = Clock::now();
-    ulsp::indexer::WorkspaceIndex index(root, std::move(options));
+    // The median of several: an open takes about a millisecond, and one of them measured
+    // the scheduler of a shared runner as often as it did the open.
+    std::vector<double> opens;
+    for (int i = 0; i < 15; ++i) {
+        const auto start = Clock::now();
+        ulsp::indexer::WorkspaceIndex opened(root, options());
+        opened.load_answers();
+        opens.push_back(ms(Clock::now() - start));
+    }
+    std::nth_element(opens.begin(), opens.begin() + 7, opens.end());
+    const double warm_open = opens[7];
+
+    ulsp::indexer::WorkspaceIndex index(root, options());
     index.load_answers();
     const auto t_loaded = Clock::now();
     const long answers_anon = status_kb("RssAnon:");
@@ -114,7 +128,7 @@ int main(int argc, char** argv) {
     const double mloc = std::max(static_cast<double>(loc) / 1e6, 1e-6);
     std::printf("warm open+load %.1f ms (anon %ld KB), committer restored %.1f ms (background), "
                 "first settle %.1f ms (changed %zu), %zu symbols, RSS %ld KB, anon %ld KB\n",
-                ms(t_loaded - t_open), answers_anon, ms(t_ready - t_loaded), ms(t_warm - t_ready),
+                warm_open, answers_anon, ms(t_ready - t_loaded), ms(t_warm - t_ready),
                 first.changed, first.snapshot->symbol_count(), rss_kb(), live_anon);
 
     std::ifstream in(file, std::ios::binary);
@@ -143,13 +157,13 @@ int main(int argc, char** argv) {
     std::printf("single save -> settled: p50 %.1f ms, p99 %.1f ms over %d saves; RSS %ld KB\n",
                 pct(0.5), pct(0.99), iterations, rss_kb());
     // One machine-readable line for bench/index_bench.ts (scripts/perf/gate.ts).
-    std::printf("json {\"warm_open_ms\":%.1f,\"answers_anon_mb\":%.1f,\"restore_ms\":%.1f,"
+    std::printf("json {\"warm_open_ms\":%.2f,\"answers_anon_mb\":%.1f,\"restore_ms\":%.1f,"
                 "\"live_anon_mb\":%.1f,\"settle_p50_ms\":%.2f,\"settle_p99_ms\":%.2f,"
                 "\"after_saves_anon_mb\":%.1f,\"indexed_kloc\":%.1f,"
                 "\"live_anon_mb_per_mloc\":%.1f}\n",
-                ms(t_loaded - t_open), static_cast<double>(answers_anon) / 1024.0,
-                ms(t_ready - t_loaded), static_cast<double>(live_anon) / 1024.0, pct(0.5),
-                pct(0.99), static_cast<double>(status_kb("RssAnon:")) / 1024.0,
-                static_cast<double>(loc) / 1e3, static_cast<double>(live_anon) / 1024.0 / mloc);
+                warm_open, static_cast<double>(answers_anon) / 1024.0, ms(t_ready - t_loaded),
+                static_cast<double>(live_anon) / 1024.0, pct(0.5), pct(0.99),
+                static_cast<double>(status_kb("RssAnon:")) / 1024.0, static_cast<double>(loc) / 1e3,
+                static_cast<double>(live_anon) / 1024.0 / mloc);
     return 0;
 }

@@ -17,7 +17,6 @@ import { Glob } from 'bun';
  * known-failing state.
  */
 import { computeAffected } from './lib/affected.ts';
-import { ccacheEnv } from './lib/ccache-size.ts';
 import { createCheckLog } from './lib/check-log.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { run, shellWord } from './lib/cmd.ts';
@@ -61,7 +60,7 @@ const fast = switches.has('--fast') || scoped || narrowed;
 
 // Workers sized from the memory this box may use; a level the caller set wins.
 const plan = planWorkers();
-Object.assign(process.env, planEnv(plan), await ccacheEnv());
+Object.assign(process.env, planEnv(plan));
 const budget = budgetLine(plan, process.env);
 
 // bin/check cds to the checkout root; BIN_CHECK_CWD is where it was typed.

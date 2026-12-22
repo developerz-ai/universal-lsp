@@ -63,6 +63,7 @@ export const MACOS_SOURCES = [
   'tests/engine/cli/cli_agent_test.cpp',
   'tests/engine/cli/serve_smoke_test.cpp',
   'tests/engine/core/owned_file_test.cpp',
+  'tests/engine/core/pool_test.cpp',
   'tests/engine/core/private_dir_test.cpp',
   'tests/engine/daemon/daemon_fixture.hpp',
   'tests/engine/daemon/local_stream_test.cpp',
@@ -72,52 +73,68 @@ export const MACOS_SOURCES = [
 ];
 
 /**
- * How the C++ is built: the CMake files anywhere and the pinned third-party code. A change here
- * can break one platform's build alone.
+ * How the C++ is built: the CMake files and the pinned third-party code. A change here can break
+ * one platform's build alone. Not tests/plugins/<language>/: those are samples of the language.
  */
 const isBuildInput = (file: string): boolean =>
-  /(?:^|\/)CMakeLists\.txt$|\.cmake$/.test(file) ||
+  (/(?:^|\/)CMakeLists\.txt$|\.cmake$/.test(file) && !/^tests\/plugins\/[^/]+\//.test(file)) ||
   ['CMakePresets.json', 'cmake/', 'third_party/'].some((path) => file.startsWith(path));
 
 /**
- * Does the change need the engine's suite run on macOS? ~15 minutes of the dearest runner, on
- * every event only for a diff that names code macOS runs differently, or changes how the code
- * is built. A release runs it before it publishes, whatever changed (release.yml `macos`).
+ * What the macOS and Windows cells run themselves, and the scripts among those with code for one
+ * system: a change to one proves itself there. Guard: ci-portability.test.ts walks the imports.
  */
-export const macosEngine = (changedFiles: readonly string[]): boolean =>
-  changedFiles.some(
-    (file) =>
-      file === UNKNOWN_BASE ||
-      isBuildInput(file) ||
-      (MACOS_SOURCES.some((path) => file.startsWith(path)) &&
-        !WINDOWS_SOURCE.test(file) &&
-        !LINUX_SOURCE.test(file)),
-  );
+export const PORTABILITY_DRIVERS = [
+  '.github/workflows/ci.yml',
+  'scripts/ci/ccache-install.sh',
+  'scripts/ci/handover.ts',
+  'scripts/lib/cmd.ts',
+  'scripts/lib/git.ts',
+  'scripts/lib/scratch.ts',
+  'scripts/lib/suite-shards.ts',
+  'scripts/lib/tree-lock.ts',
+  'scripts/release/native-build.ts',
+  'scripts/suite-shard.ts',
+];
+
+/** Code of every platform at once: how it is built, what the cells run, helpers of any suite. */
+const onEverySystem = (file: string): boolean =>
+  file === UNKNOWN_BASE ||
+  isBuildInput(file) ||
+  PORTABILITY_DRIVERS.includes(file) ||
+  file.startsWith('tests/support/');
+
+const isGraphLite = (file: string): boolean => /^(?:tests\/)?graph-lite\//.test(file);
 
 /** A source only the Linux build compiles, beside one of macOS's own. */
 const LINUX_SOURCE = /(?:^|[/_.-])(?:linux|inotify)(?=[/_.-]|$)/;
 
-/**
- * The macOS and Windows cells a run needs. A graph-lite change keeps both, on
- * every event: its persistence layer is per-OS code behind one ABI. So does a change to
- * code macOS runs differently (macosEngine). Any other build runs the Windows engine suite
- * on main, in the merge queue and by hand — and on a pull request only when the diff names a
- * Windows source. The cell is 6-12 minutes on its own (cold Windows compile, slow process
- * start), so on every PR it alone held the required check past its 3-minute budget; a break
- * in shared code now shows on the push to main, which a release must be green on.
+/*
+ * WHAT A CHANGE ASKS OF THE OTHER TWO SYSTEMS. Asked of the files a cell can see
+ * (portable-change.ts leaves out a CMakeLists.txt that only lists another source), so an
+ * ordinary change asks nothing: a break in shared code shows on the push to main, which a
+ * release must be green on, and a release runs the whole suite on macOS whatever changed.
  */
-export function portabilityRunners(
-  subsystems: readonly Subsystem[],
-  changedFiles: readonly string[],
-  pullRequest: boolean,
-): string[] {
-  const [macos, windows] = PORTABILITY_RUNNERS;
-  if (subsystems.includes('graph-lite')) return [macos, windows];
-  if (subsystems.length === 0) return [];
-  const cells: string[] = macosEngine(changedFiles) ? [macos] : [];
-  if (!pullRequest || changedFiles.some((file) => WINDOWS_SOURCE.test(file))) cells.push(windows);
-  return cells;
-}
+
+/** Does graph-lite have to build on its own there? Its persistence is per-OS code behind one ABI. */
+export const graphLiteOffLinux = (changedFiles: readonly string[]): boolean =>
+  changedFiles.some((file) => onEverySystem(file) || isGraphLite(file));
+
+/** Does the engine's suite have to run on Windows? For graph-lite too: it is its one consumer. */
+export const windowsEngine = (changedFiles: readonly string[]): boolean =>
+  changedFiles.some(
+    (file) => onEverySystem(file) || isGraphLite(file) || WINDOWS_SOURCE.test(file),
+  );
+
+/** Does the engine's suite have to run on macOS, the dearest runner? For code macOS runs differently. */
+export const macosEngine = (changedFiles: readonly string[]): boolean =>
+  changedFiles.some(
+    (file) =>
+      onEverySystem(file) ||
+      (MACOS_SOURCES.some((path) => file.startsWith(path)) &&
+        !WINDOWS_SOURCE.test(file) &&
+        !LINUX_SOURCE.test(file)),
+  );
 
 /** Who must be re-verified when a subsystem changes. Dependencies flow one way. */
 const DEPENDENTS: Record<Subsystem, Subsystem[]> = {
@@ -136,8 +153,8 @@ const DEPENDENTS: Record<Subsystem, Subsystem[]> = {
  * proves nothing. Guard: affected.test.ts walks ci.yml and the imports.
  */
 export const BUILD_LANE_SCRIPTS = [
-  'scripts/asan-shard.ts',
   'scripts/ci/apt-install.sh',
+  'scripts/ci/ccache-install.sh',
   'scripts/ci/compile-objects.ts',
   'scripts/ci/handover.ts',
   'scripts/changed.ts',
@@ -145,9 +162,11 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/dz-cutover-inventory.ts',
   'scripts/grammar-smoke.ts',
   'scripts/lib/affected.ts',
-  'scripts/lib/asan-shards.ts',
+  'scripts/lib/branch-base.ts',
+  'scripts/lib/build-graph.ts',
   'scripts/lib/ci-plan.ts',
   'scripts/lib/cli.ts',
+  'scripts/lib/cmake-rules.ts',
   'scripts/lib/cmd.ts',
   'scripts/lib/compile-commands.ts',
   'scripts/lib/ctest-cpu.ts',
@@ -161,15 +180,18 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/release-only.ts',
   'scripts/lib/sanitizer-commands.ts',
   'scripts/lib/scratch.ts',
+  'scripts/lib/suite-shards.ts',
   'scripts/lib/test-budget.ts',
   'scripts/lib/test-cpu.ts',
   'scripts/lib/tree-lock.ts',
   'scripts/lib/pool.ts',
+  'scripts/lib/portable-change.ts',
   'scripts/lib/prereqs.ts',
   'scripts/lib/verified-tree.ts',
   'scripts/perf/query-growth.ts',
   'scripts/release/native-build.ts',
   'scripts/sanitizer-commands.ts',
+  'scripts/suite-shard.ts',
   'scripts/test-budget.ts',
 ];
 

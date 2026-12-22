@@ -10,7 +10,7 @@
  * change and runs everything it reaches.
  */
 import { run } from './cmd.ts';
-import { REPO_ROOT } from './git.ts';
+import { filesAt, REPO_ROOT } from './git.ts';
 
 const CONFIG = 'release-please-config.json';
 const MANIFEST = '.release-please-manifest.json';
@@ -113,13 +113,6 @@ export async function releaseOnly(
   if (!fields.every((f, i) => i % 2 === 1 || /^:100644 100644 [0-9a-f]+ [0-9a-f]+ M$/.test(f)))
     return false;
 
-  const read = async (ref: string) => {
-    const files = new Map<string, string>();
-    for (const path of [...changed, CONFIG]) {
-      const shown = await run(['git', 'show', `${ref}:${path}`], root);
-      if (shown.code === 0) files.set(path, shown.stdout);
-    }
-    return (path: string) => files.get(path);
-  };
+  const read = (ref: string) => filesAt(ref, [...changed, CONFIG], root);
   return notReleaseOnly(changed, await read(base), await read(head)) === undefined;
 }

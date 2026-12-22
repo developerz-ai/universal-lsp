@@ -8,6 +8,8 @@ import { lstat, readlink } from 'node:fs/promises';
 import { dirname, isAbsolute, parse, sep } from 'node:path';
 
 interface LinkTimes {
+  dev: number;
+  ino: number;
   mtimeMs: number;
   ctimeMs: number;
   isSymbolicLink(): boolean;
@@ -17,6 +19,36 @@ interface LinkTimes {
 export interface LinkFs {
   lstat(path: string): Promise<LinkTimes>;
   readlink(path: string): Promise<string>;
+}
+
+/** Which directory each path was when a run began: `device:inode` (standingAbove). */
+export type Standing = ReadonlyMap<string, string>;
+
+const identity = (node: LinkTimes) => `${node.dev}:${node.ino}`;
+
+/**
+ * The directories above `roots`, none of them a root or inside one, and which directory each
+ * is now. `roots` are where headers are searched: a file added above them changes what no
+ * include finds. The home directory is one, and something writes to it every few seconds:
+ * by its times alone, no verdict made on a developer's machine was ever kept.
+ */
+export async function standingAbove(
+  roots: readonly string[],
+  fs: LinkFs = { lstat, readlink },
+): Promise<Standing> {
+  const above = new Set<string>();
+  for (const root of roots)
+    for (let at = dirname(root); at !== dirname(at); at = dirname(at)) above.add(at);
+  const inside = (path: string) =>
+    roots.some((root) => path === root || path.startsWith(root + sep));
+  const standing = new Map<string, string>();
+  for (const path of above) {
+    if (inside(path)) continue;
+    const node = await fs.lstat(path).catch(() => undefined);
+    // A link, or gone: left out, so its times count.
+    if (node !== undefined && !node.isSymbolicLink()) standing.set(path, identity(node));
+  }
+  return standing;
 }
 
 /** Symlinks one resolution may follow, as the kernel's ELOOP limit. */
@@ -31,11 +63,13 @@ const MAX_LINKS = 40;
  * retargeted anywhere in a chain has a new ctime while its targets keep old
  * ones), and the file (a replacement that kept an old mtime, `cp -p`, cannot
  * keep an old ctime). A directory's times also move when a file is added in
- * it: such a run is not cached, the safe direction.
+ * it: such a run is not cached, the safe direction, unless the directory is in
+ * `standing` and still the one it was: then only a replacement would count.
  */
 export async function fileChangedAt(
   path: string,
   fs: LinkFs = { lstat, readlink },
+  standing: Standing = new Map(),
 ): Promise<number | undefined> {
   let latest = 0;
   let links = 0;
@@ -59,7 +93,8 @@ export async function fileChangedAt(
       const next = at.endsWith(sep) ? `${at}${part}` : `${at}${sep}${part}`;
       const node = await fs.lstat(next).catch(moved);
       if (node === undefined) return undefined;
-      latest = Math.max(latest, node.mtimeMs, node.ctimeMs);
+      if (standing.get(next) !== identity(node))
+        latest = Math.max(latest, node.mtimeMs, node.ctimeMs);
       if (!node.isSymbolicLink()) {
         at = next;
         continue;

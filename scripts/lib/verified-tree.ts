@@ -16,12 +16,16 @@
  * The links:
  *   commit   GitHub names one merged PR whose merge commit is this commit, from a branch of
  *            this repository: a fork's is run again here
+ *   branch   it went into main alone, in every PR there was from it (branch-base.ts): a run is
+ *            named by its head, and another PR's of the same head ran another base's ci.yml
  *   run      the artifact's run is of that PR's last head and branch, from its repository:
  *            two PRs can share a commit, not a branch into main. Any branch
  *            can run a workflow that uploads an artifact of any name, so a name alone proves
  *            nothing, and only the PR that was reviewed and merged may speak for its tree
  *   verdict  that run is ci.yml's, for a pull request, finished and green
  */
+import { type Graph, onlyEverInto } from './branch-base.ts';
+
 export const VERIFIED_PREFIX = 'verified-tree-';
 export const VERIFIED_WORKFLOW = '.github/workflows/ci.yml';
 
@@ -59,6 +63,7 @@ interface WorkflowRun {
  */
 export async function provenBy(
   api: Api,
+  graph: Graph,
   repo: string,
   commit: string,
   tree: string,
@@ -72,6 +77,9 @@ export async function provenBy(
   const [pull] = merged;
   if (pull === undefined || merged.length > 1) return undefined;
   if (pull.head.repo?.id !== pull.base.repo.id) return undefined;
+  const { number, base: into, head } = pull;
+  const asked = { number, branch: head.ref, repository: into.repo.id, base: into.ref };
+  if (!(await onlyEverInto(graph, repo, asked))) return undefined;
 
   const name = `${VERIFIED_PREFIX}${tree}-${base}`;
   const { artifacts } = (await api(

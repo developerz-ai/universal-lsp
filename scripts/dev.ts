@@ -5,9 +5,9 @@
  * memory this box may use (scripts/lib/mem-budget.ts).
  */
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { Glob } from 'bun';
 
-import { ccacheEnv } from './lib/ccache-size.ts';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { attach, run, runOrThrow } from './lib/cmd.ts';
 import { fuzzTargets } from './lib/fuzz.ts';
@@ -63,8 +63,20 @@ async function ensureConfigured(preset: string, held: TreeLock) {
     await configure(preset, held);
 }
 
-const compile = (preset: string, held: TreeLock, ...args: string[]) =>
-  runOrThrow(['cmake', '--build', '--preset', preset, ...args], REPO_ROOT, held.fds);
+/**
+ * Ninja starts no further job while the machine is busier than its cores (`-l`), and keeps
+ * one running. Builds in other worktrees know nothing of each other: without this, five of
+ * them on 8 cores ran 40 compilers at once and swapped.
+ */
+const compile = (preset: string, held: TreeLock, targets: string[] = [], ninja: string[] = []) =>
+  runOrThrow(
+    [
+      ...['cmake', '--build', '--preset', preset, ...targets],
+      ...['--', ...ninja, '-l', String(availableParallelism())],
+    ],
+    REPO_ROOT,
+    held.fds,
+  );
 
 /**
  * Build what `regex` selects (scripts/lib/test-targets.ts), then run it; returns
@@ -98,7 +110,7 @@ async function test(preset: string, regex: string | undefined, golden = false): 
       targets = ['--target', ...selected.targets];
     } else step(`building every target: ${selected.reason}`);
   }
-  await compile(preset, held, ...targets);
+  await compile(preset, held, targets);
   const code = await attach(
     ['ctest', '--preset', preset, ...(pattern === undefined ? [] : ['-R', pattern])],
     REPO_ROOT,
@@ -134,7 +146,7 @@ async function fuzz([name = '', secs = '60']: string[]) {
   const targets = name === 'all' ? fuzzTargets() : [name];
   using held = await lock('fuzz');
   await configure('fuzz', held);
-  await compile('fuzz', held, '--target', ...targets);
+  await compile('fuzz', held, ['--target', ...targets]);
   const argvs = targets.map((target) => fuzzArgv(target, secs));
   // Alone it keeps the terminal. Side by side each takes one core, and its output comes
   // whole, at its end.
@@ -176,7 +188,7 @@ function fuzzArgv(target: string, secs: string): string[] {
 async function profile(argv: string[]) {
   using held = await lock('bench');
   await configure('bench', held);
-  await compile('bench', held, '--target', 'ulsp');
+  await compile('bench', held, ['--target', 'ulsp']);
   if (Bun.which('valgrind') === null) {
     fail('bin/dev profile runs valgrind, which is not installed. Fix: sudo apt install valgrind');
     process.exit(1);
@@ -288,7 +300,7 @@ export const COMMANDS: Command[] = [
       if (target === undefined) usageExit('a target is missing', this.usage);
       using held = await lock('dev');
       await ensureConfigured('dev', held);
-      await compile('dev', held, '--target', target);
+      await compile('dev', held, ['--target', target]);
       process.exit(await attach([`build/dev/${target}`, ...argv], REPO_ROOT, held.fds));
     },
   },
@@ -323,7 +335,7 @@ export const COMMANDS: Command[] = [
     async run(_, argv) {
       using held = await lock('dev');
       await configure('dev', held);
-      await compile('dev', held, '--target', 'ulsp_generated', '--', '--quiet');
+      await compile('dev', held, ['--target', 'ulsp_generated'], ['--quiet']);
       await script('tidy', argv);
     },
   },
@@ -386,6 +398,6 @@ if (import.meta.main) {
   // `bin/dev run ulsp --help` asks ulsp: of a raw command's arguments only the first can be ours.
   const own = command.raw ? argv.slice(0, 1).filter((arg) => wantsHelp([arg])) : argv;
   const parsed = cli(command, own);
-  if (command.builds) Object.assign(process.env, planEnv(planWorkers()), await ccacheEnv());
+  if (command.builds) Object.assign(process.env, planEnv(planWorkers()));
   await command.run(parsed, argv);
 }

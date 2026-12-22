@@ -2,7 +2,8 @@ import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { inventoryProblems } from './dz-cutover-inventory.ts';
+import { inventoryProblems, unbuiltSources } from './dz-cutover-inventory.ts';
+import { buildGraph } from './lib/build-graph.ts';
 import { run } from './lib/cmd.ts';
 import { CUTOVER_DOC, cutoverRows, referencesIn } from './lib/dz-cutover.ts';
 import { fixture } from './lib/fixture.ts';
@@ -332,6 +333,52 @@ describe('reference checks', () => {
         compiled,
       ),
     ).toEqual([]);
+  });
+
+  it('leaves the tests of a suite that is not built here to the shard that builds it', () => {
+    const doc = '## Contract\n| 1 | `tests/b_test.cpp::S.T` |\n| 2 | `tests/a_test.cpp::S.Gone` |';
+    const graph = buildGraph(
+      [
+        ...['a', 'b'].flatMap((name) => [
+          `build tests/${name}.cpp.o: CXX /repo/tests/${name}_test.cpp`,
+          `build tests/${name}_test: LINK tests/${name}.cpp.o`,
+        ]),
+        'build all: phony tests/a_test tests/b_test\n',
+      ].join('\n'),
+    );
+    const inventory = {
+      backtraceGraph: { files: [], nodes: [] },
+      tests: [{ name: 'b_test_NOT_BUILT', backtrace: null }],
+    };
+    const unbuilt = unbuiltSources(inventory, graph, '/repo');
+    expect([...unbuilt]).toEqual(['tests/b_test.cpp']);
+    // The suite that is built still answers for its own.
+    expect(inventoryProblems(doc, inventory, '/repo', new Map(), unbuilt)).toEqual([
+      '#2 tests/a_test.cpp::S.Gone has no enabled registration in the configured CTest suite',
+    ]);
+    expect(inventoryProblems(doc, inventory, '/repo')).toHaveLength(2);
+  });
+
+  it('asks both shards for a test that two suites compile and neither registers', () => {
+    const doc = '## Contract\n| 1 | `tests/shared_test.cpp::S.Gone` |';
+    const graph = buildGraph(
+      [
+        ...['a', 'b'].flatMap((name) => [
+          `build tests/${name}.cpp.o: CXX /repo/tests/shared_test.cpp`,
+          `build tests/${name}_test: LINK tests/${name}.cpp.o`,
+        ]),
+        'build all: phony tests/a_test tests/b_test\n',
+      ].join('\n'),
+    );
+    for (const other of ['a_test', 'b_test']) {
+      const inventory = {
+        backtraceGraph: { files: [], nodes: [] },
+        tests: [{ name: `${other}_NOT_BUILT`, backtrace: null }],
+      };
+      const unbuilt = unbuiltSources(inventory, graph, '/repo');
+      const problems = inventoryProblems(doc, inventory, '/repo', new Map(), unbuilt);
+      expect({ other, problems: problems.length }).toEqual({ other, problems: 1 });
+    }
   });
 
   it('requires an enabled mapped CTest', () => {

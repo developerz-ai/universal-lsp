@@ -7,7 +7,7 @@ ulsp_add_test(engine_install_edit_test
 ulsp_add_test(engine_install_test
     SOURCES installer_test.cpp installer_recovery_test.cpp installer_ownership_test.cpp
             installer_interruption_test.cpp installer_update_test.cpp installer_umask_test.cpp config_publication_test.cpp
-    LINK    ulsp::install)
+    LINK    ulsp::install ulsp::update)
 target_include_directories(engine_install_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # `ulsp plugin install|update|remove|list|check` (ADR 0018). Archives are built
@@ -38,7 +38,7 @@ target_compile_definitions(engine_install_plugin_command_test PRIVATE
 if(NOT WIN32)
     ulsp_add_test(engine_install_rollback_test
         SOURCES rollback_test.cpp
-        LINK    ulsp::install)
+        LINK    ulsp::install ulsp::update)
     target_compile_definitions(engine_install_rollback_test PRIVATE
         ULSP_BINARY="$<TARGET_FILE:ulsp>")
     target_include_directories(engine_install_rollback_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

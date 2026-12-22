@@ -12,6 +12,7 @@ import { cli } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
 import { donorRuns } from './lib/donor-runs.ts';
 import { changedFiles } from './lib/git.ts';
+import { portableChange } from './lib/portable-change.ts';
 import { releaseOnly } from './lib/release-only.ts';
 import { type Proof, provenBy } from './lib/verified-tree.ts';
 
@@ -36,16 +37,21 @@ if (GITHUB_OUTPUT) {
   const base =
     event === 'pull_request' ? (await run(['git', 'rev-parse', 'HEAD^1'])).stdout.trim() : '';
   const proof = event === 'push' ? await proven(tree, baseRef) : undefined;
-  const plan = planCi({
+  const facts = {
     event,
     changed: files,
+    portable: await portableChange(baseRef, files),
     releaseOnly: bump,
     proven: proof !== undefined,
-  });
+  };
+  // How much there is to compile is known after the clang-tidy plan, which needs this one's
+  // scope: both answers go out, and ci.yml takes the one `tidy.ts --plan` names.
+  const plan = planCi({ ...facts, reach: 'wide' });
+  const narrow = planCi({ ...facts, reach: 'narrow' });
   if (bump) console.log('only the version bump release-please writes: the guards alone run');
   if (proof)
     console.log(`tree ${tree} was green in run ${proof.run} of #${proof.pull}: not run again`);
-  console.log(JSON.stringify(plan, null, 2));
+  console.log(JSON.stringify({ ...plan, narrow }, null, 2));
   // APPEND: $GITHUB_OUTPUT accumulates across every step in the job; writing truncates the
   // ones before.
   appendFileSync(
@@ -54,13 +60,15 @@ if (GITHUB_OUTPUT) {
       `tree=${tree}`,
       `base=${base}`,
       `build_needed=${plan.build}`,
-      `compilers=${JSON.stringify(plan.compilers)}`,
-      `subsystems=${plan.subsystems.join(',')}`,
-      `portability_runners=${JSON.stringify(plan.portability)}`,
-      `macos_engine=${plan.macosEngine}`,
+      `dev=${JSON.stringify(plan.dev)}`,
+      `dev_narrow=${JSON.stringify(narrow.dev)}`,
+      `asan=${JSON.stringify(plan.asan)}`,
+      `asan_narrow=${JSON.stringify(narrow.asan)}`,
+      `portability=${JSON.stringify(plan.portability)}`,
+      `portability_narrow=${JSON.stringify(narrow.portability)}`,
       `tidy_scope=${plan.tidy ?? ''}`,
       `donor_runs=${JSON.stringify(await donors(event))}`,
-      `fill=${plan.fill}`,
+      `fill=${JSON.stringify(plan.fill)}`,
     ].join('\n')}\n`,
   );
 }
@@ -72,10 +80,18 @@ async function api(path: string): Promise<unknown> {
   return JSON.parse(answer.stdout);
 }
 
+/** GitHub's GraphQL API, the same way; `gh` fails on an answer that holds errors. */
+async function graph(query: string, variables: Record<string, string>): Promise<unknown> {
+  const fields = Object.entries({ query, ...variables }).flatMap(([k, v]) => ['-f', `${k}=${v}`]);
+  const answer = await run(['gh', 'api', 'graphql', ...fields]);
+  if (answer.code !== 0) throw new Error(`gh api graphql: ${answer.stderr.trim()}`);
+  return JSON.parse(answer.stdout);
+}
+
 /** The run that proved this tree over `before`. An error is no proof: it costs a full run. */
 async function proven(tree: string, before: string): Promise<Proof | undefined> {
   try {
-    return await provenBy(api, GITHUB_REPOSITORY ?? '', GITHUB_SHA ?? '', tree, before);
+    return await provenBy(api, graph, GITHUB_REPOSITORY ?? '', GITHUB_SHA ?? '', tree, before);
   } catch (error) {
     console.log(`::warning::cannot ask whether this tree is proven, so every lane runs: ${error}`);
     return undefined;
@@ -88,16 +104,24 @@ async function donors(event: CiEvent): Promise<number[]> {
   try {
     const { pull_request: pull } = (await Bun.file(process.env.GITHUB_EVENT_PATH ?? '').json()) as {
       pull_request: {
+        number: number;
         head: { ref: string; repo: { id: number } | null };
-        base: { repo: { id: number } };
+        base: { ref: string; repo: { id: number; default_branch: string } };
       };
     };
     // A fork's run starts from main's caches alone.
     if (pull.head.repo?.id !== pull.base.repo.id) return [];
-    return await donorRuns(api, GITHUB_REPOSITORY ?? '', {
+    return await donorRuns(api, graph, GITHUB_REPOSITORY ?? '', {
+      number: pull.number,
+      base: pull.base.ref,
+      protectedBase: pull.base.ref === pull.base.repo.default_branch,
       branch: pull.head.ref,
       repository: pull.head.repo.id,
       run: Number(process.env.GITHUB_RUN_ID),
+      // The checkout is the merge commit: its second parent is the pull request's head. A commit
+      // that was pushed over is not in the checkout, and git's refusal is a no.
+      holds: async (sha) =>
+        (await run(['git', 'merge-base', '--is-ancestor', sha, 'HEAD^2'])).code === 0,
     });
   } catch (error) {
     console.log(`::warning::cannot list this pull request's earlier runs: ${error}`);

@@ -19,6 +19,38 @@ target_include_directories(ulsp_test_cpu_record SYSTEM PRIVATE
     $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(ulsp_test_cpu_record PRIVATE ulsp_warnings ulsp_sanitizers)
 
+# The precompiled header of a suite that links `link`: a target of its own, one per layer,
+# made when the first suite asks. gtest.h and the headers of the layer the suites test are
+# most of what a suite costs to compile. A suite still names what it uses: clang-tidy reads
+# it without this (scripts/lib/tidy-db.ts).
+function(ulsp_test_pch out gtest_main link)
+    set(layer gtest)
+    set(library "")
+    set(headers gtest/gtest.h memory string vector)
+    if(link MATCHES "ulsp::(index|daemon|install)")
+        set(layer index)
+        set(library ulsp::index)
+        list(APPEND headers engine/index/workspace_index.hpp engine/index/queries.hpp)
+    elseif(link MATCHES "ulsp::analysis")
+        set(layer analysis)
+        set(library ulsp::analysis)
+        list(APPEND headers analysis/extract/file_facts.hpp analysis/resolve/resolver.hpp)
+    endif()
+    # Not shared between two gtest builds: one of them may have another STL ABI.
+    string(MAKE_C_IDENTIFIER "ulsp_test_pch_${layer}_${gtest_main}" pch)
+    if(NOT TARGET ${pch})
+        add_library(${pch} OBJECT "${PROJECT_SOURCE_DIR}/tests/support/pch.cpp")
+        target_link_libraries(${pch} PRIVATE ${library} ${gtest_main} ulsp_warnings
+            ulsp_sanitizers)
+        # Compiled as an executable's code is, which is what reuses it: a compiler refuses a
+        # precompiled header made with -fPIC in a file compiled with -fPIE.
+        set_target_properties(${pch} PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+        target_compile_options(${pch} PRIVATE ${CMAKE_CXX_COMPILE_OPTIONS_PIE})
+        ulsp_precompile(${pch} ${headers})
+    endif()
+    set(${out} ${pch} PARENT_SCOPE)
+endfunction()
+
 # One helper so every suite is registered with CTest the same way. A suite added
 # by hand is a suite that eventually stops being run.
 function(ulsp_add_test name)
@@ -28,7 +60,11 @@ function(ulsp_add_test name)
     # PROCESSORS n: the suite saturates n cores itself (a pool sized to every
     # core), so ctest counts n of its `-j` slots for it. On a 4-core CI runner
     # at -j4 that runs it alone; on a bigger box it still shares.
-    cmake_parse_arguments(T "SERIAL" "PROCESSORS;GTEST_MAIN" "SOURCES;LINK;LABELS" ${ARGN})
+    # LISTED_CASES: the suite's cases are a list it reads as it runs (ValuesIn), most often from
+    # a library: every language, every plugin. Its tests are listed when it is linked, so it
+    # links again when a library changes, shared or not; a new language would have no test.
+    # Guard: scripts/lint/listed-cases.ts.
+    cmake_parse_arguments(T "SERIAL;LISTED_CASES" "PROCESSORS;GTEST_MAIN" "SOURCES;LINK;LABELS" ${ARGN})
     set(serial)
     if(T_SERIAL)
         set(serial RUN_SERIAL TRUE)
@@ -43,22 +79,17 @@ function(ulsp_add_test name)
     # ulsp_test_support: helpers every suite may use, whatever its subsystem.
     target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ulsp_test_support
         ulsp_test_cpu_record ulsp_warnings ulsp_sanitizers)
-    # gtest.h is most of every suite's compile time, so it is parsed once: the
-    # first suite precompiles it and the rest reuse that file. Only headers
-    # gtest.h already pulls in are listed — a suite still names what it uses.
-    # Do not reuse a PCH when the test framework uses a different STL ABI.
-    set(pch_key "ULSP_TEST_PCH_OWNER_${T_GTEST_MAIN}")
-    get_property(pch_owner GLOBAL PROPERTY "${pch_key}")
-    if(pch_owner)
-        target_precompile_headers(${name} REUSE_FROM ${pch_owner})
-    else()
-        target_precompile_headers(${name} PRIVATE
-            "$<$<COMPILE_LANGUAGE:CXX>:<gtest/gtest.h$<ANGLE-R>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
-            "$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>")
-        ulsp_cacheable_pch(${name})
-        set_property(GLOBAL PROPERTY "${pch_key}" ${name})
+    if(ULSP_PRECOMPILE)
+        ulsp_test_pch(pch "${T_GTEST_MAIN}" "${T_LINK}")
+        target_precompile_headers(${name} REUSE_FROM ${pch})
+        foreach(source IN LISTS T_SOURCES)
+            if(source MATCHES "\\.c$")
+                set_source_files_properties(${source} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+            endif()
+        endforeach()
+    endif()
+    if(T_LISTED_CASES)
+        set_target_properties(${name} PROPERTIES LINK_DEPENDS_NO_SHARED OFF)
     endif()
     gtest_discover_tests(${name}
         # Prefix ctest names with the suite name (graph_lite_store_test.Store…)

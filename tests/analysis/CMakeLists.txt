@@ -22,6 +22,7 @@ target_include_directories(analysis_query_upstream SYSTEM PRIVATE ${TREE_SITTER_
 target_include_directories(analysis_query_patched SYSTEM PRIVATE ${TREE_SITTER_PATCHED}
                                                                  ${TREE_SITTER_SRC})
 ulsp_add_test(analysis_query_analysis_test
+    LISTED_CASES
     SOURCES query_analysis/query_analysis_test.cpp
     LINK    ulsp::analysis analysis_query_upstream analysis_query_patched)
 target_compile_definitions(analysis_query_analysis_test PRIVATE
@@ -40,6 +41,7 @@ add_test(NAME analysis_cross_build_needs_an_emulator
 set_tests_properties(analysis_cross_build_needs_an_emulator PROPERTIES LABELS unit)
 
 ulsp_add_test(analysis_file_facts_golden_test
+    LISTED_CASES
     SOURCES file_facts_golden_test.cpp
     LINK    ulsp::analysis)
 
@@ -64,6 +66,7 @@ ulsp_add_test(analysis_bindings_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test
+    LISTED_CASES
     SOURCES header_language_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
@@ -81,11 +84,13 @@ ulsp_add_test(analysis_symbol_key_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_golden_test
+    LISTED_CASES
     SOURCES resolve_golden_test.cpp
     LINK    ulsp::analysis)
 
 # Random edits, the updated graph against a fresh one: guards invalidation.
 ulsp_add_test(analysis_random_saves_test
+    LISTED_CASES
     SOURCES random_saves_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_random_saves_test PRIVATE
@@ -124,11 +129,14 @@ ulsp_add_test(analysis_resolve_test
     LINK    ulsp::analysis)
 
 # Every object of the library in one link: a second definition of any function
-# is a link error here, where an archive would silently pick one.
-add_executable(analysis_one_definition_test one_definition_main.cpp)
-target_link_libraries(analysis_one_definition_test PRIVATE
-    "$<LINK_LIBRARY:WHOLE_ARCHIVE,ulsp_analysis>" ulsp_warnings ulsp_sanitizers)
-add_test(NAME analysis_one_definition COMMAND analysis_one_definition_test)
+# is a link error here, where an archive would silently pick one. A shared library
+# is that link by itself.
+if(NOT BUILD_SHARED_LIBS)
+    add_executable(analysis_one_definition_test one_definition_main.cpp)
+    target_link_libraries(analysis_one_definition_test PRIVATE
+        "$<LINK_LIBRARY:WHOLE_ARCHIVE,ulsp_analysis>" ulsp_warnings ulsp_sanitizers)
+    add_test(NAME analysis_one_definition COMMAND analysis_one_definition_test)
+endif()
 
 ulsp_add_test(analysis_resolve_imports_test
     SOURCES resolve_imports_test.cpp
@@ -166,6 +174,7 @@ ulsp_add_test(analysis_types_solver_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test
+    LISTED_CASES
     SOURCES types/golden_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_golden_test PRIVATE
@@ -194,12 +203,14 @@ ulsp_add_test(analysis_incremental_test
 # Every fixture language: the raw incremental path against a fresh parse, by
 # what is extracted; then the full-reparse net (cadence and save).
 ulsp_add_test(analysis_incremental_facts_test
+    LISTED_CASES
     SOURCES incremental_facts_test.cpp
     LINK    ulsp::analysis)
 
 # Hostile input for every compiled-in language: malformed, deeply nested, not
 # UTF-8, CRLF, astral-plane, truncated, mutated. No crash, well-formed facts.
 ulsp_add_test(analysis_robustness_test
+    LISTED_CASES
     SOURCES robustness_test.cpp facts_bounds_test.cpp scope_walks_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;

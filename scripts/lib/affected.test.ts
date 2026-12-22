@@ -3,6 +3,7 @@ import { describe, expect, it } from 'bun:test';
 import { BUILD_LANE_SCRIPTS, computeAffected, UNKNOWN_BASE } from './affected.ts';
 import { REPO_ROOT, trackedFiles } from './git.ts';
 import { importClosure } from './script-imports.ts';
+import { selection, shardArgv } from './suite-shards.ts';
 
 describe('computeAffected', () => {
   it('fans out through the one-way dependency graph', () => {
@@ -74,6 +75,10 @@ describe('computeAffected', () => {
     // (TIDY_DRIVER); the aggregate runs no script. Any other job is a build lane.
     const lanes = Object.entries(ci.jobs).filter(([id]) => !['guards', 'tidy', 'ci'].includes(id));
     const runs = lanes.flatMap(([, job]) => job.steps.map((step) => step.run ?? ''));
+    // What suite-shard.ts starts: the gate's own steps.
+    const whole = selection([[]], { index: 1, total: 1 });
+    for (const tree of ['dev', 'asan'] as const)
+      runs.push(...Object.values(shardArgv(tree, whole)).map((argv) => argv.join(' ')));
     const scripts = runs
       .flatMap((run) => [...run.matchAll(/(?:^|\s)(scripts\/[\w./-]+)/g)].map((m) => m[1] ?? ''))
       .filter((script) => script !== 'scripts/tidy.ts');

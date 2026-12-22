@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'bun:test';
 
 import { UNKNOWN_BASE } from './affected.ts';
-import { REPO_ROOT } from './git.ts';
+import { REPO_ROOT, trackedFiles } from './git.ts';
 import { importClosure, relativeImports } from './script-imports.ts';
 import {
   enforcedChecks,
   lintSources,
+  NARROW_SOURCES,
   parseTidyArgs,
   parseTidyCosts,
   parseTidyLog,
   planShards,
+  reachOf,
   runCosts,
   shardFiles,
   TIDY_DRIVER,
@@ -279,9 +281,9 @@ describe('shards', () => {
   it('plans by measured cost: no job for nothing, one per budget, at most six', () => {
     expect(planShards([], flat(1).costs)).toEqual([]);
     expect(planShards(flat(1).files, flat(1).costs)).toEqual(['1/1']);
-    // 100 x 10 s is exactly one budget; one more file needs a second shard.
-    expect(planShards(flat(100).files, flat(100).costs)).toHaveLength(1);
-    expect(planShards(flat(101).files, flat(101).costs)).toEqual(['1/2', '2/2']);
+    // 130 x 10 s is exactly one budget; one more file needs a second shard.
+    expect(planShards(flat(130).files, flat(130).costs)).toHaveLength(1);
+    expect(planShards(flat(131).files, flat(131).costs)).toEqual(['1/2', '2/2']);
     expect(planShards(flat(5000).files, flat(5000).costs)).toHaveLength(6);
     // Never more jobs than files, however slow each one is.
     expect(planShards(flat(3, 5000).files, flat(3, 5000).costs)).toEqual(['1/3', '2/3', '3/3']);
@@ -297,10 +299,10 @@ describe('shards', () => {
   it('deals every file into exactly one shard, whatever order they arrive in', () => {
     const { files, costs } = flat(462);
     const shards = split(files, costs);
-    expect(shards).toHaveLength(5);
+    expect(shards).toHaveLength(4);
     expect(shards.flat().sort()).toEqual([...files].sort());
-    expect(shards.map((s) => s.length)).toEqual([93, 93, 92, 92, 92]);
-    const spec = { index: 2, count: 5 };
+    expect(shards.map((s) => s.length)).toEqual([116, 116, 115, 115]);
+    const spec = { index: 2, count: 4 };
     expect(shardFiles([...files].reverse(), spec, costs)).toEqual(shards[1] as string[]);
   });
 
@@ -333,6 +335,15 @@ describe('shards', () => {
 });
 
 describe('the cost table', () => {
+  it('knows most of what is linted today', async () => {
+    // At 326 unknown files of 821, each at the median, one shard ran 528 s beside one of 301.
+    const costs = await Bun.file(`${REPO_ROOT}/scripts/lib/tidy-costs.json`).json();
+    const files = lintSources(await trackedFiles());
+    const unknown = files.filter((file) => !(file in costs));
+    const fix = '(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/tidy-costs.ts';
+    expect({ fix, stale: unknown.length > files.length / 5 }).toEqual({ fix, stale: false });
+  });
+
   it('rejects anything but positive seconds, naming the file', () => {
     expect(() => parseTidyCosts([], 'x.json')).toThrow('expected an object');
     expect(() => parseTidyCosts({}, 'x.json')).toThrow('no entries');
@@ -416,6 +427,16 @@ describe('parseTidyArgs', () => {
     '@args.rsp',
   ])('rejects %s: every worker could write the same files', (flag) => {
     expect(() => parseTidyArgs(['--all', '--', flag], 8)).toThrow(TidyUsageError);
+  });
+});
+
+describe('how much of the C++ a push has to compile', () => {
+  it('is wide past a few dozen sources, whatever headers lost their verdict', () => {
+    const files = (count: number, ext: string) =>
+      Array.from({ length: count }, (_, i) => `engine/src/f${i}.${ext}`);
+    expect(reachOf([])).toBe('narrow');
+    expect(reachOf([...files(NARROW_SOURCES, 'cpp'), ...files(300, 'hpp')])).toBe('narrow');
+    expect(reachOf(files(NARROW_SOURCES + 1, 'cpp'))).toBe('wide');
   });
 });
 

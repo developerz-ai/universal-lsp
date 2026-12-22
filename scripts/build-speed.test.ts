@@ -138,7 +138,8 @@ describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang 
       const build = async (checkout: string, tree = 'build', says = checkout) => {
         const at = `${root}/${checkout}`;
         mkdirSync(`${at}/cmake`, { recursive: true });
-        copyFileSync(`${REPO_ROOT}/cmake/BuildSpeed.cmake`, `${at}/cmake/BuildSpeed.cmake`);
+        for (const file of ['cmake/BuildSpeed.cmake', 'cmake/ccache-size.sh'])
+          copyFileSync(`${REPO_ROOT}/${file}`, `${at}/${file}`);
         // A source of its own: an unchanged one is a hit too, and nothing reads the PCH.
         await Bun.write(`${at}/main.cpp`, `int main() { return sizeof("${says}") > 1 ? 0 : 1; }\n`);
         await Bun.write(
@@ -194,6 +195,29 @@ describe('cmake/BuildSpeed.cmake', () => {
 
       rmSync(ccache);
       expect((await configure([], {}, `${root}/build`)).launcher).not.toContain(ccache);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('raises the cache size from the default nobody chose, and leaves a chosen one', async () => {
+    const { root, ccache, configure } = await fixture();
+    try {
+      const [raises, asks] = (await configure()).launcher.split(';') as [string, string];
+      expect([raises, asks]).toEqual([`${REPO_ROOT}/cmake/ccache-size.sh`, ccache]);
+      // What `ccache --show-config` prints: who set the value, then the value.
+      const size = async (from: string, given: Record<string, string> = {}) => {
+        const says = `[ "$1" = --show-config ] && echo '${from} max_size = 5.0 GiB' && exit`;
+        await Bun.write(ccache, `#!/bin/sh\n${says}\nexec "$@"\n`);
+        const { CCACHE_MAXSIZE: _, ...env } = process.env;
+        const print = ['sh', '-c', `echo "${v('CCACHE_MAXSIZE-unset')} $1"`, '-', 'a b'];
+        return (await run([raises, asks, ...print], undefined, { ...env, ...given })).stdout.trim();
+      };
+      // One tree, configured once: a size chosen since counts from the next compile on.
+      expect(await size('(default)')).toBe('20G a b');
+      expect(await size('(environment)', { CCACHE_MAXSIZE: '2G' })).toBe('2G a b');
+      expect(await size('(/home/u/.config/ccache/ccache.conf)')).toBe('unset a b');
+      expect(await size('(default)')).toBe('20G a b');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

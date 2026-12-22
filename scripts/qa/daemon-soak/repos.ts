@@ -4,8 +4,18 @@
  * `git checkout` goes to a clone under the run's scratch directory — `inScratch` refuses
  * anything else, so a target repository is only ever read (`git clone --local`).
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import {
+  closeSync,
+  constants,
+  ftruncateSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import { run } from '../../lib/cmd.ts';
 import { fnv1a, QaError } from '../lib/stats.ts';
@@ -18,7 +28,7 @@ export interface SoakRepo extends RepoClass {
   root: string;
   /** Definitions sampled from its sources: what an agent asks about. */
   names: string[];
-  /** The branch the clone starts on, and the commit it switches to; null: no history. */
+  /** The commit the clone starts on, and the commit it switches to; null: no history. */
   home: string;
   away: string | null;
 }
@@ -69,31 +79,92 @@ export function inScratch(scratch: string, path: string): string {
   return full;
 }
 
-export function writeIn(scratch: string, root: string, rel: string, text: string): void {
-  const path = inScratch(scratch, join(root, rel));
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, text);
+/**
+ * Writes `rel` under `root`, inside `scratch` — every write the soak makes goes through
+ * here. A clone checks out whatever its repository tracks, symlinks included, so the
+ * lexical check is not enough: no component below `scratch` may be a symlink, the file
+ * is opened without following one, and its directory is checked again once it is open.
+ */
+export function writeIn(
+  scratch: string,
+  root: string,
+  rel: string,
+  data: string | Uint8Array,
+  mode = 0o644,
+): void {
+  const full = inScratch(scratch, join(root, rel));
+  const refuse = (what: string) =>
+    new QaError(`refusing to write ${full}: ${what} is a symlink or not a directory`);
+  const parts = relative(resolve(scratch), full).split(sep);
+  const name = parts.pop() as string;
+  let dir = realpathSync(scratch);
+  for (const part of parts) {
+    dir = join(dir, part);
+    const st = lstatSync(dir, { throwIfNoEntry: false });
+    if (st === undefined) mkdirSync(dir);
+    else if (!st.isDirectory()) throw refuse(dir);
+  }
+  const path = join(dir, name);
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw refuse(path);
+  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW, mode);
+  try {
+    // A directory swapped for a symlink after the walk would have put the file elsewhere.
+    if (realpathSync(dir) !== dir) throw refuse(dir);
+    ftruncateSync(fd, 0);
+    writeFileSync(fd, data);
+  } finally {
+    closeSync(fd);
+  }
 }
 
-async function git(args: string[], cwd: string): Promise<string> {
+/** Bytes read from each sampled file: a generated giant costs no more than a page of source. */
+const SAMPLE_BYTES = 256 << 10;
+
+/** Up to `budget` names defined in the first SAMPLE_BYTES of each of `paths`, in order. */
+export function sampledNames(root: string, paths: string[], budget: number): string[] {
+  const names = new Set<string>();
+  const buf = Buffer.alloc(SAMPLE_BYTES);
+  for (const p of paths) {
+    const fd = openSync(join(root, p), 'r');
+    let n: number;
+    try {
+      n = readSync(fd, buf, 0, SAMPLE_BYTES, 0);
+    } finally {
+      closeSync(fd);
+    }
+    for (const name of definedNames(buf.toString('utf8', 0, n))) {
+      if (names.size >= budget) return [...names];
+      names.add(name);
+    }
+  }
+  return [...names];
+}
+
+/** Git's output verbatim: a NUL-delimited listing keeps every byte of every path. */
+async function gitRaw(args: string[], cwd: string): Promise<string> {
   const r = await run(['git', ...args], cwd);
   if (r.code !== 0)
     throw new QaError(`git ${args.join(' ')} in ${cwd}: ${r.stderr.trim() || `exit ${r.code}`}`);
-  return r.stdout.trim();
+  return r.stdout;
 }
 
+const git = async (args: string[], cwd: string) => (await gitRaw(args, cwd)).trim();
+
 /**
- * Pure: where a switch goes — the most recently committed other branch, else a commit
- * 20 back (fewer in a short history); null when HEAD is the only commit.
+ * Pure: where a switch goes — the most recently committed other branch, else the commit
+ * 20 first-parent steps back (the oldest one in a shorter history); null when HEAD is
+ * the only commit. `firstParents` is HEAD's first-parent history, HEAD first.
  */
 export function awayRef(
   head: string,
   branches: Array<{ ref: string; sha: string }>,
-  commits: number,
+  firstParents: string[],
 ): string | null {
   const other = branches.find((b) => b.sha !== head);
   if (other) return other.ref;
-  return commits > 1 ? `HEAD~${Math.min(20, commits - 1)}` : null;
+  return firstParents.length > 1
+    ? (firstParents[Math.min(20, firstParents.length - 1)] ?? null)
+    : null;
 }
 
 /** A private clone of `source` under `scratch`, classified and sampled. */
@@ -101,14 +172,10 @@ export async function cloneRepo(source: string, scratch: string, index: number):
   const root = inScratch(scratch, join(scratch, 'repos', `r${index}`));
   mkdirSync(dirname(root), { recursive: true });
   await git(['clone', '--quiet', '--local', '--no-hardlinks', resolve(source), root], scratch);
-  const paths = (await git(['ls-files'], root)).split('\n').filter(Boolean);
+  const paths = (await gitRaw(['ls-files', '-z'], root)).split('\0').filter(Boolean);
   const cls = classify(paths);
   const sources = paths.filter((p) => classify([p]).language === cls.language);
-  const names = new Set<string>();
-  for (const p of samplePaths(sources, 60)) {
-    for (const n of definedNames(readFileSync(join(root, p), 'utf8'))) names.add(n);
-    if (names.size >= 60) break;
-  }
+  const names = sampledNames(root, samplePaths(sources, 60), 60);
   const head = await git(['rev-parse', 'HEAD'], root);
   const listed = await git(
     [
@@ -126,15 +193,17 @@ export async function cloneRepo(source: string, scratch: string, index: number):
       const [ref = '', sha = ''] = l.split(' ');
       return { ref, sha };
     });
-  const commits = Number(await git(['rev-list', '--count', 'HEAD'], root));
-  const away = awayRef(head, branches, commits);
+  const firstParents = (
+    await git(['rev-list', '--first-parent', '--max-count=21', 'HEAD'], root)
+  ).split('\n');
+  const away = awayRef(head, branches, firstParents);
   return {
     ...cls,
     index,
     label: '',
     root,
-    names: [...names],
-    home: await git(['rev-parse', '--abbrev-ref', 'HEAD'], root),
+    names,
+    home: head,
     away: away && (await git(['rev-parse', away], root)),
   };
 }
@@ -144,10 +213,7 @@ export async function switchBranch(scratch: string, repo: SoakRepo, toAway: bool
   const root = inScratch(scratch, repo.root);
   if (repo.away === null) throw new QaError(`${repo.label}: no commit to switch to`);
   // Only the soak's own __soak__ files are untracked here; a checkout keeps them.
-  await git(
-    toAway ? ['checkout', '--quiet', '--detach', repo.away] : ['checkout', '--quiet', repo.home],
-    root,
-  );
+  await git(['checkout', '--quiet', '--detach', toAway ? repo.away : repo.home], root);
   const changed = await git(['diff', '--name-only', repo.home, repo.away], root);
   return { changedFiles: changed.split('\n').filter(Boolean).length };
 }

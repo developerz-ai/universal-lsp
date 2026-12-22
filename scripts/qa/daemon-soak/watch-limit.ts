@@ -6,7 +6,7 @@
  * is refused on hosts that restrict them), `unshare` and `setpriv`; without them the
  * check is a gap, never a pass.
  */
-import { readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { OWN_GROUP, run, track } from '../../lib/cmd.ts';
@@ -107,7 +107,7 @@ export async function watchLimitPhase(
   if (missing) return missing;
   daemon.install(bin);
   const script = join(daemon.dir, 'userns.sh');
-  writeFileSync(script, USERNS_SH, { mode: 0o755 });
+  writeIn(scratch, daemon.dir, 'userns.sh', USERNS_SH, 0o755);
   const env = Object.entries(daemon.env).map(([k, v]) => `${k}=${v}`);
   const ids = [String(process.getuid?.() ?? 0), String(process.getgid?.() ?? 0)];
   step(`watch limit ${limit}: a daemon in its own user namespace on ${repo.label}`);

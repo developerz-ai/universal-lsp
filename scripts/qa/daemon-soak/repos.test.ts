@@ -1,6 +1,48 @@
 import { describe, expect, it } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
 
-import { awayRef, definedNames, foundMarker, inScratch, markerFile, samplePaths } from './repos.ts';
+import { Scratch } from '../lib/paths.ts';
+import {
+  awayRef,
+  cloneRepo,
+  definedNames,
+  foundMarker,
+  inScratch,
+  markerFile,
+  sampledNames,
+  samplePaths,
+  switchBranch,
+  writeIn,
+} from './repos.ts';
+
+function fixtureGit(root: string) {
+  return (...args: string[]) => {
+    const r = Bun.spawnSync([
+      'git',
+      '-C',
+      root,
+      '-c',
+      'user.name=QA',
+      '-c',
+      'user.email=qa@example.com',
+      '-c',
+      'commit.gpgSign=false',
+      '-c',
+      `core.hooksPath=${join(root, 'no-hooks')}`,
+      ...args,
+    ]);
+    if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString()}`);
+    return r.stdout.toString().trim();
+  };
+}
 
 describe('what an agent asks about', () => {
   it('is what the sources define, once each, short names aside', () => {
@@ -44,6 +86,85 @@ describe('the files an agent writes', () => {
     for (const bad of ['/tmp/s', '/tmp/sx/a.ts', '/tmp/s/../home/a.ts', '/home/u/repo/a.ts'])
       expect(() => inScratch('/tmp/s', bad)).toThrow('outside the soak');
   });
+
+  it('never follow a symlink, in a directory or as the file itself', () => {
+    using scratch = new Scratch('soak-symlink');
+    const outside = join(scratch.dir, 'outside');
+    const s = join(scratch.dir, 'scratch');
+    const root = join(s, 'repos', 'r0');
+    mkdirSync(outside);
+    mkdirSync(root, { recursive: true });
+    // A tracked symlink where the marker directory goes, as a clone checks it out.
+    symlinkSync(outside, join(root, '__soak__'));
+    expect(() => writeIn(s, root, '__soak__/a0/w0.rb', 'x')).toThrow('symlink');
+    mkdirSync(join(root, 'lib'));
+    symlinkSync(join(outside, 'target.rb'), join(root, 'lib', 'w1.rb'));
+    expect(() => writeIn(s, root, 'lib/w1.rb', 'x')).toThrow('symlink');
+    // The clone root itself, below the scratch directory.
+    symlinkSync(outside, join(s, 'repos', 'r1'));
+    expect(() => writeIn(s, join(s, 'repos', 'r1'), 'a.rb', 'x')).toThrow('symlink');
+    expect(readdirSync(outside)).toEqual([]);
+
+    writeIn(s, root, 'deep/er/w2.rb', 'one');
+    writeIn(s, root, 'deep/er/w2.rb', 'two');
+    expect(readFileSync(join(root, 'deep/er/w2.rb'), 'utf8')).toBe('two');
+  });
+});
+
+describe('a clone', () => {
+  it('lists paths verbatim, reads a bounded prefix of each file, and stops at the name budget', async () => {
+    using scratch = new Scratch('soak-clone');
+    const src = join(scratch.dir, 'src');
+    mkdirSync(src);
+    const git = fixtureGit(src);
+    git('init', '-q');
+    writeFileSync(join(src, 'résumé.md'), 'class ResumeHeading\n');
+    writeFileSync(join(src, 'notes.md'), `${'x'.repeat(2 << 20)}\nclass LateDefinition\n`);
+    git('add', '.');
+    git('commit', '-qm', 'one');
+    const s = join(scratch.dir, 's');
+    mkdirSync(s);
+    const repo = await cloneRepo(src, s, 0);
+    expect(repo.names).toEqual(['ResumeHeading']);
+    expect(repo.away).toBeNull();
+    writeFileSync(join(src, 'many.rb'), 'def one_a\ndef two_b\ndef three_c\n');
+    expect(sampledNames(src, ['many.rb', 'résumé.md'], 2)).toEqual(['one_a', 'two_b']);
+  });
+
+  it('returns to the commit it started on, and goes back along first-parent history', async () => {
+    using scratch = new Scratch('soak-switch');
+    const src = join(scratch.dir, 'src');
+    mkdirSync(src);
+    const git = fixtureGit(src);
+    git('init', '-q', '-b', 'main');
+    writeFileSync(join(src, 'a.rb'), 'def root_def\nend\n');
+    git('add', '.');
+    git('commit', '-qm', 'root');
+    const root = git('rev-parse', 'HEAD');
+    git('checkout', '-qb', 'side');
+    writeFileSync(join(src, 'b.rb'), 'def side_def\nend\n');
+    git('add', '.');
+    git('commit', '-qm', 'side');
+    git('checkout', '-q', 'main');
+    writeFileSync(join(src, 'c.rb'), 'def main_def\nend\n');
+    git('add', '.');
+    git('commit', '-qm', 'main');
+    git('merge', '-q', '--no-ff', '-m', 'merge', 'side');
+    git('branch', '-qD', 'side');
+    const tip = git('rev-parse', 'HEAD');
+    // Four commits, two first-parent steps; the source sits detached on its tip.
+    git('checkout', '-q', '--detach', tip);
+    const s = join(scratch.dir, 's');
+    mkdirSync(s);
+    const repo = await cloneRepo(src, s, 0);
+    expect(repo.home).toBe(tip);
+    expect(repo.away).toBe(root);
+    expect(await switchBranch(s, repo, true)).toEqual({ changedFiles: 2 });
+    expect(existsSync(join(repo.root, 'c.rb'))).toBe(false);
+    await switchBranch(s, repo, false);
+    expect(fixtureGit(repo.root)('rev-parse', 'HEAD')).toBe(tip);
+    expect(existsSync(join(repo.root, 'c.rb'))).toBe(true);
+  });
 });
 
 describe('a branch switch', () => {
@@ -54,12 +175,13 @@ describe('a branch switch', () => {
       { ref: 'origin/feature', sha: 'bbb' },
       { ref: 'origin/old', sha: 'ccc' },
     ];
-    expect(awayRef(head, branches, 100)).toBe('origin/feature');
+    expect(awayRef(head, branches, [head, 'p1'])).toBe('origin/feature');
   });
 
-  it('goes back in history when no branch differs, and nowhere with one commit', () => {
-    expect(awayRef(head, [{ ref: 'origin/main', sha: 'aaa' }], 100)).toBe('HEAD~20');
-    expect(awayRef(head, [], 5)).toBe('HEAD~4');
-    expect(awayRef(head, [], 1)).toBeNull();
+  it('goes back along first-parent history when no branch differs, and nowhere with one commit', () => {
+    const history = Array.from({ length: 30 }, (_, i) => `c${i}`);
+    expect(awayRef('c0', [{ ref: 'origin/main', sha: 'c0' }], history)).toBe('c20');
+    expect(awayRef('c0', [], history.slice(0, 3))).toBe('c2');
+    expect(awayRef('c0', [], ['c0'])).toBeNull();
   });
 });

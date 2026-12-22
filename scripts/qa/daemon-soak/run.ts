@@ -8,7 +8,7 @@
  * Targets are only read: each is cloned (`git clone --local --no-hardlinks`) into the
  * scratch directory, and every write, checkout and cache stays there.
  */
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { run } from '../../lib/cmd.ts';
@@ -22,7 +22,7 @@ import { resultOf, textOf } from '../mcp/shapes.ts';
 import { agent, type RunState } from './agents.ts';
 import { parseWorkspaces, SoakDaemon } from './daemon.ts';
 import { labels, type PlannedEvent, schedule } from './plan.ts';
-import { cloneRepo, type SoakRepo, switchBranch } from './repos.ts';
+import { cloneRepo, type SoakRepo, switchBranch, writeIn } from './repos.ts';
 import { type Lingering, linger, upgrade } from './upgrade.ts';
 import { type SoakMeasure, soakChecks, soakMarkdown } from './verdicts.ts';
 import { watchLimitDaemon, watchLimitPhase } from './watch-limit.ts';
@@ -260,7 +260,8 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
     await sampler;
     await daemon.control('stop');
     const log = join(daemon.env.XDG_CACHE_HOME as string, 'ulsp/daemon.log');
-    if (existsSync(log)) copyFileSync(log, join(reportDir(new Date()), 'daemon-soak-daemon.log'));
+    const dir = reportDir(new Date());
+    if (existsSync(log)) writeIn(dir, dir, 'daemon-soak-daemon.log', readFileSync(log));
   }
   if (m.upgrade !== null && s.upgradeAt !== null) {
     const after = (s.upgradeAt ?? 0) / 1000;
@@ -286,7 +287,7 @@ function report(m: SoakMeasure): number {
   console.log(`\n${text}`);
   const dir = reportDir(new Date());
   writeReport(join(dir, 'daemon-soak.json'), { checks: soakChecks(m), ...m });
-  writeFileSync(join(dir, 'daemon-soak.md'), text);
+  writeIn(dir, dir, 'daemon-soak.md', text);
   const failed = soakChecks(m).filter((c) => c.verdict === 'fail').length;
   if (failed)
     warn(

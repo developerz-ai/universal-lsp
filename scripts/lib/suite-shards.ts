@@ -160,11 +160,12 @@ function fill(
 /**
  * `suites` split into `total` shards, the costliest as cheap as a simple search finds: the least
  * `most`, tried upwards from an even share or the costliest suite, at which filling one shard
- * after the other places every suite. Upwards, not by halves: with more room a shard takes suites that share less, so
- * a split can fit at one limit and not at a higher one. Those made from the most objects go
- * first, so the suites that need the whole engine end up together. `rest` is what shard 1
- * compiles whatever it owns. Every suite lands in exactly one shard whatever the costs say:
- * they only BALANCE. A shard can be empty when one suite outweighs the others.
+ * after the other places every suite. Upwards, not by halves: with more room a shard takes
+ * suites that share less, so a split can fit at one limit and not at a higher one. Those made
+ * from the most objects go first, so the suites that need the whole engine end up together.
+ * `rest` is what shard 1 compiles whatever it owns. Every suite lands in exactly one shard
+ * whatever the costs say: they only BALANCE. A shard can be empty when one suite outweighs the
+ * others.
  */
 export function partition(
   suites: readonly Suite[],

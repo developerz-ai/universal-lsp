@@ -91,6 +91,8 @@
     directory when it named none), taken once. Editors start every server in one
     directory, so that directory says nothing; and a document's order holds within one
     queue only, so the key must not change. The session's other folders share that queue.
+    Two editors with the same document open share its serial as well: their messages for
+    it take turns, in arrival order.
 - Tasks that may run are kept apart from those that wait for their document or for their
   workspace's cap: a dequeue looks at one of each, however many wait, because every
   session's submissions wait for the lock it holds.

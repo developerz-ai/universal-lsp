@@ -67,6 +67,7 @@ import {
   parseTidyArgs,
   parseTidyCosts,
   planShards,
+  reachOf,
   runCosts,
   shardFiles,
   TIDY_BUILD_DIR,
@@ -171,7 +172,8 @@ if (plan) {
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `tidy_shards=${JSON.stringify(shards)}\ntidy_stale=${JSON.stringify(stale)}\n`,
+      `tidy_shards=${JSON.stringify(shards)}\ntidy_stale=${JSON.stringify(stale)}\n` +
+        `reach=${reachOf(stale)}\n`,
     );
   }
   process.exit(0);

@@ -1,20 +1,19 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { PORTABILITY_RUNNERS } from './lib/affected.ts';
-import { parseShard } from './lib/asan-shards.ts';
+import { planCi } from './lib/ci-plan.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { MAX_TIDY_SHARDS } from './lib/tidy-scope.ts';
+import { LANE_JOBS } from './suite-costs.ts';
 
 // A hang guard, not a speed check: these start real processes, and 5 s is not enough
 // for them on a machine with a build in every core.
 setDefaultTimeout(60_000);
 
 /**
- * How CI splits the ASan + UBSan suite across jobs, how many jobs a run may take, and how big
- * each ccache may grow. Split from ci-parity.test.ts (one file, one job).
- * Sharding is only safe while the shards, together, still run every test: a
- * shard that drops tests reports green over tests that never ran, and nothing
- * errors. The ASan suite is split by test binary, and scripts/lib/asan-shards.test.ts
- * holds that plan.
+ * How CI splits its suites across jobs, how many jobs a run may take, and how big each ccache
+ * may grow. Split from ci-parity.test.ts (one file, one job). Sharding is only safe while the
+ * shards, together, still run every test: a shard that drops tests reports green over tests
+ * that never ran, and nothing errors. The suites are split by test binary, and
+ * scripts/lib/suite-shards.test.ts holds that plan.
  */
 const ci = await Bun.file(`${REPO_ROOT}/.github/workflows/ci.yml`).text();
 
@@ -34,111 +33,96 @@ interface Job {
   strategy?: { 'fail-fast'?: boolean; matrix: Record<string, unknown> };
 }
 const jobs = (Bun.YAML.parse(ci) as { jobs: Record<string, Job> }).jobs;
-const sanitizers = jobs.sanitizers as Job;
-const build = jobs.build as Job;
 
-// The gate's own test step: a run whose CPU records test-budget.ts reads (scripts/ctest.ts).
-const DEV_TEST_COMMAND = 'CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/ctest.ts --preset dev';
-const ASAN_BUILD_COMMAND = 'bun run scripts/asan-shard.ts build "$SHARD"';
-const ASAN_TEST_COMMAND =
-  'CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/asan-shard.ts test "$SHARD"';
-const oneTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
-
-describe('the dev suite', () => {
-  it('runs whole in one job per compiler', () => {
-    // Every core of the runner, and no filter: a job that ran a part would need its other part.
-    expect(Object.keys(build.strategy?.matrix ?? {})).toEqual(['compiler']);
-    expect(build.strategy?.['fail-fast']).toBe(false);
-    const test = build.steps.find((s) => s.name === 'Test');
-    expect(test?.run).toBe(DEV_TEST_COMMAND);
-    expect(test?.if).toBeUndefined();
-    expect(build.name).toBe('Build + test ($' + '{{ matrix.compiler }})');
-  });
-
-  it('each compiler saves its ccache archive, and one cell the shared entries', () => {
-    const saves = build.steps.filter((s) => s.uses?.startsWith('actions/cache/save@'));
-    const of = (path: string) => saves.filter((s) => s.with?.path === path);
-    expect(of('.cache/ccache')).toHaveLength(1);
-    expect(of('.cache/ccache')[0]?.if).not.toContain('matrix.compiler');
-    // The .debs and the dependency sources are one entry for every cell: two saving race.
-    for (const save of saves.filter((s) => s.with?.path !== '.cache/ccache')) {
-      expect(save.if).toContain(" && matrix.compiler == 'gcc'");
+describe('a suite split across jobs', () => {
+  it('is configured, built and tested whatever the shard, and one red shard cancels none', () => {
+    for (const [id, tree] of [
+      ['build', 'dev'],
+      ['sanitizers', 'asan'],
+    ] as const) {
+      const job = jobs[id] as Job;
+      expect(job.strategy?.['fail-fast']).toBe(false);
+      const order = [
+        job.steps.findIndex((s) => s.uses?.startsWith('oven-sh/setup-bun@')),
+        job.steps.findIndex((s) => s.run === `cmake --preset ${tree}`),
+        job.steps.findIndex((s) => s.run?.includes(`suite-shard.ts build ${tree} "$SHARD"`)),
+        job.steps.findIndex((s) => s.run?.includes(`suite-shard.ts test ${tree} "$SHARD"`)),
+      ];
+      expect(order).not.toContain(-1);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      for (const at of order) expect(job.steps[at]?.if).toBeUndefined();
     }
-    expect(saves).toHaveLength(3);
-  });
-});
-
-describe('ASan + UBSan shards', () => {
-  it('the matrix is 1..N and each shard builds and runs its part through the driver', () => {
-    const shards = sanitizers.strategy?.matrix.shard as number[];
-    expect(shards.length).toBeGreaterThan(1);
-    expect(shards).toEqual(oneTo(shards.length));
-    // One red shard must not cancel the others' verdicts.
-    expect(sanitizers.strategy?.['fail-fast']).toBe(false);
-
-    // N comes from the matrix itself, so a shard added there is a plan changed here.
-    expect(sanitizers.env?.SHARD).toBe('$' + '{{ matrix.shard }}/$' + '{{ strategy.job-total }}');
-    expect(parseShard(`${shards.at(-1)}/${shards.length}`).total).toBe(shards.length);
-    expect(sanitizers.name).toBe(
-      'ASan + UBSan ($' + '{{ matrix.shard }}/$' + '{{ strategy.job-total }})',
-    );
-    const index = (run: string) => sanitizers.steps.findIndex((s) => s.run === run);
-    const order = [
-      index('cmake --preset asan'),
-      index(ASAN_BUILD_COMMAND),
-      index(ASAN_TEST_COMMAND),
-    ];
-    expect(order).not.toContain(-1);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    for (const at of order) expect(sanitizers.steps[at]?.if).toBeUndefined();
-    // The driver is a script: the job installs Bun before it runs one.
-    const bun = sanitizers.steps.findIndex((s) => s.uses?.startsWith('oven-sh/setup-bun@'));
-    expect(bun).toBeGreaterThan(-1);
-    expect(bun).toBeLessThan(order[1] as number);
+    expect(jobs.portability?.strategy?.['fail-fast']).toBe(false);
   });
 
-  it('the test step refuses a shard whose suites did not register', async () => {
+  it('is named so that its measured times are found again', () => {
+    // scripts/suite-costs.ts reads each lane's tests from the lines that start with its job.
+    const names: Record<string, string> = {
+      asan: jobs.sanitizers?.name ?? '',
+      dev: (jobs.build?.name ?? '').replace('$' + '{{ matrix.compiler }}', 'clang'),
+      macos: (jobs.portability?.name ?? '').replace('$' + '{{ matrix.runner }}', 'macos-15'),
+      windows: (jobs.portability?.name ?? '').replace('$' + '{{ matrix.runner }}', 'windows-2025'),
+    };
+    for (const [lane, prefix] of Object.entries(LANE_JOBS))
+      expect({ lane, starts: names[lane]?.startsWith(prefix) }).toEqual({ lane, starts: true });
+  });
+
+  it('refuses a shard whose suites did not register', async () => {
     // The driver lists the shard's tests first (listingProblems): a binary that
     // was not built, or a filter that selects nothing of a suite, is a red shard.
-    const driver = await Bun.file(`${REPO_ROOT}/scripts/asan-shard.ts`).text();
+    const driver = await Bun.file(`${REPO_ROOT}/scripts/suite-shard.ts`).text();
     const check = driver.indexOf('listingProblems(listed, chosen.owns)');
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(driver.indexOf('return attach(argv, REPO_ROOT, fds);'));
   });
 
-  it('the whole-tree shard, and no other, saves the ccache archive', () => {
-    // Shard 1 builds every object (scripts/lib/asan-shards.ts); the others' are a part.
-    const saves = sanitizers.steps.filter((s) => s.uses?.startsWith('actions/cache/save@'));
-    expect(saves).toHaveLength(1);
-    expect(saves[0]?.if).toContain(' && strategy.job-index == 0 && ');
-    expect(sanitizers.strategy?.matrix.shard).toHaveProperty('0', 1);
+  it('saves an archive only from a job that compiled every object of its tree', () => {
+    const saves = (id: string) =>
+      (jobs[id]?.steps ?? []).filter((s) => s.uses?.startsWith('actions/cache/save@'));
+    const ccache = (id: string) => saves(id).filter((s) => s.with?.path === '.cache/ccache');
+    // An ASan shard compiles a part: `fill` compiles the tree.
+    expect(saves('sanitizers')).toEqual([]);
+    expect(ccache('fill')).toHaveLength(1);
+    // Main's dev suite is one job per compiler (ci-plan.test.ts), each with its own archive.
+    expect(ccache('build')).toHaveLength(1);
+    expect(ccache('build')[0]?.if).not.toContain('matrix.compiler');
+    expect(ccache('portability')[0]?.if).toContain(" && matrix.suite == 'whole' && ");
+    // The .debs and the dependency sources are one entry for every cell: two saving race.
+    const shared = saves('build').filter((s) => s.with?.path !== '.cache/ccache');
+    expect(shared).toHaveLength(2);
+    for (const save of shared) expect(save.if).toContain(" && matrix.compiler == 'gcc'");
   });
 });
 
 describe('the job budget', () => {
-  /** How many jobs each ci.yml job is on a pull request, with `tidy` tidy shards. */
-  const prJobs = (tidy: number, portability: number) =>
-    Object.values(jobs).reduce((sum, job) => {
-      const matrix = job.strategy?.matrix ?? {};
-      if (job === jobs.portability) return sum + portability;
-      if (job === jobs.tidy) return sum + tidy;
-      // The compiler list is chosen per event; a PR gets clang alone.
-      if (job === jobs.fill) return sum; // After the merge only.
-      const known = job === jobs.build ? ['compiler'] : ['shard'];
-      expect(Object.keys(matrix).filter((key) => !known.includes(key))).toEqual([]);
-      return sum + (Array.isArray(matrix.shard) ? matrix.shard.length : 1);
-    }, 0);
+  /** The jobs of a pull request's run, and how many run at once: detect and guards, then the lanes. */
+  const prJobs = (changed: string[], reach: 'narrow' | 'wide', tidy: number) => {
+    const { dev, asan, build, portability } = planCi({
+      event: 'pull_request',
+      changed,
+      portable: changed,
+      releaseOnly: false,
+      proven: false,
+      reach,
+    });
+    const lanes = dev.length + asan.length + Number(build) + portability.length + tidy;
+    return { lanes, all: lanes + ['detect', 'guards', 'ci'].length };
+  };
 
-  it('an ordinary PR run is 10 jobs at most, and the widest 16 of the 20 the org may run', () => {
-    // The org's free plan runs 20 jobs at once across every PR and release. At 19
-    // jobs of 10 minutes each another PR's CI sat pending until this one ended.
-    // An ordinary change lints one or two shards and plans no portability cell
-    // (scripts/lib/affected.ts).
-    expect(prJobs(2, 0)).toBeLessThanOrEqual(10);
-    // Every tidy shard and both portability cells: a build-config or graph-lite
-    // change that reaches every source. detect and the aggregate run alone, so
-    // the peak is two under the total.
-    expect(prJobs(MAX_TIDY_SHARDS, PORTABILITY_RUNNERS.length)).toBeLessThanOrEqual(16);
+  it('an ordinary pull request is 10 jobs, and the widest leaves 2 of the 20 the org may run', () => {
+    // Every job is one of these: a lane added to ci.yml is counted here too.
+    expect(Object.keys(jobs).sort()).toEqual(
+      ['detect', 'guards', 'build', 'sanitizers', 'release', 'portability', 'tidy', 'fill', 'ci'] //
+        .sort(),
+    );
+    // The org's free plan runs 20 jobs at once, 5 of them on macOS, across every pull request
+    // and release. An ordinary change lints one or two shards and brings no portability cell.
+    const engine = ['engine/src/lsp/hierarchy.cpp'];
+    expect(prJobs(engine, 'narrow', 1).all).toBeLessThanOrEqual(10);
+    expect(prJobs(engine, 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(14);
+    // Everything to compile and lint again, on all three systems: a change of the build itself.
+    // At 19 jobs of 10 minutes another pull request waited for the whole run.
+    expect(prJobs(['CMakePresets.json'], 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(18);
   });
 });
 

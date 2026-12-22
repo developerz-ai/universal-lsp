@@ -3,95 +3,136 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { LANE_JOBS } from '../suite-costs.ts';
+import { run } from './cmd.ts';
+import { GATE_STEPS } from './gate.ts';
+import { REPO_ROOT, trackedFiles } from './git.ts';
 import {
   discoveredTargets,
   listedTests,
   listingProblems,
+  OBJECT_SECONDS,
   parseCosts,
   parseCtestLog,
   parseShard,
   partition,
+  type Suite,
   selection,
   shardArgv,
-  UNMEASURED_COST,
-  WHOLE_TREE_HANDICAP,
-} from './asan-shards.ts';
-import { run } from './cmd.ts';
-import { GATE_STEPS } from './gate.ts';
-import { REPO_ROOT } from './git.ts';
+} from './suite-shards.ts';
 
 // A hang guard: one test configures a throwaway project and asks ctest about it.
 setDefaultTimeout(60_000);
 
-const COSTS = 'scripts/lib/asan-costs.json';
-const costs = parseCosts(await Bun.file(`${REPO_ROOT}/${COSTS}`).json(), COSTS);
+const COSTS = 'scripts/lib/suite-costs.json';
+const table = await Bun.file(`${REPO_ROOT}/${COSTS}`).json();
 const gate = (id: string) => GATE_STEPS.find((step) => step.id === id)?.argv ?? [];
 
-describe('the ASan shard plan', () => {
+const suite = (name: string, seconds: number, ...objects: string[]): Suite => ({
+  name,
+  seconds,
+  objects: new Set(objects),
+});
+const objects = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, i) => `${prefix}${i}.cpp.o`);
+
+describe('the shard plan', () => {
+  // Shaped like the real suite: some need the engine's whole library, most a part of it.
+  const engine = objects('engine/', 200);
+  const analysis = objects('analysis/', 90);
+  const suites = Array.from({ length: 60 }, (_, i) => {
+    const own = `tests/${i}.cpp.o`;
+    if (i % 3 === 0) return suite(`engine_${i}_test`, 1 + (i % 7) * 9, own, ...engine, ...analysis);
+    if (i % 3 === 1) return suite(`analysis_${i}_test`, 2 + (i % 5) * 20, own, ...analysis);
+    return suite(`core_${i}_test`, 0.1, own, ...engine.slice(0, 20));
+  });
+  const cost = (names: string[], rest: string[] = []) => {
+    const mine = suites.filter((s) => names.includes(s.name));
+    const compiled = new Set([...rest, ...mine.flatMap((s) => [...s.objects])]);
+    return mine.reduce((sum, s) => sum + s.seconds, 0) + compiled.size * OBJECT_SECONDS;
+  };
+
   it('puts every suite in exactly one shard, whatever the costs say', () => {
-    const targets = ['d_test', 'a_test', 'c_test', 'b_test', 'unmeasured_test', 'a_test'];
-    for (const total of [1, 2, 3, 6, 9]) {
-      const groups = partition(targets, { a_test: 50, b_test: 400, c_test: 0.1 }, total);
+    const odd = [...suites, suite('huge_test', 90_000), suite('free_test', 0.1)];
+    for (const total of [1, 2, 3, 6, 100]) {
+      const groups = partition(odd, total);
       expect(groups).toHaveLength(total);
-      expect(groups.flat().sort()).toEqual([...new Set(targets)].sort());
+      expect(groups.flat().sort()).toEqual(odd.map((s) => s.name).sort());
     }
   });
 
-  it('is the same plan in every shard: a function of names, costs and count alone', () => {
-    const targets = Object.keys(costs);
-    const shuffled = [...targets].reverse();
-    expect(partition(shuffled, costs, 6)).toEqual(partition(targets, costs, 6));
+  it('is the same plan in every shard, whatever order the tree is read in', () => {
+    expect(partition([...suites].reverse(), 5)).toEqual(partition(suites, 5));
   });
 
-  it('balances by cost, shard 1 starting ahead by what its whole-tree build costs', () => {
-    // The costliest suite never opens in shard 1: it is already the handicap ahead.
-    expect(WHOLE_TREE_HANDICAP).toBe(120);
-    const groups = partition(['big', 'mid', 'small'], { big: 500, mid: 300, small: 30 }, 2);
-    // big -> 2 (0 < 120), mid -> 1 (120 < 500), small -> 1 (420 < 500).
-    expect(groups).toEqual([['mid', 'small'], ['big']]);
-    // An unmeasured suite still lands somewhere, at a nominal cost.
-    expect(partition(['new_test'], {}, 3).flat()).toEqual(['new_test']);
-    expect(UNMEASURED_COST).toBeGreaterThan(0);
+  it('compiles less twice than a plan by test time alone would', () => {
+    // The suites of the analysis layer share a shard, and it compiles none of the engine's rest.
+    const groups = partition(suites, 3);
+    const compiled = groups.map((names) =>
+      suites.filter((s) => names.includes(s.name)).flatMap((s) => [...s.objects]),
+    );
+    const without = compiled.filter((mine) => !mine.includes('engine/199.cpp.o'));
+    expect(without.length).toBeGreaterThan(0);
+    // No shard is far over an even share of the time, everything compiled once.
+    const even = (cost(suites.map((s) => s.name)) + 2 * engine.length * OBJECT_SECONDS) / 3;
+    expect(Math.max(...groups.map((names) => cost(names)))).toBeLessThan(even * 1.15);
   });
 
-  it('keeps the measured suite within a shard of each other', () => {
-    // The costliest suite bounds the longest shard: no plan can split a binary.
-    const shards = 6;
-    const load = (group: string[]) => group.reduce((sum, t) => sum + (costs[t] as number), 0);
-    const loads = partition(Object.keys(costs), costs, shards).map(load);
-    loads[0] = (loads[0] as number) + WHOLE_TREE_HANDICAP;
-    const mean = loads.reduce((sum, l) => sum + l, 0) / shards;
-    const costliest = Math.max(...Object.values(costs));
-    expect(Math.max(...loads)).toBeLessThanOrEqual(Math.max(costliest, mean * 1.1));
-    expect(Math.min(...loads)).toBeGreaterThanOrEqual(mean * 0.8);
+  it('starts shard 1 with what no suite owns', () => {
+    const rest = new Set(objects('bench/', 400));
+    const [first = [], second = []] = partition(suites, 2, rest);
+    expect(cost(first)).toBeLessThan(cost(second));
+    expect(Math.abs(cost(first, [...rest]) - cost(second))).toBeLessThan(cost(second) * 0.15);
   });
 
-  it('shard 1 builds everything and runs what no other shard owns; the rest build their own', () => {
+  it('shard 1 builds everything but what others own, and runs every test they do not', () => {
     const groups = [['a_test'], ['b_test', 'c_test'], ['d_test']];
-    expect(selection(groups, { index: 1, total: 3 })).toEqual({
-      build: [],
+    const outputs = [
+      'bin/ulsp',
+      'lib/x.o',
+      'other/x.o',
+      ...'abcd'.split('').map((c) => `t/${c}_test`),
+    ];
+    expect(selection(groups, { index: 1, total: 3 }, outputs)).toEqual({
+      build: ['bin/ulsp', 'lib/x.o', 'other/x.o', 't/a_test'],
       owns: ['a_test'],
-      ctest: ['-E', '^(b_test|c_test|d_test)\\.'],
+      ctest: ['-E', '^(b_test|c_test|d_test)(\\.|_NOT_BUILT$)'],
     });
-    expect(selection(groups, { index: 2, total: 3 })).toEqual({
+    expect(selection(groups, { index: 2, total: 3 }, outputs)).toEqual({
       build: ['b_test', 'c_test'],
       owns: ['b_test', 'c_test'],
-      ctest: ['-R', '^(b_test|c_test)\\.'],
+      ctest: ['-R', '^(b_test|c_test)(\\.|_NOT_BUILT$)'],
     });
     // One shard is the local gate: no filter at all.
-    expect(selection([['a_test']], { index: 1, total: 1 }).ctest).toEqual([]);
+    expect(selection([['a_test']], { index: 1, total: 1 }, outputs)).toEqual({
+      owns: ['a_test'],
+      ctest: [],
+    });
     expect(() => selection(groups, { index: 1, total: 2 })).toThrow(/plan of 3 shard/);
+  });
+
+  it('leaves out the suites another run has, and still runs what it does not know', () => {
+    const outputs = ['t/a_test', 't/late_test.exe', 'bin/ulsp.exe'];
+    expect(selection([['a_test']], { index: 1, total: 1 }, outputs, ['late_test'])).toEqual({
+      build: ['t/a_test', 'bin/ulsp.exe'],
+      owns: ['a_test'],
+      ctest: ['-E', '^(late_test)(\\.|_NOT_BUILT$)'],
+    });
   });
 
   it("runs the local gate's own build and test commands, with the shard appended", () => {
     const whole = selection([['a_test']], { index: 1, total: 1 });
-    expect(shardArgv(whole)).toEqual({ build: gate('asan-build'), test: gate('asan-test') });
+    expect(shardArgv('asan', whole)).toEqual({
+      build: gate('asan-build'),
+      test: gate('asan-test'),
+    });
+    expect(shardArgv('dev', whole)).toEqual({ build: gate('build'), test: gate('test') });
     expect(gate('asan-build').join(' ')).toBe('cmake --build --preset asan');
     expect(gate('asan-test').join(' ')).toBe('ctest --preset asan');
     const second = selection([['a_test'], ['b_test']], { index: 2, total: 2 });
-    expect(shardArgv(second)).toEqual({
+    expect(shardArgv('asan', second)).toEqual({
       build: [...gate('asan-build'), '--target', 'b_test'],
-      test: [...gate('asan-test'), '-R', '^(b_test)\\.'],
+      test: [...gate('asan-test'), '-R', '^(b_test)(\\.|_NOT_BUILT$)'],
     });
   });
 
@@ -107,8 +148,10 @@ describe('the ASan shard plan', () => {
       'c_test.S.One',
       'plain',
       'c_test_extra.S.One',
+      // As a suite another shard builds is registered in this one.
+      'b_test_NOT_BUILT',
     ];
-    const root = await mkdtemp(join(tmpdir(), 'ulsp-asan-shards-'));
+    const root = await mkdtemp(join(tmpdir(), 'ulsp-suite-shards-'));
     try {
       await Bun.write(
         `${root}/src/CMakeLists.txt`,
@@ -123,14 +166,15 @@ describe('the ASan shard plan', () => {
       );
       const configure = await run(['cmake', '-S', `${root}/src`, '-B', `${root}/build`]);
       if (configure.code !== 0) throw new Error(`cmake failed:\n${configure.stderr}`);
-      const groups = partition(['a_test', 'ab_test', 'b_test', 'c_test'], {}, 3);
+      const groups = [['a_test'], ['ab_test', 'c_test'], ['b_test']];
       const ran: string[] = [];
       for (let index = 1; index <= 3; index++) {
         const chosen = selection(groups, { index, total: 3 });
         const listed = await run(['ctest', '--test-dir', `${root}/build`, '-N', ...chosen.ctest]);
         if (listed.code !== 0) throw new Error(`ctest failed:\n${listed.stderr}`);
         const mine = listedTests(listed.stdout);
-        expect(listingProblems(mine, chosen.owns)).toEqual([]);
+        // Its own suite unbuilt is a problem; another shard's is not its to see.
+        expect(listingProblems(mine, chosen.owns)).toHaveLength(index === 3 ? 1 : 0);
         // What no shard owns runs in shard 1, never in another.
         if (index > 1) expect(mine).not.toContain('plain');
         ran.push(...mine);
@@ -154,7 +198,7 @@ describe('the ASan shard plan', () => {
   });
 });
 
-describe('the ASan shard inputs', () => {
+describe('the shard inputs', () => {
   it('reads the suites from the configured tree, and refuses a name it cannot quote', () => {
     const testfile = [
       'include("/w/build/asan/tests/engine/engine_pool_test[1]_include.cmake")',
@@ -186,8 +230,26 @@ describe('the ASan shard inputs', () => {
     }
   });
 
-  it('holds the checked-in costs to positive seconds per suite', () => {
-    expect(Object.keys(costs).length).toBeGreaterThan(100);
+  it('knows most of the suites there are, in every lane that is split', async () => {
+    const registered: string[] = [];
+    for (const file of await trackedFiles(['*CMakeLists.txt']))
+      for (const [, name = ''] of (await Bun.file(`${REPO_ROOT}/${file}`).text()).matchAll(
+        /^ulsp_add_test\((\w+)/gm,
+      ))
+        registered.push(name);
+    expect(registered.length).toBeGreaterThan(100);
+    expect(Object.keys(table).sort()).toEqual(Object.keys(LANE_JOBS).sort());
+    const fix =
+      '(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/suite-costs.ts';
+    for (const lane of Object.keys(LANE_JOBS)) {
+      const costs = parseCosts(table[lane], lane);
+      const unknown = registered.filter((name) => !(name in costs));
+      const stale = unknown.length > registered.length / 5;
+      expect({ lane, fix, stale }).toEqual({ lane, fix, stale: false });
+    }
+  });
+
+  it('holds the costs to positive seconds per suite', () => {
     expect(() => parseCosts({ a_test: 0 }, 'x.json')).toThrow(/'a_test' costs 0/);
     expect(() => parseCosts({ a_test: '3' }, 'x.json')).toThrow(/'a_test' costs "3"/);
     expect(() => parseCosts([], 'x.json')).toThrow(/x\.json: expected an object/);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
+import { UNKNOWN_BASE } from './lib/affected.ts';
+import { planCi } from './lib/ci-plan.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { VERIFIED_PREFIX } from './lib/verified-tree.ts';
 
@@ -28,24 +30,32 @@ interface Job {
 const ciJobs = (Bun.YAML.parse(ci) as { jobs: Record<string, Job> }).jobs;
 
 describe('the lanes of a CI run', () => {
-  it('every lane runs on what `detect` decided, and on nothing the workflow decides again', () => {
+  it('every lane runs on what `detect` decided, and on nothing the workflow decides again', async () => {
     // scripts/lib/ci-plan.test.ts holds the decision: a PR builds with clang, and the merge
     // queue, main and a manual run add gcc. A lane with a condition of its own would be a
     // second, untested plan.
     const output = (name: string) => `needs.detect.outputs.${name}`;
-    expect(ciJobs.build?.strategy?.matrix.compiler).toBe(
-      '$' + `{{ fromJSON(${output('compilers')}) }}`,
+    const cells = (name: string) => '$' + `{{ fromJSON(${output(name)}) }}`;
+    const matrices = Object.entries(ciJobs).flatMap(([id, { strategy }]) =>
+      strategy ? [[id, strategy.matrix] as const] : [],
     );
+    expect(Object.fromEntries(matrices)).toEqual({
+      build: { include: cells('dev') },
+      sanitizers: { shard: cells('asan') },
+      portability: { include: cells('portability') },
+      tidy: { shard: cells('tidy_shards') },
+      fill: { cache: cells('fill') },
+    });
     const conditions = Object.entries(ciJobs).map(([id, job]) => [id, job.if]);
     expect(Object.fromEntries(conditions)).toEqual({
       detect: undefined,
       guards: undefined,
-      build: `${output('compilers')} != '[]'`,
-      sanitizers: `${output('build_needed')} == 'true'`,
+      build: `${output('dev')} != '[]'`,
+      sanitizers: `${output('asan')} != '[]'`,
       release: `${output('build_needed')} == 'true'`,
-      portability: `${output('portability_runners')} != '[]'`,
+      portability: `${output('portability')} != '[]'`,
       tidy: `${output('tidy_shards')} != '[]'`,
-      fill: `${output('fill')} == 'true'`,
+      fill: `${output('fill')} != '[]'`,
       ci: 'always()',
     });
     // The guards take half a minute and the lanes a hundred: none starts over a tree the
@@ -62,14 +72,25 @@ describe('the lanes of a CI run', () => {
     expect([...new Set(used)].filter((name) => !(name in outputs))).toEqual([]);
     const written = (file: string) =>
       [...file.matchAll(/`(?:\w+=.*\\n)?(\w+)=\$\{/g)].map((m) => m[1] ?? '');
-    expect(written(detector)).toEqual(
-      Object.entries(outputs)
-        .filter(([, from]) => from.includes('steps.detect.'))
-        .map(([name]) => name)
-        .toSorted((a, b) => written(detector).indexOf(a) - written(detector).indexOf(b))
-        .concat('tidy_scope')
-        .toSorted((a, b) => written(detector).indexOf(a) - written(detector).indexOf(b)),
-    );
+    const taken = (step: string) =>
+      [
+        ...JSON.stringify(ciJobs.detect).matchAll(
+          new RegExp(`steps\\.${step}\\.outputs\\.(\\w+)`, 'g'),
+        ),
+      ].map((m) => m[1] ?? '');
+    expect(written(detector).toSorted()).toEqual([...new Set(taken('detect'))].sort());
+    const tidy = await Bun.file(`${REPO_ROOT}/scripts/tidy.ts`).text();
+    for (const name of taken('tidy')) expect(tidy).toContain(`${name}=$` + '{');
+  });
+
+  it('splits the suites as the clang-tidy plan finds the push, and widely when it says nothing', () => {
+    const outputs = ciJobs.detect?.outputs ?? {};
+    const step = 'steps.detect.outputs.';
+    for (const lane of ['dev', 'asan', 'portability'])
+      expect(outputs[lane]).toBe(
+        '$' +
+          `{{ steps.tidy.outputs.reach == 'narrow' && ${step}${lane}_narrow || ${step}${lane} }}`,
+      );
   });
 
   it('a green pull request leaves its proof last, and a red one leaves none', () => {
@@ -85,6 +106,46 @@ describe('the lanes of a CI run', () => {
     const grades = steps.filter((s) => s.name?.startsWith('Grade '));
     expect(grades).toHaveLength(3);
     expect(steps.indexOf(grades.at(-1) as Step)).toBeLessThan(steps.length - 1);
+  });
+
+  it('every cache a pull request restores is saved by some lane of a proven push', () => {
+    // clang-tidy's was not: main's stayed the one of the last unproven push, five days old, and
+    // every pull request linted all 825 files again.
+    const push = planCi({
+      event: 'push',
+      changed: [UNKNOWN_BASE],
+      portable: [UNKNOWN_BASE],
+      releaseOnly: false,
+      proven: true,
+      reach: 'narrow',
+    });
+    const saved: string[] = [];
+    for (const { compiler } of push.dev) saved.push(`ccache-dev-${compiler}`);
+    for (const cache of push.fill) saved.push(`ccache-${cache}`);
+    for (const { suite, runner } of push.portability)
+      if (suite === 'whole') saved.push(`${runner} ccache-dev-clang`);
+    if (push.tidy === '--all') saved.push('tidy');
+    expect(saved.sort()).toEqual([
+      'ccache-asan',
+      'ccache-dev-clang',
+      'ccache-dev-gcc',
+      'ccache-release',
+      'macos-15 ccache-dev-clang',
+      'tidy',
+      'windows-2025 ccache-dev-clang',
+    ]);
+    // The families the jobs restore, by key: no other one.
+    const families = [...ci.matchAll(/restore-keys: (\S.*)$/gm)].map(([, key = '']) =>
+      key.replaceAll('$' + '{{ runner.os }}-', ''),
+    );
+    expect([...new Set(families)].sort()).toEqual([
+      'ccache-$' + '{{ matrix.cache }}-',
+      'ccache-asan-',
+      'ccache-dev-$' + '{{ matrix.compiler }}-',
+      'ccache-dev-clang-',
+      'ccache-release-',
+      'tidy-',
+    ]);
   });
 
   it("a pull request's objects reach its next push, and never main's caches", () => {
@@ -103,11 +164,13 @@ describe('the lanes of a CI run', () => {
     expect(offPulls).toEqual([]);
     // Given after red tests too, and not when nothing was fetched before it.
     const packs = fetches.filter((s) => s.run.includes('handover.ts pack'));
-    expect(packs.map(({ id }) => id)).toEqual(['build', 'sanitizers', 'release', 'tidy', 'tidy']);
+    const lanes = ['build', 'sanitizers', 'release', 'portability', 'tidy', 'tidy'];
+    expect(packs.map(({ id }) => id)).toEqual(lanes);
     const given = "!cancelled() && github.event_name == 'pull_request'";
     for (const pack of packs.slice(0, 3)) expect(pack.if).toBe('$' + `{{ ${given} }}`);
+    expect(packs[3]?.if).toBe('$' + `{{ ${given} && matrix.suite != 'none' }}`);
     // Six shards, one donor: the first carries its verdicts on, the rest only their own.
-    const shards = packs.slice(3).map(({ run, if: when }) => [when, run]);
+    const shards = packs.slice(4).map(({ run, if: when }) => [when, run]);
     const tidyPack =
       'bun run scripts/ci/handover.ts pack build/dev/tidy-cache "$RUNNER_TEMP/handover"';
     expect(shards).toEqual([

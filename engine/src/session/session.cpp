@@ -83,12 +83,16 @@ std::string watch_lines(std::string_view kind, const WatchHealth& watch) {
 Session::Session(WorkspaceRegistry& registry, fs::path default_root, const ProcessInfo& process)
     : registry_(registry), process_(process), default_root_(std::move(default_root)) {}
 
-WorkspaceHost& Session::workspace(std::string_view project_path) {
-    fs::path root = default_root();
-    if (!project_path.empty()) {
-        fs::path named(project_path);
-        root = named.is_relative() ? root / named : named;
+fs::path Session::named_root(std::string_view project_path) const {
+    if (project_path.empty()) {
+        return default_root_;
     }
+    fs::path named(project_path);
+    return named.is_relative() ? default_root_ / named : named;
+}
+
+WorkspaceHost& Session::workspace(std::string_view project_path) {
+    const fs::path root = named_root(project_path);
     std::error_code ec;
     const fs::path real = fs::canonical(root, ec);
     const std::scoped_lock lock(mutex_);
@@ -101,16 +105,6 @@ WorkspaceHost& Session::workspace(std::string_view project_path) {
     WorkspaceHost& host = lease.host();
     leases_.emplace(host.root(), std::move(lease));
     return host;
-}
-
-void Session::set_default_root(fs::path root) {
-    const std::scoped_lock lock(mutex_);
-    default_root_ = std::move(root);
-}
-
-fs::path Session::default_root() const {
-    const std::scoped_lock lock(mutex_);
-    return default_root_;
 }
 
 std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process) {

@@ -15,7 +15,6 @@
 
 namespace {
 
-using ulsp::core::FileId;
 using ulsp::rpc::ErrorCode;
 using ulsp::rpc::Exec;
 using ulsp::rpc::JsonValue;
@@ -162,10 +161,10 @@ TEST(EngineDispatcher, HandlerErrorsMapToTheirCodes) {
     EXPECT_NE(out[1].find("`ulsp report`"), std::string::npos) << out[1];
 }
 
-TEST(EngineDispatcher, OneLaneRunsInArrivalOrder) {
+TEST(EngineDispatcher, OneSerialKeyRunsInArrivalOrder) {
     Harness h(Protocol::lsp);
     make_running(h);
-    std::vector<std::int64_t> seen; // one lane: one writer, no lock needed
+    std::vector<std::int64_t> seen; // one serial key: one writer at a time, no lock needed
     h.dispatcher.add_notification(
         "append",
         [&seen](const JsonValue& params) { seen.push_back(params.require("n").as_int()); },
@@ -181,17 +180,9 @@ TEST(EngineDispatcher, OneLaneRunsInArrivalOrder) {
     }
 }
 
-TEST(EngineDispatcher, DifferentLanesRunConcurrently) {
-    Harness h(Protocol::lsp);
-    make_running(h);
-    std::uint32_t other = 1;
-    while (h.pool.worker_for(FileId{other}) == h.pool.worker_for(FileId{0})) {
-        ++other;
-    }
-    std::mutex mutex;
-    std::condition_variable cv;
-    int arrived = 0;
-    // Each request waits for the other: both answer `true` only if they overlap.
+/// Answers `true` only when two of its calls overlap.
+void add_rendezvous(Harness& h, std::mutex& mutex, std::condition_variable& cv, int& arrived,
+                    MethodOptions options = {}) {
     h.dispatcher.add_request(
         "rendezvous",
         [&](RequestContext& context) {
@@ -201,14 +192,47 @@ TEST(EngineDispatcher, DifferentLanesRunConcurrently) {
             return context.out().boolean(
                 cv.wait_for(lock, wait_limit, [&] { return arrived == 2; }));
         },
-        MethodOptions{Exec::worker,
-                      [](const JsonValue& params) { return params.require("lane").as_uint32(); }});
-    h.send(R"({"jsonrpc":"2.0","id":1,"method":"rendezvous","params":{"lane":0}})");
-    h.send(R"({"jsonrpc":"2.0","id":2,"method":"rendezvous","params":{"lane":)" +
-           std::to_string(other) + "}}");
+        std::move(options));
+}
+
+TEST(EngineDispatcher, DifferentSerialKeysRunConcurrently) {
+    Harness h(Protocol::lsp);
+    make_running(h);
+    std::mutex mutex;
+    std::condition_variable cv;
+    int arrived = 0;
+    add_rendezvous(h, mutex, cv, arrived,
+                   MethodOptions{Exec::worker, [](const JsonValue& params) {
+                                     return params.require("doc").as_uint32();
+                                 }});
+    h.send(R"({"jsonrpc":"2.0","id":1,"method":"rendezvous","params":{"doc":0}})");
+    h.send(R"({"jsonrpc":"2.0","id":2,"method":"rendezvous","params":{"doc":1}})");
     for (const std::string& response : h.out.wait_for(2)) {
         EXPECT_NE(response.find(R"("result":true)"), std::string::npos) << response;
     }
+}
+
+// ADR 0023: the queue key decides a message's workspace. A workspace runs on
+// at most half the pool (here 1 of 2), so its two calls cannot overlap, and
+// the same two calls under two workspaces do.
+TEST(EngineDispatcher, MessagesQueueUnderTheWorkspaceTheirKeyNames) {
+    Harness h(Protocol::mcp, 2);
+    make_running(h);
+    std::vector<std::string> methods;
+    h.dispatcher.set_queue_key([&methods](std::string_view method, const JsonValue& params) {
+        methods.emplace_back(method); // the I/O thread: one caller, no lock needed
+        return std::string(params.require("ws").as_string());
+    });
+    std::mutex mutex;
+    std::condition_variable cv;
+    int arrived = 0;
+    add_rendezvous(h, mutex, cv, arrived);
+    h.send(R"({"jsonrpc":"2.0","id":1,"method":"rendezvous","params":{"ws":"a"}})");
+    h.send(R"({"jsonrpc":"2.0","id":2,"method":"rendezvous","params":{"ws":"b"}})");
+    for (const std::string& response : h.out.wait_for(2)) {
+        EXPECT_NE(response.find(R"("result":true)"), std::string::npos) << response;
+    }
+    EXPECT_EQ(methods, (std::vector<std::string>{"rendezvous", "rendezvous"}));
 }
 
 TEST(EngineDispatcher, LspCancelStopsTheJobAndAnswersRequestCancelled) {

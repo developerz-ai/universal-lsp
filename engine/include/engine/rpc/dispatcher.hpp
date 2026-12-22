@@ -7,9 +7,11 @@
 // and passes the bytes to the `Sink`, which frames and writes them on the I/O
 // strand. The I/O thread itself never runs analysis.
 //
-// Ordering: messages with the same lane key run on the same worker in arrival
-// order — text sync for one document can never overtake itself. Messages with
-// different keys run concurrently; a key defaults to a fresh one per message.
+// Scheduling (ADR 0023): each worker message is queued under the workspace its
+// queue key names, in the pool shared by every session; workspaces take turns
+// and one holds at most half the workers. Messages of one queue with the same
+// serial key run one at a time in arrival order — text sync for one document
+// can never overtake itself. Others run concurrently.
 //
 // Cancellation: `$/cancelRequest` (LSP) and `notifications/cancelled` (MCP)
 // fire the in-flight request's stop token. A cancelled LSP request answers
@@ -22,8 +24,8 @@
 #ifndef ULSP_ENGINE_RPC_DISPATCHER_HPP
 #define ULSP_ENGINE_RPC_DISPATCHER_HPP
 
+#include "engine/core/interactive_pool.hpp"
 #include "engine/core/log.hpp"
-#include "engine/core/thread_pool.hpp"
 #include "engine/rpc/json.hpp"
 #include "engine/rpc/message.hpp"
 #include "engine/rpc/session.hpp"
@@ -50,17 +52,23 @@ enum class Exec : std::uint8_t {
     /// Runs on the I/O thread during `receive`: only lifecycle bookkeeping
     /// that must be ordered with admission (initialize, shutdown, exit, ping).
     io_thread,
-    /// Runs on the interactive pool, on the worker its lane key selects.
+    /// Runs on the interactive pool, queued under its workspace (`QueueKey`).
     worker,
 };
 
-/// Lane key for `Exec::worker`: equal keys share one worker, in arrival order.
-using LaneKey = std::function<std::uint32_t(const JsonValue& params)>;
+/// Serial key for `Exec::worker`: messages of one queue with equal keys run
+/// one at a time, in arrival order.
+using SerialKey = std::function<std::uint32_t(const JsonValue& params)>;
+
+/// The workspace a worker message is about (ADR 0023): the pool's queue for
+/// it. Runs on the I/O thread for every worker message, so it must be cheap
+/// and must not block; it never throws for bad params — the handler reports those.
+using QueueKey = std::function<std::string(std::string_view method, const JsonValue& params)>;
 
 struct MethodOptions {
     Exec exec = Exec::worker;
-    /// Empty: every message gets a fresh key, so independent requests spread.
-    LaneKey lane;
+    /// Empty: no ordering with other messages, so independent requests spread.
+    SerialKey serial;
 };
 
 namespace detail {
@@ -139,6 +147,11 @@ public:
     void add_notification(std::string method, NotificationHandler handler,
                           MethodOptions options = {});
 
+    /// Set before the first `receive`. Unset: every message is queued under "".
+    /// A session whose messages carry serial keys must keep one queue per
+    /// session: order holds within a queue only.
+    void set_queue_key(QueueKey key);
+
     /// I/O thread: one unframed message body.
     void receive(std::string_view body);
 
@@ -189,7 +202,14 @@ private:
                      const std::stop_token& stop, const detail::Reply& reply) noexcept;
     void run_notification(std::string_view name, const Method& method,
                           const JsonValue& params) noexcept;
-    std::uint32_t lane_for(const Method& method, const JsonValue& params);
+
+    /// Where a worker message is queued. Throws ProtocolError from a serial key.
+    struct Route {
+        std::string queue;
+        std::optional<std::uint32_t> serial;
+    };
+
+    Route route(const Method& method, const JsonValue& params) const;
     void cancel(const JsonValue& params);
     void finish_job(const std::optional<RequestId>& id);
     void reject(const detail::Reply& reply, const std::optional<RequestId>& id, ErrorCode code,
@@ -201,7 +221,7 @@ private:
     core::Logger& log_;
     std::unordered_map<std::string, Method> methods_;
     std::function<void()> exit_handler_;
-    std::uint32_t next_lane_ = 0; // I/O thread only
+    QueueKey queue_key_;
 
     mutable std::mutex mutex_;
     std::condition_variable idle_cv_;

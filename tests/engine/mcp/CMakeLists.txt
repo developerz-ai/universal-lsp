@@ -17,6 +17,15 @@ foreach(suite tools conformance budget write memory agent federation)
 endforeach()
 target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
+# ADR 0023 end to end: sessions built by the daemon's own front-end, so each
+# call is queued under the workspace it names.
+ulsp_add_test(engine_mcp_fairness_test
+    SOURCES mcp_fairness_test.cpp
+    LINK    ulsp::daemon
+    LABELS  concurrency)
+target_compile_definitions(engine_mcp_fairness_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
+
 ulsp_add_test(engine_mcp_dz_format_test
     SOURCES dz_format_test.cpp
     LINK    ulsp::index

@@ -48,6 +48,12 @@ ulsp_add_test(engine_daemon_fresh_answers_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
+# A reader whose writer's checkpoints it cannot read: an old daemon after an upgrade.
+ulsp_add_test(engine_daemon_unreadable_writer_test
+    SOURCES unreadable_writer_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+
 # The cap on bulk indexing across workspaces (engine/session/index_slots.hpp).
 ulsp_add_test(engine_daemon_index_slots_test
     SOURCES index_slots_test.cpp

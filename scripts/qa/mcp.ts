@@ -36,6 +36,8 @@ import type { Check } from './smoke-checks.ts';
 
 /** dz contract #8: the runner exits on EOF; budget from the QA plan. */
 const EOF_EXIT_MS = 100;
+/** How long a late exit is waited for, to report how late it was. */
+const EOF_GIVE_UP_MS = 2_000;
 const PROTOCOL = '2025-06-18';
 const INIT_PARAMS: Json = {
   protocolVersion: PROTOCOL,
@@ -265,7 +267,7 @@ export async function mcpRepo(target: Target): Promise<McpReport> {
     const tools = await exerciseTools(c, checks, argCtx, report);
     const target = tools.find((t) => t.name === 'explore') ?? tools[0];
     if (target) await cancellation(c, checks, target.name, argsFor(target.inputSchema, argCtx));
-    const eof = await c.closeAndTimeExit(EOF_EXIT_MS);
+    const eof = await c.closeAndTimeExit(EOF_GIVE_UP_MS);
     checks.add(
       `exit on stdin EOF within ${EOF_EXIT_MS} ms, code 0`,
       eof.ms !== null && eof.ms <= EOF_EXIT_MS && eof.code === 0,

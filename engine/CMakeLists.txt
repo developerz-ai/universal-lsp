@@ -32,8 +32,10 @@ target_link_libraries(ulsp_plugin
 add_library(ulsp_engine
     src/core/arena.cpp
     src/core/cancel.cpp
+    src/core/fair_queue.cpp
     src/core/hash.cpp
     src/core/heap.cpp
+    src/core/interactive_pool.cpp
     src/core/log.cpp
     src/core/private_dir.cpp
     src/core/private_publish.cpp

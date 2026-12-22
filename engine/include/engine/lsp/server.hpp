@@ -51,9 +51,9 @@ struct WorkspaceFolder {
 rpc::MutVal build_capabilities(rpc::MutDoc& out, text::PositionEncoding encoding,
                                std::span<const LanguageTier> tiers);
 
-/// Lane key of a `textDocument/*` message: its document URI. Text sync and
-/// requests on one document share a worker, in arrival order, so a request
-/// always sees every edit sent before it.
+/// Serial key of a `textDocument/*` message: its document URI. Text sync and
+/// requests on one document run one at a time, in arrival order (the
+/// document's lane), so a request always sees every edit sent before it.
 std::uint32_t document_lane(const rpc::JsonValue& params);
 
 class LspServer;

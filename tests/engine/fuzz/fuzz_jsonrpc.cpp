@@ -3,8 +3,8 @@
 // Anything but a clean ProtocolError from the decoder is a finding: a crash,
 // a sanitizer report, a hang, or an escaped exception.
 #include "engine/core/clock.hpp"
+#include "engine/core/interactive_pool.hpp"
 #include "engine/core/log.hpp"
-#include "engine/core/thread_pool.hpp"
 #include "engine/lsp/server.hpp"
 #include "engine/mcp/server.hpp"
 #include "engine/mcp/tools.hpp"

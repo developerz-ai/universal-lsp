@@ -15,6 +15,7 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <string>
 
 namespace ulsp::session {
 
@@ -27,6 +28,13 @@ struct FrontEndContext {
     /// never block on indexing; under dz's 10 s call timeout).
     std::chrono::milliseconds answer_deadline = mcp::default_deadline;
 };
+
+/// The interactive pool's queue for the workspace `root` names (ADR 0023): the
+/// path without `.` and doubled or trailing slashes. The I/O thread computes it
+/// for every message, so it never asks the disk: `..` stays as spelled (after a
+/// symlink only the disk knows its parent), and a root spelled through a
+/// symlink or `..` is a queue of its own. Exposed for its tests.
+std::string queue_of(const std::filesystem::path& root);
 
 /// Builds the front-end for `dispatcher`'s protocol.
 std::unique_ptr<runner::FrontEnd> make_front_end(rpc::Dispatcher& dispatcher,

@@ -3,6 +3,7 @@
 #include "daemon/control_response.hpp"
 #include "daemon/spawn.hpp"
 #include "engine/cache/sweep.hpp"
+#include "engine/core/interactive_pool.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "engine/crash/crash.hpp"
 #include "engine/daemon/footprint.hpp"

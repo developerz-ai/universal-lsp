@@ -1,6 +1,8 @@
 // Ordering is proven with gates (promises the test opens), never with sleeps:
 // a worker is parked on a gate while the test queues work behind it.
+#include "engine/core/interactive_pool.hpp"
 #include "engine/core/thread_pool.hpp"
+#include "pool_gate.hpp"
 
 #include <gtest/gtest.h>
 
@@ -29,59 +31,10 @@ namespace {
 
 using ulsp::core::BackgroundPool;
 using ulsp::core::Cancelled;
-using ulsp::core::FileId;
 using ulsp::core::InteractivePool;
 using ulsp::core::TaskHandle;
-
-/// Parks one worker until `open()`; `started()` blocks until it is parked.
-class Gate {
-public:
-    auto task() {
-        return [this](const std::stop_token&) {
-            started_.set_value();
-            open_future_.wait();
-        };
-    }
-
-    void started() { started_future_.wait(); }
-
-    void open() { open_.set_value(); }
-
-private:
-    std::promise<void> started_;
-    std::shared_future<void> started_future_ = started_.get_future().share();
-    std::promise<void> open_;
-    std::shared_future<void> open_future_ = open_.get_future().share();
-};
-
-/// Blocks until its stop token fires — a task that only ends by cancellation.
-void wait_for_stop(const std::stop_token& stop) {
-    std::mutex mutex;
-    std::condition_variable_any never;
-    std::unique_lock lock(mutex);
-    never.wait(lock, stop, [] { return false; });
-}
-
-TEST(EnginePool, InteractiveLaneRunsInSubmissionOrder) {
-    InteractivePool pool(1);
-    Gate gate;
-    const FileId doc{7};
-    pool.submit(doc, gate.task());
-    gate.started();
-    std::vector<int> order;
-    std::vector<TaskHandle> handles;
-    for (int i = 0; i < 50; ++i) {
-        handles.push_back(
-            pool.submit(doc, [&order, i](const std::stop_token&) { order.push_back(i); }));
-    }
-    gate.open();
-    for (const auto& h : handles) {
-        h.wait();
-    }
-    std::vector<int> expected(50);
-    std::iota(expected.begin(), expected.end(), 0);
-    EXPECT_EQ(order, expected);
-}
+using ulsp::test::Gate;
+using ulsp::test::wait_for_stop;
 
 TEST(EnginePool, BackgroundTakesWindowsOf16LargestFirst) {
     BackgroundPool pool(1);
@@ -127,44 +80,6 @@ TEST(EnginePool, EqualCostsKeepFifoOrderWithinAWindow) {
     EXPECT_TRUE(std::ranges::is_sorted(ran));
 }
 
-TEST(EnginePool, DocumentAlwaysRunsOnTheSameWorker) {
-    InteractivePool pool(4);
-    std::mutex mutex;
-    std::map<std::uint32_t, std::set<std::thread::id>> seen;
-    std::vector<TaskHandle> handles;
-    for (int round = 0; round < 5; ++round) {
-        for (std::uint32_t doc = 0; doc < 32; ++doc) {
-            handles.push_back(pool.submit(FileId{doc}, [&, doc](const std::stop_token&) {
-                const std::scoped_lock lock(mutex);
-                seen[doc].insert(std::this_thread::get_id());
-            }));
-        }
-    }
-    for (const auto& h : handles) {
-        h.wait();
-    }
-    std::set<std::thread::id> all;
-    for (const auto& [doc, threads] : seen) {
-        EXPECT_EQ(threads.size(), 1U) << "doc " << doc;
-        all.insert(threads.begin(), threads.end());
-        EXPECT_EQ(pool.worker_for(FileId{doc}), pool.worker_for(FileId{doc}));
-    }
-    EXPECT_GT(all.size(), 1U) << "32 sequential ids all routed to one worker";
-}
-
-TEST(EnginePool, CancelledBeforeStartNeverRunsAndWaitThrowsCancelled) {
-    InteractivePool pool(1);
-    Gate gate;
-    pool.submit(FileId{1}, gate.task());
-    gate.started();
-    bool ran = false;
-    TaskHandle victim = pool.submit(FileId{1}, [&ran](const std::stop_token&) { ran = true; });
-    victim.cancel();
-    gate.open();
-    EXPECT_THROW(victim.wait(), Cancelled);
-    EXPECT_FALSE(ran);
-}
-
 TEST(EnginePool, RunningTaskObservesCancellation) {
     BackgroundPool pool(2);
     std::promise<void> started;
@@ -188,89 +103,6 @@ TEST(EnginePool, TaskExceptionReachesTheWaiter) {
     EXPECT_THROW(h.wait(), ulsp::core::IoError);
 }
 
-TEST(EnginePool, ShutdownStopsRunningJoinsAndCancelsQueued) {
-    std::promise<void> started;
-    bool finished = false;
-    TaskHandle queued;
-    {
-        InteractivePool pool(1);
-        pool.submit(FileId{3}, [&](const std::stop_token& stop) {
-            started.set_value();
-            wait_for_stop(stop);
-            finished = true;
-        });
-        started.get_future().wait();
-        queued = pool.submit(FileId{3}, [](const std::stop_token&) {});
-    }
-    EXPECT_TRUE(finished); // the destructor joined the worker
-    EXPECT_TRUE(queued.done());
-    EXPECT_THROW(queued.wait(), Cancelled);
-}
-
-TEST(EnginePool, ShutdownCompletesQueuedHandlesBeforeRunningStopCallbacks) {
-    std::promise<void> started;
-    TaskHandle queued;
-    bool queued_cancelled = false;
-    std::latch callback_ran(1);
-    {
-        InteractivePool pool(1);
-        pool.submit(FileId{3}, [&](const std::stop_token& stop) {
-            // Runs on the destroying thread, inside the stop request.
-            const std::stop_callback on_stop(stop, [&] {
-                try {
-                    queued.wait();
-                } catch (const Cancelled&) {
-                    queued_cancelled = true;
-                }
-                callback_ran.count_down();
-            });
-            started.set_value();
-            callback_ran.wait(); // parked until on_stop ran: it cannot be unregistered first
-        });
-        started.get_future().wait();
-        queued = pool.submit(FileId{3}, [](const std::stop_token&) {});
-    }
-    EXPECT_TRUE(queued_cancelled);
-}
-
-TEST(EnginePool, ShutdownCompletesEveryLanesQueueBeforeAnyStopCallback) {
-    std::latch started(2);
-    std::latch callback_ran(1);
-    TaskHandle queued;
-    bool queued_cancelled = false;
-    {
-        InteractivePool pool(2);
-        // The destructor visits lanes in index order: the waiting callback is on lane 0.
-        FileId first{0};
-        while (pool.worker_for(first) != 0) {
-            first = FileId{first.value() + 1};
-        }
-        FileId second{0};
-        while (pool.worker_for(second) != 1) {
-            second = FileId{second.value() + 1};
-        }
-        pool.submit(first, [&](const std::stop_token& stop) {
-            const std::stop_callback on_stop(stop, [&] {
-                try {
-                    queued.wait(); // queued behind a lane-1 task that only ends on stop
-                } catch (const Cancelled&) {
-                    queued_cancelled = true;
-                }
-                callback_ran.count_down();
-            });
-            started.count_down();
-            callback_ran.wait();
-        });
-        pool.submit(second, [&](const std::stop_token& stop) {
-            started.count_down();
-            wait_for_stop(stop);
-        });
-        started.wait();
-        queued = pool.submit(second, [](const std::stop_token&) {});
-    }
-    EXPECT_TRUE(queued_cancelled);
-}
-
 TEST(EnginePool, ATaskWaitingOnWorkItSubmittedDuringShutdownDoesNotHang) {
     std::promise<void> started;
     bool cleanup_cancelled = false;
@@ -290,27 +122,6 @@ TEST(EnginePool, ATaskWaitingOnWorkItSubmittedDuringShutdownDoesNotHang) {
         started.get_future().wait();
     }
     EXPECT_TRUE(cleanup_cancelled);
-}
-
-TEST(EnginePool, ShutdownStopsEveryLaneBeforeJoiningAny) {
-    std::latch both_stopped(2);
-    std::latch both_started(3);
-    {
-        InteractivePool pool(2);
-        FileId other{1};
-        while (pool.worker_for(other) == pool.worker_for(FileId{0})) {
-            other = FileId{other.value() + 1};
-        }
-        for (const FileId doc : {FileId{0}, other}) {
-            pool.submit(doc, [&](const std::stop_token& stop) {
-                both_started.count_down();
-                wait_for_stop(stop);
-                both_stopped.arrive_and_wait(); // needs the other lane stopped too
-            });
-        }
-        both_started.arrive_and_wait();
-    }
-    SUCCEED(); // reaching here is the assertion: destruction did not deadlock
 }
 
 TEST(EnginePool, SubmittingDuringShutdownIsCancelledNotRun) {
@@ -345,7 +156,6 @@ TEST(EnginePool, EmptyHandleWaitIsAnInvariantError) {
 }
 
 TEST(EnginePool, ZeroThreadsIsAnInvariantError) {
-    EXPECT_THROW(InteractivePool{0}, ulsp::core::InvariantError);
     EXPECT_THROW(BackgroundPool{0}, ulsp::core::InvariantError);
 }
 
@@ -377,7 +187,8 @@ TEST(EnginePool, NormalPriorityThreadsKeepTheCallersPriority) {
     InteractivePool interactive(1);
     ThreadPriority seen;
     interactive
-        .submit(FileId{1}, [&seen](const std::stop_token&) { seen = this_thread_priority(); })
+        .submit("", std::nullopt,
+                [&seen](const std::stop_token&) { seen = this_thread_priority(); })
         .wait();
     EXPECT_EQ(seen.nice, caller.nice);
     EXPECT_EQ(seen.ioprio, caller.ioprio);

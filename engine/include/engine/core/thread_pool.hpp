@@ -1,10 +1,9 @@
-// The engine's two worker pools (docs/engine/concurrency.md, spec §6.3–6.4).
-//   InteractivePool — one FIFO lane per worker; a document is routed to the
-//     same worker every time (sticky), so its syntax tree needs no lock.
+// The engine's background pool and the task plumbing both pools share
+// (docs/engine/concurrency.md, spec §6.3–6.4). The interactive pool, which
+// queues per workspace, is interactive_pool.hpp.
 //   BackgroundPool  — one shared FIFO; workers take it in windows of 16 tasks,
 //     largest estimated cost first (LPT), so one huge file queued last does
 //     not become the tail every other worker idles behind.
-// FIFO per pool, deliberately: no cross-session fairness (CLAUDE.md, rejected).
 //
 // Threads are `std::jthread`, joined on destruction; never detached. A task is
 // `void(std::stop_token)`; its token fires on `TaskHandle::cancel()` and on
@@ -14,7 +13,6 @@
 #define ULSP_ENGINE_CORE_THREAD_POOL_HPP
 
 #include "engine/core/error.hpp"
-#include "engine/core/strong_id.hpp"
 
 #include <condition_variable>
 #include <cstddef>
@@ -100,12 +98,12 @@ QueuedTask make_task(F&& fn, std::uint64_t cost) {
     return task;
 }
 
-/// A queue and the threads that drain it. LPT windows only for the background lane.
+/// The background pool's queue and the threads that drain it, in LPT windows.
 class Lane {
 public:
     static constexpr std::size_t lpt_window = 16;
 
-    Lane(std::size_t threads, bool lpt, Priority priority = Priority::normal);
+    Lane(std::size_t threads, Priority priority);
     /// `cancel()`, then join.
     ~Lane();
     Lane(const Lane&) = delete;
@@ -121,24 +119,20 @@ public:
     /// Nothing runs under the lock. A stop callback runs on this thread, so it
     /// may wait on a queued handle (already completed by phase one) but never
     /// on a running task that ends only on stop — the same rule as for any
-    /// `request_stop()`, `TaskHandle::cancel()` included. Idempotent. A pool
-    /// with several lanes runs each phase across all of them before the next
-    /// and joins none until both are done, so task bodies on different lanes
-    /// may wait for each other.
+    /// `request_stop()`, `TaskHandle::cancel()` included. Idempotent.
     void cancel();
-    /// Phase one: refuses new work, completes every queued handle as `Cancelled`.
-    void cancel_queued();
-    /// Phase two: fires the running tasks' stop tokens and wakes idle workers.
-    void stop_running();
 
     /// True on one of this lane's worker threads.
     bool owns_this_thread() const noexcept;
 
 private:
+    /// Phase one: refuses new work, completes every queued handle as `Cancelled`.
+    void cancel_queued();
+    /// Phase two: fires the running tasks' stop tokens and wakes idle workers.
+    void stop_running();
     void work(const std::stop_token& stop, std::size_t slot);
     std::optional<QueuedTask> pop_locked();
 
-    const bool lpt_;
     std::mutex mutex_;
     std::condition_variable_any ready_;
     bool stopping_ = false;
@@ -152,41 +146,6 @@ private:
 };
 
 } // namespace detail
-
-class InteractivePool {
-public:
-    explicit InteractivePool(std::size_t threads);
-
-    /// Cancels every lane, then joins them: a lane joined before the others
-    /// were stopped would wait on tasks that only end by cancellation.
-    ~InteractivePool();
-    InteractivePool(const InteractivePool&) = delete;
-    InteractivePool& operator=(const InteractivePool&) = delete;
-    InteractivePool(InteractivePool&&) = delete;
-    InteractivePool& operator=(InteractivePool&&) = delete;
-
-    /// Runs `fn` on the worker that owns `document` — always the same one.
-    template <class F>
-    TaskHandle submit(FileId document, F&& fn) {
-        auto task = detail::make_task(std::forward<F>(fn), 0);
-        TaskHandle handle = detail::handle_for(task);
-        lanes_[worker_for(document)]->push(std::move(task));
-        return handle;
-    }
-
-    std::size_t worker_for(FileId document) const noexcept;
-
-    std::size_t size() const noexcept { return lanes_.size(); }
-
-    /// Has every worker hand its free heap back, once it has nothing to do.
-    /// What another thread frees of a worker's heap (a workspace unloaded, its
-    /// snapshots decoded here) stays resident until that worker's allocator
-    /// runs again, and an idle worker's never does. Returns at once.
-    void release_free_heaps();
-
-private:
-    std::vector<std::unique_ptr<detail::Lane>> lanes_;
-};
 
 class BackgroundPool {
 public:

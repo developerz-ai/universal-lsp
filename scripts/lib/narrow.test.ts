@@ -75,7 +75,7 @@ describe('narrowToFiles', () => {
     expect(ids(['engine/src/core/error.cpp', 'scripts/lib/pool.ts', 'README.md'])).toEqual([
       'bun install --frozen-lockfile',
       'bun run scripts/format.ts --check engine/src/core/error.cpp',
-      'bunx --no-install biome check --no-errors-on-unmatched scripts/lib/pool.ts',
+      'bunx --no-install biome check --no-errors-on-unmatched scripts/lib/pool.ts README.md',
       'bun run scripts/lint/index.ts',
       'bun run scripts/script-tests.ts scripts/lib/pool.test.ts --parallel=4 --timeout 60000',
       'bun run scripts/script-test-budget.ts',
@@ -98,8 +98,14 @@ describe('narrowToFiles', () => {
     expect(ids(['biome.json'])).toContain('bunx --no-install biome check .');
   });
 
+  it('checks markdown with biome, which formats its tables', () => {
+    expect(ids(['CLAUDE.md'])).toContain(
+      'bunx --no-install biome check --no-errors-on-unmatched CLAUDE.md',
+    );
+  });
+
   it('drops the format, lint, script-test and script-budget steps when nothing given is theirs', () => {
-    expect(ids(['README.md'])).toEqual([
+    expect(ids(['LICENSE'])).toEqual([
       'bun install --frozen-lockfile',
       'bun run scripts/lint/index.ts',
     ]);

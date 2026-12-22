@@ -120,18 +120,46 @@ directory, the process holding `flock(writer.lock)` writes checkpoints; every ot
 is a reader: it never writes, integrates only what its own requests need, reloads
 when the checkpoint's identity changes (inotify on the cache dir, stat otherwise),
 and takes the lock over when the writer exits — however it exits. A draining old
-daemon beside its replacement is the same case.
+daemon beside its replacement is the same case, with one difference: its checkpoints
+are in its own version's format, which the new binary refuses. A reader whose cache was
+refused indexes on its own instead of waiting for them, does not reopen the ones that
+follow, and when the old daemon leaves writes from the index it built
+(`unreadable_writer_test.cpp`). Before, it held what its requests had pulled in, 47 of
+2,737 files in the soak, for as long as an old session lived.
 
-## Scheduling: FIFO, deliberately
+## Scheduling: FIFO, per workspace
 
-Request scheduling within each worker pool is plain first-in-first-out, with no
-cross-session priority or fairness logic.
+Every session's requests run on one interactive pool (`core::InteractivePool`, one
+worker per core), queued per workspace ([ADR 0023](../architecture/decisions/0023-per-workspace-fair-queueing.md)):
 
-**This is a documented, accepted simplification, not an oversight.** A large burst
-from one aggressive agent session _can_ measurably delay another session's
-interactive request, including a human's. The cheap refinement, if real usage
-demands it, is a two-queue split — currently-focused-document requests versus
-everything else — not a multi-level fairness scheduler.
+- **A queue per workspace.** An MCP call is queued under the root its `projectPath`
+  names (else the session's working directory), as spelled: the I/O thread computes it
+  per message and never touches the disk or waits for a worker's lock, so a root named
+  through a symlink or with `..` is a queue of its own. An LSP session is one queue,
+  under the first folder it initialized: a document's messages are ordered within one
+  queue only.
+- **Turns.** A free worker takes the next request of the next workspace with one that
+  may run, and that workspace goes to the back of the line.
+- **A cap.** One workspace runs on at most half the workers (at least one). Its
+  further requests wait in its own queue, not on a worker, however many sessions ask
+  — even when nothing else is queued: a workspace that took every idle worker would
+  leave the next workspace's request to wait for one.
+- **FIFO within a workspace.** No priority classes, no per-session shares. One
+  document's messages (`didChange`, then the hover that needs it) never run two at
+  once and start in arrival order, on whichever worker is free.
+
+A request that waits for its workspace (a load, demand indexing, a reload, `settle`)
+still waits on its worker, up to the 8 s answer deadline; the cap is what keeps those
+waits from reaching another workspace. Pinned in-process by
+`engine_mcp_fairness_test` (twelve sessions whose workspace never finishes loading,
+and a warm workspace answered beside them as it is alone) and by the order tests of
+`engine_fair_queue_test`.
+
+The daemon soak measured what the old round-robin lanes cost and what this changed
+([results](../research/2026-12-daemon-soak.md#fairness-one-workspaces-waits-are-every-workspaces-tail)):
+an aggressive session on a warm workspace doubles its neighbours' median and leaves
+their tail alone; requests waiting for an indexing workspace used to fill every lane,
+and a 1 ms question about another repository waited 7.6 s (p90).
 
 ## Federation
 

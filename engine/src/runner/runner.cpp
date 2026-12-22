@@ -1,5 +1,6 @@
 #include "engine/runner/runner.hpp"
 
+#include "engine/core/interactive_pool.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "engine/rpc/dispatcher.hpp"
 #include "runner/parent_watch.hpp"

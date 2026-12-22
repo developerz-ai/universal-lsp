@@ -5,7 +5,8 @@
  * `portability` job runs the rest on a pull request or on main.
  *
  *   bun run scripts/release/native-build.ts --target darwin-arm64|darwin-x64|windows-x64
- *   bun run scripts/release/native-build.ts --graph-lite | --windows-dev | --macos-dev
+ *   bun run scripts/release/native-build.ts --graph-lite
+ *   bun run scripts/release/native-build.ts --windows-dev|--macos-dev [build|test <suite> <shard>]
  *
  * `--target` configures and builds the `release-static` preset, stages the
  * binary and its symbols (macOS: a .dSYM, then strip and ad-hoc re-sign), and
@@ -15,9 +16,10 @@
  * `--graph-lite` builds graph-lite standalone with the same toolchain: the PR
  * lane's cheap portability check (ci.yml `portability`).
  *
- * `--windows-dev` and `--macos-dev` build the `dev` preset with that toolchain
- * and run the whole suite: the engine's tests off Linux (ci.yml `portability`, and
- * release.yml `macos`).
+ * `--windows-dev` and `--macos-dev` build the `dev` preset with that toolchain and run the
+ * whole suite: the engine's tests off Linux (release.yml `macos`). ci.yml's `portability` takes
+ * the two halves apart and names what of it one cell does: `build platform 1/2`, then
+ * `test platform 1/2` (scripts/suite-shard.ts; `whole` is every suite).
  *
  * WINDOWS TOOLCHAIN: the clang that ships inside the Visual Studio install the
  * build links against, never a separately installed LLVM. The MSVC STL refuses a
@@ -53,21 +55,44 @@ export const VS_COMPONENTS = [
   'Microsoft.VisualStudio.Component.VC.Llvm.Clang',
 ];
 
+/** What of the engine's suite one cell builds or runs. */
+export interface Part {
+  phase: 'build' | 'test';
+  suite: 'platform' | 'whole';
+  shard: string;
+}
+
 export type Mode =
   | { kind: 'target'; target: NativeTarget }
-  | { kind: 'graph-lite' | 'windows-dev' | 'macos-dev' };
+  | { kind: 'graph-lite' }
+  | { kind: 'windows-dev' | 'macos-dev'; parts: Part[] };
+
+const WHOLE: Part[] = [
+  { phase: 'build', suite: 'whole', shard: '1/1' },
+  { phase: 'test', suite: 'whole', shard: '1/1' },
+];
 
 export function parseArgs(argv: string[]): Mode {
   if (argv.length === 1 && argv[0] === '--graph-lite') return { kind: 'graph-lite' };
-  if (argv.length === 1 && argv[0] === '--windows-dev') return { kind: 'windows-dev' };
-  if (argv.length === 1 && argv[0] === '--macos-dev') return { kind: 'macos-dev' };
+  if (argv[0] === '--windows-dev' || argv[0] === '--macos-dev') {
+    const kind = argv[0] === '--windows-dev' ? 'windows-dev' : 'macos-dev';
+    if (argv.length === 1) return { kind, parts: WHOLE };
+    const [, phase, suite, shard = ''] = argv;
+    if (
+      argv.length === 4 &&
+      (phase === 'build' || phase === 'test') &&
+      (suite === 'platform' || suite === 'whole') &&
+      /^\d+\/\d+$/.test(shard)
+    )
+      return { kind, parts: [{ phase, suite, shard }] };
+  }
   if (argv.length === 2 && argv[0] === '--target') {
     const target = argv[1] as NativeTarget;
     if (NATIVE_TARGETS.includes(target)) return { kind: 'target', target };
     throw new Error(`--target '${argv[1]}': expected one of ${NATIVE_TARGETS.join(', ')}`);
   }
   throw new Error(
-    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite | --windows-dev | --macos-dev (got: ${argv.join(' ') || 'nothing'})`,
+    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite | --windows-dev|--macos-dev [build|test platform|whole <index>/<total>] (got: ${argv.join(' ') || 'nothing'})`,
   );
 }
 
@@ -246,41 +271,60 @@ export function windowsDevEnvironment(
   };
 }
 
-async function windowsDev(): Promise<void> {
-  const problem = hostProblem('windows-x64', process.platform, process.arch);
-  if (problem) throw new Error(problem);
-  const env = windowsDevEnvironment(await windowsToolchain(), availableParallelism());
-  await stream(['cmake', '--preset', 'dev'], env);
-  await stream(['cmake', '--build', '--preset', 'dev'], env);
-  // Fail if the Windows persistence tests were never registered. Exclude
-  // them from the second pass so every registered test still runs only once.
-  const persistence = '^graph_lite_persistence_windows_test\\.';
-  await stream(['ctest', '--preset', 'dev', '-R', persistence], env);
-  await stream(['ctest', '--preset', 'dev', '-E', persistence], env);
-}
-
-/**
- * The dev build and its whole suite on macOS: the one host where the FSEvents
- * watcher, the launchd pack and Apple's linker are what the tests run against.
- */
-async function macosDev(): Promise<void> {
+/** The environment of the `dev` preset's build and suite on this machine. */
+async function devEnvironment(kind: 'windows-dev' | 'macos-dev') {
+  const workers = availableParallelism();
+  if (kind === 'windows-dev') {
+    const problem = hostProblem('windows-x64', process.platform, process.arch);
+    if (problem) throw new Error(problem);
+    return windowsDevEnvironment(await windowsToolchain(), workers);
+  }
   if (process.platform !== 'darwin') {
     throw new Error(`--macos-dev runs on macOS; this host is ${process.platform}`);
   }
-  const env = { ...(await toolchain()), CTEST_PARALLEL_LEVEL: String(availableParallelism()) };
-  await stream(['cmake', '--preset', 'dev'], env);
-  // -k 0: the runner is dear, so one run names every file that does not compile.
-  await stream(['cmake', '--build', '--preset', 'dev', '--', '-k', '0'], env);
-  await stream(['ctest', '--preset', 'dev'], env);
+  const env = await toolchain();
+  // ccache knows a compiler by its file's size and time. /usr/bin/c++ is a stub that stays as it
+  // is when the Xcode behind it changes, so it is known here by what it says it is.
+  const version = (await capture(['c++', '--version'], env)).trim();
+  return {
+    ...env,
+    CCACHE_COMPILERCHECK: `string:${version}`,
+    CTEST_PARALLEL_LEVEL: String(workers),
+  };
+}
+
+/** The suites that must be there on Windows whatever the shard: a plan without them tests nothing. */
+const WINDOWS_ONLY = 'graph_lite_persistence_windows_test';
+
+/**
+ * The dev build and its suite on macOS or Windows: the hosts where the FSEvents watcher, the
+ * launchd pack, the named pipes and each system's linker are what the tests run against.
+ */
+async function devSuite(kind: 'windows-dev' | 'macos-dev', parts: Part[]): Promise<void> {
+  const env = await devEnvironment(kind);
+  for (const { phase, suite, shard } of parts) {
+    const driver = ['bun', 'run', 'scripts/suite-shard.ts', phase, 'dev', shard];
+    if (suite === 'platform') driver.push('--platform');
+    if (phase === 'build') {
+      await stream(['cmake', '--preset', 'dev'], env);
+      const registered = await Bun.file(
+        join(REPO_ROOT, 'build/dev/tests/graph-lite/CTestTestfile.cmake'),
+      ).text();
+      if (kind === 'windows-dev' && !registered.includes(WINDOWS_ONLY))
+        throw new Error(`tests/graph-lite/CMakeLists.txt registers no ${WINDOWS_ONLY} on Windows`);
+      // The runner is dear: one run names every file that does not compile.
+      driver.push('--keep-going');
+    }
+    await stream(driver, env);
+  }
 }
 
 if (import.meta.main) {
   try {
     const mode = parseArgs(process.argv.slice(2));
     if (mode.kind === 'target') await buildTarget(mode.target);
-    else if (mode.kind === 'windows-dev') await windowsDev();
-    else if (mode.kind === 'macos-dev') await macosDev();
-    else await buildGraphLite();
+    else if (mode.kind === 'graph-lite') await buildGraphLite();
+    else await devSuite(mode.kind, mode.parts);
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err));
     process.exit(1);

@@ -372,6 +372,9 @@ target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::zstd vendor::sqlite)
+ulsp_precompile(ulsp_index
+    algorithm chrono filesystem format functional map string string_view unordered_map vector
+    engine/index/index_snapshot.hpp)
 if(WIN32)
     target_sources(ulsp_index PRIVATE src/cache/marker_win.cpp)
     target_link_libraries(ulsp_index PRIVATE ntdll)

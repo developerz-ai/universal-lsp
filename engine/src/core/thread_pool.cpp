@@ -24,6 +24,8 @@
 #endif
 #if defined(__linux__)
 #include <sys/syscall.h>
+#elif defined(__APPLE__)
+#include <pthread/qos.h>
 #endif
 
 namespace ulsp::core {
@@ -87,7 +89,10 @@ void lower_this_thread() noexcept {
     }
     ::syscall(SYS_ioprio_set, ioprio_who_process, tid, ioprio_best_effort_lowest);
 #elif defined(__APPLE__)
-    ::setpriority(PRIO_DARWIN_THREAD, 0, PRIO_DARWIN_BG); // CPU and I/O both throttled
+    // The lowest place in the default class. Not PRIO_DARWIN_BG, nor the utility class: the
+    // kernel makes each disk read of theirs wait (85 ms, 40 ms) while anything else on the
+    // machine reads, and a first question beside a build waited 90 s for 1500 files.
+    ::pthread_set_qos_class_self_np(QOS_CLASS_DEFAULT, QOS_MIN_RELATIVE_PRIORITY);
 #elif defined(_WIN32)
     ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 #endif

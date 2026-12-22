@@ -125,9 +125,18 @@ private:
 /// The items of one type, by value, folded one operation at a time; linear in the
 /// operations: an operation finds the items of a value by index. Items are kept by their
 /// exact spelling; an update or removal reaches the spellings that differ in case only
-/// as `maybe`, through the case-folded index: MSBuild may match them on Windows.
+/// as `maybe` (MSBuild may match them on Windows), noted once for all of them and applied
+/// when each is next read.
 class ItemFold {
 public:
+    ItemFold() = default;
+    ~ItemFold() = default;
+    // Entries point into `any_case_`: a move keeps its nodes, a copy would not.
+    ItemFold(ItemFold&&) = default;
+    ItemFold& operator=(ItemFold&&) = default;
+    ItemFold(const ItemFold&) = delete;
+    ItemFold& operator=(const ItemFold&) = delete;
+
     /// `op` acting on the items of the value spelt `value`; `names`: whether its value
     /// (its excludes counted) names them. Its condition is counted here.
     void act(const ItemOp& op, std::string_view value, Tri names);
@@ -150,9 +159,10 @@ public:
     }
 
 private:
-    /// How many operations of unknown values (each kind) acted so far: an index entry
-    /// applies those it has not seen when it is next read (all of them only ever turn
-    /// a state toward maybe, in any order to the same end).
+    /// How many operations that may name an entry's items, or not, acted so far, of each
+    /// kind: those of unknown values, and those of its value in another case. An entry
+    /// applies the ones it has not seen when it is next read (all of them only ever turn a
+    /// state toward maybe, in any order to the same end).
     struct Marks {
         std::uint32_t remove = 0;
         std::uint32_t off = 0; // an update that may turn it off
@@ -164,13 +174,19 @@ private:
     struct Entry {
         ItemStates states;
         Marks seen;
+        /// The operations on this value in any case, and those of them seen; null for `any_`.
+        const Marks* in_any_case = nullptr;
+        Marks seen_in_any_case;
     };
 
+    static void note(Marks& marks, const ItemOp& op) noexcept;
+    static void catch_up(ItemStates& states, Marks& seen, const Marks& marks);
     void settle(Entry& e) const;
     Entry& entry(std::string_view value);
 
-    std::unordered_map<std::string, Entry> by_value_;                     // exact spelling
-    std::unordered_map<std::string, std::vector<std::string>> spellings_; // folded: exact
+    std::unordered_map<std::string, Entry> by_value_; // exact spelling
+    /// By case-folded value, of the values that have an entry. Entries point into it.
+    std::unordered_map<std::string, Marks> any_case_;
     Entry any_;
     Marks marks_;
 };

@@ -45,8 +45,10 @@ pool from the memory this process may use: the tightest cgroup cap, else the
 machine's RAM less 1 GiB (`scripts/lib/mem-budget.ts`). The gate's other process
 pools (clang-format, clang-tidy and the query-cost callgrind run) use the same
 memory-derived `aux` count. `bin/check` prints the plan, including `aux`, first.
-It does not know about other builds on the machine. For four worktrees on
-32 GB, give each its share, or set one level by hand; what you set always wins:
+`bin/dev` also hands ninja the core count as a load limit (`-l`): while other worktrees keep
+the machine busier than that, a build starts no second compiler. Memory it cannot see: for
+four worktrees on 32 GB, give each its share, or set one level by hand; what you set always
+wins:
 
 ```bash
 ULSP_MEMORY_BUDGET_MIB=8192 bin/check
@@ -152,14 +154,30 @@ the objects, so a fresh worktree's first build is ~97% hits. Two consequences:
 - A compile definition holding an absolute path (`-DFIXTURE_DIR="/home/…"`) makes
   that one translation unit miss in every other checkout. Three do today.
 
-The test suites share one precompiled `gtest.h`. Clang omits header timestamps
-from that artifact so a cache hit remains usable across worktrees. Ninja still
-tracks the header dependencies. Links run at most one per 2 GB of RAM so a small
-box does not swap.
+**A Debug tree links shared libraries** (`cmake/LibraryType.cmake`): `ulsp_engine`,
+`ulsp_analysis`, `ulsp_index` and the rest, the grammars in one `ulsp_grammars`, the vendored
+code. Linked statically, each of some 150 test binaries held its own copy of all of it: 26 GB
+a tree, and one edited engine file relinked every one. Shared, a tree is about 5 GB and the
+edit relinks one library; no suite links again, because a binary depends on its own objects
+only (`CMAKE_LINK_DEPENDS_NO_SHARED`). A library that uses a symbol of one it does not link
+fails its own link (`-z defs`), so a layer that reaches up shows at once. A library calls its
+own functions directly (`-Bsymbolic-functions`): through ELF's call table, tests that live in
+the analysis cost 40% more. Release, perf, bench
+and fuzz trees link statically: they ship, or are measured. `-DBUILD_SHARED_LIBS=OFF` gives a
+static Debug tree.
+
+**Most of a compile is headers, most of them ours.** `ulsp_precompile(<target> <headers…>)`
+(`cmake/BuildSpeed.cmake`) parses the ones nearly every file includes once: `file_facts.hpp`
+for the analysis, `index_snapshot.hpp` for the index, and per layer for the test suites
+(`ulsp_test_pch`, `tests/CMakeLists.txt`). It takes 25-43% off a file. Add a header there only
+when most files of the target include it: an edit to it rebuilds the target. The release build
+and clang-tidy compile without any of it, so a file still has to include what it uses. Clang
+omits header timestamps from the artifact so a cache hit remains usable across worktrees.
+Links run at most one per 2 GB of RAM so a small box does not swap.
 
 **The cache must hold every branch you build.** ccache's own default is 5 GiB, less than two
-branches' trees: `bin/check` and `bin/dev` raise it to 20 GB for their builds unless you chose
-a size (`scripts/lib/ccache-size.ts`). With `CCACHE_DIR` set, ccache reads
+branches' trees: the launcher raises it to 20 GB for every build of this repo, a bare
+`cmake --build` too, unless you chose a size. With `CCACHE_DIR` set, ccache reads
 `$CCACHE_DIR/ccache.conf` and not `~/.config/ccache/ccache.conf`: a size written in the
 latter then does nothing. `ccache --show-config | grep max_size` says which one counts.
 
@@ -189,17 +207,18 @@ the instructions each function runs, under callgrind.
 each kind of change), and every other job follows its outputs. Minutes are billed per job,
 rounded up; nothing runs on a schedule.
 
-| The run is for                                 | It runs                                                                         |
-| ---------------------------------------------- | ------------------------------------------------------------------------------- |
-| a docs-only change                             | detect, the guards, the aggregate                                               |
-| a pull request that builds                     | + clang dev suite, 3 ASan shards, the release build, clang-tidy as needed       |
-| … naming a Windows-only source                 | + the Windows engine suite                                                      |
-| … touching graph-lite                          | + the Windows engine suite, graph-lite standalone on macOS                      |
-| … changing the build (CMake, third-party pins) | + the Windows engine suite, graph-lite standalone and the engine suite on macOS |
-| … naming code macOS runs differently           | + the engine suite on macOS                                                     |
-| its merge to `main`, same tree                 | + gcc dev suite, Windows (if the PR had none), and the objects of the caches    |
-| any other push to `main`                       | everything, both compilers, clang-tidy on every source                          |
-| a release PR, and its merge                    | detect, the guards, the aggregate                                               |
+| The run is for                             | It runs                                                                       |
+| ------------------------------------------ | ----------------------------------------------------------------------------- |
+| a docs-only change                         | detect, the guards, the aggregate                                             |
+| a pull request that builds                 | + clang dev suite, 4 ASan shards, the release build, clang-tidy as needed     |
+| … with most of the engine to compile again | the same in more jobs: 2 dev shards, 5 ASan, 2 for each cell below            |
+| … naming a Windows-only source             | + the suites that may differ there, on Windows                                |
+| … naming code macOS runs differently       | + the same on macOS                                                           |
+| … touching graph-lite                      | + Windows, and graph-lite standalone on both                                  |
+| … changing how everything is built         | + both, and graph-lite standalone on both                                     |
+| its merge to `main`, same tree             | gcc dev suite, all of Windows, all of macOS if the PR ran it, and every cache |
+| any other push to `main`                   | everything, both compilers, clang-tidy on every source                        |
+| a release PR, and its merge                | detect, the guards, the aggregate                                             |
 
 Where the shortcuts come from, and what holds them:
 
@@ -224,39 +243,64 @@ Where the shortcuts come from, and what holds them:
   its own objects (`fill`, which waits for the guards and which `Aggregate CI` does not wait for).
 - **No lane starts before the guards are green.** They take half a minute. Waiting for the
   build as well would start the longest lane minutes later on every green run.
+- **Every cache a pull request reads is refreshed by every merge**, proven or not
+  (`scripts/ci-lanes.test.ts`). clang-tidy's was not: main's stayed that of its last unproven
+  push, five days old, and each pull request linted all 821 files again. A merge now lints what
+  it brought. macOS's objects are the exception: only a merge that ran macOS refreshes them.
 - **The archives hold one build.** `main` trims each ccache to the objects its build used
   before it saves it. Untrimmed, every archive sat at its cap and three generations of them
   filled the repository's 10 GB.
 - **clang-tidy shards are planned from what is left to lint**, at most six, balanced by
   `scripts/lib/tidy-costs.json`. An all-cached run used to start six jobs of 30 s each. CI
   passes `--enforced`: only the checks that can fail the run. When the shards drift more than
-  a minute or two apart, refresh the table from two or more full runs:
+  a minute or two apart, refresh the table from two or more full runs (a test fails once it
+  misses a fifth of the files):
   `(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/tidy-costs.ts`.
 - **A clean clang-tidy verdict is replayed** while every input is byte-identical: the binary,
   `.clang-tidy`/`.clang-format`, the compile flags and each header the last run opened
-  (`scripts/lib/tidy-cache.ts`). A failure is never cached. Suspect a stale hit:
+  (`scripts/lib/tidy-cache.ts`). A header has the flags of a source beside it
+  (`scripts/lib/tidy-db.ts`), so a new test no longer costs every header its verdict. A failure
+  is never cached. Suspect a stale hit:
   `rm -rf build/dev/tidy-cache`.
-- **The ASan suite is sharded by test binary**, the dev suite not at all: see
-  [testing.md](testing.md). When the shards' Test steps drift more than a minute apart:
-  `gh run view <id> --log | bun run scripts/asan-costs.ts`.
-- **A Windows break in shared code shows on the push to `main`**, not on the PR: the cell is 8-20
-  minutes. `WINDOWS_SOURCE` and `MACOS_SOURCES` in `scripts/lib/affected.ts` say which files
-  bring the cells to a pull request; `scripts/ci-portability.test.ts` holds both lists
-  against the code.
+- **The suites are sharded by test binary** (see [testing.md](testing.md)), into more jobs when
+  over 40 sources are to compile again. The clang-tidy plan counts them: a verdict and an object
+  are made from the same bytes (`reachOf`, `SHARDS` in `scripts/lib/ci-plan.ts`). When the
+  shards' Test steps drift more than a minute apart:
+  `(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/suite-costs.ts`.
+- **macOS and Windows on a pull request** run for code that names them, and for a change of how
+  everything is built. A `CMakeLists.txt` that lists one more source or suite is no such change,
+  nor is a `ci.yml` whose `portability` job stays what it was (`scripts/lib/portable-change.ts`
+  reads both sides). They leave out the suites that say the same on every system, which run on
+  `main`. `WINDOWS_SOURCE`, `MACOS_SOURCES` and `PLATFORM_SUITES` say which is which;
+  `scripts/ci-portability.test.ts` holds each against the code.
+- **A Windows break in shared code shows on the push to `main`**, not on the PR.
 
-Billed minutes and wall time, medians over 52 runs of 2026-12-16, replayed step by step
-through the new layout. **The second numbers are arithmetic, not measured runs**: read the
-next 20 runs (`bun run scripts/ci-minutes.ts`) before trusting them.
+Measured, from the logs of five runs of 2026-12-21 and 22, before the present layout:
 
-| A run for                                   | Minutes    | Wall, min    |
-| ------------------------------------------- | ---------- | ------------ |
-| docs only                                   | 3 → 3      | 1.1 → 1.1    |
-| engine PR, few objects changed              | 64 → ~42   | 7.4 → ~5.5   |
-| engine PR, a widely included header changed | 99 → ~71   | 10.5 → ~10.5 |
-| … with Windows beside it                    | 151 → ~113 | 15.3 → ~15.7 |
-| the next push of either                     | same → ~25 | same → ~5.5  |
-| the merge to `main`                         | 100 → ~28  | 12.6 → ~13   |
-| a release PR                                | 102 → 3    | 12.4 → ~1.2  |
+| Run                                          | Minutes   | Wall, min   | Longest lanes                                |
+| -------------------------------------------- | --------- | ----------- | -------------------------------------------- |
+| first push, most objects to compile (3 runs) | 139 – 153 | 23.2 – 24.0 | Windows 14 – 23, macOS 17 – 20, ASan 14 – 22 |
+| later push, few objects to compile (1 run)   | 90        | 19.7        | Windows 18.7, macOS 16.4, ASan 7.3           |
+| merge to `main`, proven, no cell of its own  | 48        | 16.0        | gcc 14.8                                     |
+
+The present layout, as **arithmetic, not measured runs**: those logs' setup, seconds per object
+(5.0 ASan, 3.2 dev, 3.5 Windows, 2.0 macOS) and seconds per test, over the objects each shard
+of the plan compiles. A slow runner took 1.7 times as long. Read the next 20 runs
+(`bun run scripts/ci-minutes.ts`) before trusting it.
+
+| A run for                          | Minutes  | Wall, min | Bound by       |
+| ---------------------------------- | -------- | --------- | -------------- |
+| engine PR, few objects to compile  | ~35      | ~7        | the ASan tests |
+| … with macOS and Windows beside it | ~49      | ~8        | Windows        |
+| engine PR, most objects to compile | ~105     | ~9.5      | ASan compiling |
+| … with macOS and Windows beside it | ~140     | ~9.5      | ASan compiling |
+| the merge to `main`                | 30 – 130 | ~20       | Windows, whole |
+
+The merge costs what it makes stale: every cache is compiled for, and clang-tidy runs, on
+objects and files the pull request changed. The pull requests after it save that.
+
+Of the last 54 merges that built anything, 44 had brought a macOS or Windows cell, whole;
+under the present rules 31 would, and run the shorter part (replayed over the history).
 
 ## Presets
 

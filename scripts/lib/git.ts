@@ -74,6 +74,20 @@ export async function workingTreeFiles(root = REPO_ROOT): Promise<string[]> {
   return [...new Set(splitPaths(res.stdout))].sort();
 }
 
+/** The text of each of `paths` in commit `ref`; undefined for one that is not there. */
+export async function filesAt(
+  ref: string,
+  paths: readonly string[],
+  root = REPO_ROOT,
+): Promise<(path: string) => string | undefined> {
+  const files = new Map<string, string>();
+  for (const path of paths) {
+    const shown = await run(['git', 'show', `${ref}:${path}`], root);
+    if (shown.code === 0) files.set(path, shown.stdout);
+  }
+  return (path) => files.get(path);
+}
+
 export async function trackedFiles(globs: string[] = []): Promise<string[]> {
   const res = await run(['git', 'ls-files', ...globs], REPO_ROOT);
   return res.stdout.split('\n').filter(Boolean);

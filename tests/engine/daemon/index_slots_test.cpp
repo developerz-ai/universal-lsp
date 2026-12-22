@@ -384,12 +384,12 @@ TEST_F(SharedSlotsTest, AWorkspaceAnswersWhileItsWholeIndexWaitsInLine) {
     auto busy = slots->try_take();
     const session::Lease a = registry.acquire(repo("a"));
     EXPECT_TRUE(a.host().settle({}, 20ms).timed_out);
-    EXPECT_TRUE(finds(a.host().prepare({{}, "alphaFn40"}, {}, 10s), "alphaFn40"));
+    EXPECT_TRUE(finds(a.host().prepare({{}, "alphaFn40"}, {}, deadline), "alphaFn40"));
     EXPECT_TRUE(test::wait_until([&] { return !slots->wanted(); })) << "it left the line";
 
     auto asked = std::async(std::launch::async, [&] { return a.host().settle({}, deadline); });
     ASSERT_TRUE(test::wait_until([&] { return slots->waiting() == 1; }));
-    EXPECT_TRUE(finds(a.host().prepare({{}, "alphaFn20"}, {}, 10s), "alphaFn20"));
+    EXPECT_TRUE(finds(a.host().prepare({{}, "alphaFn20"}, {}, deadline), "alphaFn20"));
     EXPECT_EQ(slots->waiting(), 1U);
     busy.reset();
     EXPECT_FALSE(asked.get().timed_out);

@@ -25,8 +25,25 @@ describe('native release build', () => {
       target: 'darwin-arm64',
     });
     expect(parseArgs(['--graph-lite'])).toEqual({ kind: 'graph-lite' });
-    expect(parseArgs(['--windows-dev'])).toEqual({ kind: 'windows-dev' });
-    expect(parseArgs(['--macos-dev'])).toEqual({ kind: 'macos-dev' });
+    // The whole suite, built and run: release.yml. A cell of ci.yml names its part.
+    const whole = { suite: 'whole', shard: '1/1' };
+    const both = [
+      { phase: 'build', ...whole },
+      { phase: 'test', ...whole },
+    ];
+    expect(parseArgs(['--windows-dev'])).toEqual({ kind: 'windows-dev', parts: both });
+    expect(parseArgs(['--macos-dev'])).toEqual({ kind: 'macos-dev', parts: both });
+    expect(parseArgs(['--macos-dev', 'test', 'platform', '2/2'])).toEqual({
+      kind: 'macos-dev',
+      parts: [{ phase: 'test', suite: 'platform', shard: '2/2' }],
+    });
+    for (const part of [
+      ['build'],
+      ['build', 'none', '1/1'],
+      ['run', 'whole', '1/1'],
+      ['build', 'whole', ''],
+    ])
+      expect(() => parseArgs(['--windows-dev', ...part])).toThrow(/usage/);
     expect(() => parseArgs(['--target', 'linux-x64'])).toThrow(/'linux-x64': expected one of/);
     expect(() => parseArgs([])).toThrow(/got: nothing/);
     expect(() => parseArgs(['--target'])).toThrow(/usage/);

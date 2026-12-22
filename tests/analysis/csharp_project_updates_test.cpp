@@ -162,6 +162,37 @@ TEST(CSharpProjectUpdates, AnUpdateFindsItsItemsByValue) {
                               << " s";
 }
 
+// N spellings of one value that differ in case, then N removes of it: a remove reaches the
+// other spellings as `maybe`, noted once for all of them, never one by one (N*N).
+TEST(CSharpProjectUpdates, ARemoveReachesTheOtherSpellingsOfItsValueAtOnce) {
+    const auto cpu_seconds = [](unsigned items) {
+        std::string body;
+        for (unsigned i = 0; i < items; ++i) {
+            std::string spelling = "abcdefghijklm"; // 2^13 spellings
+            for (unsigned bit = 0; bit < spelling.size(); ++bit) {
+                if (((i >> bit) & 1U) != 0) {
+                    spelling[bit] = static_cast<char>(spelling[bit] - 'a' + 'A');
+                }
+            }
+            body += "<Using Include=\"" + spelling + "\" />";
+        }
+        for (unsigned i = 0; i < items; ++i) {
+            body += "<Using Remove=\"abcdefghijklm\" />";
+        }
+        CSharpProjects p;
+        EXPECT_TRUE(p.set("A/A.csproj", sdk("<ItemGroup>" + body + "</ItemGroup>")));
+        EXPECT_EQ(p.scope("A/App.cs", "Abcdefghijklm", {}), Tri::maybe); // links
+        EXPECT_EQ(p.scope("A/App.cs", "abcdefghijklm", {}), Tri::no);
+        return ulsp::test::cpu_seconds_per_call(
+            [&] { EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::no); });
+    };
+    const double few = cpu_seconds(1000);
+    const double many = cpu_seconds(8000);
+    // Linear, 8x the items cost 8x; visiting every spelling on each remove costs 64x.
+    EXPECT_LE(many, 16 * few) << "8000 spellings cost " << many << " s of CPU, 1000 cost " << few
+                              << " s";
+}
+
 // N projects each reference `../Shared/*.csproj`, a folder of one project: the glob's
 // fixed directory narrows the projects it is matched against, so linking is linear, not
 // N*N. Measured in CPU time.

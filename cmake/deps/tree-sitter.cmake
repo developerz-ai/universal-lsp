@@ -10,7 +10,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/../patches/tree-sitter-query.cmake")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${TREE_SITTER_SRC}/query.c" "${TREE_SITTER_SRC}/lib.c")
 
-add_library(vendor_tree_sitter STATIC "${TREE_SITTER_PATCHED}/lib.c")
+add_library(vendor_tree_sitter "${TREE_SITTER_PATCHED}/lib.c")
 add_library(vendor::tree_sitter ALIAS vendor_tree_sitter)
 
 target_include_directories(vendor_tree_sitter

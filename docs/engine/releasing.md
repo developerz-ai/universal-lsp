@@ -189,9 +189,10 @@ the job waits or fails and nothing is signed or published; `gh run rerun <id> --
 from there.
 
 Before that, a break shows where it is cheap to see. ci.yml's `portability` job builds and
-tests Windows after every engine merge, and on a PR that names Windows or graph-lite code; it
-runs the macOS suite for a diff that names code macOS runs differently (`MACOS_SOURCES` in
-`scripts/lib/affected.ts`), and builds graph-lite standalone on both for a graph-lite change.
+tests Windows after every engine merge, and macOS after one that names code macOS runs
+differently (`MACOS_SOURCES` in `scripts/lib/affected.ts`). The pull request ran both first,
+on the suites that can differ there, for a diff that names that system's code, and builds
+graph-lite standalone for a graph-lite change.
 
 Windows builds with the **clang bundled in Visual Studio** (`VC\Tools\Llvm\x64\bin`,
 found by `vswhere`), never a standalone LLVM. The MSVC STL refuses any clang older

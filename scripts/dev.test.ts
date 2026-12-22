@@ -12,7 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LOG_HEAD } from './lib/check-log.ts';
 import { run } from './lib/cmd.ts';
@@ -21,6 +21,9 @@ import { suitesOf } from './lib/suites.ts';
 import { HELD_ENV, lockTree } from './lib/tree-lock.ts';
 
 setDefaultTimeout(60_000);
+
+/** Every build of bin/dev's yields to a machine that is already busy. */
+const YIELDS = `-- -l ${availableParallelism()}`;
 
 /**
  * bin/dev and bin/check themselves, in a copy of this checkout that has never been
@@ -92,17 +95,26 @@ describe('a fresh checkout', () => {
     return { ...result, calls: calls.map((call) => call.replace(/ \[.*/, '')), levels: calls };
   }
 
+  it('gives ninja its arguments once: a second `--` is a target to it', async () => {
+    for (const argv of [['tidy'], ['build'], ['test', 'Store']]) {
+      const builds = (await command(['bin/dev', ...argv])).calls.filter((c) => c.includes(' -- '));
+      const ninja = builds.map((call) => call.split(' -- ').slice(1));
+      const quiet = argv[0] === 'tidy' ? '--quiet ' : '';
+      expect({ argv, ninja }).toEqual({ argv, ninja: [[quiet + YIELDS.slice(3)]] });
+    }
+  });
+
   it('configures before the first test run, and builds only what the regex selects', async () => {
     const first = await command(['bin/dev', 'test', 'Store']);
     expect(first).toMatchObject({ code: 0, stderr: '' });
     expect(first.calls).toEqual([
       'cmake --preset dev',
       'cmake --build --preset dev --target build.ninja',
-      'cmake --build --preset dev --target a_test',
+      `cmake --build --preset dev --target a_test ${YIELDS}`,
       'ctest --preset dev -R Store',
     ]);
     const second = await command(['bin/dev', 'test']);
-    expect(second.calls).toEqual(['cmake --build --preset dev', 'ctest --preset dev']);
+    expect(second.calls).toEqual([`cmake --build --preset dev ${YIELDS}`, 'ctest --preset dev']);
     // Ninja re-runs cmake for every file cmake read, and cmake does not report this one.
     const later = new Date(Date.now() + 60_000);
     utimesSync(join(root, 'CMakePresets.json'), later, later);
@@ -130,7 +142,7 @@ describe('a fresh checkout', () => {
     const golden = await command(['bin/dev', 'golden']);
     expect(golden).toMatchObject({ code: 0, stderr: '' });
     expect(golden.calls.slice(-2)).toEqual([
-      'cmake --build --preset dev --target a_test',
+      `cmake --build --preset dev --target a_test ${YIELDS}`,
       'ctest --preset dev -R ^(a_test)\\.',
     ]);
     expect(golden.stdout).toContain('1 file(s) changed under tests/');

@@ -38,6 +38,7 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 
 import { usageExit, wantsHelp } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
+import { fileChangedAt, standingAbove } from './lib/file-changed.ts';
 import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
 import { planWorkers } from './lib/mem-budget.ts';
@@ -50,14 +51,17 @@ import {
   entriesInTree,
   fileHasher,
   INCLUDE_TRACE_ARGS,
+  includeDirs,
   likelyStale,
+  RULE_FILES,
   splitIncludeTrace,
   TIDY_CACHE_DIR,
   TIDY_SHARD_EXPORT_DIR,
   TidyCache,
   treeLinks,
+  treeRules,
 } from './lib/tidy-cache.ts';
-import { writePchFreeDatabase } from './lib/tidy-db.ts';
+import { writeTidyDatabase } from './lib/tidy-db.ts';
 import { gccArgs, TidyGccError } from './lib/tidy-gcc.ts';
 import {
   enforcedChecks,
@@ -65,6 +69,7 @@ import {
   parseTidyArgs,
   parseTidyCosts,
   planShards,
+  reachOf,
   runCosts,
   shardFiles,
   TIDY_BUILD_DIR,
@@ -101,20 +106,25 @@ if (!plan && !existsSync(`${REPO_ROOT}/${built}`)) {
   );
   process.exit(1);
 }
-// What clang-tidy reads: the same flags, precompiled headers as text. Written before the run
-// begins, like the cache directory below: the copies are headers clang-tidy reads.
+// Tracked AND untracked: a file an agent has just written is not in the index yet.
+const tree = (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`));
+const all = lintSources(tree);
+
+// What clang-tidy reads: the build's flags without precompiled headers, and an entry for each
+// linted header. Written before the run begins, like the cache directory below.
 const database = `${TIDY_DB_DIR}/compile_commands.json`;
 if (!plan)
-  await writePchFreeDatabase(`${REPO_ROOT}/${TIDY_BUILD_DIR}`, `${REPO_ROOT}/${TIDY_DB_DIR}`);
+  await writeTidyDatabase(
+    `${REPO_ROOT}/${TIDY_BUILD_DIR}`,
+    `${REPO_ROOT}/${TIDY_DB_DIR}`,
+    REPO_ROOT,
+    all,
+  );
 // Made before the run begins: creating it moves its parent's change time, and a
 // header under that parent would then never be cached.
 if (!plan && extra.length === 0) mkdirSync(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, { recursive: true });
 // Before anything is read: an input changed after this is not cached (tidy-cache.ts).
 const began = Date.now();
-
-// Tracked AND untracked: a file an agent has just written is not in the index yet.
-const tree = (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`));
-const all = lintSources(tree);
 
 const planted = entriesInTree(tree);
 if (planted.length > 0) {
@@ -145,22 +155,26 @@ if (mode === '--changed') {
 const COSTS = 'scripts/lib/tidy-costs.json';
 const costs = parseTidyCosts(await Bun.file(`${REPO_ROOT}/${COSTS}`).json(), COSTS);
 
+const ruleFiles: Record<string, string> = {};
+for (const path of tree.filter((p) => RULE_FILES.test(p)))
+  ruleFiles[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
+const rules = treeRules(ruleFiles);
+
 if (plan) {
-  // A change that can reach every file may have moved what the entries do not show (a
-  // compile flag, a check): then nothing is expected from the cache.
-  const stale = scope.full
-    ? undefined
-    : await likelyStale(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, REPO_ROOT, files, fileHasher());
+  // Whatever the change can reach: its own last run may have linted that already.
+  const cached = `${REPO_ROOT}/${TIDY_CACHE_DIR}`;
+  const stale = await likelyStale(cached, REPO_ROOT, files, fileHasher(), rules);
   const shards = planShards(files, runCosts(files, costs, stale));
   step(
-    `clang-tidy plan: ${files.length} file(s), ${stale?.length ?? files.length} to lint, ` +
+    `clang-tidy plan: ${files.length} file(s), ${stale.length} to lint, ` +
       `${shards.length} shard(s) ${dim(reason)}`,
   );
   // APPEND — $GITHUB_OUTPUT accumulates across every step in the job.
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `tidy_shards=${JSON.stringify(shards)}\ntidy_stale=${JSON.stringify(stale ?? null)}\n`,
+      `tidy_shards=${JSON.stringify(shards)}\ntidy_stale=${JSON.stringify(stale)}\n` +
+        `reach=${reachOf(stale)}\n`,
     );
   }
   process.exit(0);
@@ -207,15 +221,18 @@ if (extra.length === 0) {
   }
   linksAtStart = await treeLinks(REPO_ROOT, tree);
   const commands = await Bun.file(`${REPO_ROOT}/${database}`).json();
+  const standing = await standingAbove([REPO_ROOT, ...includeDirs(commands)]);
   cache = new TidyCache({
     dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
     root: REPO_ROOT,
     config: cacheConfig([version.stdout, ...gcc, ...checks].join('\n'), configFiles, linksAtStart),
+    rules,
     flags: compileFlags(commands, database),
     directory: compileDirectory(commands),
     hash: fileHasher(),
     tree,
     since: began,
+    changedAt: (path) => fileChangedAt(path, undefined, standing),
     // Read once above, read again by every clang-tidy process: an edit to one
     // mid-run would store a verdict under a key it was not produced with.
     inputs: [database, ...Object.keys(configFiles)].map((path) => `${REPO_ROOT}/${path}`),

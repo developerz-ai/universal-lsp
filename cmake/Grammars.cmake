@@ -1,8 +1,10 @@
-# Tree-sitter grammars, one static library `ts_grammar_<id>` per language, built
+# Tree-sitter grammars, one object library `ts_grammar_<id>` per language, built
 # from the generated parser.c (+ hand-written scanner.c) inside each grammar row's
 # fetched archive (cmake/ThirdParty.cmake). The language list is read from
 # third_party/manifest.json — the manifest is the single source of truth; nothing
-# here lists the supported languages.
+# here lists the supported languages. All of them link into one library, `ulsp_grammars`:
+# 70 MB of tables that change only with a re-pin, apart from the analysis code that
+# changes all day (cmake/LibraryType.cmake).
 #
 # parser.c is a giant table of parse states: compiled -O2 and UNINSTRUMENTED even
 # under the asan preset (instrumenting table reads costs minutes and finds
@@ -33,13 +35,18 @@
 # Ids in manifest order; per id: ULSP_GRAMMAR_<id>_SYMBOL / _TAGS.
 set(ULSP_GRAMMAR_IDS "")
 
+add_library(ulsp_grammars)
+set_target_properties(ulsp_grammars PROPERTIES LINKER_LANGUAGE C)
+# For the link: the scanners inside are instrumented.
+target_link_libraries(ulsp_grammars PRIVATE ulsp_sanitizers)
+
 function(_ulsp_add_grammar id symbol src_dir)
     if(NOT EXISTS "${src_dir}/parser.c")
         message(FATAL_ERROR "Grammar '${id}': ${src_dir}/parser.c missing. The manifest "
             "row's `src` is wrong, or its pinned commit ships no generated parser.c — "
             "pin a release tag that does.")
     endif()
-    add_library(ts_grammar_${id} STATIC "${src_dir}/parser.c")
+    add_library(ts_grammar_${id} OBJECT "${src_dir}/parser.c")
     target_include_directories(ts_grammar_${id} PRIVATE "${src_dir}")
     target_compile_options(ts_grammar_${id} PRIVATE -O2
         $<$<NOT:$<C_COMPILER_ID:MSVC>>:-fno-strict-aliasing>)
@@ -66,8 +73,9 @@ function(_ulsp_add_grammar id symbol src_dir)
             "$<IF:$<C_COMPILER_ID:MSVC>,/FI${_proto},-include${_proto}>")
         target_link_libraries(ts_grammar_${id}_scanner PRIVATE ulsp_sanitizers)
         ulsp_third_party_target(ts_grammar_${id}_scanner)
-        target_sources(ts_grammar_${id} PRIVATE $<TARGET_OBJECTS:ts_grammar_${id}_scanner>)
+        target_sources(ulsp_grammars PRIVATE $<TARGET_OBJECTS:ts_grammar_${id}_scanner>)
     endif()
+    target_sources(ulsp_grammars PRIVATE $<TARGET_OBJECTS:ts_grammar_${id}>)
 endfunction()
 
 # Reads a JSON array of query paths into an absolute-path CMake list.
@@ -140,8 +148,8 @@ function(ulsp_add_grammar_registry target)
         string(REPLACE ";" "," _tags "${ULSP_GRAMMAR_${_id}_TAGS}")
         string(APPEND _spec "${_id}|${ULSP_GRAMMAR_${_id}_SYMBOL}|${_tags}\n")
         list(APPEND _depends ${ULSP_GRAMMAR_${_id}_TAGS})
-        target_link_libraries(${target} PRIVATE ts_grammar_${_id})
     endforeach()
+    target_link_libraries(${target} PRIVATE ulsp_grammars)
     # file(CONFIGURE) rewrites only on change, so a re-configure alone rebuilds nothing.
     file(CONFIGURE OUTPUT "${_gen}/grammars.spec" CONTENT "${_spec}" @ONLY)
 

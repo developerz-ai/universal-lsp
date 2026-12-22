@@ -199,6 +199,23 @@ describe('cmake/BuildSpeed.cmake', () => {
     }
   }, 120_000);
 
+  it('raises the cache size from the default nobody chose, and leaves a chosen one', async () => {
+    const { root, ccache, configure } = await fixture();
+    try {
+      // What `ccache --show-config` prints: who set the value, then the value.
+      const launcher = async (from: string) => {
+        const says = `[ "$1" = --show-config ] && echo '${from} max_size = 5.0 GiB' && exit`;
+        await Bun.write(ccache, `#!/bin/sh\n${says}\nexec "$@"\n`);
+        return (await configure()).launcher;
+      };
+      expect(await launcher('(default)')).toContain(';CCACHE_MAXSIZE=20G;');
+      expect(await launcher('(environment)')).not.toContain('CCACHE_MAXSIZE');
+      expect(await launcher('(/home/u/.config/ccache/ccache.conf)')).not.toContain('MAXSIZE');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   it("the caller's compiler launcher wins — a cache variable, the environment, or none at all", async () => {
     const { root, ccache, other, configure } = await fixture();
     try {

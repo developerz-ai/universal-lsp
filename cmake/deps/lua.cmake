@@ -8,7 +8,7 @@ set(_dir "${lua_SOURCE_DIR}/src")
 file(GLOB _lua_sources "${_dir}/*.c")
 list(REMOVE_ITEM _lua_sources "${_dir}/lua.c" "${_dir}/luac.c")
 
-add_library(vendor_lua STATIC ${_lua_sources})
+add_library(vendor_lua ${_lua_sources})
 add_library(vendor::lua ALIAS vendor_lua)
 
 target_include_directories(vendor_lua SYSTEM PUBLIC "${_dir}")

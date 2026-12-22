@@ -327,8 +327,11 @@ pid_t start_activated(int listener, const std::map<std::string, std::string>& en
     std::array<char*, 4> argv{exe.data(), daemon.data(), run.data(), nullptr};
     const pid_t child = ::fork();
     if (child == 0) {
-        // Async-signal-safe only: dup2, getpid, digits by hand, execve.
-        ::dup2(listener, daemon::listen_fds_start); // dup2 clears close-on-exec
+        // Async-signal-safe only: dup2, fcntl, getpid, digits by hand, execve.
+        ::dup2(listener, daemon::listen_fds_start);
+        // dup2 clears close-on-exec, but not when the listener already is that descriptor,
+        // as it is in a run by hand.
+        ::fcntl(daemon::listen_fds_start, F_SETFD, 0);
         char* digits = pid_var.data() + std::strlen("LISTEN_PID=");
         char reversed[24];
         int n = 0;
@@ -345,6 +348,12 @@ pid_t start_activated(int listener, const std::map<std::string, std::string>& en
         ::_exit(127);
     }
     return child;
+}
+
+/// Until a client waits at `listener`: when systemd starts the service.
+bool client_waits(int listener) {
+    pollfd waiting{.fd = listener, .events = POLLIN, .revents = 0};
+    return ::poll(&waiting, 1, 60'000) == 1;
 }
 
 int exit_status(pid_t pid) {
@@ -366,14 +375,16 @@ TEST_F(DaemonIdleTest, SocketActivatedTheDaemonExitsWhenIdleAndTheSocketOutlives
     env["PATH"] = "/usr/bin:/bin";
 
     for (int start = 0; start < 2; ++start) { // the second start is systemd's restart
+        // The client first, as under systemd: a daemon started before it is idle, and exits
+        // in 200 ms, which a busy machine may need to start the client.
+        auto session = mcp_started(repo("a")); // the shim connects; nothing is spawned
+        ASSERT_TRUE(client_waits(listener));
         const pid_t pid = start_activated(listener, env);
-        {
-            auto session = mcp(repo("a")); // the shim connects; nothing is spawned
-            const std::string status = session.client->tool("status");
-            EXPECT_EQ(field(status, "pid"), std::to_string(pid)) << "the activated daemon serves";
-            session.process->close_input();
-            EXPECT_EQ(session.process->wait(), 0);
-        }
+        session.client->initialize();
+        const std::string status = session.client->tool("status");
+        EXPECT_EQ(field(status, "pid"), std::to_string(pid)) << "the activated daemon serves";
+        session.process->close_input();
+        EXPECT_EQ(session.process->wait(), 0);
         EXPECT_EQ(exit_status(pid), 0) << "idle: exits by itself, status 0 (no restart loop)";
         EXPECT_TRUE(fs::is_socket(socket())) << "the manager's socket is never unlinked";
         EXPECT_EQ(notifications(notify), (std::vector<std::string>{"READY=1", "STOPPING=1"}));

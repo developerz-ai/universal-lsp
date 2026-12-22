@@ -73,7 +73,8 @@ ItemFold::Entry& ItemFold::entry(std::string_view value) {
     auto [it, added] = by_value_.try_emplace(std::string(value));
     if (added) {
         it->second.seen = marks_;
-        spellings_[fold(value)].emplace_back(value);
+        it->second.in_any_case = &any_case_[fold(value)];
+        it->second.seen_in_any_case = *it->second.in_any_case;
     }
     return it->second;
 }
@@ -98,29 +99,38 @@ void ItemFold::act(const ItemOp& op, std::string_view value, Tri names) {
     } else {
         update(any_.states, op.does, op.names_any, Tri::maybe);
     }
-    const auto spelt = spellings_.find(fold(value));
-    if (spelt == spellings_.end()) {
+    const auto cased = any_case_.find(fold(value));
+    if (cased == any_case_.end()) {
         return; // no item of the value: none to remove, none to update
     }
-    for (const auto& spelling : spelt->second) {
-        auto& e = by_value_.at(spelling);
-        settle(e);
-        // MSBuild may match another case, or not.
-        const Tri reaches = spelling == value ? names : tri_min(names, Tri::maybe);
+    const auto exact = by_value_.find(std::string(value));
+    if (exact != by_value_.end()) {
+        settle(exact->second);
+    }
+    note(cased->second, op); // MSBuild may match another case, or not
+    if (exact != by_value_.end()) {
+        auto& e = exact->second;
         if (op.remove) {
-            remove(e.states, reaches);
+            remove(e.states, names);
         } else {
-            update(e.states, op.does, op.names_any, reaches);
+            update(e.states, op.does, op.names_any, names);
         }
+        e.seen_in_any_case = cased->second; // to its own spelling, just done
     }
 }
 
-void ItemFold::act_any(const ItemOp& op) {
+void ItemFold::note(Marks& marks, const ItemOp& op) noexcept {
     if (op.remove) {
-        ++marks_.remove;
-    } else if (op.update) {
-        ++(op.does == Tri::no ? marks_.off : op.does == Tri::yes ? marks_.on : marks_.any);
-        marks_.made_static += op.names_any ? 1 : 0;
+        ++marks.remove;
+        return;
+    }
+    ++(op.does == Tri::no ? marks.off : op.does == Tri::yes ? marks.on : marks.any);
+    marks.made_static += op.names_any ? 1 : 0;
+}
+
+void ItemFold::act_any(const ItemOp& op) {
+    if (op.remove || op.update) {
+        note(marks_, op);
     } else {
         settle(any_);
         any_.states.add({.exists = Tri::maybe, .does = op.does, .may_static = op.names_any});
@@ -132,26 +142,33 @@ void ItemFold::add(std::string_view value, Tri exists) {
     act(op, value, exists);
 }
 
-void ItemFold::settle(Entry& e) const {
-    if (e.seen.remove != marks_.remove) {
-        remove(e.states, Tri::maybe);
+void ItemFold::catch_up(ItemStates& states, Marks& seen, const Marks& marks) {
+    if (seen.remove != marks.remove) {
+        remove(states, Tri::maybe);
     }
-    if (e.seen.off != marks_.off) {
-        update(e.states, Tri::no, false, Tri::maybe);
+    if (seen.off != marks.off) {
+        update(states, Tri::no, false, Tri::maybe);
     }
-    if (e.seen.on != marks_.on) {
-        update(e.states, Tri::yes, false, Tri::maybe);
+    if (seen.on != marks.on) {
+        update(states, Tri::yes, false, Tri::maybe);
     }
-    if (e.seen.any != marks_.any) {
-        update(e.states, Tri::maybe, false, Tri::maybe);
+    if (seen.any != marks.any) {
+        update(states, Tri::maybe, false, Tri::maybe);
     }
-    if (e.seen.made_static != marks_.made_static) {
-        e.states.map([](ItemStates::State s) {
+    if (seen.made_static != marks.made_static) {
+        states.map([](ItemStates::State s) {
             s.may_static = true;
             return s;
         });
     }
-    e.seen = marks_;
+    seen = marks;
+}
+
+void ItemFold::settle(Entry& e) const {
+    catch_up(e.states, e.seen, marks_);
+    if (e.in_any_case != nullptr) {
+        catch_up(e.states, e.seen_in_any_case, *e.in_any_case);
+    }
 }
 
 } // namespace ulsp::analysis::resolve

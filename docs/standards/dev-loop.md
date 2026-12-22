@@ -160,7 +160,9 @@ code. Linked statically, each of some 150 test binaries held its own copy of all
 a tree, and one edited engine file relinked every one. Shared, a tree is about 5 GB and the
 edit relinks one library; no suite links again, because a binary depends on its own objects
 only (`CMAKE_LINK_DEPENDS_NO_SHARED`). A library that uses a symbol of one it does not link
-fails its own link (`-z defs`), so a layer that reaches up shows at once. Release, perf, bench
+fails its own link (`-z defs`), so a layer that reaches up shows at once. A library calls its
+own functions directly (`-Bsymbolic-functions`): through ELF's call table, tests that live in
+the analysis cost 40% more. Release, perf, bench
 and fuzz trees link statically: they ship, or are measured. `-DBUILD_SHARED_LIBS=OFF` gives a
 static Debug tree.
 

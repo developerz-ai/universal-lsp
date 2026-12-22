@@ -33,6 +33,7 @@ async function decide(root: string, ...args: string[]) {
     shared: shared === 'ON',
     noRelink: noRelink === 'ON',
     closed: links.includes('-z,defs'),
+    direct: links.includes('-Bsymbolic-functions'),
   };
 }
 
@@ -48,9 +49,11 @@ describe('cmake/LibraryType.cmake', () => {
         shared: true,
         noRelink: true,
         closed: process.platform === 'linux',
+        direct: process.platform === 'linux',
       });
       // The sanitizer's runtime is in the executable only.
-      expect((await decide(scratch.dir, debug, '-DULSP_SANITIZE=address')).closed).toBe(false);
+      const sanitized = await decide(scratch.dir, debug, '-DULSP_SANITIZE=address');
+      expect(sanitized).toMatchObject({ closed: false, direct: process.platform === 'linux' });
       expect((await decide(scratch.dir, debug, '-DBUILD_SHARED_LIBS=OFF')).shared).toBe(false);
     },
   );

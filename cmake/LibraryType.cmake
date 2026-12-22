@@ -29,6 +29,15 @@ if(BUILD_SHARED_LIBS)
         add_link_options(
             "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,SHARED_LIBRARY>:LINKER:-z,defs>")
     endif()
+
+    # A library calls its own functions directly. ELF lets another library replace them, so
+    # each call goes through a table: 30,000 of them in ulsp_analysis, and tests that spend
+    # their time there cost 40% more. Nothing here replaces a function of a library.
+    # Apple's linker binds them directly by default.
+    if(NOT APPLE)
+        add_link_options(
+            "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,SHARED_LIBRARY>:LINKER:-Bsymbolic-functions>")
+    endif()
 endif()
 if(BUILD_SHARED_LIBS)
     message(STATUS "Libraries: shared")

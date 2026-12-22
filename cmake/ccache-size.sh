@@ -1,14 +1,15 @@
 #!/bin/sh
-# ccache-size.sh <ccache> <command…>: runs the command with ccache's cache at 20 GB where nobody
-# chose a size. cmake/BuildSpeed.cmake puts this before ccache when the tree was configured
-# without one. It decides again for each compile, as a build may be given what the configure
-# was not: a size, or another cache, whose own configuration may hold one.
+# ccache-size.sh <ccache> <where> <command…>: runs the command with ccache's cache at 20 GB
+# where nobody chose a size. cmake/BuildSpeed.cmake puts this before ccache when the tree was
+# configured without one, and names in <where> all that decided which configuration ccache read
+# then. A build may be given a size, or be pointed at another configuration that holds one.
 ccache="$1"
-shift
+where="$2"
+shift 2
 if [ -z "$CCACHE_MAXSIZE" ]; then
   unset CCACHE_MAXSIZE
-  # Asking ccache takes a process, so only when it reads another configuration.
-  if [ -z "$CCACHE_DIR$CCACHE_CONFIGPATH" ] ||
+  # Asking ccache costs 24 ms of CPU a compile, so only when the configure's answer may not hold.
+  if [ "$where" = "$CCACHE_DIR:$CCACHE_CONFIGPATH:$XDG_CONFIG_HOME:$HOME" ] ||
     "$ccache" --show-config | grep -q '^(default) max_size = '; then
     export CCACHE_MAXSIZE=20G
   fi

@@ -7,8 +7,8 @@
  * repository and branch both are, and its commit is one the head still holds: what a force push
  * took away is in no diff and no list of commits, so nobody can have reviewed it. Of 63 pushes to
  * open pull requests before 2026-12-22, 5 were such, and those start from main's caches. And
- * only while the branch has gone into one base (branch-base.ts): what another one merged in is
- * not in this pull request either.
+ * only while the branch has gone into one base (branch-base.ts), and that base is protected: a
+ * run compiles the base too, and what a force push took from a stacked one's is reviewed nowhere.
  */
 import { type BranchPull, type Graph, onlyEverInto } from './branch-base.ts';
 import type { Api } from './verified-tree.ts';
@@ -18,6 +18,8 @@ export const MAX_DONORS = 4;
 
 /** The pull request that asks. */
 export interface Head extends BranchPull {
+  /** Is the base the default branch, which takes no force push (scripts/repo-settings.ts)? */
+  protectedBase: boolean;
   /** The run that asks. */
   run: number;
   /** Is this commit the head, or an ancestor of it? */
@@ -37,7 +39,7 @@ export async function donorRuns(
   repo: string,
   head: Head,
 ): Promise<number[]> {
-  if (!(await onlyEverInto(graph, repo, head))) return [];
+  if (!head.protectedBase || !(await onlyEverInto(graph, repo, head))) return [];
   const { workflow_runs: runs } = (await api(
     `repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&per_page=30` +
       `&branch=${encodeURIComponent(head.branch)}`,

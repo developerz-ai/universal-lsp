@@ -26,6 +26,9 @@ describe('how a CMakeLists.txt builds, whatever it builds', () => {
     expect(same(BASE.replace('    src/b.cpp)', '    src/b.cpp\n    src/new/c.cpp)'))).toBe(true);
     expect(same(BASE.replace('    src/a.cpp   # one\n', ''))).toBe(true);
     expect(same(`${BASE}\nulsp_add_test(engine_new_test SERIAL\n  SOURCES n.cpp)\n`)).toBe(true);
+    expect(same(`${BASE}\nulsp_add_test(engine_new_test LISTED_CASES\n  SOURCES n.cpp)\n`)).toBe(
+      true,
+    );
     expect(same(BASE.replace('# The engine.', '# Something ( else "entirely'))).toBe(true);
     expect(same(BASE.replaceAll('\n    ', '\n'))).toBe(true);
   });

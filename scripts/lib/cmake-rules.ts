@@ -26,6 +26,7 @@ const PLAIN: Record<string, RegExp> = {
   LABELS: /^\w+$/,
   PROCESSORS: /^\d+$/,
   SERIAL: /^$/,
+  LISTED_CASES: /^$/,
 };
 
 /** Of `(name SOURCES ... LINK ...)`: only sources, and only our own targets to link? */

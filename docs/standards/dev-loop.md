@@ -247,7 +247,8 @@ Where the shortcuts come from, and what holds them:
   clang-tidy verdicts travel as artifacts (`scripts/ci/handover.ts`), after a red run too. Each
   clang-tidy shard hands on its own verdicts; the first also carries the donor's.
 - **What a push may hand on is cache entries, of commits the head still holds.** Forks give and
-  take nothing. A donor whose commit was pushed over is passed by
+  take nothing, and neither does a pull request stacked on another's branch: a force push may
+  have taken base commits that a donor compiled. A donor whose commit was pushed over is passed by
   (`scripts/lib/donor-runs.ts`), files are laid by the names of ccache's and clang-tidy's
   entries, and ccache reads no configuration from its directory (`CCACHE_CONFIGPATH`): a
   `ccache.conf` there can name a command to run. What is left: who can push to the branch can

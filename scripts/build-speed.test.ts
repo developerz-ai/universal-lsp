@@ -214,20 +214,31 @@ describe('cmake/BuildSpeed.cmake', () => {
       expect(await launcher('(environment)')).not.toContain(raises);
       expect(await launcher('(/home/u/.config/ccache/ccache.conf)')).not.toContain(raises);
       // The build may be given what the configure was not: a size, or a cache that has one.
-      const size = async (env: Record<string, string>, from = '(default)') => {
+      const moves = ['CCACHE_DIR', 'CCACHE_CONFIGPATH', 'XDG_CONFIG_HOME'];
+      const size = async (
+        configured: Record<string, string>,
+        built: Record<string, string>,
+        from = '(default)',
+      ) => {
         await launcher(from);
-        const { CCACHE_MAXSIZE: _, CCACHE_DIR: __, CCACHE_CONFIGPATH: ___, ...clean } = process.env;
+        const clean = Object.fromEntries(
+          Object.entries(process.env).filter(([k]) => ![...moves, 'CCACHE_MAXSIZE'].includes(k)),
+        );
+        const at = [...moves, 'HOME'].map((k) => ({ ...clean, ...configured })[k] ?? '').join(':');
         const print = ['sh', '-c', `echo "${v('CCACHE_MAXSIZE-unset')} $1"`, '-', 'a b'];
-        const done = await run([`${REPO_ROOT}/${raises}`, ccache, ...print], undefined, {
-          ...clean,
-          ...env,
-        });
-        return done.stdout.trim();
+        const command = [`${REPO_ROOT}/${raises}`, ccache, at, ...print];
+        return (await run(command, undefined, { ...clean, ...built })).stdout.trim();
       };
-      expect(await size({})).toBe('20G a b');
-      expect(await size({ CCACHE_MAXSIZE: '2G' })).toBe('2G a b');
-      expect(await size({ CCACHE_DIR: '/c' })).toBe('20G a b');
-      expect(await size({ CCACHE_DIR: '/c' }, '(/c/ccache.conf)')).toBe('unset a b');
+      const there = { CCACHE_DIR: '/c' };
+      expect(await size({}, {})).toBe('20G a b');
+      expect(await size({}, { CCACHE_MAXSIZE: '2G' })).toBe('2G a b');
+      expect(await size({}, there)).toBe('20G a b');
+      expect(await size({}, there, '(/c/ccache.conf)')).toBe('unset a b');
+      expect(await size(there, {}, '(/home/u/.config/ccache/ccache.conf)')).toBe('unset a b');
+      // Nothing moved: the configure's answer holds, and ccache is not asked again.
+      expect(await size(there, there, '(/c/ccache.conf)')).toBe('20G a b');
+      const [, , where] = (await launcher('(default)')).split(';');
+      expect(where?.endsWith(`:${process.env.HOME}`)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

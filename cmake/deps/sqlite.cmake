@@ -2,7 +2,7 @@
 # slice 21, F12; ADR 0011 amendment). Public domain ("blessing"). An export for
 # ad-hoc SQL, never a source of truth and never on a query path (spec §2):
 # scripts/lint/sqlite-boundary.ts keeps every sqlite3 call in engine/src/export/.
-add_library(vendor_sqlite STATIC "${sqlite_SOURCE_DIR}/sqlite3.c")
+add_library(vendor_sqlite "${sqlite_SOURCE_DIR}/sqlite3.c")
 add_library(vendor::sqlite ALIAS vendor_sqlite)
 
 target_include_directories(vendor_sqlite SYSTEM PUBLIC "${sqlite_SOURCE_DIR}")

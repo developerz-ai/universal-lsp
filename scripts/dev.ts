@@ -5,9 +5,9 @@
  * memory this box may use (scripts/lib/mem-budget.ts).
  */
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { Glob } from 'bun';
 
-import { ccacheEnv } from './lib/ccache-size.ts';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { attach, run, runOrThrow } from './lib/cmd.ts';
 import { fuzzTargets } from './lib/fuzz.ts';
@@ -63,8 +63,17 @@ async function ensureConfigured(preset: string, held: TreeLock) {
     await configure(preset, held);
 }
 
+/**
+ * Ninja starts no further job while the machine is busier than its cores (`-l`), and keeps
+ * one running. Builds in other worktrees know nothing of each other: without this, five of
+ * them on 8 cores ran 40 compilers at once and swapped.
+ */
 const compile = (preset: string, held: TreeLock, ...args: string[]) =>
-  runOrThrow(['cmake', '--build', '--preset', preset, ...args], REPO_ROOT, held.fds);
+  runOrThrow(
+    ['cmake', '--build', '--preset', preset, ...args, '--', '-l', String(availableParallelism())],
+    REPO_ROOT,
+    held.fds,
+  );
 
 /**
  * Build what `regex` selects (scripts/lib/test-targets.ts), then run it; returns
@@ -386,6 +395,6 @@ if (import.meta.main) {
   // `bin/dev run ulsp --help` asks ulsp: of a raw command's arguments only the first can be ours.
   const own = command.raw ? argv.slice(0, 1).filter((arg) => wantsHelp([arg])) : argv;
   const parsed = cli(command, own);
-  if (command.builds) Object.assign(process.env, planEnv(planWorkers()), await ccacheEnv());
+  if (command.builds) Object.assign(process.env, planEnv(planWorkers()));
   await command.run(parsed, argv);
 }

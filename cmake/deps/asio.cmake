@@ -12,7 +12,7 @@
 set(_asio_src "${CMAKE_BINARY_DIR}/vendor/asio_src.cpp")
 file(GENERATE OUTPUT "${_asio_src}" CONTENT "#include <asio/impl/src.hpp>\n")
 
-add_library(vendor_asio STATIC "${_asio_src}")
+add_library(vendor_asio "${_asio_src}")
 add_library(vendor::asio ALIAS vendor_asio)
 
 target_include_directories(vendor_asio SYSTEM PUBLIC "${asio_SOURCE_DIR}/include")

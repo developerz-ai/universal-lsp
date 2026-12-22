@@ -124,11 +124,14 @@ ulsp_add_test(analysis_resolve_test
     LINK    ulsp::analysis)
 
 # Every object of the library in one link: a second definition of any function
-# is a link error here, where an archive would silently pick one.
-add_executable(analysis_one_definition_test one_definition_main.cpp)
-target_link_libraries(analysis_one_definition_test PRIVATE
-    "$<LINK_LIBRARY:WHOLE_ARCHIVE,ulsp_analysis>" ulsp_warnings ulsp_sanitizers)
-add_test(NAME analysis_one_definition COMMAND analysis_one_definition_test)
+# is a link error here, where an archive would silently pick one. A shared library
+# is that link by itself.
+if(NOT BUILD_SHARED_LIBS)
+    add_executable(analysis_one_definition_test one_definition_main.cpp)
+    target_link_libraries(analysis_one_definition_test PRIVATE
+        "$<LINK_LIBRARY:WHOLE_ARCHIVE,ulsp_analysis>" ulsp_warnings ulsp_sanitizers)
+    add_test(NAME analysis_one_definition COMMAND analysis_one_definition_test)
+endif()
 
 ulsp_add_test(analysis_resolve_imports_test
     SOURCES resolve_imports_test.cpp

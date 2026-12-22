@@ -2,7 +2,7 @@
 # ulsp_update only, and it only ever sees bytes whose sha256 is already verified.
 set(_dir "${tinf_SOURCE_DIR}/src")
 
-add_library(vendor_tinf STATIC "${_dir}/tinflate.c" "${_dir}/tinfgzip.c" "${_dir}/crc32.c")
+add_library(vendor_tinf "${_dir}/tinflate.c" "${_dir}/tinfgzip.c" "${_dir}/crc32.c")
 add_library(vendor::tinf ALIAS vendor_tinf)
 
 target_include_directories(vendor_tinf SYSTEM PUBLIC "${_dir}")

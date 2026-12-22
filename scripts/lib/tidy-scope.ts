@@ -33,7 +33,7 @@ import { PINNED_CLANG_TIDY } from './prereqs.ts';
 
 /** The build tree clang-tidy takes its compile flags from. */
 export const TIDY_BUILD_DIR = 'build/dev';
-/** Where its database is rewritten for clang-tidy, precompiled headers as text (tidy-db.ts). */
+/** Where its database is rewritten for clang-tidy, without precompiled headers (tidy-db.ts). */
 export const TIDY_DB_DIR = `${TIDY_BUILD_DIR}/tidy-db`;
 
 /** The one kind of file nothing includes. */

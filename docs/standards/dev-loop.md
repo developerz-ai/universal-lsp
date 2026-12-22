@@ -158,8 +158,8 @@ tracks the header dependencies. Links run at most one per 2 GB of RAM so a small
 box does not swap.
 
 **The cache must hold every branch you build.** ccache's own default is 5 GiB, less than two
-branches' trees: `bin/check` and `bin/dev` raise it to 20 GB for their builds unless you chose
-a size (`scripts/lib/ccache-size.ts`). With `CCACHE_DIR` set, ccache reads
+branches' trees: the launcher raises it to 20 GB for every build of this repo, a bare
+`cmake --build` too, unless you chose a size. With `CCACHE_DIR` set, ccache reads
 `$CCACHE_DIR/ccache.conf` and not `~/.config/ccache/ccache.conf`: a size written in the
 latter then does nothing. `ccache --show-config | grep max_size` says which one counts.
 

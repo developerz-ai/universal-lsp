@@ -7,7 +7,7 @@
 #
 # Links the tree-sitter runtime and every fetched grammar (cmake/Grammars.cmake).
 # graph-lite never links this — the dependency runs one way.
-add_library(ulsp_analysis STATIC
+add_library(ulsp_analysis
     src/extract/binding_regions.cpp
     src/extract/bindings.cpp
     src/extract/code_spans.cpp
@@ -168,7 +168,12 @@ target_include_directories(ulsp_analysis PUBLIC
 
 target_link_libraries(ulsp_analysis
     PUBLIC  graph-lite::graph-lite ulsp::engine vendor::tree_sitter vendor::unordered_dense
-    PRIVATE ulsp_warnings ulsp_sanitizers vendor::yyjson ts_grammar_markdown_inline)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::yyjson)
+
+# Three quarters of the files here include the facts of a file.
+ulsp_precompile(ulsp_analysis
+    algorithm filesystem functional map string string_view unordered_map vector
+    analysis/extract/file_facts.hpp)
 
 if(ULSP_BUILD_FUZZ)
     # libFuzzer steers by the code an input reaches: without this it sees the target's

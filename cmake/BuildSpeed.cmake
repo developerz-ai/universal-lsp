@@ -36,9 +36,19 @@ endfunction()
 #                        a header saved mid-compile from caching the old object under
 #                        the new header's hash, and an agent saving mid-build is normal
 #   DEPEND               a miss skips the extra preprocessor run (ninja passes -MD)
+#   MAXSIZE              only where nobody chose one. ccache's own 5 GiB is less than two
+#                        branches' trees, and every compile trims the cache to the size it
+#                        is told: one build started without this evicts what the others
+#                        stored (13 340 cleanups and 44% hits before it was here)
 ulsp_forget_missing_program(ULSP_CCACHE)
 find_program(ULSP_CCACHE ccache)
 if(ULSP_CCACHE)
+    execute_process(COMMAND "${ULSP_CCACHE}" --show-config
+        OUTPUT_VARIABLE ulsp_ccache_config ERROR_QUIET)
+    set(ulsp_ccache_size "")
+    if(ulsp_ccache_config MATCHES "\\(default\\) max_size = ")
+        set(ulsp_ccache_size "CCACHE_MAXSIZE=20G")
+    endif()
     set(ulsp_ccache_launcher
         "${CMAKE_COMMAND}" -E env
         "CCACHE_BASEDIR=${PROJECT_SOURCE_DIR}"
@@ -46,6 +56,7 @@ if(ULSP_CCACHE)
         CCACHE_SLOPPINESS=pch_defines,time_macros
         CCACHE_COMPRESS=true
         CCACHE_DEPEND=true
+        ${ulsp_ccache_size}
         "${ULSP_CCACHE}")
     foreach(lang C CXX)
         if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
@@ -70,6 +81,28 @@ function(ulsp_cacheable_pch target)
             # Clang takes the flag and does nothing with it; ccache hashes it.
             "$<$<COMPILE_LANGUAGE:CXX>:-frandom-seed=${tree}>")
     endif()
+endfunction()
+
+# Parses the headers most of `target`'s files include once, in the trees people build in all
+# day. Two thirds of a compile was headers, most of it ours: the PCH takes 25-43% off a file.
+# List a header only when most files include it: an edit to it rebuilds the whole target.
+# Debug only (ULSP_PRECOMPILE): the release build and clang-tidy (scripts/lib/tidy-db.ts) read
+# every file without it, so a file that forgot an include still fails.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(ULSP_PRECOMPILE ON)
+else()
+    set(ULSP_PRECOMPILE OFF)
+endif()
+function(ulsp_precompile target)
+    if(NOT ULSP_PRECOMPILE)
+        return()
+    endif()
+    set(headers "")
+    foreach(header IN LISTS ARGN)
+        list(APPEND headers "$<$<COMPILE_LANGUAGE:CXX>:<${header}$<ANGLE-R>>")
+    endforeach()
+    target_precompile_headers(${target} PRIVATE ${headers})
+    ulsp_cacheable_pch(${target})
 endfunction()
 
 # Debug info of a Debug build stays beside its object (`x.cpp.dwo`) and out of the link.

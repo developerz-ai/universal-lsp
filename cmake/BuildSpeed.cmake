@@ -48,7 +48,7 @@ if(ULSP_CCACHE)
         OUTPUT_VARIABLE ulsp_ccache_config ERROR_QUIET)
     set(ulsp_ccache_size "")
     if(NOT WIN32 AND ulsp_ccache_config MATCHES "\\(default\\) max_size = ")
-        set(ulsp_ccache_size "${CMAKE_CURRENT_LIST_DIR}/ccache-size.sh")
+        set(ulsp_ccache_size "${CMAKE_CURRENT_LIST_DIR}/ccache-size.sh" "${ULSP_CCACHE}")
     endif()
     set(ulsp_ccache_launcher
         ${ulsp_ccache_size}

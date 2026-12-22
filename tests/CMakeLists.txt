@@ -88,7 +88,7 @@ function(ulsp_add_test name)
     # again when a library changes, shared or not: its tests are listed when it is linked,
     # and a new language would have none.
     foreach(source IN LISTS T_SOURCES)
-        file(STRINGS "${source}" listed REGEX "ValuesIn\\(")
+        file(STRINGS "${source}" listed REGEX "ValuesIn[ \t]*\\(")
         if(listed)
             set_target_properties(${name} PROPERTIES LINK_DEPENDS_NO_SHARED OFF)
         endif()

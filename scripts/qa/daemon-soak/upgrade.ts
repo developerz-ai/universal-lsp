@@ -27,21 +27,25 @@ export interface Lingering {
 
 const now = (s: RunState) => performance.now() - s.started;
 
-/** Whether `session` answered a search, not an error: false once it is lost. */
-async function answers(session: Session, repo: SoakRepo): Promise<boolean> {
+/** Whether `session` answered a search in time, not an error: false once it is lost. */
+async function answers(session: Session, repo: SoakRepo, timeoutMs = 60_000): Promise<boolean> {
   const r = await session.client.request(
     'tools/call',
     { name: 'search', arguments: { query: repo.names[0] ?? 'main' } },
-    60_000,
+    timeoutMs,
   );
   const result = resultOf(r.msg);
   return result !== null && !/^status: error$/m.test(textOf(result));
 }
 
 /** What the lingering session's own daemon is to its workspace's cache; null: no answer. */
-async function roleOfOld(l: Lingering): Promise<string | null> {
+async function roleOfOld(l: Lingering, timeoutMs: number): Promise<string | null> {
   // Asked through the session: the control socket is the new daemon's by now.
-  const r = await l.session.client.request('tools/call', { name: 'status', arguments: {} }, 60_000);
+  const r = await l.session.client.request(
+    'tools/call',
+    { name: 'status', arguments: {} },
+    timeoutMs,
+  );
   const rows = parseWorkspaces(textOf(resultOf(r.msg)));
   return rows.find((w) => w.root === l.repo.root)?.role ?? null;
 }
@@ -63,21 +67,29 @@ export async function linger(s: RunState, repos: SoakRepo[]): Promise<Lingering>
  * Until the new daemon (its `version`) holds all of the lingering workspace, as a reader of
  * the cache the old daemon still writes: that is the overlap, and each side says its own
  * role. The lingering session must answer at every ask and say its daemon's role when the
- * new one is complete. Null past the cap, or once either does not hold.
+ * new one is complete; the overlap is known when both have. Null past the cap, a reply after
+ * it included, or once either does not hold.
  */
-export async function overlap(s: RunState, version: string, l: Lingering): Promise<number | null> {
-  const started = performance.now();
+export async function overlap(
+  s: RunState,
+  version: string,
+  l: Lingering,
+  clock = () => performance.now(),
+): Promise<number | null> {
+  const started = clock();
+  const left = () => UPGRADE.overlapCapMs - (clock() - started);
   let asked = Number.NEGATIVE_INFINITY;
-  while (performance.now() - started < UPGRADE.overlapCapMs) {
-    if (performance.now() - asked >= UPGRADE.askEveryMs) {
-      asked = performance.now();
-      if (!(await answers(l.session, l.repo))) return null;
+  while (left() > 0 && !s.stopped) {
+    if (clock() - asked >= UPGRADE.askEveryMs) {
+      asked = clock();
+      if (!(await answers(l.session, l.repo, Math.min(60_000, left())))) return null;
     }
     const status = await s.daemon.control('status');
     const row = parseWorkspaces(status).find((w) => w.root === l.repo.root);
     if (parseVersion(status) === version && row?.state === 'warm' && row.pending === 0) {
-      const at = now(s) - (s.upgradeAt ?? 0);
-      return row.role === 'reader' && (await roleOfOld(l)) === 'writer' ? at : null;
+      if (row.role !== 'reader') return null;
+      const old = await roleOfOld(l, Math.min(60_000, left()));
+      return old === 'writer' && left() > 0 ? now(s) - (s.upgradeAt ?? 0) : null;
     }
     await Bun.sleep(2000);
   }

@@ -157,7 +157,7 @@ export class McpClient implements AsyncDisposable {
     this.proc.stdin.end();
     const exited = await Promise.race([
       this.proc.exited.then((code) => ({ code })),
-      Bun.sleep(limitMs * 20).then(() => null),
+      Bun.sleep(limitMs).then(() => null),
     ]);
     if (exited === null) return { ms: null, code: null };
     await this.pump;

@@ -57,16 +57,17 @@ describe('settling a workspace', () => {
 
 // writeIn, which an agent writes its definitions with, needs Linux's /proc.
 describe.skipIf(process.platform !== 'linux')('an agent at the end of the run', () => {
-  it('leaves a call incomplete that it may only ask again after the end', async () => {
+  /** An agent whose first search is answered with `text` after `delayS`, or when it hangs up. */
+  async function ended(text: string, delayS: number, ms: number) {
     using scratch = new Scratch('soak-end');
     const bin = join(scratch.dir, 'ulsp');
-    const partial = 'status: partial\\nretry_after: 3600s';
     writeFileSync(
       bin,
-      `#!/bin/sh
+      `#!/bin/bash
 read -r _; echo '{"jsonrpc":"2.0","id":1,"result":{}}'
 read -r _; read -r _
-printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"${partial}"}]}}'
+read -t ${delayS} -r _
+printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"${text}"}]}}'
 read -r _
 `,
     );
@@ -80,7 +81,7 @@ read -r _
       daemon: { bin, env: {} },
       m,
       started,
-      deadline: started + 1_800_000,
+      deadline: started + ms,
       kills: [],
       upgradeAt: null,
       binary: 'new',
@@ -89,13 +90,23 @@ read -r _
     const repo = { index: 0, label: 'go-small', language: 'go', root, names: ['main'] };
     await agent(s, repo as unknown as SoakRepo, 0);
     expect(m).toMatchObject({ retried: [], samples: [], errors: [] });
-    expect(s.m.incomplete).toEqual([
-      {
-        repo: 'go-small',
-        why: 'partial',
-        askedS: expect.any(Number),
-        detail: expect.stringMatching(/^search soak_r0a0t0w\d$/),
-      },
-    ]);
+    return { incomplete: s.m.incomplete, took: performance.now() - started };
+  }
+  const call = (why: string) => ({
+    repo: 'go-small',
+    why,
+    askedS: expect.any(Number),
+    detail: expect.stringMatching(/^search soak_r0a0t0w\d$/),
   });
+
+  it('leaves a call incomplete that it may only ask again after the end', async () => {
+    const { incomplete } = await ended('status: partial\\nretry_after: 3600s', 0, 1_800_000);
+    expect(incomplete).toEqual([call('partial')]);
+  });
+
+  it('waits no longer than the end, and an answer after it is no sample', async () => {
+    const { incomplete, took } = await ended('status: ok', 30, 700);
+    expect(incomplete).toEqual([call('unanswered')]);
+    expect(took).toBeLessThan(20_000);
+  }, 40_000);
 });

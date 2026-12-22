@@ -6,6 +6,7 @@
  * is refused on hosts that restrict them), `unshare` and `setpriv`; without them the
  * check is a gap, never a pass. With them, a daemon that does not start fails the check.
  */
+import { randomUUID } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -150,6 +151,8 @@ export async function probeEdits(
   watched: () => Promise<Set<bigint>>,
   clock = () => performance.now(),
 ): Promise<Edits | string> {
+  // Names nothing had before this run: an answer with one can only come from the edit.
+  const fresh = randomUUID().replaceAll('-', '');
   const settled = await settle(c, SETTLE_CAP_MS, clock);
   if (settled.ms === null) return `the workspace did not settle before the edits: ${settled.last}`;
   // Its /proc entries are root's (it was started from root's credentials): "degraded" in
@@ -171,8 +174,8 @@ export async function probeEdits(
   return {
     degraded: /^\s*watch: native, degraded$/m.test(status),
     problem: /^\s*watch_problem: (.*)$/m.exec(status)?.[1] ?? '',
-    watchedMs: await edit('.', 0, 'soak_watch_root'),
-    unwatchedMs: await edit(deep, 1, 'soak_watch_deep'),
+    watchedMs: await edit('.', 0, `soak_watch_root_${fresh}`),
+    unwatchedMs: await edit(deep, 1, `soak_watch_deep_${fresh}`),
   };
 }
 

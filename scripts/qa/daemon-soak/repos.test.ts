@@ -59,6 +59,19 @@ describe('what an agent asks about', () => {
     expect(samplePaths(paths, 5)).toEqual(samplePaths(paths.toReversed(), 5));
     expect(samplePaths(paths, 5)).toHaveLength(5);
   });
+
+  it('are looked at one by one, and no more once there are enough', () => {
+    const paths = Array.from({ length: 10_000 }, (_, i) => `src/f${i}.ts`);
+    const looked: string[] = [];
+    const even = (path: string) => {
+      looked.push(path);
+      return Number(/\d+/.exec(path)?.[0]) % 2 === 0;
+    };
+    const kept = samplePaths(paths, 60, even);
+    expect(kept).toHaveLength(60);
+    expect(kept.every((path) => looked.includes(path))).toBe(true);
+    expect(looked.length).toBeLessThan(240);
+  });
 });
 
 describe('the files an agent writes', () => {

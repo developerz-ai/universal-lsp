@@ -173,3 +173,13 @@ describe('a server that dies', () => {
     expect(performance.now() - started).toBeLessThan(10_000);
   });
 });
+
+describe('closing a session', () => {
+  it('gives up after the time it was told on a server that does not exit', async () => {
+    const { McpClient } = await import('./client.ts');
+    await using c = new McpClient(['sleep', '60'], '/', {});
+    const started = performance.now();
+    expect(await c.closeAndTimeExit(200)).toEqual({ ms: null, code: null });
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+});

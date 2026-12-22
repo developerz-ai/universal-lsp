@@ -48,6 +48,28 @@ describe('the upgrade overlap', () => {
     return overlap(s, '0.7.0', { session, repo });
   }
 
+  it('is none when either side answers after the cap', async () => {
+    for (const late of ['the new one', 'the old one']) {
+      let now = 0;
+      const pass = (who: string) => {
+        now += who === late ? UPGRADE.overlapCapMs : 1;
+      };
+      const client = fakeSession(({ tool }) => {
+        if (tool !== 'status') return 'summary: 1 matches';
+        pass('the old one');
+        return status('0.5.0', 'writer');
+      });
+      const control = async () => {
+        pass('the new one');
+        return status('0.7.0', 'reader');
+      };
+      const s = { started: 0, upgradeAt: 0, daemon: { control } } as unknown as RunState;
+      const session = { client, since: 0, binary: 'old' } as unknown as Session;
+      const repo = { root: '/r', names: ['main'] } as unknown as SoakRepo;
+      expect(await overlap(s, '0.7.0', { session, repo }, () => now)).toBeNull();
+    }
+  });
+
   it('counts only while the old daemon writes the workspace and the new one reads it', async () => {
     expect(await measured('reader', 'writer')).toBeGreaterThanOrEqual(0);
     // Both sessions answer, but the old daemon holds the writer lock no more.

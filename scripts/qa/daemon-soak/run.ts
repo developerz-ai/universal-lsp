@@ -19,6 +19,7 @@ import { memoryOf } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { McpClient } from '../mcp/client.ts';
 import { agent, type RunState, settle } from './agents.ts';
+import { Crew } from './crew.ts';
 import { parseWorkspaces, SoakDaemon } from './daemon.ts';
 import { labels, type PlannedEvent, refuseUnsupported, schedule } from './plan.ts';
 import { cloneRepo, type SoakRepo, switchBranch, writeIn } from './repos.ts';
@@ -37,9 +38,11 @@ const VALUED = ['--minutes', '--agents', '--upgrade-from', '--watch-limit', '--i
 
 const now = (s: RunState) => performance.now() - s.started;
 
-async function until(s: RunState, atMs: number): Promise<void> {
-  const wait = atMs - now(s);
-  if (wait > 0) await Bun.sleep(wait);
+/** Waits for `atMs`; false when the run is stopped before. */
+async function until(s: RunState, atMs: number): Promise<boolean> {
+  for (let wait = atMs - now(s); wait > 0 && !s.stopped; wait = atMs - now(s))
+    await Bun.sleep(Math.min(wait, 500));
+  return !s.stopped;
 }
 
 /** A session of the driver's own: settles the workspace a switch changed, as an agent would. */
@@ -218,6 +221,7 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
     m,
     started,
     deadline: started + minutes * 60_000,
+    stopped: false,
     cycle: { activeMs: Math.max(60_000, idleMs * 0.75), idleMs: idleMs + 60_000 },
     kills: [],
     upgradeAt: null,
@@ -253,20 +257,21 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
       version: await version(bin),
       lingering: oldBin === null ? null : await linger(s, repos),
     };
-    const driver = (async () => {
-      // The upgrade's overlap lasts minutes: switches and kills go on beside it.
-      const beside: Array<Promise<void>> = [];
+    const crew = new Crew(() => {
+      s.stopped = true;
+      s.deadline = performance.now(); // where the agents end
+    });
+    const driver = async () => {
       for (const e of events) {
-        await until(s, e.atMs);
-        if (e.kind === 'upgrade') beside.push(fire(s, e, d));
+        if (!(await until(s, e.atMs))) return;
+        // The upgrade's overlap lasts minutes: switches and kills go on beside it.
+        if (e.kind === 'upgrade') crew.start(fire(s, e, d));
         else await fire(s, e, d);
       }
-      await Promise.all(beside);
-    })();
-    await Promise.all(
-      repos.flatMap((r) => Array.from({ length: agents }, (_, n) => agent(s, r, n))),
-    );
-    await driver;
+    };
+    crew.start(driver());
+    for (const r of repos) for (let n = 0; n < agents; n++) crew.start(agent(s, r, n));
+    await crew.done();
     m.lastPid = await daemon.pid();
   } finally {
     finished = true;

@@ -69,6 +69,14 @@ export interface WatchLimitRecord {
   alive: boolean;
 }
 
+/** A call without a complete answer when the run ended; `unanswered`: with none in time. */
+export interface Incomplete {
+  repo: string;
+  why: 'loading' | 'partial' | 'unanswered';
+  askedS: number;
+  detail: string;
+}
+
 export interface SoakMeasure {
   minutes: number;
   repos: Array<{ label: string; files: number }>;
@@ -78,8 +86,8 @@ export interface SoakMeasure {
   /** Answers that missed a definition written before the question. */
   stale: Array<{ repo: string; query: string; binary: 'old' | 'new'; atS: number; answer: string }>;
   errors: string[];
-  /** Calls still told to ask again when the run ended: never sampled as answered. */
-  incomplete: Array<{ repo: string; why: 'loading' | 'partial'; askedS: number; detail: string }>;
+  /** Calls the end of the run cut short: never sampled as answered. */
+  incomplete: Incomplete[];
   /** Answers that said to ask again: still loading, or partial (the tool contract). */
   retried: Array<{ repo: string; why: 'loading' | 'partial' }>;
   /** Sessions that ended with no kill or upgrade to explain it. */

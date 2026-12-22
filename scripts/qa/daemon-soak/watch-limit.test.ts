@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { Scratch } from '../lib/paths.ts';
@@ -89,23 +89,27 @@ describe.skipIf(process.platform !== 'linux')('the edits of the probe', () => {
     expect(r).toBe(
       'the workspace did not settle before the edits: index: epoch 1, pending 9 files',
     );
-    expect(existsSync(join(repo.root, 'soak_watch_root.ts'))).toBe(false);
+    expect(readdirSync(repo.root)).toEqual(['lib']);
   });
 
   it('start once the root watch is confirmed: the scan is not in the measured time', async () => {
     using scratch = new Scratch('soak-probe-order');
     const repo = repoIn(scratch);
-    const atRoot = 'soak_watch_root.ts';
-    const inDeep = 'lib/deep/soak_watch_deep.ts';
     let now = 0;
+    // The path a probe's file is at, once it is on disk: the fake finds nothing it does not hold.
+    const markers = (where: string) =>
+      readdirSync(join(repo.root, where)).filter((name) => name.startsWith('soak_watch_'));
     const answer = ({ tool, args }: FakeCall) => {
       if (tool === 'settle') return 'index: epoch 1, pending 0 files';
       if (tool === 'status') return STATUS;
       now += 40;
-      return `#1 function ${args.query} ${args.query === 'soak_watch_root' ? atRoot : inDeep}:1`;
+      const where = String(args.query).startsWith('soak_watch_root_') ? '' : 'lib/deep/';
+      return markers(where).includes(`${args.query}.ts`)
+        ? `#1 function ${args.query} ${where}${args.query}.ts:1`
+        : 'summary: 0 matches';
     };
     const scan = async () => {
-      expect(existsSync(join(repo.root, atRoot))).toBe(false);
+      expect(markers('')).toEqual([]);
       now += 5_000;
       return new Set([inode(repo.root), inode(join(repo.root, 'lib'))]);
     };
@@ -115,6 +119,12 @@ describe.skipIf(process.platform !== 'linux')('the edits of the probe', () => {
       watchedMs: 40,
       unwatchedMs: 40,
     });
-    expect(existsSync(join(repo.root, inDeep))).toBe(true);
+    // A name of its own each run: a checkout may define any name that is written down here.
+    const [first] = markers('lib/deep');
+    await probeEdits(fakeSession(answer), scratch.dir, repo, async () => {
+      return new Set([inode(repo.root), inode(join(repo.root, 'lib'))]);
+    });
+    expect(markers('lib/deep')).toHaveLength(2);
+    expect(first).toMatch(/^soak_watch_deep_[0-9a-f]{32}\.ts$/);
   });
 });

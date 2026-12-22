@@ -40,9 +40,21 @@ export function definedNames(text: string): string[] {
   return [...new Set([...text.matchAll(DEFINITION)].map((m) => m[1] as string))];
 }
 
-/** Pure: up to `count` paths, picked by hash so two runs sample the same files. */
-export function samplePaths(paths: string[], count: number): string[] {
-  return [...paths].sort((a, b) => fnv1a(a) - fnv1a(b) || a.localeCompare(b)).slice(0, count);
+/**
+ * Up to `count` paths that `keep` takes, picked by hash so two runs sample the same files.
+ * `keep` may read the disk: it is asked in that order, and no more once there are enough.
+ */
+export function samplePaths(
+  paths: string[],
+  count: number,
+  keep: (path: string) => boolean = () => true,
+): string[] {
+  const kept: string[] = [];
+  for (const path of [...paths].sort((a, b) => fnv1a(a) - fnv1a(b) || a.localeCompare(b))) {
+    if (kept.length >= count) break;
+    if (keep(path)) kept.push(path);
+  }
+  return kept;
 }
 
 const MARKER: Record<string, { ext: string; text: (name: string) => string }> = {
@@ -187,9 +199,10 @@ export async function cloneRepo(source: string, scratch: string, index: number):
   const paths = (await gitRaw(['ls-files', '-z'], root)).split('\0').filter(Boolean);
   const cls = classify(paths);
   // Regular files only: a tracked symlink may dangle, a submodule is a directory.
-  const regular = (p: string) => lstatSync(join(root, p), { throwIfNoEntry: false })?.isFile();
-  const sources = paths.filter((p) => classify([p]).language === cls.language && regular(p));
-  const names = sampledNames(root, samplePaths(sources, 60), 60);
+  const regular = (p: string) =>
+    lstatSync(join(root, p), { throwIfNoEntry: false })?.isFile() ?? false;
+  const sources = paths.filter((p) => classify([p]).language === cls.language);
+  const names = sampledNames(root, samplePaths(sources, 60, regular), 60);
   const head = await git(['rev-parse', 'HEAD'], root);
   const listed = await git(
     [

@@ -260,14 +260,18 @@ TEST_F(EngineMcpFairness, AWarmWorkspaceIsAnsweredBesideAnotherWorkspacesWaitsAs
     std::vector<int> meanwhile; // per answer beside the waits: how many came alone
     for (int round = 1; meanwhile.size() < answers && round <= give_up; ++round) {
         if (beside.answered() == asked) {
-            if (asked > 1) {
+            if (asked > 1) { // an error would be quick, and no answer
+                const std::string reply =
+                    beside.out.wait(static_cast<std::size_t>(asked) + 1, reply_limit);
+                ASSERT_NE(reply.find("parseConfig"), std::string::npos) << reply;
                 meanwhile.push_back(round - asked_at);
             }
             beside.search(++asked, "parseConfig");
             asked_at = round;
         }
         alone.search(round + 1, "parseConfig");
-        ASSERT_FALSE(alone.out.wait(static_cast<std::size_t>(round) + 2, reply_limit).empty());
+        const std::string reply = alone.out.wait(static_cast<std::size_t>(round) + 2, reply_limit);
+        ASSERT_NE(reply.find("parseConfig"), std::string::npos) << reply;
     }
     ASSERT_EQ(meanwhile.size(), answers)
         << "beside the stuck workspace, for " << give_up << " alone";

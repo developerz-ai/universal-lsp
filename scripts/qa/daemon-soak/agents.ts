@@ -20,7 +20,7 @@ import {
   waitToAskAgain,
 } from './plan.ts';
 import { foundMarker, markerFile, type SoakRepo, writeIn } from './repos.ts';
-import type { SoakMeasure } from './verdicts.ts';
+import type { Incomplete, SoakMeasure } from './verdicts.ts';
 
 export const AGENT = {
   thinkMs: 1500,
@@ -38,6 +38,8 @@ export interface RunState {
   m: SoakMeasure;
   started: number;
   deadline: number;
+  /** A part of the run failed: what is planned from here on is not done. */
+  stopped: boolean;
   cycle: IdleCycle;
   /** Run times (ms since start) of every kill so far. */
   kills: number[];
@@ -135,11 +137,16 @@ type Asked =
   | { lost: true }
   | { lost: false; ms: number; text: string; ok: boolean; answered: boolean };
 
-async function ask(session: Session, tool: string, query: string): Promise<Asked> {
+async function ask(
+  session: Session,
+  tool: string,
+  query: string,
+  timeoutMs: number,
+): Promise<Asked> {
   const r = await session.client.request(
     'tools/call',
     { name: tool, arguments: { query } },
-    AGENT.callTimeoutMs,
+    timeoutMs,
   );
   session.client.received.length = 0;
   if (r.msg === null && !session.client.open) return { lost: true };
@@ -167,7 +174,7 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
   let lostAt: number | null = null;
   let quiet = false;
   let lastAnswer = 0;
-  const cut = (why: 'loading' | 'partial', askedMs: number, detail: string) =>
+  const cut = (why: Incomplete['why'], askedMs: number, detail: string) =>
     s.m.incomplete.push({ repo: repo.label, why, askedS: askedMs / 1000, detail });
   turns: for (let turn = 0; performance.now() < s.deadline; turn++) {
     // An idle agent restarts on the new binary too: the old daemon waits for its last session.
@@ -221,7 +228,8 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
         }
         const sent = now(s);
         owe(s, repo, sent);
-        const r = await ask(session, tool, query);
+        const left = s.deadline - performance.now();
+        const r = await ask(session, tool, query, Math.min(AGENT.callTimeoutMs, left));
         if (r.lost) {
           const at = now(s);
           if (!killBetween(s.kills, session.since, at))
@@ -242,8 +250,13 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
         }
         // An answer, even an error, says the daemon lived when the call was sent.
         if (r.answered) session.since = sent;
-        // The contract: still loading, or partial, says when to ask again. An agent does.
         const retry = retryAfter(r.text);
+        // Too late to be a sample, whatever it says: the run it would speak of is over.
+        if (performance.now() > s.deadline) {
+          cut(retry?.why ?? 'unanswered', asked, `${tool} ${query}`);
+          break turns;
+        }
+        // The contract: still loading, or partial, says when to ask again. An agent does.
         if (retry !== null) {
           const wait = waitToAskAgain(retry.seconds, performance.now(), s.deadline);
           // Out of time to ask again: an incomplete call, never a sample of a complete one.

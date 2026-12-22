@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { run } from '../../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/paths.ts';
 import {
   type ArmResult,
@@ -59,35 +60,34 @@ describe('task sets', () => {
       expect(s.tasks.length).toBeGreaterThanOrEqual(8);
     }
   });
-  it('every fact of the self set is still true of this tree', () => {
+  it('every fact of the self set is still true of this tree', async () => {
     // Code moves; a stale fact scores every arm wrong. A path fact must exist, a
     // text fact must occur in a tracked file outside the answer key.
     const self = JSON.parse(readFileSync(join(REPO_ROOT, 'bench/evals/tasks/self.json'), 'utf8'));
-    const stale: string[] = [];
-    for (const t of (self as TaskSet).tasks) {
-      for (const fact of t.expect) {
-        if (/^[\w./-]+\.\w+$/.test(fact)) {
-          if (!existsSync(join(REPO_ROOT, fact))) stale.push(`${t.id}: no file ${fact}`);
-          continue;
-        }
-        const r = Bun.spawnSync(
-          [
-            'git',
-            'grep',
-            '-F',
-            '-q',
-            '-e',
-            fact,
-            '--',
-            '.',
-            ':!bench/evals',
-            ':!docs/engine/evals.md',
-          ],
-          { cwd: REPO_ROOT },
-        );
-        if (r.exitCode !== 0) stale.push(`${t.id}: no file contains ${JSON.stringify(fact)}`);
-      }
-    }
+    const facts = (self as TaskSet).tasks.flatMap((t) =>
+      t.expect.map((fact) => ({ id: t.id, fact })),
+    );
+    const isPath = (fact: string) => /^[\w./-]+\.\w+$/.test(fact);
+    const texts = facts.map((f) => f.fact).filter((fact) => !isPath(fact));
+    // One search for all of them: every line that holds any.
+    const { code, stdout } = await run([
+      'git',
+      '-C',
+      REPO_ROOT,
+      'grep',
+      '-hF',
+      ...texts.flatMap((fact) => ['-e', fact]),
+      '--',
+      '.',
+      ':!bench/evals',
+      ':!docs/engine/evals.md',
+    ]);
+    expect(code).toBe(0);
+    const stale = facts
+      .filter(({ fact }) =>
+        isPath(fact) ? !existsSync(join(REPO_ROOT, fact)) : !stdout.includes(fact),
+      )
+      .map(({ id, fact }) => `${id}: ${fact}`);
     expect(stale).toEqual([]);
   });
 });

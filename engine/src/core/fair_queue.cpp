@@ -92,10 +92,11 @@ std::deque<QueuedTask> FairQueue::take_all() {
             all.push_back(std::move(entry.task));
             if (entry.serial) {
                 // The first of its serial was queued, not running: the serial is free after.
-                auto behind = key.serials.extract(*entry.serial);
-                for (auto& later : behind.mapped()) {
+                const auto behind = key.serials.find(*entry.serial);
+                for (auto& later : behind->second) {
                     all.push_back(std::move(later.task));
                 }
+                key.serials.erase(behind);
             }
         }
         key.ready.clear();

@@ -76,10 +76,24 @@
   The cap is `max(1, workers / 2)`: a one-worker pool still runs every workspace (FIFO,
   as before), and it holds when the pool is otherwise idle, or the next workspace's
   first request would wait for a worker — the measured case.
-- An MCP call's queue is the root its `projectPath` names, joined to the session's
-  working directory and normalised lexically (the I/O thread never touches the disk;
-  a root spelled through a symlink is a queue of its own). An LSP session is one queue,
-  under its working directory: a document's order holds within one queue only.
+- **The queue key is a scheduling hint, not an identity.** The I/O thread computes it for
+  every message, and every connection shares that thread: the key comes from the message
+  and from what the connection fixed at its start, never from the disk and never under a
+  lock a worker may hold. Which workspace answers is resolved on the worker
+  (`Session::workspace`), so a key that differs from it costs fairness, never an answer.
+  - An MCP call's key is the root its `projectPath` names, joined to the session's working
+    directory, without `.` and doubled or trailing slashes. `..` is kept as spelled: after
+    a symlink it is the parent of the link's target, which only the disk knows, and
+    collapsing it would put one workspace's calls under another's cap.
+  - So a root spelled through a symlink or with `..` is a queue of its own, and a workspace
+    asked for under two spellings may hold two shares of the workers.
+  - An LSP session is one queue: the first folder its `initialize` named (its working
+    directory when it named none), taken once. Editors start every server in one
+    directory, so that directory says nothing; and a document's order holds within one
+    queue only, so the key must not change. The session's other folders share that queue.
+- Tasks that may run are kept apart from those that wait for their document or for their
+  workspace's cap: a dequeue looks at one of each, however many wait, because every
+  session's submissions wait for the lock it holds.
 - A document's messages carry a serial key: never two at once, in arrival order, on
   whichever worker is free. The old same-worker stickiness bought exactly that.
 - Releasing the worker while a request waits was reconsidered in two cheaper forms and
@@ -87,6 +101,10 @@
   the write tools included, to be safe to run twice; managed blocking (a spare thread
   takes the slot of a waiting one) grows threads with waiting requests, not cores.
 - Pinned by `engine_mcp_fairness_test` (failed before: twelve sessions whose workspace
-  never finishes loading, and a warm workspace's search answered beside them),
-  `engine_fair_queue_test` (the order, by counting) and `engine_pool_test` (the cap on
-  one- and two-worker pools).
+  never finishes loading, and a warm workspace's searches beside them),
+  `engine_fair_queue_test` (the order, and what a dequeue looks at, by counting) and
+  `engine_pool_test` (the cap on one- and two-worker pools).
+- The probe's bound is counted, not the p99 factor planned above: a p99 on a shared
+  two-core runner is the runner's. Every warm answer arrives while every stuck call still
+  waits; and while the warm workspace gives one answer beside them, the same workspace with
+  a pool to itself gives at most ten, in the median of 50 (one or two measured).

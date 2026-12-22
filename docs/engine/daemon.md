@@ -133,10 +133,11 @@ Every session's requests run on one interactive pool (`core::InteractivePool`, o
 worker per core), queued per workspace ([ADR 0023](../architecture/decisions/0023-per-workspace-fair-queueing.md)):
 
 - **A queue per workspace.** An MCP call is queued under the root its `projectPath`
-  names (else the session's working directory), joined and normalised lexically: the
-  I/O thread computes it per message and never touches the disk, so a root named
-  through a symlink is a queue of its own. An LSP session is one queue, under its
-  working directory: a document's messages are ordered within one queue only.
+  names (else the session's working directory), as spelled: the I/O thread computes it
+  per message and never touches the disk or waits for a worker's lock, so a root named
+  through a symlink or with `..` is a queue of its own. An LSP session is one queue,
+  under the first folder it initialized: a document's messages are ordered within one
+  queue only.
 - **Turns.** A free worker takes the next request of the next workspace with one that
   may run, and that workspace goes to the back of the line.
 - **A cap.** One workspace runs on at most half the workers (at least one). Its
@@ -151,7 +152,7 @@ A request that waits for its workspace (a load, demand indexing, a reload, `sett
 still waits on its worker, up to the 8 s answer deadline; the cap is what keeps those
 waits from reaching another workspace. Pinned in-process by
 `engine_mcp_fairness_test` (twelve sessions whose workspace never finishes loading,
-and a warm workspace answered beside them) and by the order tests of
+and a warm workspace answered beside them as it is alone) and by the order tests of
 `engine_fair_queue_test`.
 
 The daemon soak measured what the old round-robin lanes cost and what this changed

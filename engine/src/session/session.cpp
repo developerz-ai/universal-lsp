@@ -85,10 +85,10 @@ Session::Session(WorkspaceRegistry& registry, fs::path default_root, const Proce
 
 fs::path Session::named_root(std::string_view project_path) const {
     if (project_path.empty()) {
-        return default_root();
+        return default_root_;
     }
     fs::path named(project_path);
-    return named.is_relative() ? default_root() / named : named;
+    return named.is_relative() ? default_root_ / named : named;
 }
 
 WorkspaceHost& Session::workspace(std::string_view project_path) {
@@ -105,16 +105,6 @@ WorkspaceHost& Session::workspace(std::string_view project_path) {
     WorkspaceHost& host = lease.host();
     leases_.emplace(host.root(), std::move(lease));
     return host;
-}
-
-void Session::set_default_root(fs::path root) {
-    const std::scoped_lock lock(mutex_);
-    default_root_ = std::move(root);
-}
-
-fs::path Session::default_root() const {
-    const std::scoped_lock lock(mutex_);
-    return default_root_;
 }
 
 std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process) {

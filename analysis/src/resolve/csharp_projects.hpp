@@ -82,7 +82,6 @@ private:
     Tri member(const Project& p, std::string_view file) const;
     Tri default_item(const Project& p, std::string_view file) const;
     Tri usings(const Project& p, std::string_view space) const;
-    Tri implicit_using(const Project& p, std::string_view space) const;
     /// Whether `file` is under a global using of `space` in `p`.
     Tri scope_in(const Project& p, std::string_view space,
                  std::span<const std::string_view> holders) const;

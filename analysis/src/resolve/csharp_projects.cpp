@@ -43,23 +43,6 @@ Tri apply(Tri state, const ItemOp& op, Tri names) {
     return op.remove ? tri_min(state, tri_not(names)) : tri_max(state, names);
 }
 
-/// Two Using values that name the same item: maybe in another case, or for a glob.
-Tri same_using(std::string_view a, std::string_view b) {
-    if (a.find_first_of("*?") != std::string_view::npos ||
-        b.find_first_of("*?") != std::string_view::npos) {
-        return Tri::maybe;
-    }
-    return a == b ? Tri::yes : same_name(a, b) ? Tri::maybe : Tri::no;
-}
-
-/// A Using item's value against namespace `space`.
-Tri names_space(std::string_view value, std::string_view space) {
-    if (value.find_first_of("*?") != std::string_view::npos) {
-        return Tri::maybe; // a file glob to MSBuild, not a namespace
-    }
-    return (value.starts_with("global::") ? value.substr(8) : value) == space ? Tri::yes : Tri::no;
-}
-
 /// A document imported in place of a Directory.Build file, or perhaps: unknown content.
 const MsBuildDoc* unknown() {
     static const MsBuildDoc kUnknown = [] {
@@ -142,6 +125,24 @@ Tri enabled(std::span<const MsBuildDoc* const> docs, std::string_view name) {
         return Tri::maybe;
     }
     return same_name(p.value, "true") ? Tri::yes : Tri::no;
+}
+
+/// The SDK's implicit usings (`<ImplicitUsings>enable`), as the items it adds.
+void add_implicit_usings(std::span<const MsBuildDoc* const, 3> docs, ItemFold& fold) {
+    const auto on = property(docs, "ImplicitUsings");
+    if (!on.set || (on.known && !same_name(on.value, "enable") && !same_name(on.value, "true"))) {
+        return;
+    }
+    for (const auto& sdk : docs[1]->sdks) {
+        const auto* list = implicit_usings(sdk);
+        if (list == nullptr) {
+            fold.act_any(ItemOp{}); // an SDK whose list is not known: any using, perhaps
+            continue;
+        }
+        for (const auto space : *list) {
+            fold.add(space, on.known ? Tri::yes : Tri::maybe);
+        }
+    }
 }
 
 } // namespace
@@ -294,14 +295,9 @@ Tri CSharpProjects::member(const Project& p, std::string_view file) const {
     if (std::ranges::any_of(p.docs, [](const auto* d) { return d != nullptr && d->opaque; })) {
         return Tri::maybe; // an import may compile any file, or remove any
     }
-    const Tri defaults = default_item(p, file);
-    const auto match = [&](std::string_view v, std::string_view f) {
-        return pattern_matches(p.dir, v, f);
-    };
-    return Items(
-               p.docs, &MsBuildDoc::compile, [&](std::string_view) { return defaults; }, match,
-               match)
-        .does(file);
+    auto fold = fold_one(p.docs, &MsBuildDoc::compile, file, default_item(p, file),
+                         [&](std::string_view v) { return pattern_matches(p.dir, v, file); });
+    return strongest(fold, [](std::string_view, bool, ItemStates::State s) { return s.exists; });
 }
 
 Tri CSharpProjects::default_item(const Project& p, std::string_view file) const {
@@ -365,51 +361,50 @@ Tri CSharpProjects::default_item(const Project& p, std::string_view file) const 
     return r;
 }
 
-Tri CSharpProjects::implicit_using(const Project& p, std::string_view space) const {
-    const auto on = property(p.docs, "ImplicitUsings");
-    if (!on.set || (on.known && !same_name(on.value, "enable") && !same_name(on.value, "true"))) {
-        return Tri::no;
-    }
-    Tri listed = Tri::no;
-    for (const auto& sdk : p.docs[1]->sdks) {
-        const auto* list = implicit_usings(sdk);
-        listed = tri_max(listed, list == nullptr                                  ? Tri::maybe
-                                 : std::ranges::find(*list, space) != list->end() ? Tri::yes
-                                                                                  : Tri::no);
-    }
-    return tri_min(on.known ? Tri::yes : Tri::maybe, listed);
-}
-
 Tri CSharpProjects::usings(const Project& p, std::string_view space) const {
     if (std::ranges::any_of(p.docs, [](const auto* d) { return d != nullptr && d->opaque; })) {
         return Tri::maybe;
     }
-    return Items(
-               p.docs, &MsBuildDoc::usings,
-               [&](std::string_view q) { return implicit_using(p, q); }, names_space, same_using)
-        .does(space);
+    ItemFold fold;
+    in_msbuild_order(
+        p.docs, &MsBuildDoc::usings,
+        [&](const ItemOp& op) {
+            if (!op.evaluable) {
+                fold.act_any(op);
+                return;
+            }
+            const Exclusions excluded(op.excludes);
+            for (const auto& v : op.values) {
+                if (v.find_first_of("*?") != std::string::npos) {
+                    fold.act_any(op); // a file glob to MSBuild: items of any value
+                } else {
+                    fold.act(op, v, tri_not(excluded.of(v)));
+                }
+            }
+        },
+        [&] { add_implicit_usings(p.docs, fold); });
+    // Only now, of the items left: a plain using puts its own namespace in scope, a
+    // static one (`global using static N.C;`) C's extensions, of any namespace, its
+    // alias or not (which of the two the SDK writes for both is not modelled).
+    return strongest(fold, [&](std::string_view value, bool exact, ItemStates::State s) {
+        const auto ns = value.starts_with("global::") ? value.substr(8) : value;
+        const Tri names = exact ? (ns == space ? Tri::yes : Tri::no)
+                          : value.empty() || same_name(ns, space) ? Tri::maybe
+                                                                  : Tri::no;
+        return s.may_static ? tri_min(s.exists, Tri::maybe)
+                            : tri_min(tri_min(s.exists, s.does), names);
+    });
 }
 
 Tri CSharpProjects::references(const Project& p, std::string_view path) const {
     if (std::ranges::any_of(p.docs, [](const auto* d) { return d != nullptr && d->opaque; })) {
         return Tri::maybe;
     }
-    const auto match = [&](std::string_view v, std::string_view q) {
-        return pattern_matches(p.dir, v, q);
-    };
-    // An update's value, relative to the project, against an Include's.
-    const auto same = [&](std::string_view v, std::string_view u) {
-        const auto joined = paths::join(p.dir, u);
-        return u.find_first_of("*?") != std::string_view::npos || u.starts_with('/') ||
-                       (u.size() > 1 && u[1] == ':')
-                   ? Tri::maybe
-               : joined ? match(v, *joined)
-                        : Tri::no;
-    };
-    return Items(
-               p.docs, &MsBuildDoc::references, [](std::string_view) { return Tri::no; }, match,
-               same)
-        .does(path);
+    auto fold = fold_one(p.docs, &MsBuildDoc::references, path, Tri::no,
+                         [&](std::string_view v) { return pattern_matches(p.dir, v, path); });
+    return strongest(fold, [](std::string_view, bool, ItemStates::State s) {
+        return tri_min(s.exists, s.does);
+    });
 }
 
 bool CSharpProjects::sees(const Project& p, std::string_view declared_in, bool internal) const {

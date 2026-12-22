@@ -39,11 +39,11 @@ TEST(CSharpProjectUpdates, AnUpdateOfNoItemCreatesNone) {
         scope_of("<Using Include=\"Ext\" Alias=\"E\" /><Using Update=\"Ext\" Alias=\"\" />", "Ext"),
         Tri::maybe)
         << "present: the Update may clear its alias";
-    // The SDK's implicit usings are items too.
+    // The SDK's implicit usings are items too: an Update reaches them.
     CSharpProjects p;
     EXPECT_TRUE(p.set("A/A.csproj",
                       sdk("<PropertyGroup><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>"
-                          "<ItemGroup><Using Update=\"System.IO\" Alias=\"\" /></ItemGroup>")));
+                          "<ItemGroup><Using Update=\"System.IO\" Alias=\"S\" /></ItemGroup>")));
     EXPECT_EQ(p.scope("A/App.cs", "System.IO", {}), Tri::maybe);
     // A ProjectReference that was never included is not turned into a reference.
     CSharpProjects r;
@@ -95,6 +95,74 @@ TEST(CSharpProjectUpdates, AnUpdateThatMayMakeAUsingStaticIsNotModelled) {
                           "<ItemGroup><Using Update=\"Ext.C\" Static=\"true\" /></ItemGroup>"
                           "</Target>")));
     EXPECT_EQ(t.scope("A/App.cs", "Ext", {}), Tri::maybe);
+}
+
+TEST(CSharpProjectUpdates, ARemoveActsOnTheItemOfItsValueNotOnScope) {
+    // `global using static Ext.C;` (or Ext.Tools) survives `<Using Remove="Ext" />`:
+    // the removal names the item Ext, not what Ext.C's extensions put in scope.
+    EXPECT_EQ(
+        scope_of("<Using Include=\"Ext.C\" Static=\"true\" /><Using Remove=\"Ext\" />", "Ext"),
+        Tri::maybe);
+    EXPECT_EQ(
+        scope_of("<Using Include=\"Ext.Tools\" Static=\"true\" /><Using Remove=\"Ext\" />", "Ext"),
+        Tri::maybe);
+    EXPECT_EQ(scope_of("<Using Include=\"Ext.C\" /><Using Update=\"Ext.C\" Static=\"true\" />"
+                       "<Using Remove=\"Ext\" />",
+                       "Ext"),
+              Tri::maybe);
+    EXPECT_EQ(scope_of("<Using Include=\"Ext.C;Ext\" Exclude=\"Ext\" Static=\"true\" />", "Ext"),
+              Tri::maybe)
+        << "an exclusion takes out the value Ext only";
+    EXPECT_EQ(
+        scope_of("<Using Include=\"Ext.C\" Static=\"true\" /><Using Remove=\"Ext.C\" />", "Ext"),
+        Tri::no)
+        << "the static item itself removed";
+}
+
+TEST(CSharpProjectUpdates, AnUpdateValueMustItselfNameAnItemThatExists) {
+    // `Other` exists, `Ext` does not: the update of `Ext;Other` creates no Ext.
+    EXPECT_EQ(
+        scope_of("<Using Include=\"Other\" /><Using Update=\"Ext;Other\" Alias=\"\" />", "Ext"),
+        Tri::no);
+    EXPECT_EQ(
+        scope_of("<Using Include=\"Other\" /><Using Update=\"Ext;Other\" Alias=\"\" />", "Other"),
+        Tri::yes)
+        << "Other stays a plain using";
+    CSharpProjects r;
+    EXPECT_TRUE(r.set("Lib/Lib.csproj", sdk("")));
+    EXPECT_TRUE(r.set("Other/Other.csproj", sdk("")));
+    EXPECT_TRUE(r.set("A/A.csproj",
+                      sdk("<ItemGroup><ProjectReference Include=\"../Other/Other.csproj\" />"
+                          "<ProjectReference Update=\"../Lib/Lib.csproj;../Other/Other.csproj\" "
+                          "ReferenceOutputAssembly=\"true\" /></ItemGroup>")));
+    EXPECT_EQ(r.visible("A/App.cs", "Lib/X.cs", false), Tri::maybe) << "Lib never referenced";
+    EXPECT_EQ(r.visible("A/App.cs", "Other/X.cs", false), Tri::yes);
+}
+
+// N items each updated by a literal Update of its own value: an update finds the items
+// of its value by index, never by scanning the ones before it (N*N). Measured in CPU time.
+TEST(CSharpProjectUpdates, AnUpdateFindsItsItemsByValue) {
+    const auto cpu_seconds = [](int items) {
+        std::string body;
+        for (int i = 0; i < items; ++i) {
+            const auto n = "N" + std::to_string(i);
+            body += "<Using Include=\"" + n + "\" Alias=\"A\" /><Using Update=\"" + n +
+                    "\" Alias=\"\" />";
+        }
+        CSharpProjects p;
+        EXPECT_TRUE(p.set("A/A.csproj", sdk("<ItemGroup>" + body + "</ItemGroup>")));
+        EXPECT_EQ(p.scope("A/App.cs", "N0", {}), Tri::maybe); // links
+        const auto start = ulsp::test::process_cpu_seconds();
+        for (int q = 0; q < 4; ++q) {
+            EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::no);
+        }
+        return ulsp::test::process_cpu_seconds() - start;
+    };
+    const double few = cpu_seconds(1000);
+    const double many = cpu_seconds(8000);
+    // Linear, 8x the items cost 8x; scanning the items before each update measured 64x.
+    EXPECT_LE(many, (16 * few) + 0.05)
+        << "8000 items cost " << many << " s of CPU, 1000 cost " << few << " s";
 }
 
 // N projects each reference `../Shared/*.csproj`, a folder of one project: the glob's

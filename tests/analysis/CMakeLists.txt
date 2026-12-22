@@ -119,7 +119,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp
             resolve_extension_methods_test.cpp resolve_extension_candidates_test.cpp
             csharp_projects_test.cpp resolve_csharp_projects_test.cpp
-            csharp_project_updates_test.cpp
+            csharp_project_updates_test.cpp csharp_using_items_test.cpp
             resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
     LINK    ulsp::analysis)
 

@@ -1,20 +1,30 @@
 // One item type of a C# project (Compile, Using, ProjectReference) across the
-// documents MSBuild reads for it, folded in MSBuild's order to whether an item named
-// a given way is left, doing what is modelled. An update acts only on the items that
-// exist before it: it never creates one.
+// documents MSBuild reads for it, folded in MSBuild's order on item IDENTITY: an
+// Include adds items of its values, a Remove removes the items of its values, an
+// Update changes the metadata of the items of its values that exist, and creates
+// none. Each value of a `;` list acts on the items of that value only. What the items
+// left then mean (a file compiled, a namespace in scope, an assembly referenced) is
+// the caller's question, asked of the final items: a removal of `Ext` removes the item
+// `Ext`, never what an item `Ext.C` puts in scope.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_MSBUILD_ITEMS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_MSBUILD_ITEMS_HPP
 
 #include "msbuild.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
 
-/// What the operations `op` names, given what one of its values names.
+/// What an operation `op` names, given what one of its values names: a value it
+/// includes, minus what its excludes name.
 template <class Match>
 Tri names_of(const ItemOp& op, const Match& match) {
     Tri names = Tri::no;
@@ -27,105 +37,170 @@ Tri names_of(const ItemOp& op, const Match& match) {
     return names;
 }
 
-/// Whether `op` names an item, its condition and evaluation counted.
-template <class Match>
-Tri named(const ItemOp& op, const Match& match) {
-    const Tri names = op.evaluable ? names_of(op, match) : Tri::maybe;
-    return op.certain ? names : tri_min(names, Tri::maybe);
+/// `fn(op)` per item operation of one type, in MSBuild's order: evaluated operations
+/// document by document (Directory.Build.props, the project, Directory.Build.targets),
+/// `defaults()` where the SDK adds its items (after Directory.Build.props), then the
+/// late ones (a target's, an item definition's) document by document.
+template <class Op, class Defaults>
+void in_msbuild_order(std::span<const MsBuildDoc* const, 3> docs,
+                      std::vector<ItemOp> MsBuildDoc::*list, const Op& fn,
+                      const Defaults& defaults) {
+    for (const bool late : {false, true}) {
+        for (std::size_t i = 0; i < docs.size(); ++i) {
+            if (i == 1 && !late) {
+                defaults();
+            }
+            if (docs[i] == nullptr) {
+                continue;
+            }
+            for (const auto& op : (*docs[i]).*list) {
+                if (op.late == late) {
+                    fn(op);
+                }
+            }
+        }
+    }
 }
 
-/// One item type of a project, in MSBuild's order: evaluated operations document by
-/// document (the defaults, the SDK's items, after Directory.Build.props), then the
-/// late ones (a target's, an item definition's). `defaults(q)`: whether the SDK adds
-/// an item named `q`; `match(value, q)`: whether an operation's value names `q`;
-/// `same(value, u)`: whether it names the item an update's value `u` names.
-/// It holds them by reference: one expression, `Items(...).does(q)`, outlives none.
-template <class Defaults, class Match, class Same>
-class Items {
+/// The states the items of one value may be in, as a set: a value may be included
+/// more than once, and what is not known is each state it may be. A state: whether
+/// the item exists, whether it does what is modelled, whether it may be static. An
+/// item that does not exist is no state.
+class ItemStates {
 public:
-    Items(std::span<const MsBuildDoc* const, 3> docs, std::vector<ItemOp> MsBuildDoc::*list,
-          const Defaults& defaults, const Match& match, const Same& same)
-        : docs_(docs), list_(list), defaults_(defaults), match_(match), same_(same) {}
+    struct State {
+        Tri exists;
+        Tri does;
+        bool may_static;
+    };
 
-    /// Whether the items left that name `q` do what is modelled.
-    Tri does(std::string_view q) const {
-        Tri state = Tri::no;
-        each([&](const ItemOp* op) {
-            if (op == nullptr) {
-                state = tri_max(state, defaults_(q));
-                return true;
+    bool empty() const noexcept { return bits_ == 0; }
+
+    void add(State s) noexcept;
+
+    /// Every state through `fn`, the ones that no longer exist dropped.
+    template <class Fn>
+    void map(const Fn& fn) noexcept {
+        const auto old = bits_;
+        bits_ = 0;
+        for (unsigned i = 0; i < kStates; ++i) {
+            if ((old & (1U << i)) != 0) {
+                add(fn(state(i)));
             }
-            const Tri names = named(*op, [&](std::string_view v) { return match_(v, q); });
-            if (op->update) {
-                state = update(state, *op, names);
-            } else if (op->remove) {
-                state = tri_min(state, tri_not(names));
-            } else {
-                state = tri_max(state, tri_min(op->names_any ? Tri::maybe : names, op->does));
+        }
+    }
+
+    template <class Fn>
+    void each(const Fn& fn) const {
+        for (unsigned i = 0; i < kStates; ++i) {
+            if ((bits_ & (1U << i)) != 0) {
+                fn(state(i));
             }
-            return true;
-        });
-        return state;
+        }
     }
 
 private:
-    /// `fn(op)` per operation in order, null where the defaults are added; false stops.
-    template <class Fn>
-    void each(const Fn& fn) const {
-        for (const bool late : {false, true}) {
-            for (std::size_t i = 0; i < docs_.size(); ++i) {
-                if (i == 1 && !late && !fn(nullptr)) {
-                    return;
-                }
-                if (docs_[i] == nullptr) {
-                    continue;
-                }
-                for (const auto& op : (*docs_[i]).*list_) {
-                    if (op.late == late && !fn(&op)) {
-                        return;
-                    }
-                }
-            }
-        }
+    static constexpr unsigned kStates = 3 * 3 * 2;
+
+    static State state(unsigned i) noexcept {
+        return {static_cast<Tri>(i / 6), static_cast<Tri>((i / 2) % 3), (i % 2) != 0};
     }
 
-    /// Whether an item `op`'s value `u` names exists before `op`: an Update creates none.
-    Tri present(std::string_view u, const ItemOp* op) const {
-        Tri state = Tri::no;
-        each([&](const ItemOp* before) {
-            if (before == op) {
-                return false;
-            }
-            if (before == nullptr) {
-                state = tri_max(state, defaults_(u));
-            } else if (!before->update) {
-                const Tri names = named(*before, [&](std::string_view v) { return same_(v, u); });
-                state = before->remove ? tri_min(state, tri_not(names)) : tri_max(state, names);
-            }
-            return true;
-        });
-        return state;
-    }
-
-    /// An update of the items it names that exist (`names`: whether it names `q`).
-    Tri update(Tri state, const ItemOp& op, Tri names) const {
-        Tri exists = op.evaluable ? Tri::no : Tri::maybe; // unevaluated: any item may be
-        for (std::size_t i = 0; i < op.values.size() && op.evaluable && exists != Tri::yes; ++i) {
-            exists = tri_max(exists, present(op.values[i], &op));
-        }
-        if (tri_min(exists, op.names_any ? Tri::maybe : names) == Tri::no) {
-            return state;
-        }
-        // Static, or an alias perhaps cleared, may turn an item on; an alias set only off.
-        return op.names_any || op.does != Tri::no ? Tri::maybe : tri_min(state, Tri::maybe);
-    }
-
-    std::span<const MsBuildDoc* const, 3> docs_;
-    std::vector<ItemOp> MsBuildDoc::*list_;
-    const Defaults& defaults_;
-    const Match& match_;
-    const Same& same_;
+    std::uint32_t bits_ = 0;
 };
+
+/// Whether an Include's Exclude list names the item value `v`: an item value is a
+/// string, matched exactly; in another case or by a glob, perhaps.
+class Exclusions {
+public:
+    explicit Exclusions(const std::vector<std::string>& excludes);
+    Tri of(std::string_view v) const;
+
+private:
+    std::unordered_set<std::string_view> exact_;
+    std::unordered_set<std::string> folded_;
+    bool glob_ = false;
+};
+
+/// The items of one type, by value, folded one operation at a time; linear in the
+/// operations: an operation finds the items of a value by index. Items whose values
+/// differ in case only share an index entry: MSBuild may match them on Windows.
+class ItemFold {
+public:
+    /// `op` acting on the items of the value spelt `value`; `names`: whether its value
+    /// (its excludes counted) names them. Its condition is counted here.
+    void act(const ItemOp& op, std::string_view value, Tri names);
+    /// `op` acting on items of any value: its values are not known (a glob, a reference,
+    /// a target's, an item definition).
+    void act_any(const ItemOp& op);
+    /// An item the SDK adds: it does what is modelled, `exists` it is there.
+    void add(std::string_view value, Tri exists);
+
+    /// `fn(value, exact, states)` per value with items left. `exact`: every item is
+    /// spelt `value`; otherwise some may be spelt in another case, or (value empty)
+    /// be of any value.
+    template <class Fn>
+    void each(const Fn& fn) {
+        for (auto& [key, b] : by_value_) {
+            settle(b);
+            fn(std::string_view(b.value), !b.mixed, std::as_const(b.states));
+        }
+        settle(any_);
+        fn(std::string_view{}, false, std::as_const(any_.states));
+    }
+
+private:
+    /// How many operations of unknown values (each kind) acted so far: an index entry
+    /// applies those it has not seen when it is next read (all of them only ever turn
+    /// a state toward maybe, in any order to the same end).
+    struct Marks {
+        std::uint32_t remove = 0;
+        std::uint32_t off = 0; // an update that may turn it off
+        std::uint32_t on = 0;  // an update that may turn it on, or leave it as it is
+        std::uint32_t any = 0; // an update that leaves it unknown
+        std::uint32_t made_static = 0;
+    };
+
+    struct Entry {
+        std::string value;
+        bool mixed = false;
+        ItemStates states;
+        Marks seen;
+    };
+
+    void settle(Entry& e) const;
+    Entry& entry(std::string_view value);
+
+    std::unordered_map<std::string, Entry> by_value_;
+    Entry any_{.value = {}, .mixed = true, .states = {}, .seen = {}};
+    Marks marks_;
+};
+
+/// The strongest `fn(value, exact, state)` over the items left in `fold`.
+template <class Fn>
+Tri strongest(ItemFold& fold, const Fn& fn) {
+    Tri r = Tri::no;
+    fold.each([&](std::string_view value, bool exact, const ItemStates& states) {
+        states.each([&](ItemStates::State s) { r = tri_max(r, fn(value, exact, s)); });
+    });
+    return r;
+}
+
+/// The items of the one value `item` left (a Compile item's file, a ProjectReference's
+/// project): `match(value)`, whether an operation's value names it; `defaults`, whether
+/// the SDK adds it.
+template <class Match>
+ItemFold fold_one(std::span<const MsBuildDoc* const, 3> docs, std::vector<ItemOp> MsBuildDoc::*list,
+                  std::string_view item, Tri defaults, const Match& match) {
+    ItemFold fold;
+    in_msbuild_order(
+        docs, list,
+        [&](const ItemOp& op) {
+            fold.act(op, item, op.evaluable ? names_of(op, match) : Tri::maybe);
+        },
+        [&] { fold.add(item, defaults); });
+    return fold;
+}
 
 } // namespace ulsp::analysis::resolve
 

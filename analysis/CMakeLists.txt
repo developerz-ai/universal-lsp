@@ -100,6 +100,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/paths.cpp
     src/resolve/csharp_projects.cpp
     src/resolve/msbuild.cpp
+    src/resolve/msbuild_items.cpp
     src/resolve/xml.cpp
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp

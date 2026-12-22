@@ -171,13 +171,16 @@ static Debug tree.
 for the analysis, `index_snapshot.hpp` for the index, and per layer for the test suites
 (`ulsp_test_pch`, `tests/CMakeLists.txt`). It takes 25-43% off a file. Add a header there only
 when most files of the target include it: an edit to it rebuilds the target. The release build
-and clang-tidy compile without any of it, so a file still has to include what it uses. Clang
+and clang-tidy compile without any of it, so a file still has to include what it uses. Windows
+too: clang loses the copy constructor of an exception thrown in a precompiled header there
+(`scripts/pch-exceptions.test.ts`), and an error handed between threads was freed twice. Clang
 omits header timestamps from the artifact so a cache hit remains usable across worktrees.
 Links run at most one per 2 GB of RAM so a small box does not swap.
 
 **The cache must hold every branch you build.** ccache's own default is 5 GiB, less than two
 branches' trees: the launcher raises it to 20 GB for every build of this repo, a bare
-`cmake --build` too, unless you chose a size. With `CCACHE_DIR` set, ccache reads
+`cmake --build` too, unless you chose a size (in `CCACHE_MAXSIZE`, or in a configuration file
+before the tree is configured). With `CCACHE_DIR` set, ccache reads
 `$CCACHE_DIR/ccache.conf` and not `~/.config/ccache/ccache.conf`: a size written in the
 latter then does nothing. `ccache --show-config | grep max_size` says which one counts.
 

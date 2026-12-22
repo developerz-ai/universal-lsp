@@ -5,7 +5,7 @@ import { argvOf } from './compile-commands.ts';
 import { fixture } from './fixture.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
 import { compileFlags } from './tidy-cache.ts';
-import { headerEntries, pchFree, standIn, TidyDbError, writeTidyDatabase } from './tidy-db.ts';
+import { missingEntries, pchFree, standIn, TidyDbError, writeTidyDatabase } from './tidy-db.ts';
 
 const PCH = '/b/tests/CMakeFiles/t.dir/cmake_pch.hxx';
 
@@ -52,7 +52,7 @@ describe('the compile database clang-tidy reads', () => {
   });
 });
 
-describe('the flags of a linted header', () => {
+describe('the flags of a linted file the tree does not build', () => {
   const sources = [
     'engine/src/core/arena.cpp',
     'engine/src/core/once.cpp',
@@ -71,6 +71,8 @@ describe('the flags of a linted header', () => {
       ['engine/include/engine/version.h', 'engine/src/version.cpp'],
       ['engine/include/engine/nowhere/x.hpp', 'engine/src/version.cpp'],
       ['graph-lite/include/graph-lite/algo.h', 'graph-lite/src/store.cpp'],
+      // Built in graph-lite's standalone tree only: a borrowed entry had no path to its header.
+      ['graph-lite/tests/standalone_smoke_test.cpp', 'graph-lite/src/store.cpp'],
     ] as const)
       expect({ file, from: standIn(file, sources) }).toEqual({ file, from });
     expect(standIn('cli/x.hpp', sources)).toBeUndefined();
@@ -84,23 +86,28 @@ describe('the flags of a linted header', () => {
   const built = [entry('engine/src/core/arena.cpp', '-Iinc'), entry('engine/src/a.cpp', '-DA')];
 
   it('name the file and nothing its stand-in makes', () => {
-    // A source keeps its own entry, and one that has none (another OS's) gets none.
+    // A source keeps its own entry; one that has none (another OS's) gets one, as a header does.
     const files = ['engine/src/a.cpp', 'engine/src/core/x.hpp', 'engine/src/core/y_win.cpp'];
-    expect(headerEntries(built, '/s', files)).toEqual([
+    expect(missingEntries(built, '/s', files)).toEqual([
       {
         directory: '/s/b',
         file: '/s/engine/src/core/x.hpp',
         arguments: ['c++', '-Iinc', '-x', 'c++-header', '/s/engine/src/core/x.hpp'],
       },
+      {
+        directory: '/s/b',
+        file: '/s/engine/src/core/y_win.cpp',
+        arguments: ['c++', '-Iinc', '/s/engine/src/core/y_win.cpp'],
+      },
     ]);
-    expect(() => headerEntries(built, '/s', ['cli/x.hpp'])).toThrow(TidyDbError);
+    expect(() => missingEntries(built, '/s', ['cli/x.hpp'])).toThrow(TidyDbError);
   });
 
   it('stay as they were when the change adds a source or a test: the cached verdict holds', () => {
     // Every header keyed on the whole database: one new test linted 385 of them again.
     const key = (database: CompileCommand[]) => {
       const file = 'engine/src/core/x.hpp';
-      const all = [...database, ...headerEntries(database, '/s', [file])];
+      const all = [...database, ...missingEntries(database, '/s', [file])];
       return compileFlags(all, 'db')(`/s/${file}`);
     };
     const added = ['engine/src/core/aaa.cpp', 'tests/engine/core/x_test.cpp'];

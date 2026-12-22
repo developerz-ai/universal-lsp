@@ -27,7 +27,7 @@ async function decide(root: string, ...args: string[]) {
   const tree = `${root}/build`;
   rmSync(tree, { recursive: true, force: true });
   const done = await run(['cmake', '-S', root, '-B', tree, ...args]);
-  if (done.code !== 0) throw new Error(done.stdout + done.stderr);
+  if (done.code !== 0) throw new Error(done.stderr.replace(/\s+/g, ' '));
   const [shared, noRelink, links = ''] = (await Bun.file(`${tree}/out`).text()).split('|');
   return {
     shared: shared === 'ON',
@@ -57,6 +57,16 @@ describe('cmake/LibraryType.cmake', () => {
       expect((await decide(scratch.dir, debug, '-DBUILD_SHARED_LIBS=OFF')).shared).toBe(false);
     },
   );
+
+  it('links statically on Windows, and says so to who asks for shared', async () => {
+    using scratch = scratchDir('ulsp-library-type-');
+    const there = ['-DCMAKE_SYSTEM_NAME=Windows', '-DCMAKE_BUILD_TYPE=Debug'];
+    expect(await decide(scratch.dir, ...there)).toMatchObject({ shared: false, closed: false });
+    // A DLL exports what is annotated, and nothing here is.
+    await expect(decide(scratch.dir, ...there, '-DBUILD_SHARED_LIBS=ON')).rejects.toThrow(
+      'BUILD_SHARED_LIBS=ON: ulsp has no DLLs',
+    );
+  });
 
   it('links statically what ships and what is measured', async () => {
     using scratch = scratchDir('ulsp-library-type-');
@@ -95,7 +105,7 @@ describe('cmake/LibraryType.cmake', () => {
       const links = of('target_link_libraries')
         .filter(([target]) => target === program)
         .flat()
-        .filter((lib) => lib.startsWith('ulsp::'))
+        .filter((lib) => /^(?:ulsp|vendor|graph-lite)::/.test(lib))
         .map((lib) => lib.replace('::', '_'));
       const depends = args.slice(args.indexOf('DEPENDS'));
       expect({ program, unnamed: links.filter((lib) => !depends.includes(lib)) }).toEqual({

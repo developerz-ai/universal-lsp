@@ -27,11 +27,14 @@ ulsp_add_test(engine_daemon_registry_test
     LABELS     integration concurrency
     PROCESSORS 4)
 
-# Load, edit, evict, again: every descriptor a cycle took comes back (#345).
-ulsp_add_test(engine_daemon_descriptors_test
-    SOURCES descriptors_test.cpp
-    LINK    ulsp::daemon
-    LABELS  integration)
+# Load, edit, evict, again: every descriptor a cycle took comes back (#345). It counts
+# file descriptors, which Windows has none of.
+if(NOT WIN32)
+    ulsp_add_test(engine_daemon_descriptors_test
+        SOURCES descriptors_test.cpp
+        LINK    ulsp::daemon
+        LABELS  integration)
+endif()
 
 # Idle offload in-process, on a fake clock (docs/engine/daemon.md, "Idle offload").
 ulsp_add_test(engine_daemon_offload_test

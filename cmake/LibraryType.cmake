@@ -18,6 +18,11 @@ if(NOT DEFINED BUILD_SHARED_LIBS)
     endif()
 endif()
 
+if(BUILD_SHARED_LIBS AND WIN32)
+    message(FATAL_ERROR "BUILD_SHARED_LIBS=ON: ulsp has no DLLs, one would export nothing. "
+        "Fix: configure without it")
+endif()
+
 if(BUILD_SHARED_LIBS)
     # A binary is linked again when its own objects change, not when a library it loads does.
     set(CMAKE_LINK_DEPENDS_NO_SHARED ON)

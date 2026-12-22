@@ -34,7 +34,8 @@ curl -sSfL --retry 3 -o "$archive" \
 if command -v sha256sum > /dev/null; then sum=(sha256sum); else sum=(shasum -a 256); fi
 echo "$sha256  $archive" | "${sum[@]}" -c -
 case "$archive" in
-  *.zip) unzip -q "$archive" ;;
+  # Windows's own tar reads a zip. Git's bash has a GNU tar that does not, and no unzip.
+  *.zip) "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$archive" ;;
   *) tar -xzf "$archive" ;;
 esac
 "./$name/ccache" --version | head -n 1

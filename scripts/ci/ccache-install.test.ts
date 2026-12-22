@@ -19,7 +19,7 @@ async function install(system: string | undefined, trusted: boolean) {
       await Bun.write(join(temp, 'bin', name), `#!/bin/sh\n${body}\n`);
       chmodSync(join(temp, 'bin', name), 0o755);
     };
-    const release = `ccache-${VERSION}-darwin`;
+    const release = `ccache-${VERSION}-${system === 'Windows' ? 'windows-x86_64' : 'darwin'}`;
     mkdirSync(join(temp, 'served', release), { recursive: true });
     await Bun.write(join(temp, 'served', release, 'ccache'), '#!/bin/sh\necho ccache version x\n');
     chmodSync(join(temp, 'served', release, 'ccache'), 0o755);
@@ -30,6 +30,10 @@ async function install(system: string | undefined, trusted: boolean) {
       `while [ "$1" != -o ]; do shift; done\necho "$3" >> "${temp}/urls"\ncp "${temp}/served.tar.gz" "$2"`,
     );
     if (trusted) await stub('sha256sum', 'cat > /dev/null');
+    // Git's bash on a Windows runner: no unzip, and a tar that reads no zip. Windows has one.
+    await stub('unzip', 'exit 127');
+    await stub('cygpath', 'echo "$2"');
+    await stub('../windows/System32/tar.exe', '[ "$1" = -xf ] && exec tar -xzf "$2"');
     const exported = join(temp, 'github-path');
     const result = await run(
       [`${REPO_ROOT}/scripts/ci/ccache-install.sh`, join(temp, 'ccache')],
@@ -37,6 +41,7 @@ async function install(system: string | undefined, trusted: boolean) {
       {
         PATH: `${temp}/bin:${process.env.PATH}`,
         ...(system === undefined ? {} : { RUNNER_OS: system }),
+        ...(system === 'Windows' ? { SYSTEMROOT: join(temp, 'windows') } : {}),
         GITHUB_PATH: exported,
       },
     );
@@ -52,11 +57,15 @@ describe('scripts/ci/ccache-install.sh', () => {
   const page = `https://github.com/ccache/ccache/releases/download/v${VERSION}`;
 
   it('puts the pinned release of the project on the path of the steps that follow', async () => {
-    expect(await install('macOS', true)).toEqual({
-      code: 0,
-      path: `<temp>/ccache/ccache-${VERSION}-darwin`,
-      url: `${page}/ccache-${VERSION}-darwin.tar.gz`,
-    });
+    for (const [system, release, archive] of [
+      ['macOS', `ccache-${VERSION}-darwin`, 'tar.gz'],
+      ['Windows', `ccache-${VERSION}-windows-x86_64`, 'zip'],
+    ] as const)
+      expect(await install(system, true)).toEqual({
+        code: 0,
+        path: `<temp>/ccache/${release}`,
+        url: `${page}/${release}.${archive}`,
+      });
   });
 
   it('installs nothing that is not the release it pins', async () => {

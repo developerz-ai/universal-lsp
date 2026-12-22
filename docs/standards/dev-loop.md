@@ -179,8 +179,7 @@ Links run at most one per 2 GB of RAM so a small box does not swap.
 
 **The cache must hold every branch you build.** ccache's own default is 5 GiB, less than two
 branches' trees: the launcher raises it to 20 GB for every build of this repo, a bare
-`cmake --build` too, unless you chose a size (in `CCACHE_MAXSIZE`, or in a configuration file
-before the tree is configured). With `CCACHE_DIR` set, ccache reads
+`cmake --build` too, unless you chose a size. With `CCACHE_DIR` set, ccache reads
 `$CCACHE_DIR/ccache.conf` and not `~/.config/ccache/ccache.conf`: a size written in the
 latter then does nothing. `ccache --show-config | grep max_size` says which one counts.
 

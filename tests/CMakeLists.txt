@@ -63,6 +63,7 @@ function(ulsp_add_test name)
     # LISTED_CASES: the suite's cases are a list it reads as it runs (ValuesIn), most often from
     # a library: every language, every plugin. Its tests are listed when it is linked, so it
     # links again when a library changes, shared or not; a new language would have no test.
+    # Guard: scripts/lint/listed-cases.ts.
     cmake_parse_arguments(T "SERIAL;LISTED_CASES" "PROCESSORS;GTEST_MAIN" "SOURCES;LINK;LABELS" ${ARGN})
     set(serial)
     if(T_SERIAL)
@@ -89,14 +90,6 @@ function(ulsp_add_test name)
     endif()
     if(T_LISTED_CASES)
         set_target_properties(${name} PROPERTIES LINK_DEPENDS_NO_SHARED OFF)
-    else()
-        foreach(source IN LISTS T_SOURCES)
-            file(STRINGS "${source}" listed REGEX "ValuesIn[ \t]*\\(")
-            if(listed)
-                message(FATAL_ERROR "${name}: ${source} takes its cases from a list (ValuesIn). "
-                    "Fix: add LISTED_CASES to its ulsp_add_test")
-            endif()
-        endforeach()
     endif()
     gtest_discover_tests(${name}
         # Prefix ctest names with the suite name (graph_lite_store_test.Store…)

@@ -44,12 +44,9 @@ endfunction()
 ulsp_forget_missing_program(ULSP_CCACHE)
 find_program(ULSP_CCACHE ccache)
 if(ULSP_CCACHE)
-    execute_process(COMMAND "${ULSP_CCACHE}" --show-config
-        OUTPUT_VARIABLE ulsp_ccache_config ERROR_QUIET)
     set(ulsp_ccache_size "")
-    if(NOT WIN32 AND ulsp_ccache_config MATCHES "\\(default\\) max_size = ")
-        set(ulsp_ccache_size "${CMAKE_CURRENT_LIST_DIR}/ccache-size.sh" "${ULSP_CCACHE}"
-            "$ENV{CCACHE_DIR}:$ENV{CCACHE_CONFIGPATH}:$ENV{XDG_CONFIG_HOME}:$ENV{HOME}")
+    if(NOT WIN32)
+        set(ulsp_ccache_size "${CMAKE_CURRENT_LIST_DIR}/ccache-size.sh" "${ULSP_CCACHE}")
     endif()
     set(ulsp_ccache_launcher
         ${ulsp_ccache_size}

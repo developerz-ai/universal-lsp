@@ -15,7 +15,8 @@ const WORD =
 const SOURCE = /^[\w./-]+\.(?:c|cc|cpp|h|hpp)$/;
 /** The commands whose sources are the list of what is built. */
 const LISTS = ['add_library', 'add_executable', 'target_sources', 'ulsp_add_test'];
-const OPENS = /^(?:if|foreach|while|function|macro)$/i;
+/** `return` too, and nothing closes it: what follows stands in the condition that did not take it. */
+const OPENS = /^(?:if|foreach|while|function|macro|return)$/i;
 const CLOSES = /^end(?:if|foreach|while|function|macro)$/i;
 
 /** What each argument of `ulsp_add_test` may hold in a suite that builds alike everywhere. */
@@ -31,7 +32,7 @@ const PLAIN: Record<string, RegExp> = {
 function plain(args: readonly string[]): boolean {
   let key = '';
   return args.slice(2, -1).every((word) => {
-    if (word in PLAIN) key = word;
+    if (Object.hasOwn(PLAIN, word)) key = word;
     return word === key || (PLAIN[key]?.test(word) ?? false);
   });
 }

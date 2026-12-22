@@ -41,12 +41,16 @@ describe('how a CMakeLists.txt builds, whatever it builds', () => {
     for (const rest of [
       'SOURCES n_test.cpp LINK ulsp::engine ws2_32',
       'SOURCES n_test.cpp LINK DBGHELP',
+      'SOURCES n_test.cpp LINK constructor',
       'SOURCES n_test.cpp LINK "$<$<PLATFORM_ID:Windows>:ulsp::engine>"',
       'SOURCES n_test.cpp LINK "-framework CoreServices"',
       `SOURCES ${variable} LINK ulsp::engine`,
       `SOURCES n_test.cpp GTEST_MAIN ${variable} LINK ulsp::engine`,
     ])
       expect({ rest, same: added(rest) }).toEqual({ rest, same: false });
+    // Below a way out of the file, every line stands in the condition that did not take it.
+    const left = `${BASE}if(NOT WIN32)\n  return()\nendif()\n`;
+    expect(sameRules(left, `${left}ulsp_add_test(engine_new_test SOURCES n.cpp)\n`)).toBe(false);
     // One that is there and starts to: the suite's name is no excuse.
     expect(same(BASE.replace('ulsp::engine)', 'ulsp::engine ws2_32)'))).toBe(false);
   });

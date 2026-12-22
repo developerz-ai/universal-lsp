@@ -166,7 +166,11 @@ else:
 - **Background work yields.** Background pool threads run at nice +10 relative to the
   daemon (capped at 19) and I/O best-effort level 7, on any init system. Not
   `SCHED_IDLE` and not the idle I/O class: demand indexing for a waiting request runs on
-  that pool, and under a build on every core those classes would starve it.
+  that pool, and under a build on every core those classes would starve it. On macOS they
+  take the lowest place in the default QoS class, for the same reason: `PRIO_DARWIN_BG`
+  and the utility class make every disk read wait (85 ms, 40 ms on a disk the kernel does
+  not know for an SSD) while another program reads, and the launchd plist names neither
+  `ProcessType Background` nor `LowPriorityIO`.
 
 `ulsp daemon stats` prints the live numbers. `engine_daemon_idle_test` holds the
 budget: freshly started and after eviction, 1 thread, ≤ 1 context switch and 0 CPU

@@ -39,8 +39,9 @@ class TaskHandle;
 /// in the OS scheduler, so one workspace's indexing on every core cannot
 /// starve another's queries (ADR 0015). Linux: nice +10 relative to the
 /// creating thread (capped at 19) and I/O best-effort level 7 — lower, never
-/// starved (docs/engine/daemon.md, "Resource footprint"). Best effort: where
-/// the platform refuses, the threads run at normal priority.
+/// starved (docs/engine/daemon.md, "Resource footprint"). macOS: the lowest place
+/// in the default QoS class, its I/O never throttled. Best effort: where the
+/// platform refuses, the threads run at normal priority.
 enum class Priority : std::uint8_t { normal, background };
 
 namespace detail {

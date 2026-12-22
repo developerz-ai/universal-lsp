@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'bun:test';
 
-import { aggressive, classify, isIdle, labels, QUIET_MS, retryAfter, schedule } from './plan.ts';
+import {
+  aggressive,
+  classify,
+  isIdle,
+  killBetween,
+  labels,
+  QUIET_MS,
+  refuseUnsupported,
+  retryAfter,
+  schedule,
+} from './plan.ts';
 
 describe('a repository in the report', () => {
   it('is its dominant language and size class, prose and config aside', () => {
@@ -116,5 +126,29 @@ describe('an answer that asks to be asked again', () => {
     expect(retryAfter('status: ok\nsummary: 1 matches\n')).toBeNull();
     expect(retryAfter('status: ok\n  retry_after: 1s\n')).toBeNull();
     expect(retryAfter('status: ok\nretry_after: 1s\n')).toBeNull();
+  });
+});
+
+describe('a run the soak cannot measure', () => {
+  const ok = { platform: 'linux', repos: 2, uid: 1000, watchLimit: true };
+
+  it('is refused before anything starts: another host, one repository, root with a watch limit', () => {
+    expect(() => refuseUnsupported(ok)).not.toThrow();
+    expect(() => refuseUnsupported({ ...ok, platform: 'darwin' })).toThrow('Linux only');
+    expect(() => refuseUnsupported({ ...ok, repos: 1 })).toThrow('at least two repositories');
+    expect(() => refuseUnsupported({ ...ok, uid: 0 })).toThrow('as root');
+    expect(() => refuseUnsupported({ ...ok, uid: 0, watchLimit: false })).not.toThrow();
+  });
+});
+
+describe('a lost session', () => {
+  it('is explained only by a kill after its last answered call was sent', () => {
+    // Kills at 100 s and 200 s; the session last got an answer to a call sent at 150 s.
+    expect(killBetween([100_000, 200_000], 150_000, 201_000)).toBe(true);
+    expect(killBetween([100_000, 200_000], 150_000, 190_000)).toBe(false);
+    // Answered after the second kill: whatever ended it later, no kill did.
+    expect(killBetween([100_000, 200_000], 210_000, 500_000)).toBe(false);
+    // A call sent before the kill and answered just before the daemon died.
+    expect(killBetween([100_000], 100_000, 100_500)).toBe(true);
   });
 });

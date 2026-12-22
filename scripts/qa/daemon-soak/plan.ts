@@ -33,6 +33,44 @@ const LANGUAGES: Record<string, string> = {
   lua: 'lua',
 };
 
+/** How long an agent waits for one answer; a call cut sooner by the run's end or a kill is not owed one. */
+export const CALL_TIMEOUT_MS = 60_000;
+
+/**
+ * Pure: refuses, before any clone or process, a run whose verdicts could not mean
+ * anything. Memory, load and the kill's identity check read /proc; the idle cohort is
+ * every second repository, so one repository has none to offload; and the watch-limit
+ * phase maps the caller's ids beside root's in a user namespace, which root's own
+ * would duplicate.
+ */
+export function refuseUnsupported(o: {
+  platform: string;
+  repos: number;
+  uid: number | null;
+  watchLimit: boolean;
+}): void {
+  if (o.platform !== 'linux')
+    throw new QaError(
+      `daemon-soak runs on Linux only (it reads /proc for memory, load and the daemon it kills); this host is ${o.platform}`,
+    );
+  if (o.repos < 2)
+    throw new QaError(
+      `daemon-soak needs at least two repositories: every second one is the idle cohort the offload check measures; got ${o.repos}`,
+    );
+  if (o.watchLimit && o.uid === 0)
+    throw new QaError(
+      '--watch-limit cannot run as root: its user namespace maps root and the caller separately (fix: run as an ordinary user with passwordless sudo)',
+    );
+}
+
+/**
+ * Pure: whether a kill explains a session lost at `atMs`: one at or after `sinceMs`, when
+ * the session's last answered call was sent (else when it opened). A session answered
+ * after a kill runs on the daemon that came back; that kill is not what ended it.
+ */
+export const killBetween = (killsMs: number[], sinceMs: number, atMs: number): boolean =>
+  killsMs.some((k) => k >= sinceMs && k <= atMs);
+
 export type SizeClass = 'small' | 'medium' | 'large';
 
 export interface RepoClass {

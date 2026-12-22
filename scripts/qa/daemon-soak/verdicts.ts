@@ -6,7 +6,7 @@
 import { percentile } from '../lib/stats.ts';
 import { markdownTable, ms } from '../lib/table.ts';
 import type { Check } from '../smoke-checks.ts';
-import { aggressive, type EventKind, type SampleKind } from './plan.ts';
+import { aggressive, CALL_TIMEOUT_MS, type EventKind, type SampleKind } from './plan.ts';
 
 export interface Sample {
   repo: string;
@@ -56,6 +56,8 @@ export interface UpgradeRecord {
 
 export interface WatchLimitRecord {
   limit: number;
+  /** Everything the phase needs was there, and it still could not measure: why. */
+  failure: string | null;
   degraded: boolean;
   problem: string;
   /** Until an edit in a watched directory was answered; null: never in the time allowed. */
@@ -68,17 +70,21 @@ export interface WatchLimitRecord {
 export interface SoakMeasure {
   minutes: number;
   repos: Array<{ label: string; files: number }>;
+  /** What the schedule fired: a check of a scenario that never ran compares against it. */
+  planned: { kills: number; switches: number };
   samples: Sample[];
   /** Answers that missed a definition written before the question. */
   stale: Array<{ repo: string; query: string; binary: 'old' | 'new'; atS: number; answer: string }>;
   errors: string[];
+  /** Calls still told to ask again when the run ended: never sampled as answered. */
+  incomplete: Array<{ repo: string; why: 'loading' | 'partial'; askedS: number; detail: string }>;
   /** Answers that said to ask again: still loading, or partial (the tool contract). */
   retried: Array<{ repo: string; why: 'loading' | 'partial' }>;
   /** Sessions that ended with no kill or upgrade to explain it. */
   unexplainedLosses: string[];
   events: EventRecord[];
-  /** When each repository last began a call, run seconds. */
-  lastAskS: Record<string, number>;
+  /** Each repository's first call (or retry) after each kill, run seconds: the answer it owes. */
+  askedAfterKill: Array<{ repo: string; killS: number; atS: number }>;
   /** Loss of a session to a kill → its next answer, per repository. */
   recoveries: Array<{ repo: string; ms: number }>;
   /** An idle period that ended: was the workspace offloaded when it did. */
@@ -219,23 +225,38 @@ const some = (list: string[], otherwise: string) =>
 export function soakChecks(m: SoakMeasure): Check[] {
   const kills = m.events.filter((e) => e.kind === 'daemon-kill');
   const switches = m.events.filter((e) => e.kind === 'branch-switch');
-  // A repository that asked after a kill owes an answer after it; one idle to the end does not.
-  const unserved = kills.flatMap((k) =>
-    m.repos
-      .filter((r) => (m.lastAskS[r.label] ?? 0) > k.atS)
-      .filter((r) => !m.samples.some((s) => s.repo === r.label && s.atS > k.atS))
-      .map((r) => `${r.label} after the kill at ${k.atS.toFixed(0)} s`),
-  );
+  const endS = m.minutes * 60;
+  const timeoutS = CALL_TIMEOUT_MS / 1000;
+  // Each kill in its own interval, up to the next kill: a repository that asked in it, with
+  // time left for its call to time out, owes an answer in it. One idle throughout does not.
+  const unserved = kills.flatMap((k) => {
+    const until = kills.find((n) => n.atS > k.atS)?.atS ?? endS;
+    return m.askedAfterKill
+      .filter((a) => a.killS === k.atS && a.atS <= until - timeoutS)
+      .filter((a) => !m.samples.some((s) => s.repo === a.repo && s.atS > k.atS && s.atS <= until))
+      .map((a) => `${a.repo} after the kill at ${k.atS.toFixed(0)} s`);
+  });
+  const killed = `${kills.length} of ${m.planned.kills} planned kills ran`;
+  // A call the run's end cut before it could time out is not owed; one stuck longer is.
+  const stuck = m.incomplete.filter((x) => x.askedS <= endS - timeoutS);
+  const cut = m.incomplete.length - stuck.length;
   const offloaded = m.idles.filter((i) => i.offloaded).length;
   const checks = [
     add(
       'every call answered',
-      m.errors.length === 0,
+      m.errors.length === 0 && stuck.length === 0,
       some(
-        m.errors,
+        [
+          ...m.errors,
+          ...stuck.map(
+            (x) =>
+              `${x.repo}: ${x.detail} still ${x.why} since ${x.askedS.toFixed(0)} s when the run ended`,
+          ),
+        ],
         `${m.samples.length} calls; asked again after ` +
           `${m.retried.filter((r) => r.why === 'partial').length} partial and ` +
-          `${m.retried.filter((r) => r.why === 'loading').length} still-loading answers`,
+          `${m.retried.filter((r) => r.why === 'loading').length} still-loading answers` +
+          (cut > 0 ? `; ${cut} cut short by the end of the run` : ''),
       ),
     ),
     // The old binary is the release the run upgrades from: what it misses is reported, not judged.
@@ -254,24 +275,34 @@ export function soakChecks(m: SoakMeasure): Check[] {
     ),
     add(
       'every kill recovered, every repository served after it',
-      kills.length > 0 && kills.every((k) => k.ok) && unserved.length === 0,
-      kills.length === 0
-        ? 'no kill ran'
+      kills.length === m.planned.kills &&
+        kills.length > 0 &&
+        kills.every((k) => k.ok) &&
+        unserved.length === 0,
+      kills.length !== m.planned.kills || kills.length === 0
+        ? killed
         : some(unserved, `${kills.length} kills, ${m.recoveries.length} sessions back`),
     ),
-    add(
-      'idle workspaces offloaded and reloaded',
-      offloaded > 0 && m.samples.some((s) => s.kind === 'after-offload'),
-      `${offloaded} of ${m.idles.length} idle periods ended offloaded`,
-    ),
-    add(
-      'every branch switch settled',
-      switches.every((e) => e.ok),
-      some(
-        switches.filter((e) => !e.ok).map((e) => `${e.repo}: ${e.detail}`),
-        `${switches.length} switches`,
-      ),
-    ),
+    m.idles.length === 0
+      ? gap('idle workspaces offloaded and reloaded', 'no idle period ended in the run')
+      : add(
+          'idle workspaces offloaded and reloaded',
+          offloaded > 0 && m.samples.some((s) => s.kind === 'after-offload'),
+          `${offloaded} of ${m.idles.length} idle periods ended offloaded`,
+        ),
+    m.planned.switches === 0
+      ? gap(
+          'every branch switch settled',
+          'no repository that never idles has history to switch to',
+        )
+      : add(
+          'every branch switch settled',
+          switches.length === m.planned.switches && switches.every((e) => e.ok),
+          some(
+            switches.filter((e) => !e.ok).map((e) => `${e.repo}: ${e.detail}`),
+            `${switches.length} of ${m.planned.switches} planned switches`,
+          ),
+        ),
     add('a daemon serves at the end', m.lastPid !== null, `pid ${m.lastPid ?? 'none'}`),
   ];
   const u = m.upgrade;
@@ -293,6 +324,7 @@ export function soakChecks(m: SoakMeasure): Check[] {
   const w = m.watchLimit;
   if (w === null || typeof w === 'string')
     checks.push(gap('watch limit exhausted', w ?? 'no --watch-limit'));
+  else if (w.failure !== null) checks.push(add('watch limit exhausted', false, w.failure));
   else
     checks.push(
       add(

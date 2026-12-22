@@ -18,10 +18,9 @@ import { reportDir, Scratch, ulspBin, writeReport } from '../lib/paths.ts';
 import { memoryOf } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { McpClient } from '../mcp/client.ts';
-import { resultOf, textOf } from '../mcp/shapes.ts';
-import { agent, type RunState } from './agents.ts';
+import { agent, type RunState, settle } from './agents.ts';
 import { parseWorkspaces, SoakDaemon } from './daemon.ts';
-import { labels, type PlannedEvent, schedule } from './plan.ts';
+import { labels, type PlannedEvent, refuseUnsupported, schedule } from './plan.ts';
 import { cloneRepo, type SoakRepo, switchBranch, writeIn } from './repos.ts';
 import { type Lingering, linger, upgrade } from './upgrade.ts';
 import { type SoakMeasure, soakChecks, soakMarkdown } from './verdicts.ts';
@@ -53,22 +52,7 @@ async function settled(s: RunState, repo: SoakRepo): Promise<{ ms: number | null
       clientInfo: { name: 'qa', version: '0' },
     });
     c.notify('notifications/initialized');
-    const started = performance.now();
-    let last = '';
-    while (performance.now() - started < SOAK.settleCapMs) {
-      const r = await c.request(
-        'tools/call',
-        { name: 'settle', arguments: { timeout_ms: 8000 } },
-        60_000,
-      );
-      const result = resultOf(r.msg);
-      last =
-        result === null
-          ? 'no answer'
-          : (/^index: .*$/m.exec(textOf(result))?.[0] ?? textOf(result).slice(0, 120));
-      if (/pending 0 files/.test(last)) return { ms: performance.now() - started, last };
-    }
-    return { ms: null, last };
+    return await settle(c, SOAK.settleCapMs);
   } finally {
     await c[Symbol.asyncDispose]();
   }
@@ -88,15 +72,29 @@ async function fire(s: RunState, e: PlannedEvent, d: Driver) {
   const atS = now(s) / 1000;
   if (e.kind === 'daemon-kill') {
     const pid = await s.daemon.pid();
+    // One time for the kill, its event and the answers it is owed (verdicts.ts matches them).
+    const at = now(s);
     if (pid === null) {
-      s.m.events.push({ kind: e.kind, atS, ms: null, ok: false, detail: 'no daemon to kill' });
+      s.m.events.push({
+        kind: e.kind,
+        atS: at / 1000,
+        ms: null,
+        ok: false,
+        detail: 'no daemon to kill',
+      });
       return;
     }
-    s.kills.push(now(s));
+    s.kills.push(at);
     s.daemon.kill(pid);
     s.m.pidsAtKill.push(pid);
     const ms = await s.daemon.gone(pid, 10_000);
-    s.m.events.push({ kind: e.kind, atS, ms, ok: ms !== null, detail: `SIGKILL pid ${pid}` });
+    s.m.events.push({
+      kind: e.kind,
+      atS: at / 1000,
+      ms,
+      ok: ms !== null,
+      detail: `SIGKILL pid ${pid}`,
+    });
   } else if (e.kind === 'upgrade') {
     s.m.events.push(await upgrade(s, d.bin, d.version, d.lingering));
   } else {
@@ -148,7 +146,12 @@ async function sample(s: RunState, done: () => boolean): Promise<void> {
 
 export async function daemonSoakMain(args: string[]): Promise<number> {
   const p = parseArgs(args, VALUED);
-  if (p.positional.length === 0) throw new QaError('daemon-soak needs at least one repository');
+  refuseUnsupported({
+    platform: process.platform,
+    repos: p.positional.length,
+    uid: process.getuid?.() ?? null,
+    watchLimit: p.values['--watch-limit'] !== undefined,
+  });
   const minutes = Number(p.values['--minutes'] ?? 60);
   if (!Number.isFinite(minutes * 60_000) || minutes <= 0)
     throw new QaError(`--minutes must be a finite number > 0, got ${p.values['--minutes']}`);
@@ -182,12 +185,14 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
   const m: SoakMeasure = {
     minutes,
     repos: repos.map((r) => ({ label: r.label, files: r.files })),
+    planned: { kills: 0, switches: 0 },
     samples: [],
     stale: [],
     errors: [],
+    incomplete: [],
     retried: [],
     unexplainedLosses: [],
-    lastAskS: {},
+    askedAfterKill: [],
     events: [],
     recoveries: [],
     idles: [],
@@ -229,9 +234,16 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
     switchable: repos.filter((r) => r.away !== null && r.index % 2 === 0).map((r) => r.index),
     switchEveryMs: SOAK.switchEveryMs,
   });
+  m.planned = {
+    kills: events.filter((e) => e.kind === 'daemon-kill').length,
+    switches: events.filter((e) => e.kind === 'branch-switch').length,
+  };
   step(`${minutes} min: ${repos.map((r) => r.label).join(', ')}; ${events.length} events`);
   let finished = false;
   const sampler = sample(s, () => finished);
+  // The finally below awaits it and rethrows its failure once the daemon is stopped; until
+  // then a rejection must not end the process unhandled, with the daemon left running.
+  sampler.catch(() => undefined);
   const d: Driver = {
     repos,
     away: new Map(),
@@ -257,11 +269,15 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
     m.lastPid = await daemon.pid();
   } finally {
     finished = true;
-    await sampler;
-    await daemon.control('stop');
-    const log = join(daemon.env.XDG_CACHE_HOME as string, 'ulsp/daemon.log');
-    const dir = reportDir(new Date());
-    if (existsSync(log)) writeIn(dir, dir, 'daemon-soak-daemon.log', readFileSync(log));
+    // The daemon stops whatever the sampler did: its failure still surfaces after.
+    try {
+      await sampler;
+    } finally {
+      await daemon.control('stop');
+      const log = join(daemon.env.XDG_CACHE_HOME as string, 'ulsp/daemon.log');
+      const dir = reportDir(new Date());
+      if (existsSync(log)) writeIn(dir, dir, 'daemon-soak-daemon.log', readFileSync(log));
+    }
   }
   if (m.upgrade !== null && s.upgradeAt !== null) {
     const after = (s.upgradeAt ?? 0) / 1000;

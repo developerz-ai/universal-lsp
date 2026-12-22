@@ -9,14 +9,22 @@ import { resultOf, textOf } from '../mcp/shapes.ts';
 import { mulberry32 } from '../soak.ts';
 import type { SoakDaemon } from './daemon.ts';
 import { parseWorkspaces } from './daemon.ts';
-import { aggressive, type IdleCycle, isIdle, retryAfter, type SampleKind } from './plan.ts';
+import {
+  aggressive,
+  CALL_TIMEOUT_MS,
+  type IdleCycle,
+  isIdle,
+  killBetween,
+  retryAfter,
+  type SampleKind,
+} from './plan.ts';
 import { foundMarker, markerFile, type SoakRepo, writeIn } from './repos.ts';
 import type { SoakMeasure } from './verdicts.ts';
 
 export const AGENT = {
   thinkMs: 1500,
   maxWrites: 3,
-  callTimeoutMs: 60_000,
+  callTimeoutMs: CALL_TIMEOUT_MS,
   /** After the upgrade an old session keeps working this long before its agent restarts it. */
   rollAfterMs: 20_000,
   rollStaggerMs: 2_000,
@@ -44,7 +52,8 @@ export interface RunState {
 
 export interface Session {
   client: McpClient;
-  openedAt: number;
+  /** When its last answered call was sent, else when it opened: a kill after this ended its daemon. */
+  since: number;
   binary: 'old' | 'new';
 }
 
@@ -65,7 +74,7 @@ export async function open(s: RunState, repo: SoakRepo): Promise<Session> {
   );
   if (hello.msg !== null) client.notify('notifications/initialized');
   if (binary === 'old') s.oldSessions++;
-  return { client, openedAt, binary };
+  return { client, since: openedAt, binary };
 }
 
 /** The session is gone, closed or lost: the old-binary count the upgrade waits on goes down. */
@@ -81,7 +90,45 @@ export async function close(s: RunState, session: Session): Promise<void> {
   await session.client[Symbol.asyncDispose]();
 }
 
-type Asked = { lost: true } | { lost: false; ms: number; text: string; ok: boolean };
+/**
+ * Until the session's workspace has nothing pending: ms, or null past `capMs` or once the
+ * session is lost — `last` says which. A closed session answers nothing ever again.
+ */
+export async function settle(
+  c: McpClient,
+  capMs: number,
+): Promise<{ ms: number | null; last: string }> {
+  const started = performance.now();
+  let last = '';
+  while (performance.now() - started < capMs) {
+    const r = await c.request(
+      'tools/call',
+      { name: 'settle', arguments: { timeout_ms: 8000 } },
+      AGENT.callTimeoutMs,
+    );
+    if (!c.open) return { ms: null, last: 'session lost' };
+    const result = resultOf(r.msg);
+    last =
+      result === null
+        ? 'no answer'
+        : (/^index: .*$/m.exec(textOf(result))?.[0] ?? textOf(result).slice(0, 120));
+    if (/pending 0 files/.test(last)) return { ms: performance.now() - started, last };
+  }
+  return { ms: null, last };
+}
+
+/** Notes the first call (or retry) of `repo` since the latest kill: an answer it now owes. */
+function owe(s: RunState, repo: SoakRepo, at: number): void {
+  const kill = s.kills.at(-1);
+  if (kill === undefined) return;
+  const killS = kill / 1000;
+  if (!s.m.askedAfterKill.some((a) => a.repo === repo.label && a.killS === killS))
+    s.m.askedAfterKill.push({ repo: repo.label, killS, atS: at / 1000 });
+}
+
+type Asked =
+  | { lost: true }
+  | { lost: false; ms: number; text: string; ok: boolean; answered: boolean };
 
 async function ask(session: Session, tool: string, query: string): Promise<Asked> {
   const r = await session.client.request(
@@ -93,7 +140,13 @@ async function ask(session: Session, tool: string, query: string): Promise<Asked
   if (r.msg === null && !session.client.open) return { lost: true };
   const result = resultOf(r.msg);
   const text = result === null ? '' : textOf(result);
-  return { lost: false, ms: r.ms, text, ok: result !== null && !/^status: error$/m.test(text) };
+  return {
+    lost: false,
+    ms: r.ms,
+    text,
+    ok: result !== null && !/^status: error$/m.test(text),
+    answered: result !== null,
+  };
 }
 
 /** Whether the daemon has `root` offloaded right now (control status: no use of the workspace). */
@@ -149,16 +202,16 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
     const known = repo.names[Math.floor(rand() * repo.names.length)] ?? 'main';
     // The old binary is only asked what every version answers.
     const tool = names.length || turn % 3 === 1 || session.binary === 'old' ? 'search' : 'explore';
-    for (const query of names.length ? names.toReversed() : [known]) {
+    calls: for (const query of names.length ? names.toReversed() : [known]) {
       let asked = now(s);
       let retries = 0;
-      s.m.lastAskS[repo.label] = asked / 1000;
       for (;;) {
+        const sent = now(s);
+        owe(s, repo, sent);
         const r = await ask(session, tool, query);
         if (r.lost) {
           const at = now(s);
-          const explained = s.kills.some((k) => k >= session.openedAt && k <= at);
-          if (!explained)
+          if (!killBetween(s.kills, session.since, at))
             s.m.unexplainedLosses.push(
               `${repo.label}: session ended at ${(at / 1000).toFixed(0)} s`,
             );
@@ -173,9 +226,21 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
           asked = now(s);
           continue;
         }
+        // An answer, even an error, says the daemon lived when the call was sent.
+        if (r.answered) session.since = sent;
         // The contract: still loading, or partial, says when to ask again. An agent does.
         const retry = retryAfter(r.text);
-        if (retry !== null && performance.now() < s.deadline) {
+        // Out of time to ask again: an incomplete call, never a sample of a complete one.
+        if (retry !== null && performance.now() >= s.deadline) {
+          s.m.incomplete.push({
+            repo: repo.label,
+            why: retry.why,
+            askedS: asked / 1000,
+            detail: `${tool} ${query}`,
+          });
+          break calls;
+        }
+        if (retry !== null) {
           s.m.retried.push({ repo: repo.label, why: retry.why });
           retries++;
           await Bun.sleep(retry.seconds * 1000);

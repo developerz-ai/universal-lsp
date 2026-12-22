@@ -22,28 +22,47 @@ const sample = (o: Partial<Sample> = {}): Sample => ({
   ...o,
 });
 const kill: EventRecord = { kind: 'daemon-kill', atS: 100, ms: 3, ok: true, detail: 'pid 7' };
+const kill2: EventRecord = { ...kill, atS: 200, detail: 'pid 8' };
+const switched: EventRecord = {
+  kind: 'branch-switch',
+  atS: 300,
+  repo: 'ruby-small',
+  ms: 900,
+  ok: true,
+  detail: 'away',
+};
 const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   minutes: 60,
   repos: [{ label: 'ruby-small', files: 300 }],
+  planned: { kills: 2, switches: 1 },
   samples: [
     sample(),
     sample({ atS: 120, kind: 'after-kill' }),
+    sample({ atS: 210, kind: 'after-kill' }),
     sample({ atS: 900, kind: 'after-offload', ms: 400 }),
   ],
   stale: [],
   errors: [],
+  incomplete: [],
   retried: [],
   unexplainedLosses: [],
-  lastAskS: { 'ruby-small': 900, 'go-large': 900 },
-  events: [kill],
-  recoveries: [{ repo: 'ruby-small', ms: 900 }],
+  askedAfterKill: [
+    { repo: 'ruby-small', killS: 100, atS: 101 },
+    { repo: 'ruby-small', killS: 200, atS: 201 },
+  ],
+  events: [kill, kill2, switched],
+  recoveries: [
+    { repo: 'ruby-small', ms: 900 },
+    { repo: 'ruby-small', ms: 700 },
+  ],
   idles: [{ repo: 'ruby-small', offloaded: true }],
   memory: [],
-  pidsAtKill: [7],
-  lastPid: 8,
+  pidsAtKill: [7, 8],
+  lastPid: 9,
   upgrade: { from: '0.5.0', to: '0.7.0', oldAnsweredAfter: 3, oldExitMs: 400, overlapMs: 9000 },
   watchLimit: {
     limit: 40,
+    failure: null,
     degraded: true,
     problem: 'watch limit reached',
     watchedMs: 20,
@@ -69,7 +88,7 @@ describe('daemon soak verdicts', () => {
       { repo: 'ruby-small', why: 'loading' as const },
     ];
     expect(soakChecks(measure({ retried }))[0]?.detail).toBe(
-      '3 calls; asked again after 2 partial and 1 still-loading answers',
+      '4 calls; asked again after 2 partial and 1 still-loading answers',
     );
   });
 
@@ -91,21 +110,91 @@ describe('daemon soak verdicts', () => {
         { label: 'ruby-small', files: 1 },
         { label: 'go-large', files: 1 },
       ],
+      askedAfterKill: [
+        ...measure().askedAfterKill,
+        { repo: 'go-large', killS: 100, atS: 105 },
+        { repo: 'go-large', killS: 200, atS: 205 },
+      ],
     });
     expect(failed(two)).toEqual(['fail: every kill recovered, every repository served after it']);
-    expect(soakChecks(two)[3]?.detail).toBe('1: go-large after the kill at 100 s');
-    const idleToTheEnd = { ...two, lastAskS: { 'ruby-small': 900, 'go-large': 90 } };
+    expect(soakChecks(two)[3]?.detail).toBe(
+      '2: go-large after the kill at 100 s; go-large after the kill at 200 s',
+    );
+    // A repository idle from before the first kill to the end owes nothing.
+    const idleToTheEnd = { ...two, askedAfterKill: measure().askedAfterKill };
     expect(failed(idleToTheEnd)).toEqual([]);
-    expect(failed(measure({ events: [] }))).toEqual([
+    expect(failed(measure({ events: [switched] }))).toEqual([
       'fail: every kill recovered, every repository served after it',
     ]);
-    expect(failed(measure({ events: [{ ...kill, ok: false }] }))).toHaveLength(1);
+    expect(failed(measure({ events: [{ ...kill, ok: false }, kill2, switched] }))).toHaveLength(1);
+  });
+
+  it('fail a run that dropped either planned kill', () => {
+    for (const events of [
+      [kill2, switched],
+      [kill, switched],
+    ])
+      expect(failed(measure({ events }))).toEqual([
+        'fail: every kill recovered, every repository served after it',
+      ]);
+    expect(soakChecks(measure({ events: [kill, switched] }))[3]?.detail).toBe(
+      '1 of 2 planned kills ran',
+    );
+  });
+
+  it('check each kill in its own interval: an answer after the second serves only the second', () => {
+    // Asked at 110 s, after the first kill, and answered only at 210 s, after the second.
+    const late = measure({
+      samples: [
+        sample(),
+        sample({ atS: 210, kind: 'after-kill' }),
+        sample({ atS: 900, kind: 'after-offload' }),
+      ],
+      askedAfterKill: [
+        { repo: 'ruby-small', killS: 100, atS: 110 },
+        { repo: 'ruby-small', killS: 200, atS: 201 },
+      ],
+    });
+    expect(soakChecks(late)[3]?.detail).toBe('1: ruby-small after the kill at 100 s');
+    // Asked too close to the second kill for its call to time out first: not owed.
+    const close = {
+      ...late,
+      askedAfterKill: [
+        { repo: 'ruby-small', killS: 100, atS: 150 },
+        { repo: 'ruby-small', killS: 200, atS: 201 },
+      ],
+    };
+    expect(failed(close)).toEqual([]);
   });
 
   it('fail a run in which no idle workspace was offloaded', () => {
     expect(failed(measure({ idles: [{ repo: 'ruby-small', offloaded: false }] }))).toEqual([
       'fail: idle workspaces offloaded and reloaded',
     ]);
+  });
+
+  it('call offload a gap when no idle period ended, a switch a gap when none could run', () => {
+    expect(failed(measure({ idles: [] }))).toEqual(['gap: idle workspaces offloaded and reloaded']);
+    expect(failed(measure({ planned: { kills: 2, switches: 0 }, events: [kill, kill2] }))).toEqual([
+      'gap: every branch switch settled',
+    ]);
+    // Planned and never run is no gap.
+    expect(failed(measure({ events: [kill, kill2] }))).toEqual([
+      'fail: every branch switch settled',
+    ]);
+  });
+
+  it('fail a call still waiting on a retry when the run ended, unless the end cut it short', () => {
+    const stuck = { repo: 'ruby-small', why: 'loading' as const, askedS: 3000, detail: 'search x' };
+    expect(failed(measure({ incomplete: [stuck] }))).toEqual(['fail: every call answered']);
+    expect(soakChecks(measure({ incomplete: [stuck] }))[0]?.detail).toBe(
+      '1: ruby-small: search x still loading since 3000 s when the run ended',
+    );
+    const cut = { ...stuck, askedS: 3590 };
+    expect(failed(measure({ incomplete: [cut] }))).toEqual([]);
+    expect(soakChecks(measure({ incomplete: [cut] }))[0]?.detail).toContain(
+      '1 cut short by the end of the run',
+    );
   });
 
   it('fail a switch that never settled, and a daemon gone at the end', () => {
@@ -117,7 +206,7 @@ describe('daemon soak verdicts', () => {
       ok: false,
       detail: 'pending 9 files',
     };
-    expect(failed(measure({ events: [kill, stuck] }))).toEqual([
+    expect(failed(measure({ events: [kill, kill2, stuck] }))).toEqual([
       'fail: every branch switch settled',
     ]);
     expect(failed(measure({ lastPid: null }))).toEqual(['fail: a daemon serves at the end']);
@@ -148,6 +237,15 @@ describe('daemon soak verdicts', () => {
       'gap: upgrade with live sessions',
       'gap: watch limit exhausted',
     ]);
+  });
+
+  it('fail a watch-limit daemon that could not start although everything it needs is there', () => {
+    const w = measure().watchLimit as Exclude<SoakMeasure['watchLimit'], string | null>;
+    const failure = 'the daemon in the user namespace never listened: exit 1: setpriv: x';
+    expect(failed(measure({ watchLimit: { ...w, failure } }))).toEqual([
+      'fail: watch limit exhausted',
+    ]);
+    expect(soakChecks(measure({ watchLimit: { ...w, failure } })).at(-1)?.detail).toBe(failure);
   });
 
   it('fail a watch limit that was never reached, or an edit never seen', () => {
@@ -209,6 +307,10 @@ describe('the report', () => {
       detail: '',
     };
     const m = measure({
+      repos: [
+        { label: 'a', files: 1 },
+        { label: 'b', files: 1 },
+      ],
       events: [sw],
       samples: [
         sample({ repo: 'a', atS: 110, ms: 500 }),
@@ -222,7 +324,8 @@ describe('the report', () => {
     expect(interference(m, 60)).toEqual([
       { event: 'branch-switch', windows: 1, calls: 2, p50: 40, p99: 80 },
       { event: 'none (quiet)', windows: 0, calls: 2, p50: 1, p99: 3 },
-      { event: 'none, neighbour aggressive', windows: 0, calls: 2, p50: 1, p99: 3 },
+      // a's quiet answer at 10 s is the flooding neighbour's own: not a neighbour row's.
+      { event: 'none, neighbour aggressive', windows: 0, calls: 1, p50: 3, p99: 3 },
       { event: 'none, neighbour ordinary', windows: 0, calls: 0, p50: null, p99: null },
     ]);
   });

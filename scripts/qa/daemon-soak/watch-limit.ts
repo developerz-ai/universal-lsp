@@ -4,9 +4,9 @@
  * namespace) is set low, as this user, on a large repository. Everything else on the
  * machine keeps the system limit. Needs passwordless sudo (an unprivileged user namespace
  * is refused on hosts that restrict them), `unshare` and `setpriv`; without them the
- * check is a gap, never a pass.
+ * check is a gap, never a pass. With them, a daemon that does not start fails the check.
  */
-import { readdirSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { OWN_GROUP, run, track } from '../../lib/cmd.ts';
@@ -14,6 +14,7 @@ import { step } from '../../lib/log.ts';
 import { fnv1a } from '../lib/stats.ts';
 import { McpClient } from '../mcp/client.ts';
 import { resultOf, textOf } from '../mcp/shapes.ts';
+import { settle } from './agents.ts';
 import { SoakDaemon } from './daemon.ts';
 import { foundMarker, markerFile, type SoakRepo, writeIn } from './repos.ts';
 import type { WatchLimitRecord } from './verdicts.ts';
@@ -44,28 +45,57 @@ wait $child
 const SETTLE_CAP_MS = 600_000;
 const SEEN_CAP_MS = 90_000;
 
-/** Pure: a directory deep in the tree, picked by hash: with a low limit, almost surely unwatched. */
-export function deepDirectory(dirs: string[]): string | null {
-  const depth = (d: string) => d.split('/').length;
-  const deepest = Math.max(0, ...dirs.map(depth));
-  const deep = dirs
-    .filter((d) => depth(d) >= Math.max(2, deepest - 1))
-    .sort((a, b) => fnv1a(a) - fnv1a(b));
-  return deep[0] ?? null;
+/** Pure: the inodes an inotify descriptor watches, from `/proc/<pid>/fdinfo/<fd>` text (hex). */
+export function watchedInodes(fdinfo: string): Set<bigint> {
+  const out = new Set<bigint>();
+  for (const m of fdinfo.matchAll(/^inotify wd:\S+ ino:([0-9a-f]+) /gm))
+    out.add(BigInt(`0x${m[1]}`));
+  return out;
 }
 
-function directories(root: string): string[] {
-  const out: string[] = [];
+interface Directory {
+  path: string;
+  ino: bigint;
+}
+
+/**
+ * Pure: the deepest directory the daemon does not watch, ties picked by hash. Only one
+ * confirmed unwatched times the fallback rescan: depth alone may land on a watched one
+ * when the limit ran out elsewhere.
+ */
+export function unwatchedDirectory(dirs: Directory[], watched: Set<bigint>): string | null {
+  const depth = (d: string) => d.split('/').length;
+  const free = dirs.filter((d) => !watched.has(d.ino)).map((d) => d.path);
+  const deepest = Math.max(0, ...free.map(depth));
+  return free.filter((d) => depth(d) === deepest).sort((a, b) => fnv1a(a) - fnv1a(b))[0] ?? null;
+}
+
+function directories(root: string): Directory[] {
+  const out: Directory[] = [];
   const walk = (dir: string) => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (!e.isDirectory() || e.name === '.git' || e.name === '__soak__') continue;
       const full = join(dir, e.name);
-      out.push(relative(root, full));
+      out.push({ path: relative(root, full), ino: statSync(full, { bigint: true }).ino });
       walk(full);
     }
   };
   walk(root);
   return out;
+}
+
+/** What `pid` watches, read as root: the namespace's daemon's /proc entries are root's. */
+async function watchedBy(pid: number): Promise<Set<bigint>> {
+  const r = await run([
+    'sudo',
+    '-n',
+    'sh',
+    '-c',
+    'cat /proc/"$1"/fdinfo/* 2>/dev/null; true',
+    '_',
+    String(pid),
+  ]);
+  return watchedInodes(r.stdout);
 }
 
 async function why(): Promise<string | null> {
@@ -82,10 +112,10 @@ async function call(c: McpClient, name: string, args: Record<string, string | nu
   return result === null ? '' : textOf(result);
 }
 
-/** How long until a search answers with `name`; null past the cap. */
+/** How long until a search answers with `name`; null past the cap or once the session is lost. */
 async function seenAfter(c: McpClient, name: string, path: string): Promise<number | null> {
   const started = performance.now();
-  while (performance.now() - started < SEEN_CAP_MS) {
+  while (performance.now() - started < SEEN_CAP_MS && c.open) {
     if (foundMarker(await call(c, 'search', { query: name }), name, path))
       return performance.now() - started;
     await Bun.sleep(500);
@@ -126,46 +156,71 @@ export async function watchLimitPhase(
       'daemon',
       'run',
     ],
-    { cwd: daemon.dir, stdio: ['ignore', 'ignore', 'ignore'], detached: OWN_GROUP },
+    { cwd: daemon.dir, stdio: ['ignore', 'ignore', 'pipe'], detached: OWN_GROUP },
   );
   const exited = track(sudo, sudo.exited);
-  let pid: number | null = null;
-  for (let i = 0; i < 100 && pid === null; i++) {
-    pid = await daemon.pid();
-    if (pid === null) await Bun.sleep(100);
-  }
-  // Its /proc entries are root's (it was started from root's credentials): "degraded" in
-  // its own status is the proof the namespace's limit holds.
-  if (pid === null) return 'the daemon in the user namespace never listened';
-  const c = new McpClient([daemon.bin, 'serve', '--mcp'], repo.root, daemon.env);
+  // Read as it comes, so the daemon never blocks on a full pipe; the tail is the diagnostic.
+  let diagnostic = '';
+  void (async () => {
+    const decoder = new TextDecoder();
+    for await (const chunk of sudo.stderr)
+      diagnostic = (diagnostic + decoder.decode(chunk, { stream: true })).slice(-2000);
+  })();
+  const failed = (failure: string): WatchLimitRecord => ({
+    limit,
+    failure,
+    degraded: false,
+    problem: '',
+    watchedMs: null,
+    unwatchedMs: null,
+    alive: false,
+  });
   try {
+    let pid: number | null = null;
+    for (let i = 0; i < 100 && pid === null; i++) {
+      pid = await daemon.pid();
+      if (pid === null) await Bun.sleep(100);
+    }
+    // Everything it needs was there: a daemon that did not start is a failure, not a gap.
+    if (pid === null) {
+      const how = sudo.exitCode === null ? 'still running' : `exit ${sudo.exitCode}`;
+      return failed(
+        `the daemon in the user namespace never listened (${how}): ${diagnostic.trim() || 'no stderr'}`,
+      );
+    }
+    // Only now: a session with no daemon listening would start one outside the namespace.
+    await using c = new McpClient([daemon.bin, 'serve', '--mcp'], repo.root, daemon.env);
     await c.request('initialize', {
       protocolVersion: '2025-06-18',
       capabilities: {},
       clientInfo: { name: 'qa', version: '0' },
     });
     c.notify('notifications/initialized');
-    const started = performance.now();
-    while (performance.now() - started < SETTLE_CAP_MS) {
-      if (/pending 0 files/.test(await call(c, 'settle', { timeout_ms: 8000 }))) break;
-    }
+    const settled = await settle(c, SETTLE_CAP_MS);
+    if (!c.open) return failed(`the session to the namespace's daemon was lost: ${settled.last}`);
+    // Its /proc entries are root's (it was started from root's credentials): "degraded" in
+    // its own status is the proof the namespace's limit holds, its fdinfo which directories.
     const status = await call(c, 'status', {});
     const problem = /^\s*watch_problem: (.*)$/m.exec(status)?.[1] ?? '';
     // The root is the first directory watched; a deep one is past any low limit.
     const watched = markerFile(repo.language, 9, 0, 'soak_watch_root');
     const atRoot = `soak_watch_root.${watched.path.split('.').pop()}`;
     writeIn(scratch, repo.root, atRoot, watched.text);
+    const watches = await watchedBy(pid);
+    if (!watches.has(statSync(repo.root, { bigint: true }).ino))
+      return failed(`the repository root is not among the ${watches.size} watches of pid ${pid}`);
     const watchedMs = await seenAfter(c, 'soak_watch_root', atRoot);
-    const deep = deepDirectory(directories(repo.root));
-    let unwatchedMs: number | null = null;
-    if (deep !== null) {
-      const unwatched = markerFile(repo.language, 9, 1, 'soak_watch_deep');
-      const inDeep = join(deep, `soak_watch_deep.${unwatched.path.split('.').pop()}`);
-      writeIn(scratch, repo.root, inDeep, unwatched.text);
-      unwatchedMs = await seenAfter(c, 'soak_watch_deep', inDeep);
-    }
+    const deep = unwatchedDirectory(directories(repo.root), watches);
+    if (deep === null)
+      return failed(`every directory is among the ${watches.size} watches of pid ${pid}`);
+    const unwatched = markerFile(repo.language, 9, 1, 'soak_watch_deep');
+    const inDeep = join(deep, `soak_watch_deep.${unwatched.path.split('.').pop()}`);
+    writeIn(scratch, repo.root, inDeep, unwatched.text);
+    const unwatchedMs = await seenAfter(c, 'soak_watch_deep', inDeep);
+    if (!c.open) return failed("the session to the namespace's daemon was lost");
     return {
       limit,
+      failure: null,
       degraded: /^\s*watch: native, degraded$/m.test(status),
       problem,
       watchedMs,
@@ -173,7 +228,6 @@ export async function watchLimitPhase(
       alive: (await daemon.pid()) === pid,
     };
   } finally {
-    await c[Symbol.asyncDispose]();
     await daemon.control('stop');
     await Promise.race([exited, Bun.sleep(30_000)]);
   }

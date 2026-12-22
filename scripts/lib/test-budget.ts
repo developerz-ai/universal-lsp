@@ -47,6 +47,8 @@ export const ALONE_RUNS = 3;
 export const EXEMPT: Record<string, string> = {
   'engine_daemon_idle_test.DaemonIdleTest.FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmallHeap':
     'measures whether the idle daemon wakes at all, over two real 2.5 s quiet windows',
+  'engine_mcp_memory_test.McpMemoryTest.TheSoakOpMixPlateausTheLiveHeapAndWritesNoCheckpointPerEdit':
+    'a leak is found by its span: 180 rounds of the whole tool mix put a 16 KiB retained allocation under the 256 B a round it must catch',
 };
 
 export interface TestCommand {

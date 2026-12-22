@@ -99,7 +99,11 @@ async function approve(listings: Listing[] | Record<number, Listing[]>, prs = [7
   writeFileSync(join(dir, 'sleep'), '#!/bin/sh\n');
   // The step polls `seq 30` times; three polls cover every listing here, and polling out
   // after three is the same path as after thirty, at a tenth of the fake gh's processes.
-  writeFileSync(join(dir, 'seq'), `#!/bin/sh\nprintf '%s\\n' 1 2 3\n`);
+  // Capped, not fixed: a step that asked for fewer polls still gets only those.
+  writeFileSync(
+    join(dir, 'seq'),
+    '#!/bin/sh\nn=$1; [ "$n" -gt 3 ] && n=3; i=1\nwhile [ "$i" -le "$n" ]; do echo $i; i=$((i + 1)); done\n',
+  );
   for (const bin of ['gh', 'sleep', 'seq']) chmodSync(join(dir, bin), 0o755);
   const proc = Bun.spawn(['bash', '-c', step?.run ?? 'exit 99'], {
     env: {

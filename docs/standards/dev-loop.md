@@ -171,7 +171,9 @@ static Debug tree.
 for the analysis, `index_snapshot.hpp` for the index, and per layer for the test suites
 (`ulsp_test_pch`, `tests/CMakeLists.txt`). It takes 25-43% off a file. Add a header there only
 when most files of the target include it: an edit to it rebuilds the target. The release build
-and clang-tidy compile without any of it, so a file still has to include what it uses. Clang
+and clang-tidy compile without any of it, so a file still has to include what it uses. Windows
+too: clang loses the copy constructor of an exception thrown in a precompiled header there
+(`scripts/pch-exceptions.test.ts`), and an error handed between threads was freed twice. Clang
 omits header timestamps from the artifact so a cache hit remains usable across worktrees.
 Links run at most one per 2 GB of RAM so a small box does not swap.
 

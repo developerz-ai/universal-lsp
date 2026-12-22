@@ -88,7 +88,11 @@ endfunction()
 # List a header only when most files include it: an edit to it rebuilds the whole target.
 # Debug only (ULSP_PRECOMPILE): the release build and clang-tidy (scripts/lib/tidy-db.ts) read
 # every file without it, so a file that forgot an include still fails.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+#
+# Not on Windows: clang forgets, in a precompiled header, that a thrown exception has a copy
+# constructor (scripts/pch-exceptions.test.ts). std::exception_ptr then copies its bytes, and
+# an error carried from a worker thread to its caller is freed twice.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT WIN32)
     set(ULSP_PRECOMPILE ON)
 else()
     set(ULSP_PRECOMPILE OFF)

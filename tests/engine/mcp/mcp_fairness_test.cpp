@@ -333,8 +333,10 @@ TEST_F(EngineMcpFairness, OneRootIsOneQueueHoweverItIsSpelled) {
     EXPECT_NE(session::queue_of("/"), session::queue_of("/a"));
 }
 
+#if !defined(_WIN32)
 // `..` after a symlink is the parent of what it points to: collapsing it by
-// its spelling would queue one workspace's calls under another's cap.
+// its spelling would queue one workspace's calls under another's cap. Windows
+// collapses it itself, before it looks at the link.
 TEST_F(EngineMcpFairness, AParentOfASymlinkIsNeverQueuedAsTheDirectoryTheLinkIsIn) {
     const fs::path here = scratch_.path() / "a";
     const fs::path there = scratch_.path() / "b";
@@ -345,5 +347,6 @@ TEST_F(EngineMcpFairness, AParentOfASymlinkIsNeverQueuedAsTheDirectoryTheLinkIsI
     ASSERT_EQ(fs::canonical(spelled), fs::canonical(there));
     EXPECT_NE(session::queue_of(spelled), session::queue_of(here));
 }
+#endif
 
 } // namespace

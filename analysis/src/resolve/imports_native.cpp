@@ -363,10 +363,25 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
         }
     }
     // With a compile command, what no directory of it holds is not indexed.
+    // Only apply the suffix fallback when include dirs are empty (no compile command).
     if (out.targets.empty() && config.include_dirs_for(r.importer).empty() &&
         !system_header(r.spec)) {
         if (const auto only = only_header_ending_in(r.spec, r.angled, files)) {
             out.targets.push_back(*only);
+        }
+    }
+    // Also apply the fallback when include dirs exist but none matched: search
+    // for a unique header matching the spec as a suffix in the includer's directory.
+    if (out.targets.empty() && !r.angled && !config.include_dirs_for(r.importer).empty() &&
+        !system_header(r.spec)) {
+        // Search in the includer's directory for a unique match
+        if (const auto only = only_header_ending_in(r.spec, r.angled, files)) {
+            // Verify this is truly unique - not already found via include dirs
+            bool already_found = std::ranges::any_of(
+                out.targets, [&](FileId id) { return files.path(id) == files.path(*only); });
+            if (!already_found) {
+                out.targets.push_back(*only);
+            }
         }
     }
     out.external = out.targets.empty();

@@ -352,6 +352,9 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
             for (const auto& scope : resolve_path(path, at).found) {
                 if (!scope.type.empty()) {
                     known = true;
+                    // When resolving ADL for a member alias like Outer<app::X>::Alias
+                    // denoting result::Y, we must include only result::f(Y) and exclude
+                    // app::f when app has no other association.
                     associated_spaces(scope.type.front(), spaces, unknown, 0);
                 }
             }

@@ -5,6 +5,7 @@
 // then the table, then the bytes.
 #include "persistence.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <span>
 

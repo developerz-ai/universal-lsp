@@ -136,8 +136,11 @@ read -r _
   });
 
   it('waits no longer than the end', async () => {
-    const { incomplete, took } = await ended('status: ok', 30, 700);
-    expect(incomplete).toEqual([call('unanswered')]);
-    expect(took).toBeLessThan(20_000);
+    // Many ends: the timer of a call fires on either side of the clock's.
+    const runs = Array.from({ length: 12 }, (_, i) => ended('status: ok', 30, 700.1 + i / 12));
+    for (const { incomplete, took } of await Promise.all(runs)) {
+      expect(incomplete).toEqual([call('unanswered')]);
+      expect(took).toBeLessThan(20_000);
+    }
   }, 40_000);
 });

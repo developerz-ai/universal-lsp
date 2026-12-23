@@ -1,7 +1,9 @@
 // Property: for every compiled-in language(), extraction of input that nests or
-// repeats without end never overflows the stack a thread has, and comes back
-// within a budget: with well-formed FileFacts, or cancelled where tree-sitter
-// itself needed longer. How much stack that is, and what a frame takes of it,
+// repeats without end never overflows the stack a thread has, and ends in the
+// time a file may take with well-formed FileFacts. Every input is as small as
+// each grammar gets to the end of, and nests on a stack to match: a parse cut
+// short says nothing of the extractor. That one is cut short when asked is a
+// test of its own. How much stack that is, and what a frame takes of it,
 // differs by system: the macOS and Windows cells of a pull request run this
 // suite. Hostile input of every other kind is hostile_text_test.cpp's. The
 // sanitizer lane runs both; fuzz_extract is the open-ended version
@@ -22,7 +24,6 @@ namespace {
 using namespace ulsp::analysis;
 using test::builtin_ids;
 using test::expect_survives;
-using test::kParseAnything;
 using test::repeated;
 
 class Robustness : public test::EachLanguage {};
@@ -30,47 +31,65 @@ class Robustness : public test::EachLanguage {};
 INSTANTIATE_TEST_SUITE_P(Languages, Robustness, ::testing::ValuesIn(builtin_ids()),
                          [](const auto& param_info) { return param_info.param; });
 
+// Windows gives a thread 1 MiB, macOS 512 KiB, and Tier 3's walk may take 256 KiB of it
+// (types::detail::kMaxWalkStack): what fits this one does not recurse on what a file nests.
+#if defined(ULSP_CORE_ASAN)
+constexpr std::size_t kStack = std::size_t{448} * 1024U; // redzones around every frame
+#else
+constexpr std::size_t kStack = std::size_t{320} * 1024U;
+#endif
+
 TEST_P(Robustness, DeepBrackets) {
-    constexpr std::size_t kDepth = 1'000;
-    for (const std::string_view open : {"(", "[", "{", "<", "-", "!"}) {
-        SCOPED_TRACE("nesting '" + std::string(open) + "'");
-        expect_survives(language(), repeated(open, kDepth));
-    }
-    // Balanced: the tree really is that deep, not one long error.
-    expect_survives(language(), repeated("(", kDepth) + "x" + repeated(")", kDepth));
-    expect_survives(language(), repeated("{", kDepth) + repeated("}", kDepth));
-    expect_survives(language(), repeated("[", kDepth) + "1" + repeated("]", kDepth));
+    test::on_a_stack_of(kStack, [] {
+        for (const std::string_view open : {"(", "[", "{", "<", "-", "!"}) {
+            SCOPED_TRACE("nesting '" + std::string(open) + "'");
+            expect_survives(language(), repeated(open, 1'000));
+        }
+        // Balanced: the tree really is that deep, not one long error. A hundred bytes of stack
+        // for each level of what nearly every grammar nests, one or the other.
+        constexpr std::size_t kDepth = 3'000;
+        expect_survives(language(), repeated("(", kDepth) + "x" + repeated(")", kDepth));
+        expect_survives(language(), repeated("[", kDepth) + "1" + repeated("]", kDepth));
+        // Blocks: each a scope with all of those around it, and so slower.
+        expect_survives(language(), repeated("{", 1'000) + repeated("}", 1'000));
+    });
 }
 
 // Statements that never close: where tree-sitter's error recovery is slowest,
 // so few of each.
 TEST_P(Robustness, UnclosedStatements) {
-    for (const std::string_view open :
-         {"f(", "if x {\n", "def f():\n ", "function f() {", "<div>", "> "}) {
-        SCOPED_TRACE("nesting '" + std::string(open) + "'");
-        expect_survives(language(), repeated(open, 400));
-    }
-    // A member chain: every use has all of the chain before it as its
-    // receiver. Long enough for facts that grow with its square to show.
-    expect_survives(language(), repeated("a.", 1'000));
+    test::on_a_stack_of(kStack, [] {
+        for (const std::string_view open :
+             {"f(", "if x {\n", "def f():\n ", "function f() {", "<div>", "> "}) {
+            SCOPED_TRACE("nesting '" + std::string(open) + "'");
+            expect_survives(language(), repeated(open, 400));
+        }
+        // A member chain: every use has all of the chain before it as its
+        // receiver. Facts that grow with its square are over what a file of this
+        // size may have, from 260 names of this length on.
+        expect_survives(language(), repeated("a_member_of_the_last.", 500));
+    });
 }
 
-// Definitions in definitions: each one's qualified name holds every name
-// above it. Deep enough for names that grow with the square to show.
-void expect_nested_survives(const parse::Language& language, std::string_view open,
-                            std::string_view close) {
-    SCOPED_TRACE("nested '" + std::string(open) + "'");
-    expect_survives(language, repeated(open, 3'000) + repeated(close, 3'000));
+// Definitions in definitions: each one's qualified name holds every name above
+// it. Names that long show what grows with the square 300 levels down.
+void expect_nested_survives(const parse::Language& language, const std::string& before,
+                            std::string_view after, std::string_view close) {
+    const std::string open = before + std::string(39, 'n') + std::string(after);
+    test::on_a_stack_of(kStack, [&] {
+        SCOPED_TRACE("nested '" + open + "'");
+        expect_survives(language, repeated(open, 500) + repeated(close, 500));
+    });
 }
 
 TEST_P(Robustness, NestedFunctionsAndClasses) {
-    expect_nested_survives(language(), "function f() {", "}");
-    expect_nested_survives(language(), "class A {", "}");
+    expect_nested_survives(language(), "function f", "() {", "}");
+    expect_nested_survives(language(), "class A", " {", "}");
 }
 
 TEST_P(Robustness, NestedNamespacesAndModules) {
-    expect_nested_survives(language(), "namespace a {", "}");
-    expect_nested_survives(language(), "module A\n", "end\n");
+    expect_nested_survives(language(), "namespace a", " {", "}");
+    expect_nested_survives(language(), "module A", "\n", "end\n");
 }
 
 // Found on Windows, where a thread has 1 MiB of stack: `""""...` in Lua is
@@ -82,11 +101,6 @@ TEST_P(Robustness, NestedNamespacesAndModules) {
 // depth overflows it, and anywhere, so does a new walk that recurses on what
 // the input nests.
 TEST(RobustnessCorpus, DeepExpressionsFitASmallStack) {
-#if defined(ULSP_CORE_ASAN)
-    constexpr std::size_t kStack = std::size_t{448} * 1024U; // redzones around every frame
-#else
-    constexpr std::size_t kStack = std::size_t{320} * 1024U;
-#endif
     test::on_a_stack_of(kStack, [] {
         for (const std::string_view id : {"lua", "typescript", "python", "java"}) {
             SCOPED_TRACE("language " + std::string(id));
@@ -99,27 +113,26 @@ TEST(RobustnessCorpus, DeepExpressionsFitASmallStack) {
     });
 }
 
-// tree-sitter does not finish this one in a minute (debug build). With or
-// without facts, it is back when the budget ends.
+// tree-sitter does not finish this one in a minute (debug build).
 TEST(RobustnessCorpus, AParseThatCannotFinishStopsWhenAsked) {
     for (const std::string_view id : {"cpp", "lua", "go"}) {
         SCOPED_TRACE("language " + std::string(id));
-        expect_survives(test::language(id), repeated("def f():\n ", 20'000), kParseAnything,
-                        std::chrono::seconds{1});
+        test::expect_stops(test::language(id), repeated("def f():\n ", 20'000),
+                           std::chrono::milliseconds{50});
     }
 }
 
 TEST_P(Robustness, LongLinesAndUnterminatedTokens) {
-    {
+    test::on_a_stack_of(kStack, [] {
         expect_survives(language(), std::string(50'000, 'a'));
-        expect_survives(language(), repeated("a ", 10'000));
-        expect_survives(language(), repeated("\"", 10'001));
-        expect_survives(language(), repeated("'", 10'001));
+        expect_survives(language(), repeated("a ", 2'500));
+        expect_survives(language(), repeated("\"", 2'501));
+        expect_survives(language(), repeated("'", 2'501));
         expect_survives(language(), "/*" + std::string(sample()));
         expect_survives(language(), "\"" + std::string(sample()));
         expect_survives(language(), "`" + std::string(sample()));
-        expect_survives(language(), repeated("\n", 50'000));
-    }
+        expect_survives(language(), repeated("\n", 5'000));
+    });
 }
 
 } // namespace

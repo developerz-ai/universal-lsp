@@ -53,8 +53,7 @@ inline void add_parameters(FileFacts& f, std::pmr::vector<RawParam>& params, Int
             open.pop_back();
         }
         const auto owner = open.empty() ? kNone : open.back();
-        if (owner == kNone ||
-            (defs.kind[owner] != DefKind::function && defs.kind[owner] != DefKind::method) ||
+        if (owner == kNone || !callable(defs.kind[owner]) ||
             (!f.params.span.empty() && f.params.span.back() == span)) {
             continue; // a parameter list outside any function definition: no owner to bind
         }
@@ -98,9 +97,24 @@ inline TSNode direct_parameter_read(TSNode name, std::string_view source) {
     return {};
 }
 
+/// Whether the `=` of a keyword argument may follow a name that ends at `at`: its text
+/// says so of most names, which then need no look at the tree. A comment or a line
+/// continued may stand between the two.
+inline bool may_be_keyword_label(std::string_view source, std::uint32_t at) {
+    const auto next = source.find_first_not_of(" \t\r\n\f", at);
+    if (next == std::string_view::npos) {
+        return false;
+    }
+    const char c = source[next];
+    return c == '#' || c == '\\' || (c == '=' && source.substr(next, 2) != "==");
+}
+
 inline void
-record_keyword_owner(Refs& refs, TSNode name,
+record_keyword_owner(Refs& refs, TSNode name, std::string_view source,
                      const std::pmr::unordered_map<std::uint64_t, std::uint32_t>& calls) {
+    if (!may_be_keyword_label(source, ts_node_end_byte(name))) {
+        return;
+    }
     const auto parent = parse::parent_of(name);
     if (ts_node_is_null(parent) || std::string_view(ts_node_type(parent)) != "keyword_argument" ||
         !ts_node_eq(name, ts_node_child_by_field_name(parent, "name", 4))) {

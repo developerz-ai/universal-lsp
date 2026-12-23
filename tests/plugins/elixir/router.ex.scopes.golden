@@ -6,6 +6,7 @@ source 1:1-91:1
   do_block 19:34-30:4
     call 22:3-25:6
       bind conn @22:12 <- 24:10
+      bind id @22:28 <- 23:17
       do_block 22:33-25:6
         bind user @23:5 <- 24:25
     call 27:3-27:50

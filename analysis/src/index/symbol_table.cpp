@@ -1,6 +1,9 @@
 #include "analysis/index/symbol_table.hpp"
 
+#include "analysis/extract/doc_text.hpp"
+#include "analysis/index/vendored.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/utf8.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +17,10 @@ std::string doc_head_of(std::string_view doc) {
     constexpr std::size_t kMax = 160;
     std::string out;
     bool space = false;
-    for (const char c : doc.substr(0, std::min(doc.size(), kMax * 2))) {
+    for (const char c : extract::doc_text(core::utf8::head(doc, kMax * 2))) {
+        if (out.size() >= kMax && (static_cast<unsigned char>(c) & 0xC0U) != 0x80U) {
+            break;
+        }
         if (c == '/' || c == '*' || c == '#' || c == '"' || c == '\'' || c == '-' || c == '!') {
             space = true;
             continue;
@@ -28,9 +34,6 @@ std::string doc_head_of(std::string_view doc) {
         }
         space = false;
         out += c;
-        if (out.size() >= kMax) {
-            break;
-        }
     }
     return out;
 }
@@ -41,6 +44,26 @@ std::string_view slice(std::string_view text, extract::Span s) {
 }
 
 } // namespace
+
+std::string_view vendored_directory(std::string_view path) {
+    // Names workspace::Config::verdict judges by: indexed because git tracks what is in
+    // them, or because a config asked, they still rank below the rest.
+    constexpr std::array<std::string_view, 14> names{
+        "third_party", "vendor",   "node_modules", "generated", "__generated__", "dist",
+        "build",       "external", "extern",       "deps",      ".yarn",         "bower_components",
+        "Pods",        "Carthage"};
+    for (std::size_t at = 0; at < path.size();) {
+        const auto slash = path.find('/', at);
+        if (slash == std::string_view::npos) {
+            break; // the file itself
+        }
+        if (std::ranges::find(names, path.substr(at, slash - at)) != names.end()) {
+            return path.substr(at, path.rfind('/') - at);
+        }
+        at = slash + 1;
+    }
+    return {};
+}
 
 std::uint8_t path_flags(std::string_view path) {
     std::uint8_t out = 0;
@@ -61,15 +84,8 @@ std::uint8_t path_flags(std::string_view path) {
     if (base.starts_with("test_")) {
         out |= symbol_flags::test;
     }
-    // The trees workspace::default_excludes skips as vendored: re-included by
-    // config, they still rank below the code the user wrote.
-    for (const std::string_view seg :
-         {"/third_party/", "/vendor/", "/node_modules/", "/generated/", "/__generated__/", "/dist/",
-          "/build/", "/external/", "/extern/", "/deps/", "/.yarn/", "/bower_components/", "/Pods/",
-          "/Carthage/"}) {
-        if (p.find(seg) != std::string::npos) {
-            out |= symbol_flags::vendored;
-        }
+    if (!vendored_directory(path).empty()) {
+        out |= symbol_flags::vendored;
     }
     for (const std::string_view mark : {".generated.", ".pb.", ".min.", "_pb2."}) {
         if (base.find(mark) != std::string::npos) {
@@ -121,6 +137,9 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
                               d.visibility[i] == extract::Visibility::package;
         flags.push_back(
             static_cast<std::uint8_t>(base_flags | (exported ? symbol_flags::exported : 0)));
+        const auto key =
+            extract::SymbolKey::make(path, facts.str(d.qualified_name[i]), d.kind[i], d.ordinal[i]);
+        key_prefix.push_back(static_cast<std::uint32_t>(key.hash().high >> 32U));
     }
     by_file_[strings.str(path_sid)] = {first, static_cast<Row>(d.size())};
     live_ += d.size();
@@ -191,10 +210,10 @@ std::vector<SymbolTable::FileRows> SymbolTable::file_rows() const {
 void SymbolTable::restore(std::shared_ptr<core::StringStore> strings,
                           std::vector<std::string> languages, std::span<const FileRows> files) {
     const auto rows = size();
-    const std::array sizes{qname_sid.size(),  kind.size(),     lang.size(),       file.size(),
-                           start_byte.size(), end_byte.size(), start_line.size(), end_line.size(),
-                           parent.size(),     node_id.size(),  doc_sid.size(),    pr_score.size(),
-                           flags.size()};
+    const std::array sizes{qname_sid.size(),  kind.size(),      lang.size(),       file.size(),
+                           start_byte.size(), end_byte.size(),  start_line.size(), end_line.size(),
+                           parent.size(),     node_id.size(),   doc_sid.size(),    pr_score.size(),
+                           flags.size(),      key_prefix.size()};
     for (const auto n : sizes) {
         if (n != rows) {
             throw core::InvariantError("index::SymbolTable::restore",

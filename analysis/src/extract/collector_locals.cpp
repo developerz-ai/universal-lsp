@@ -5,12 +5,16 @@
 #include "analysis/parse/ts_handles.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
+#include "interner.hpp"
 
 #include <tree_sitter/api.h>
 
 #include <algorithm>
 #include <compare>
+#include <iterator>
+#include <set>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -245,9 +249,11 @@ private:
 /// Not hidden is a use whose local is an import, a recorded parameter or a
 /// definition, or gets one assigned before it (`let run; run = () => {}`), or
 /// anywhere when the use is in a function that runs later: those resolve.
-/// Nor one with a definition of the name nearer than the local.
+/// Nor one with a definition of the name nearer than the local. What a read
+/// means by a parameter is no reference: that one is hidden.
 void Collector::find_locals(const parse::LocalsIndex& locals) {
-    std::pmr::unordered_set<std::uint32_t> known(scratch_); // locals that resolve, by position
+    std::pmr::unordered_set<std::uint32_t> known(scratch_);      // locals that resolve, by position
+    std::pmr::unordered_set<std::uint32_t> parameters(scratch_); // for all but a read
     std::pmr::vector<Declared> declared(scratch_);
     // A local's position -> that of the first definition assigned to it.
     std::pmr::unordered_map<std::uint32_t, std::uint32_t> assigned(scratch_);
@@ -255,14 +261,14 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
     const auto from = std::exchange(
         located_, {.defs = defs_.size(), .params = params_.size(), .imports = imports_.size()});
     routes_.bind([&](TSNode name) -> std::optional<std::uint32_t> {
-        const auto site = locals.definition_site(name, source_, {});
+        const auto site = locals.definition_site(name, source_);
         return site ? std::optional(site->position) : std::nullopt;
     });
     if (maybe_local_.empty()) {
         return;
     }
     for (const auto& p : std::span(params_).subspan(from.params)) {
-        known.insert(ts_node_start_byte(p.name));
+        parameters.insert(ts_node_start_byte(p.name));
     }
     for (const auto& i : std::span(imports_).subspan(from.imports)) {
         if (!ts_node_is_null(i.name)) {
@@ -270,20 +276,21 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
         }
     }
     for (const auto& d : std::span(defs_).subspan(from.defs)) {
+        if (no_defs_.contains(d.node.id)) {
+            continue;
+        }
+        const auto at = ts_node_start_byte(d.name);
+        const auto* local = locals.inner_definition(d.name, source_);
+        known.insert(at); // a member too, where a bare name means one: a class body's
         // `exports.run = ...`, `{ run: ... }`, a method: no bare name means them.
         if (d.kind == DefKind::method || d.kind == DefKind::field ||
             !ts_node_is_null(d.qualifier) || has(ts_node_type(d.name), "property")) {
             continue;
         }
-        const auto at = ts_node_start_byte(d.name);
         const std::string_view type = ts_node_type(d.node);
-        if (const auto* local = locals.inner_definition(d.name, source_); local != nullptr) {
-            if (local->position == at) {
-                known.insert(at);
-            } else if (has(type, "assignment")) {
-                const auto [first, inserted] = assigned.try_emplace(local->position, at);
-                first->second = std::min(first->second, at);
-            }
+        if (local != nullptr && local->position != at && has(type, "assignment")) {
+            const auto [first, inserted] = assigned.try_emplace(local->position, at);
+            first->second = std::min(first->second, at);
         }
         if (has(type, "declar")) {
             declared.push_back(
@@ -291,9 +298,10 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
         }
     }
     std::ranges::sort(declared);
-    for (const auto& use : maybe_local_) {
+    for (const auto& [use, read] : maybe_local_) {
         const auto* local = locals.inner_definition(use, source_);
-        if (local == nullptr || known.contains(local->position)) {
+        if (local == nullptr || known.contains(local->position) ||
+            (!read && parameters.contains(local->position))) {
             continue;
         }
         const auto at = ts_node_start_byte(use);
@@ -312,10 +320,63 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
             scope = locals.scopes()[scope].parent;
         }
         if (scope == local->scope && !nearer(scope)) {
-            hidden_.insert(span_key(use));
+            (read ? hidden_reads_ : hidden_).insert(span_key(use));
+            if (read && parameters.contains(local->position)) {
+                parameter_reads_.insert(span_key(use));
+            }
         }
     }
     maybe_local_.clear();
+}
+
+void Collector::own_attributes(FileFacts& f, Interner& intern, Rows& rows) {
+    if (f.language != "python") {
+        return;
+    }
+    const auto& defs = f.defs;
+    const auto class_of = [&](std::uint32_t row) {
+        auto d = f.refs.enclosing[row];
+        while (d != kNone && !names_type(defs.kind[d])) {
+            d = defs.parent[d];
+        }
+        return d;
+    };
+    const auto key = [](std::uint32_t cls, StrRef name) {
+        return std::tuple{cls, name.offset, name.length};
+    };
+    std::set<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> declared;
+    std::set<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> assigned;
+    std::set<std::uint32_t> derived;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        declared.insert(key(defs.parent[d], defs.name[d]));
+    }
+    const auto on_self = [&](std::uint32_t row) { return f.str(f.refs.receiver[row]) == "self"; };
+    for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
+        if (f.refs.context[r] == RefContext::inherit) {
+            derived.insert(f.refs.enclosing[r]);
+        } else if (f.refs.context[r] == RefContext::write && on_self(r)) {
+            assigned.insert(key(class_of(r), f.refs.name[r]));
+        }
+    }
+    for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
+        const auto context = f.refs.context[r];
+        if ((context != RefContext::read && context != RefContext::write) || !on_self(r)) {
+            continue;
+        }
+        const auto cls = class_of(r);
+        const auto name = key(cls, f.refs.name[r]);
+        if (cls == kNone || !assigned.contains(name) || declared.contains(name)) {
+            continue;
+        }
+        if (derived.contains(cls)) {
+            f.refs.receiver[r] = intern(kOwnAttribute);
+        } else {
+            rows.local_writes.push_back(r);
+        }
+    }
+    std::ranges::sort(rows.local_writes);
+    const auto twice = std::ranges::unique(rows.local_writes);
+    rows.local_writes.erase(twice.begin(), twice.end());
 }
 
 } // namespace ulsp::analysis::extract::detail

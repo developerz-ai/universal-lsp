@@ -9,6 +9,7 @@
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace ulsp::mcp {
@@ -44,8 +45,18 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
         renamed[move.added] = move.renamed;
         renames += move.renamed ? 1 : 0;
     }
+    // " #handle"; nothing for a definition gone again since the `until` of a page.
+    const auto handle = [&](const indexer::SymbolDelta& d) {
+        const auto h = indexer::symbol_handle(*env.snap, d.path, d.key);
+        return h.empty() ? h : " " + h;
+    };
     const std::size_t listed = deltas.size() - moves.size();
-    const detail::Page pg = detail::page(listed, paging.offset, paging.limit);
+    detail::Page pg = detail::page(listed, paging.offset, paging.limit);
+    const auto add = [&](std::size_t position, const std::string& line) {
+        if (pg.takes(position, f, line)) {
+            f.body += line;
+        }
+    };
     std::array<std::size_t, 4> counts{};
     std::vector<std::string> signature_handles;
     std::size_t at = 0; // among the listed
@@ -60,29 +71,29 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
         if (came_from[i] != none) {
             const auto& old = deltas[came_from[i]];
             if (shown) {
-                f.body += std::string(renamed[i] ? "renamed  " : "moved  ") + d.kind + " " +
-                          (old.name == d.name ? d.name : old.name + " → " + d.name) + " (" +
-                          line_of(old) + " → " + line_of(d) + ") " + d.handle + "\n";
+                add(position, std::string(renamed[i] ? "renamed  " : "moved  ") + d.kind + " " +
+                                  (old.name == d.name ? d.name : old.name + " → " + d.name) + " (" +
+                                  line_of(old) + " → " + line_of(d) + ")" + handle(d) + "\n");
             }
             continue;
         }
         const auto change = *changed;
         ++counts[static_cast<std::size_t>(change)];
         if (change == SymbolChangeKind::signature && signature_handles.size() < 8) {
-            signature_handles.push_back(render::quote(d.handle));
+            if (const auto h = indexer::symbol_handle(*env.snap, d.path, d.key); !h.empty()) {
+                signature_handles.push_back(h);
+            }
         }
         if (shown) {
-            f.body += std::string(indexer::to_string(change)) + "  " + d.kind + " " + d.name +
-                      " (" + line_of(d) + ")" +
-                      (change == SymbolChangeKind::removed ? "" : " " + d.handle) + "\n";
+            add(position, std::string(indexer::to_string(change)) + "  " + d.kind + " " + d.name +
+                              " (" + line_of(d) + ")" +
+                              (change == SymbolChangeKind::removed ? "" : handle(d)) + "\n");
         }
     }
     if (const auto& cursor = pg.next_cursor) {
         f.body += "... " + std::to_string(listed - pg.end) + " more\n";
-        f.next.push_back("changes_since " +
-                         detail::json_args({{"epoch", paging.epoch_json},
-                                            {"until", paging.until_json},
-                                            {"cursor", render::quote(*cursor)}}));
+        f.next.push_back(env.call.with("until", std::to_string(paging.until))
+                             .with("cursor", render::quote(*cursor)));
     }
     f.summary =
         std::to_string(listed) + " definitions changed since " + since + ": " +
@@ -91,11 +102,7 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
         (moves.size() == renames ? "" : ", " + std::to_string(moves.size() - renames) + " moved") +
         (renames == 0 ? "" : ", " + std::to_string(renames) + " renamed");
     if (!signature_handles.empty()) {
-        std::string handles = "[";
-        for (std::size_t i = 0; i < signature_handles.size(); ++i) {
-            handles += (i == 0 ? "" : ",") + signature_handles[i];
-        }
-        f.next.push_back("impact " + detail::json_args({{"handles", handles + "]"}}));
+        f.next.push_back(detail::impact_of(signature_handles));
     }
     return f;
 }
@@ -103,36 +110,25 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
 ToolSpec changes_since_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "changes_since",
-        .description = "What changed per definition since an index epoch (every answer's "
-                       "`index: epoch N` line): added, removed, signature changed, body changed, "
-                       "moved to another file or scope unchanged, renamed (`renamed  kind "
-                       "old → new (old place → new place)`: the text unchanged but for its "
-                       "own name; trivial bodies and ambiguous matches stay removed + added). "
-                       "A definition moved within its file is not a change. Call `settle` "
-                       "first to include writes just made. Signature changes are what "
-                       "callers may need to follow.",
-        .input_schema =
-            R"j({"type":"object","properties":{)j"
-            R"j("epoch":{"type":"integer","minimum":0,"description":"The baseline epoch, from an earlier answer"},)j"
-            R"j("until":{"type":"integer","minimum":0,"description":"The last epoch included; set by a next: line, with cursor"},)j"
-            R"j("cursor":{"type":"string","description":"From a previous answer's next: line"},)j"
-            R"j("projectPath":{"type":"string"}},)j"
-            R"j("required":["epoch"],"additionalProperties":false})j",
+        .description = "The definitions that changed since an epoch: added, removed, renamed, "
+                       "moved, signature changed (callers may have to follow) or body changed. "
+                       "Includes what was just written once `settle` has answered.",
+        .arguments = {arg::required(arg::integer("epoch", 0, INT64_MAX, std::nullopt,
+                                                 "From the `index: epoch N` line of an answer")),
+                      arg::integer("until", 0, INT64_MAX, std::nullopt,
+                                   "From a next: line, with cursor"),
+                      detail::cursor_argument()},
         .read_only = true,
         .destructive = false,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "changes_since", {"epoch", "until", "cursor"});
-                    const auto epoch = args.integer("epoch", 0, INT64_MAX);
-                    if (!epoch) {
-                        args.fail("'epoch' is required", "pass the epoch of an earlier answer");
-                    }
-                    const auto since = static_cast<std::uint64_t>(*epoch);
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                return run_tool(ctx, args, request, [&](const ToolEnv& env) {
+                    const auto since =
+                        static_cast<std::uint64_t>(args.optional_integer("epoch").value());
                     // Bound to the answer's own snapshot (a publish racing this call
                     // is not reported under an older epoch label), or to the `until`
                     // a cursor was issued with: later pages read the same list.
-                    const auto until = args.integer("until", 0, INT64_MAX);
+                    const auto until = args.optional_integer("until");
                     const auto cursor = args.cursor();
                     if (cursor != 0 && !until) {
                         args.fail("'cursor' needs 'until'",
@@ -148,8 +144,21 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
                         f.retry_after_s = 1;
                         f.summary = "the index is integrating " + std::to_string(pending) +
                                     " changed files; changes are answered between complete epochs";
-                        f.next.push_back("settle " + detail::json_args({{"timeout_ms", "8000"}}));
+                        f.next.push_back({"settle", {{"timeout_ms", "8000"}}});
                         return f;
+                    }
+                    if (const auto reached = env.snap->status().epoch;
+                        since > reached || now > reached) {
+                        render::Frame f; // maybe of a server that ran before this one
+                        f.status = "not_found";
+                        f.summary = "no change history for epoch " +
+                                    std::to_string(std::max(since, now)) +
+                                    ": this server's index is at " + std::to_string(reached);
+                        f.next.push_back({"status", {}});
+                        return f;
+                    }
+                    if (since > now) {
+                        args.fail("'until' is before 'epoch'", "pass until >= epoch");
                     }
                     const auto deltas = env.host->changes().since(since, now);
                     if (!deltas) {
@@ -161,12 +170,11 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
                             (oldest ? " (the history starts at epoch " + std::to_string(*oldest) +
                                           "; it restarts on reload and while files are pending)"
                                     : " (none yet: the index is not complete)");
-                        f.next.push_back("settle " + detail::json_args({{"timeout_ms", "8000"}}));
+                        f.next.push_back({"settle", {{"timeout_ms", "8000"}}});
                         return f;
                     }
-                    return symbol_changes(
-                        env, *deltas, "epoch " + std::to_string(since),
-                        {cursor, max_listed, std::to_string(since), std::to_string(now)});
+                    return symbol_changes(env, *deltas, "epoch " + std::to_string(since),
+                                          {cursor, max_listed, now});
                 });
             },
         .meta = {},

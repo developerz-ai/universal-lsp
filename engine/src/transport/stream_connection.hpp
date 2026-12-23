@@ -36,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace ulsp::transport {
@@ -74,10 +75,15 @@ public:
     /// Queues one message body. Dropped once the connection has closed.
     void send(std::string body);
 
-    /// Stops reading, flushes queued writes, then releases the I/O loop.
-    void close();
+    /// Stops reading, flushes queued writes, writes `last` as it is, unframed, then
+    /// releases the I/O loop. Of two calls the first one's `last` counts.
+    void close(std::string last = {});
 
-    /// A malformed frame or an oversize message ended the input. Read after `run`.
+    /// Closes without the queued writes: a peer that reads nothing never takes them.
+    void abort();
+
+    /// A malformed frame, an oversize message or one that `on_message` threw at ended
+    /// the input. I/O thread, or after `run`.
     bool protocol_failed() const noexcept { return protocol_failed_; }
 
 private:
@@ -97,6 +103,7 @@ private:
     core::Logger& log_;
     std::vector<char> buffer_;
     std::deque<std::string> writes_;
+    std::string last_; // `close`'s, until it is queued behind them
     MessageFn on_message_;
     EventFn on_input_end_;
     EventFn on_closed_;

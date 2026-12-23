@@ -8,6 +8,7 @@
 #include "engine/session/session.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "engine/watch/watcher.hpp"
+#include "git_index_writer.hpp"
 
 #include <gtest/gtest.h>
 
@@ -170,6 +171,33 @@ TEST_F(WatchHealthTest, SkippedFilesAreCountedAndNamedWithTheirReason) {
               std::string::npos)
         << text;
     EXPECT_EQ(lease.host().status().files_done, 4U) << "three modules and package.json";
+}
+
+TEST_F(WatchHealthTest, WhatIsLeftOutByNameIsNamedWithItsFilesAndTheLineThatBringsItBack) {
+    test::make_chain_repo(repo(), "alpha", 3);
+    test::write_file(repo() / "node_modules" / "lib.ts", "export const x = 1;\n");
+    test::write_file(repo() / "node_modules" / "LICENSE", "MIT\n");
+    test::write_git_index(repo(), {"node_modules/LICENSE", "node_modules/lib.ts"});
+    session::WorkspaceRegistry registry(options());
+    const session::Lease lease = registry.acquire(repo());
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+
+    const std::string text = status(registry);
+    EXPECT_NE(text.find(" · 1 tracked source files left out, see status\n"), std::string::npos)
+        << text;
+    EXPECT_NE(
+        text.find(
+            "  left_out: (`[index]` lines for ulsp.toml bring one back)\n"
+            "    node_modules/ (2 tracked files, 1 source): exclude = [\"!/node_modules/\"]\n"),
+        std::string::npos)
+        << text;
+
+    // `git add` of a directory left out is news although no indexed file changed.
+    test::write_file(repo() / "Pods" / "y.ts", "export const y = 1;\n");
+    test::write_git_index(repo(), {"Pods/y.ts", "node_modules/LICENSE", "node_modules/lib.ts"});
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    EXPECT_NE(status(registry).find("    Pods/ (1 tracked file, 1 source): "), std::string::npos)
+        << status(registry);
 }
 
 } // namespace

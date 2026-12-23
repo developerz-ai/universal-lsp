@@ -1,10 +1,10 @@
 // One CLI invocation's shared machinery: where the workspace and its cache
 // are, the pool and log, opening the index, and printing an answer as text
-// or as the `--json` envelope {status, summary, data, next}.
+// or as the `--json` envelope (engine/cli/answer.hpp).
 #ifndef ULSP_ENGINE_CLI_SESSION_HPP
 #define ULSP_ENGINE_CLI_SESSION_HPP
 
-#include "cli/args.hpp"
+#include "cli/progress_line.hpp"
 #include "engine/cli/cli.hpp"
 #include "engine/index/workspace_index.hpp"
 #include "engine/rpc/json.hpp"
@@ -17,35 +17,11 @@
 
 namespace ulsp::cli {
 
-struct Answer {
-    Exit exit = Exit::ok;
-    std::string summary;
-    /// Printed in text mode (summary is printed when this is empty).
-    std::string text;
-    /// Print `text` exactly, even when empty (one-path-per-line output for pipes).
-    bool raw = false;
-    /// Commands worth running next (the envelope's `next`).
-    std::vector<std::string> next;
-};
-
-/// A verb's way of saying "stop here with this exit code".
-class VerbFailure final : public core::Error {
-public:
-    VerbFailure(Exit exit, std::string problem, std::string fix)
-        : core::Error(core::ErrorCode::config, "ulsp", std::move(problem), std::move(fix)),
-          exit_(exit) {}
-
-    Exit exit() const noexcept { return exit_; }
-
-private:
-    Exit exit_;
-};
-
 class Session {
 public:
-    /// `root_operand`: which positional names the workspace (nullopt: `--root`
-    /// or the current directory).
-    Session(const Parsed& parsed, const CliEnv& env, std::optional<std::size_t> root_operand);
+    /// The workspace is the operand the command table marks so, `--root`, or the one the
+    /// current directory belongs to (cache/workspace_root.hpp).
+    Session(const Parsed& parsed, const CliEnv& env);
     ~Session() = default;
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
@@ -79,12 +55,17 @@ public:
     const std::shared_ptr<const analysis::parse::LanguageRegistry>& languages();
 
     /// Opens the index for writing verbs (init/sync/index): loads the cache
-    /// unless `rebuild`, uses `--base` when given.
+    /// unless `rebuild`, uses `--base` when given. A base that is no index is a
+    /// VerbFailure with Exit::usage: without it every file would be parsed.
     indexer::WorkspaceIndex& open_for_update(bool rebuild);
 
     /// Opens the index for query verbs and reconciles with the disk. No
     /// usable checkpoint is a VerbFailure with Exit::unusable.
     indexer::WorkspaceIndex& open_for_query();
+
+    /// `open_for_query` without the answers: what the workspace says of itself
+    /// (its status, what it leaves out), without decoding the index.
+    indexer::WorkspaceIndex& open_for_status();
 
     /// The last checkpoint's answers without walking the disk: for a caller
     /// with a hard latency budget (the agent hook) that accepts "as of the
@@ -93,7 +74,7 @@ public:
 
     /// The index checkpointed in `dir` (a `ulsp index snapshot`, another
     /// cache directory) for this root, read-only, answers loaded. An unusable
-    /// one is a VerbFailure with Exit::unusable.
+    /// one is a VerbFailure with Exit::usage: the command line named it.
     std::unique_ptr<indexer::WorkspaceIndex> open_baseline(const std::filesystem::path& dir);
 
     /// A file's bytes (relative to the cwd), or stdin for "-". An unreadable
@@ -123,18 +104,20 @@ private:
     const Parsed& parsed_;
     const CliEnv& env_;
     std::filesystem::path root_;
+    /// What to say of `root_` when it is not where the command runs.
+    std::string root_note_;
     std::filesystem::path cache_dir_;
     rpc::MutDoc doc_;
     rpc::MutVal data_;
     std::unique_ptr<core::BackgroundPool> pool_;
     std::unique_ptr<core::Logger> log_;
     std::shared_ptr<const analysis::parse::LanguageRegistry> languages_;
+    /// Null unless a person watches. The index writes to it, so it outlives that.
+    std::unique_ptr<ProgressLine> progress_;
     std::unique_ptr<indexer::WorkspaceIndex> index_;
     std::size_t pending_ = 0;
+    std::string left_out_; // render::left_out_note of the snapshot answered from
 };
-
-/// Status strings of the envelope, by exit code.
-std::string_view status_name(Exit exit) noexcept;
 
 } // namespace ulsp::cli
 

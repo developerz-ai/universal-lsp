@@ -17,12 +17,11 @@
 #include "analysis/rank/pagerank_job.hpp"
 #include "engine/index/index_snapshot.hpp"
 
+#include <cstddef>
 #include <functional>
 #include <memory>
-#include <span>
+#include <stop_token>
 #include <string>
-#include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -67,8 +66,9 @@ public:
 
     /// Goes live now (restore or materialize) instead of at the first apply:
     /// what a daemon runs in the background after a warm start, so the first
-    /// save after it is as fast as every other. No-op when live.
-    ApplyStats prepare();
+    /// save after it is as fast as every other. No-op when live. Gives up when
+    /// `stop` fires (not while it resolves anew): then it is as adopted as before.
+    ApplyStats prepare(const std::stop_token& stop = {});
 
     /// Integrates changed files (records without node ids yet) and removed
     /// paths. Throws InvariantError for removing a path it does not hold.
@@ -81,11 +81,17 @@ public:
     /// snapshot this one follows (its name index is reused), or null.
     SnapshotPtr publish(const IndexStatus& status, const IndexSnapshot* previous) const;
 
-    std::span<const RecordPtr> records() const noexcept { return model_->records; }
-
-    bool holds(std::string_view path) const { return model_->file_index(path).has_value(); }
-
     const std::shared_ptr<const ReadModel>& model() const noexcept { return model_; }
+
+    /// Recomputes PageRank when many commits, each too small to call for it, have
+    /// added up. Reads the whole graph, so no commit waits for it by itself.
+    /// Whether it did, in a new read model.
+    bool rerank();
+
+    /// Takes `next`, the same answers as `held` in another layout (compacted, or with
+    /// a search saved for it), unless a commit has replaced `held`. Whether it did.
+    bool replace(const std::shared_ptr<const ReadModel>& held,
+                 std::shared_ptr<const ReadModel> next);
 
     /// The resolutions the cache holds are this read model's: nothing was applied
     /// since `adopt`, so a checkpoint may keep them as they are.
@@ -98,48 +104,50 @@ public:
     /// saves so a restored graph never issues a node id twice.
     std::uint64_t node_end() const noexcept;
 
-    /// Facts already held for `key` by some record, else null. Safe to call
-    /// concurrently while nothing mutates this index.
-    std::shared_ptr<const Extracted> find(const analysis::extract::FactsKey& key) const;
+    /// Every source record's resolution, path order (FileIds inside are ordinals
+    /// among the source records) — some at a time, so a checkpoint neither holds
+    /// them all nor keeps a commit waiting for the last. Of the index as it is
+    /// here: void once a commit was applied.
+    class Resolutions {
+    public:
+        explicit Resolutions(const LiveIndex& live);
 
-    /// Calls `fn` with every source record's resolution, path order — one at a
-    /// time, so a checkpoint never holds them all: what a checkpoint saves.
-    void for_each_resolution(
-        const std::function<void(const analysis::resolve::FileResolution&)>& fn) const;
+        /// Hands `fn` the next `files` of them; false when none are left.
+        bool read(const LiveIndex& live, std::size_t files,
+                  const std::function<void(const analysis::resolve::FileResolution&)>& fn);
 
-private:
-    struct KeyEntry {
-        std::shared_ptr<const Extracted> extracted;
-        std::size_t users = 0;
+    private:
+        /// Not live: the cache's own, decoded.
+        std::vector<analysis::resolve::FileResolution> cached_;
+        /// Live: the graph's file ids in path order, and each id's place in that.
+        std::vector<analysis::resolve::FileId> ids_;
+        std::vector<analysis::resolve::FileId> ordinal_;
+        std::size_t next_ = 0;
     };
 
+private:
     ApplyStats apply_changes(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                              const std::vector<std::string>& removals);
     /// Back to `model` alone, the one before a change of the graph threw part way.
     void drop_graph(std::shared_ptr<const ReadModel> model);
-    void track(const RecordPtr& record);
-    void untrack(const RecordPtr& record);
-    /// `by_key_` from the read model's records.
-    void track_records();
     /// Builds the CodeGraph for the current records: restored from the
     /// adopted resolutions when they fit, else materialized.
-    void go_live(ApplyStats& stats);
-    bool restore(ApplyStats& stats);
+    void go_live(ApplyStats& stats, const std::stop_token& stop);
+    bool restore(ApplyStats& stats, const std::stop_token& stop);
     void materialize(ApplyStats& stats);
+    /// Resolves what is dirty; a file cut short is one of the problems.
+    std::vector<analysis::resolve::FileId> settle(ApplyStats& stats);
     void feed(const FileRecord& record, ApplyStats& stats);
     /// The graph's id for a source path; throws InvariantError if it is not fed.
     analysis::resolve::FileId file_of(const std::string& path) const;
-    RecordPtr with_nodes(const FileRecord& record) const;
-    std::vector<KeywordTarget> keyword_targets(analysis::resolve::FileId file) const;
+    RecordPtr with_nodes(const FileRecord& record, ResolvedTables resolved) const;
+    /// Of a file the last settle() resolved, and of no other: the graph may have none.
+    ResolvedTables resolved_tables(analysis::resolve::FileId file) const;
     /// Every out-edge of a resolver file, in graph-lite ids.
     std::vector<GraphEdge> edges_of(analysis::resolve::FileId file) const;
-    std::uint64_t graph_changes() const noexcept;
-
     std::string root_;
     std::shared_ptr<const analysis::parse::LanguageRegistry> languages_;
     std::shared_ptr<const ReadModel> model_;
-    std::unordered_map<analysis::extract::FactsKey, KeyEntry, analysis::extract::FactsKeyHash>
-        by_key_;
     ResolutionLoader adopted_resolutions_;
     std::uint64_t adopted_node_end_ = 1;
     std::unique_ptr<analysis::graph::CodeGraph> code_graph_;

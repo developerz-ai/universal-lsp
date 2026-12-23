@@ -8,6 +8,7 @@ source 1:1-139:1
       bind factor @18:20
   do_block 21:36-24:4
     call 22:3-22:43
+      bind side @22:20 <- 22:32 22:39
     call 23:3-23:69
       bind shape @23:13 <- 23:35 23:49
       bind factor @23:20 <- 23:62
@@ -17,6 +18,7 @@ source 1:1-139:1
   do_block 33:23-52:4
     call 34:3-38:6
       bind value @34:23 <- 36:18
+      bind block @34:34 <- 36:45
       do_block 34:41-38:6
         do_block 35:11-37:8
     call 40:3-40:36
@@ -28,10 +30,12 @@ source 1:1-139:1
   do_block 54:22-133:4
     do_block 69:19-72:6
     call 77:3-77:91
+      bind opts @77:18 <- 77:68
     call 80:3-82:6
       bind opts @80:12 <- 81:19
       do_block 80:18-82:6
     call 85:3-87:6
+      bind id @85:26 <- 85:61 86:29
       bind _from @85:31
       bind state @85:38 <- 86:22 86:34
       do_block 85:65-87:6
@@ -40,6 +44,7 @@ source 1:1-139:1
       bind state @89:32 <- 89:53 89:60
     call 92:3-92:32
       bind shapes @92:13
+      bind opts @92:21
     call 93:3-93:32
       bind _opts @93:17
     call 95:3-104:6
@@ -58,19 +63,30 @@ source 1:1-139:1
     call 106:3-117:6
       bind id @106:12 <- 107:32 110:31
       do_block 106:16-117:6
-        do_block 108:40-114:8
-          do_block 109:24-111:10
-          stab_clause 113:7-114:1
-        stab_clause 116:5-117:1
+        call 107:5-114:8
+          bind entry @107:16 <- 108:34
+          bind shape @108:24 <- 109:18
+          do_block 108:40-114:8
+            do_block 109:24-111:10
+            else_block 112:5-114:1
+              stab_clause 113:7-114:1
+        rescue_block 115:3-117:1
+          stab_clause 116:5-117:1
+            bind error @116:5 <- 116:41
     call 119:3-124:6
       bind id @119:14 <- 120:44
       do_block 119:18-124:6
         do_block 120:49-123:8
           stab_clause 121:7-121:20
           stab_clause 122:7-123:1
+            bind entry @122:18 <- 122:33
     call 126:3-126:65
+      call 126:19-126:65
+        bind name @126:23 <- 126:39 126:60
     call 128:3-128:38
       bind arg @128:25 <- 128:35
-    do_block 130:34-132:6
-      call 131:5-131:39
+    call 130:3-132:6
+      bind kind @130:7 <- 131:23
+      do_block 130:34-132:6
+        call 131:5-131:39
   do_block 135:23-138:4

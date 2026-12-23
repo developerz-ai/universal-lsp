@@ -170,7 +170,14 @@ TEST(LanguageRegistry, BrokenRuleQueryIsAConfigErrorNamingTheLanguage) {
 TEST(LanguageRegistry, UnknownDefinitionKindIsAConfigError) {
     const auto registry =
         python_with_facts("(function_definition name: (identifier) @name) @definition.gizmo");
-    EXPECT_THROW((void)registry.find("python")->queries(), ulsp::core::ConfigError);
+    try {
+        (void)registry.find("python")->queries();
+        FAIL() << "expected ConfigError";
+    } catch (const ulsp::core::ConfigError& e) {
+        const std::string what = e.what();
+        EXPECT_NE(what.find("unknown kind @definition.gizmo"), std::string::npos) << what;
+        EXPECT_NE(what.find("module, class, struct, interface, enum"), std::string::npos) << what;
+    }
 }
 
 TEST(LanguageRegistry, UnknownLiteralKindIsAConfigError) {

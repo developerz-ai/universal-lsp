@@ -1,12 +1,12 @@
 #include "engine/session/demand.hpp"
 
+#include "engine/core/mapped_file.hpp"
+#include "engine/core/path_encoding.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
-#include <fstream>
 #include <map>
-#include <sstream>
-#include <system_error>
 #include <unordered_map>
 #include <utility>
 
@@ -76,7 +76,7 @@ std::string named(std::string_view spec, const fs::path& root) {
     if (const auto colon = path.find(':'); colon != std::string::npos && colon > 1) {
         path.resize(colon);
     }
-    const std::string prefix = root.generic_string() + "/";
+    const std::string prefix = core::path_to_utf8(root) + "/";
     if (path.starts_with(prefix)) {
         path.erase(0, prefix.size());
     }
@@ -84,19 +84,15 @@ std::string named(std::string_view spec, const fs::path& root) {
 }
 
 /// The number of `tokens` the file's bytes contain; 0 when unreadable.
-std::size_t content_hits(const fs::path& file, std::span<const std::string> tokens,
-                         std::uint64_t max_bytes) {
-    std::error_code ec;
-    const auto size = fs::file_size(file, ec);
-    if (ec || size > max_bytes) {
+std::size_t content_hits(const fs::path& root, const std::string& path,
+                         std::span<const std::string> tokens, std::uint64_t max_bytes) {
+    const auto file = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
+    if (!file || file.value().view().size() > max_bytes) {
         return 0;
     }
-    std::ifstream in(file, std::ios::binary);
-    std::ostringstream contents;
-    contents << in.rdbuf();
-    const std::string text = std::move(contents).str();
+    const std::string_view text = file.value().view();
     return static_cast<std::size_t>(std::ranges::count_if(
-        tokens, [&](const std::string& t) { return text.find(t) != std::string::npos; }));
+        tokens, [&](const std::string& t) { return text.find(t) != std::string_view::npos; }));
 }
 
 std::vector<std::pair<std::size_t, std::string>>
@@ -110,7 +106,7 @@ scan_contents(std::span<const std::string> paths, const fs::path& root,
         handles.push_back(pool.submit(end - begin, [&, begin, end](const std::stop_token& own) {
             for (std::size_t i = begin; i < end && !own.stop_requested() && !stop.stop_requested();
                  ++i) {
-                hits[i] = content_hits(root / paths[i], tokens, limits.max_scan_file_bytes);
+                hits[i] = content_hits(root, paths[i], tokens, limits.max_scan_file_bytes);
             }
         }));
     }

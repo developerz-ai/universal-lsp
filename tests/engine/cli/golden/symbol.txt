@@ -1,4 +1,4 @@
-1 symbols match "parseConfig"
+1 symbol matches "parseConfig"
 
 function parseConfig  src/config.ts:2-4  #ca17fc
   function parseConfig(path: string): Config

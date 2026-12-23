@@ -1,9 +1,9 @@
 // End to end, in-process: a whole runner session over a socketpair — framing,
 // Asio I/O, dispatcher, workers and front-end — with nothing spawned.
+#include "../mcp/bare_tool.hpp"
 #include "engine/core/handles.hpp"
 #include "engine/lsp/server.hpp"
 #include "engine/mcp/server.hpp"
-#include "engine/mcp/tools.hpp"
 #include "engine/rpc/json.hpp"
 #include "engine/runner/runner.hpp"
 #include "engine/transport/framing.hpp"
@@ -30,10 +30,10 @@ using ulsp::transport::Framing;
 /// The protocol servers alone (the engine without an index): what this suite pins.
 class BareFrontEnd final : public ulsp::runner::FrontEnd {
 public:
-    BareFrontEnd(ulsp::rpc::Dispatcher& dispatcher, const ulsp::core::Clock& clock) {
+    explicit BareFrontEnd(ulsp::rpc::Dispatcher& dispatcher) {
         if (dispatcher.protocol() == Protocol::mcp) {
             ulsp::mcp::ToolRegistry tools;
-            tools.add(ulsp::mcp::status_tool(clock));
+            tools.add(ulsp::test::echo_tool());
             mcp_.emplace(dispatcher, std::move(tools));
         } else {
             lsp_.emplace(dispatcher, std::vector<ulsp::lsp::LanguageTier>{});
@@ -68,8 +68,8 @@ Outcome serve(Protocol protocol, const std::string& input) {
 
     Outcome outcome;
     outcome.exit_code = ulsp::runner::run_session(
-        protocol, server.get(), server.get(), log, [&clock](ulsp::rpc::Dispatcher& dispatcher) {
-            return std::make_unique<BareFrontEnd>(dispatcher, clock);
+        protocol, server.get(), server.get(), log, [](ulsp::rpc::Dispatcher& dispatcher) {
+            return std::make_unique<BareFrontEnd>(dispatcher);
         });
     server = UniqueFd{}; // last writer gone: the client reads to EOF
 
@@ -118,7 +118,7 @@ TEST(EngineSession, McpOverASocketAnswersEveryRequestThenExitsOnEof) {
                                       R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})"};
     for (int id = 3; id < 40; ++id) { // still in flight on workers when EOF arrives
         input.push_back(R"({"jsonrpc":"2.0","id":)" + std::to_string(id) +
-                        R"(,"method":"tools/call","params":{"name":"status"}})");
+                        R"(,"method":"tools/call","params":{"name":"echo"}})");
     }
     const Outcome outcome = serve(Protocol::mcp, lines(input));
     EXPECT_EQ(outcome.exit_code, 0);

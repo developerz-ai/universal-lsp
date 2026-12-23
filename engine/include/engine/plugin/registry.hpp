@@ -16,6 +16,7 @@
 #include "engine/plugin/manifest.hpp"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -41,6 +42,11 @@ struct PluginStats {
 
 class Registry {
 public:
+    /// Callback runs out of CPU time after which a plugin is called no more. Its
+    /// instructions ran out long before in any honest plugin, and each such run
+    /// holds a worker for `Budget::cpu_time`.
+    static constexpr std::uint32_t max_cpu_overruns = 8;
+
     /// Throws `PluginError` naming both origins when two plugins claim the same
     /// plugin name, language id, file name or extension.
     explicit Registry(std::vector<Plugin> plugins, const Budget& budget = {});
@@ -57,7 +63,7 @@ public:
     std::optional<LanguageMatch> for_shebang(std::string_view first_line) const;
 
     /// Invokes `callback` of `plugin` (which must belong to this registry) on
-    /// this thread's Lua state, within the instruction budget.
+    /// this thread's Lua state, within its budget.
     core::Result<Value> call(const Plugin& plugin, CallbackRef callback,
                              std::span<const Value> args) const;
 
@@ -87,17 +93,24 @@ private:
     std::map<std::string, Location, std::less<>> by_shared_extension_;
     std::vector<std::pair<std::string, Location>> by_shebang_;
     mutable core::Metrics metrics_;
-    std::vector<std::array<core::CounterId, 3>> counters_; // calls, budget_exceeded, errors
+    std::vector<std::array<core::CounterId, 3>> counters_;         // calls, budget_exceeded, errors
+    mutable std::vector<std::atomic<std::uint32_t>> cpu_overruns_; // [plugin]
 };
 
 /// What `ulsp plugin check <dir>` prints on success.
 struct CheckReport {
     std::string name;
     std::string version;
+    std::string description;
     std::vector<std::string> languages;
     std::vector<std::string_view> queries; // kinds present
+    /// What it uses that a minor release may change: schema keys, and
+    /// `route_captures_note` when a query captures routes.
+    std::vector<std::string_view> provisional;
     std::size_t callbacks = 0;
 };
+
+inline constexpr std::string_view route_captures_note = "route captures (@route.*)";
 
 /// The full load a daemon does — schema, rules, grammar, and pinning every
 /// callback on a fresh state — for one plugin dir. Throws `PluginError` naming

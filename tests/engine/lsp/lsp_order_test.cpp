@@ -1,0 +1,195 @@
+// Text a request must have: every edit sent before it, of whatever document it reads. An
+// edit of one document is held here behind a request for that document, and what is sent
+// after it, about another, either reads the first one too and waits, or does not and is
+// answered. The held one is let go by the test, so no clock is read.
+#include "../core/gate.hpp"
+#include "lsp/method_reads.hpp"
+#include "lsp_fixture.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+using lsp::detail::MethodReads;
+using lsp::detail::Reads;
+
+class LspOrder : public LspFixture {
+protected:
+    /// The method whose handler waits at the gate, for `held_uri_`'s lane.
+    static constexpr std::string_view holding = "textDocument/foldingRange";
+
+    LspOrder() {
+        on_request_ = [this](std::string_view method, const std::stop_token& /*stop*/) {
+            {
+                const std::scoped_lock lock(mutex_);
+                started_.emplace(method);
+            }
+            if (method == holding) {
+                gate_.enter();
+            }
+        };
+    }
+
+    ~LspOrder() override {
+        gate_.open();
+        server_.reset(); // it calls `on_request_`, which is about members of this class
+    }
+
+    LspOrder(const LspOrder&) = delete;
+    LspOrder& operator=(const LspOrder&) = delete;
+    LspOrder(LspOrder&&) = delete;
+    LspOrder& operator=(LspOrder&&) = delete;
+
+    /// The fixture's files open, indexed.
+    void begin(const std::string& capabilities = "{}") {
+        start(R"(["utf-16"])", {}, capabilities);
+        settle_index();
+        open(used_in_, slurp(repo() / "src/main.ts"), "typescript", 7);
+        open(declared_in_, slurp(repo() / "src/config.ts"), "typescript", 3);
+        (void)request("textDocument/documentSymbol", document(used_in_));
+    }
+
+    static std::string document(const std::string& doc) {
+        return R"({"textDocument":{"uri":")" + doc + R"("}})";
+    }
+
+    static std::string rename_at(const std::string& place) {
+        return place.substr(0, place.size() - 1) + R"(,"newName":"loadConfig"})";
+    }
+
+    /// Sends an edit of `used_in_`, one more line at its top, that cannot be applied
+    /// before the gate opens.
+    void hold_an_edit() {
+        (void)send(std::string(holding), document(used_in_));
+        ASSERT_TRUE(gate_.holds(1, wait_limit));
+        notify("textDocument/didChange",
+               R"({"textDocument":{"uri":")" + used_in_ +
+                   R"(","version":8},"contentChanges":[{"range":{"start":)" + position(0, 0) +
+                   R"(,"end":)" + position(0, 0) + R"(},"text":"// a line\n"}]})");
+    }
+
+    /// The pool takes a session's messages in the order they came, and one worker is free
+    /// for them while the gate holds the other: whatever was given to it before has begun.
+    void answer_one_of_its_own() {
+        ASSERT_EQ(request("textDocument/documentSymbol", document(uri("src/log.ts"))).error(), 0);
+    }
+
+    std::set<std::string> started() {
+        const std::scoped_lock lock(mutex_);
+        return started_;
+    }
+
+    static std::vector<std::uint32_t> lines(const rpc::JsonValue& edits) {
+        std::vector<std::uint32_t> out;
+        for (const auto& edit : edits.elements()) {
+            out.push_back(edit.require("range").require("start").require("line").as_uint32());
+        }
+        std::ranges::sort(out);
+        return out;
+    }
+
+    std::mutex mutex_;
+    std::set<std::string> started_;
+    Gate gate_;
+    const std::string declared_in_ = uri("src/config.ts"); // parseConfig, at 1:17
+    const std::string used_in_ = uri("src/main.ts");       // on lines 0 and 4
+};
+
+TEST_F(LspOrder, ARenameHasTheLinesOfAnEditOfAnotherDocumentSentBeforeIt) {
+    begin();
+    ASSERT_NO_FATAL_FAILURE(hold_an_edit());
+    const auto rename = send("textDocument/rename", rename_at(at(declared_in_, 1, 17)));
+    ASSERT_NO_FATAL_FAILURE(answer_one_of_its_own());
+    EXPECT_FALSE(started().contains("textDocument/rename")) << "beside the edit before it";
+    gate_.open();
+    const Reply renamed = await(rename);
+    ASSERT_EQ(renamed.error(), 0) << renamed.message();
+    EXPECT_EQ(lines(renamed.result().require("changes").require(used_in_)),
+              (std::vector<std::uint32_t>{1, 5}));
+}
+
+// The table is what the handlers do, or an answer is of a text that is no more: see there
+// what a new method has to say of itself.
+TEST_F(LspOrder, WhatReadsOtherDocumentsWaitsForTheirEditsAndWhatDoesNotIsAnswered) {
+    begin();
+    ASSERT_NO_FATAL_FAILURE(hold_an_edit());
+    std::set<std::string> own;
+    std::set<std::string> every;
+    std::vector<std::int64_t> sent;
+    for (const MethodReads& row : lsp::detail::method_reads) {
+        const std::string method(row.method);
+        if (method == holding) {
+            continue;
+        }
+        (row.reads == Reads::every ? every : own).insert(method);
+        // Another document's lane for each kind: nothing here waits for its own.
+        const std::string doc = row.reads == Reads::every ? declared_in_ : uri("src/log.ts");
+        sent.push_back(send(
+            method, R"({"textDocument":{"uri":")" + doc + R"("},"position":)" + position(1, 17) +
+                        R"(,"range":{"start":)" + position(0, 0) + R"(,"end":)" + position(1, 0) +
+                        R"(},"positions":[],"previousResultId":"","query":"config",)"
+                        R"("newName":"loadConfig","item":{"data":{"folder":"",)"
+                        R"("path":""}}})"));
+    }
+    ASSERT_NO_FATAL_FAILURE(answer_one_of_its_own());
+    const auto before = started();
+    for (const auto& method : own) {
+        EXPECT_TRUE(before.contains(method)) << method << " waits for a document it does not read";
+    }
+    for (const auto& method : every) {
+        EXPECT_FALSE(before.contains(method)) << method << " began beside an edit it reads";
+    }
+    gate_.open();
+    for (const auto id : sent) {
+        (void)await(id);
+    }
+    EXPECT_TRUE(std::ranges::includes(started(), every));
+}
+
+// Beside its lane's order: the position is one of the text before the edit.
+TEST_F(LspOrder, AnImpactOfAPlaceIsOfTheTextItWasAskedIn) {
+    begin();
+    ASSERT_NO_FATAL_FAILURE(hold_an_edit());
+    const auto impact = send("ulsp/impact", at(declared_in_, 1, 17));
+    notify("textDocument/didChange", R"({"textDocument":{"uri":")" + declared_in_ +
+                                         R"(","version":4},"contentChanges":[{"text":"\n\n"}]})");
+    ASSERT_NO_FATAL_FAILURE(answer_one_of_its_own());
+    gate_.open();
+    const Reply asked = await(impact);
+    ASSERT_EQ(asked.error(), 0) << asked.message();
+    EXPECT_EQ(asked.result().require("seeds").as_int(), 1);
+}
+
+TEST_F(LspOrder, ARenameNamesTheVersionOfEachDocumentToAClientThatTakesIt) {
+    // The fixture puts this where `textDocument`'s capabilities go.
+    begin(R"({},"workspace":{"workspaceEdit":{"documentChanges":true}})");
+    const Reply renamed = request("textDocument/rename", rename_at(at(used_in_, 4, 18)));
+    ASSERT_EQ(renamed.error(), 0) << renamed.message();
+    EXPECT_FALSE(renamed.result().field("changes").present()) << "a client applies one of the two";
+    std::map<std::string, std::string> versions;
+    std::map<std::string, std::size_t> edits;
+    for (const auto& change : renamed.result().require("documentChanges").elements()) {
+        const auto document = change.require("textDocument");
+        const std::string doc(document.require("uri").as_string());
+        const auto version = document.require("version");
+        versions[doc] = version.is_null() ? "none" : std::to_string(version.as_int());
+        edits[doc] = change.require("edits").elements().size();
+    }
+    const std::string closed = uri("test/config.test.ts");
+    EXPECT_EQ(versions, (std::map<std::string, std::string>{
+                            {used_in_, "7"}, {declared_in_, "3"}, {closed, "none"}}));
+    EXPECT_EQ(edits,
+              (std::map<std::string, std::size_t>{{used_in_, 2}, {declared_in_, 1}, {closed, 2}}));
+}
+
+} // namespace
+} // namespace ulsp::test

@@ -246,13 +246,13 @@ TEST(MemberOrElse, ATypeThatMayBeNullIsStillThatType) {
         {"App.php", "<?php\nnamespace Shop;\nclass App { public function run(Repo $r) {\n"
                     "  $r->find()->get(); }\n"
                     "  public function maybe(?Repo $r) { $r?->held?->get(); } }\n"}};
-    EXPECT_NE(calls(php, "App.php:Shop::App::run").find("[resolved]-> Store.php:Shop::Store::get"),
+    EXPECT_NE(calls(php, "App.php:Shop\\App::run").find("[resolved]-> Store.php:Shop\\Store::get"),
               std::string::npos)
-        << calls(php, "App.php:Shop::App::run");
+        << calls(php, "App.php:Shop\\App::run");
     EXPECT_NE(
-        calls(php, "App.php:Shop::App::maybe").find("[resolved]-> Store.php:Shop::Store::get"),
+        calls(php, "App.php:Shop\\App::maybe").find("[resolved]-> Store.php:Shop\\Store::get"),
         std::string::npos)
-        << calls(php, "App.php:Shop::App::maybe");
+        << calls(php, "App.php:Shop\\App::maybe");
 }
 
 TEST(MemberOrElse, AnExtensionOfOneClassIsNoProofInAnother) {

@@ -1,5 +1,6 @@
 // What one save re-resolves: nothing when it only shifts text, and never too
 // little. Each test compares the updated graph with one built afresh.
+#include "cpp_targets.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -267,6 +268,94 @@ TEST(Saves, AnExtendMovingToAnotherClassOfTheSameNameResolvesItsReaders) {
     project.save("c.rb", in_b);
     EXPECT_NE(project.edges().find(made), std::string::npos) << project.edges();
     project.save("c.rb", in_a);
+}
+
+// An `#undef` does what it does where it stands: among the `#if`s and the includes.
+TEST(Saves, AnUndefThatMovesResolvesTheIncludersAgain) {
+    const std::string use = "#include \"x.h\"\nint run(void) { return N; }\n";
+    Saves guarded({{"x.h", "#define N 1\n#undef N\n#if A\n#endif\n"}, {"main.c", use}});
+    guarded.save("x.h", "#define N 1\n#if A\n#undef N\n#endif\n");
+    guarded.save("x.h", "#define N 1\n#undef N\n#if A\n#endif\n");
+    Saves included(
+        {{"y.h", "#define N 2\n"}, {"x.h", "#undef N\n#include \"y.h\"\n"}, {"main.c", use}});
+    const std::string meant = "main.c:run -reads[resolved]-> y.h:N\n";
+    EXPECT_NE(included.edges().find(meant), std::string::npos) << included.edges();
+    included.save("x.h", "#include \"y.h\"\n#undef N\n");
+    EXPECT_EQ(included.edges().find(meant), std::string::npos) << included.edges();
+}
+
+// Of two structs of one tag a typedef has the one it defines, whichever comes first: `T` is
+// another definition's then.
+TEST(Saves, ATypedefWhoseStructIsAnotherOneResolvesTheIncludersAgain) {
+    const std::string defines = "typedef struct S { int a; } T;\n";
+    const std::string beside = "union S { int a; };\n";
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, {{"x.h", defines + beside},
+                   {"a.c", "#include \"x.h\"\nint run(T *t) { return t->a; }\n"}});
+    EXPECT_EQ(test::targets(g, "a.c:run"), test::Targets{"x.h:1"});
+    test::feed(g, "x.h", beside + defines); // both are `S.a`: by line, not by name
+    g.settle();
+    EXPECT_EQ(test::targets(g, "a.c:run"), test::Targets{"x.h:2"});
+}
+
+// What a module calls its own for others is in none of its definitions.
+TEST(Saves, AnExportClauseThatChangesResolvesTheImportersAgain) {
+    Saves project({{"x.ts", "function a() {}\nfunction b() {}\nexport { a as run };\n"},
+                   {"y.ts", "import { run } from './x';\nexport { run as go };\n"},
+                   {"z.ts", "import { go } from './y';\nfunction use() { go(); }\n"}});
+    EXPECT_NE(project.edges().find("z.ts:use -calls[resolved]-> x.ts:a\n"), std::string::npos)
+        << project.edges();
+    project.save("x.ts", "function a() {}\nfunction b() {}\nexport { b as run };\n");
+    EXPECT_NE(project.edges().find("z.ts:use -calls[resolved]-> x.ts:b\n"), std::string::npos)
+        << project.edges();
+    project.save("y.ts", "import { run } from './x';\nexport { run as other };\n");
+    EXPECT_EQ(project.edges().find("z.ts:use -calls[resolved]"), std::string::npos)
+        << project.edges();
+}
+
+// So does a `#define`: the later one is meant, and an include nobody can read may end it.
+TEST(Saves, ADefineThatMovesOverAnIncludeResolvesTheIncludersAgain) {
+    const std::string use = "#include \"x.h\"\nint run(void) { return N; }\n";
+    for (const std::string include : {"#include \"y.h\"\n", "#include CONFIG_H\n"}) {
+        Saves project({{"y.h", "#undef N\n#define N 2\n"},
+                       {"x.h", "#define N 1\n" + include},
+                       {"main.c", use}});
+        const std::string own = "main.c:run -reads[resolved]-> x.h:N\n";
+        EXPECT_EQ(project.edges().find(own), std::string::npos) << project.edges();
+        project.save("x.h", include + "#undef N\n#define N 1\n");
+        project.save("x.h", "#undef N\n#define N 1\n" + include);
+        EXPECT_EQ(project.edges().find(own), std::string::npos) << project.edges();
+        project.save("x.h", include + "#undef N\n#define N 1\n");
+        EXPECT_NE(project.edges().find(own), std::string::npos) << project.edges();
+    }
+}
+
+TEST(Saves, AMacroThatMakesAnotherNameResolvesItsArgumentsAgain) {
+    Saves project({{"x.h", "int port;\n#define GET(x) SAME(x)\n#define SAME(x) (x)\n"},
+                   {"main.c", "#include \"x.h\"\nint run(void) { return GET(port); }\n"}});
+    const std::string port = "-> x.h:port";
+    EXPECT_NE(project.edges().find(port), std::string::npos) << project.edges();
+    project.save("x.h", "int port;\n#define GET(x) SAME(x)\n#define SAME(x) #x\n");
+    EXPECT_EQ(project.edges().find(port), std::string::npos) << project.edges();
+    project.save("x.h", "int port;\n#define GET(x) OTHER(x)\n#define SAME(x) #x\n");
+    EXPECT_NE(project.edges().find(port), std::string::npos) << project.edges();
+}
+
+// `enum color` and `color` are two names, whichever of them the definition has.
+TEST(Saves, ATagThatBecomesATypedefResolvesItsUsersAgain) {
+    for (const std::string body : {"enum%{ RED }", "struct%{ int n; }"}) {
+        const auto spelled = [&](const std::string& tag, const std::string& after) {
+            auto out = body;
+            return out.replace(out.find('%'), 1, tag) + after;
+        };
+        const auto key = body.substr(0, body.find('%'));
+        Saves project({{"x.h", spelled(" color ", ";\n")},
+                       {"main.c", "#include \"x.h\"\nvoid tag(void) { " + key +
+                                      " color d; }\nvoid name(void) { color c; }\n"}});
+        project.save("x.h", "typedef " + spelled(" ", " color;\n"));
+        project.save("x.h", "typedef " + spelled(" color ", " color;\n"));
+        project.save("x.h", spelled(" color ", ";\n"));
+    }
 }
 
 // One answer serves a whole function only while nothing in it says otherwise.

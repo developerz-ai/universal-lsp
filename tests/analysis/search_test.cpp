@@ -466,9 +466,6 @@ TEST(SymbolSearchProperty, HitsHoldEveryExactAndPrefixMatchBestFirstTiesByRow) {
         const auto& name = names[rng() % names.size()];
         const auto norm = search::normalize(name);
         const auto token = i % 3 == 0 ? name : norm.substr(0, 2 + rng() % (norm.size() - 1));
-        if (parse_query(token).names.empty()) {
-            continue; // `to`, `in`: a stopword is not a name
-        }
         const auto hits = search.search(token, {.limit = 100000, .focus_path = {}});
         for (std::size_t h = 1; h < hits.size(); ++h) {
             ASSERT_TRUE(hits[h - 1].score > hits[h].score ||

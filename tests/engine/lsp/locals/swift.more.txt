@@ -1,0 +1,44 @@
+class C {
+  init(_ ‹a›a: Int, b ‹c›c: Int = 1, ‹d›d: Int) { self.a = ‹a›a; _ = ‹c›c + ‹d›d }
+  func f<T>(x ‹y›y: T, ‹z›z: inout Int, _ ‹w›w: (Int) -> Void, ‹x0›x: Int) -> Int {
+    let (‹p›p, ‹q›q) = pair, ‹r›r = ‹p›p
+    var ‹y2›y = ‹y›y
+    guard let ‹x1›x = ‹x0›x, let ‹s›s = ‹x1›x.b else { return ‹x0›x }
+    if let ‹x2›x = ‹x1›x, case .a(let ‹b›b) = ‹x2›x { ‹x2›x + ‹b›b } else { ‹x1›x }
+    while let ‹n›n = it.next() { ‹n›n }
+    for ‹x3›x in ‹x1›x where ‹x3›x > 1 { ‹x3›x }
+    switch ‹x1›x { case .a(let ‹t›b, _), .c(let ‹t›b, _): ‹t›b; case let (‹m›m, ‹o›n): ‹m›m + ‹o›n; case let ‹v›v where ‹v›v > 1: ‹v›v; default: ‹x1›x }
+    let ‹g›g = { [weak self, ‹x1›x, ‹u›s = ‹r›r] (‹e›a: Int, ‹h›b) -> Int in ‹e›a + ‹h›b + ‹x1›x + ‹u›s }
+    ‹g›g(x: ‹x1›x, z: &‹z›z) { ‹i›r in ‹i›r }
+    ‹y2›y += 1; ‹x1›x.y = 1; ‹y2›y[0] = 1; self.x = ‹x1›x; ‹y2›y = ‹q›q
+    let ‹j›t = (x: 1, y: ‹s›s); let ‹k›a = .paid(‹j›t)
+    if case let .c(‹l›w) = ‹x1›x { ‹l›w }
+    m.sort(by: \.x)
+    ‹w›w("\(‹x1›x) \(‹k›a.y)")
+    return ‹x1›x
+  }
+  subscript(‹f›i: Int) -> Int { get { ‹f›i } set(‹aa›v) { ‹aa›v } }
+}
+
+func outer(‹oa›limit: Int) -> Int {
+    func ‹oh›helper(_ ‹ox›x: Int) -> Int {
+        return ‹ox›x > 0 ? ‹oh›helper(‹oa›limit) : 0
+    }
+    return ‹oh›helper(1)
+}
+
+func unwrap(‹ua›state: State, ‹ub›q: Int, ‹uc›item: State) -> Int {
+    if case let .pair(first: ‹ud›a, ‹ue›b) = ‹ua›state, case .paid(‹ub›q) = ‹ua›state, case let State.one(‹uf›z) = ‹ua›state {
+        return ‹ud›a + ‹ue›b + ‹uf›z
+    }
+    while case let .deep(.one(‹ug›v), (‹uh›m, ‹ui›n)) = ‹ua›state { use(‹ug›v, ‹uh›m, ‹ui›n) }
+    if case let .item(‹uj›item) = ‹uc›item { return ‹uj›item }
+    guard case let .item(‹uk›object) = ‹uc›item else { return ‹ub›q }
+    return ‹uk›object
+}
+
+func typed(‹ta›x: Int?) -> Int {
+    if let ‹tb›x: Int = ‹ta›x { return ‹tb›x }
+    if case let ‹tc›x? = ‹ta›x, ‹tc›x > 0 { return ‹tc›x }
+    return ‹ta›x ?? 0
+}

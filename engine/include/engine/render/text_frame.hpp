@@ -6,10 +6,11 @@
 //   status: ok
 //   summary: <one line>
 //   index: epoch 12 · pending 3 files
+//   root: <the workspace, when the client started below it>
 //   <blank>
 //   <body>
 //   <blank>
-//   next: <a concrete follow-up call>
+//   next: <a tool and the JSON of its arguments: a call to make as it stands>
 #ifndef ULSP_ENGINE_RENDER_TEXT_FRAME_HPP
 #define ULSP_ENGINE_RENDER_TEXT_FRAME_HPP
 
@@ -18,9 +19,36 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::render {
+
+/// A call an answer offers next. Structured, so whoever sends the answer can still say
+/// which repository it is about, and a line can never be anything but a call.
+struct Call {
+    std::string tool;
+    /// Name and value, the value as JSON.
+    std::vector<std::pair<std::string, std::string>> arguments;
+
+    /// This call with `name` set to `json`.
+    Call with(std::string_view name, std::string json) const;
+    /// This call without `name`.
+    Call without(std::string_view name) const;
+
+    friend bool operator==(const Call&, const Call&) = default;
+};
+
+/// `tool {"name":value,...}`.
+std::string to_string(const Call& call);
+
+/// A definition's source as an answer shows it. Whether all of it was shown is known only
+/// once the answer is rendered: a budget, a gap or the cap may have cut it.
+struct ShownSource {
+    std::string key;
+    std::string lines;
+};
 
 struct Frame {
     /// ok | partial | not_found | refused | preview | applied
@@ -28,11 +56,16 @@ struct Frame {
     std::string summary;
     /// `freshness(snapshot)`; empty: no index line (an answer not from an index).
     std::string freshness;
+    /// What the paths are relative to, when the client may take it for another directory.
+    std::string root;
     std::string body;
-    std::vector<std::string> next;
+    std::vector<Call> next;
+    /// The definitions whose source `body` means to hold.
+    std::vector<ShownSource> sources;
     /// Seconds after which a retry can see more (a deadline cut the answer short).
     std::optional<unsigned> retry_after_s;
-    /// The rendered answer never exceeds this (budget.hpp `enforce_cap`).
+    /// The rendered answer never exceeds this; the body is what gives way
+    /// (budget.hpp `enforce_cap`), never a `next` call.
     std::size_t cap = max_budget_chars;
 };
 
@@ -45,6 +78,9 @@ std::string render(const Frame& frame);
 /// A JSON string literal of `text` (quotes, backslashes, control bytes
 /// escaped): the arguments in a `next:` call.
 std::string quote(std::string_view text);
+
+/// A JSON array of string literals.
+std::string quote(const std::vector<std::string>& texts);
 
 } // namespace ulsp::render
 

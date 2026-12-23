@@ -1,0 +1,65 @@
+{
+  "name": "fmt",
+  "repo": "fmt@e3ddede6c4ee",
+  "tasks": [
+    {
+      "id": "concept-format-string",
+      "kind": "concept",
+      "query": "where are format strings parsed",
+      "grep": "parse_format",
+      "expect": ["include/fmt/base.h", "parse_format_string(basic_string_view<Char> fmt,"]
+    },
+    {
+      "id": "concept-escape",
+      "kind": "concept",
+      "query": "how are strings escaped when debug formatting",
+      "grep": "escape",
+      "expect": [
+        "include/fmt/format.h",
+        "write_escaped_string(OutputIt out, basic_string_view<Char> str)"
+      ]
+    },
+    {
+      "id": "concept-padding",
+      "kind": "concept",
+      "query": "how is padding written around a formatted value",
+      "grep": "padd",
+      "expect": ["include/fmt/format.h", "write_padded(OutputIt out, const format_specs& specs,"]
+    },
+    {
+      "id": "concept-width",
+      "kind": "concept",
+      "query": "how is the display width of a string computed",
+      "grep": "width",
+      "expect": ["include/fmt/format.h", "compute_width(string_view s) -> size_t"]
+    },
+    {
+      "id": "concept-specs",
+      "kind": "concept",
+      "query": "where are format specifiers parsed",
+      "grep": "spec",
+      "expect": ["include/fmt/base.h", "parse_format_specs(const Char* begin, const Char* end,"]
+    },
+    {
+      "id": "concept-grouping",
+      "kind": "concept",
+      "query": "how are digits grouped by the locale",
+      "grep": "grouping",
+      "expect": ["include/fmt/format.h", "class digit_grouping"]
+    },
+    {
+      "id": "concept-close-file",
+      "kind": "concept",
+      "query": "what closes a buffered file",
+      "grep": "close",
+      "expect": ["src/os.cc", "void buffered_file::close()"]
+    },
+    {
+      "id": "def-qualified",
+      "kind": "definition",
+      "query": "fmt::report_error",
+      "grep": "report_error",
+      "expect": ["include/fmt/base.h", "report_error(const char* message)"]
+    }
+  ]
+}

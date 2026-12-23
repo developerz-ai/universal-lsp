@@ -1,9 +1,13 @@
 #include "engine/cache/location.hpp"
 
+#include "engine/cache/ulix.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/version.h"
 
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <system_error>
@@ -24,6 +28,14 @@ std::optional<std::string> env(const char* name) {
         return std::nullopt;
     }
     return std::string(value);
+}
+
+/// How many of the name's characters stand for the workspace root.
+constexpr std::size_t root_digits = 16;
+
+bool version_character(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' ||
+           c == '-' || c == '+';
 }
 
 } // namespace
@@ -61,10 +73,57 @@ fs::path cache_dir_for(const fs::path& root, const CacheEnv& e) {
                                 "': " + ec.message(),
                             "pass an existing directory");
     }
-    std::array<char, 17> hex{};
+    std::array<char, root_digits + 1> hex{};
     std::snprintf(hex.data(), hex.size(), "%016llx",
                   static_cast<unsigned long long>(core::hash64(real.generic_string())));
-    return cache_base(e) / std::string(hex.data(), 16);
+    return cache_base(e) / (std::string(hex.data(), root_digits) + "-" + version_string() + "-f" +
+                            std::to_string(ulix_format));
+}
+
+std::optional<CacheName> parse_cache_name(std::string_view name) {
+    CacheName out;
+    out.root = name.substr(0, root_digits);
+    if (out.root.size() != root_digits ||
+        out.root.find_first_not_of("0123456789abcdef") != std::string::npos) {
+        return std::nullopt;
+    }
+    if (name.size() == root_digits) {
+        return out; // an engine from before 1.0
+    }
+    // "-<version>-f<format>", read from its end: a version may hold a '-'.
+    const std::string_view rest = name.substr(root_digits);
+    const auto last = rest.rfind("-f");
+    if (!rest.starts_with('-') || last == std::string_view::npos || last < 2) {
+        return std::nullopt;
+    }
+    const std::string_view version = rest.substr(1, last - 1);
+    const std::string_view format = rest.substr(last + 2);
+    const auto [end, ec] =
+        std::from_chars(format.data(), format.data() + format.size(), out.format);
+    if (ec != std::errc{} || end != format.data() + format.size() || out.format == 0 ||
+        !std::ranges::all_of(version, version_character)) {
+        return std::nullopt;
+    }
+    out.engine_version = version;
+    return out;
+}
+
+std::vector<fs::path> caches_of_other_versions(const fs::path& cache_dir) {
+    std::vector<fs::path> out;
+    const auto own = parse_cache_name(cache_dir.filename().string());
+    if (!own) {
+        return out; // a snapshot, a test's directory: no cache of the cache home
+    }
+    std::error_code ec;
+    for (fs::directory_iterator it(cache_dir.parent_path(), ec), end; !ec && it != end;
+         it.increment(ec)) {
+        const auto name = parse_cache_name(it->path().filename().string());
+        if (name && name->root == own->root && it->path().filename() != cache_dir.filename()) {
+            out.push_back(it->path());
+        }
+    }
+    std::ranges::sort(out);
+    return out;
 }
 
 void ensure_private_dir(const fs::path& dir) {

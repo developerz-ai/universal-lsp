@@ -1,25 +1,12 @@
 #include "analysis/extract/vocabulary.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <utility>
 
 namespace ulsp::analysis::extract {
 namespace {
-
-constexpr std::array kDefKinds{
-    std::pair{DefKind::function, std::string_view{"function"}},
-    std::pair{DefKind::method, std::string_view{"method"}},
-    std::pair{DefKind::class_, std::string_view{"class"}},
-    std::pair{DefKind::interface, std::string_view{"interface"}},
-    std::pair{DefKind::module, std::string_view{"module"}},
-    std::pair{DefKind::type, std::string_view{"type"}},
-    std::pair{DefKind::constant, std::string_view{"constant"}},
-    std::pair{DefKind::macro, std::string_view{"macro"}},
-    std::pair{DefKind::variable, std::string_view{"variable"}},
-    std::pair{DefKind::field, std::string_view{"field"}},
-    std::pair{DefKind::section, std::string_view{"section"}},
-    std::pair{DefKind::route, std::string_view{"route"}},
-};
 
 constexpr std::array kRefContexts{
     std::pair{RefContext::call, std::string_view{"call"}},
@@ -31,6 +18,7 @@ constexpr std::array kRefContexts{
     std::pair{RefContext::instantiate, std::string_view{"instantiate"}},
     std::pair{RefContext::decorate, std::string_view{"decorate"}},
     std::pair{RefContext::constant, std::string_view{"constant"}},
+    std::pair{RefContext::macro, std::string_view{"macro"}},
 };
 
 constexpr std::array kModifiers{
@@ -46,19 +34,39 @@ constexpr std::array kModifiers{
     std::pair{modifier::conditional, std::string_view{"cfg"}},
     std::pair{modifier::relocated, std::string_view{"path"}},
     std::pair{modifier::receiver, std::string_view{"receiver"}},
-    std::pair{modifier::beside, std::string_view{"beside"}},
+    std::pair{modifier::inert, std::string_view{"inert"}},
     std::pair{modifier::handed, std::string_view{"handed"}},
+    std::pair{modifier::typedef_, std::string_view{"typedef"}},
 };
 
 } // namespace
 
 std::string_view to_string(DefKind kind) noexcept {
-    for (const auto& [k, name] : kDefKinds) {
-        if (k == kind) {
-            return name;
-        }
+    return plugin::definition_kind_names.at(static_cast<std::size_t>(kind));
+}
+
+int def_kind_rank(DefKind kind) noexcept {
+    switch (kind) {
+    case DefKind::enum_member: // Python's `RED = 1` in an enum is spelled as a constant is
+        return 2;
+    case DefKind::struct_:
+    case DefKind::interface:
+    case DefKind::enum_:
+    case DefKind::constant:
+    case DefKind::method:
+        return 1;
+    case DefKind::module:
+    case DefKind::class_:
+    case DefKind::type:
+    case DefKind::function:
+    case DefKind::variable:
+    case DefKind::field:
+    case DefKind::macro:
+    case DefKind::section:
+    case DefKind::route:
+        return 0;
     }
-    return "?";
+    return 0;
 }
 
 std::string_view to_string(RefContext context) noexcept {
@@ -105,22 +113,27 @@ std::string_view modifier_name(std::uint16_t bit) noexcept {
     return {};
 }
 
+std::optional<DefKind> def_kind_named(std::string_view name) noexcept {
+    const auto& names = plugin::definition_kind_names;
+    const auto it = std::ranges::find(names, name);
+    return it == names.end() ? std::nullopt
+                             : std::optional(static_cast<DefKind>(it - names.begin()));
+}
+
 std::optional<DefKind> def_kind_from_capture(std::string_view suffix) noexcept {
     if (suffix == "module.section") {
         return DefKind::module;
     }
-    if (constexpr std::string_view member = ".member"; suffix.ends_with(member)) {
-        suffix.remove_suffix(member.size());
+    for (const std::string_view label : {".member", ".until"}) {
+        if (suffix.ends_with(label)) {
+            suffix.remove_suffix(label.size());
+            break;
+        }
     }
     if (suffix == "method.setter") {
         return DefKind::method;
     }
-    for (const auto& [k, name] : kDefKinds) {
-        if (name == suffix) {
-            return k;
-        }
-    }
-    return std::nullopt;
+    return def_kind_named(suffix);
 }
 
 std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noexcept {
@@ -156,6 +169,7 @@ int ref_context_rank(RefContext context) noexcept {
     case RefContext::decorate:
         return 4;
     case RefContext::write: // an assignment's target is written, not called
+    case RefContext::macro:
         return 3;
     case RefContext::call:
         return 2;

@@ -13,6 +13,7 @@
 #include "engine/plugin/manifest.hpp"
 
 #include <filesystem>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -22,13 +23,18 @@ namespace ulsp::plugin {
 /// `InvariantError` for a pin without a content hash (a version 1 pin).
 std::filesystem::path store_dir(const std::filesystem::path& store, const LockedPlugin& plugin);
 
+/// `problem` with the pin it is about in front: some who show an error show its problem
+/// alone (`ulsp doctor`, the MCP server).
+std::string of_pin(const LockedPlugin& pin, std::string_view problem);
+
 /// The plugin `pin` names, loaded from `store` through the same `load_plugin`
 /// an official plugin's files go through. `lockfile` names ulsp.lock in errors.
 ///
 /// Throws `PluginError` naming the plugin and the command that fixes it when
 /// the pin is a version 1 pin, the store lacks it, or it holds a plugin of
-/// another name; `IntegrityError` when the stored files do not hash to
-/// `pin.content`. Never reaches the network.
+/// another name (`EngineRefused` when it is for another version of ulsp);
+/// `IntegrityError` when the stored files do not hash to `pin.content`. Never
+/// reaches the network.
 Plugin load_stored_plugin(const std::filesystem::path& store, const LockedPlugin& pin,
                           const LoadOptions& options, std::string_view lockfile);
 

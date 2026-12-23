@@ -7,40 +7,15 @@
 namespace ulsp::workspace {
 namespace {
 
-// Dependency trees, vendored and generated code, build output and tool state:
-// never source the user wrote, and recursively watching them is what exhausts
-// inotify limits. Vendored code also drowns the user's own in every ranking
-// (QA round 1: this repo's top-PageRank symbols were third_party/asio).
-// `[index] exclude = ["!third_party/"]` brings one back, ranked low
-// (analysis::index::path_flags marks it vendored).
-constexpr std::array<std::string_view, 30> excludes = {
-    ".git",              // a directory, or a worktree's `.git` file
-    ".ulsp/",            // our own marker (ADR 0014)
-    ".ulsp-tmp-*/",      // an edit being staged, or left by a crash (edit/staged_file_*.hpp)
-    ".codegraph/",       // codegraph's index, during shadow rollout
-    "node_modules/",     //
-    "vendor/",           //
-    "third_party/",      //
-    "external/",         // Bazel, CMake FetContent-style checkouts
-    "extern/",           //
-    "deps/",             // Mix, vendored C deps
-    ".yarn/",            // Yarn Berry cache and PnP
-    "bower_components/", //
-    "Pods/",             // CocoaPods
-    "Carthage/",         //
-    "generated/",        //
-    "__generated__/",    // Relay, GraphQL codegen
-    "dist/",             //
-    "build/",            //
-    "target/",           //
-    ".venv/",            //
-    ".next/",            //
-    "__pycache__/",      //
-    ".hg/",              //
-    ".svn/",             //
-    ".jj/",              //
-    // What an editor leaves beside a file while it is open or being saved:
-    // never source, and each would be an "added" then a "removed" file.
+constexpr std::array<std::string_view, 12> never = {
+    ".git",         // a directory, or a worktree's `.git` file
+    ".ulsp/",       // our own marker (ADR 0014)
+    ".ulsp-tmp-*/", // an edit being staged, or left by a crash (edit/staged_file_*.hpp)
+    ".codegraph/",  // codegraph's index, during shadow rollout
+    ".hg/",         //
+    ".svn/",        //
+    ".jj/",         //
+    // Each would be an "added" then a "removed" file.
     "*.swp", // Vim swap
     "*.swo", // Vim's second swap
     "*~",    // backup (Vim, Emacs, gedit)
@@ -48,14 +23,56 @@ constexpr std::array<std::string_view, 30> excludes = {
     "4913",  // Vim's "can I create a file here" probe
 };
 
-constexpr std::size_t generated_banner_window = 1024;
+// Recursively watching these is what exhausts inotify limits.
+constexpr std::array<std::string_view, 8> tools = {
+    "node_modules/",     //
+    "bower_components/", //
+    "Pods/",             // CocoaPods
+    "Carthage/",         //
+    ".yarn/",            // Yarn Berry cache and PnP
+    ".venv/",            //
+    ".next/",            //
+    "__pycache__/",      //
+};
+
+constexpr std::array<std::string_view, 10> guesses = {
+    "vendor/",        //
+    "third_party/",   //
+    "external/",      // Bazel, CMake FetchContent-style checkouts; or a client of an external API
+    "extern/",        //
+    "deps/",          // Mix, vendored C deps; or an application's own dependency wiring
+    "generated/",     //
+    "__generated__/", // Relay, GraphQL codegen
+    "dist/",          //
+    "build/",         //
+    "target/",        //
+};
+
+// Vendored code drowns the user's own in every ranking (QA round 1: this repo's
+// top-PageRank symbols were third_party/asio). `[index] exclude = ["!third_party/"]`
+// brings one back, ranked low (analysis::index::path_flags marks it vendored).
+constexpr std::array<std::string_view, 4> copies = {"vendor/", "third_party/", "external/",
+                                                    "extern/"};
+
 constexpr std::size_t minified_mean_line = 300;
 constexpr std::size_t binary_window = 8000;
 
 } // namespace
 
-std::span<const std::string_view> default_excludes() noexcept {
-    return excludes;
+std::span<const std::string_view> never_source() noexcept {
+    return never;
+}
+
+std::span<const std::string_view> tool_names() noexcept {
+    return tools;
+}
+
+std::span<const std::string_view> guessed_names() noexcept {
+    return guesses;
+}
+
+std::span<const std::string_view> copy_names() noexcept {
+    return copies;
 }
 
 std::vector<std::string> gitattributes_excludes(std::string_view text) {
@@ -117,10 +134,7 @@ bool looks_binary(std::string_view contents) noexcept {
     return contents.substr(0, binary_window).find('\0') != std::string_view::npos;
 }
 
-bool looks_generated(std::string_view contents) noexcept {
-    if (contents.substr(0, generated_banner_window).find("@generated") != std::string_view::npos) {
-        return true;
-    }
+bool looks_minified(std::string_view contents) noexcept {
     const auto newlines =
         static_cast<std::size_t>(std::count(contents.begin(), contents.end(), '\n'));
     return contents.size() / (newlines + 1) > minified_mean_line;

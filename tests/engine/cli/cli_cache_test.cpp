@@ -1,12 +1,15 @@
 // `ulsp cache ls|prune` and the CLI's automatic, rate-limited sweep, in
 // process against a scratch XDG cache home (docs/engine/cli.md, "Cache").
 #include "cli_fixture.hpp"
+#include "engine/cache/marker.hpp"
 #include "engine/cache/snapshot_export.hpp"
 #include "engine/cache/sweep.hpp"
 #include "engine/cache/usage.hpp"
 #include "engine/session/cache_writer.hpp"
+#include "engine/version.h"
 
 #include <chrono>
+#include <set>
 
 namespace ulsp::test {
 namespace {
@@ -56,6 +59,7 @@ TEST_F(CliCacheTest, LsListsEachCacheWithItsRootSizeAgeAndState) {
     EXPECT_NE(r.out.find("fresh"), std::string::npos) << r.out;
     EXPECT_NE(r.out.find("stale"), std::string::npos) << r.out;
     EXPECT_NE(r.out.find("30d ago"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("ulsp " ULSP_VERSION_STRING), std::string::npos) << r.out;
     EXPECT_TRUE(fs::exists(old)) << "ls deletes nothing";
 
     const auto json = run({"cache", "ls", "--json"});
@@ -71,6 +75,58 @@ TEST_F(CliCacheTest, LsListsEachCacheWithItsRootSizeAgeAndState) {
         const auto state = c.require("state").as_string();
         EXPECT_TRUE(state == "fresh" || state == "stale") << state;
     }
+}
+
+// The daemon answers from its first index before the file is written.
+TEST_F(CliCacheTest, AnIndexADaemonIsStillBuildingIsNotAskedForAgain) {
+    cache::ensure_private_dir(cache_dir());
+    {
+        session::CacheWriterLock daemon(cache_dir());
+        ASSERT_TRUE(daemon.try_acquire());
+        const auto r = run({"search", "weigh"});
+        EXPECT_EQ(r.exit, cli::Exit::unusable);
+        EXPECT_NE(r.err.find("yet: a running ulsp is building it"), std::string::npos) << r.err;
+        EXPECT_EQ(r.err.find("ulsp init"), std::string::npos) << r.err;
+    }
+    const auto left = run({"search", "weigh"}); // killed before it wrote one
+    EXPECT_EQ(left.exit, cli::Exit::unusable);
+    EXPECT_NE(left.err.find("ulsp init"), std::string::npos) << left.err;
+}
+
+// npx beside an installed binary, an upgrade, a rollback: each version finds its
+// index as it left it, and says whose the other one is instead of misreading it.
+TEST_F(CliCacheTest, TwoVersionsOnOneRepositoryLeaveEachOthersIndexAlone) {
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    const auto name = cache::parse_cache_name(cache_dir().filename().string());
+    const fs::path other = cache_dir().parent_path() / (name.value().root + "-0.9.0-f12");
+    fs::rename(cache_dir(), other); // only another version has indexed this repository
+    cache::write_marker(repo(), {cache::marker_format, "0.9.0", other.string(), 4, true});
+    const std::string theirs = slurp(other / cache::index_file);
+
+    const auto before = run({"search", "weigh"});
+    EXPECT_EQ(before.exit, cli::Exit::unusable);
+    EXPECT_NE(before.err.find("no index for"), std::string::npos) << before.err;
+    EXPECT_NE(before.err.find(other.filename().string()), std::string::npos) << before.err;
+    EXPECT_NE(before.err.find("ulsp init"), std::string::npos) << before.err;
+
+    ASSERT_EQ(run({"init", "--no-marker"}).exit, cli::Exit::ok);
+    EXPECT_EQ(run({"sync", "--no-marker"}).out.find("changed 0 files"), 0U) << "a warm start";
+    EXPECT_EQ(slurp(other / cache::index_file), theirs);
+    const auto status = run({"status"});
+    EXPECT_NE(status.out.find("(complete), written by ulsp 0.9.0 for the cache " + other.string()),
+              std::string::npos)
+        << status.out;
+    EXPECT_NE(run({"doctor"}).out.find("another ulsp version's " + other.filename().string()),
+              std::string::npos);
+    ASSERT_EQ(run({"sync"}).exit, cli::Exit::ok);
+    EXPECT_EQ(run({"status"}).out.find("written by"), std::string::npos) << "the marker is ours";
+
+    const auto listed = run({"cache", "ls", "--json"}).json();
+    std::set<std::string> versions;
+    for (const auto& c : listed.root().require("data").require("caches").elements()) {
+        versions.emplace(c.require("engine_version").as_string());
+    }
+    EXPECT_EQ(versions, (std::set<std::string>{"0.9.0", version_string()}));
 }
 
 TEST_F(CliCacheTest, PruneDryRunNamesWhatWouldGoAndDeletesNothing) {

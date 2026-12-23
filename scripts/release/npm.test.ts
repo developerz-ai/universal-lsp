@@ -56,6 +56,9 @@ describe('npm packages', () => {
     expect(meta.bin).toEqual({ ulsp: 'bin/ulsp' });
     expect(Object.values(meta.optionalDependencies)).toEqual(TARGETS.map(() => '1.2.3'));
     expect(statSync(join(out, 'ulsp', 'bin', 'ulsp')).mode & 0o111).toBe(0o111);
+    // What npmjs.com shows, and what the MCP registry checks the package's owner by.
+    expect(await Bun.file(join(out, 'ulsp', 'README.md')).text()).toStartWith('# ulsp\n');
+    expect(meta.mcpName).toBe('io.github.developerz-ai/ulsp');
 
     const win = await Bun.file(join(out, 'ulsp-win32-x64', 'package.json')).json();
     expect(win).toMatchObject({

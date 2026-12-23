@@ -70,6 +70,7 @@ std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& i
         const auto candidate = qualify(qualifier, spec);
         std::vector<SymRef> found;
         for (const auto& entry : ws.names.by_name(name)) {
+            ws.candidates_examined.step();
             if (entry.family == importer.family && entry.global &&
                 accepts(RefContext::type, entry.kind) &&
                 ws.records[entry.ref.file].declares_import(candidate, entry.ref.def)) {
@@ -110,6 +111,7 @@ ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& impor
         out.original = qualify(qualifier, spec);
         if (const auto sid = ws.strings.find(out.original)) {
             for (const auto& entry : ws.names.by_qname(*sid)) {
+                ws.candidates_examined.step();
                 if (entry.family == importer.family && entry.kind == DefKind::module &&
                     std::ranges::find(out.targets, entry.ref.file) == out.targets.end()) {
                     out.targets.push_back(entry.ref.file);

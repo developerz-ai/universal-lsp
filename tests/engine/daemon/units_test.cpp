@@ -1,11 +1,11 @@
 // The pure parts of slice 16: demand selection, the memory budget, the
 // daemon handshake, federation's manifest and import matching.
 #include "../core/temp_dir.hpp"
-#include "engine/daemon/entry.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "engine/session/demand.hpp"
 #include "engine/session/federation.hpp"
 #include "engine/session/memory_budget.hpp"
+#include "engine/session/serve_settings.hpp"
 #include "repo_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -87,12 +87,12 @@ TEST(EngineDaemonUnits, DefaultBudgetIsAQuarterOfRamCappedAtFourGiB) {
 }
 
 TEST(EngineDaemonUnits, BudgetParsesBinaryUnitsAndRefusesGarbage) {
-    EXPECT_EQ(session::parse_memory_budget("1048576"), 1048576U);
-    EXPECT_EQ(session::parse_memory_budget("512M"), std::uint64_t{512} << 20);
-    EXPECT_EQ(session::parse_memory_budget("2GiB"), std::uint64_t{2} << 30);
-    EXPECT_EQ(session::parse_memory_budget("64kb"), std::uint64_t{64} << 10);
+    EXPECT_EQ(session::memory_budget("1048576"), 1048576U);
+    EXPECT_EQ(session::memory_budget("512M"), std::uint64_t{512} << 20);
+    EXPECT_EQ(session::memory_budget("2GiB"), std::uint64_t{2} << 30);
+    EXPECT_EQ(session::memory_budget("64kb"), std::uint64_t{64} << 10);
     for (const char* bad : {"", "0", "G", "12X", "-1", "99999999999999999999", "17179869184G"}) {
-        EXPECT_THROW(session::parse_memory_budget(bad), core::ConfigError) << bad;
+        EXPECT_THROW(static_cast<void>(session::memory_budget(bad)), core::ConfigError) << bad;
     }
 }
 
@@ -137,6 +137,25 @@ TEST(EngineDaemonUnits, HandshakeLinesRoundTrip) {
     EXPECT_EQ(back.value().pid, 42);
 }
 
+// Its bytes come in whatever pieces the socket gives them.
+TEST(EngineDaemonUnits, ASessionsEndIsItsExitCodeAndNoneOfItReachesTheClient) {
+    const std::string sent = "{\"a\":\"\\u0000\"}\n" + daemon::encode_ending(1);
+    const std::string clients = sent.substr(0, sent.find('\0'));
+    for (std::size_t piece = 1; piece <= sent.size(); ++piece) {
+        daemon::SessionEnd end;
+        std::string got;
+        for (std::size_t at = 0; at < sent.size(); at += piece) {
+            EXPECT_EQ(end.exit_code(), std::nullopt) << piece << " at " << at;
+            got += end.take(std::string_view(sent).substr(at, piece));
+        }
+        EXPECT_EQ(got, clients) << piece;
+        EXPECT_EQ(end.exit_code(), 1) << piece;
+    }
+    daemon::SessionEnd without;
+    EXPECT_EQ(without.take(clients), clients);
+    EXPECT_EQ(without.exit_code(), std::nullopt);
+}
+
 TEST(EngineDaemonUnits, HandshakeRefusesWhatIsNotOurs) {
     for (const char* bad : {"", "GET / HTTP/1.1", "ulsp/1 hello 1.0 tcp /x", "ulsp/1 hello 1.0 mcp",
                             "ulsp/1 hello 1.0 mcp relative/dir", "ulsp/2 hello 1.0 mcp /x"}) {
@@ -161,20 +180,31 @@ TEST(EngineDaemonUnits, DaemonPathsAreUnderTheRuntimeDirOrAPerUserTempDir) {
     EXPECT_EQ(daemon::daemon_paths(std::string("relative"), 7, temp).dir, fallback.dir);
 }
 
-TEST(EngineDaemonUnits, DurationsFromTheEnvironmentAreStrict) {
-    EXPECT_EQ(daemon::duration_from_env("X", nullptr, 5ms), 5ms);
-    EXPECT_EQ(daemon::duration_from_env("X", "250", 5ms), 250ms);
-    for (const char* bad : {"", "0", "-5", "1.5", "10s"}) {
-        EXPECT_THROW(daemon::duration_from_env("X", bad, 5ms), core::ConfigError) << bad;
+/// What serving takes from an environment where only `name` is set.
+session::ServeSettings with(std::string_view name, const char* value) {
+    return session::serve_settings(
+        [&](const char* asked) -> const char* { return name == asked ? value : nullptr; });
+}
+
+TEST(EngineDaemonUnits, ServingTakesItsDurationsWithAUnit) {
+    EXPECT_EQ(with("ULSP_WORKSPACE_GRACE", "250ms").grace, 250ms);
+    EXPECT_EQ(with("ULSP_WORKSPACE_IDLE", "2h").idle, 2h);
+    EXPECT_EQ(with("ULSP_CACHE_TTL", "12h").cache_ttl, 12h);
+    EXPECT_EQ(with("ULSP_MEMORY_BUDGET", "1G").memory_budget, std::uint64_t{1} << 30);
+    EXPECT_EQ(with("ULSP_MAX_THREADS", "1").threads, 1U);
+    for (const char* bad : {"", "0", "-5s", "1.5s", "250", "10 parsecs"}) {
+        EXPECT_THROW(static_cast<void>(with("ULSP_WORKSPACE_GRACE", bad)), core::ConfigError)
+            << bad;
     }
 }
 
 TEST(EngineDaemonUnits, IdleExitDefaultsToThirtyMinutesAndZeroMeansNever) {
-    EXPECT_EQ(daemon::idle_exit_from_env(nullptr), 30min);
-    EXPECT_EQ(daemon::idle_exit_from_env("0"), 0ms) << "never";
-    EXPECT_EQ(daemon::idle_exit_from_env("60000"), 1min);
-    for (const char* bad : {"", "-1", "00x", "never"}) {
-        EXPECT_THROW((void)daemon::idle_exit_from_env(bad), core::ConfigError) << bad;
+    EXPECT_EQ(with("", nullptr).idle_exit, 30min);
+    EXPECT_EQ(with("ULSP_DAEMON_IDLE_EXIT", "0").idle_exit, 0ms) << "never";
+    EXPECT_EQ(with("ULSP_DAEMON_IDLE_EXIT", "60s").idle_exit, 1min);
+    for (const char* bad : {"", "-1s", "00x", "never"}) {
+        EXPECT_THROW(static_cast<void>(with("ULSP_DAEMON_IDLE_EXIT", bad)), core::ConfigError)
+            << bad;
     }
 }
 

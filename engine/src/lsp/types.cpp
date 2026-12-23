@@ -3,6 +3,8 @@
 // after a name declared without an annotation. Inferred per request from the
 // document's own tree; a language without type rules answers nothing, and an
 // unknown type is never shown.
+#include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "analysis/types/infer.hpp"
 #include "lsp/features.hpp"
 
@@ -44,6 +46,10 @@ std::unique_ptr<analysis::types::FileTypes> infer_types(const DocView& view,
     if (index == nullptr || tree == nullptr) {
         return nullptr;
     }
+    // As in an extraction: a parent costs no walk from the root (not const: the thread moves its
+    // cursor), and a file that takes longer than the limit has no type that is known.
+    analysis::parse::ParentCache parents;
+    analysis::parse::TimeLimit limit(analysis::parse::kMaxFileTime);
     auto types = analysis::types::infer(*index, ts_tree_root_node(tree.get()), view.text(),
                                         {.budget = analysis::types::kDefaultBudget, .stop = stop});
     if (stop.stop_requested()) {

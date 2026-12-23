@@ -41,14 +41,19 @@ function literalTails(source: string): string[] {
 
 /**
  * The names of a `Combine(...)`: every combination of its parameters, spelled by a name
- * generator that only joins literals, `std::get<N>(..)` and `std::to_string(std::get<N>(..))`
- * with `+`. Null for any other generator or parameter: what it does is C++, not read here.
+ * generator, a lambda or a function of the file, that only joins literals, `std::get<N>(..)`
+ * and `std::to_string(std::get<N>(..))` with `+`. Null for any other generator or parameter:
+ * what it does is C++, not read here.
  */
-function combinedTails(generator: string, params: Params): string[] | null {
-  const [, listed = '', name = ''] =
-    /^\s*(?:::)?testing::Combine\(([\s\S]*)\),\s*\[\]\([^)]*\)\s*\{\s*return\s+([\s\S]*)$/.exec(
+function combinedTails(generator: string, source: string, params: Params): string[] | null {
+  const [, listed = '', lambda, named] =
+    /^\s*(?:::)?testing::Combine\(([\s\S]*)\),\s*(?:\[\]\([^)]*\)\s*\{\s*return\s+([\s\S]*)|(\w+)\)\s*)$/.exec(
       generator,
     ) ?? [];
+  const name =
+    lambda ??
+    new RegExp(`\\b${named}\\([^)]*\\)\\s*\\{\\s*return\\s+([^;]*);\\s*\\}`).exec(source)?.[1] ??
+    '';
   const values: string[][] = [];
   const rest = listed.replace(
     /(?:::)?testing::(?:ValuesIn\((\w+)\(\)\)|Values\(([^()]*)\))/g,
@@ -96,14 +101,18 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
       if (mine.length === 0) return null;
       for (const [, prefix, , generator = ''] of mine) {
         if (/\bCombine\(/.test(generator)) {
-          const tails = combinedTails(generator, params);
+          const tails = combinedTails(generator, source, params);
           if (tails === null) return null;
           for (const tail of tails) names.push(`${target}.${prefix}/${suite}.${name}/${tail}`);
           continue;
         }
         const call = /ValuesIn\(\s*(\w+)\(/.exec(generator)?.[1];
-        if (call !== undefined && !params.generators.includes(call)) return null;
-        const tails = call === undefined ? literalTails(source) : params.names;
+        // `cases() { static const std::vector<Case> kCases{ {"TypeScript", ..`: a list in the text.
+        const listed =
+          call === undefined ||
+          new RegExp(`\\b${call}\\(\\)\\s*\\{\\s*static const\\b`).test(source);
+        if (!listed && !params.generators.includes(call)) return null;
+        const tails = listed ? literalTails(source) : params.names;
         for (const tail of tails) names.push(`${target}.${prefix}/${suite}.${name}/${tail}`);
       }
     }

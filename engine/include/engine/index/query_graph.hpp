@@ -12,13 +12,16 @@
 #define ULSP_ENGINE_INDEX_QUERY_GRAPH_HPP
 
 #include "engine/core/cow_array.hpp"
+#include "engine/index/candidate_sets.hpp"
 #include "engine/index/query_edge.hpp"
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -35,13 +38,14 @@ struct NodeRef {
 /// Immutable edges of one block, owned or aliasing a mapped cache section.
 struct EdgeBlock {
     std::vector<QueryEdge> owned;
-    QueryEdges edges;
+    EdgeRecords records;
     std::shared_ptr<const void> keep;
 };
 
 class QueryGraph {
 public:
-    /// Where a node's edges are: `size` edges at `offset` of block `block`.
+    /// Where a node's edges are: `size` records at `offset` of block `block`, one an
+    /// edge but for those of a checkpoint's blocks that name a candidate set.
     struct Adj {
         std::uint32_t block = 0;
         std::uint32_t offset = 0;
@@ -65,9 +69,9 @@ public:
 
     const NodeRef& ref(std::uint32_t node) const { return refs_.at(node); }
 
-    QueryEdges out(std::uint32_t node) const { return edges(out_adj(node)); }
+    QueryEdges out(std::uint32_t node) const { return edges(out_adj(node), out_side); }
 
-    QueryEdges in(std::uint32_t node) const { return edges(in_adj(node)); }
+    QueryEdges in(std::uint32_t node) const { return edges(in_adj(node), in_side); }
 
     /// `node`, then the other declarations and the definition of the C/C++
     /// function it stands for (`defines` edges): one symbol, several nodes.
@@ -119,34 +123,45 @@ public:
         core::CowArray<NodeRef> refs;
         std::span<const std::uint32_t> out;
         std::span<const std::uint32_t> in;
-        /// Every out-edge, then every in-edge: block 0 and block 1.
-        QueryEdges out_edges;
-        QueryEdges in_edges;
+        /// By side: block 0 and block 1. A node's edges without candidates in the
+        /// graph's order, then the sets it is in, ascending.
+        std::array<EdgeRecords, 2> records;
+        CandidateSets sets;
     };
 
     /// Zero-copy over persisted columns (`keep` keeps them alive). Throws
     /// InvariantError when an adjacency points outside its block.
     static QueryGraph adopt(const Columns& columns, const std::shared_ptr<const void>& keep);
 
-    /// The graph with its edges gathered into two blocks (out, in): what a
-    /// cache writes. `fn(ids, refs, out, in, out_edges, in_edges)`.
-    struct Flat {
-        std::vector<std::uint32_t> out;
-        std::vector<std::uint32_t> in;
-        std::vector<QueryEdge> out_edges;
-        std::vector<QueryEdge> in_edges;
+    /// The edges as a cache writes them, beside ids() and refs(): by side, each
+    /// node's end among the records, and the records. What adopt() reads back.
+    /// `names`: CandidateSetWriter's, one a node.
+    struct Packed {
+        std::array<std::vector<std::uint32_t>, 2> offsets;
+        std::array<std::string, 2> records;
+        CandidateSetWriter::Packed sets;
     };
 
-    Flat flatten() const;
+    Packed packed(std::span<const std::uint32_t> names) const;
 
     const core::CowArray<std::uint64_t>& ids() const noexcept { return ids_; }
 
     const core::CowArray<NodeRef>& refs() const noexcept { return refs_; }
 
 private:
-    QueryEdges edges(const Adj& a) const {
-        return a.size == 0 ? QueryEdges{} : blocks_[a.block]->edges.subspan(a.offset, a.size);
+    EdgeRecords records(const Adj& a) const {
+        return a.size == 0 ? EdgeRecords{} : blocks_[a.block]->records.subspan(a.offset, a.size);
     }
+
+    QueryEdges edges(const Adj& a, EdgeSide side) const {
+        const EdgeRecords all = records(a);
+        return all.empty() || all[all.size() - 1].kind != EdgeRecords::names_set
+                   ? QueryEdges(all)
+                   : QueryEdges(put_back(all, side));
+    }
+
+    /// The edges `all` stands for, those of its candidate sets where they belong.
+    std::vector<QueryEdge> put_back(const EdgeRecords& all, EdgeSide side) const;
 
     static Adj adjacency(Adj entry, std::span<const std::uint32_t> base, std::uint32_t node,
                          std::uint32_t block) {
@@ -156,7 +171,7 @@ private:
         return {block, base[node], base[std::size_t{node} + 1] - base[node]};
     }
 
-    void account(const Adj& before, const Adj& after, bool out);
+    void account(std::size_t before, std::size_t after, bool out);
 
     core::CowArray<std::uint64_t> ids_;
     core::CowArray<NodeRef> refs_;
@@ -168,6 +183,8 @@ private:
     /// An adjacency with block == kNoIndex still comes from those offsets.
     std::span<const std::uint32_t> base_out_;
     std::span<const std::uint32_t> base_in_;
+    /// Of the records in blocks_[0] and blocks_[1], and kept alive by them.
+    CandidateSets sets_;
     std::vector<std::shared_ptr<const EdgeBlock>> blocks_;
     std::size_t live_ = 0;
     std::size_t edges_ = 0;

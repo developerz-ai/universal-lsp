@@ -34,6 +34,9 @@ class MessageLog {
 public:
     rpc::Sink sink() {
         return [this](std::string body) {
+            if (on_send_) {
+                on_send_();
+            }
             {
                 const std::scoped_lock lock(mutex_);
                 messages_.push_back(std::move(body));
@@ -66,6 +69,9 @@ public:
         const std::scoped_lock lock(mutex_);
         return messages_.size();
     }
+
+    /// Runs before each message is logged, on the thread that sends it.
+    std::function<void()> on_send_;
 
 private:
     std::optional<std::string> find(const std::function<bool(const rpc::JsonValue&)>& match,

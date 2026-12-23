@@ -1,0 +1,50 @@
+import Foundation
+
+class Cart {
+    var total = 0
+    let size: Int
+
+    init(_ ‹z›size: Int) {
+        self.size = ‹z›size
+    }
+
+    func sum(of ‹p›items: [Item], _ ‹q›start: Int = 0) throws -> Int {
+        var ‹t›total = ‹q›start
+        for ‹i›item in ‹p›items {
+            ‹t›total += ‹i›item.total
+        }
+        for (‹k›index, ‹v›value) in ‹p›items.enumerated() where ‹k›index > 0 {
+            ‹t›total += ‹k›index * ‹v›value.total
+        }
+        let ‹f›add = { (‹n›n: Int) -> Int in ‹n›n + ‹t›total }
+        _ = ‹f›add(self.total)
+        let ‹g›twice = { ‹m›n in ‹m›n * 2 }
+        let (‹a›first, ‹b›second) = split(‹t›total)
+        if let ‹w›found = lookup(‹g›twice(‹a›first)), ‹w›found > 1 {
+            print("\(‹w›found) \(‹b›second)")
+        }
+        guard let ‹h›head = ‹p›items.first else {
+            return ‹t›total
+        }
+        switch ‹h›head.state {
+        case .paid(let ‹c›amount):
+            ‹t›total += ‹c›amount
+        case let .due(‹d›days, ‹e›rate) where ‹d›days > 1:
+            ‹t›total += ‹d›days * ‹e›rate
+        default:
+            break
+        }
+        do {
+            try check(‹t›total)
+        } catch let ‹x›problem as CartError {
+            print(‹x›problem)
+        }
+        if ‹t›total > 1 {
+            let ‹o›total = 3
+            print(‹o›total)
+        }
+        return ‹t›total
+    }
+
+    func other() -> Int { return total }
+}

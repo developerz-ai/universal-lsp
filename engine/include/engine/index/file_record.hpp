@@ -174,6 +174,15 @@ struct KeywordTarget {
     friend bool operator==(const KeywordTarget&, const KeywordTarget&) = default;
 };
 
+/// What only resolving a file tells of it, and no definition or edge of the graph holds. A
+/// saved file whose text only moved is not resolved again: it keeps the one it had
+/// (LiveIndex::apply), so whatever is added here is never lost to such a save.
+struct ResolvedTables {
+    std::vector<KeywordTarget> keyword_targets; // sorted by reference row
+
+    friend bool operator==(const ResolvedTables&, const ResolvedTables&) = default;
+};
+
 struct FileRecord {
     std::string path;
     core::Hash128 content;
@@ -184,7 +193,7 @@ struct FileRecord {
     std::uint64_t file_node = 0;
     /// One per definition, in defs order.
     std::vector<std::uint64_t> def_nodes;
-    std::vector<KeywordTarget> keyword_targets; // sorted by reference row
+    ResolvedTables resolved;
 
     bool is_config() const noexcept { return extracted == nullptr; }
 

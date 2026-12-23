@@ -9,16 +9,8 @@
 #include <algorithm>
 
 namespace ulsp::analysis::resolve {
-namespace {
 
-using extract::DefKind;
 using extract::RefContext;
-
-bool a_value(DefKind kind) {
-    return kind == DefKind::field || kind == DefKind::constant || kind == DefKind::variable;
-}
-
-} // namespace
 
 bool Lookup::variable_named(std::string_view text, std::uint32_t enclosing) {
     const bool java = self_.language == "java";
@@ -31,8 +23,9 @@ bool Lookup::variable_named(std::string_view text, std::uint32_t enclosing) {
         return false;
     }
     const auto values = [&](std::span<const SymRef> found) {
-        return std::ranges::any_of(
-            found, [&](SymRef m) { return a_value(rec(m.file).surface().defs.kind[m.def]); });
+        return std::ranges::any_of(found, [&](SymRef m) {
+            return extract::holds_value(rec(m.file).surface().defs.kind[m.def]);
+        });
     };
     if (java) {
         // `import static shop.Holder.Repo;` of a field, or of what nothing
@@ -69,8 +62,7 @@ bool Lookup::variable_named(std::string_view text, std::uint32_t enclosing) {
     // A field of a class around the name, its own or inherited from an indexed base.
     const auto& defs = facts_.defs;
     for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
-        const auto kind = defs.kind[p];
-        if (kind != DefKind::class_ && kind != DefKind::interface && kind != DefKind::type) {
+        if (!extract::names_type(defs.kind[p])) {
             continue;
         }
         if (const auto found = find_member({file_, p}, text, RefContext::read, 0);

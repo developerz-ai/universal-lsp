@@ -45,7 +45,7 @@ public:
     }
 
     std::shared_ptr<const EdgeBlock> finish() {
-        block_->edges = QueryEdges(block_->owned);
+        block_->records = EdgeRecords(block_->owned);
         return std::move(block_);
     }
 
@@ -85,8 +85,6 @@ std::vector<GraphEdge> ReadModel::out_edges(const FileRecord& record) const {
 }
 
 void ReadModel::apply(const ReadModelChange& change) {
-    saved_search = {};
-    saved_keep.reset();
     // ---- 1. the new record list, and what each changed path held before
     std::map<std::string_view, const FileUpdate*> updates;
     for (const auto& u : change.upserts) {
@@ -349,13 +347,17 @@ void ReadModel::apply(const ReadModelChange& change) {
 
     // ---- 7. PageRank: every row when it was recomputed
     if (change.rescored && change.pagerank) {
-        for (Row r = 0; r < table.size(); ++r) {
-            if (table.live(r)) {
-                table.pr_score.set(r, change.pagerank(table.node_id[r]));
-            }
-        }
+        rescore(change.pagerank);
     }
     strings = table.strings().size();
+}
+
+void ReadModel::rescore(const std::function<float(std::uint64_t)>& score) {
+    for (Row r = 0; r < table.size(); ++r) {
+        if (table.live(r)) {
+            table.pr_score.set(r, score(table.node_id[r]));
+        }
+    }
 }
 
 void ReadModel::check() const {

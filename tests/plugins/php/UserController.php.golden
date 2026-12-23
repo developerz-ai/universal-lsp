@@ -11,14 +11,14 @@ L40 function audit
 ## facts
 language php
 def module App\Http\Controllers @3:1-47:1 name@3:11-3:31 sig="namespace App\\Http\\Controllers;"
-  def class App\Http\Controllers::UserRepo @15:1-21:2 name@15:7-15:15 sig="class UserRepo"
-    def method App\Http\Controllers::UserRepo::find @17:5-20:6 name@17:21-17:25 vis=public type=User sig="public function find(int $id): User"
-  def class App\Http\Controllers::UserController @23:1-46:2 name@23:7-23:21 sig="class UserController"
-    def field App\Http\Controllers::UserController::repo @25:5-25:28 name@25:23-25:27 vis=private type=UserRepo sig="private UserRepo $repo;"
-    def method App\Http\Controllers::UserController::__construct @27:5-30:6 name@27:21-27:32 vis=public sig="public function __construct(UserRepo $repo)"
-    def method App\Http\Controllers::UserController::show @32:5-38:6 name@33:21-33:25 vis=public type=User sig="#[Route('/users/{id}', methods: ['GET'])] public function sh..."
+  def class App\Http\Controllers\UserRepo @15:1-21:2 name@15:7-15:15 sig="class UserRepo"
+    def method App\Http\Controllers\UserRepo::find @17:5-20:6 name@17:21-17:25 vis=public type=User sig="public function find(int $id): User"
+  def class App\Http\Controllers\UserController @23:1-46:2 name@23:7-23:21 sig="class UserController"
+    def field App\Http\Controllers\UserController::repo @25:5-25:28 name@25:23-25:27 vis=private type=UserRepo sig="private UserRepo $repo;"
+    def method App\Http\Controllers\UserController::__construct @27:5-30:6 name@27:21-27:32 vis=public sig="public function __construct(UserRepo $repo)"
+    def method App\Http\Controllers\UserController::show @32:5-38:6 name@33:21-33:25 vis=public type=User sig="#[Route('/users/{id}', methods: ['GET'])] public function sh..."
     def route GET /users/{id} @32:7-32:45 name@32:13-32:26 sig="#[Route('/users/{id}', methods: ['GET'])]"
-    def method App\Http\Controllers::UserController::audit @40:5-45:6 name@40:21-40:26 vis=public sig="public function audit(User $user): void"
+    def method App\Http\Controllers\UserController::audit @40:5-45:6 name@40:21-40:26 vis=public sig="public function audit(User $user): void"
 ref import User @5:16-5:20 in=App\Http\Controllers recv=App\Models
 ref import Logger @6:32-6:38 in=App\Http\Controllers
 ref import Countable @7:5-7:14 in=App\Http\Controllers
@@ -28,29 +28,29 @@ ref import fmt @9:36-9:39 in=App\Http\Controllers
 ref import Order @10:17-10:22 in=App\Http\Controllers
 ref import Bill @10:35-10:39 in=App\Http\Controllers
 ref import Route @13:41-13:46 in=App\Http\Controllers recv=Symfony\Component\Routing\Attribute
-ref type User @17:36-17:40 in=App\Http\Controllers::UserRepo::find
-ref instantiate User @19:20-19:24 in=App\Http\Controllers::UserRepo::find
-ref type UserRepo @25:13-25:21 in=App\Http\Controllers::UserController::repo
-ref type UserRepo @27:33-27:41 in=App\Http\Controllers::UserController::__construct
-ref write repo @29:16-29:20 in=App\Http\Controllers::UserController::__construct recv=$this rtype=UserController
+ref type User @17:36-17:40 in=App\Http\Controllers\UserRepo::find
+ref instantiate User @19:20-19:24 in=App\Http\Controllers\UserRepo::find
+ref type UserRepo @25:13-25:21 in=App\Http\Controllers\UserController::repo
+ref type UserRepo @27:33-27:41 in=App\Http\Controllers\UserController::__construct
+ref write repo @29:16-29:20 in=App\Http\Controllers\UserController::__construct recv=$this rtype=UserController
 ref decorate Route @32:7-32:12 in=GET /users/{id}
-ref type User @33:36-33:40 in=App\Http\Controllers::UserController::show
-ref write $fresh @35:9-35:15 in=App\Http\Controllers::UserController::show
-ref instantiate UserRepo @35:22-35:30 in=App\Http\Controllers::UserController::show
-ref call find @36:17-36:21 in=App\Http\Controllers::UserController::show recv=$fresh rtype=UserRepo
-ref read repo @37:23-37:27 in=App\Http\Controllers::UserController::show recv=$this rtype=UserController
-ref call find @37:29-37:33 in=App\Http\Controllers::UserController::show recv=repo rtype=UserRepo
-ref type User @40:27-40:31 in=App\Http\Controllers::UserController::audit
-ref write $count @42:9-42:15 in=App\Http\Controllers::UserController::audit
-ref write $count @43:9-43:15 in=App\Http\Controllers::UserController::audit
-ref call show @44:16-44:20 in=App\Http\Controllers::UserController::audit recv=$this rtype=UserController
-ref read id @44:28-44:30 in=App\Http\Controllers::UserController::audit recv=$user rtype=User
-bind repo: UserRepo in=App\Http\Controllers::UserController
-bind $repo: UserRepo in=App\Http\Controllers::UserController::__construct
-bind repo: UserRepo in=App\Http\Controllers::UserController
-bind $fresh: UserRepo in=App\Http\Controllers::UserController::show
-bind $fresh: UserRepo in=App\Http\Controllers::UserController::show
-bind $user: User in=App\Http\Controllers::UserController::audit
+ref type User @33:36-33:40 in=App\Http\Controllers\UserController::show
+ref write $fresh @35:9-35:15 in=App\Http\Controllers\UserController::show
+ref instantiate UserRepo @35:22-35:30 in=App\Http\Controllers\UserController::show
+ref call find @36:17-36:21 in=App\Http\Controllers\UserController::show recv=$fresh rtype=UserRepo
+ref read repo @37:23-37:27 in=App\Http\Controllers\UserController::show recv=$this rtype=UserController
+ref call find @37:29-37:33 in=App\Http\Controllers\UserController::show recv=repo rtype=UserRepo
+ref type User @40:27-40:31 in=App\Http\Controllers\UserController::audit
+ref write $count @42:9-42:15 in=App\Http\Controllers\UserController::audit
+ref write $count @43:9-43:15 in=App\Http\Controllers\UserController::audit
+ref call show @44:16-44:20 in=App\Http\Controllers\UserController::audit recv=$this rtype=UserController
+ref read id @44:28-44:30 in=App\Http\Controllers\UserController::audit recv=$user rtype=User
+bind repo: UserRepo in=App\Http\Controllers\UserController
+bind $repo: UserRepo in=App\Http\Controllers\UserController::__construct
+bind repo: UserRepo in=App\Http\Controllers\UserController
+bind $fresh: UserRepo in=App\Http\Controllers\UserController::show
+bind $fresh: UserRepo in=App\Http\Controllers\UserController::show
+bind $user: User in=App\Http\Controllers\UserController::audit
 import "App\\Models\\User" @5:5-5:20 names=User
 import "Psr\\Log\\LoggerInterface" @6:5-6:38 names=Logger
 import "Countable" @7:5-7:14 names=Countable
@@ -63,11 +63,11 @@ import "bootstrap" @12:1-12:20
 import "Symfony\\Component\\Routing\\Attribute\\Route" @13:5-13:46 names=Route
 
 ## edges
-UserController.php:App\Http\Controllers::UserController::__construct -references[resolved]-> UserController.php:App\Http\Controllers::UserRepo
-UserController.php:App\Http\Controllers::UserController::__construct -writes[resolved]-> UserController.php:App\Http\Controllers::UserController::repo
-UserController.php:App\Http\Controllers::UserController::audit -calls[resolved]-> UserController.php:App\Http\Controllers::UserController::show
-UserController.php:App\Http\Controllers::UserController::repo -references[resolved]-> UserController.php:App\Http\Controllers::UserRepo
-UserController.php:App\Http\Controllers::UserController::show -calls[resolved]-> UserController.php:App\Http\Controllers::UserRepo::find
-UserController.php:App\Http\Controllers::UserController::show -instantiates[resolved]-> UserController.php:App\Http\Controllers::UserRepo
-UserController.php:App\Http\Controllers::UserController::show -reads[resolved]-> UserController.php:App\Http\Controllers::UserController::repo
-UserController.php:GET /users/{id} -calls[resolved]-> UserController.php:App\Http\Controllers::UserController::show
+UserController.php:App\Http\Controllers\UserController::__construct -references[resolved]-> UserController.php:App\Http\Controllers\UserRepo
+UserController.php:App\Http\Controllers\UserController::__construct -writes[resolved]-> UserController.php:App\Http\Controllers\UserController::repo
+UserController.php:App\Http\Controllers\UserController::audit -calls[resolved]-> UserController.php:App\Http\Controllers\UserController::show
+UserController.php:App\Http\Controllers\UserController::repo -references[resolved]-> UserController.php:App\Http\Controllers\UserRepo
+UserController.php:App\Http\Controllers\UserController::show -calls[resolved]-> UserController.php:App\Http\Controllers\UserRepo::find
+UserController.php:App\Http\Controllers\UserController::show -instantiates[resolved]-> UserController.php:App\Http\Controllers\UserRepo
+UserController.php:App\Http\Controllers\UserController::show -reads[resolved]-> UserController.php:App\Http\Controllers\UserController::repo
+UserController.php:GET /users/{id} -calls[resolved]-> UserController.php:App\Http\Controllers\UserController::show

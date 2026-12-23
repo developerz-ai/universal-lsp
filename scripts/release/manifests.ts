@@ -5,6 +5,7 @@
  *   packaging/homebrew/ulsp.rb.tmpl        → <out>/homebrew/ulsp.rb
  *   packaging/scoop/ulsp.json.tmpl         → <out>/scoop/ulsp.json
  *   packaging/winget/<id>.*.yaml.tmpl      → <out>/winget/<id>.*.yaml
+ *   packaging/mcp/server.json.tmpl         → <out>/mcp/server.json, for the MCP registry
  *
  * Two placeholders: `{{version}}` (X.Y.Z, no v) and `{{sha256:<asset>}}`, the
  * asset's line in SHA256SUMS. A sum the release lacks, or any `{{…}}` left after
@@ -18,7 +19,7 @@ import { join } from 'node:path';
 
 import { REPO_ROOT } from '../lib/git.ts';
 
-export const MANIFEST_DIRS = ['homebrew', 'scoop', 'winget'] as const;
+export const MANIFEST_DIRS = ['homebrew', 'scoop', 'winget', 'mcp'] as const;
 
 /** `sha256sum` output → asset name → hash. Refuses a line it cannot read. */
 export function parseSums(text: string): Map<string, string> {

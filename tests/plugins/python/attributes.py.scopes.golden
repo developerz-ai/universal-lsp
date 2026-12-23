@@ -1,19 +1,20 @@
 module 1:1-24:1
   class_definition 9:1-23:26
-    bind Tagged @9:7
-    function_definition 10:5-13:35
+    block 10:5-23:26
+      function_definition 10:5-13:35
+        bind self @10:18 <- 11:9 12:9 13:9
+        bind title @10:24 <- 11:22 13:22
+        bind count @10:36 <- 12:22
       bind __init__ @10:9
-      bind self @10:18 <- 11:9 12:9 13:9
-      bind title @10:24 <- 11:14 11:22 13:22
-      bind count @10:36 <- 12:14 12:22
-    function_definition 15:5-16:29
+      function_definition 15:5-16:29
+        bind self @15:16
+        bind title @15:22 <- 16:16
       bind rename @15:9
-      bind self @15:16
-      bind title @15:22 <- 16:16
-    function_definition 18:5-20:29
+      function_definition 18:5-20:29
+        bind self @18:15 <- 19:17
+        bind title @19:9 <- 20:16
       bind shout @18:9
-      bind self @18:15 <- 19:17
-      bind title @19:9 <- 20:16
-    function_definition 22:5-23:26
+      function_definition 22:5-23:26
+        bind self @22:14 <- 23:16
       bind load @22:9
-      bind self @22:14 <- 23:16
+  bind Tagged @9:7

@@ -133,7 +133,7 @@ TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
 // ---- class bodies -----------------------------------------------------------
 
 void Generator::open_class(TSNode n, const NodeRule& r, int depth) {
-    const auto sym = declare_nominal(field(n, r.name));
+    const auto sym = declare_class(n, r);
     (void)solver_.klass(sym);
     site(field(n, r.name), SiteKind::name, store_.statics(sym));
     // The superclass is read where the class statement is, before its body opens.

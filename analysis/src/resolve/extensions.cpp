@@ -129,7 +129,7 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
             const auto base = hierarchy.size() < kMost ? there.proven_base(r) : std::nullopt;
             if (!base) {
                 unproven = true;
-                bucket(consult(o.surface().str(o.surface().refs.name[r])), true);
+                bucket(consult(o.base(r).name), true);
             } else if (std::ranges::find(hierarchy, *base) == hierarchy.end()) {
                 hierarchy.push_back(*base);
             }
@@ -190,9 +190,9 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
     std::size_t seen = 0;          // of those, in scope for certain
     for (const auto* group : {&proven, &maybe}) {
         for (const auto e : *group) {
-            if (const auto scope = csharp_in_scope(e, enclosing); scope != InScope::no) {
+            if (const auto scope = csharp_in_scope(e, enclosing); scope != Reach::no) {
                 may_apply.push_back(e);
-                seen += scope == InScope::yes ? 1 : 0;
+                seen += scope == Reach::yes ? 1 : 0;
             }
         }
     }
@@ -219,30 +219,61 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
     return o;
 }
 
-Lookup::InScope Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
+Lookup::Reach Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
     const auto& defs = rec(e.file).surface().defs;
     // Private (a class member's default), protected or private protected in a static
     // class: its class's own, never an extension of a call outside it.
     if (const auto v = defs.visibility[e.def];
         v != extract::Visibility::public_ && v != extract::Visibility::internal &&
         (e.file != file_ || !encloses(facts_, defs.parent[e.def], enclosing))) {
-        return InScope::no;
+        return Reach::no;
     }
     // In scope by its namespace's name, and seen: declared in an assembly the call's
     // compilation has (csharp_projects.hpp).
     const auto named = csharp_named(namespace_of(rec(e.file).surface(), e.def), enclosing);
     if (named == Tri::no) {
-        return InScope::no;
+        return Reach::no;
     }
     switch (tri_min(named, csharp_sees(e))) {
     case Tri::yes:
-        return InScope::yes;
+        return Reach::yes;
     case Tri::maybe:
-        return InScope::maybe;
+        return Reach::maybe;
     case Tri::no:
         break;
     }
-    return InScope::no;
+    return Reach::no;
+}
+
+Outcome Lookup::csharp_project_type(Sid name, RefContext context, std::uint32_t enclosing) {
+    const auto entries = ws_.names.by_name(name);
+    if (entries.size() > std::size_t{4} * kCandidateCap) {
+        return {}; // global() reports it over the cap; bounded work either way
+    }
+    std::vector<SymRef> found;
+    bool sure = true;
+    for (const auto& e : entries) {
+        ++ws_.candidates_examined;
+        const auto& there = rec(e.ref.file).surface();
+        const auto parent = there.defs.parent[e.ref.def];
+        if (e.family != self_.family || e.file_local ||
+            is_member(rec(e.ref.file).surface(), e.ref.def) || !accepts(context, e.kind) ||
+            (parent != extract::kNone && there.defs.kind[parent] != DefKind::module)) {
+            continue; // a using of a namespace shows none of what a type in it holds
+        }
+        // One with no modifier is its assembly's: csharp_sees knows.
+        const auto named = csharp_named(namespace_of(there, e.ref.def), enclosing);
+        if (const auto seen = named == Tri::no ? named : tri_min(named, csharp_sees(e.ref));
+            seen != Tri::no) {
+            found.push_back(e.ref);
+            sure = sure && seen == Tri::yes;
+        }
+    }
+    auto o = Outcome::of(std::move(found), Provenance::resolved);
+    if (!sure) {
+        o.demote();
+    }
+    return o;
 }
 
 Tri Lookup::csharp_named(std::string_view space, std::uint32_t enclosing) {

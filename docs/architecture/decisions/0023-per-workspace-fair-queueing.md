@@ -85,14 +85,19 @@
     directory, without `.` and doubled or trailing slashes. `..` is kept as spelled: after
     a symlink it is the parent of the link's target, which only the disk knows, and
     collapsing it would put one workspace's calls under another's cap.
-  - So a root spelled through a symlink or with `..` is a queue of its own, and a workspace
-    asked for under two spellings may hold two shares of the workers.
+  - So a root spelled through a symlink or with `..` is a queue of its own, as is the
+    directory of a client started below its repository's root (only the disk knows that
+    root): a workspace asked for under two spellings may hold two shares of the workers.
   - An LSP session is one queue: the first folder its `initialize` named (its working
     directory when it named none), taken once. Editors start every server in one
     directory, so that directory says nothing; and a document's order holds within one
     queue only, so the key must not change. The session's other folders share that queue.
     Two editors with the same document open share its serial as well: their messages for
     it take turns, in arrival order.
+  - The first task under that key opens the session's folders, which reads the disk: the
+    I/O thread answers `initialize` without them. What the client sends next waits for it
+    in the session (`rpc::Dispatcher::run_ahead`), not under a serial key of the queue:
+    a serial would run those messages one at a time, and they may run side by side.
 - Tasks that may run are kept apart from those that wait for their document or for their
   workspace's cap: a dequeue looks at one of each, however many wait, because every
   session's submissions wait for the lock it holds.

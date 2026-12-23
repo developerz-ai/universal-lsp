@@ -1,6 +1,7 @@
 #include "analysis/parse/interactive_tree.hpp"
 
 #include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/prefix_macros.hpp"
 
 #include <cstring>
 #include <string>
@@ -91,6 +92,11 @@ core::Result<ReparseKind> InteractiveTree::apply(const TextEdit& edit,
                                        std::to_string(text_.size()) + " bytes",
                                    "convert and clamp wire ranges at the protocol boundary");
     }
+    // An edit can make a word far from it a macro, or no longer one.
+    const auto blanked = [&] {
+        return has_prefix_macros(language_) && !prefix_macros(text_).empty();
+    };
+    const bool had = blanked();
     TSInputEdit input{};
     input.start_byte = edit.begin;
     input.old_end_byte = edit.end;
@@ -102,7 +108,7 @@ core::Result<ReparseKind> InteractiveTree::apply(const TextEdit& edit,
     ts_tree_edit(tree_.get(), &input);
 
     ++edits_since_full_;
-    return reparse(needs_full_ || edits_since_full_ >= full_every_, stop);
+    return reparse(needs_full_ || edits_since_full_ >= full_every_ || had || blanked(), stop);
 }
 
 core::Result<ReparseKind> InteractiveTree::save(const std::stop_token& stop) {

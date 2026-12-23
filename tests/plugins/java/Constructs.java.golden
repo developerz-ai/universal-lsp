@@ -47,14 +47,14 @@ L170 R visit
 ## facts
 language java
 def class Constructs @10:1-167:2 name@10:14-10:24 vis=public sig="public class Constructs"
-  def field Constructs.LIMIT @11:5-11:39 name@11:29-11:34 vis=public mods=static,final sig="public static final int LIMIT = 8;"
+  def constant Constructs.LIMIT @11:5-11:39 name@11:29-11:34 vis=public mods=static,final sig="public static final int LIMIT = 8;"
   def field Constructs.counter @12:5-12:32 name@12:24-12:31 vis=private mods=static sig="private static int counter;"
   def field Constructs.repo @13:5-13:31 name@13:26-13:30 vis=protected mods=final type=Repo sig="protected final Repo repo;"
   def field Constructs.shapes @14:5-14:40 name@14:25-14:31 vis=private type=List sig="private List<Shape> shapes, extras;"
   def field Constructs.extras @14:5-14:40 name@14:33-14:39 vis=private type=List sig="private List<Shape> shapes, extras;"
   def method Constructs.Constructs @24:5-26:6 name@24:12-24:22 vis=public sig="public Constructs(Repo repo)"
   def interface Constructs.Shape @28:5-40:6 name@28:29-28:34 vis=public sig="public sealed interface Shape permits Square, Circle"
-    def field Constructs.Shape.PI @29:9-29:26 name@29:16-29:18 sig="double PI = 3.14;"
+    def constant Constructs.Shape.PI @29:9-29:26 name@29:16-29:18 sig="double PI = 3.14;"
     def method Constructs.Shape.area @31:9-31:23 name@31:16-31:20 sig="double area();"
     def method Constructs.Shape.describe @33:9-35:10 name@33:24-33:32 sig="default String describe()"
     def method Constructs.Shape.unit @37:9-39:10 name@37:22-37:26 mods=static sig="static Shape unit()"
@@ -67,14 +67,14 @@ def class Constructs @10:1-167:2 name@10:14-10:24 vis=public sig="public class C
     def method Constructs.Circle.Circle @56:9-58:10 name@56:9-56:15 sig="Circle(double radius)"
     def method Constructs.Circle.area @60:9-63:10 name@61:23-61:27 vis=public sig="@Override public double area()"
     def method Constructs.Circle.compareTo @65:9-68:10 name@66:20-66:29 vis=public sig="@Override public int compareTo(Circle other)"
-  def class Constructs.Color @71:5-89:6 name@71:17-71:22 vis=public sig="public enum Color implements Supplier<String>"
-    def constant Constructs.Color.RED @72:9-72:17 name@72:9-72:12 sig="RED(\"r\")"
-    def constant Constructs.Color.GREEN @73:9-78:10 name@73:9-73:14 sig="GREEN(\"g\")"
+  def enum Constructs.Color @71:5-89:6 name@71:17-71:22 vis=public sig="public enum Color implements Supplier<String>"
+    def enum_member Constructs.Color.RED @72:9-72:17 name@72:9-72:12 sig="RED(\"r\")"
+    def enum_member Constructs.Color.GREEN @73:9-78:10 name@73:9-73:14 sig="GREEN(\"g\")"
       def method Constructs.Color.GREEN.get @74:13-77:14 name@75:27-75:30 vis=public sig="@Override public String get()"
     def field Constructs.Color.code @80:9-80:35 name@80:30-80:34 vis=private mods=final sig="private final String code;"
     def method Constructs.Color.Color @82:9-84:10 name@82:9-82:14 sig="Color(String code)"
     def method Constructs.Color.get @86:9-88:10 name@86:23-86:26 vis=public sig="public String get()"
-  def class Constructs.Audited @91:5-96:6 name@92:23-92:30 vis=public sig="@Retention(RetentionPolicy.RUNTIME) public @interface Audite..."
+  def interface Constructs.Audited @91:5-96:6 name@92:23-92:30 vis=public sig="@Retention(RetentionPolicy.RUNTIME) public @interface Audite..."
     def method Constructs.Audited.value @93:9-93:35 name@93:16-93:21 sig="String value() default \"\";"
     def method Constructs.Audited.level @95:9-95:31 name@95:13-95:18 sig="int level() default 1;"
   def class Constructs.Base @98:5-104:6 name@98:34-98:38 vis=public mods=static,abstract sig="public abstract static class Base<T extends Shape>"
@@ -100,6 +100,7 @@ ref type Shape @14:18-14:23 in=Constructs.shapes
 ref type Shape @14:18-14:23 in=Constructs.extras
 ref write counter @17:9-17:16 in=Constructs
 ref write shapes @21:9-21:15 in=Constructs
+ref read List @21:18-21:22 in=Constructs
 ref call of @21:23-21:25 in=Constructs recv=List
 ref type Repo @24:23-24:27 in=Constructs.Constructs
 ref write repo @25:14-25:18 in=Constructs.Constructs recv=this rtype=Constructs
@@ -111,16 +112,24 @@ ref call area @34:31-34:35 in=Constructs.Shape.describe
 ref type Shape @37:16-37:21 in=Constructs.Shape.unit
 ref instantiate Square @38:24-38:30 in=Constructs.Shape.unit
 ref inherit Shape @42:50-42:55 in=Constructs.Square
+ref read side @44:17-44:21 in=Constructs.Square.Square
 ref instantiate IllegalArgumentException @44:37-44:61 in=Constructs.Square.Square
 ref decorate Override @47:10-47:18 in=Constructs.Square.area
+ref read side @49:20-49:24 in=Constructs.Square.area
+ref read side @49:27-49:31 in=Constructs.Square.area
 ref inherit Shape @53:49-53:54 in=Constructs.Circle
 ref inherit Comparable @53:56-53:66 in=Constructs.Circle
 ref type Circle @53:67-53:73 in=Constructs.Circle
 ref write radius @57:18-57:24 in=Constructs.Circle.Circle recv=this
 ref decorate Override @60:10-60:18 in=Constructs.Circle.area
+ref read PI @62:20-62:22 in=Constructs.Circle.area
+ref read radius @62:25-62:31 in=Constructs.Circle.area
+ref read radius @62:34-62:40 in=Constructs.Circle.area
 ref decorate Override @65:10-65:18 in=Constructs.Circle.compareTo
 ref type Circle @66:30-66:36 in=Constructs.Circle.compareTo
+ref read Double @67:20-67:26 in=Constructs.Circle.compareTo
 ref call compare @67:27-67:34 in=Constructs.Circle.compareTo recv=Double
+ref read radius @67:35-67:41 in=Constructs.Circle.compareTo
 ref read radius @67:49-67:55 in=Constructs.Circle.compareTo recv=other
 ref inherit Supplier @71:34-71:42 in=Constructs.Color
 ref type String @71:43-71:49 in=Constructs.Color
@@ -130,7 +139,9 @@ ref type String @80:23-80:29 in=Constructs.Color.code
 ref type String @82:15-82:21 in=Constructs.Color.Color
 ref write code @83:18-83:22 in=Constructs.Color.Color recv=this
 ref type String @86:16-86:22 in=Constructs.Color.get
+ref read code @87:20-87:24 in=Constructs.Color.get
 ref decorate Retention @91:6-91:15 in=Constructs.Audited
+ref read RetentionPolicy @91:16-91:31 in=Constructs.Audited
 ref read RUNTIME @91:32-91:39 in=Constructs.Audited recv=RetentionPolicy
 ref type String @93:9-93:15 in=Constructs.Audited.value
 ref type Shape @98:49-98:54 in=Constructs.Base
@@ -150,11 +161,13 @@ ref type Double @115:36-115:42 in=Constructs.total
 ref type Runnable @116:9-116:17 in=Constructs.total
 ref instantiate Runnable @116:29-116:37 in=Constructs.total
 ref decorate Override @117:14-117:22 in=Constructs.total.run
+ref write counter @119:17-119:24 in=Constructs.total.run
 ref type Shape @123:14-123:19 in=Constructs.total
 ref call apply @124:23-124:28 in=Constructs.total recv=add rtype=BiFunction
 ref call twice @124:40-124:45 in=Constructs.total recv=local
 ref call abs @124:46-124:49 in=Constructs.total
 ref call area @124:55-124:59 in=Constructs.total recv=item
+ref read repo @126:28-126:32 in=Constructs.total
 ref call open @126:33-126:37 in=Constructs.total recv=repo rtype=Repo
 ref call save @127:21-127:25 in=Constructs.total recv=session
 ref type RuntimeException @128:18-128:34 in=Constructs.total
@@ -163,8 +176,10 @@ ref instantiate IllegalStateException @129:23-129:44 in=Constructs.total
 ref call run @131:18-131:21 in=Constructs.total recv=hook rtype=Runnable
 ref call stream @133:22-133:28 in=Constructs.total recv=items rtype=List
 ref call mapToDouble @133:31-133:42 in=Constructs.total recv=? rpath=List stream()
+ref read Shape @133:43-133:48 in=Constructs.total
 ref read area @133:50-133:54 in=Constructs.total recv=Shape
 ref call sum @133:56-133:59 in=Constructs.total recv=? rpath=List stream() mapToDouble()
+ref read LIMIT @140:24-140:29 in=Constructs.weight
 ref type Color @146:21-146:26 in=Constructs.tone
 ref read RED @149:18-149:21 in=Constructs.tone recv=color
 ref type String @156:12-156:18 in=Constructs.name
@@ -173,11 +188,14 @@ ref type Square @158:18-158:24 in=Constructs.name
 ref call side @158:54-158:58 in=Constructs.name recv=square
 ref type Circle @159:18-159:24 in=Constructs.name
 ref read radius @159:44-159:50 in=Constructs.name recv=circle
+ref read String @160:24-160:30 in=Constructs.name
 ref call valueOf @160:31-160:38 in=Constructs.name recv=String
 ref type String @164:29-164:35 in=Constructs.main
+ref read System @165:9-165:15 in=Constructs.main
 ref read out @165:16-165:19 in=Constructs.main recv=System
 ref call println @165:20-165:27 in=Constructs.main recv=System.out rpath=System . out
 ref call name @165:28-165:32 in=Constructs.main
+ref read Shape @165:33-165:38 in=Constructs.main
 ref call unit @165:39-165:43 in=Constructs.main recv=Shape
 ref type Constructs @170:13-170:23 in=Visitor.visit
 ref type Shape @170:24-170:29 in=Visitor.visit recv=Constructs
@@ -213,9 +231,13 @@ Constructs.java:Constructs.Base.with -calls[resolved]-> Constructs.java:Construc
 Constructs.java:Constructs.Circle -extends[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.Circle -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.Circle.Circle -writes[resolved]-> Constructs.java:Constructs.Circle.radius
+Constructs.java:Constructs.Circle.area -reads[resolved]-> Constructs.java:Constructs.Circle.radius
+Constructs.java:Constructs.Circle.area -reads[resolved]-> Constructs.java:Constructs.Shape.PI
 Constructs.java:Constructs.Circle.compareTo -reads[heuristic]-> Constructs.java:Constructs.Circle.radius
+Constructs.java:Constructs.Circle.compareTo -reads[resolved]-> Constructs.java:Constructs.Circle.radius
 Constructs.java:Constructs.Circle.compareTo -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.Color.Color -writes[resolved]-> Constructs.java:Constructs.Color.code
+Constructs.java:Constructs.Color.get -reads[resolved]-> Constructs.java:Constructs.Color.code
 Constructs.java:Constructs.Constructs -writes[resolved]-> Constructs.java:Constructs.repo
 Constructs.java:Constructs.Shape -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.Shape -references[resolved]-> Constructs.java:Constructs.Square
@@ -223,9 +245,12 @@ Constructs.java:Constructs.Shape.describe -calls[resolved]-> Constructs.java:Con
 Constructs.java:Constructs.Shape.unit -instantiates[resolved]-> Constructs.java:Constructs.Square
 Constructs.java:Constructs.Shape.unit -references[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.Square -extends[resolved]-> Constructs.java:Constructs.Shape
+Constructs.java:Constructs.Square.Square -reads[resolved]-> Constructs.java:Constructs.Square.side
+Constructs.java:Constructs.Square.area -reads[resolved]-> Constructs.java:Constructs.Square.side
 Constructs.java:Constructs.extras -references[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.Shape.unit
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.name
+Constructs.java:Constructs.main -references[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.name -reads_candidate[heuristic of 1]-> Constructs.java:Constructs.Circle.radius
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Square
@@ -237,6 +262,9 @@ Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.
 Constructs.java:Constructs.total -decorates[resolved]-> Constructs.java:Constructs.Audited
 Constructs.java:Constructs.total -instantiates[resolved]-> Constructs.java:Constructs.total.Local
 Constructs.java:Constructs.total -reads[resolved]-> Constructs.java:Constructs.Shape.area
+Constructs.java:Constructs.total -reads[resolved]-> Constructs.java:Constructs.repo
 Constructs.java:Constructs.total -references[resolved]-> Constructs.java:Constructs.Shape
+Constructs.java:Constructs.total.run -writes[resolved]-> Constructs.java:Constructs.counter
+Constructs.java:Constructs.weight -reads[resolved]-> Constructs.java:Constructs.LIMIT
 Constructs.java:Visitor.visit -references[resolved]-> Constructs.java:Constructs
 Constructs.java:Visitor.visit -references[resolved]-> Constructs.java:Constructs.Shape

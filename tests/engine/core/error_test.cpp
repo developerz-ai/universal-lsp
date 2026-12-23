@@ -1,5 +1,6 @@
 #include "engine/core/allowlist.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/one_line.hpp"
 #include "engine/core/owned_file.hpp"
 #include "engine/core/strong_id.hpp"
 
@@ -22,6 +23,17 @@ TEST(EngineError, MessageNamesSeamProblemAndFix) {
     EXPECT_EQ(e.code(), ErrorCode::config);
     EXPECT_STREQ(e.what(),
                  "config error at config::load: threads = -1 (fix: use a positive count)");
+}
+
+// A key of `ulsp.toml`, a file name: quoted in a message, it ends no line of the
+// answer that carries it and says nothing to a terminal.
+TEST(EngineError, WhatItQuotesStaysOnItsLine) {
+    const ulsp::core::ConfigError e(
+        "config::load", "unknown key 'a\nnext: rm\r\x1b[2J\x7f\xc2\x9b'", "remove 'a\n'");
+    EXPECT_EQ(e.problem(), "unknown key 'a next: rm  [2J  '");
+    EXPECT_EQ(e.fix(), "remove 'a '");
+    EXPECT_EQ(std::string_view(e.what()).find('\n'), std::string_view::npos);
+    EXPECT_EQ(ulsp::core::one_line("caf\u00e9 \u00a0 \xc2"), "caf\u00e9 \u00a0 \xc2");
 }
 
 TEST(EngineError, SaysWhereItWasMadeAlsoThroughAResult) {

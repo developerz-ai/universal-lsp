@@ -1,101 +1,103 @@
-import_specifier 4:26-4:39
-  bind Record @4:26
-export_specifier 11:10-11:24
-  bind help @11:20
-bind counter @15:5
-bind a @17:9
-bind renamed @17:15
-bind rest @17:27
-bind first @18:8
-bind third @18:17
-function_type 30:25-30:40
-  bind value @30:26
-method_signature 35:3-35:17
-method_signature 36:3-36:31
-  bind factor @36:9
-construct_signature 37:3-37:28
-  bind side @37:8
-index_signature 38:3-38:25
-  bind key @38:4
-index_signature 52:3-52:25
-  bind key @52:4
-method_definition 54:3-56:4
-  bind repo @54:34
-  bind kind @54:53
-  statement_block 54:65-56:4
-abstract_method_signature 58:3-58:26
-method_definition 60:3-62:4
-  statement_block 60:24-62:4
-method_definition 64:3-66:4
-  bind value @64:14
-  statement_block 64:29-66:4
-method_definition 68:3-70:4
-  constructor_type 68:40-68:51
-  statement_block 68:56-70:4
-method_signature 72:3-72:31
-  bind factor @72:9
-method_signature 73:3-73:31
-  bind factor @73:9
-method_definition 74:3-76:4
-  bind factor @74:9
-  statement_block 74:41-76:4
-arrow_function 78:13-80:4
-  bind event @78:14
-  statement_block 78:37-80:4
-method_definition 82:3-84:4
-  statement_block 82:38-84:4
-method_definition 88:3-90:4
-  statement_block 88:18-90:4
-function_signature 93:8-93:48
-  bind shapes @93:23
-function_signature 94:8-94:51
-  bind shapes @94:26
-function_declaration 95:8-101:2
-  bind shapes @95:26
-  statement_block 95:49-101:2
-    function_declaration 96:3-98:4
-      bind a @96:16
-      bind b @96:27
-      statement_block 96:46-98:4
-    bind double @99:9
-    arrow_function 99:34-99:46
-      bind v @99:35
-    arrow_function 100:31-100:69
-      bind sum @100:32
-      bind s @100:37
-function_expression 103:21-106:2
-  bind id @103:42
-  statement_block 103:76-106:2
-    bind file @104:9
-generator_function_declaration 108:8-110:2
-  statement_block 108:39-110:2
-statement_block 112:27-120:2
-  function_declaration 114:10-116:4
-    bind r @114:26
-    statement_block 114:45-116:4
-  statement_block 117:26-119:4
-statement_block 122:26-126:2
-  method_signature 124:5-124:18
-statement_block 128:16-133:2
-  function_signature 132:3-132:43
-    bind name @132:23
-function_signature 135:9-135:50
-  bind input @135:27
-function_declaration 137:1-137:64
-  bind value @137:22
-  statement_block 137:62-137:64
-method_definition 144:3-144:40
-  bind param @144:23
-  statement_block 144:38-144:40
-arrow_function 147:14-147:36
-method_definition 149:3-151:4
-  statement_block 149:12-151:4
-arrow_function 152:10-152:23
-bind store @157:12
-bind skip @158:16
-bind others @158:25
-bind head @159:8
-bind tail @159:17
-method_definition 162:3-162:42
-  bind label @162:24
-  statement_block 162:40-162:42
+program 1:1-164:1
+  import_specifier 4:26-4:39
+    bind Record @4:26
+  export_specifier 11:10-11:24
+    bind help @11:20
+  export_specifier 11:26-11:30
+  export_specifier 12:15-12:18
+  bind a @17:9 <- 153:17
+  bind renamed @17:15 <- 152:16
+  bind rest @17:27
+  bind first @18:8 <- 109:9 159:26
+  bind third @18:17 <- 150:12 159:33
+  function_type 30:25-30:40
+    bind value @30:26
+  method_signature 35:3-35:17
+  method_signature 36:3-36:31
+    bind factor @36:9
+  construct_signature 37:3-37:28
+    bind side @37:8
+  index_signature 38:3-38:25
+    bind key @38:4
+  index_signature 52:3-52:25
+    bind key @52:4
+  method_definition 54:3-56:4
+    bind repo @54:34
+    bind kind @54:53
+    statement_block 54:65-56:4
+  abstract_method_signature 58:3-58:26
+  method_definition 60:3-62:4
+    statement_block 60:24-62:4
+  method_definition 64:3-66:4
+    bind value @64:14 <- 65:20
+    statement_block 64:29-66:4
+  method_definition 68:3-70:4
+    constructor_type 68:40-68:51
+    statement_block 68:56-70:4
+  method_signature 72:3-72:31
+    bind factor @72:9
+  method_signature 73:3-73:31
+    bind factor @73:9
+  method_definition 74:3-76:4
+    bind factor @74:9
+    statement_block 74:41-76:4
+  arrow_function 78:13-80:4
+    bind event @78:14
+    statement_block 78:37-80:4
+  method_definition 82:3-84:4
+    statement_block 82:38-84:4
+  method_definition 88:3-90:4
+    statement_block 88:18-90:4
+  function_signature 93:8-93:48
+    bind shapes @93:23
+  function_signature 94:8-94:51
+    bind shapes @94:26
+  function_declaration 95:8-101:2
+    bind shapes @95:26 <- 100:10
+    statement_block 95:49-101:2
+      function_declaration 96:3-98:4
+        bind a @96:16 <- 97:12
+        bind b @96:27 <- 97:16
+        statement_block 96:46-98:4
+      bind double @99:9 <- 100:52
+      arrow_function 99:34-99:46
+        bind v @99:35 <- 99:41
+      arrow_function 100:31-100:69
+        bind sum @100:32 <- 100:47
+        bind s @100:37 <- 100:59
+  function_expression 103:21-106:2
+    bind named @103:36
+    bind id @103:42 <- 104:40
+    statement_block 103:76-106:2
+      bind file @104:9 <- 105:37
+  generator_function_declaration 108:8-110:2
+    statement_block 108:39-110:2
+  statement_block 112:27-120:2
+    function_declaration 114:10-116:4
+      bind r @114:26 <- 115:17 115:21
+      statement_block 114:45-116:4
+    statement_block 117:26-119:4
+  statement_block 122:26-126:2
+    method_signature 124:5-124:18
+  statement_block 128:16-133:2
+    function_signature 132:3-132:43
+      bind name @132:23
+  function_signature 135:9-135:50
+    bind input @135:27
+  function_declaration 137:1-137:64
+    bind value @137:22 <- 137:47
+    statement_block 137:62-137:64
+  method_definition 144:3-144:40
+    bind param @144:23
+    statement_block 144:38-144:40
+  arrow_function 147:14-147:36
+  method_definition 149:3-151:4
+    statement_block 149:12-151:4
+  arrow_function 152:10-152:23
+  bind skip @158:16
+  bind others @158:25
+  bind head @159:8
+  bind tail @159:17
+  method_definition 162:3-162:42
+    bind label @162:24
+    statement_block 162:40-162:42

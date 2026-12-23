@@ -6,6 +6,7 @@
 #include "engine/cache/column_codec.hpp"
 
 #include <algorithm>
+#include <tuple>
 #include <utility>
 
 namespace ulsp::cache {
@@ -26,7 +27,11 @@ static_assert(last_edge_kind < (1U << provenance_shift) &&
                   last_provenance < (1U << (8U - provenance_shift)),
               "an edge kind or provenance outgrew its bits in RESOLVE's edge tag");
 
-/// The section's string table: each distinct name once.
+/// A set of candidates is this many targets at most, and a longer list several sets:
+/// what a file of the section can make a reader allocate stays a multiple of its bytes.
+constexpr std::size_t max_set = 1024;
+
+/// A table of distinct strings, each once: the names, and the encoded candidate sets.
 class Strings {
 public:
     std::uint32_t id(std::string_view s) {
@@ -70,10 +75,42 @@ void write_id_set(ByteWriter& w, Strings& strings, const std::vector<std::string
     columns::put_column(w, ids);
 }
 
+std::uint8_t tag_of(const ResolvedEdge& e) {
+    return static_cast<std::uint8_t>(static_cast<unsigned>(e.kind) |
+                                     (static_cast<unsigned>(e.provenance) << provenance_shift));
+}
+
+/// One reference's candidates, or several's that agree on source, tag and count.
+bool same_set(const ResolvedEdge& a, const ResolvedEdge& b) {
+    return a.from_def == b.from_def && tag_of(a) == tag_of(b) && a.candidates == b.candidates;
+}
+
+/// The targets of `edges`, one set: what the files of a section refer to by number.
+std::string encode_set(std::span<const ResolvedEdge> edges) {
+    std::vector<std::uint64_t> files;
+    std::vector<std::uint32_t> defs;
+    for (const auto& e : edges) {
+        files.push_back(e.to.file);
+        defs.push_back(e.to.def);
+    }
+    ByteWriter w;
+    w.u8(tag_of(edges.front()));
+    w.varint(edges.front().candidates);
+    columns::put_column(w, files); // ascending, so as gaps
+    columns::put_column(w, defs);
+    return w.take();
+}
+
+/// The order a file's edges are kept in (analysis/src/resolve/records.hpp).
+constexpr auto edge_order = [](const ResolvedEdge& e) {
+    return std::tuple{e.from_def, e.to.file, e.to.def, e.kind, e.provenance, e.candidates};
+};
+
 } // namespace
 
 struct ResolutionEncoder::State {
     Strings strings;
+    Strings sets;
     ByteWriter body;
     std::uint32_t files = 0;
 };
@@ -82,9 +119,13 @@ ResolutionEncoder::ResolutionEncoder() : state_(std::make_unique<State>()) {}
 
 ResolutionEncoder::~ResolutionEncoder() = default;
 
-// Per file: imports, then the edges as columns — `from` ascending (edges are
-// sorted), so as gaps; a target in the file itself as 0, another as its id + 1
-// — then the consulted names as a set, the import stems in order, the counts.
+// Per file: imports, then the edges without candidates as columns — `from` ascending
+// (edges are sorted), so as gaps; a target in the file itself as 0, another as its id + 1
+// — then the candidate edges, as the source and the number of each set of them; then the
+// consulted names as a set, the import stems in order, the counts.
+//
+// A set is stored once: thousands of functions use a name like `status_code`, and each
+// has an edge to every definition of it.
 void ResolutionEncoder::add(const analysis::resolve::FileResolution& r) {
     auto& strings = state_->strings;
     auto& body = state_->body;
@@ -98,27 +139,41 @@ void ResolutionEncoder::add(const analysis::resolve::FileResolution& r) {
         body.varint(strings.id(im.original));
         body.varint(strings.id(im.implicit_binding));
     }
-    const auto n = r.edges.size();
-    std::vector<std::uint64_t> from(n);
-    std::vector<std::uint32_t> to_file(n);
-    std::vector<std::uint32_t> to_def(n);
-    std::vector<std::uint8_t> tag(n);
-    std::vector<std::uint32_t> candidates(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        const ResolvedEdge& e = r.edges[i];
-        from[i] = e.from_def;
-        to_file[i] = e.to.file == self ? 0 : e.to.file + 1;
-        to_def[i] = e.to.def;
-        tag[i] =
-            static_cast<std::uint8_t>(static_cast<unsigned>(e.kind) |
-                                      (static_cast<unsigned>(e.provenance) << provenance_shift));
-        candidates[i] = e.candidates;
+    std::vector<std::uint64_t> from;
+    std::vector<std::uint32_t> to_file;
+    std::vector<std::uint32_t> to_def;
+    std::vector<std::uint8_t> tag;
+    std::vector<ResolvedEdge> candidates;
+    for (const ResolvedEdge& e : r.edges) {
+        if (e.candidates != 0) {
+            candidates.push_back(e);
+            continue;
+        }
+        from.push_back(e.from_def);
+        to_file.push_back(e.to.file == self ? 0 : e.to.file + 1);
+        to_def.push_back(e.to.def);
+        tag.push_back(tag_of(e));
     }
     columns::put_column(body, from);
     columns::put_column(body, to_file);
     columns::put_column(body, to_def);
     columns::put_column(body, tag);
-    columns::put_column(body, candidates);
+    std::ranges::sort(candidates, {}, [](const ResolvedEdge& e) {
+        return std::tuple{e.from_def, tag_of(e), e.candidates, e.to.file, e.to.def};
+    });
+    std::vector<std::uint64_t> set_from;
+    std::vector<std::uint32_t> set;
+    for (std::span<const ResolvedEdge> rest(candidates); !rest.empty();) {
+        std::size_t n = 1;
+        while (n < rest.size() && n < max_set && same_set(rest[n], rest.front())) {
+            ++n;
+        }
+        set_from.push_back(rest.front().from_def);
+        set.push_back(state_->sets.id(encode_set(rest.first(n))));
+        rest = rest.subspan(n);
+    }
+    columns::put_column(body, set_from);
+    columns::put_column(body, set);
     write_id_set(body, strings, r.consulted);
     write_ids(body, strings, r.import_stems);
     body.varint(r.parked);
@@ -129,6 +184,7 @@ void ResolutionEncoder::add(const analysis::resolve::FileResolution& r) {
 std::string ResolutionEncoder::finish() {
     ByteWriter out;
     state_->strings.write(out);
+    state_->sets.write(out);
     out.u32(state_->files);
     std::string bytes = out.take();
     bytes += state_->body.take();
@@ -176,14 +232,53 @@ std::vector<analysis::resolve::FileResolution> decode_resolutions(std::string_vi
         std::ranges::sort(views);
         return std::vector<std::string>(views.begin(), views.end());
     };
-    // A file takes at least: imports 1, five edge columns 5, two name lists 2, counts 3.
-    std::vector<analysis::resolve::FileResolution> out(r.count(1 + 5 + 2 + 3));
+    std::vector<std::string_view> encoded_sets(r.count(1));
+    for (auto& s : encoded_sets) {
+        s = r.str();
+    }
+    // A file takes at least: imports 1, six edge columns 6, two name lists 2, counts 3.
+    std::vector<analysis::resolve::FileResolution> out(r.count(1 + 6 + 2 + 3));
     const auto files = static_cast<FileId>(out.size());
-    const auto check_file = [&](FileId f) {
+    const auto check_file = [&](std::uint64_t f) {
         if (f >= files) {
             r.fail("file " + std::to_string(f) + " of " + std::to_string(files));
         }
+        return static_cast<FileId>(f);
     };
+    const auto edge = [&](std::uint64_t from, FileId to_file, std::uint32_t to_def,
+                          std::uint8_t tag) {
+        const unsigned kind = tag & ((1U << provenance_shift) - 1U);
+        const unsigned provenance = static_cast<unsigned>(tag) >> provenance_shift;
+        if (kind > last_edge_kind || provenance > last_provenance || from > 0xffffffffU) {
+            r.fail("edge tag " + std::to_string(tag) + " or source " + std::to_string(from) +
+                   " out of range");
+        }
+        return ResolvedEdge{.from_def = static_cast<std::uint32_t>(from),
+                            .to = {to_file, to_def},
+                            .kind = static_cast<analysis::graph::EdgeKind>(kind),
+                            .provenance = static_cast<analysis::graph::Provenance>(provenance)};
+    };
+    std::vector<std::vector<ResolvedEdge>> sets; // with no source yet
+    sets.reserve(encoded_sets.size());
+    for (const auto encoded : encoded_sets) {
+        ByteReader in(encoded, "RESOLVE candidate set");
+        const auto tag = in.u8();
+        const auto candidates = in.varint();
+        const auto to_file = columns::get_column<std::uint64_t>(in);
+        const auto to_def = columns::get_column<std::uint32_t>(in);
+        in.expect_done();
+        if (candidates == 0 || candidates > 0xffffU || to_file.empty() ||
+            to_file.size() > max_set || to_def.size() != to_file.size()) {
+            in.fail(std::to_string(to_file.size()) + " files and " + std::to_string(to_def.size()) +
+                    " definitions of " + std::to_string(candidates) + " candidates");
+        }
+        auto& set = sets.emplace_back();
+        set.reserve(to_file.size());
+        for (std::size_t i = 0; i < to_file.size(); ++i) {
+            set.push_back(edge(0, check_file(to_file[i]), to_def[i], tag));
+            set.back().candidates = static_cast<std::uint16_t>(candidates);
+        }
+    }
     const auto count32 = [&](const char* what) {
         const auto v = r.varint();
         if (v > 0xffffffffU) {
@@ -210,31 +305,35 @@ std::vector<analysis::resolve::FileResolution> decode_resolutions(std::string_vi
         const auto to_file = columns::get_column<std::uint32_t>(r);
         const auto to_def = columns::get_column<std::uint32_t>(r);
         const auto tag = columns::get_column<std::uint8_t>(r);
-        const auto candidates = columns::get_column<std::uint32_t>(r);
+        const auto set_from = columns::get_column<std::uint64_t>(r);
+        const auto set = columns::get_column<std::uint32_t>(r);
         const auto n = from.size();
         if (to_file.size() != n || to_def.size() != n || tag.size() != n ||
-            candidates.size() != n) {
+            set.size() != set_from.size()) {
             r.fail("edge columns differ in length");
         }
-        res.edges.resize(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            const FileId to = to_file[i] == 0 ? self : to_file[i] - 1;
-            check_file(to);
-            const unsigned kind = tag[i] & ((1U << provenance_shift) - 1U);
-            const unsigned provenance = static_cast<unsigned>(tag[i]) >> provenance_shift;
-            if (kind > last_edge_kind || provenance > last_provenance || from[i] > 0xffffffffU) {
-                r.fail("edge tag " + std::to_string(tag[i]) + " or source " +
-                       std::to_string(from[i]) + " out of range");
+        auto edges = n;
+        for (const auto s : set) {
+            if (s >= sets.size()) {
+                r.fail("candidate set " + std::to_string(s) + " of " + std::to_string(sets.size()));
             }
-            if (candidates[i] > 0xffffU) {
-                r.fail("edge with " + std::to_string(candidates[i]) + " candidates");
-            }
-            res.edges[i] = {.from_def = static_cast<std::uint32_t>(from[i]),
-                            .to = {to, to_def[i]},
-                            .kind = static_cast<analysis::graph::EdgeKind>(kind),
-                            .provenance = static_cast<analysis::graph::Provenance>(provenance),
-                            .candidates = static_cast<std::uint16_t>(candidates[i])};
+            edges += sets[s].size();
         }
+        res.edges.reserve(edges);
+        for (std::size_t i = 0; i < n; ++i) {
+            const FileId to = to_file[i] == 0 ? self : check_file(to_file[i] - 1);
+            res.edges.push_back(edge(from[i], to, to_def[i], tag[i]));
+        }
+        for (std::size_t i = 0; i < set.size(); ++i) {
+            if (set_from[i] > 0xffffffffU) {
+                r.fail("a candidate set of source " + std::to_string(set_from[i]));
+            }
+            for (ResolvedEdge e : sets[set[i]]) {
+                e.from_def = static_cast<std::uint32_t>(set_from[i]);
+                res.edges.push_back(e);
+            }
+        }
+        std::ranges::sort(res.edges, {}, edge_order);
         res.consulted = name_set();
         res.import_stems = names();
         res.parked = count32("parked");

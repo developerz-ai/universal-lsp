@@ -7,6 +7,7 @@
 #include "../core/temp_dir.hpp"
 #include "daemon/socket.hpp"
 #include "endpoint_dir.hpp"
+#include "engine/core/owned_file.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "process.hpp"
 #include "repo_fixture.hpp"
@@ -25,6 +26,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -79,12 +81,7 @@ protected:
     ~DaemonWorld() override {
         if (HasFailure()) {
             // The daemon's stderr is /dev/null: its log is the only witness.
-            std::ifstream log(cache() / "ulsp" / "daemon.log");
-            std::cerr << "--- daemon.log ---\n";
-            if (log.peek() != std::ifstream::traits_type::eof()) {
-                std::cerr << log.rdbuf(); // an empty rdbuf would set failbit on cerr
-            }
-            std::cerr << "--- end daemon.log ---\n";
+            std::cerr << "--- daemon.log ---\n" << daemon_log() << "--- end daemon.log ---\n";
         }
         stop_daemon();
     }
@@ -117,7 +114,7 @@ protected:
         e["XDG_CACHE_HOME"] = cache().string();
         e["LOCALAPPDATA"] = cache().string();
         e["XDG_RUNTIME_DIR"] = runtime_.string();
-        e["ULSP_MAX_THREADS"] = "4";
+        e.emplace("ULSP_MAX_THREADS", "4"); // unless the test says otherwise
         return e;
     }
 
@@ -179,6 +176,14 @@ protected:
 #endif
     }
 
+    /// The end of what the daemon logged. A test may have put something else in its
+    /// place, and /dev/full for one has no end.
+    std::string daemon_log() const {
+        return core::read_regular_file(cache() / "ulsp" / "daemon.log", std::size_t{64} << 10,
+                                       core::Part::tail)
+            .value_or("(not a regular file)\n");
+    }
+
     /// Why `shim` has not exited: its state and that of the daemon it talks to.
     /// For a failure message only; "" once it has exited.
     static std::string why_running(Process& shim, long long daemon) {
@@ -194,7 +199,7 @@ protected:
     /// would wait on the very thread that may be stuck. After a handoff that is
     /// the successor: name the old daemon with the overload above.
     std::string why_running(Process& shim) const {
-        std::ifstream log(cache() / "ulsp" / "daemon.log");
+        std::istringstream log(daemon_log());
         const std::string marker = " (pid ";
         long long daemon = 0;
         for (std::string line; std::getline(log, line);) {

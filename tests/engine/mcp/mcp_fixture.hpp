@@ -7,46 +7,99 @@
 #define ULSP_TESTS_ENGINE_MCP_MCP_FIXTURE_HPP
 
 #include "../cli/cli_fixture.hpp"
+#include "../core/hold.hpp"
 #include "../rpc/harness.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/render/text_frame.hpp"
 #include "engine/watch/null_watcher.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace ulsp::test {
 
-/// Events the test announces, delivered on the next poll: what a kernel
-/// watcher would report after an out-of-editor write.
-struct EventQueue {
-    std::mutex mutex;
-    std::vector<watch::WatchEvent> events;
+/// Events the test announces, delivered on the next poll of the checkout they are of:
+/// what a kernel watcher would report after an out-of-editor write.
+class EventQueue {
+public:
+    void add(const fs::path& root, const std::string& path,
+             watch::WatchEvent::Kind kind = watch::WatchEvent::Kind::path) {
+        const std::scoped_lock lock(mutex_);
+        events_[fs::canonical(root)].push_back({kind, path});
+    }
+
+    void take(const fs::path& root, std::vector<watch::WatchEvent>& out) {
+        const std::scoped_lock lock(mutex_);
+        auto& events = events_[root];
+        out.insert(out.end(), events.begin(), events.end());
+        events.clear();
+    }
+
+private:
+    std::mutex mutex_;
+    std::map<fs::path, std::vector<watch::WatchEvent>> events_;
 };
 
 class ScriptedWatcher final : public watch::Watcher {
 public:
-    explicit ScriptedWatcher(std::shared_ptr<EventQueue> queue) : queue_(std::move(queue)) {}
+    ScriptedWatcher(std::shared_ptr<EventQueue> queue, const fs::path& root)
+        : queue_(std::move(queue)), root_(fs::canonical(root)) {}
 
     watch::AddResult add_directory(std::string_view /*dir*/) override {
         return watch::AddResult::ok;
     }
 
     void poll(std::chrono::milliseconds /*timeout*/, std::vector<watch::WatchEvent>& out) override {
-        const std::scoped_lock lock(queue_->mutex);
-        out.insert(out.end(), queue_->events.begin(), queue_->events.end());
-        queue_->events.clear();
+        queue_->take(root_, out);
     }
 
 private:
     std::shared_ptr<EventQueue> queue_;
+    fs::path root_;
+};
+
+/// A `next:` line taken apart: the tool, and its arguments as JSON.
+struct NextCall {
+    std::string tool;
+    std::string arguments;
 };
 
 struct ToolCall {
     std::string text;
     bool is_error = false;
+
+    /// What the answer offers next, as an agent would send it. Fails the test for a line
+    /// that is no call: an agent that follows it gets an error.
+    std::vector<NextCall> next() const {
+        constexpr std::string_view prefix = "next: ";
+        std::vector<NextCall> out;
+        for (std::size_t at = 0; at < text.size();) {
+            const auto line = std::string_view(text).substr(at, text.find('\n', at) - at);
+            at += line.size() + 1;
+            if (!line.starts_with(prefix)) {
+                continue;
+            }
+            const auto call = line.substr(prefix.size());
+            const auto space = std::min(call.find(' '), call.size());
+            try {
+                const auto arguments = rpc::JsonDoc::parse(call.substr(space));
+                EXPECT_TRUE(arguments.root().is_object()) << line;
+            } catch (const core::Error& e) {
+                ADD_FAILURE() << line << " is no call: " << e.what();
+            }
+            out.push_back({std::string(call.substr(0, space)), std::string(call.substr(space))});
+        }
+        return out;
+    }
 };
 
 class McpFixture : public CliFixture {
@@ -65,11 +118,17 @@ protected:
         options.host.clock = &harness_.clock;
         options.host.cache_env = cache_env();
         options.host.threads = 2;
-        options.host.watcher = [queue = events_](const fs::path&) {
-            return std::make_unique<ScriptedWatcher>(queue);
+        options.host.extract_fault = [this](const std::string&) {
+            if (on_extract_) {
+                on_extract_();
+            }
+            extracting_.pass();
+        };
+        options.host.watcher = [queue = events_](const fs::path& root) {
+            return std::make_unique<ScriptedWatcher>(queue, root);
         };
         registry_.emplace(std::move(options));
-        session_.emplace(*registry_, repo(), process_);
+        session_.emplace(*registry_, cwd_.empty() ? repo() : cwd_, process_);
         if (index) {
             warm();
         }
@@ -83,6 +142,7 @@ protected:
     }
 
     ~McpFixture() override {
+        extracting_.open();
         server_.reset();
         session_.reset();
         registry_.reset();
@@ -117,20 +177,43 @@ protected:
         if (!result.present()) {
             return {response, true};
         }
-        return {std::string(result.require("content").elements().at(0).require("text").as_string()),
-                result.require("isError").as_bool()};
+        ToolCall answer{
+            std::string(result.require("content").elements().at(0).require("text").as_string()),
+            result.require("isError").as_bool()};
+        static_cast<void>(answer.next()); // every line of every answer a test asks for
+        return answer;
+    }
+
+    /// `{<members>,"projectPath":"<root>"}`.
+    static std::string in_project(const fs::path& root, const std::string& members) {
+        return "{" + members + (members.empty() ? "" : ",") + R"("projectPath":)" +
+               render::quote(core::path_to_utf8(root)) + "}";
     }
 
     // Goldens: CliFixture::expect_golden, with ULSP_CLI_GOLDEN pointing at
     // tests/engine/mcp/fixtures for these suites (ULSP_UPDATE_GOLDEN=1 rewrites).
 
-    /// Writes `text` to `path` (repo-relative) and announces it to the watcher.
+    /// Writes `text` to `path` (repo-relative) and announces it to the watcher: the
+    /// directory, when it is new.
     void write_file(const std::string& path, const std::string& text) {
+        for (auto slash = path.find('/'); slash != std::string::npos;
+             slash = path.find('/', slash + 1)) {
+            if (!fs::exists(repo() / path.substr(0, slash))) {
+                spit(repo() / path, text);
+                events_->add(repo(), path.substr(0, slash + 1), watch::WatchEvent::Kind::subtree);
+                return;
+            }
+        }
         spit(repo() / path, text);
-        const std::scoped_lock lock(events_->mutex);
-        events_->events.push_back({watch::WatchEvent::Kind::path, path});
+        events_->add(repo(), path);
     }
 
+    /// Where the client started; empty: in the repository's root. Set before `start`.
+    fs::path cwd_;
+    /// Called for each file that is parsed, on the thread that does. Set before the call.
+    std::function<void()> on_extract_;
+    /// Closed, no file gets parsed.
+    Hold extracting_;
     std::shared_ptr<EventQueue> events_ = std::make_shared<EventQueue>();
     Harness harness_{rpc::Protocol::mcp};
     session::ProcessInfo process_{"runner", 0, harness_.clock.now(), &harness_.clock};

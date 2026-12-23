@@ -19,6 +19,10 @@
 //                                         enclosing definition's qualified
 //                                         name, not after it (`defimpl Proto`
 //                                         inside `defmodule A.T` is Proto.A.T)
+//   @doc.attribute [+ @doc]              a statement before a definition that is its doc
+//                                         (Elixir's `@doc ".."`), or one that may stand
+//                                         between the two (`@spec`). A comment needs no
+//                                         capture: the one right above is the doc
 //   @definition.module.section + @name   unbracketed module; includes following
 //                                         siblings until the next module header
 //   @definition.<kind> + @name.path       a name spelled as a path (C++17
@@ -29,11 +33,21 @@
 //                                         from others of its name ends its
 //                                         qualified name (a C++ specialization,
 //                                         `formatter<int>`)
+//   @definition.<kind> + @name.declarator a C or C++ declarator of any shape:
+//                                         the one name it declares
+//                                         (`*(*copy)(int)`); a function's gives
+//                                         no definition
 //   @definition.<kind>.member + @name     written in a function, owned by the
 //                                         class around it (a PHP promoted
 //                                         parameter, Ruby's `@radius = 1`): the
 //                                         first per qualified name is kept, and
 //                                         references in it stay the function's
+//   @definition.<kind>.until + @name      a definition only up to the file's first
+//                                         @definition.until (PHP: a `define` after
+//                                         a `namespace` statement is none)
+//   @definition.skip                      no definition is at this node, whatever
+//                                         else captures one (JavaScript's `const {
+//                                         a } = require("x")`: `a` is an import)
 //   @reference.skip                       a region whose names are no uses (an
 //                                         Elixir `@spec`)
 //   @reference.inherit.unnamed            what has the base has no name (Ruby's
@@ -46,7 +60,7 @@
 //   @reference.inherit.singleton          a base of the singleton class of the
 //                                         class around, credited to no
 //                                         definition (Ruby's `extend M`,
-//                                         `self.extend M`): Refs::singleton
+//                                         `self.extend M`): Refs::mixin
 //   @reference.inherit.singleton.guarded  one the body may not run (Ruby's
 //                                         `extend M if x`)
 //   @reference.write.also                 a second use of the name, beside the one
@@ -57,6 +71,12 @@
 //                                         that name when the `locals` query
 //                                         shows one in a function around it: no
 //                                         reference then (`const run = x; run()`)
+//   @reference.path                       a path of Rust's: the value it names, and a
+//                                         capital before that as a type
+//                                         (rust_path_refs.hpp)
+//   @reference.tokens                     a Rust token tree (a macro's arguments,
+//                                         a rule's right side): the uses in it are
+//                                         read from its tokens (rust_tokens.hpp)
 //   @definition.<kind> + @receiver        an extension (modifier::receiver), called
 //                                         on a value of the one type named there
 //                                         (Defs::receiver); @receiver.unnamed on
@@ -88,6 +108,9 @@
 //   @import + @import.source + @import.name   one statement, its spec, bound names;
 //                                         `#strip! @import.name` cuts the front
 //                                         (Elixir's `alias A.B` binds `B`)
+//   @import.part                          a part of a statement: with @import, its
+//                                         names are the statement's; with
+//                                         @import.name, a name it has
 //   @import.wildcard                      the statement imports `spec.*` (Kotlin,
 //                                         Java `a.b.*`: no node spells the star
 //                                         with the path)
@@ -96,7 +119,8 @@
 //                                         names are exported, not bound
 //   @import.project                       beside @import: the statement holds in
 //                                         every file of the project (C# `global
-//                                         using`): Imports::project_wide
+//                                         using`, at a Rust crate's root `extern
+//                                         crate`): Imports::project_wide
 //   @test | @test.suite [+ @name]         a test or a test group
 //   @scope.file                           a region whose definitions are seen
 //                                         by this file alone (C++ anonymous
@@ -123,12 +147,16 @@
 
 #include "analysis/extract/query_text.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "engine/plugin/definition_kinds.hpp"
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace ulsp::analysis::extract {
+
+/// The kinds of a definition: the plugin API's list is the only one.
+using DefKind = plugin::DefinitionKind;
 
 /// `package`: visible in the package it is declared in (Swift `package`).
 /// `file`: visible in its own file only (internal linkage), set by a
@@ -162,19 +190,23 @@ inline constexpr std::uint16_t count = 9;
 /// sets it from the item's attributes, no keyword does.
 inline constexpr std::uint16_t conditional = 1U << count;
 /// A Rust module whose file a `#[path = ".."]` names (on it, or applied by a
-/// `cfg_attr`): not the file its name and place would make it.
+/// `cfg_attr`): not the file its name and place would make it. Defs::receiver has the
+/// path, where the attribute says it plainly.
 inline constexpr std::uint16_t relocated = 1U << (count + 1U);
 /// An extension, called on a value of another type: Kotlin `fun C.apply()`, `fun <T>
 /// Box<T>.size()`, C# `static void M(this C c)`, a Dart `extension on C` or Scala 3
 /// `extension (c: C)` member. Set by @receiver; Defs::receiver names the type.
 inline constexpr std::uint16_t receiver = 1U << (count + 2U);
-/// A `relocated` Rust module whose `#[path]` names the file of its name
-/// (`a.rs`, `a/mod.rs`): that file, where the path is read from the module's directory.
-inline constexpr std::uint16_t beside = 1U << (count + 3U);
+/// A Rust `macro_rules!` that writes no item into the block that calls it, as its rules
+/// say: what else is in the block stays certain (extract/rust_macro_items.hpp).
+inline constexpr std::uint16_t inert = 1U << (count + 3U);
 /// A parameter of a C# record with a base class (`record Item(int Id) : Base(Id)`):
 /// the record's property unless a base has an accessible instance member of its
 /// name. The resolver decides, binding `Base` as C# does; extraction sets it.
 inline constexpr std::uint16_t handed = 1U << (count + 4U);
+/// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
+/// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
+inline constexpr std::uint16_t typedef_ = 1U << (count + 5U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.
@@ -227,6 +259,9 @@ struct ReceiverRules {
     bool literal = false;
     bool any_case_literal = false;
     bool new_method = false;
+    /// The methods of a type that run when an instance is made; "@type": the one
+    /// named as its type. No extraction reads them: questions do.
+    std::vector<std::string> constructors;
     DeclarationOrder declarations = DeclarationOrder::none;
     /// A bare `m()` inside a class may call the class's own `m`.
     bool implicit_self = false;
@@ -252,6 +287,14 @@ struct ExtractionRules {
     QueryText injections_query;
     /// Joins nested definition names into a qualified name.
     std::string qualifier = ".";
+    /// The same between a `module` and what it holds (PHP `\`); empty: `qualifier`.
+    std::string module_qualifier;
+
+    /// What joins a definition of kind `owner` and one in it.
+    const std::string& joint(DefKind owner) const {
+        return owner == DefKind::module && !module_qualifier.empty() ? module_qualifier : qualifier;
+    }
+
     /// `x.level = v` calls the method `level` plus this (Ruby `=`); empty: an
     /// assignment calls nothing.
     std::string setter_suffix;

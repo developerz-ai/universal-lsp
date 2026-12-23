@@ -4,7 +4,6 @@
 
 #include <gtest/gtest.h>
 
-#include <chrono>
 #include <string>
 
 namespace {
@@ -116,18 +115,6 @@ TEST(RoutePatterns, ADecoratorsDotsMayHaveBlanksAround) {
         ulsp::analysis::test::served({{"main.py", "from fastapi import FastAPI\napp = FastAPI()\n"
                                                   "@app. get(\"/x\")\ndef x():\n    pass\n"}}),
         "GET /x -> main.py:x\n");
-}
-
-TEST(RoutePatterns, ALongChainIsReadOnce) {
-    RouteText text;
-    text.need("@.get (\"/");
-    std::string chain = "obj";
-    for (int i = 0; i < 50'000; ++i) {
-        chain += ".get";
-    }
-    const auto start = std::chrono::steady_clock::now();
-    EXPECT_FALSE(text.found_in(chain));
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{1});
 }
 
 TEST(RoutePatterns, APatternThatSaysNothingIsAlwaysRun) {

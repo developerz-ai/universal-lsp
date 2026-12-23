@@ -7,7 +7,7 @@
 return {
   name = "cpp",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "C++ (C++98-C++23)",
 
   languages = {
@@ -27,9 +27,8 @@ return {
         "class * : public ::", "struct * : public ::",
         "class * : * {", "class * : * * {", "class * : * ::",
         "struct * : * {", "struct * : * * {", "struct * : * ::",
-        "class * : * < * > {", "struct * : * < * > {", "class * : * < * > ,", "struct * : * < * > ,",
-        "class * : * < * , * > {", "struct * : * < * , * > {",
-        "class * : * < * , * > ,", "struct * : * < * , * > ,",
+        "class * : * < ... > {", "struct * : * < ... > {",
+        "class * : * < ... > ,", "struct * : * < ... > ,",
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
       },
@@ -59,39 +58,14 @@ return {
     },
   },
 
-  scopes = {
-    scopes = {
-      "translation_unit", "namespace_definition", "class_specifier", "struct_specifier",
-      "function_definition", "lambda_expression", "compound_statement", "for_statement",
-      "for_range_loop",
-    },
-    definitions = {
-      { node = "namespace_definition", kind = "namespace" },
-      { node = "class_specifier", kind = "class" },
-      { node = "struct_specifier", kind = "struct" },
-      { node = "enum_specifier", kind = "enum" },
-      { node = "enumerator", kind = "enum_member" },
-      { node = "alias_declaration", kind = "type_alias" },
-      { node = "concept_definition", kind = "interface" },
-    },
-    references = { "identifier", "type_identifier", "field_identifier", "namespace_identifier" },
-  },
-
-  imports = { nodes = { "preproc_include", "using_declaration" } },
-
   receivers = {
+    constructors = { "@type" },
     member_access = { "arrow" },
     constructions = { "literal" },
     declarations = "type_name",
     implicit_self = true,
     members_only = true,
     unseen_names = "linker",
-  },
-
-  -- GoogleTest, Catch2, doctest.
-  test_markers = {
-    files = { "test/**", "tests/**", "**/*_test.cc", "**/*_test.cpp", "**/*_tests.cpp", "**/test_*.cpp" },
-    calls = { "TEST", "TEST_F", "TEST_P", "TYPED_TEST", "TEST_CASE", "SCENARIO" },
   },
 
   entrypoints = { functions = { "main", "wmain", "WinMain" } },
@@ -114,9 +88,5 @@ return {
       { label = "for range", body = "for (const auto& ${1:x} : ${2:xs}) {\n\t$0\n}" },
       { label = "TEST", body = "TEST(${1:Suite}, ${2:Name}) {\n\t$0\n}", detail = "GoogleTest case" },
     },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "getenv", "std::getenv", "secure_getenv" } },
   },
 }

@@ -109,7 +109,7 @@ core::Result<std::optional<std::string>> DirReader::read_gitignore() {
     if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
         return std::optional<std::string>();
     }
-    return read_text_if_exists(file);
+    return read_config_if_exists(file);
 }
 
 core::Result<std::optional<DirEntry>> DirReader::next() {

@@ -10,6 +10,8 @@ namespace ulsp::cache {
 namespace {
 
 using analysis::index::SymbolTable;
+using indexer::CandidateSets;
+using indexer::EdgeRecords;
 using indexer::QueryGraph;
 
 enum Section : std::uint8_t {
@@ -43,6 +45,10 @@ enum Section : std::uint8_t {
     graph_in,
     graph_out_edges,
     graph_in_edges,
+    graph_set_rows,
+    graph_set_targets,
+    graph_set_sources,
+    key_prefix,
 };
 
 template <class T>
@@ -134,17 +140,27 @@ void add_view(PackWriter& out, const indexer::ReadModel& model) {
     add_column(out, doc_sid, t.doc_sid);
     add_column(out, pr_score, t.pr_score);
     add_column(out, flags, t.flags);
+    add_column(out, key_prefix, t.key_prefix);
     add_column(out, row_file, model.row_file);
     add_column(out, row_def, model.row_def);
     add_column(out, row_node, model.row_node);
     out.add(file_node, bytes_of(model.file_node));
-    const auto flat = model.graph.flatten(); // whole: a topology change re-lays them out
+    std::vector<std::uint32_t> names(model.graph.size()); // a file is nobody's candidate
+    for (std::uint32_t v = 0; v < names.size(); ++v) {
+        if (const auto row = model.graph.ref(v).row; row != indexer::kNoIndex) {
+            names[v] = t.name_sid[row];
+        }
+    }
+    const auto edges = model.graph.packed(names); // whole: a topology change re-lays them out
     add_column(out, graph_ids, model.graph.ids());
     add_column(out, graph_refs, model.graph.refs());
-    out.add(graph_out, bytes_of(flat.out));
-    out.add(graph_in, bytes_of(flat.in));
-    out.add(graph_out_edges, indexer::QueryEdges::pack(flat.out_edges));
-    out.add(graph_in_edges, indexer::QueryEdges::pack(flat.in_edges));
+    out.add(graph_out, bytes_of(edges.offsets[indexer::out_side]));
+    out.add(graph_in, bytes_of(edges.offsets[indexer::in_side]));
+    out.add(graph_out_edges, edges.records[indexer::out_side]);
+    out.add(graph_in_edges, edges.records[indexer::in_side]);
+    out.add(graph_set_rows, bytes_of(edges.sets.rows));
+    out.add(graph_set_targets, edges.sets.members[indexer::out_side]);
+    out.add(graph_set_sources, edges.sets.members[indexer::in_side]);
 }
 
 std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, SymbolTable& t) {
@@ -176,6 +192,7 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
         t.doc_sid = column<analysis::Sid>(f, doc_sid, "VIEW doc", keep);
         t.pr_score = column<float>(f, pr_score, "VIEW pagerank", keep);
         t.flags = column<std::uint8_t>(f, flags, "VIEW flags", keep);
+        t.key_prefix = column<std::uint32_t>(f, key_prefix, "VIEW key prefix", keep);
         const auto files = array_of<SymbolTable::FileRows>(f, file_rows, "VIEW file rows");
         const auto n_strings = offsets.size() - 1;
         for (std::size_t r = 0; r < t.size(); ++r) {
@@ -196,7 +213,7 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
 void verify_symbols(const CheckpointFile& checkpoint) {
     checkpoint.verify_sections({strings_offsets, strings_blob, languages, file_rows, name_sid,
                                 qname_sid, kind, lang, file, start_byte, end_byte, start_line,
-                                end_line, parent, node_id, doc_sid, pr_score, flags});
+                                end_line, parent, node_id, doc_sid, pr_score, flags, key_prefix});
 }
 
 std::shared_ptr<const indexer::ReadModel>
@@ -217,8 +234,12 @@ adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
              .refs = column<indexer::NodeRef>(f, graph_refs, "VIEW graph refs", keep),
              .out = array_of<std::uint32_t>(f, graph_out, "VIEW graph out offsets"),
              .in = array_of<std::uint32_t>(f, graph_in, "VIEW graph in offsets"),
-             .out_edges = indexer::QueryEdges::adopt(f.require(graph_out_edges, "VIEW out edges")),
-             .in_edges = indexer::QueryEdges::adopt(f.require(graph_in_edges, "VIEW in edges"))},
+             .records = {EdgeRecords::adopt(f.require(graph_out_edges, "VIEW out edges")),
+                         EdgeRecords::adopt(f.require(graph_in_edges, "VIEW in edges"))},
+             .sets = {.rows = array_of<CandidateSets::Row>(f, graph_set_rows, "VIEW sets"),
+                      .members =
+                          {EdgeRecords::adopt(f.require(graph_set_targets, "VIEW set targets")),
+                           EdgeRecords::adopt(f.require(graph_set_sources, "VIEW set sources"))}}},
             keep);
         model->records = std::move(records);
         model->saved_search = search;

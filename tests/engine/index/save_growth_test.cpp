@@ -1,0 +1,188 @@
+// What one save costs must follow the change and what depends on it, not the
+// repository. The same edits run in two generated workspaces, one ten times the
+// other, and their work is counted, not timed: files parsed, files resolved again,
+// files written anew into the read model, rows the next search indexes, bytes
+// allocated. A step that starts to visit every file fails here before it shows as
+// seconds on a large repository (docs/engine/performance.md, "What a save costs").
+#include "../core/temp_dir.hpp"
+#include "../perf/counted_alloc.hpp"
+#include "../workspace/fake_watcher.hpp"
+#include "engine/index/queries.hpp"
+#include "engine/index/symbol_diff.hpp"
+#include "engine/index/workspace_index.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <string>
+
+namespace ulsp::test {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr int few = 40;
+constexpr int many = 400;
+constexpr int files_per_package = 4;
+
+/// What one more file may add to the bytes a save allocates: its pointer in the
+/// record list and its entries in the per-file columns, copied with each version.
+/// Measured 41 to 113, 167 for a file removed and 220 for one added: each file that waits
+/// for a name in its path (`src`, in every package) is asked whether an import moved.
+/// Resolving a file again takes kilobytes.
+constexpr std::uint64_t bytes_per_file = 250;
+
+std::string package(int i) {
+    return "packages/p" + std::to_string(i);
+}
+
+/// A monorepo as they are: every package has a `src` with an `index.ts` and a `test`
+/// that imports `../src/...`, and imports the package before it by name. Package 0 is
+/// imported by packages 1 to 3 alone.
+void write_workspace(const fs::path& root, int packages) {
+    const auto spit = [&root](const std::string& path, const std::string& text) {
+        fs::create_directories((root / path).parent_path());
+        std::ofstream(root / path, std::ios::binary) << text;
+    };
+    spit("package.json", R"({"name":"root","private":true,"workspaces":["packages/*"]})");
+    for (int i = 0; i < packages; ++i) {
+        const std::string n = std::to_string(i);
+        const std::string of = std::to_string(i < 4 ? 0 : i - 1);
+        spit(package(i) + "/package.json",
+             R"({"name":"@app/p)" + n + R"(","main":"./src/index.ts"})");
+        spit(package(i) + "/src/index.ts",
+             "export * from './model';\nexport * from './service';\n");
+        spit(package(i) + "/src/model.ts", "export interface Model" + n + " { id: string }\n" +
+                                               "export function make" + n + "(): Model" + n +
+                                               " { return { id: '" + n + "' }; }\n");
+        spit(package(i) + "/src/service.ts",
+             "import { make" + n + " } from './model';\n" +
+                 (i == 0 ? "" : "import { run" + of + " } from '@app/p" + of + "';\n") +
+                 "export function run" + n + "(): string {\n" +
+                 (i == 0 ? "" : "  run" + of + "();\n") + "  return make" + n + "().id;\n}\n");
+        spit(package(i) + "/test/service.test.ts",
+             "import { run" + n + " } from '../src/service';\ntest('runs', () => { run" + n +
+                 "(); });\n");
+    }
+}
+
+struct Work {
+    std::uint64_t parsed = 0;
+    std::uint64_t resolved = 0;
+    std::size_t republished = 0;
+    /// Rows the search after it indexed.
+    std::size_t searched = 0;
+    /// Files a diff of the versions before and after finds.
+    std::size_t differ = 0;
+    std::uint64_t bytes = 0;
+};
+
+class Edited {
+public:
+    explicit Edited(int packages) : pool_(2) {
+        write_workspace(root(), packages);
+        indexer::IndexOptions o;
+        o.registry = analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
+        o.pool = &pool_;
+        o.clock = &clock_;
+        o.auto_base = false;
+        o.watcher = [this](const fs::path&) { return fake_watcher(kernel_); };
+        index_ = std::make_unique<indexer::WorkspaceIndex>(root(), std::move(o));
+        index_->settle();
+        index_->snapshot()->search();
+    }
+
+    Work after(const std::string& path, const std::string& text) {
+        std::ofstream(root() / path, std::ios::binary) << text;
+        return integrate(path);
+    }
+
+    Work after_removing(const std::string& path) {
+        fs::remove(root() / path);
+        return integrate(path);
+    }
+
+private:
+    fs::path root() const { return scratch_.path() / "repo"; }
+
+    Work integrate(const std::string& path) {
+        kernel_.path(path);
+        const auto before = index_->snapshot();
+        Work work;
+        indexer::SettleReport report;
+        work.bytes = perf::count_allocations([&] { report = index_->settle(); }).bytes;
+        EXPECT_EQ(report.changed, 1U) << path;
+        work.parsed = report.parsed;
+        work.resolved = report.apply.files_resolved;
+        work.republished = report.apply.files_republished;
+        work.searched = report.snapshot->search().added_rows();
+        work.differ = indexer::changed_files(*before, *report.snapshot).size();
+        return work;
+    }
+
+    core::SystemClock clock_;
+    TempDir scratch_;
+    FakeKernel kernel_;
+    core::BackgroundPool pool_;
+    std::unique_ptr<indexer::WorkspaceIndex> index_;
+};
+
+/// The same edits, in the same order, whatever the workspace's size.
+std::map<std::string, Work> work_in(int packages) {
+    Edited repo(packages);
+    std::map<std::string, Work> out;
+    const std::string service = "import { make0 } from './model';\n"
+                                "export function run0(): string {\n  return make0().id;\n}\n";
+    out["body"] = repo.after("packages/p0/src/service.ts",
+                             "import { make0 } from './model';\n"
+                             "export function run0(): string {\n  return make0().id + '!';\n}\n");
+    out["comment"] = repo.after("packages/p0/src/service.ts", "// why\n" + service);
+    out["signature"] =
+        repo.after("packages/p0/src/service.ts",
+                   "import { make0 } from './model';\n"
+                   "export function run0Renamed(): string {\n  return make0().id;\n}\n");
+    out["signature back"] = repo.after("packages/p0/src/service.ts", service);
+    out["file added"] =
+        repo.after("packages/p0/src/extra.ts", "export function extra(): number { return 1; }\n");
+    out["file removed"] = repo.after_removing("packages/p0/src/extra.ts");
+    return out;
+}
+
+TEST(SaveGrowth, AnEditDoesTheSameWorkInAWorkspaceTenTimesTheSize) {
+    const auto small = work_in(few);
+    const auto large = work_in(many);
+    constexpr std::uint64_t more_files = (many - few) * files_per_package;
+    for (const auto& [edit, in_small] : small) {
+        SCOPED_TRACE(edit);
+        const Work& in_large = large.at(edit);
+        std::printf("measured: %-15s parsed %llu, resolved %llu, republished %zu, searched %zu; "
+                    "%llu B in %d files, %llu B in %d\n",
+                    edit.c_str(), static_cast<unsigned long long>(in_large.parsed),
+                    static_cast<unsigned long long>(in_large.resolved), in_large.republished,
+                    in_large.searched, static_cast<unsigned long long>(in_small.bytes),
+                    few * files_per_package, static_cast<unsigned long long>(in_large.bytes),
+                    many * files_per_package);
+        EXPECT_EQ(in_large.parsed, in_small.parsed);
+        EXPECT_EQ(in_large.resolved, in_small.resolved);
+        EXPECT_EQ(in_large.republished, in_small.republished);
+        EXPECT_EQ(in_large.searched, in_small.searched);
+        EXPECT_EQ(in_large.differ, 1U);
+        EXPECT_LE(in_large.bytes, in_small.bytes + more_files * bytes_per_file);
+    }
+    EXPECT_LE(large.at("body").resolved, 1U) << "no other file sees a body";
+    // Itself, its test, the barrel that re-exports it, and what imports that barrel.
+    EXPECT_GE(large.at("signature").resolved, 4U);
+    EXPECT_LE(large.at("signature").resolved, 12U);
+    // Every test spells the `src` it is in, and none imports it.
+    EXPECT_LE(large.at("file added").resolved, 1U);
+    EXPECT_EQ(large.at("file removed").resolved, 0U);
+}
+
+} // namespace
+} // namespace ulsp::test

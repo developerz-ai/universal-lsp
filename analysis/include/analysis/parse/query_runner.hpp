@@ -66,6 +66,10 @@ enum class PredicateOp : std::uint8_t {
     /// Neovim's #has-ancestor? / #not-has-ancestor?: `literals` are node types.
     has_ancestor,
     not_has_ancestor,
+    has_parent,
+    not_has_parent,
+    /// #has-field? @c f g: the node has a child in a field in `literals`.
+    has_field,
     /// #has-ancestor-through? @c through a b: past the ancestors of type
     /// `through` that close as @c does (their last child's first token), the
     /// first other is of a type in `literals`.
@@ -125,6 +129,10 @@ public:
     /// `@reference.local`: running it needs a LocalsIndex.
     bool uses_locals() const noexcept;
 
+    /// Turns off the patterns that capture nothing but `names` (and helpers, `@_x`): a
+    /// run no longer pays for them. Before the query is shared.
+    void disable_patterns_of(std::span<const std::string_view> names);
+
     /// The first pattern that starts at or after `offset` in the query's text.
     std::uint32_t first_pattern_from(std::size_t offset) const;
 
@@ -157,7 +165,7 @@ private:
         Lead lead;
     };
 
-    void read_predicates(std::uint32_t pattern);
+    void read_predicates(std::uint32_t pattern, const TSLanguage* language);
     void read_leads(std::span<const LeadingRun> runs);
 
     std::string what_;

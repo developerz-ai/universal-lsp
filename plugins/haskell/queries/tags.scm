@@ -16,6 +16,25 @@
 (data_type
   name: (name) @name) @definition.type
 
+; `data Color = Red | Green Int`: an enum, as plugins/ocaml has a variant. Of one
+; constructor with fields, `data P = P { x :: Int }`, a record. The bar tells them
+; apart: a comment may stand between two constructors.
+(data_type
+  name: (name) @name
+  constructors: (data_constructors . (_) "|")) @definition.enum
+
+(data_constructors
+  . (data_constructor constructor: (_ name: (constructor) @name)) @definition.enum_member
+  "|")
+; The bar is captured so that each one is tried, not the first alone.
+(data_constructors
+  "|" @_bar
+  . (data_constructor constructor: (_ name: (constructor) @name)) @definition.enum_member)
+
+(data_type
+  name: (name) @name
+  constructors: (data_constructors . (data_constructor constructor: (record)) .)) @definition.struct
+
 (newtype
   name: (name) @name) @definition.type
 
@@ -54,3 +73,9 @@
     id: (variable) @name)) @reference.call
 
 (name) @name @reference.type
+
+; A constructor in an expression or a pattern; where it is declared is no use.
+(constructor) @name @reference.read
+(data_constructor constructor: (_ name: (constructor) @reference.skip))
+(newtype_constructor name: (constructor) @reference.skip)
+(gadt_constructor name: (constructor) @reference.skip)

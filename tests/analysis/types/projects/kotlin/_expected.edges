@@ -19,6 +19,8 @@ app/Report.kt:Report.run -calls_candidate[heuristic of 2]-> data/Cache.kt:Cache.
 app/Report.kt:Report.run -calls_candidate[heuristic of 2]-> data/Cache.kt:Cache.put
 app/Report.kt:Report.run -calls_candidate[heuristic of 2]-> data/Store.kt:Store.get
 app/Report.kt:Report.run -calls_candidate[heuristic of 2]-> data/Store.kt:Store.put
+app/Report.kt:Report.run -reads[resolved]-> app/Report.kt:Report.made
+app/Report.kt:Report.run -reads[resolved]-> app/Report.kt:Report.repo
 app/Report.kt:Report.run -reads[resolved]-> data/Repo.kt:Repo.cache
 app/Report.kt:Report.run -reads[resolved]-> data/Repo.kt:Repo.primary
 app/Report.kt:Report.run -reads[resolved]-> data/Repo.kt:Repo.store
@@ -30,6 +32,7 @@ app/Report.kt:Report.unproven -calls_candidate[heuristic of 2]-> data/Repo.kt:Re
 app/Report.kt:Report.unproven -calls_candidate[heuristic of 2]-> data/Repo.kt:Repo.pick
 app/Report.kt:Report.unproven -calls_candidate[heuristic of 2]-> data/Store.kt:Store.put
 app/Report.kt:Report.unproven -reads[heuristic]-> data/Repo.kt:Repo.store
+app/Report.kt:Report.unproven -reads[resolved]-> app/Report.kt:Report.repo
 app/Report.kt:Report.unproven -references[resolved]-> data/Cache.kt:Cache
 app/Report.kt:Report.unproven -references[resolved]-> data/Store.kt:Store
 app/Report.kt:Run.run -references[resolved]-> data/Store.kt:Store
@@ -41,9 +44,13 @@ data/Repo.kt:Repo.find -calls[resolved]-> data/Cache.kt:Cache.get
 data/Repo.kt:Repo.find -calls[resolved]-> data/Cache.kt:Cache.put
 data/Repo.kt:Repo.find -calls[resolved]-> data/Store.kt:Store
 data/Repo.kt:Repo.find -calls[resolved]-> data/Store.kt:Store.put
+data/Repo.kt:Repo.find -reads[resolved]-> data/Repo.kt:Repo.cache
 data/Repo.kt:Repo.find -reads[resolved]-> data/Repo.kt:Repo.primary
+data/Repo.kt:Repo.find -reads[resolved]-> data/Repo.kt:Repo.store
 data/Repo.kt:Repo.find -references[resolved]-> data/Store.kt:Store
 data/Repo.kt:Repo.lazily -calls[resolved]-> data/Store.kt:Store
+data/Repo.kt:Repo.pick -reads[resolved]-> data/Repo.kt:Repo.cache
+data/Repo.kt:Repo.pick -reads[resolved]-> data/Repo.kt:Repo.store
 data/Repo.kt:Repo.pick -references[resolved]-> data/Cache.kt:Cache
 data/Repo.kt:Repo.pick -references[resolved]-> data/Store.kt:Store
 data/Repo.kt:Repo.primary -calls[resolved]-> data/Store.kt:Store.open

@@ -2,7 +2,8 @@
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted: methods are @definition.method; plain `f()` and `new C` (a bare
 ; name) are matched; calls through a variable (`$f()`, `new $c`) are left out,
-; a variable is not the callee's name; enums and constants are added.
+; a variable is not the callee's name; enums and constants are added. A trait is a
+; class: its members are copied into the ones that use it, and no value is of its type.
 
 (namespace_definition
   name: (namespace_name) @name
@@ -16,16 +17,16 @@
   name: (name) @name) @definition.interface
 
 (trait_declaration
-  name: (name) @name) @definition.interface
+  name: (name) @name) @definition.class
 
 (class_declaration
   name: (name) @name) @definition.class
 
 (enum_declaration
-  name: (name) @name) @definition.type
+  name: (name) @name) @definition.enum
 
 (enum_case
-  name: (name) @name) @definition.constant
+  name: (name) @name) @definition.enum_member
 
 (const_declaration
   (const_element . (name) @name)) @definition.constant

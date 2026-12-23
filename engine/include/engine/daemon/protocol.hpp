@@ -13,6 +13,10 @@
 // On mismatch the daemon stops listening and drains (its sessions finish);
 // the client spawns a daemon of its own version. Exact match only: a daemon
 // never serves a client built from other sources.
+//
+// The daemon ends a session with its exit code (`encode_ending`), which the shim
+// takes for its own: an editor sees what a server on its own stdio would have said.
+// Both halves are of one version by then, so this part may change between versions.
 #ifndef ULSP_ENGINE_DAEMON_PROTOCOL_HPP
 #define ULSP_ENGINE_DAEMON_PROTOCOL_HPP
 
@@ -65,6 +69,24 @@ std::string encode(const Reply& reply);
 /// One line without its newline; a ProtocolError names what is wrong.
 core::Result<Hello> parse_hello(std::string_view line);
 core::Result<Reply> parse_reply(std::string_view line);
+
+/// The last bytes of a session: a NUL, `exit_code`, a newline. No message holds a NUL
+/// (JSON escapes it), so the shim passes on at once whatever comes before one.
+std::string encode_ending(int exit_code);
+
+/// The shim's side of it: tells the client's bytes from the ending.
+class SessionEnd {
+public:
+    /// The part of `bytes`, the next ones the daemon sent, that is the client's.
+    std::string_view take(std::string_view bytes);
+
+    /// Nullopt while the ending has not come whole. A daemon that closes without one
+    /// died, or was made to leave before the session was over.
+    std::optional<int> exit_code() const;
+
+private:
+    std::optional<std::string> ending_; // from its NUL on
+};
 
 /// The longest handshake line either side accepts.
 inline constexpr std::size_t max_handshake_line = 8192;

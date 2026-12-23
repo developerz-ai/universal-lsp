@@ -72,8 +72,8 @@ inline void check_bound_names(const ByteReader& in, const analysis::extract::Imp
 }
 
 /// Every string reference column of `f`, which the decoder checks against its pool.
-/// facts_codec_test counts them against file_facts.hpp: a column added there and
-/// not here fails it.
+/// facts_codec_test counts them against file_facts.hpp and cpp_facts.hpp: a column
+/// added there and not here fails it.
 inline auto string_columns(const analysis::extract::FileFacts& f) {
     return std::array{&f.defs.name,
                       &f.defs.qualified_name,
@@ -96,6 +96,8 @@ inline auto string_columns(const analysis::extract::FileFacts& f) {
                       &f.cpp->hidden.type,
                       &f.cpp->macro,
                       &f.cpp->argument_type,
+                      &f.cpp->handed.to,
+                      &f.cpp->given.to,
                       &f.literals.label,
                       &f.literals.value,
                       &f.tests.name,
@@ -105,7 +107,8 @@ inline auto string_columns(const analysis::extract::FileFacts& f) {
                       &f.bindings.type,
                       &f.code_spans.text,
                       &f.code_spans.section,
-                      &f.macro_names};
+                      &f.macro_names,
+                      &f.snippet_languages};
 }
 
 inline void check_strings(const ByteReader& in, const analysis::extract::FileFacts& f) {

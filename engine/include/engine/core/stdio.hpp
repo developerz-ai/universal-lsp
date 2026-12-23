@@ -25,6 +25,9 @@ std::optional<std::string> read_file(const std::filesystem::path& file);
 /// stream when the runtime refuses.
 void use_binary_stdio();
 
+/// Whether a person may be reading stderr.
+bool stderr_is_terminal() noexcept;
+
 } // namespace ulsp::core
 
 #endif // ULSP_ENGINE_CORE_STDIO_HPP

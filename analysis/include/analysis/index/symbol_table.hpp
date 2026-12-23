@@ -125,6 +125,9 @@ public:
     core::CowArray<Sid> doc_sid;
     core::CowArray<float> pr_score;
     core::CowArray<std::uint8_t> flags;
+    /// The first 8 digits of the row's handle (extract::SymbolKey): finds a symbol by its
+    /// handle, and two whose handles start alike, without hashing every key.
+    core::CowArray<std::uint32_t> key_prefix;
 
     static constexpr Row kNoRow = ~Row{0};
 

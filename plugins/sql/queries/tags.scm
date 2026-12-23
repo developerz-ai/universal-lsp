@@ -1,16 +1,16 @@
 ; Authored here: DerekStride/tree-sitter-sql ships no tags.scm.
-; A table, view or type is a class and a column is a field; a function or
+; A table or a view is a struct and a column is a field; a function or
 ; procedure is a function. A table named in FROM / JOIN / REFERENCES is read,
 ; one named by INSERT or UPDATE is written. Indexes define no name here: no
 ; kind fits them.
 (create_table
-  (object_reference name: (identifier) @name)) @definition.class
+  (object_reference name: (identifier) @name)) @definition.struct
 
 (create_view
-  (object_reference name: (identifier) @name)) @definition.class
+  (object_reference name: (identifier) @name)) @definition.struct
 
 (create_materialized_view
-  (object_reference name: (identifier) @name)) @definition.class
+  (object_reference name: (identifier) @name)) @definition.struct
 
 (create_type
   (object_reference name: (identifier) @name)) @definition.type

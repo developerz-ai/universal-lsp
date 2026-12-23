@@ -167,7 +167,7 @@ TEST_F(DamagedCacheTest, AnApplyThatThrowsLeavesTheLiveIndexAsItWas) {
     // The first removal is done when the second turns out impossible.
     EXPECT_THROW(live.apply({}, {"pkg/store.py", "no/such.py"}), core::InvariantError);
     EXPECT_FALSE(live.live());
-    EXPECT_TRUE(live.holds("pkg/store.py"));
+    EXPECT_TRUE(live.model()->file_index("pkg/store.py").has_value());
     EXPECT_GE(live.node_end(), node_end);
     EXPECT_EQ(edges(*live.publish({}, nullptr)), edges(*before));
     // Again, when the apply first has to build its graph from the records.

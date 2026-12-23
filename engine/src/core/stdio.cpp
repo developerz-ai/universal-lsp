@@ -14,6 +14,8 @@
 
 #include <string>
 #include <utility>
+#else
+#include <unistd.h>
 #endif
 
 namespace ulsp::core {
@@ -60,6 +62,14 @@ std::optional<std::string> read_file(const std::filesystem::path& file) {
         return std::nullopt;
     }
     return text;
+}
+
+bool stderr_is_terminal() noexcept {
+#ifdef _WIN32
+    return ::_isatty(_fileno(stderr)) != 0;
+#else
+    return ::isatty(STDERR_FILENO) != 0;
+#endif
 }
 
 void use_binary_stdio() {

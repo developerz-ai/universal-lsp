@@ -22,6 +22,14 @@
 //
 // Driven by ONE owner thread (a CLI verb, the daemon loop, a test), which
 // must not be a worker of the pool. Readers on any thread call `snapshot()`.
+//
+// Whose is what:
+//   - The LiveIndex is the committer's alone: it goes live there in the background,
+//     and may be at that for seconds (`prepare_live`). `core::Confined` hands it to
+//     nobody else.
+//   - What the owner asks of the index between commits (does it hold this path, has it
+//     these facts) is in `held_`, the owner's own, which no background work changes.
+//   - Everything else here is the owner's too; the published snapshot is for all.
 #ifndef ULSP_ENGINE_INDEX_WORKSPACE_INDEX_HPP
 #define ULSP_ENGINE_INDEX_WORKSPACE_INDEX_HPP
 
@@ -31,10 +39,11 @@
 #include "engine/cache/overlay.hpp"
 #include "engine/cache/usage.hpp"
 #include "engine/core/clock.hpp"
+#include "engine/core/confined.hpp"
 #include "engine/core/log.hpp"
 #include "engine/core/snapshot.hpp"
-#include "engine/core/strand.hpp"
 #include "engine/index/extract_job.hpp"
+#include "engine/index/held_files.hpp"
 #include "engine/index/live_index.hpp"
 #include "engine/workspace/workspace.hpp"
 
@@ -56,7 +65,13 @@ namespace ulsp::indexer {
 struct IndexOptions {
     /// The workspace's languages; every snapshot keeps them alive.
     std::shared_ptr<const analysis::parse::LanguageRegistry> registry;
+    /// Runs what a caller waits for: walks, reads, commits, a batch of files up to
+    /// WorkspaceIndex::bulk_batch.
     core::BackgroundPool* pool = nullptr;
+    /// Runs the extraction of larger batches. A process that serves requests gives it
+    /// threads of background priority; beside a build they get a tenth of a core, so
+    /// nothing a request waits for may run there. Null: `pool`.
+    core::BackgroundPool* bulk_pool = nullptr;
     const core::Clock* clock = nullptr;
     /// Null: nothing is logged.
     core::Logger* log = nullptr;
@@ -67,7 +82,7 @@ struct IndexOptions {
     std::optional<std::filesystem::path> cache_dir;
     /// An explicit overlay base (a snapshot, another checkout's cache).
     std::optional<std::filesystem::path> base_dir;
-    /// Look for a linked worktree's main checkout cache as the base.
+    /// Start from another checkout's index when the workspace has none (cache/overlay.hpp).
     bool auto_base = true;
     cache::CacheEnv cache_env;
     /// False: ignore any checkpoint and build from source (`index --rebuild`).
@@ -85,6 +100,8 @@ struct IndexOptions {
     cache::FaultHook checkpoint_fault;
     /// Test seam: makes chosen files' extraction fail (see run_extract_jobs).
     ExtractFault extract_fault;
+    /// Told of each file an integration has read.
+    ExtractProgress progress;
 };
 
 struct LoadReport {
@@ -93,6 +110,8 @@ struct LoadReport {
     Source source = Source::none;
     /// Why a checkpoint was not used ("" when one was, or none existed).
     std::string discarded;
+    /// Why `IndexOptions::base_dir` was not used ("" when it was, or none was given).
+    std::string base_refused;
     /// Languages whose extractor version changed since the checkpoint.
     std::vector<std::string> invalidated_languages;
     /// The checkpoint knew other languages: files they may claim differently were
@@ -122,8 +141,12 @@ struct SettleReport {
 
 class WorkspaceIndex {
 public:
-    /// Checkpoints at most this often while dirty (`maybe_checkpoint`).
+    /// More files than this at once are bulk work (IndexOptions::bulk_pool).
+    static constexpr std::size_t bulk_batch = 256;
+    /// Checkpoints at most this often while dirty (`tend_checkpoint`).
     static constexpr std::chrono::minutes checkpoint_interval{5};
+    /// One that failed, or that a commit called off, begins again after this.
+    static constexpr std::chrono::seconds checkpoint_retry{30};
     /// A checkpoint writes a compacted read model past this share of tombstones.
     static constexpr double compact_on_save = 0.05;
 
@@ -155,8 +178,15 @@ public:
     /// first integration after a warm start is incremental at once. Returns
     /// immediately (the future is ready when it finished; later work on the
     /// committer runs after it anyway). For a long-lived index (daemon, MCP);
-    /// a one-shot verb never needs it.
-    std::future<void> prepare_live();
+    /// a one-shot verb never needs it. Closing the index calls it off.
+    std::shared_future<void> prepare_live();
+
+    /// The committer is being restored: a commit waits for that first.
+    bool preparing() const;
+
+    /// The committer holds its graph and resolver, or is about to: several times
+    /// the memory of the answers alone.
+    bool live() const noexcept { return committer_live_; }
 
     /// Walks the disk against the loaded state once; publishes the pending files.
     void reconcile();
@@ -170,6 +200,11 @@ public:
     /// Demand-driven indexing (ADR 0015): integrates the pending files among
     /// `wanted` now; every other pending file stays pending.
     SettleReport integrate_first(const std::set<std::string, std::less<>>& wanted);
+
+    /// Integrates the pending files that are gone from the disk, and only those: no
+    /// answer may name one, least of all one that was only ever in the checkout this
+    /// index started from. Nothing is parsed.
+    void drop_gone();
 
     /// What a request does first: takes in every change made to the disk before
     /// it, debounced or not, and drops a cache some reader could not decode.
@@ -186,17 +221,22 @@ public:
 
     bool dirty() const noexcept { return dirty_; }
 
-    /// Writes a checkpoint when dirty and a cache directory is set; the
-    /// bytes written, nullopt when nothing was written.
+    /// Writes a checkpoint when dirty and a cache directory is set, or waits for
+    /// the one under way; the bytes written, nullopt when nothing was written.
     std::optional<std::uint64_t> checkpoint();
 
-    /// The checkpoint cadence of a long-lived process (docs/engine/cache.md):
-    /// `checkpoint()` when dirty and either the index is complete while the
-    /// cache on disk is not (readers and reloads start from here), or
-    /// `checkpoint_interval` passed since the last checkpoint written or
-    /// loaded. Never per edit: a checkpoint rebuilds the search and encodes a
-    /// pack, and an agent's edit storm would pay that for every write.
-    std::optional<std::uint64_t> maybe_checkpoint();
+    /// The checkpoint cadence of a long-lived process (docs/engine/cache.md): takes
+    /// in one that ended, or begins one, in the background, when dirty and either
+    /// the index is complete while the cache on disk is not (readers and reloads
+    /// start from here), or `checkpoint_interval` passed since the last checkpoint
+    /// written or loaded. Never per edit: a checkpoint encodes every resolution, and
+    /// an agent's edit storm would pay that for every write. A commit that comes
+    /// before one has read the committer calls it off. Returns at once; whether one
+    /// ended. Throws what made it fail.
+    bool tend_checkpoint();
+
+    /// One was begun, and what it wrote is not taken in yet.
+    bool checkpointing() const noexcept { return writing_.job != nullptr; }
 
     const LoadReport& load_report() const noexcept { return load_; }
 
@@ -242,7 +282,29 @@ public:
     const cache::OverlayBase* base() const noexcept { return base_.get(); }
 
 private:
+    struct CheckpointJob;
+
+    /// What only the committer touches.
+    struct Committer {
+        LiveIndex live;
+        /// The lineage whose search the packs hold (0: none).
+        std::uint64_t stored_search = 0;
+    };
+
+    /// A checkpoint begun: no job, none is.
+    struct Writing {
+        std::shared_ptr<CheckpointJob> job;
+        std::future<cache::Written> written;
+        /// Of a complete index.
+        bool complete = false;
+    };
+
     void load();
+    /// `base_` from `dir`, if there is one and it is usable. When it is not: a warning,
+    /// and the reason returned.
+    std::string open_base(const std::optional<std::filesystem::path>& dir);
+    /// The index of another checkout of this repository to start from (cache/overlay.hpp).
+    std::optional<std::filesystem::path> another_checkout() const;
     /// Takes the cheap part of a checkpoint (meta, file table) now; keeps
     /// the reader for `load_answers`.
     void open_head(std::unique_ptr<cache::CheckpointReader> reader, LoadReport::Source source);
@@ -255,6 +317,10 @@ private:
     /// Publishes the current status; rebuilds the snapshot body only when
     /// `rebuilt` (files were integrated), else shares the published one.
     void publish(bool rebuilt);
+    /// `publish(false)` when the workspace moved past `before`, or leaves out other files.
+    void publish_since(workspace::Epoch before);
+    /// The status to publish: the pending files and what the workspace says of itself.
+    IndexStatus status();
     /// Adds what the workspace saw change since the last call to the pending files.
     void absorb();
     FactsLookup lookup() const;
@@ -268,12 +334,22 @@ private:
     /// Nothing the opened cache said is used from here on: back to an empty index
     /// with every file pending. The overlay base goes too unless `keep_base`.
     void discard_cache(const std::string& why, bool keep_base = false);
+    /// Begins a checkpoint of the index as it is; `writer` runs its last part.
+    void begin_checkpoint(core::BackgroundPool& writer);
+    void read_committer(const std::shared_ptr<CheckpointJob>& job);
+    static void write(CheckpointJob& job);
+    /// Waits for the one begun; the bytes it wrote. Throws what made it fail,
+    /// `Cancelled` when a commit called it off: the index is dirty again then.
+    std::uint64_t end_checkpoint();
+    /// Calls it off unless it has read the committer already.
+    void overtake_checkpoint();
+    /// Applies a commit, after calling off a checkpoint it would tear.
+    ApplyStats commit(const std::vector<std::shared_ptr<FileRecord>>& upserts,
+                      const std::vector<std::string>& removals);
+    /// Whatever runs on the committer for later is not wanted any more.
+    void call_off();
     /// `discard_cache`, once a reader reported an entry that does not decode.
     void discard_rejected();
-
-    /// Runs `fn` on the committer strand and waits for it.
-    template <class F>
-    void on_committer(F&& fn);
 
     std::filesystem::path root_;
     IndexOptions options_;
@@ -291,7 +367,10 @@ private:
     bool languages_moved_ = false;
     workspace::FileTable seed_;
     std::unique_ptr<workspace::Workspace> ws_;
-    LiveIndex live_;
+    /// `ws_->left_out()` at that version of it.
+    std::shared_ptr<const workspace::LeftOutReport> left_out_;
+    std::uint64_t left_out_version_ = 0;
+    HeldFiles held_;
     std::uint64_t epoch_ = 0;
     std::uint64_t sequence_ = 0;
     /// The workspace epoch up to which its changes are in `pending_`.
@@ -309,6 +388,8 @@ private:
     std::vector<cache::FactsSegment> segments_;
     cache::PackIndex packs_;
     cache::Written last_written_;
+    Writing writing_;
+    std::chrono::steady_clock::time_point checkpoint_not_before_{};
     /// When the cache on disk last matched this index: written, or loaded warm.
     std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;
     /// The cache on disk is a complete, current checkpoint of this workspace.
@@ -318,26 +399,15 @@ private:
     std::shared_ptr<DecodeHealth> health_ = std::make_shared<DecodeHealth>();
     std::uint64_t discards_ = 0;
     ExtractCounters counters_;
+    /// `prepare_live`, until it finished.
+    std::shared_future<void> prepared_;
+    std::stop_source stop_preparing_;
+    bool committer_live_ = false;
     /// The trees of the files edited last: their next save reparses incrementally.
     RecentTrees recent_trees_;
     core::Published<IndexSnapshot> published_;
-    core::Strand committer_; // last: drained before the state it mutates dies
+    core::Confined<Committer> committer_; // last: drained before what its work uses dies
 };
-
-template <class F>
-inline void WorkspaceIndex::on_committer(F&& fn) {
-    std::promise<void> done;
-    auto finished = done.get_future();
-    committer_.post([&fn, &done] {
-        try {
-            fn();
-            done.set_value();
-        } catch (...) {
-            done.set_exception(std::current_exception());
-        }
-    });
-    finished.get();
-}
 
 } // namespace ulsp::indexer
 

@@ -2,6 +2,22 @@ ulsp_add_test(engine_error_test
     SOURCES error_test.cpp
     LINK    ulsp::engine)
 
+ulsp_add_test(engine_count_test
+    SOURCES count_test.cpp
+    LINK    ulsp::engine)
+
+ulsp_add_test(engine_beneath_test
+    SOURCES beneath_test.cpp
+    LINK    ulsp::engine)
+
+ulsp_add_test(engine_units_test
+    SOURCES units_test.cpp
+    LINK    ulsp::engine)
+
+ulsp_add_test(engine_utf8_test
+    SOURCES utf8_test.cpp
+    LINK    ulsp::engine)
+
 ulsp_add_test(engine_owned_file_test
     SOURCES owned_file_test.cpp
     LINK    ulsp::engine)
@@ -33,6 +49,11 @@ ulsp_add_test(engine_cancel_test
 
 ulsp_add_test(engine_strand_test
     SOURCES strand_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+
+ulsp_add_test(engine_confined_test
+    SOURCES confined_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
 

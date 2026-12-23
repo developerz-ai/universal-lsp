@@ -9,6 +9,7 @@
 #include "engine/install/plugin_tree.hpp"
 #include "engine/plugin/registry.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -33,6 +34,11 @@ struct Fetched {
 /// `IoError` (fetch) or `IntegrityError` (not an archive of that commit).
 Fetched fetch_tree(const PluginEnv& env, const std::string& git, const std::string& ref);
 
+/// What becomes of a tree whose plugin is for another version of ulsp. One that is already
+/// pinned is kept: its bytes are the pinned ones, and the store lacking it would stop every
+/// change to the pins beside it.
+enum class OtherEngine : std::uint8_t { refuse, keep };
+
 /// A fetched tree in a staging directory of the store. Constructing it writes
 /// the files, proves the disk holds exactly them, and loads the plugin; the
 /// archive's bytes are then let go — only the commit, the hash and the loaded
@@ -41,7 +47,11 @@ Fetched fetch_tree(const PluginEnv& env, const std::string& git, const std::stri
 class Staged {
 public:
     /// `origin` names the source (`<git>@<commit>`) in errors.
-    Staged(const PluginEnv& env, std::string origin, Fetched fetched);
+    Staged(const PluginEnv& env, std::string origin, Fetched fetched,
+           OtherEngine other = OtherEngine::refuse);
+
+    /// Why this ulsp does not load a tree that was kept: it has no name(), version() or plugin().
+    const std::optional<plugin::EngineRefused>& refused() const noexcept { return refused_; }
 
     const std::string& name() const noexcept { return report_.name; }
 
@@ -72,6 +82,7 @@ private:
     std::filesystem::path tree_;
     plugin::CheckReport report_;
     std::optional<plugin::Plugin> plugin_;
+    std::optional<plugin::EngineRefused> refused_;
 };
 
 } // namespace ulsp::install

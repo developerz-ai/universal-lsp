@@ -31,13 +31,13 @@ namespace ulsp::workspace {
 
 enum FileFlag : std::uint8_t {
     file_deleted = 1U << 0,       // a tombstone
-    file_node_only = 1U << 1,     // too large to parse, minified or generated
+    file_node_only = 1U << 1,     // too large to parse, or minified
     file_deprioritized = 1U << 2, // config `deprioritize`: background even when changed
 };
 
 struct Content {
     core::Hash128 hash;
-    bool generated = false; // workspace/defaults.hpp `looks_generated`
+    bool minified = false; // workspace/defaults.hpp `looks_minified`
     /// `looks_binary`: not hashed (`hash` is zero) and never entered in a table.
     bool binary = false;
 };

@@ -39,7 +39,13 @@ struct MarkerRead {
 
 MarkerRead read_marker(const std::filesystem::path& root);
 
-/// What makes an index usable (ADR 0014): present, readable, `complete`.
+/// ", written by ulsp 0.7.0 for the cache <dir>" when `marker` speaks of another
+/// cache than `cache_dir`; else "". Each version keeps its own cache and the last
+/// `init` or `sync` writes the marker: "complete" is then about that one.
+std::string other_writer(const Marker& marker, const std::filesystem::path& cache_dir);
+
+/// What makes an index usable (ADR 0014): present, readable, `complete`. Usable to
+/// the version that wrote it: another one has a cache of its own, or none yet.
 inline bool usable(const MarkerRead& read) {
     return read.marker && read.marker->complete;
 }

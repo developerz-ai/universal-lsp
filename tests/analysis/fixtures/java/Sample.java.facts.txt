@@ -14,7 +14,10 @@ ref inherit Base @10:29-10:33 in=Circle
 ref inherit Shape @10:45-10:50 in=Circle
 ref write radius @14:14-14:20 in=Circle.Circle recv=this rtype=Circle
 ref decorate Override @17:6-17:14 in=Circle.area
+ref read Math @19:16-19:20 in=Circle.area
 ref read PI @19:21-19:23 in=Circle.area recv=Math
+ref read radius @19:26-19:32 in=Circle.area
+ref read radius @19:35-19:41 in=Circle.area
 ref type List @22:19-22:23 in=Circle.many
 ref type Shape @22:24-22:29 in=Circle.many
 ref type List @23:9-23:13 in=Circle.many

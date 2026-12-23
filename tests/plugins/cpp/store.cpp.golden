@@ -12,10 +12,11 @@ L28 TEST
 language cpp
 def module app @6:1-26:2 name@6:11-6:14 sig="namespace app"
   def class app::Store @8:1-15:2 name@8:7-8:12 sig="class Store : public Base"
-    def function app::Store::size @10:17-10:29 name@10:17-10:21 sig="size() const"
-    def function app::Store::open @11:18-11:47 name@11:18-11:22 type=Store sig="open(const std::string& path)"
-  def method app::Store::size @17:1-19:2 name@17:12-17:16 sig="int Store::size() const"
-  def method app::Store::open @21:1-24:2 name@21:14-21:18 type=Store sig="Store Store::open(const std::string& path)"
+    def method app::Store::size @10:17-10:29 name@10:17-10:21 vis=public sig="size() const"
+    def method app::Store::open @11:18-11:47 name@11:18-11:22 vis=public type=Store sig="open(const std::string& path)"
+    def field app::Store::count_ @14:5-14:20 name@14:9-14:15 vis=private sig="int count_ = 0;"
+  def method app::Store::size#1 @17:1-19:2 name@17:12-17:16 sig="int Store::size() const"
+  def method app::Store::open#1 @21:1-24:2 name@21:14-21:18 type=Store sig="Store Store::open(const std::string& path)"
 def function TEST @28:1-31:2 name@28:1-28:5 sig="TEST(StoreTest, OpensEmpty)"
 ref inherit Base @8:22-8:26 in=app::Store
 ref type Store @11:12-11:17 in=app::Store
@@ -43,3 +44,4 @@ store.cpp:app::Store -references[resolved]-> store.cpp:app::Store
 store.cpp:app::Store::open -defines[resolved]-> store.cpp:app::Store::open
 store.cpp:app::Store::open -references[resolved]-> store.cpp:app::Store
 store.cpp:app::Store::size -defines[resolved]-> store.cpp:app::Store::size
+store.cpp:app::Store::size -reads[resolved]-> store.cpp:app::Store::count_

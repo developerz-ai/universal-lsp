@@ -2,16 +2,23 @@
 // owner and qualified name.
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
+#include "cpp_access.hpp"
+#include "cpp_regions.hpp"
 #include "def_attributes.hpp"
+#include "doc_comments.hpp"
+#include "engine/core/one_line.hpp"
 #include "interner.hpp"
 #include "java_parameters.hpp"
 #include "ruby_functions.hpp"
 #include "rust_attributes.hpp"
+#include "rust_macro_items.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <span>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -61,7 +68,7 @@ static std::string one_line(std::string_view text) {
 }
 
 // Document order, outermost first; one per name span.
-void Collector::keep_defs(Rows& rows) {
+void Collector::keep_defs(Rows& rows, bool c_family) {
     // On a tie (same node from tags.scm and the facts query) the tags.scm
     // match comes first; among the facts query's, stable keeps match order.
     std::ranges::stable_sort(defs_, [](const RawDef& a, const RawDef& b) {
@@ -70,10 +77,18 @@ void Collector::keep_defs(Rows& rows) {
                std::make_tuple(ts_node_start_byte(b.node), ~ts_node_end_byte(b.node),
                                ts_node_start_byte(b.name), b.setter, b.from_rules);
     });
+    const auto guard = c_family ? include_guard(source_) : std::string_view{};
     for (auto& d : defs_) {
         if (d.route != nullptr) {
             rows.kept.push_back(&d); // named by what it serves, not by a node
             continue;
+        }
+        if ((d.until && ts_node_start_byte(d.node) > until_) || no_defs_.contains(d.node.id)) {
+            continue;
+        }
+        if (d.kind == DefKind::macro && !guard.empty() &&
+            parse::node_text(d.name, source_) == guard) {
+            continue; // an include guard defines nothing anybody uses
         }
         // `attr_accessor :realm` defines `realm` and `realm=` on one name.
         const auto key = span_key(d.name) | (d.setter ? std::uint64_t{1} << 63U : 0U);
@@ -97,15 +112,51 @@ void Collector::keep_defs(Rows& rows) {
                 k.qualifier = d.qualifier;
                 k.qualifier_more = d.qualifier_more;
                 k.qualifier_at = d.qualifier_at;
+                k.qualifier_end = d.qualifier_end;
                 k.absolute = d.absolute;
                 k.prefix = d.prefix;
                 k.targets = d.targets;
             }
-            if (d.from_rules && !k.from_rules) {
-                k.kind = d.kind; // the language's rules know better than generic tags.scm
-                k.from_rules = true;
+            // The language's rules know better than generic tags.scm.
+            const bool better = d.from_rules == k.from_rules
+                                    ? def_kind_rank(d.kind) > def_kind_rank(k.kind)
+                                    : d.from_rules;
+            if (better) {
+                k.kind = d.kind;
+                k.from_rules = d.from_rules;
             }
         }
+    }
+}
+
+/// A line the C preprocessor reads: `#define X`.
+static bool is_directive(TSNode node) {
+    return std::string_view(ts_node_type(node)).starts_with("preproc_");
+}
+
+/// `API void f();` starts at its `API`, which the tree has not: only what is on its line,
+/// or on the one before, is its own.
+static void with_macros(Range& at, std::span<const parse::MacroSpan> macros,
+                        std::string_view source) {
+    auto next = std::ranges::upper_bound(macros, at.bytes.begin, {}, &parse::MacroSpan::begin);
+    while (next != macros.begin()) {
+        const auto macro = *--next;
+        if (macro.end > at.bytes.begin) {
+            return;
+        }
+        const auto between = source.substr(macro.end, at.bytes.begin - macro.end);
+        if (between.find_first_not_of(" \t\r\n") != std::string_view::npos) {
+            return; // nearly always, at once: the macro may be the whole file away
+        }
+        const auto lines = std::ranges::count(between, '\n');
+        if (lines > 1) {
+            return;
+        }
+        const auto line = source.substr(0, macro.begin).rfind('\n');
+        at.bytes.begin = macro.begin;
+        at.start_line -= static_cast<std::uint32_t>(lines);
+        at.start_col =
+            macro.begin - static_cast<std::uint32_t>(line == std::string_view::npos ? 0 : line + 1);
     }
 }
 
@@ -121,24 +172,117 @@ static Span rust_item_block(TSNode item, TSNode owner) {
     return {};
 }
 
+/// The innermost block of a C or C++ body around `item`, below the body of `owner`, its
+/// parent definition's node: all that sees it. Empty for an item in none.
+static Span c_item_block(TSNode item, TSNode owner) {
+    for (auto up = parse::parent_of(item); !ts_node_is_null(up) && !ts_node_eq(up, owner);
+         up = parse::parent_of(up)) {
+        if (std::string_view(ts_node_type(up)) == "compound_statement") {
+            return ts_node_eq(parse::parent_of(up), owner)
+                       ? Span{}
+                       : Span{ts_node_start_byte(up), ts_node_end_byte(up)};
+        }
+    }
+    return {};
+}
+
+/// C++: a function its class declares is a method, body or none; a friend is not the
+/// class's.
+static bool cpp_member_function(TSNode function) {
+    for (auto up = parse::parent_of(function); !ts_node_is_null(up); up = parse::parent_of(up)) {
+        const std::string_view type = ts_node_type(up);
+        if (type == "friend_declaration" || type == "field_declaration_list") {
+            return type == "field_declaration_list";
+        }
+    }
+    return false;
+}
+
+/// `load = function load() {}`, `const Row = memo(function Row() {})`: the name of a
+/// function or class expression is seen in it alone, and one named as what holds it
+/// is that definition. `outer`'s node ends where a plain value does. So is YAML's
+/// `defaults: &defaults`.
+static bool names_its_holder(TSNode node, DefKind outer_kind, TSNode outer) {
+    const std::string_view type = ts_node_type(node);
+    if (type == "anchor") {
+        return outer_kind == DefKind::variable;
+    }
+    return (type == "function_expression" || type == "generator_function" || type == "class") &&
+           (holds_value(outer_kind) || ts_node_end_byte(node) == ts_node_end_byte(outer));
+}
+
+/// C and C++: `struct S { int x; } s, *p;` writes a type out and declares two variables of
+/// it. `node` is that type, with a name of its own, and `holder` the declaration.
+static bool written_in(TSNode node, TSNode holder) {
+    return std::string_view(ts_node_type(node)).ends_with("_specifier") &&
+           ts_node_eq(ts_node_child_by_field_name(holder, "type", 4), node);
+}
+
+/// C: a `typedef` gives the struct, union or enum `node` defines the name it has here
+/// (modifier::typedef_).
+static bool c_typedef_name(TSNode node, std::string_view name, std::string_view source) {
+    if (std::string_view(ts_node_type(node)) == "type_definition") {
+        return true; // `typedef struct { ... } pair;`
+    }
+    const auto up = parse::parent_of(node);
+    if (ts_node_is_null(up) || std::string_view(ts_node_type(up)) != "type_definition") {
+        return false;
+    }
+    for (const TSNode child : parse::named_children(up)) {
+        if (std::string_view(ts_node_type(child)) == "type_identifier" &&
+            parse::node_text(child, source) == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     auto& defs = f.defs;
+    const bool c_family = f.language == "c" || f.language == "cpp";
     std::pmr::vector<std::uint32_t> stack(scratch_);
     auto& ordinals = rows.ordinals;
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
     std::pmr::unordered_set<std::uint32_t> module_functions(scratch_); // Ruby: where each starts
+    CppAccess access(source_);
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
+    const DocContext doc_context{
+        .first_text = first_text(source_),
+        .other = [&](TSNode node) { return rows.by_node_span.contains(span_key(node)); },
+        .attribute = [&](TSNode node) -> std::optional<Span> {
+            const auto at = doc_attributes_.find(span_key(node));
+            return at == doc_attributes_.end() ? std::nullopt : std::optional(at->second);
+        }};
+    // `int a, b;` is one node with one doc. Its definitions follow each other (keep_defs).
+    std::uint64_t asked = 0; // span_key of the last node looked above, no node's at first
+    Span above;
     for (std::uint32_t i = 0; i < rows.kept.size(); ++i) {
+        parse::TimeLimit::check();
         const RawDef& d = *rows.kept[i];
         rows.ranges.push_back(d.section ? section_range(d.node) : range_of(d.node));
+        if (d.kind != DefKind::module) {
+            with_macros(rows.ranges.back(), rows.macros, source_);
+        }
         // Several names on one node are siblings (`int a, b;`, `case red,
         // green`), unless they spell one path (`namespace a::b`).
+        const auto sibling = [&](std::uint32_t k) {
+            return !d.path && ts_node_eq(rows.kept[k]->node, d.node);
+        };
+        // An alias holds nothing: `typedef struct shape { ... } shape_t;` declares `shape`
+        // beside `shape_t`, and the fields of `typedef struct { ... } a, *b;` are `a`'s.
+        const bool alias = d.kind == DefKind::type && d.route == nullptr &&
+                           std::string_view(ts_node_type(d.node)) == "type_definition";
         while (!stack.empty() && (!contains(rows.ranges[stack.back()].bytes, d.node) ||
-                                  (!d.path && ts_node_eq(rows.kept[stack.back()]->node, d.node)))) {
+                                  (!alias && sibling(stack.back())))) {
             stack.pop_back();
         }
-        const auto around = stack.empty() ? kNone : rows.emitted[stack.back()];
+        // Nor does a variable or a field hold the type it is declared with.
+        const bool beside =
+            !stack.empty() &&
+            (alias ? sibling(stack.back()) : written_in(d.node, rows.kept[stack.back()]->node));
+        const auto held = stack.size() - (beside ? 1 : 0);
+        const auto around = held == 0 ? kNone : rows.emitted[stack[held - 1]];
         if (d.route != nullptr) {
             unnamed[i] = !stack.empty() && unnamed[stack.back()];
             stack.push_back(i);
@@ -152,16 +296,31 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         while (d.member && parent != kNone && !owns_members(defs.kind[parent])) {
             parent = defs.parent[parent];
         }
-        if (!d.member) {
+        std::string name_text(parse::node_text(d.name, source_).substr(d.name_at));
+        if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
+            names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
+            rows.emitted_count.push_back(1);
+            rows.emitted.push_back(around);
+            continue;
+        }
+        if (!d.member && !alias) {
             stack.push_back(i); // what is written in a member's declaration stays around's
         }
+        const auto kind = d.kind == DefKind::function && f.language == "cpp" && parent != kNone &&
+                                  names_type(defs.kind[parent]) && cpp_member_function(d.node)
+                              ? DefKind::method
+                              : d.kind;
 
-        std::string name_text(parse::node_text(d.name, source_).substr(d.name_at));
         name_text += d.setter ? d.rules->setter_suffix : std::string{};
+        name_text = core::one_line(std::move(name_text)); // a quoted name can hold anything
         const StrRef name = intern(name_text);
         auto owner = ts_node_is_null(d.qualifier)
                          ? std::string_view{}
                          : parse::node_text(d.qualifier, source_).substr(d.qualifier_at);
+        if (d.qualifier_end != 0) {
+            const auto begin = ts_node_start_byte(d.qualifier);
+            owner = source_.substr(begin, d.qualifier_end - begin);
+        }
         const bool rooted = !d.rules->qualifier.empty() && owner.starts_with(d.rules->qualifier);
         if (rooted) {
             owner.remove_prefix(d.rules->qualifier.size()); // Ruby `class ::A::B`
@@ -170,8 +329,13 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         while (named != kNone && defs.kind[named] == DefKind::route) {
             named = defs.parent[named];
         }
-        std::string q(named != kNone && !d.absolute && !rooted ? f.str(defs.qualified_name[named])
-                                                               : std::string_view{});
+        if (d.kind == DefKind::macro && is_directive(d.node)) {
+            named = kNone; // the preprocessor knows no scope: `X` in a namespace is `X`
+        }
+        const bool under = named != kNone && !d.absolute && !rooted;
+        std::string q(under ? f.str(defs.qualified_name[named]) : std::string_view{});
+        // Between `q` and what follows it: a qualifier's own is the language's.
+        const auto* joint = &d.rules->joint(under ? defs.kind[named] : DefKind::class_);
         if (d.prefix) {
             std::string outer(parse::node_text(d.qualifier, source_).substr(d.qualifier_at));
             if (!q.empty()) {
@@ -181,11 +345,15 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             q = std::move(outer);
         } else if (!ts_node_is_null(d.qualifier)) {
             if (!q.empty()) {
-                q += d.rules->qualifier;
+                q += *joint;
             }
             q += owner;
+            joint = &d.rules->qualifier;
         }
         auto head = head_attributes(d.node, d.name, source_, *d.rules);
+        if (f.language == "cpp" && parent != kNone && owns_members(defs.kind[parent])) {
+            head.visibility = access.of(d.node);
+        }
         if (f.language == "ruby") {
             if (d.kind == DefKind::module) {
                 ruby_module_functions(d.node, source_, module_functions);
@@ -194,15 +362,21 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 head.modifiers = static_cast<std::uint16_t>(head.modifiers | modifier::static_);
             }
         }
+        const bool look = d.doc.empty() && !d.positional;
+        if (look && span_key(d.node) != asked) {
+            asked = span_key(d.node);
+            above = doc_above(d.node, source_, doc_context);
+        }
+        const auto doc = look ? above : d.doc;
         const auto emit = [&](TSNode extra) {
             auto qualified = name;
             if (!q.empty() || !ts_node_is_null(d.arguments)) {
                 std::string full = q;
                 if (!ts_node_is_null(extra)) {
-                    full += d.rules->qualifier;
+                    full += *joint;
                     full += parse::node_text(extra, source_);
                 }
-                full += full.empty() ? std::string_view{} : std::string_view(d.rules->qualifier);
+                full += full.empty() ? std::string_view{} : std::string_view(*joint);
                 full += name_text;
                 full += ts_node_is_null(d.arguments)
                             ? std::string{}
@@ -211,20 +385,20 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                     unnamed[i] = true;
                     return;
                 }
-                qualified = intern(full);
+                qualified = intern(core::one_line(std::move(full)));
             }
-            const auto key = definition_key(qualified, d.kind);
+            const auto key = definition_key(qualified, kind);
             if (d.member && !members.insert(key).second) {
                 return; // Ruby's `@radius = 2` after `@radius = 1`: the first declares it
             }
-            defs.kind.push_back(d.kind);
+            defs.kind.push_back(kind);
             rows.def_nodes.push_back(d.node);
             defs.name.push_back(name);
             defs.qualified_name.push_back(qualified);
             defs.range.push_back(rows.ranges[i]);
             defs.name_range.push_back(range_of(d.name, d.name_at));
             defs.signature.push_back(signature_span(d.node, d.name, source_));
-            defs.doc.push_back(d.doc);
+            defs.doc.push_back(doc);
             defs.visibility.push_back(d.positional ? Visibility::public_ : head.visibility);
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
@@ -234,17 +408,31 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::conditional);
             }
-            if (const auto moved = f.language == "rust" && d.kind == DefKind::module
-                                       ? rust_relocated(d.node, source_)
-                                       : RustPath::none;
-                moved != RustPath::none) {
+            const auto moved = f.language == "rust" && d.kind == DefKind::module
+                                   ? rust_relocated(d.node, source_)
+                                   : std::nullopt;
+            if (moved) {
                 defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::relocated |
-                                               (moved == RustPath::beside ? modifier::beside : 0U));
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::relocated);
+            }
+            if (f.language == "rust" && (d.kind == DefKind::module || d.kind == DefKind::macro) &&
+                rust_exported(d.node, source_)) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::exported);
+            }
+            if (f.language == "rust" && d.kind == DefKind::macro &&
+                rust_writes_no_item(d.node, source_)) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::inert);
             }
             if (d.handed) {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::handed);
+            }
+            if (f.language == "c" && names_type(kind) && kind != DefKind::type &&
+                c_typedef_name(d.node, name_text, source_)) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::typedef_);
             }
             // Kotlin: any `fun R.m()`, its receiver spelled by @receiver where one
             // name says it (plugins/kotlin/queries/facts.scm).
@@ -254,13 +442,14 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::receiver);
             }
-            defs.receiver.push_back(ts_node_is_null(d.receiver)
+            defs.receiver.push_back(moved ? intern(*moved)
+                                    : ts_node_is_null(d.receiver)
                                         ? StrRef{}
                                         : intern(parse::node_text(d.receiver, source_)));
-            if (f.language == "rust") {
-                defs.block.push_back(
-                    rust_item_block(d.node, parent == kNone ? TSNode{} : rows.def_nodes[parent]));
-            }
+            const auto outer = parent == kNone ? TSNode{} : rows.def_nodes[parent];
+            defs.block.push_back(f.language == "rust"          ? rust_item_block(d.node, outer)
+                                 : c_family && parent != kNone ? c_item_block(d.node, outer)
+                                                               : Span{});
             if (f.language == "java") {
                 defs.static_parameters.push_back(
                     d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0

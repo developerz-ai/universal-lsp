@@ -29,6 +29,21 @@
 
 namespace ulsp::cache {
 
+/// 29: SEARCH says of each term how many doc comments have it, and how many there are.
+/// 28: the first digits of every symbol's handle, a column of VIEW
+///     (engine/index/handles.hpp). Where a file's snippets are, and
+///     the language of each, in FACTS entries.
+/// 27: cpp.macro_makes, cpp.handed and cpp.given in FACTS entries: which macros make
+///     another name of what they are given, and which names are given to one.
+///     MacroForm::unread. The kinds of a definition are renumbered and more (ADR
+///     0025): FACTS entries and VIEW store them as numbers. modifier::typedef_.
+/// 26: SEARCH begins with the rows and the live rows of the table it was saved for,
+///     which may be an earlier version of the one in VIEW.
+/// 25: candidate edges in sets, each stored once, in VIEW (engine/index/candidate_sets.hpp:
+///     a packed edge record has no candidate count, three sections hold the sets) and in
+///     RESOLVE.
+/// 24: cpp.macro_form and cpp.macro_def in FACTS entries: what each `#define` and
+///     `#undef` does, and which definition it is. C files have the C++ columns.
 /// 23: no layout change. .csproj, Directory.Build.props and .targets are resolver
 ///     config (C# compilation projects); a cache written before holds them as
 ///     files of no language that a warm start never reads again.
@@ -40,7 +55,7 @@ namespace ulsp::cache {
 /// 21: cpp.hidden.type in FACTS entries (the types of C++ fields),
 ///     imports.conditional (a Rust `use` under `#[cfg]`), imports.restriction
 ///     (the module of a Rust `pub(super) use`), imports.bound_visible (a
-///     Python name declared `global` or `nonlocal`) and refs.singleton (a Ruby
+///     Python name declared `global` or `nonlocal`) and refs.mixin (a Ruby
 ///     `extend M` of the class around), and routes (which
 ///     function serves one).
 /// 20: cpp.arity.shape and cpp.angled in FACTS entries, the `defines` edge kind.
@@ -53,7 +68,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 23;
+inline constexpr std::uint32_t ulix_format = 29;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

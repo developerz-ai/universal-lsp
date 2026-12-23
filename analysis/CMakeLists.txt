@@ -16,12 +16,18 @@ add_library(ulsp_analysis
     src/extract/collector_imports.cpp
     src/extract/collector_locals.cpp
     src/extract/collector_refs.cpp
+    src/extract/cpp_access.cpp
+    src/extract/cpp_arguments.cpp
     src/extract/cpp_arity.cpp
+    src/extract/cpp_given.cpp
     src/extract/cpp_locals.cpp
+    src/extract/cpp_macro_bodies.cpp
+    src/extract/cpp_preprocessor.cpp
     src/extract/cpp_regions.cpp
     src/extract/cpp_receivers.cpp
     src/extract/cpp_scopes.cpp
     src/extract/cpp_types.cpp
+    src/extract/cpp_uses.cpp
     src/extract/rails_routes.cpp
     src/extract/roles.cpp
     src/extract/route_names.cpp
@@ -31,6 +37,8 @@ add_library(ulsp_analysis
     src/extract/collector_routes.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
+    src/extract/doc_comments.cpp
+    src/extract/doc_text.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
     src/extract/file_facts.cpp
@@ -38,9 +46,14 @@ add_library(ulsp_analysis
     src/extract/java_switch.cpp
     src/extract/nested_spans.cpp
     src/extract/lexical_hints.cpp
+    src/extract/line_comments.cpp
     src/extract/type_parameters.cpp
     src/extract/rules_from_plugin.cpp
     src/extract/rust_attributes.cpp
+    src/extract/rust_macro_items.cpp
+    src/extract/rust_macro_names.cpp
+    src/extract/rust_path_refs.cpp
+    src/extract/rust_tokens.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
@@ -52,6 +65,7 @@ add_library(ulsp_analysis
     src/graph/materializer.cpp
     src/graph/owner_kinds.cpp
     src/graph/vocabulary.cpp
+    src/index/beside_code.cpp
     src/index/interval_index.cpp
     src/index/symbol_table.cpp
     src/parse/extraction_query.cpp
@@ -61,22 +75,33 @@ add_library(ulsp_analysis
     src/parse/language_registry.cpp
     src/parse/plugin_languages.cpp
     src/parse/leading_runs.cpp
+    src/parse/local_captures.cpp
+    src/parse/local_names.cpp
+    src/parse/pattern_fields.cpp
     src/parse/locals.cpp
     src/parse/lua_pattern.cpp
     src/parse/parent_cache.cpp
+    src/parse/siblings.cpp
     src/parse/parser_pool.cpp
+    src/parse/prefix_macros.cpp
     src/parse/query_predicates.cpp
     src/parse/query_runner.cpp
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp
+    src/parse/time_limit.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/cpp_declarations.cpp
     src/resolve/cpp_directives.cpp
     src/resolve/cpp_answers.cpp
+    src/resolve/cpp_bare.cpp
+    src/resolve/cpp_blocks.cpp
+    src/resolve/cpp_given.cpp
     src/resolve/cpp_branches.cpp
     src/resolve/cpp_entities.cpp
     src/resolve/cpp_lookup.cpp
+    src/resolve/cpp_macros.cpp
+    src/resolve/c_scopes.cpp
     src/resolve/cpp_names.cpp
     src/resolve/cpp_overloads.cpp
     src/resolve/cpp_bases.cpp
@@ -97,25 +122,38 @@ add_library(ulsp_analysis
     src/resolve/kotlin_members.cpp
     src/resolve/extensions.cpp
     src/resolve/lookup.cpp
+    src/resolve/outcome.cpp
     src/resolve/paths.cpp
+    src/resolve/cargo_crates.cpp
+    src/resolve/cargo_manifest.cpp
     src/resolve/csharp_projects.cpp
     src/resolve/msbuild.cpp
     src/resolve/msbuild_items.cpp
+    src/resolve/toml.cpp
     src/resolve/xml.cpp
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp
+    src/resolve/module_names.cpp
+    src/resolve/proven_bases.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
     src/resolve/reexports.cpp
+    src/resolve/resolve_file.cpp
     src/resolve/resolver.cpp
+    src/resolve/resolver_configs.cpp
     src/resolve/reverse_names.cpp
+    src/resolve/ruby_ancestors.cpp
     src/resolve/ruby_constants.cpp
     src/resolve/routes.cpp
     src/resolve/ruby_methods.cpp
+    src/resolve/rust_kinds.cpp
     src/resolve/rust_names.cpp
     src/resolve/rust_macro_blocks.cpp
+    src/resolve/rust_macros.cpp
+    src/resolve/rust_layout.cpp
     src/resolve/rust_modules.cpp
+    src/resolve/rust_moved.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
     src/resolve/rust_uses.cpp
@@ -127,7 +165,9 @@ add_library(ulsp_analysis
     src/search/bm25.cpp
     src/search/fuzzy.cpp
     src/search/prefix.cpp
+    src/search/hit_lists.cpp src/search/query_meaning.cpp
     src/search/query_parse.cpp
+    src/search/question.cpp
     src/search/symbol_search.cpp
     src/search/trigram.cpp
     src/support/strings.cpp
@@ -138,8 +178,10 @@ add_library(ulsp_analysis
     src/types/conditions.cpp
     src/types/conflicts.cpp
     src/types/declarations.cpp
+    src/types/decorators.cpp
     src/types/declarators.cpp
     src/types/diagnostics.cpp
+    src/types/doc_types.cpp
     src/types/expressions.cpp
     src/types/extensions.cpp
     src/types/generalize.cpp

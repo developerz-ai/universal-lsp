@@ -2,7 +2,7 @@ language python
 def constant MAX_SIZE @6:1-6:14 name@6:1-6:9 sig="MAX_SIZE = 10"
 def class Shape @9:1-20:19 name@9:7-9:12 sig="class Shape(Base):" doc="\"\"\"A shape.\"\"\""
   def method Shape.__init__ @12:5-13:25 name@12:9-12:17 sig="def __init__(self, name: str):"
-  def method Shape.unit @16:5-17:29 name@16:9-16:13 mods=static sig="def unit() -> \"Shape\":"
+  def method Shape.unit @16:5-17:29 name@16:9-16:13 mods=static type=Shape sig="def unit() -> \"Shape\":"
   def method Shape._area @19:5-20:19 name@19:9-19:14 vis=private sig="def _area(self) -> float:"
 def function load @23:1-25:25 name@23:11-23:15 mods=async type=Coroutine sig="async def load(path: str) -> List[Shape]:"
 def function test_load @28:1-30:31 name@28:5-28:14 sig="def test_load():"
@@ -20,17 +20,22 @@ ref import Opt @3:38-3:41
 ref import Base @4:21-4:25
 ref inherit Base @9:13-9:17 in=Shape
 ref type str @12:30-12:33 in=Shape.__init__
+ref write name @13:14-13:18 in=Shape.__init__ recv=?own rtype=Shape
 ref decorate staticmethod @15:6-15:18 in=Shape
 ref call Shape @17:16-17:21 in=Shape.unit
 ref type float @19:24-19:29 in=Shape._area
 ref type str @23:22-23:25 in=load
+ref read List @23:30-23:34 in=load
 ref type Shape @23:35-23:40 in=load
+ref read path @24:15-24:19 in=load recv=os
 ref call join @24:20-24:24 in=load recv=os.path rpath=os . path
 ref call Shape @25:13-25:18 in=load
 ref call load @29:14-29:18 in=test_load
 ref call size @30:15-30:19 in=test_load recv=np
+ref read Shape @35:9-35:14 in=TestShape.test_unit
 ref call unit @35:15-35:19 in=TestShape.test_unit recv=Shape
 bind name: str in=Shape.__init__
+bind name: str in=Shape
 bind path: str in=load
 import "os" @1:1-1:10 names=os
 import "numpy" @2:1-2:19 names=np

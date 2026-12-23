@@ -43,6 +43,16 @@ inline std::uint32_t skip_fwd(std::string_view s, std::uint32_t i, bool (*pred)(
     return i;
 }
 
+/// Past the white space and `/* ... */` comments at `i`.
+inline std::uint32_t past_trivia(std::string_view source, std::uint32_t i) {
+    i = skip_fwd(source, i, space);
+    while (source.substr(i, 2) == "/*") {
+        const auto close = std::min(source.find("*/", i + 2), source.size() - 2) + 2;
+        i = skip_fwd(source, static_cast<std::uint32_t>(close), space);
+    }
+    return i;
+}
+
 /// skip_back() over space and over whole lines before `at` that are a `//`
 /// comment or a `#` one (a directive in C and C++): they stand before nothing.
 /// A few lines of a few `kReach` each, so a long one costs no more.

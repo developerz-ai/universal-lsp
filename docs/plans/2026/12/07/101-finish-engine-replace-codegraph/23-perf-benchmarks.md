@@ -23,7 +23,7 @@
 ## Corpus (`tests/corpus/manifest.json`: URL + commit + sha256 tarball; fetched by CI/dev script only, never at runtime)
 
 TypeScript compiler `src/`, VS Code (large TS), django, fastapi, tokio, ripgrep,
-a Linux `drivers/` slice plus the full kernel (scale, nightly only), rails,
+a Linux `drivers/` slice plus the full kernel (scale), rails,
 kubernetes (Go), a Kotlin/Swift mid-size repo, and this repo. These are the
 repos others publish numbers on (research.md §benchmarks).
 
@@ -33,7 +33,7 @@ repos others publish numbers on (research.md §benchmarks).
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | Micro (graph-lite kernels, search, position, interner) | google-benchmark, plus **instruction counts via `valgrind --tool=cachegrind`**. Instruction counts are deterministic on shared runners | **PR gate ±3%** on affected benches only                     |
 | Deterministic counters                                 | B/node, B/edge, allocation counts, peak anon RSS under a fixed seed                                                                    | **PR gate ±2%**                                              |
-| Macro (index corpus, query mix replay)                 | `ulsp bench` + a Bun runner, `hyperfine`-style repetitions                                                                             | Nightly trend, alert at ±10%, never a PR gate (runner noise) |
+| Macro (index corpus, query mix replay)                 | `ulsp bench` + a Bun runner, `hyperfine`-style repetitions                                                                             | Release trend, alert at ±10%, never a PR gate (runner noise) |
 | Profiles                                               | `perf record` / flamegraph script, `heaptrack` for RSS                                                                                 | On demand: `bin/dev profile <bench>`                         |
 
 Baselines: `bench/baselines/*.json`, changed only in a PR that explains why (the
@@ -49,5 +49,5 @@ of index wall time.
 ## Done when
 
 - Every target has a bench that reports it; PR gates are live for the micro and
-  counter benches; the nightly dashboard (a JSON artifact plus a markdown summary
+  counter benches; the release dashboard (a JSON artifact plus a markdown summary
   in the run) shows trends.

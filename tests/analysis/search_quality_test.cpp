@@ -393,7 +393,7 @@ TEST(SearchQuality, NoScoreExceedsItsCeiling) {
         f.proximity = std::array{1.0F, 1.25F, 1.5F}.at(rng() % 3);
         f.kind = static_cast<graph::NodeKind>(rng() % 21);
         f.provenance = static_cast<graph::Provenance>(rng() % 4);
-        f.deprioritized = rng() % 2 == 0;
+        f.penalty = std::array{1.0F, rank::kBeside, rank::kTestAnswer, rank::kBelow}.at(rng() % 4);
         EXPECT_LE(rank::score(f), rank::score_ceiling(f.name, f.bm25, f.pagerank, f.symbol_count,
                                                       f.proximity > 1.0F))
             << i;
@@ -434,13 +434,12 @@ TEST(SearchQuality, IdenticalIndexesGiveIdenticalResults) {
     }
 }
 
-// A saved index answers as the built one, saves back the same, refuses cuts, stays compact.
+// A saved index answers as the built one, refuses cuts, stays compact.
 TEST(SearchQuality, ASavedIndexAnswersAsTheBuiltOne) {
     const auto corpus = load_corpus();
     const search::SymbolSearch built(corpus->table);
-    const std::string saved = built.save();
+    const std::string saved = search::SymbolSearch::save(corpus->table);
     const search::SymbolSearch loaded(corpus->table, saved);
-    EXPECT_EQ(loaded.save(), saved);
     for (const auto& q : queries()) {
         const auto want = built.search(q.query);
         const auto got = loaded.search(q.query);
@@ -463,9 +462,10 @@ TEST(SearchQuality, ACompactSearchIndexCannotClaimMoreBm25RowsThanTheTable) {
     const auto corpus = load_corpus();
     BytesOut out;
     out.pod(static_cast<std::uint64_t>(corpus->table.size()));
-    out.varint(0); // trigram tokens
-    out.varint(0); // prefix entries
-    out.varint(0); // BM25 terms
+    out.pod(std::uint64_t{0}); // live rows: as many as names
+    out.varint(0);             // trigram tokens
+    out.varint(0);             // prefix entries
+    out.varint(0);             // BM25 terms
     out.varint(corpus->table.size() + 1);
     out.varint(0); // BM25 documents
     EXPECT_THROW(search::SymbolSearch(corpus->table, out.take()), ulsp::core::InvariantError);

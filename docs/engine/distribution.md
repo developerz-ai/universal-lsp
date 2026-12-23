@@ -21,33 +21,37 @@ one other allowed place). Updating is a command a person runs.
 Every channel ships the same release binary. Pick the one that matches how you
 manage software; the channel decides how you update.
 
-| Channel         | Install                                                                                               | Update                                |
-| --------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| install script  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh \| sh` | `ulsp update`                         |
-| PowerShell      | `irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 \| iex`      | `ulsp update`                         |
-| npm / npx       | `npx -y @developerz.ai/ulsp serve --mcp --no-daemon` or `npm i -g @developerz.ai/ulsp`                | `npm i -g @developerz.ai/ulsp@latest` |
-| Homebrew        | `brew install developerz-ai/tap/ulsp`                                                                 | `brew upgrade ulsp`                   |
-| Scoop           | `scoop install https://github.com/developerz-ai/universal-lsp/releases/latest/download/ulsp.json`     | `scoop update ulsp`                   |
-| winget          | `winget install --manifest <dir with the three DeveloperzAI.ulsp*.yaml release assets>`               | `winget upgrade DeveloperzAI.ulsp`    |
-| deb / rpm       | download `ulsp_<ver>_<arch>.deb` / `ulsp-<ver>-1.<arch>.rpm` from the release, install with apt/dnf   | the distro package manager            |
-| tarball by hand | [releasing.md § Install and verify](releasing.md#install-and-verify)                                  | `ulsp update`                         |
-| container       | `docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:vX.Y.Z`     | a new tag                             |
+| Channel         | Install                                                                                               | Update                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| install script  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh \| sh` | `ulsp update`                                                              |
+| PowerShell      | `irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 \| iex`      | `ulsp update`                                                              |
+| npm / npx       | `npx -y @developerz.ai/ulsp serve --mcp --no-daemon` or `npm i -g @developerz.ai/ulsp`                | `npm i -g @developerz.ai/ulsp@latest`                                      |
+| Scoop           | `scoop install https://github.com/developerz-ai/universal-lsp/releases/latest/download/ulsp.json`     | `scoop update ulsp`                                                        |
+| winget          | `winget install --manifest <dir with the three DeveloperzAI.ulsp*.yaml release assets>`               | `winget upgrade --manifest <dir>` with the new release's three             |
+| deb / rpm       | download `ulsp_<ver>_<arch>.deb` / `ulsp-<ver>-1.<arch>.rpm` from the release, install with apt/dnf   | the same again with the new release's: no apt or dnf repository carries it |
+| tarball by hand | [releasing.md § Install and verify](releasing.md#install-and-verify)                                  | `ulsp update`                                                              |
+| container       | `docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp`            | `docker pull`, or pin `:vX.Y.Z`                                            |
 
 - **install.sh** (POSIX sh) detects `linux-x64`, `linux-arm64`, `darwin-arm64`,
   `darwin-x64`, downloads the tarball and `SHA256SUMS`, refuses a checksum
-  mismatch, also checks the minisign signature when `minisign` is installed, and
-  installs `~/.local/bin/ulsp` (or `--prefix DIR`). No sudo. Pin with
-  `--version vX.Y.Z`. **install.ps1** does the same for `windows-x64` into
-  `%LOCALAPPDATA%\Programs\ulsp\bin`.
+  mismatch, also checks the minisign signature when `minisign` is installed (and
+  says so when it could not), and installs `~/.local/bin/ulsp` (or `--prefix DIR`) once the new
+  binary has printed its version there: one this machine cannot run replaces nothing. No sudo.
+  Pin with `--version vX.Y.Z`. **install.ps1** does the same for `windows-x64` into
+  `%LOCALAPPDATA%\Programs\ulsp\bin`, without the signature: it checks the sha256
+  only.
 - **npm**: `@developerz.ai/ulsp` is a ~1 KB launcher plus one optional dependency
   per platform (`@developerz.ai/ulsp-linux-x64`, `-linux-arm64`, `-darwin-arm64`,
   `-darwin-x64`, `-win32-x64`), each holding the binary; npm installs only the one
   that matches. Published by npm trusted publishing (OIDC, no stored token), with provenance; the one-time bootstrap is [releasing.md § npm bootstrap](releasing.md#npm-bootstrap). This is the zero-setup form for
   MCP client configs.
-- **Homebrew**: the formula is rendered per release and pushed to the
-  organisation's `homebrew-tap` repository. **Scoop** and **winget** manifests are
-  rendered per release over `ulsp-windows-x64.zip` and attached to the release;
-  winget-pkgs submission is manual.
+- **Scoop** and **winget** manifests are rendered per release over
+  `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.
+- **Homebrew is not a channel yet**: on macOS use the install script. Each release renders
+  the formula ([`packaging/homebrew/`](../../packaging/homebrew/ulsp.rb.tmpl)) and attaches it as
+  `ulsp.rb`; `brew install developerz-ai/tap/ulsp` works from the release after the tap exists
+  ([releasing.md](releasing.md#what-only-the-owner-can-do)). A binary found in a Homebrew
+  prefix is left to `brew upgrade`.
 
 ## Registering with an agent or editor
 
@@ -127,7 +131,7 @@ editor changes.
 ulsp update --check            # is there a newer release? changes nothing
 ulsp update                    # newest stable release
 ulsp update --channel beta     # include prereleases
-ulsp update --version 0.2.1    # exactly that one (downgrades allowed)
+ulsp update --version X.Y.Z    # exactly that one (downgrades allowed)
 ulsp update --dry-run          # download and verify, replace nothing
 ulsp update --rollback         # swap back; run again to undo the rollback
 ```
@@ -149,18 +153,24 @@ untouched:
 2. Downloads `SHA256SUMS` and `SHA256SUMS.minisig`, and verifies the minisign
    signature against the public key compiled into the binary
    ([`packaging/minisign.pub`](../../packaging/minisign.pub)). Only prehashed
-   (`ED`) signatures are accepted.
+   (`ED`) signatures are accepted, and only one whose signed comment names this
+   release: an older release's files under a newer tag are refused.
 3. Downloads `ulsp-<target>.tar.gz` and checks its sha256 against the signed list.
 4. Inflates it and extracts exactly `ulsp-<target>/bin/ulsp[.exe]`.
-5. Replaces the binary atomically: written beside it and synced, the old one kept
+5. Writes it beside the installed one and runs it once, as `--version`, for at most 30 seconds: a
+   processor or a system too old for the release shows here. Unless it prints the release's
+   version it is removed, and the error says how it ended.
+6. Replaces the binary atomically: written beside it and synced, the old one kept
    as `.ulsp.previous` (hard link on POSIX; on Windows the running image is renamed
    aside, which Windows allows), then renamed into place.
 
 HTTPS goes through vendored mbedTLS with the OS trust store (`SSL_CERT_FILE`
-overrides). TLS is not what makes the update safe; the signature is.
+overrides), and a redirect out of it is refused. TLS is not what makes the update safe; the signature is.
 
 A binary that a package manager owns (npm, Homebrew, Scoop, winget, or a distro
-package under `/usr`) refuses to replace itself and prints the manager's command.
+package under `/usr`) refuses to replace itself and prints the command that updates it. For
+winget and a distro package, which no repository carries yet, it looks up the release first and
+names its files: the `.deb` and the `.rpm` for this CPU, or the page with the three manifests.
 A running daemon is not signalled: the next client to connect runs the new
 binary, and the version handshake (ADR 0013) drains the old daemon and respawns.
 
@@ -175,7 +185,7 @@ most once per 24 hours. The setting lives in `<state>/ulsp/update.json`.
 ## Verifying by hand
 
 ```bash
-base=https://github.com/developerz-ai/universal-lsp/releases/download/v0.1.0
+base=https://github.com/developerz-ai/universal-lsp/releases/download/vX.Y.Z
 curl -fsSLO "$base/SHA256SUMS" -O "$base/SHA256SUMS.minisig"
 minisign -Vm SHA256SUMS -p packaging/minisign.pub
 ```

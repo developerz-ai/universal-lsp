@@ -1,9 +1,27 @@
 # The serving layer (plan 101 slice 16, ADR 0015): the registry and its hosts
 # in-process, then the `ulsp` binary as processes — daemon, shims, runners.
 ulsp_add_test(engine_daemon_local_stream_test
-    SOURCES local_stream_test.cpp
+    SOURCES local_stream_test.cpp stream_connection_test.cpp
     LINK    ulsp::daemon vendor::asio)
 target_include_directories(engine_daemon_local_stream_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+ulsp_add_test(engine_daemon_handler_failure_test
+    SOURCES handler_failure_test.cpp
+    LINK    ulsp::daemon vendor::asio)
+target_include_directories(engine_daemon_handler_failure_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+ulsp_add_test(engine_daemon_cache_sweeper_test
+    SOURCES cache_sweeper_test.cpp
+    LINK    ulsp::daemon
+    LABELS  concurrency)
+target_include_directories(engine_daemon_cache_sweeper_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+# The server in this process, so that a test holds what a worker of it waits for.
+ulsp_add_test(engine_daemon_server_test
+    SOURCES server_test.cpp
+    LINK    ulsp::daemon vendor::asio
+    LABELS  integration concurrency)
+target_include_directories(engine_daemon_server_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_daemon_units_test
     SOURCES units_test.cpp
@@ -26,6 +44,12 @@ ulsp_add_test(engine_daemon_registry_test
     LINK       ulsp::daemon
     LABELS     integration concurrency
     PROCESSORS 4)
+
+# A worktree served from another checkout's index before it has one.
+ulsp_add_test(engine_daemon_worktree_base_test
+    SOURCES worktree_base_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
 
 # Load, edit, evict, again: every descriptor a cycle took comes back (#345). It counts
 # file descriptors, which Windows has none of.
@@ -54,6 +78,18 @@ ulsp_add_test(engine_daemon_unreadable_writer_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
+# What an answer the deadline cut short says, and what no request waits for.
+ulsp_add_test(engine_daemon_stale_answers_test
+    SOURCES stale_answers_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+
+# What one save costs a host, phase by phase (not a ctest: see its header).
+if(NOT WIN32)
+    add_executable(engine_save_bench save_bench.cpp)
+    target_link_libraries(engine_save_bench PRIVATE ulsp::daemon ulsp_warnings ulsp_sanitizers)
+endif()
+
 # The cap on bulk indexing across workspaces (engine/session/index_slots.hpp).
 ulsp_add_test(engine_daemon_index_slots_test
     SOURCES index_slots_test.cpp
@@ -66,7 +102,7 @@ ulsp_add_test(engine_daemon_damaged_cache_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
-foreach(suite daemon_process runner_process)
+foreach(suite daemon_process daemon_trouble runner_process)
     ulsp_add_test(engine_${suite}_test
         SOURCES ${suite}_test.cpp
         LINK    ulsp::daemon vendor::asio
@@ -75,6 +111,10 @@ foreach(suite daemon_process runner_process)
     target_include_directories(engine_${suite}_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
     add_dependencies(engine_${suite}_test ulsp)
 endforeach()
+# `ulsp daemon status|stats|stop --json` against docs/engine/cli-json.md.
+target_sources(engine_daemon_process_test PRIVATE ../contract/json_page.cpp)
+target_compile_definitions(engine_daemon_process_test PRIVATE
+    ULSP_CLI_JSON_DOC="${PROJECT_SOURCE_DIR}/docs/engine/cli-json.md")
 
 # PROCESSORS 4: sixteen shims and their daemon are seventeen sanitized `ulsp`
 # processes started at once, which ctest would count as one slot. Beside the

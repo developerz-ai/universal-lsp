@@ -10,7 +10,12 @@
  *   - `using`: SCIP names the using-declaration it went through, the declaration read in
  *     the source leads to the target, and SCIP's own reference at that name says so too.
  *     The signature hash must agree, so the overload is proven too.
+ * Beside them, `macroBody`: every use of the name is in the text of a `#define`. scip-clang
+ * records what is in there where the macro is expanded, so mostly nothing for one that is
+ * never used: of fmt's 832 names of macros in such text, 268. No rule: an edge it does not
+ * confirm is counted, and wrong in `adjusted`.
  */
+import type { TruthRef } from './scip-score.ts';
 import type { GraphEdge, GraphNode, Occ, ScipText } from './scip-text.ts';
 
 export interface CxxEdge {
@@ -29,6 +34,25 @@ export interface CxxEdge {
 export const isCxx = (symbols: ReadonlySet<string>) =>
   symbols.size > 0 && [...symbols].every((s) => s.startsWith('cxx '));
 
+/** `formatter<std::tm, Char>::format` is `formatter::format`; `operator<` stays whole. */
+export function withoutArguments(name: string): string {
+  const cut = name.replace(/(?<!operator)<[^<>]*>/g, '');
+  return cut === name ? name : withoutArguments(cut);
+}
+
+/** The last name in a symbol of scip-clang's; a macro's symbol has only its place. */
+const symbolName = (symbol: string) =>
+  /(?:`([^`]+)`|([\w$~]+))(?:\([^)]*\)\.|[#./:])$/.exec(symbol)?.slice(1).find(Boolean);
+
+/** Whether the source writes the name of the referenced symbol where the reference is. */
+export function writtenAt(ref: TruthRef, scip: ScipText): boolean {
+  const here = scip.wordAt(ref);
+  if (here === undefined) return false;
+  return ref.symbol.endsWith('!')
+    ? ref.defs.some((d) => scip.wordAt(d) === here)
+    : symbolName(ref.symbol) === here;
+}
+
 const LITERALS = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g;
 
 /** One file without its comments and literals, every line and column kept. */
@@ -36,6 +60,19 @@ interface Code {
   lines: string[];
   /** Lines in an #if branch SCIP has no occurrence in. */
   unseen: Set<number>;
+  /** Lines of a #define, continued ones too. */
+  defines: Set<number>;
+}
+
+function defineLines(lines: readonly string[]): Set<number> {
+  const out = new Set<number>();
+  let on = false;
+  for (const [i, line] of lines.entries()) {
+    on ||= /^\s*#\s*define\b/.test(line);
+    if (on) out.add(i);
+    on &&= line.endsWith('\\');
+  }
+  return out;
 }
 
 function unseenLines(lines: readonly string[], occs: readonly Occ[]): Set<number> {
@@ -94,11 +131,12 @@ const BUILTIN_TYPE =
 
 /**
  * Whether the text before a name leaves it inside the parentheses of a macro, whose argument
- * need not be a type, nor even be read: a name in capitals, or one called where a statement
- * starts (which a constructor's is too: it stays wrong when nothing but the name is in it) or
- * inside an expression, where no declaration can be (`x = ignore(C)`, `return drop(1, C)`).
+ * need not be a type, nor even be read: one the source defines (`macros`), a name in capitals,
+ * or one called where a statement starts (which a constructor's is too: it stays wrong when
+ * nothing but the name is in it) or inside an expression, where no declaration can be
+ * (`x = ignore(C)`, `return drop(1, C)`).
  */
-function macroArgument(before: string, after: string): boolean {
+function macroArgument(before: string, after: string, macros: ReadonlySet<string>): boolean {
   let depth = 0;
   for (let i = before.length - 1; i >= 0; i--) {
     if (before[i] === ')') depth++;
@@ -106,6 +144,7 @@ function macroArgument(before: string, after: string): boolean {
     depth = 0;
     const callee = /(?:^|[^\w])(\w+)\s*$/.exec(before.slice(0, i))?.[1];
     if (!callee || BUILTIN_TYPE.test(callee)) continue; // `bool(sizeof(C))` casts, no macro
+    if (macros.has(callee)) return true;
     if (/^[A-Z_][A-Z0-9_]*$/.test(callee) && /[A-Z].*[A-Z]/.test(callee)) return true;
     const head = before.slice(0, i);
     const starts = /(?:^|[;{}])\s*\w+\s*$/.test(head);
@@ -124,6 +163,7 @@ const BEFORE_TYPE =
 export class CxxRules {
   private readonly code = new Map<string, Code>();
   private readonly classes: Map<string, Classes>;
+  private defined: ReadonlySet<string> | undefined;
 
   constructor(
     nodes: Iterable<GraphNode>,
@@ -131,12 +171,26 @@ export class CxxRules {
   ) {
     const byPath = new Map<string, GraphNode[]>();
     for (const n of nodes) {
-      if (n.kind !== 'class') continue;
+      if (n.kind !== 'class' && n.kind !== 'struct') continue;
       const list = byPath.get(n.path);
       if (list) list.push(n);
       else byPath.set(n.path, [n]);
     }
     this.classes = new Map([...byPath].map(([path, list]) => [path, classesOf(list)]));
+  }
+
+  /** The function-like macros of every file SCIP indexed. */
+  private macros(): ReadonlySet<string> {
+    if (!this.defined) {
+      const names = new Set<string>();
+      for (const path of this.scip.byPath.keys())
+        for (const line of this.scip.lines(path)) {
+          const name = /^\s*#\s*define\s+(\w+)\(/.exec(line)?.[1];
+          if (name) names.add(name);
+        }
+      this.defined = names;
+    }
+    return this.defined;
   }
 
   /** The classes around the lines of `inner` and inside those of `outer`, both included. */
@@ -167,21 +221,31 @@ export class CxxRules {
         .join('\n')
         .replace(LITERALS, (m) => m.replace(/[^\n]/g, ' '))
         .split('\n');
-      code = { lines, unseen: unseenLines(lines, this.scip.byPath.get(path) ?? []) };
+      const unseen = unseenLines(lines, this.scip.byPath.get(path) ?? []);
+      code = { lines, unseen, defines: defineLines(lines) };
       this.code.set(path, code);
     }
     return code;
   }
 
   /** Every use of the name in the source lies in a branch SCIP never saw. */
-  unseen({ from, to, name }: CxxEdge): boolean {
-    const { lines, unseen } = this.codeOf(from.path);
+  unseen(e: CxxEdge): boolean {
+    return this.usedOnlyIn(this.codeOf(e.from.path).unseen, e);
+  }
+
+  /** Every use of the name in the source lies in the text of a macro. */
+  macroBody(e: CxxEdge): boolean {
+    return this.usedOnlyIn(this.codeOf(e.from.path).defines, e);
+  }
+
+  private usedOnlyIn(those: ReadonlySet<number>, { from, to, name }: CxxEdge): boolean {
+    const { lines } = this.codeOf(from.path);
     const word = new RegExp(`(?<![\\w~])${literal(name)}(?!\\w)`);
     const [first, end] = from.kind === 'file' ? [0, lines.length] : [from.line - 1, from.end_line];
     let uses = 0;
     for (let i = first; i < end; i++) {
       if (!word.test(lines[i] ?? '') || (from.path === to.path && i === to.line - 1)) continue;
-      if (!unseen.has(i)) return false;
+      if (!those.has(i)) return false;
       uses++;
     }
     return uses > 0;
@@ -217,7 +281,7 @@ export class CxxRules {
         let before = line.slice(0, m.index); // and the lines its statement began on
         for (let j = i - 1; j >= to.line - 1 && !/[;{}]/.test(before); j--)
           before = `${lines[j]}\n${before}`;
-        if (macroArgument(before, after)) continue;
+        if (macroArgument(before, after, this.macros())) continue;
         if (!this.another(from.path, i, m.index, name, target)) return true;
       }
     }

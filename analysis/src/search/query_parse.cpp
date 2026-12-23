@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 
 namespace ulsp::analysis::search {
 namespace {
@@ -28,19 +29,26 @@ char to_lower(char c) {
 
 // Words a question is made of that never name code.
 constexpr std::array kStopwords{
-    std::string_view{"a"},     std::string_view{"an"},     std::string_view{"and"},
-    std::string_view{"are"},   std::string_view{"be"},     std::string_view{"by"},
-    std::string_view{"can"},   std::string_view{"do"},     std::string_view{"does"},
-    std::string_view{"find"},  std::string_view{"for"},    std::string_view{"from"},
-    std::string_view{"how"},   std::string_view{"i"},      std::string_view{"in"},
-    std::string_view{"is"},    std::string_view{"it"},     std::string_view{"me"},
-    std::string_view{"of"},    std::string_view{"on"},     std::string_view{"or"},
-    std::string_view{"show"},  std::string_view{"that"},   std::string_view{"the"},
-    std::string_view{"this"},  std::string_view{"to"},     std::string_view{"what"},
-    std::string_view{"when"},  std::string_view{"where"},  std::string_view{"which"},
-    std::string_view{"who"},   std::string_view{"why"},    std::string_view{"with"},
-    std::string_view{"we"},    std::string_view{"code"},   std::string_view{"there"},
-    std::string_view{"thing"}, std::string_view{"happen"}, std::string_view{"implemented"},
+    std::string_view{"a"},       std::string_view{"an"},     std::string_view{"and"},
+    std::string_view{"are"},     std::string_view{"be"},     std::string_view{"by"},
+    std::string_view{"can"},     std::string_view{"do"},     std::string_view{"does"},
+    std::string_view{"find"},    std::string_view{"for"},    std::string_view{"from"},
+    std::string_view{"how"},     std::string_view{"i"},      std::string_view{"in"},
+    std::string_view{"is"},      std::string_view{"it"},     std::string_view{"me"},
+    std::string_view{"of"},      std::string_view{"on"},     std::string_view{"or"},
+    std::string_view{"show"},    std::string_view{"that"},   std::string_view{"the"},
+    std::string_view{"this"},    std::string_view{"to"},     std::string_view{"what"},
+    std::string_view{"when"},    std::string_view{"where"},  std::string_view{"which"},
+    std::string_view{"who"},     std::string_view{"why"},    std::string_view{"with"},
+    std::string_view{"we"},      std::string_view{"code"},   std::string_view{"there"},
+    std::string_view{"thing"},   std::string_view{"happen"}, std::string_view{"implemented"},
+    std::string_view{"happens"}, std::string_view{"things"}, std::string_view{"at"},
+    std::string_view{"as"},      std::string_view{"if"},     std::string_view{"into"},
+    std::string_view{"while"},   std::string_view{"they"},   std::string_view{"them"},
+    std::string_view{"their"},   std::string_view{"its"},    std::string_view{"then"},
+    std::string_view{"than"},    std::string_view{"was"},    std::string_view{"has"},
+    std::string_view{"have"},    std::string_view{"our"},    std::string_view{"you"},
+    std::string_view{"your"},    std::string_view{"some"},   std::string_view{"another"},
 };
 
 bool stopword(std::string_view w) {
@@ -54,12 +62,18 @@ bool has_extension(std::string_view token) {
     }
     const auto ext = token.substr(dot + 1);
     constexpr std::array kExt{
-        std::string_view{"ts"},  std::string_view{"tsx"}, std::string_view{"js"},
-        std::string_view{"jsx"}, std::string_view{"py"},  std::string_view{"rb"},
-        std::string_view{"rs"},  std::string_view{"go"},  std::string_view{"java"},
-        std::string_view{"kt"},  std::string_view{"c"},   std::string_view{"h"},
-        std::string_view{"cc"},  std::string_view{"cpp"}, std::string_view{"hpp"},
-        std::string_view{"lua"}, std::string_view{"md"},  std::string_view{"json"}};
+        std::string_view{"ts"},     std::string_view{"tsx"},  std::string_view{"js"},
+        std::string_view{"jsx"},    std::string_view{"py"},   std::string_view{"rb"},
+        std::string_view{"rs"},     std::string_view{"go"},   std::string_view{"java"},
+        std::string_view{"kt"},     std::string_view{"c"},    std::string_view{"h"},
+        std::string_view{"cc"},     std::string_view{"cpp"},  std::string_view{"hpp"},
+        std::string_view{"lua"},    std::string_view{"md"},   std::string_view{"json"},
+        std::string_view{"yaml"},   std::string_view{"yml"},  std::string_view{"toml"},
+        std::string_view{"php"},    std::string_view{"cs"},   std::string_view{"swift"},
+        std::string_view{"scala"},  std::string_view{"sh"},   std::string_view{"sql"},
+        std::string_view{"ex"},     std::string_view{"dart"}, std::string_view{"vue"},
+        std::string_view{"svelte"}, std::string_view{"mjs"},  std::string_view{"cjs"},
+        std::string_view{"html"},   std::string_view{"css"},  std::string_view{"proto"}};
     return std::ranges::find(kExt, ext) != kExt.end();
 }
 
@@ -71,16 +85,17 @@ void add_terms(std::string_view text, std::vector<std::string>& terms) {
     }
 }
 
-// A qualified token: `App.run`, `Store::get`, `Foo#bar`, `a->b`.
+// A qualified token: `App.run`, `Store::get`, `App\User`, `Foo#bar`, `a->b`.
 void add_qualified(std::string_view token, ParsedQuery& q) {
     std::string norm;
     for (std::size_t i = 0; i < token.size(); ++i) {
         const char c = token[i];
-        if (c == ':' || c == '#' || (c == '-' && i + 1 < token.size() && token[i + 1] == '>')) {
+        const bool arrow = c == '-' && i + 1 < token.size() && token[i + 1] == '>';
+        if (c == ':' || c == '#' || c == '\\' || arrow) {
             if (!norm.empty() && norm.back() != '.') {
                 norm += '.';
             }
-            if (c == '-') {
+            if (arrow) {
                 ++i;
             }
         } else if (c == '.') {
@@ -101,6 +116,36 @@ void add_qualified(std::string_view token, ParsedQuery& q) {
         q.qualified.push_back(norm);
     }
     q.names.push_back(norm.substr(norm.rfind('.') + 1));
+}
+
+/// The names `runs`, words that stand beside each other, spell when joined; `spoken`: every
+/// word of a query that has nothing but words, stopwords too (`is hidden`).
+std::vector<ParsedQuery::Joined> joined_names(const std::vector<std::vector<std::string>>& runs,
+                                              const std::vector<std::string>& spoken) {
+    constexpr std::size_t most_words = 5; // of one name
+    constexpr std::size_t longest_run = 12;
+    std::vector<ParsedQuery::Joined> out;
+    const auto add = [&out](std::span<const std::string> words, bool whole) {
+        std::string name;
+        for (const auto& word : words) {
+            name += word;
+        }
+        if (std::ranges::find(out, name, &ParsedQuery::Joined::name) == out.end()) {
+            out.push_back({std::move(name), whole});
+        }
+    };
+    if (spoken.size() >= 2 && spoken.size() <= most_words) {
+        add(spoken, true);
+    }
+    for (std::size_t size = most_words; size >= 2; --size) {
+        for (const auto& run : runs) {
+            const auto words = std::span(run).first(std::min(run.size(), longest_run));
+            for (std::size_t at = 0; at + size <= words.size(); ++at) {
+                add(words.subspan(at, size), runs.size() == 1 && size == run.size());
+            }
+        }
+    }
+    return out;
 }
 
 } // namespace
@@ -184,7 +229,15 @@ ParsedQuery parse_query(std::string_view query) {
             tokens.push_back(query.substr(start, i - start));
         }
     }
+    // `find`, `has then`: too short for a question, so they are what is looked for.
+    const bool names_only =
+        tokens.size() < 3 && std::ranges::all_of(tokens, [](std::string_view token) {
+            return stopword(normalize(token));
+        });
     std::size_t plain_words = 0;
+    std::vector<std::vector<std::string>> runs(1);
+    std::vector<std::string> spoken;
+    bool words_only = true;
     for (auto token : tokens) {
         while (!token.empty() && (token.back() == '.' || token.back() == '!')) {
             token.remove_suffix(1);
@@ -196,6 +249,7 @@ ParsedQuery parse_query(std::string_view query) {
         if (const auto colon = token.find(':');
             colon != std::string_view::npos && has_extension(token.substr(0, colon))) {
             q.path = std::string(token.substr(0, colon));
+            words_only = false;
             add_terms(q.path, q.terms);
             token.remove_prefix(colon + 1);
             if (token.empty() || std::ranges::all_of(token, digit)) {
@@ -204,25 +258,37 @@ ParsedQuery parse_query(std::string_view query) {
         }
         if (token.find('/') != std::string_view::npos || has_extension(token)) {
             q.path = std::string(token);
+            words_only = false;
+            runs.emplace_back();
             add_terms(token, q.terms);
             continue;
         }
-        const bool code_shaped = token.find_first_of(".:#_()>") != std::string_view::npos ||
+        const bool code_shaped = token.find_first_of(".:#_()>\\") != std::string_view::npos ||
                                  std::ranges::any_of(token.substr(1), upper) ||
                                  std::ranges::any_of(token, digit);
         const std::string low = normalize(token);
-        if (!code_shaped && stopword(low)) {
+        if (!code_shaped) {
+            spoken.push_back(low);
+        }
+        if (!code_shaped && !names_only && stopword(low)) {
             ++plain_words;
+            runs.emplace_back();
             continue;
         }
         if (code_shaped) {
+            words_only = false;
+            runs.emplace_back();
             add_qualified(token, q);
         } else {
             ++plain_words;
+            runs.back().push_back(low);
             q.names.emplace_back(token);
+            q.words.emplace_back(token);
         }
         add_terms(token, q.terms);
     }
+    std::erase_if(runs, [](const auto& run) { return run.empty(); });
+    q.joined = joined_names(runs, words_only ? spoken : std::vector<std::string>{});
     q.question = plain_words >= 3 || query.find('?') != std::string_view::npos;
     return q;
 }

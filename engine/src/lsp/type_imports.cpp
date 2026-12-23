@@ -9,14 +9,6 @@
 
 namespace ulsp::lsp::detail {
 
-using analysis::graph::NodeKind;
-
-bool type_kind(NodeKind kind) noexcept {
-    return kind == NodeKind::class_ || kind == NodeKind::struct_ || kind == NodeKind::interface ||
-           kind == NodeKind::trait || kind == NodeKind::enum_ || kind == NodeKind::type_alias ||
-           kind == NodeKind::type;
-}
-
 bool jvm(std::string_view language) {
     return language == "java" || language == "kotlin";
 }
@@ -31,7 +23,6 @@ ViewPtr source_view(Service& service, const Context& ctx, std::string_view path)
 
 namespace {
 
-using analysis::extract::DefKind;
 using analysis::resolve::FileId;
 using analysis::resolve::ProjectConfig;
 
@@ -175,8 +166,7 @@ private:
             if (facts.str(defs.qualified_name[def]) != path) {
                 continue;
             }
-            const auto kind = defs.kind[def];
-            if (kind != DefKind::class_ && kind != DefKind::interface && kind != DefKind::type) {
+            if (!analysis::extract::names_type(defs.kind[def])) {
                 continue;
             }
             if (!exported_inside_namespace(defs, def)) {
@@ -355,8 +345,7 @@ std::optional<std::string> local_type_path(const FileFacts& facts, std::string_v
                                         : std::string(facts.str(defs.qualified_name[scope])) + "." +
                                               std::string(path);
         for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            const auto kind = defs.kind[d];
-            if ((kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type) &&
+            if (analysis::extract::names_type(defs.kind[d]) &&
                 facts.str(defs.qualified_name[d]) == qualified) {
                 return qualified;
             }

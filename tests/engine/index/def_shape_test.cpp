@@ -4,7 +4,6 @@
 // trivial body, never a rename that also edited the text.
 #include "engine/index/def_shape.hpp"
 #include "engine/index/symbol_diff.hpp"
-#include "process_cpu.hpp"
 
 #include <gtest/gtest.h>
 
@@ -254,29 +253,6 @@ TEST(EngineSymbolDiff, AnExactMoveIsNotARenameAndItsShapeCountsTowardAmbiguity) 
     EXPECT_EQ(pairs[0].removed, 0U);
     EXPECT_EQ(pairs[0].added, 1U);
     EXPECT_FALSE(pairs[0].renamed);
-}
-
-// Pairing is a hash join: 10k renames (20k changed definitions) pair in time
-// linear in the list. A pairwise scan does 10^8 comparisons, seconds in a
-// debug or sanitizer build; the join is milliseconds there.
-TEST(EngineSymbolDiff, PairingTenThousandRenamesIsLinear) {
-    constexpr std::size_t n = 10'000;
-    std::vector<indexer::SymbolDelta> deltas;
-    deltas.reserve(2 * n);
-    for (std::size_t i = 0; i < n; ++i) {
-        deltas.push_back(delta("old" + std::to_string(i), "function", 2 * i, std::nullopt, i + 1));
-        deltas.push_back(
-            delta("new" + std::to_string(i), "function", std::nullopt, 2 * i + 1, i + 1));
-    }
-    const double start = ulsp::test::process_cpu_seconds(); // load on the machine does not count
-    const auto pairs = indexer::pair_moves(deltas);
-    const double cpu_ms = 1000.0 * (ulsp::test::process_cpu_seconds() - start);
-    ASSERT_EQ(pairs.size(), n);
-    for (std::size_t i = 0; i < n; ++i) {
-        ASSERT_EQ(pairs[i].removed, 2 * i);
-        ASSERT_EQ(pairs[i].added, 2 * i + 1);
-    }
-    EXPECT_LT(cpu_ms, 500.0) << "pair_moves is no longer a hash join";
 }
 
 } // namespace

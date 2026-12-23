@@ -3,7 +3,9 @@
 #include "engine/core/error.hpp"
 #include "workspace/read_text.hpp"
 
+#include <algorithm>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -25,7 +27,7 @@ std::string read_worktree_text(const fs::path& path) {
         bad_metadata(path);
     }
     try {
-        if (auto text = read_text_if_exists(path)) {
+        if (auto text = read_config_if_exists(path)) {
             return std::move(*text);
         }
     } catch (const core::Error& failure) {
@@ -88,10 +90,41 @@ GitLayout layout_from_file(const fs::path& work_root, const fs::path& dot_git) {
         bad_metadata(commondir_file);
     }
     layout.common_dir = resolve(layout.git_dir, common_target);
-    if (layout.common_dir.filename() == ".git") {
-        layout.base_checkout = layout.common_dir.parent_path();
-    }
     return layout;
+}
+
+/// The first line of a file of the repository that may be missing or half-written.
+/// "" then: what reads it only looks for a better start than none.
+std::string first_line(const fs::path& path) {
+    try {
+        const std::string text = read_config_if_exists(path).value_or("");
+        return trim(text.substr(0, text.find('\n')));
+    } catch (const core::Error&) {
+        return {};
+    }
+}
+
+bool is_commit(std::string_view text) {
+    return (text.size() == 40 || text.size() == 64) &&
+           text.find_first_not_of("0123456789abcdef") == std::string_view::npos;
+}
+
+/// The commit of `ref` in `packed-refs`: "<commit> <ref>" per line.
+std::string packed_commit(const fs::path& common_dir, std::string_view ref) {
+    std::string text;
+    try {
+        text = read_config_if_exists(common_dir / "packed-refs").value_or("");
+    } catch (const core::Error&) {
+        return {};
+    }
+    const std::string end = " " + std::string(ref) + "\n";
+    const std::size_t at = text.find(end);
+    if (at == std::string::npos) {
+        return {};
+    }
+    const std::size_t line = text.rfind('\n', at);
+    const std::size_t begin = line == std::string::npos ? 0 : line + 1;
+    return text.substr(begin, at - begin);
 }
 
 } // namespace
@@ -106,7 +139,7 @@ std::optional<GitLayout> find_git_layout(const std::filesystem::path& start) {
         const fs::path dot_git = dir / ".git";
         const fs::file_status status = fs::symlink_status(dot_git, ec);
         if (fs::is_directory(status)) {
-            return GitLayout{dir, dot_git, dot_git, std::nullopt};
+            return GitLayout{dir, dot_git, dot_git};
         }
         if (fs::is_regular_file(status)) {
             return layout_from_file(dir, dot_git);
@@ -116,6 +149,58 @@ std::optional<GitLayout> find_git_layout(const std::filesystem::path& start) {
         }
         dir = dir.parent_path();
     }
+}
+
+std::string head_commit(const fs::path& git_dir, const fs::path& common_dir) {
+    const std::string head = first_line(git_dir / "HEAD");
+    constexpr std::string_view symbolic = "ref: ";
+    if (!head.starts_with(symbolic)) {
+        return is_commit(head) ? head : std::string();
+    }
+    const std::string ref = head.substr(symbolic.size());
+    if (!ref.starts_with("refs/") || ref.find("..") != std::string::npos) {
+        return {}; // git writes no such name, and it would leave the repository
+    }
+    const std::string loose = first_line(common_dir / ref);
+    const std::string commit = is_commit(loose) ? loose : packed_commit(common_dir, ref);
+    return is_commit(commit) ? commit : std::string();
+}
+
+std::vector<Checkout> other_checkouts(const GitLayout& layout) {
+    std::vector<Checkout> out;
+    const auto add = [&](const fs::path& root, const fs::path& git_dir, bool main) {
+        std::error_code ec;
+        const fs::path real = fs::canonical(root, ec);
+        if (ec || real == layout.work_root) {
+            return;
+        }
+        try {
+            // Its `.git` has to lead back here: git lists a worktree until it is pruned.
+            const auto found = find_git_layout(real);
+            if (found && found->work_root == real && fs::equivalent(found->git_dir, git_dir, ec) &&
+                !ec) {
+                out.push_back({real, head_commit(git_dir, layout.common_dir), main});
+            }
+        } catch (const core::ConfigError&) {
+            return; // broken, so nobody's index
+        }
+    };
+    if (layout.common_dir.filename() == ".git") {
+        add(layout.common_dir.parent_path(), layout.common_dir, true);
+    }
+    std::vector<fs::path> linked;
+    std::error_code ec;
+    for (fs::directory_iterator it(layout.common_dir / "worktrees", ec), end; !ec && it != end;
+         it.increment(ec)) {
+        linked.push_back(it->path());
+    }
+    std::ranges::sort(linked);
+    for (const fs::path& git_dir : linked) {
+        if (const std::string dot_git = first_line(git_dir / "gitdir"); !dot_git.empty()) {
+            add(resolve(git_dir, dot_git).parent_path(), git_dir, false);
+        }
+    }
+    return out;
 }
 
 } // namespace ulsp::workspace

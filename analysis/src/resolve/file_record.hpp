@@ -40,13 +40,14 @@ inline std::string php_folded(std::string_view name) {
 /// Name -> rows, as two parallel arrays sorted by name (rows ascending within
 /// a name): 8 bytes a row. A hash map of vectors paid a bucket, a vector and
 /// its allocation per name, in every file — the resolver's largest table.
-class Index {
+template <class Row>
+class RowsOf {
 public:
-    Index() = default;
+    RowsOf() = default;
 
     /// From (name, row) pairs in ascending row order.
-    explicit Index(std::vector<std::pair<Sid, std::uint32_t>> pairs) {
-        std::ranges::stable_sort(pairs, {}, &std::pair<Sid, std::uint32_t>::first);
+    explicit RowsOf(std::vector<std::pair<Sid, Row>> pairs) {
+        std::ranges::stable_sort(pairs, {}, &std::pair<Sid, Row>::first);
         keys_.reserve(pairs.size());
         rows_.reserve(pairs.size());
         for (const auto& [key, row] : pairs) {
@@ -56,7 +57,7 @@ public:
     }
 
     /// The rows of `key`, ascending; empty when it has none.
-    std::span<const std::uint32_t> find(Sid key) const {
+    std::span<const Row> find(Sid key) const {
         const auto [first, last] = std::ranges::equal_range(keys_, key);
         return {rows_.data() + (first - keys_.begin()), static_cast<std::size_t>(last - first)};
     }
@@ -73,10 +74,44 @@ public:
 
 private:
     std::vector<Sid> keys_;
-    std::vector<std::uint32_t> rows_;
+    std::vector<Row> rows_;
 };
 
-struct FileRecord {
+using Index = RowsOf<std::uint32_t>;
+
+/// An inheritance reference of a file, by its row in the *surface* (FileRecord::base). The
+/// facts being resolved number it otherwise, where the surface came out of the cache: a type
+/// of its own, so that a row of the one does not compile as a row of the other.
+enum class BaseRow : std::uint32_t {};
+
+/// What one says (extract::Refs).
+struct BaseRef {
+    std::string_view name;
+    std::string_view receiver;
+    std::uint32_t begin = 0;
+    std::uint32_t enclosing = extract::kNone;
+    bool guarded = false;
+    extract::Mixin mixin = extract::Mixin::none;
+    bool listed = false;
+};
+
+/// What resolving a file told: the part of a record that its facts do not say. A save that
+/// only moves text keeps it, and nothing else (Resolver::upsert): every other table holds
+/// rows or places of the facts, and of the next facts those are others.
+struct Resolved {
+    /// Per import statement.
+    std::vector<ImportResolution> imports;
+    std::vector<std::string> import_stems;
+    /// Names the last resolution consulted, sorted: the reverse index's input.
+    std::vector<Sid> consulted;
+    std::vector<ResolvedEdge> edges;
+    std::vector<KeywordTarget> keyword_targets;
+    std::uint32_t parked = 0;
+    std::uint32_t over_cap = 0;
+    std::uint32_t external = 0;
+};
+
+struct FileRecord : Resolved {
     bool live = false;
     std::string language;
     /// Interned family (imports::family): which files' definitions it sees.
@@ -85,6 +120,8 @@ struct FileRecord {
     /// The language's qualified-name separator ("." or "::"). Into its rules
     /// (records.cpp `rules_of`), like `setter_suffix`.
     std::string_view sep = ".";
+    /// Between a module and what it holds: `sep`, but for PHP's `\`.
+    std::string_view module_sep = ".";
     /// `x.level = v` calls `level` plus this; empty: an assignment calls nothing.
     std::string_view setter_suffix;
     /// A bare name inside a class body can mean a member (Java, C++, Ruby).
@@ -106,6 +143,18 @@ struct FileRecord {
     /// Facts available to other files, including inheritance (FactsSource).
     const extract::FileFacts& surface() const { return source->surface(); }
 
+    BaseRef base(BaseRow at) const {
+        const auto& refs = surface().refs;
+        const auto row = static_cast<std::uint32_t>(at);
+        return {.name = surface().str(refs.name[row]),
+                .receiver = surface().str(refs.receiver[row]),
+                .begin = refs.range[row].bytes.begin,
+                .enclosing = refs.enclosing[row],
+                .guarded = refs.guarded[row] != 0,
+                .mixin = refs.mixed(row),
+                .listed = refs.mixin_listed(row)};
+    }
+
     bool is_static(std::uint32_t row) const {
         return (surface().defs.modifiers[row] & extract::modifier::static_) != 0;
     }
@@ -115,13 +164,18 @@ struct FileRecord {
         return (surface().defs.modifiers[row] & extract::modifier::conditional) != 0;
     }
 
+    /// A `#[macro_export]` macro, or a `#[macro_use]` module: shown outside it.
+    bool rust_exported(std::uint32_t row) const {
+        return (surface().defs.modifiers[row] & extract::modifier::exported) != 0;
+    }
+
     bool rust_relocated(std::uint32_t row) const {
         return (surface().defs.modifiers[row] & extract::modifier::relocated) != 0;
     }
 
-    /// Its `#[path]` names the file of its name (modifier::beside).
-    bool rust_beside(std::uint32_t row) const {
-        return (surface().defs.modifiers[row] & extract::modifier::beside) != 0;
+    /// The file its `#[path]` names, as written; empty where that is not told.
+    std::string_view rust_path_of(std::uint32_t row) const {
+        return rust_relocated(row) ? surface().receiver_of(row) : std::string_view{};
     }
 
     /// Reference `row` of `full` is `x.level = v`, a call of the setter.
@@ -138,20 +192,11 @@ struct FileRecord {
                    php_folded(detail::php_qualified(spec.substr(detail::kPhpFunction.size())));
         }
         if (language == "php") {
+            spec.remove_prefix(spec.starts_with(detail::kPhpConst) ? detail::kPhpConst.size() : 0);
             if (spec.starts_with('\\')) {
                 spec.remove_prefix(1);
             }
-            auto qualified = f.str(f.defs.qualified_name[row]);
-            for (auto separator = qualified.find("::"); separator != std::string_view::npos;
-                 separator = qualified.find("::")) {
-                if (!spec.starts_with(qualified.substr(0, separator)) || spec.size() <= separator ||
-                    spec[separator] != '\\') {
-                    return false;
-                }
-                spec.remove_prefix(separator + 1);
-                qualified.remove_prefix(separator + 2);
-            }
-            return qualified == spec;
+            return f.str(f.defs.qualified_name[row]) == spec;
         }
         if (!f.package.empty()) {
             if (!spec.starts_with(f.package) || spec.size() <= f.package.size() ||
@@ -184,34 +229,45 @@ struct FileRecord {
     Index rust_qualified;
 
     /// Rust: each block of FileFacts::macro_blocks once, by where it begins, with the
-    /// standard macros it calls (every other call makes it opaque whatever the names
-    /// say).
+    /// macros it calls that may write no item (every other call makes it opaque whatever
+    /// the names say).
     struct MacroBlock {
         extract::Span span;
         bool opaque = false;
-        std::vector<Sid> standard;
+        std::vector<Sid> calls;
     };
 
     std::vector<MacroBlock> macro_blocks;
-    /// Some import statement re-exports (`export * from`): exports is not all.
+    /// Rust: the `#[macro_use]` modules.
+    std::vector<std::uint32_t> rust_macro_modules;
+    /// Rust: the modules of the file itself whose `#[path]` says which file they are.
+    std::vector<std::uint32_t> rust_moved;
+    /// Name -> the places of Imports::bound_names that bind it, of any import.
+    Index bound;
+    /// The imports that hand on every name of their module (`export * from`).
+    std::vector<std::uint32_t> star_exports;
+    /// ECMAScript: names an export clause gives what is not `exports`' of that name, a
+    /// definition called otherwise or an import -> rows of facts.namespace_aliases.
+    Index exported_as;
+    /// Some statement hands on what is another's (`export * from`), or by another name:
+    /// exports is not all.
     bool reexports = false;
     /// Binding name -> rows of facts.bindings, by scope (the one index whose rows are
     /// not ascending).
     Index bindings;
     /// Owning declaration -> inheritance references in declared order.
-    Index bases;
-    /// Ruby: the definition around a base of its singleton class (Refs::singleton:
+    RowsOf<BaseRow> bases;
+    /// Ruby: the definition around a base of its singleton class (Refs::mixin:
     /// `extend M` in a class's body) -> those references in declared order.
-    Index extends;
+    RowsOf<BaseRow> extends;
     /// Ruby: what its classes inherit or include, name -> reference row. One
     /// with no enclosing definition has an includer nobody can name.
-    std::vector<std::pair<Sid, std::uint32_t>> mixins;
+    std::vector<std::pair<Sid, BaseRow>> mixins;
 
     /// C++ only: the owners of its using statements, aliases, hidden names.
     OnDemand<CppOwners> cpp_owners;
 
-    /// Per import statement, filled when the file is resolved.
-    std::vector<ImportResolution> imports;
+    // Of `imports` and the facts (index_imports), once the file is resolved.
     /// Bound name (written or implicit) -> import rows.
     Index imports_by_name;
     /// Bound name -> import rows by where they are visible; empty when the whole
@@ -222,15 +278,6 @@ struct FileRecord {
     std::vector<std::uint32_t> wildcard_imports;
     /// Kotlin: the packages a star import (`import p.*`) shows, sorted.
     std::vector<Sid> star_packages;
-    std::vector<std::string> import_stems;
-
-    /// Names the last resolution consulted, sorted: the reverse index's input.
-    std::vector<Sid> consulted;
-    std::vector<ResolvedEdge> edges;
-    std::vector<KeywordTarget> keyword_targets;
-    std::uint32_t parked = 0;
-    std::uint32_t over_cap = 0;
-    std::uint32_t external = 0;
 };
 
 } // namespace ulsp::analysis::resolve

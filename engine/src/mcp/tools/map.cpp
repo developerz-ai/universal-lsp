@@ -4,13 +4,15 @@
 //                 binary-searched to the most that fit (aider's repo map)
 //   architecture  file communities, hubs, import cycles, layer violations
 //   file_tree     indexed files by directory with language and symbol counts
-//   unreferenced  definitions with no static references (never "dead":
-//                 reflection and outside callers are invisible)
+//   unreferenced  definitions with no static references whose name the code
+//                 does not use either (never "dead": outside callers are invisible)
 #include "engine/index/architecture.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
+#include "engine/index/path_scope.hpp"
 #include "engine/index/repo_map.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/render/uses.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
@@ -20,34 +22,55 @@
 namespace ulsp::mcp {
 namespace {
 
-using indexer::IndexSnapshot;
-
 constexpr std::size_t map_candidates = 600;
 
-std::vector<std::uint32_t> focus_nodes(const IndexSnapshot& snap,
-                                       const std::vector<std::string>& focus) {
+/// The nodes of each file, directory or symbol of `focus`. `asked`: the caller named them,
+/// and a name of nothing fails the call; else they are what the session or a profile
+/// remembers, and what is gone since is skipped.
+std::vector<std::uint32_t> focus_nodes(const ToolEnv& env, const std::vector<std::string>& focus,
+                                       bool asked) {
+    const auto& snap = *env.snap;
     std::vector<std::uint32_t> out;
+    const auto add_file = [&](std::uint32_t file) {
+        if (snap.file_node(file) != indexer::kNoIndex) {
+            out.push_back(snap.file_node(file));
+        }
+        for (const auto r : snap.rows_of_file(file)) {
+            out.push_back(snap.row_node(r));
+        }
+    };
     for (const auto& f : focus) {
-        if (const auto file = snap.file_index(f)) {
-            if (snap.file_node(*file) != indexer::kNoIndex) {
-                out.push_back(snap.file_node(*file));
+        const std::size_t before = out.size();
+        if (const auto path = indexer::path_below(env.root, f); path && !f.starts_with('#')) {
+            const auto& below = *path;
+            if (const auto file = snap.file_index(below)) {
+                add_file(*file);
+                continue;
             }
-            for (const auto r : snap.rows_of_file(*file)) {
+            for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
+                if (indexer::is_within(snap.files()[file]->path, below)) {
+                    add_file(file);
+                }
+            }
+        }
+        if (out.size() == before) {
+            for (const auto r : detail::lookup(snap, f)) {
                 out.push_back(snap.row_node(r));
             }
-            continue;
         }
-        for (const auto r : detail::lookup(snap, f)) {
-            out.push_back(snap.row_node(r));
+        if (asked && out.size() == before) {
+            throw indexer::PathScopeError(
+                "'" + f + "' is no indexed file or directory, and no symbol",
+                "check the path (mode file_tree lists the indexed files), or pass a #handle");
         }
     }
     return out;
 }
 
-std::string repo_map(const ToolEnv& env, const std::vector<std::string>& focus, std::size_t budget,
-                     std::string& summary) {
+/// `top`: the handle of the first symbol by rank, "" when none is shown.
+std::string repo_map(const ToolEnv& env, const std::vector<std::uint32_t>& nodes,
+                     std::size_t budget, std::string& summary, std::string& top) {
     const auto& snap = *env.snap;
-    const auto nodes = focus_nodes(snap, focus);
     const auto rank = indexer::personalized_pagerank(snap, nodes);
     // Every row, tombstones included (an edit appends a file's new rows and
     // tombstones its old ones until compaction), then the live ones.
@@ -104,6 +127,7 @@ std::string repo_map(const ToolEnv& env, const std::vector<std::string>& focus, 
             hi = mid - 1;
         }
     }
+    top = lo == 0 ? "" : indexer::symbol_handle(snap, rows.front());
     summary = "repo map: top " + std::to_string(lo) + " of " + std::to_string(snap.symbol_count()) +
               " symbols by " + (nodes.empty() ? "PageRank" : "PageRank around the focus");
     return render_top(lo);
@@ -159,7 +183,7 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
         }
         for (const auto& e : g.out(v)) {
             const auto& to = snap.files()[g.ref(e.node).file]->path;
-            if (detail::dependency(e.kind) && detail::is_test_path(to)) {
+            if (indexer::is_dependency(e.kind) && detail::is_test_path(to)) {
                 violations.push_back(detail::node_line(snap, v) + " → " +
                                      detail::node_line(snap, e.node));
             }
@@ -200,40 +224,75 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
     return out;
 }
 
-std::string unreferenced(const ToolEnv& env, const std::vector<std::string>& focus,
-                         std::size_t budget, std::string& summary) {
+/// Definitions no edge reaches and whose name the code does not use either. One
+/// whose name has a use nothing explains, that a string spells or that is imported
+/// under another name is not shown unused: it is counted, never listed.
+std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, std::size_t budget,
+                         std::string& summary, bool& partial) {
     const auto& snap = *env.snap;
-    const auto rows = indexer::unreferenced(snap, snap.languages(), {false, focus});
-    std::string out;
-    std::size_t listed = 0;
+    const auto rows = indexer::unreferenced(snap, snap.languages(), {false, focus.paths()});
+    std::vector<std::uint32_t> nodes;
+    nodes.reserve(rows.size());
     for (const auto r : rows) {
-        std::string line = "- " + detail::node_line(snap, snap.row_node(r)) + "\n";
-        if (out.size() + line.size() > budget) {
-            break;
+        nodes.push_back(snap.row_node(r));
+    }
+    const auto uses = indexer::unexplained_uses(snap, nodes, detail::name_scan(env, 1));
+    std::string out;
+    std::size_t unused = 0;
+    std::size_t listed = 0;
+    std::size_t named = 0;
+    std::size_t unread = 0;
+    const indexer::NameUses* cut = nullptr;
+    bool full = false;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (!uses[i].none() || !uses[i].quoted.empty()) {
+            ++named;
+            continue;
         }
-        out += line;
-        ++listed;
+        if (!uses[i].complete) {
+            ++unread;
+            cut = cut != nullptr && cut->unread >= uses[i].unread ? cut : &uses[i];
+            continue;
+        }
+        ++unused;
+        const std::string line = "- " + detail::node_line(snap, nodes[i]) + "\n";
+        full = full || out.size() + line.size() > budget;
+        if (!full) {
+            out += line;
+            ++listed;
+        }
     }
-    if (listed < rows.size()) {
-        out += "... " + std::to_string(rows.size() - listed) + " more (narrow with focus paths)\n";
+    if (listed < unused) {
+        out += "... " + std::to_string(unused - listed) + " more (narrow with focus paths)\n";
     }
-    summary = std::to_string(rows.size()) +
-              " definitions with no static references (not exported, not entrypoints, not "
-              "tests); verify before deleting: reflection and outside callers are invisible";
+    if (named != 0) {
+        out += "left out: " + std::to_string(named) +
+               " more no edge reaches, but the code uses their name, or imports them under "
+               "another, where no edge explains it (relations on one lists where)\n";
+    }
+    if (unread != 0) {
+        partial = true;
+        out +=
+            "not decided: " + std::to_string(unread) + " more, " + render::cut_short(*cut) + "\n";
+    }
+    summary =
+        std::to_string(unused) +
+        " definitions with no use found in the indexed files (not exported, not entrypoints, not "
+        "tests); " +
+        std::to_string(named) +
+        " left out as not proven unused; callers outside the "
+        "workspace and names built at run time are invisible";
     return out;
 }
 
-std::string file_tree(const ToolEnv& env, const std::vector<std::string>& focus,
-                      std::string& summary) {
+std::string file_tree(const ToolEnv& env, const indexer::PathScope& focus, std::string& summary) {
     const auto& snap = *env.snap;
     std::string out;
     std::string last_dir;
     std::size_t count = 0;
     for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
         const auto& rec = *snap.files()[f];
-        if (!focus.empty() && std::none_of(focus.begin(), focus.end(), [&](const std::string& p) {
-                return rec.path.starts_with(p);
-            })) {
+        if (!focus.covers(rec.path)) {
             continue;
         }
         const auto slash = rec.path.rfind('/');
@@ -247,8 +306,8 @@ std::string file_tree(const ToolEnv& env, const std::vector<std::string>& focus,
                std::to_string(snap.rows_of_file(f).size()) + " symbols\n";
         ++count;
     }
-    summary =
-        std::to_string(count) + " indexed files" + (focus.empty() ? "" : " under the focus paths");
+    summary = std::to_string(count) + " indexed files" +
+              (focus.paths().empty() ? "" : " under the focus paths");
     return out;
 }
 
@@ -258,28 +317,40 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
     render::Frame f;
     const std::size_t budget = render::resolve_budget(params.budget_chars, env.tier());
     f.cap = budget;
-    std::vector<std::string> focus = params.focus;
-    if (focus.empty() && env.session != nullptr && params.mode == "repo_map") {
-        focus = env.session->focus();
-    }
-    if (focus.empty() && params.mode == "repo_map" && !env.cache_dir.empty()) {
-        // An ingested profile: rank around where the time goes (F14).
-        focus = indexer::History::load(env.cache_dir, indexer::History::Part::samples).hottest(20);
-    }
+    // Time ran out before the index had every file: what it lacks may be there.
+    const bool whole = !env.cut_short;
+    bool partial = false;
     if (params.mode == "architecture") {
-        bool partial = false;
         f.body = architecture(env, f.summary, partial);
-        if (partial) {
-            f.status = "partial";
-            f.retry_after_s = 1;
+    } else if (params.mode == "repo_map") {
+        std::vector<std::string> focus = params.focus;
+        if (focus.empty() && env.session != nullptr) {
+            focus = env.session->focus();
         }
-    } else if (params.mode == "file_tree") {
-        f.body = file_tree(env, params.focus, f.summary);
-    } else if (params.mode == "unreferenced") {
-        f.body = unreferenced(env, params.focus, budget > 600 ? budget - 600 : 0, f.summary);
+        if (focus.empty() && !env.cache_dir.empty()) {
+            // An ingested profile: rank around where the time goes (F14).
+            focus =
+                indexer::History::load(env.cache_dir, indexer::History::Part::samples).hottest(20);
+        }
+        const auto nodes = focus_nodes(env, focus, whole && !params.focus.empty());
+        std::string top;
+        f.body = repo_map(env, nodes, budget > 600 ? budget - 600 : 0, f.summary, top);
+        if (!top.empty()) {
+            f.next.push_back({"symbol", {{"handle", render::quote(top)}}});
+        }
     } else {
-        f.body = repo_map(env, focus, budget > 600 ? budget - 600 : 0, f.summary);
-        f.next.push_back("symbol " + detail::json_args({{"handle", "\"#<handle from the map>\""}}));
+        const indexer::PathScope focus(env.root, params.focus);
+        if (whole) {
+            focus.require_files(*env.snap);
+        }
+        f.body =
+            params.mode == "file_tree"
+                ? file_tree(env, focus, f.summary)
+                : unreferenced(env, focus, budget > 1000 ? budget - 1000 : 0, f.summary, partial);
+    }
+    if (partial) {
+        f.status = "partial";
+        f.retry_after_s = 1;
     }
     return f;
 }
@@ -287,32 +358,24 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
 ToolSpec map_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "map",
-        .description = "The repository at a glance within a size budget. repo_map: signatures "
-                       "of the most central symbols, ranked around `focus` (paths or handles) "
-                       "when given; architecture: file communities, hubs, import cycles, layer "
-                       "violations (declared in ulsp.toml [layers.*]); file_tree: indexed files "
-                       "with language and symbol counts; unreferenced: definitions nothing in the "
-                       "workspace references (`focus`: path prefixes).",
-        .input_schema =
-            R"j({"type":"object","properties":{)j"
-            R"j("mode":{"type":"string","enum":["repo_map","architecture","file_tree","unreferenced"]},)j"
-            R"j("focus":{"type":"array","items":{"type":"string"},"maxItems":50,"description":"Paths or #handles to rank around (file_tree: path prefixes)"},)j"
-            R"j("budget_chars":{"type":"integer","minimum":2000,"maximum":24000},)j"
-            R"j("projectPath":{"type":"string"}},"additionalProperties":false})j",
+        .description = "The repository at a glance. repo_map: signatures of its most central "
+                       "symbols, around `focus` if given. architecture: file communities, hubs, "
+                       "import cycles, layer violations. file_tree: files with language and symbol "
+                       "count. unreferenced: definitions no use was found of, and how many others "
+                       "are not proven unused.",
+        .arguments = {arg::choice("mode", {"repo_map", "architecture", "file_tree", "unreferenced"},
+                                  "repo_map"),
+                      arg::list("focus", 50, "Files or directories; for repo_map #handles too"),
+                      detail::budget_argument()},
         .read_only = true,
         .destructive = false,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "map", {"mode", "focus", "budget_chars"});
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                return run_tool(ctx, args, request, [&](const ToolEnv& env) {
                     MapParams p;
-                    p.mode = args.choice("mode",
-                                         {"repo_map", "architecture", "file_tree", "unreferenced"},
-                                         "repo_map");
-                    p.focus = args.strings("focus", 50, 4096);
-                    if (const auto n = args.integer("budget_chars", 1, 1'000'000)) {
-                        p.budget_chars = static_cast<std::size_t>(*n);
-                    }
+                    p.mode = args.text("mode");
+                    p.focus = args.list("focus");
+                    p.budget_chars = args.optional_count("budget_chars");
                     return map(env, p);
                 });
             },

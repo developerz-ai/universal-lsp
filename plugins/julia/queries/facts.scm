@@ -25,8 +25,6 @@
   (macro_argument_list . (string_literal (content) @name))) @test.suite
 
 ; Environment variables: ENV["X"], get(ENV, "X", default), haskey(ENV, "X").
-; Neither is a call that names the variable first, so there is no
-; string_literals row for them.
 (index_expression
   .
   (identifier) @_e (#eq? @_e "ENV")

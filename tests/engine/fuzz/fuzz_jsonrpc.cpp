@@ -2,12 +2,12 @@
 // front-end. The first byte picks the protocol; the rest is the wire stream.
 // Anything but a clean ProtocolError from the decoder is a finding: a crash,
 // a sanitizer report, a hang, or an escaped exception.
+#include "../mcp/bare_tool.hpp"
 #include "engine/core/clock.hpp"
 #include "engine/core/interactive_pool.hpp"
 #include "engine/core/log.hpp"
 #include "engine/lsp/server.hpp"
 #include "engine/mcp/server.hpp"
-#include "engine/mcp/tools.hpp"
 #include "engine/rpc/dispatcher.hpp"
 #include "engine/transport/framing.hpp"
 
@@ -48,7 +48,7 @@ void run(Protocol protocol, std::string_view stream) {
     std::optional<ulsp::lsp::LspServer> lsp;
     if (protocol == Protocol::mcp) {
         ulsp::mcp::ToolRegistry tools;
-        tools.add(ulsp::mcp::status_tool(clock()));
+        tools.add(ulsp::test::echo_tool());
         mcp.emplace(dispatcher, std::move(tools));
     } else {
         lsp.emplace(dispatcher, std::vector<ulsp::lsp::LanguageTier>{});

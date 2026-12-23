@@ -206,6 +206,19 @@ TEST(EngineWorkspace, DeletedDirectoryRemovesEverythingUnderIt) {
     EXPECT_EQ(ws.files().live_count(), 1U);
 }
 
+TEST(EngineWorkspace, AFileReplacedByADirectoryInOneBatchIsGone) {
+    Fixture fx;
+    fx.file("tool", "#!/usr/bin/env python3\ndef main(): pass\n");
+    Workspace ws = fx.open();
+    ASSERT_TRUE(ws.files().find("tool"));
+    fs::remove(fx.dir.path() / "tool");
+    fx.file("tool/main.py", "def main(): pass\n");
+    fx.kernel.path("tool");     // inotify: IN_DELETE of the file ...
+    fx.kernel.subtree("tool/"); // ... and IN_CREATE of the directory
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"tool", "tool/main.py"}));
+    EXPECT_FALSE(ws.files().find("tool"));
+}
+
 TEST(EngineWorkspace, OverflowRescansEverythingAndReportsDegraded) {
     Fixture fx;
     fx.file("a.c", "a");

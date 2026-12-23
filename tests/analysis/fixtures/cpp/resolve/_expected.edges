@@ -17,6 +17,7 @@ link/use.cpp -imports[resolved]-> link/wrap.hpp
 link/use.cpp:boxed -calls[resolved]-> link/box.hpp:net::Base::f
 link/use.cpp:boxed -references[resolved]-> link/box.hpp:net::Box
 link/use.cpp:helped -calls[resolved]-> link/box.hpp:detail::helper
+link/use.cpp:wired -reads[resolved]-> link/box.hpp:Wire::client
 link/use.cpp:wired -references[resolved]-> link/box.hpp:Wire
 link/wrap.hpp -imports[resolved]-> link/box.hpp
 main.cpp -imports[resolved]-> geo/circle.hpp
@@ -31,10 +32,10 @@ qualified/overload.cpp:app::calc::half -calls_candidate[heuristic of 2]-> qualif
 qualified/overload.cpp:app::calc::half -calls_candidate[heuristic of 2]-> qualified/real.hpp:app::num::parse
 qualified/parser.cpp -imports[resolved]-> qualified/parser.hpp
 qualified/parser.cpp:app::analysis::parse::parse -defines[resolved]-> qualified/parser.hpp:app::analysis::parse::parse
-qualified/registry.hpp:app::parse::Served -references[resolved]-> qualified/registry.hpp:app::plugin::Plugin
-qualified/registry.hpp:app::plugin::Location -references[resolved]-> qualified/registry.hpp:app::plugin::Plugin
-qualified/store.hpp:graph_handle -references[resolved]-> qualified/store.hpp:lib::internal::PropertyStore
-qualified/store.hpp:graph_handle -references[resolved]-> qualified/store.hpp:lib::internal::Store
+qualified/registry.hpp:app::parse::Served::plugin -references[resolved]-> qualified/registry.hpp:app::plugin::Plugin
+qualified/registry.hpp:app::plugin::Location::plugin -references[resolved]-> qualified/registry.hpp:app::plugin::Plugin
+qualified/store.hpp:graph_handle::properties -references[resolved]-> qualified/store.hpp:lib::internal::PropertyStore
+qualified/store.hpp:graph_handle::store -references[resolved]-> qualified/store.hpp:lib::internal::Store
 store/rank.cpp -imports[resolved]-> store/store.hpp
 store/rank.cpp:app::internal::rank -calls[resolved]-> store/store.hpp:app::internal::Store::size
 store/rank.cpp:app::internal::rank -references[resolved]-> store/store.hpp:app::internal::Store

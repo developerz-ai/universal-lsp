@@ -1,6 +1,7 @@
 // Running as a service (docs/engine/daemon.md): the unit files `ulsp service`
 // writes and their install/uninstall round trip, the systemd protocol pieces
 // spoken natively ($LISTEN_FDS, $NOTIFY_SOCKET), and the footprint reader.
+#include "../cli/command_output.hpp"
 #include "../core/temp_dir.hpp"
 #include "daemon/socket.hpp"
 #include "endpoint_dir.hpp"
@@ -81,6 +82,16 @@ protected:
         return t;
     }
 
+    static test::Ran install(const daemon::ServiceTarget& t, bool dry_run = false) {
+        return test::run_handler(
+            [&](auto& out) { return daemon::install_service(t, dry_run, out); });
+    }
+
+    static test::Ran uninstall(const daemon::ServiceTarget& t) {
+        return test::run_handler(
+            [&](auto& out) { return daemon::uninstall_service(t, false, out); });
+    }
+
     test::TempDir dir_;
 };
 
@@ -141,6 +152,16 @@ TEST_F(ServiceTest, LaunchdPlistCarriesTheLiteralSocketPathEscaped) {
     EXPECT_NE(files[0].contents.find("<key>Nice</key>"), std::string::npos);
 }
 
+TEST_F(ServiceTest, TheLaunchdCommandIsReadyForAShell) {
+    daemon::ServiceTarget t = systemd();
+    t.manager = daemon::ServiceManager::launchd;
+    t.keep_dir = dir_.path() / "John's Mac" / "Library";
+    t.unit_dir = t.keep_dir / "LaunchAgents";
+    const auto out = install(t, true); // run_handler holds `next` to be a command
+    const std::string quoted = "John'\\''s Mac/Library/LaunchAgents/ai.developerz.ulsp.plist'";
+    EXPECT_NE(out.summary.find(quoted), std::string::npos) << out.summary;
+}
+
 TEST_F(ServiceTest, InstallThenUninstallLeavesTheDirectoryByteIdentical) {
     const auto t = systemd();
     test::write_file(t.keep_dir / "other.conf", "keep me\n");
@@ -149,50 +170,74 @@ TEST_F(ServiceTest, InstallThenUninstallLeavesTheDirectoryByteIdentical) {
             test::write_file(t.unit_dir / "someone-else.service", "[Service]\n");
         }
         const auto before = tree(dir_.path());
-        std::ostringstream out;
-        ASSERT_EQ(daemon::install_service(t, false, out), 0) << out.str();
+        const auto installed = install(t);
+        ASSERT_EQ(installed.exit, cli::Exit::ok) << installed.text;
         for (const auto& file : daemon::service_files(t)) {
             EXPECT_EQ(slurp(file.path), file.contents);
         }
-        EXPECT_NE(out.str().find("systemctl --user enable --now ulsp.socket"), std::string::npos)
-            << out.str();
-        ASSERT_EQ(daemon::install_service(t, false, out), 0) << "idempotent";
-        ASSERT_EQ(daemon::uninstall_service(t, false, out), 0) << out.str();
-        EXPECT_EQ(tree(dir_.path()), before) << out.str();
+        EXPECT_NE(installed.text.find("systemctl --user enable --now ulsp.socket"),
+                  std::string::npos)
+            << installed.text;
+        const auto again = install(t);
+        ASSERT_EQ(again.exit, cli::Exit::ok) << "idempotent";
+        EXPECT_NE(again.data.find(R"("state":"unchanged")"), std::string::npos) << again.data;
+        const auto removed = uninstall(t);
+        ASSERT_EQ(removed.exit, cli::Exit::ok) << removed.text;
+        EXPECT_EQ(tree(dir_.path()), before) << removed.text;
     }
 }
 
 TEST_F(ServiceTest, DryRunWritesNothingAndSaysWhatItWould) {
     const auto t = systemd();
     const auto before = tree(dir_.path());
-    std::ostringstream out;
-    EXPECT_EQ(daemon::install_service(t, true, out), 0);
+    const auto out = install(t, true);
+    EXPECT_EQ(out.exit, cli::Exit::ok);
     EXPECT_EQ(tree(dir_.path()), before);
-    EXPECT_NE(out.str().find((t.unit_dir / "ulsp.service").string()), std::string::npos);
-    EXPECT_NE(out.str().find("ExecStart="), std::string::npos) << "prints the contents";
+    EXPECT_NE(out.text.find((t.unit_dir / "ulsp.service").string()), std::string::npos);
+    EXPECT_NE(out.text.find("ExecStart="), std::string::npos) << "prints the contents";
+    EXPECT_NE(out.data.find(R"("dry_run":true)"), std::string::npos) << out.data;
+    EXPECT_NE(out.data.find(R"("state":"would_write")"), std::string::npos) << out.data;
 }
 
 TEST_F(ServiceTest, UninstallRefusesWhileTheSocketIsEnabled) {
     const auto t = systemd();
-    std::ostringstream out;
-    ASSERT_EQ(daemon::install_service(t, false, out), 0);
+    ASSERT_EQ(install(t).exit, cli::Exit::ok);
     test::write_file(t.unit_dir / "sockets.target.wants" / "ulsp.socket", "");
-    EXPECT_EQ(daemon::uninstall_service(t, false, out), 1);
-    EXPECT_NE(out.str().find("systemctl --user disable --now ulsp.socket"), std::string::npos);
+    const auto out = uninstall(t);
+    EXPECT_EQ(out.exit, cli::Exit::verdict_false);
+    EXPECT_NE(out.summary.find("systemctl --user disable --now ulsp.socket"), std::string::npos);
     EXPECT_TRUE(fs::exists(t.unit_dir / "ulsp.service")) << "nothing removed";
 }
 
 TEST_F(ServiceTest, StatusSaysWhatIsInstalledAndWhetherAnythingListens) {
     const auto t = systemd();
-    std::ostringstream before;
-    EXPECT_EQ(daemon::service_status(t, before), 1);
-    EXPECT_NE(before.str().find("not installed"), std::string::npos) << before.str();
-    std::ostringstream out;
-    ASSERT_EQ(daemon::install_service(t, false, out), 0);
-    std::ostringstream after;
-    EXPECT_EQ(daemon::service_status(t, after), 0);
-    EXPECT_NE(after.str().find("installed"), std::string::npos) << after.str();
-    EXPECT_NE(after.str().find("nothing at"), std::string::npos) << after.str();
+    const auto status = [&] {
+        return test::run_handler([&](auto& out) { return daemon::service_status(t, out); });
+    };
+    const auto before = status();
+    EXPECT_EQ(before.exit, cli::Exit::verdict_false);
+    EXPECT_NE(before.text.find("not installed"), std::string::npos) << before.text;
+    EXPECT_NE(before.data.find(R"("installed":false)"), std::string::npos) << before.data;
+    ASSERT_EQ(install(t).exit, cli::Exit::ok);
+    const auto after = status();
+    EXPECT_EQ(after.exit, cli::Exit::ok);
+    EXPECT_NE(after.text.find("installed"), std::string::npos) << after.text;
+    EXPECT_NE(after.text.find("nothing at"), std::string::npos) << after.text;
+    EXPECT_NE(after.data.find(R"("installed":true)"), std::string::npos) << after.data;
+    EXPECT_NE(after.data.find(R"("socket_present":false)"), std::string::npos) << after.data;
+}
+
+// `false` there would be a claim: launchd may well have it loaded.
+TEST_F(ServiceTest, WhetherLaunchdHasItLoadedIsNotClaimed) {
+    auto t = systemd();
+    const auto status = [&] {
+        return test::run_handler([&](auto& out) { return daemon::service_status(t, out); });
+    };
+    EXPECT_NE(status().data.find(R"("enabled":false)"), std::string::npos);
+    t.manager = daemon::ServiceManager::launchd;
+    const auto launchd = status();
+    EXPECT_EQ(launchd.data.find("enabled"), std::string::npos) << launchd.data;
+    EXPECT_NE(launchd.text.find("launchctl print gui/"), std::string::npos) << launchd.text;
 }
 
 TEST(EngineDaemonActivation, ListenFdsAreOursOnlyForOurPidAndExactlyOne) {

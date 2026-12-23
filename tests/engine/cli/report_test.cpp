@@ -133,10 +133,12 @@ TEST(Report, OfTheDaemonsStatusOnlyCountersAndKnownWordsAreKept) {
                              "version: 0.4.1\nuptime_s: 5\n- root: /u/ann/canary\n"
                              "  state: warm\n  problem: cannot read canary\n"
                              "  skipped_files:\n    canary/5: 7\n    state: canary\n"
-                             "  cache_dir: /u/ann/.cache/ulsp/1\n  epoch: 4\n";
+                             "  cache_dir: /u/ann/.cache/ulsp/1\n  epoch: 4\n"
+                             "log_records_lost: 2\n";
     const auto out = report::daemon_section(text, 1);
-    EXPECT_EQ(out, "- version: 0.4.1\n- uptime_s: 5\n- workspace: " +
-                       report::hashed("/u/ann/canary", 1) + "\n  - state: warm\n  - epoch: 4\n");
+    EXPECT_EQ(
+        out, "- version: 0.4.1\n- uptime_s: 5\n- workspace: " + report::hashed("/u/ann/canary", 1) +
+                 "\n  - state: warm\n  - epoch: 4\n- log_records_lost: 2\n");
     EXPECT_EQ(report::daemon_section("daemon: not running (/run/user/1/x.sock)\n", 1),
               "Not running.\n");
     EXPECT_EQ(report::daemon_section("daemon: no handshake reply\n", 1), "Does not answer.\n");
@@ -165,10 +167,10 @@ TEST(Report, SettingsAreNamesNeverValues) {
     const TempDir dir;
     EXPECT_EQ(report::settings_section(dir.path()).find("ulsp.toml"), std::string::npos);
     std::ofstream(dir.path() / "ulsp.toml")
-        << "[index]\nexclude = [\"canary/\"]\n[watch]\nquiet_ms = 77\n[languages]\n"
+        << "[index]\nexclude = [\"canary/\"]\n[watch]\nquiet = \"77ms\"\n[languages]\n"
            "\"*.canary\" = \"c\"\n[layers.canary]\npaths = [\"a/\"]\n[canary]\ncanary = 1\n";
     const auto out = report::settings_section(dir.path());
-    EXPECT_TRUE(out.starts_with("- ulsp.toml: index.exclude watch.quiet_ms, 1 language overrides, "
+    EXPECT_TRUE(out.starts_with("- ulsp.toml: index.exclude watch.quiet, 1 language overrides, "
                                 "1 layers, 1 unknown keys\n"))
         << out;
     std::ofstream(dir.path() / "ulsp.toml") << "canary [";

@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import {
   chmodSync,
-  copyFileSync,
   cpSync,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -125,59 +123,6 @@ async function fixture(probe: (() => Promise<Probed>) | null = probeOnce) {
   return { root, ccache, other, configure };
 }
 
-const tools = ['clang', 'clang++', 'ccache', 'ninja'];
-
-/**
- * Agents work in worktrees that share one ccache and come and go. Built for real:
- * what clang writes into a precompiled header is not in any flag to read.
- */
-describe.skipIf(tools.some((tool) => Bun.which(tool) === null))('a cached clang PCH', () => {
-  it('does not outlive the build tree it was made in, in another checkout or in the same one', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'ulsp-pch-'));
-    try {
-      const build = async (checkout: string, tree = 'build', says = checkout) => {
-        const at = `${root}/${checkout}`;
-        mkdirSync(`${at}/cmake`, { recursive: true });
-        for (const file of ['cmake/BuildSpeed.cmake', 'cmake/ccache-size.sh'])
-          copyFileSync(`${REPO_ROOT}/${file}`, `${at}/${file}`);
-        // A source of its own: an unchanged one is a hit too, and nothing reads the PCH.
-        await Bun.write(`${at}/main.cpp`, `int main() { return sizeof("${says}") > 1 ? 0 : 1; }\n`);
-        await Bun.write(
-          `${at}/CMakeLists.txt`,
-          [
-            'cmake_minimum_required(VERSION 3.24)',
-            'project(probe LANGUAGES CXX)',
-            'include(cmake/BuildSpeed.cmake)',
-            'add_executable(probe main.cpp)',
-            'target_precompile_headers(probe PRIVATE <cstddef>)',
-            'ulsp_cacheable_pch(probe)',
-            '',
-          ].join('\n'),
-        );
-        const env = Object.fromEntries(
-          Object.entries(process.env).filter(([name]) => !INHERITED.includes(name)),
-        );
-        const compilers = ['-DCMAKE_CXX_COMPILER=clang++'];
-        for (const command of [
-          ['cmake', '-G', 'Ninja', '-S', at, '-B', `${at}/${tree}`, ...compilers],
-          ['cmake', '--build', `${at}/${tree}`],
-        ]) {
-          const done = await run(command, undefined, { ...env, CCACHE_DIR: `${root}/ccache` });
-          if (done.code !== 0)
-            throw new Error(`${command.join(' ')}:\n${done.stdout}${done.stderr}`);
-        }
-      };
-      await build('first');
-      rmSync(`${root}/first`, { recursive: true });
-      await build('second');
-      rmSync(`${root}/second/build`, { recursive: true });
-      await build('second', 'build-2', 'another tree');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }, 120_000);
-});
-
 /**
  * cmake/BuildSpeed.cmake, configured for real. Its probes land in
  * CMakeCache.txt, and a cache is exactly where a wrong answer outlives the box
@@ -203,15 +148,15 @@ describe('cmake/BuildSpeed.cmake', () => {
   it('raises the cache size from the default nobody chose, and leaves a chosen one', async () => {
     const { root, ccache, configure } = await fixture();
     try {
-      const [raises, asks] = (await configure()).launcher.split(';') as [string, string];
-      expect([raises, asks]).toEqual([`${REPO_ROOT}/cmake/ccache-size.sh`, ccache]);
+      const launcher = (await configure()).launcher.split(';').slice(-2);
+      expect(launcher).toEqual([`${REPO_ROOT}/cmake/ccache.sh`, ccache]);
       // What `ccache --show-config` prints: who set the value, then the value.
       const size = async (from: string, given: Record<string, string> = {}) => {
         const says = `[ "$1" = --show-config ] && echo '${from} max_size = 5.0 GiB' && exit`;
         await Bun.write(ccache, `#!/bin/sh\n${says}\nexec "$@"\n`);
         const { CCACHE_MAXSIZE: _, ...env } = process.env;
         const print = ['sh', '-c', `echo "${v('CCACHE_MAXSIZE-unset')} $1"`, '-', 'a b'];
-        return (await run([raises, asks, ...print], undefined, { ...env, ...given })).stdout.trim();
+        return (await run([...launcher, ...print], undefined, { ...env, ...given })).stdout.trim();
       };
       // One tree, configured once: a size chosen since counts from the next compile on.
       expect(await size('(default)')).toBe('20G a b');

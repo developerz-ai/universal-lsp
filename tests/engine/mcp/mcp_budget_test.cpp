@@ -108,17 +108,43 @@ TEST(EngineMcpBudget, MergeRunsJoinsOverlapsAndOneLineHoles) {
     EXPECT_EQ(runs[2].first, 20U);
 }
 
+TEST(EngineMcpBudget, TheBodyGivesWayAndNeverACallToMakeNext) {
+    ulsp::render::Frame f;
+    f.summary = "many";
+    for (int i = 0; i < 1000; ++i) {
+        f.body += "line " + std::to_string(i) + "\n";
+    }
+    f.next = {{"search", {{"cursor", "\"p20\""}}}, {"settle", {}}};
+    f.cap = 2000;
+    const auto cut = ulsp::render::render(f);
+    EXPECT_LE(cut.size(), f.cap);
+    EXPECT_NE(cut.find("[truncated: "), std::string::npos) << cut;
+    EXPECT_TRUE(cut.ends_with("\nnext: search {\"cursor\":\"p20\"}\nnext: settle {}\n")) << cut;
+
+    // Half a call is no call.
+    f.next.insert(f.next.begin(), {"explore", {{"query", '"' + std::string(5000, 'q') + '"'}}});
+    const auto without = ulsp::render::render(f);
+    EXPECT_LE(without.size(), f.cap);
+    EXPECT_EQ(without.find("qqq"), std::string::npos) << without;
+    EXPECT_NE(without.find("\nnext: search "), std::string::npos) << without;
+}
+
 class EngineMcpBudgetLive : public ulsp::test::McpFixture {};
 
 TEST_F(EngineMcpBudgetLive, ExploreNeverExceedsTheRequestedBudget) {
     start();
-    for (const int budget : {2000, 2500, 4000, 13000, 24000, 90000}) {
+    for (const int budget : {2000, 2500, 4000, 13000, 24000}) {
         const auto r = call(
             "explore", R"({"query":"main parseConfig serve open_store log Store","budget_chars":)" +
                            std::to_string(budget) + "}");
         EXPECT_FALSE(r.is_error) << r.text;
-        EXPECT_LE(r.text.size(),
-                  std::min<std::size_t>(static_cast<std::size_t>(budget), max_budget_chars))
+        EXPECT_LE(r.text.size(), static_cast<std::size_t>(budget)) << budget;
+    }
+    // The schema's range is the range: a host inlines no more than 24000.
+    for (const int budget : {1999, 24001}) {
+        EXPECT_TRUE(
+            call("explore", R"({"query":"main","budget_chars":)" + std::to_string(budget) + "}")
+                .is_error)
             << budget;
     }
     const auto tight =

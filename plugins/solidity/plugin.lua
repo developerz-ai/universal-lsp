@@ -1,4 +1,4 @@
--- The official Solidity plugin. Level: T1+tags (ADR 0005): highlights, folds,
+-- The official Solidity plugin. Tier: syntax (ADR 0005): highlights, folds,
 -- outline, and definitions/references from queries/tags.scm (the grammar's
 -- tags.scm, adapted). An import names a file: relative to the importing file,
 -- or from the project root / node_modules (`@openzeppelin/...`). Foundry
@@ -7,7 +7,7 @@
 return {
   name = "solidity",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Solidity",
 
   languages = {
@@ -34,23 +34,9 @@ return {
   },
 
   imports = {
-    nodes = { "import_directive" },
     resolvers = {
       { kind = "relative", suffixes = { ".sol" } },
       { kind = "rooted", roots = { "", "node_modules/" }, suffixes = { ".sol" } },
-    },
-  },
-
-  -- Foundry.
-  test_markers = {
-    files = { "test/**/*.t.sol", "**/*.t.sol" },
-    function_prefixes = { "test" },
-  },
-
-  string_literals = {
-    {
-      kind = "env_var",
-      calls = { "vm.envString", "vm.envUint", "vm.envInt", "vm.envAddress", "vm.envBool", "vm.envBytes32", "vm.envOr" },
     },
   },
 }

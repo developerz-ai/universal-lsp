@@ -158,3 +158,37 @@
 ; Property reads: `order.total`, `this.total`, `order?.total`, `Color.RED`. A
 ; call or a write of the name is the more specific reference (vocabulary.cpp).
 (navigation_expression (navigation_suffix (simple_identifier) @name)) @reference.read
+; `count = 2`, `order.count += 2`, `count++`: written; an element's property is read
+; (`counts[0] = 2`). None where a local has the name, nor for an accessor's `field`.
+(assignment
+  (directly_assignable_expression
+    . (simple_identifier) @name @reference.write @reference.local .)
+  (#not-eq? @name "field"))
+(assignment
+  (directly_assignable_expression (navigation_suffix (simple_identifier) @name) .)) @reference.write
+(assignment
+  (directly_assignable_expression
+    (navigation_suffix (simple_identifier) @name) . (indexing_suffix))) @reference.read
+(postfix_expression
+  . (simple_identifier) @name @reference.write @reference.local . ["++" "--"]
+  (#not-eq? @name "field"))
+(prefix_expression
+  ["++" "--"] . (simple_identifier) @name @reference.write @reference.local
+  (#not-eq? @name "field"))
+; A name where a value stands: a property, a constant, an object, the class of
+; `Color.RED`. None where a parameter or a local has the name, nor for `it` and an
+; accessor's `field`, which no one declares.
+((simple_identifier) @name @reference.read @reference.local
+  (#not-any-of? @name "it" "field")
+  (#not-has-parent? @name identifier value_argument infix_expression navigation_suffix))
+((interpolated_identifier) @name @reference.read @reference.local ; `"$LIMIT"`
+  (#not-any-of? @name "it" "field"))
+; `f(LIMIT)`, `f(limit = LIMIT)`: a named argument's name is the callee's.
+(value_argument . (simple_identifier) @name @reference.read @reference.local .)
+(value_argument (_) . (simple_identifier) @name @reference.read @reference.local .)
+; `a to b` calls `to`.
+(infix_expression . (simple_identifier) @name @reference.read @reference.local)
+(infix_expression (_) . (simple_identifier) @name . (_)) @reference.call
+(infix_expression (_) . (_) . (simple_identifier) @name @reference.read @reference.local .)
+; A local of the name is what is called, not a function elsewhere.
+(call_expression . (simple_identifier) @reference.local)

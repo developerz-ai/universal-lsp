@@ -12,7 +12,13 @@ and are not reproducible, so they are a periodic check, not this table.
 Each task is a question an agent asks before editing — where is X defined, who calls
 it, where does this behaviour live — with the facts a correct answer must contain
 verbatim: repo-relative paths and definition lines. Task sets live in
-`bench/evals/tasks/` (`self.json`: this repo). A set that quotes private code (the dz
+`bench/evals/tasks/`: `self.json` asks about this repo; `ripgrep.json`, `chi.json`,
+`javapoet.json` and `fmt.json` about public Rust, Go, Java and C++ ones; `tokio.json`,
+`alamofire.json`, `sidekiq.json` and `zod.json` about a Rust, a Swift, a Ruby and a TypeScript
+one, each question written from the sources before any answer to it was seen, so that they say
+how it does where nobody tuned it. Such a set names
+its repo as `name@commit`, the corpus pin it was written against (`bin/qa corpus fetch
+<name>`), and a corpus pinned elsewhere is refused: its facts would not hold. A set that quotes private code (the dz
 monorepo) is kept out of this public tree and passed with `--tasks <file> --repo <dir>`;
 only its aggregate numbers are published here.
 
@@ -72,6 +78,30 @@ facts); after p50 11 ms, p99 15 ms. It now maps the checkpoint's symbol-table co
 verifies their chunks and scans the name column — no facts, records or graph
 (`engine/src/cli/verbs_hook.cpp`, pinned by `CliHook.AnswersFromTheSymbolTableAlone…`,
 which deletes the facts and graph files first).
+
+### Questions in words, four more repositories (2026-12-22)
+
+Eight questions each, most in words ("how is the display width of a string computed").
+"Before" is a `release` build of the commit this work started from (`ef769846`, version
+0.7.0, not the published archive); "after" is a `dev` build that ranks a question by how
+much of it a definition answers ([mcp.md](mcp.md)). The presets differ in
+speed and the load average was 30, so no wall times.
+
+| set      | grep-read | ulsp (before) | ulsp (after) | tokens / task, grep-read | before | after |
+| -------- | --------- | ------------- | ------------ | ------------------------ | ------ | ----- |
+| self     | 11/12     | 12/12         | 12/12        | 10641                    | 1420   | 1569  |
+| ripgrep  | 5/8       | 3/8           | 4/8          | 63114                    | 1982   | 2129  |
+| chi      | 8/8       | 4/8           | 7/8          | 13396                    | 1914   | 1335  |
+| javapoet | 8/8       | 4/8           | 7/8          | 22233                    | 3102   | 2134  |
+| fmt      | 8/8       | 2/8           | 6/8          | 86351                    | 1802   | 2671  |
+| **all**  | 40/44     | 25/44         | 36/44        |                          |        |       |
+
+Before, a word of the question won by being somebody's name: a YAML key, or a class half
+the code uses. The self set's "before" counts one task whose expected file had moved since.
+What is still missed asks in words the code does not use: "arguments read from the config
+file" is `args`, "how are strings escaped" is answered beside `write_escaped_string`. The
+sets were written along with the ranking, which was not tuned past this point: a set by
+someone else is the better judge.
 
 ### What the misses were, and what fixed them
 

@@ -9,6 +9,7 @@
 #include "engine/core/clock.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/render/budget.hpp"
+#include "engine/render/text_frame.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include <set>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::session {
@@ -35,6 +37,12 @@ public:
 
     bool passed() const noexcept { return stop_.stop_requested() || clock_->now() >= at_; }
 
+    /// How long there is to wait for something else; zero once passed.
+    std::chrono::milliseconds left() const noexcept {
+        return passed() ? std::chrono::milliseconds{0}
+                        : std::chrono::ceil<std::chrono::milliseconds>(at_ - clock_->now());
+    }
+
     const std::stop_token& stop() const noexcept { return stop_; }
 
 private:
@@ -47,8 +55,10 @@ private:
 /// workers, so it locks; every critical section is a set or vector update.
 class SessionState {
 public:
-    /// True when `key` was sent before in this session; records it either way.
-    bool seen(const std::string& key);
+    /// Whether all of the source `key` names was in an answer to this session.
+    bool sent(const std::string& key) const;
+    /// Records the sources that `answer`, as it goes out, holds whole.
+    void note_sent(const std::vector<render::ShownSource>& sources, std::string_view answer);
 
     /// Paths and handles the session asked about, newest last (bounded).
     void note_focus(const std::vector<std::string>& items);
@@ -77,6 +87,11 @@ struct ToolEnv {
     /// What the workspace last answered from before this call took in the disk
     /// (`settle` says what changed since). Null: nothing yet, or outside MCP.
     indexer::SnapshotPtr before = nullptr;
+    /// Time ran out first: `snap` lacks changes made on disk before the call.
+    bool cut_short = false;
+    /// The call being answered: a `next:` that asks the same again changes only what
+    /// it must, so no filter is lost on the way. Empty outside MCP.
+    render::Call call = {};
 
     render::BudgetTier tier() const noexcept { return render::tier_for(snap->files().size()); }
 };

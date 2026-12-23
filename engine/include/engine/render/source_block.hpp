@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +54,11 @@ private:
     std::vector<std::uint32_t> line_starts_;
 };
 
+/// The signature of definition `def` of `record` on one line, cut at 200 bytes;
+/// nullopt when it has none or `file` no longer holds the indexed bytes.
+std::optional<std::string> signature(const SourceFile& file, const indexer::FileRecord& record,
+                                     std::size_t def);
+
 /// A 1-based inclusive line range.
 struct LineRun {
     std::uint32_t first = 0;
@@ -62,6 +68,9 @@ struct LineRun {
 /// Sorted, with runs that overlap or lie at most `join_gap` lines apart
 /// merged (a one-line hole is cheaper shown than marked).
 std::vector<LineRun> merge_runs(std::vector<LineRun> runs, std::uint32_t join_gap = 1);
+
+/// Lines `first` to `last` as a block shows them, `<n>\t<text>` each.
+std::string numbered(const SourceFile& file, std::uint32_t first, std::uint32_t last);
 
 /// A fenced block: "```lang", the runs' lines as `<n>\t<text>`, a
 /// `... (gap) ...` line between runs, "```". When `max_chars` would be passed

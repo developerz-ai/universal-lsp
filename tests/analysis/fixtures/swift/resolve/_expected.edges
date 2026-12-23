@@ -2,6 +2,7 @@ Sources/App/main.swift -calls[resolved]-> Sources/Shapes/Circle.swift:Circle.are
 Sources/App/main.swift -calls[resolved]-> Sources/Shapes/Shape.swift:describe
 Sources/App/main.swift -imports[resolved]-> Sources/Shapes/Circle.swift
 Sources/App/main.swift -imports[resolved]-> Sources/Shapes/Shape.swift
+Sources/App/main.swift -reads[resolved]-> Sources/App/main.swift:c
 Sources/App/main.swift:c -calls[resolved]-> Sources/Shapes/Circle.swift:Circle
 Sources/Geometry/Circle+Named.swift -references[resolved]-> Sources/Geometry/Circle.swift:Circle
 Sources/Geometry/Circle+Named.swift:Circle.tripled -calls[resolved]-> Sources/Geometry/Circle.swift:Circle.scale
@@ -15,6 +16,7 @@ Sources/Geometry/Circle.swift:printTags -calls_candidate[heuristic of 2]-> Sourc
 Sources/Geometry/Circle.swift:printTags -references[resolved]-> Sources/Geometry/Circle.swift:Tag
 Sources/Shapes/Circle.swift:Circle -extends[resolved]-> Sources/Shapes/Shape.swift:Shape
 Sources/Shapes/Circle.swift:Circle.area -calls[resolved]-> Sources/Shapes/Circle.swift:Circle.scale
+Sources/Shapes/Circle.swift:Circle.area -reads[resolved]-> Sources/Shapes/Circle.swift:Circle.radius
 Sources/Shapes/Circle.swift:Circle.init -writes[resolved]-> Sources/Shapes/Circle.swift:Circle.radius
 Sources/Shapes/Shape.swift:describe -calls[resolved]-> Sources/Shapes/Shape.swift:Shape.area
 Sources/Shapes/Shape.swift:describe -references[resolved]-> Sources/Shapes/Shape.swift:Shape

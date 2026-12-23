@@ -1,0 +1,179 @@
+// Whether one occurrence of a name in one file can mean a given symbol, once
+// everything the index knows is taken into account (index/name_uses.hpp).
+//
+// "Explained" is a proof of absence and each rule below is one: another
+// definition, a scope the graph shows reaches only others, a local variable, a
+// name imported from outside the workspace, a place the language cannot mean
+// the symbol by. What no rule covers is open.
+#ifndef ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
+#define ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
+
+#include "analysis/parse/time_limit.hpp"
+#include "engine/index/index_snapshot.hpp"
+#include "engine/index/name_uses.hpp"
+#include "index/name_subject.hpp"
+#include "index/name_syntax.hpp"
+#include "index/workspace_words.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace ulsp::indexer {
+
+enum class NameVerdict : std::uint8_t {
+    known,     // a reference the index lists, or the symbol's own definition
+    explained, // means something else
+    quoted,    // a string that spells it
+    along,     // the symbol by another definition: a constructor, or one more of its own
+    again,     // a definition that may be the symbol's too, or a use of that one
+    open,
+};
+
+/// What the function is called that a script's `module.exports = function make() {}` hands
+/// out, its name or none: `make` is a definition in it.
+inline constexpr std::string_view module_function = "exports";
+
+/// Whether `text` declares `name` as a type parameter: `<T: Shop>`, `where T: Shop`,
+/// `<T extends Shop>`, `template <class T>`, `T = TypeVar(...)`, Go's `[T Shop]`. What
+/// a type parameter has as members its text does not say.
+bool type_parameter(std::string_view text, std::string_view name);
+
+/// The processor time an answer gives the names of one file (parse::TimeLimit), which is
+/// parsed again for them. An ordinary file takes milliseconds.
+inline constexpr std::chrono::milliseconds kNamesTime = std::chrono::seconds{2};
+
+class FileNames {
+public:
+    /// `text`: what the file holds now. When it is not what was indexed the
+    /// file is extracted again and its definitions matched by key.
+    FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
+              WorkspaceWords& words, std::stop_token stop);
+
+    /// What `judge` says of a place in this file; `unknown` when nothing is known of the
+    /// file, whose extraction failed, or once its time is spent: what was read half way
+    /// proves nothing.
+    template <class Verdict, class Judge>
+    Verdict in_time(Verdict unknown, const Judge& judge) const {
+        if (!unread()) {
+            const Verdict said = judge();
+            if (!unread()) {
+                return said;
+            }
+        }
+        return unknown;
+    }
+
+    bool unread() const noexcept { return unread_ || analysis::parse::TimeLimit::reached(); }
+
+    NameVerdict of(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+
+    /// What the listed reference spelled at `begin` means; `certain`: by its edge.
+    SiteMeaning meaning(const NameSubject& subject, std::uint32_t begin, bool certain);
+
+    /// What a rename writes for the name at `begin`.
+    std::string renamed(const NameSubject& subject, std::uint32_t begin,
+                        const std::string& new_name);
+
+    /// The names this file hands the subject, which it declares, out by, its own left out
+    /// (NameSyntax::exported_as).
+    std::vector<std::string> exported_as(const NameSubject& subject);
+
+    /// Where the statements begin that import `file` whole or take one of `names` from it.
+    std::vector<std::uint32_t> imports_of(std::uint32_t file,
+                                          const std::vector<std::string>& names);
+
+private:
+    using Row = analysis::index::Row;
+    using Place = NamePlace;
+
+    struct Reach {
+        bool subject = false;
+        bool along = false;   // the subject by another definition (NameVerdict::along)
+        bool again = false;   // a definition that may be the subject's
+        bool guessed = false; // candidate edges, none to the subject
+        std::size_t others = 0;
+        std::size_t receivers = 0;
+    };
+
+    void extract();
+    NameSyntax& syntax();
+    std::uint32_t node_of(std::uint32_t def) const;
+    std::uint32_t enclosing(std::uint32_t offset) const;
+    const Reach& reach(const NameSubject& subject, std::uint32_t scope);
+    std::optional<std::uint32_t> reference(const NameSubject& subject, std::uint32_t begin) const;
+    std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin) const;
+    /// The name of a constructor or destructor, and the types before that of a member
+    /// defined outside them: `ns::Gate::Gate(int n)`.
+    std::optional<NameVerdict> by_head(const NameSubject& subject, std::uint32_t begin) const;
+    std::optional<NameVerdict> by_reference(const NameSubject& subject, std::uint32_t ref);
+    NameVerdict by_place(const NameSubject& subject, const Place& place, std::uint32_t begin,
+                         std::uint32_t end);
+    bool out_of_scope(const NameSubject& subject, std::uint32_t begin) const;
+    /// The subject is private to a type `begin` is not in.
+    bool out_of_reach(const NameSubject& subject, const Place& place, std::uint32_t begin) const;
+    bool proves(const NameSubject& subject, const Place& place, std::uint32_t begin);
+    NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
+    NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
+    NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
+    /// The rows of the import statements that bind `name`; `at`: for code there, which
+    /// an import in another function or module does not reach.
+    std::vector<std::uint32_t> binding(std::string_view name,
+                                       std::optional<std::uint32_t> at = std::nullopt) const;
+    /// Whether what the imports bind the subject's name to at `begin` may be the subject;
+    /// nothing where none binds it.
+    std::optional<bool> imported(const NameSubject& subject, std::uint32_t begin);
+    /// Whether import statement `import` may bring `subject` in.
+    bool brings(const NameSubject& subject, std::uint32_t import);
+    /// The files import statement `import` may name; `sure`: only those its
+    /// spelling names.
+    std::vector<std::uint32_t> targets(std::uint32_t import, bool sure = false) const;
+    bool outside(std::string_view spec);
+    /// The types around `offset`, innermost first: a C++ out-of-line method's too.
+    std::vector<std::string_view> types_around(std::uint32_t offset) const;
+    /// The type the facts prove a reference's receiver has, "" for none.
+    std::string_view receiver_type(std::uint32_t ref) const;
+    /// No value of the type `written` here has the subject as a member.
+    bool excludes(std::string_view written, const NameSubject& subject);
+    bool related(std::string_view type, const NameSubject& subject) const;
+    bool inherits_outside(std::string_view base, const NameSubject& subject) const;
+    bool declares(std::string_view name);
+    /// Whether definition `row` is proven to be the subject's.
+    bool ours(const NameSubject& subject, Row row) const;
+    /// Whether the code at `begin` is a member's of the subject itself, of a type nested
+    /// in it not, in a language whose constructors are called what their type is: the bare
+    /// name can mean nothing else there.
+    bool in_own_body(const NameSubject& subject, std::uint32_t begin) const;
+    /// Whether `name`, which nothing in this file declares or imports by that name, may
+    /// come from elsewhere in the workspace all the same.
+    bool brought_unseen(std::string_view name, const NameSubject& subject);
+    /// Whether `qualified`, another symbol's, is a case of the subject's template.
+    bool same_template(std::string_view qualified, const NameSubject& subject) const;
+
+    const IndexSnapshot& snap_;
+    std::uint32_t file_;
+    std::string_view text_;
+    WorkspaceWords& words_;
+    const analysis::parse::Language* language_ = nullptr;
+    std::shared_ptr<const analysis::extract::FileFacts> facts_;
+    std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
+    std::stop_token stop_;
+    bool unread_ = false;
+    /// The parse, made when a rule first asks for a place.
+    std::unique_ptr<NameSyntax> syntax_;
+    std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
+    std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
+};
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP

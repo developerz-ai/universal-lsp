@@ -41,6 +41,18 @@
 - **The cache layout is not a contract** and changes freely (invalidated by version
   header). **The marker path and its fields are** a one-way door.
 
+> **Amended 2026-12-22 (1.0):** the directory is `<xxh3-64(realpath(root))>-<ulsp version>-f<format>`,
+> one per version. A cache is worth nothing to another version, since the extractor versions hash
+> it, so a shared directory had two versions rebuild each other's index at every start: an old
+> daemon beside a new command line, an editor with a pinned binary, a rollback. The sweep takes
+> what a version leaves once it is unused for a day ([cache.md](../../engine/cache.md#hygiene)).
+> Piped-in history ([0017](0017-git-history-as-piped-text.md)) is no index: a new version copies it.
+> The marker stays one per repository and is about the cache it names in `cache_dir`: the last
+> `init` or `sync` writes it, whichever version that was. _Rejected:_ the format number alone in
+> the name, because two versions with one format still rebuild each other's facts; and reading
+> an older version's facts when the extractor did not change, because each release would have to
+> prove for every language that it did not.
+
 ## Consequences
 
 - Indexes leave the repo: no 1 GB directories in checkouts, no accidental commits,
@@ -48,6 +60,8 @@
   base.
 - dz gets a cheap `stat` plus a small JSON read with no engine call.
 - Cleanup is one directory per user (`~/.cache/ulsp`); `ulsp doctor` reports size.
+- An upgrade indexes each repository once more, at its next use; going back within a day finds
+  the old index as it was.
 - Moving a checkout changes its realpath and therefore its cache; the first
   `sync` rebuilds. Accepted: correctness over reuse across paths.
 

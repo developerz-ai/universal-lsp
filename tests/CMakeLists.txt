@@ -6,8 +6,8 @@
 #                      assert the scope tree / highlights / diagnostics match.
 
 # Helpers any suite may use (tests/support). Compiled once, here, so a platform header one
-# needs (<windows.h>, with its `interface` and `small` macros) reaches no suite.
-add_library(ulsp_test_support STATIC support/process_cpu.cpp)
+# needs reaches no suite.
+add_library(ulsp_test_support STATIC support/steps.cpp support/waits.cpp)
 target_include_directories(ulsp_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(ulsp_test_support PRIVATE ulsp_warnings ulsp_sanitizers)
 # What each suite's run cost in CPU, for the per-test budget (support/cpu_record.cpp).
@@ -55,8 +55,6 @@ endfunction()
 # by hand is a suite that eventually stops being run.
 function(ulsp_add_test name)
     # LABELS adds to "unit" — e.g. `concurrency`, the suites the tsan lane runs.
-    # SERIAL: a wall-clock budget assertion; under a parallel ctest the scheduler
-    # owns the measurement, so the suite runs with nothing beside it.
     # PROCESSORS n: the suite saturates n cores itself (a pool sized to every
     # core), so ctest counts n of its `-j` slots for it. On a 4-core CI runner
     # at -j4 that runs it alone; on a bigger box it still shares.
@@ -64,13 +62,10 @@ function(ulsp_add_test name)
     # a library: every language, every plugin. Its tests are listed when it is linked, so it
     # links again when a library changes, shared or not; a new language would have no test.
     # Guard: scripts/lint/listed-cases.ts.
-    cmake_parse_arguments(T "SERIAL;LISTED_CASES" "PROCESSORS;GTEST_MAIN" "SOURCES;LINK;LABELS" ${ARGN})
-    set(serial)
-    if(T_SERIAL)
-        set(serial RUN_SERIAL TRUE)
-    endif()
+    cmake_parse_arguments(T "LISTED_CASES" "PROCESSORS;GTEST_MAIN" "SOURCES;LINK;LABELS" ${ARGN})
+    set(processors)
     if(T_PROCESSORS)
-        list(APPEND serial PROCESSORS ${T_PROCESSORS})
+        set(processors PROCESSORS ${T_PROCESSORS})
     endif()
     if(NOT T_GTEST_MAIN)
         set(T_GTEST_MAIN GTest::gtest_main)
@@ -96,7 +91,7 @@ function(ulsp_add_test name)
         # so scoped runs select by the subsystem prefixes in scripts/lib/affected.ts.
         TEST_PREFIX "${name}."
         # Where each test's CPU is recorded (support/cpu_record.cpp, scripts/lib/ctest-cpu.ts).
-        PROPERTIES LABELS "unit" ${serial}
+        PROPERTIES LABELS "unit" ${processors}
             ENVIRONMENT "ULSP_TEST_CPU_DIR=${CMAKE_BINARY_DIR}/Testing/cpu/${name}"
         DISCOVERY_TIMEOUT 30)
     if(T_LABELS)
@@ -111,6 +106,34 @@ function(ulsp_add_test name)
             "endif()\n")
         set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${labels_file}")
     endif()
+endfunction()
+
+# Whether this tree counts steps (support/steps.hpp). A count is the same on every system, and with
+# a sanitizer or without: one tree's is enough.
+set(ULSP_COUNT_STEPS OFF)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND ULSP_SANITIZE STREQUAL "OFF")
+    set(ULSP_COUNT_STEPS ON)
+endif()
+
+# Counts what `sources` of `library` (as its CMakeLists.txt names them) do in the suite `name`: it
+# gets them compiled a second time, with a call at the start of each basic block. The suite's own
+# copy is the one it calls, whether the library is shared or static; a source left out calls the
+# library's, so name every one between the call and the loop that counts.
+function(ulsp_count_steps name library)
+    get_target_property(dir ${library} SOURCE_DIR)
+    set(sources ${ARGN})
+    list(TRANSFORM sources PREPEND "${dir}/" REGEX "^[^/]")
+    set(counted ${name}_${library})
+    add_library(${counted} OBJECT ${sources})
+    target_include_directories(${counted} PRIVATE
+        $<TARGET_PROPERTY:${library},INCLUDE_DIRECTORIES>)
+    target_compile_definitions(${counted} PRIVATE
+        $<TARGET_PROPERTY:${library},COMPILE_DEFINITIONS>)
+    # -w: the library is where their warnings are errors.
+    target_compile_options(${counted} PRIVATE -fsanitize-coverage=trace-pc -w)
+    # clang-tidy runs once for each entry a file has.
+    set_target_properties(${counted} PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+    target_link_libraries(${name} PRIVATE ${counted})
 endfunction()
 
 add_subdirectory(graph-lite)

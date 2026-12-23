@@ -1,0 +1,662 @@
+{
+  "tools": [
+    {
+      "name": "explore",
+      "description": "Answers a question about this code in one call. Takes a question, symbol names, paths or #handles; returns the source that matters with line numbers, its callers and what a change to it breaks: what a grep and several file reads would find.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "A question, or names, paths, #handles"
+          },
+          "max_files": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Files with source; default 4, 5 or 8 by repository size"
+          },
+          "budget_chars": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 24000,
+            "description": "Default 13000, 18000 or 24000 by repository size"
+          },
+          "dedup": {
+            "type": "boolean",
+            "default": false,
+            "description": "Name source already sent this session instead of repeating it"
+          },
+          "projectPath": {
+            "type": "string",
+            "description": "In every tool: the repository to answer from; default: the session's"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "anthropic/alwaysLoad": true
+      }
+    },
+    {
+      "name": "search",
+      "description": "Finds symbols by name or words, best match first. One line each: #handle kind name path:line signature. Every other tool takes the #handle as a name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "module",
+              "class",
+              "struct",
+              "interface",
+              "enum",
+              "type",
+              "function",
+              "method",
+              "enum_member",
+              "constant",
+              "variable",
+              "field",
+              "macro",
+              "section",
+              "route"
+            ]
+          },
+          "lang": {
+            "type": "string",
+            "description": "Language id or alias"
+          },
+          "path": {
+            "type": "string",
+            "description": "A file or directory"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "cursor": {
+            "type": "string",
+            "description": "From a next: line"
+          },
+          "federated": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also the other repositories loaded here"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "symbol",
+      "description": "One symbol: its source with line numbers, how many callers and callees it has, the signatures of what it calls. A name that several symbols have is answered with their handles; `file` alone gives that file's outline.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "#handle, name, A.b or path:A.b"
+          },
+          "file": {
+            "type": "string",
+            "description": "Only in this file; alone, its outline"
+          },
+          "include_code": {
+            "type": "boolean",
+            "default": true
+          },
+          "callee_signatures": {
+            "type": "boolean",
+            "default": true
+          },
+          "dedup": {
+            "type": "boolean",
+            "default": false,
+            "description": "Name source already sent this session instead of repeating it"
+          },
+          "federated": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also its uses in the other repositories loaded here that import this one"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "relations",
+      "description": "One symbol's callers, references (every use: calls, reads, writes, types), callees, implementations, overrides, tests, imports or importers, up to 5 hops away, by file. Guessed edges are counted; allow_heuristic follows them. A zero lists the uses of the name no edge explains.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "#handle or name"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "callers",
+              "references",
+              "callees",
+              "implementations",
+              "overrides",
+              "tests",
+              "imports",
+              "importers"
+            ],
+            "default": "callers"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Hops; default 1, for tests 3"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          },
+          "cursor": {
+            "type": "string",
+            "description": "From a next: line"
+          },
+          "allow_heuristic": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also follow guessed edges"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "impact",
+      "description": "What a change affects, before it is made. Takes #handles, a unified diff or file ranges; returns the changed symbols, everything that depends on them, the tests they reach and a risk class. Guessed edges are counted; allow_heuristic follows them.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "description": "#handles or names"
+          },
+          "diff": {
+            "type": "string",
+            "maxLength": 8388608,
+            "description": "Output of git diff"
+          },
+          "files_ranges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "description": "path, path:12 or path:12-40"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "default": 3,
+            "description": "Hops"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 200
+          },
+          "cursor": {
+            "type": "string",
+            "description": "From a next: line"
+          },
+          "allow_heuristic": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also follow guessed edges"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "path",
+      "description": "How one symbol reaches another: the shortest route over calls, references and imports, with the source line of every hop. k > 1 adds the next-best routes through other symbols. Guessed edges are left out unless allow_heuristic.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "#handle or name"
+          },
+          "to": {
+            "type": "string",
+            "description": "#handle or name"
+          },
+          "max_hops": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12,
+            "default": 6
+          },
+          "k": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "default": 1,
+            "description": "Routes, best first"
+          },
+          "allow_heuristic": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also follow guessed edges"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "map",
+      "description": "The repository at a glance. repo_map: signatures of its most central symbols, around `focus` if given. architecture: file communities, hubs, import cycles, layer violations. file_tree: files with language and symbol count. unreferenced: definitions no use was found of, and how many others are not proven unused.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "repo_map",
+              "architecture",
+              "file_tree",
+              "unreferenced"
+            ],
+            "default": "repo_map"
+          },
+          "focus": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "description": "Files or directories; for repo_map #handles too"
+          },
+          "budget_chars": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 24000,
+            "description": "Default 13000, 18000 or 24000 by repository size"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "structural_search",
+      "description": "Finds code by its shape. The pattern is code in `lang`: $X matches one node (the same name twice: the same text), $$$ any run of nodes, as in `fetch($URL, $$$)`. Returns each match's line, enclosing symbol and what each $X matched.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "lang": {
+            "type": "string",
+            "description": "Language id or alias"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "description": "Files or directories"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 50
+          },
+          "rules": {
+            "type": "object",
+            "properties": {
+              "inside": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "The match lies within a match of this"
+              },
+              "has": {
+                "type": "string",
+                "maxLength": 4000,
+                "description": "A match of this lies within it"
+              },
+              "not": {
+                "type": "object",
+                "properties": {
+                  "inside": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "has": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                },
+                "additionalProperties": false,
+                "description": "The same two, negated"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Keeps a match if every rule holds; each is a pattern"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pattern",
+          "lang"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "status",
+      "description": "The engine's state: version, uptime, memory, and for each repository it serves: cold, indexing or warm, epoch, files pending, symbols per language, problems. Explains an answer that looks stale or incomplete.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "description": "Only this repository; default: every one served"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "settle",
+      "description": "Waits until the index has every change on disk, files written outside an editor too. Returns the new epoch, the files that changed and which gained or lost parse errors.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "epoch": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Answers at once if the index is at it, nothing pending"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8000,
+            "default": 5000
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "edit_symbol",
+      "description": "Edits one symbol. Returns the diff, and writes it only with apply:true. Refuses an edit that adds a parse error, one that takes a name away while uses of it are left (listed; `keep` allows them), and a file changed since it was indexed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "#handle or name"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "replace_body",
+              "replace_signature",
+              "insert_before",
+              "insert_after",
+              "delete"
+            ],
+            "description": "replace_body replaces the whole definition"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000000,
+            "description": "The new code; required but for delete"
+          },
+          "keep": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "description": "Uses to leave as they are: path:line, a file or a directory"
+          },
+          "apply": {
+            "type": "boolean",
+            "default": false,
+            "description": "Write it; without, only the diff"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "op"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "rename",
+      "description": "Renames a symbol at its definition and at every use proved to be of it. A use that is not proven stops it and is listed: `keep` leaves it, allow_heuristic renames it. Returns the diff, and writes it only with apply:true. Refuses an edit that adds a parse error.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "#handle or name"
+          },
+          "new_name": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "allow_heuristic": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also rename the uses not proven"
+          },
+          "keep": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "description": "Uses to leave as they are: path:line, a file or a directory"
+          },
+          "apply": {
+            "type": "boolean",
+            "default": false,
+            "description": "Write it; without, only the diff"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "new_name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "changes_since",
+      "description": "The definitions that changed since an epoch: added, removed, renamed, moved, signature changed (callers may have to follow) or body changed. Includes what was just written once `settle` has answered.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "epoch": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "From the `index: epoch N` line of an answer"
+          },
+          "until": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "From a next: line, with cursor"
+          },
+          "cursor": {
+            "type": "string",
+            "description": "From a next: line"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoch"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "trace_to_symbols",
+      "description": "Maps a stack trace, sanitizer report or compiler error to this code: each frame that is in it, with its definition, #handle and callers.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "trace": {
+            "type": "string",
+            "maxLength": 200000,
+            "description": "The text as printed"
+          },
+          "projectPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

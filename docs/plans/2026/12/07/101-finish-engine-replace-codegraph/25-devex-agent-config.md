@@ -17,7 +17,7 @@ vendored licenses); everything else is a compiler warning, clang-tidy or review.
 | Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache, `dev-lite` preset, per-suite targets, `bin/dev test <regex>` builds only that target                                |
 | `bin/check --files`                       | ≤ 3 s                      | Unchanged (format + guards on those files)                                                                                  |
 | `bin/check --changed`                     | ≤ 30 s                     | Scoped build + tests + scoped ASan                                                                                          |
-| Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan/fuzz/corpus move to nightly (24)                                                                                       |
+| Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan/fuzz/corpus move to `--deep` (24)                                                                                      |
 | Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | Grammars compiled once into a cached object library; `dev-lite` default on boxes < 16 GB RAM (auto-detected by `bin/setup`) |
 
 Low-resource rules: build jobs = `min(cores, RAM_GB / 2)` (C++ template-heavy TUs

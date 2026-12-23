@@ -62,7 +62,7 @@ TEST_F(CppEntityQueries, EitherEndListsEveryCallerOnce) {
 
 TEST_F(CppEntityQueries, ImpactGoesOnFromEitherEnd) {
     for (const char* spec : {"eng/wheel.hpp:eng::spin", "eng/wheel.cpp:eng::spin"}) {
-        const auto im = indexer::impact(*snap_, {node(spec)}, 3, 100, false);
+        const auto im = indexer::impact(*snap_, {node(spec)}, 3, false);
         Names reached;
         for (const auto& item : im.items) {
             reached.push_back(indexer::view(*snap_, item.node).name);

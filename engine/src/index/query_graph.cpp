@@ -12,7 +12,7 @@ namespace ulsp::indexer {
 namespace {
 
 core::InvariantError invalid_graph(const std::string& problem) {
-    return {"indexer::QueryGraph", problem, "adopt the columns flatten() wrote together"};
+    return {"indexer::QueryGraph", problem, "adopt the columns packed() wrote together"};
 }
 
 core::CowArray<QueryGraph::Adj> checkpoint_adjacency(std::size_t nodes) {
@@ -56,21 +56,82 @@ std::vector<QueryEdge> merged(const std::vector<QueryEdges>& lists) {
     return out;
 }
 
+/// Checks every record and set of a checkpoint; the number of edges they stand for.
+///
+/// What a node's records can make a reader allocate stays within the size of the file:
+/// they name each set once at most, so no more edges than the sets have members.
+std::size_t checked_edges(const QueryGraph::Columns& c,
+                          const std::array<std::span<const std::uint32_t>, 2>& offsets) {
+    const auto n = c.ids.size();
+    const auto check = [&](const QueryEdge& edge) {
+        if (edge.node >= n || c.ids[edge.node] == 0 || edge.kind > analysis::graph::kLastEdgeKind ||
+            edge.provenance > analysis::graph::Provenance::synthesized) {
+            throw invalid_graph("invalid edge naming node " + std::to_string(edge.node));
+        }
+    };
+    c.sets.check_rows();
+    std::array<std::uint64_t, 2> edges{};
+    for (const EdgeSide side : {out_side, in_side}) {
+        for (const QueryEdge member : c.sets.members[side]) {
+            check(member);
+        }
+        std::vector<std::uint32_t> named(c.sets.size());
+        for (std::size_t v = 0; v < n; ++v) {
+            std::uint32_t after = 0; // the least set the next record may name
+            for (const QueryEdge record : c.records[side].subspan(
+                     offsets[side][v], offsets[side][v + 1] - offsets[side][v])) {
+                if (record.kind != EdgeRecords::names_set) {
+                    if (after != 0) {
+                        throw invalid_graph("node " + std::to_string(v) +
+                                            " has an edge after its candidate sets");
+                    }
+                    check(record);
+                    ++edges[side];
+                    continue;
+                }
+                if (record.node < after || record.node >= c.sets.size()) {
+                    throw invalid_graph("node " + std::to_string(v) + " names candidate set " +
+                                        std::to_string(record.node) + " of " +
+                                        std::to_string(c.sets.size()) + ", or twice");
+                }
+                after = record.node + 1;
+                ++named[record.node];
+            }
+        }
+        // A set's targets are the nodes that name it from the other end.
+        for (std::uint32_t s = 0; s < named.size(); ++s) {
+            const auto own = c.sets.size(s, side == out_side ? in_side : out_side);
+            if (named[s] != own) {
+                throw invalid_graph("candidate set " + std::to_string(s) + " has " +
+                                    std::to_string(own) + " members and " +
+                                    std::to_string(named[s]) + " nodes that name it");
+            }
+            edges[side] += std::uint64_t{named[s]} * c.sets.size(s, side);
+        }
+    }
+    if (edges[out_side] != edges[in_side] || edges[out_side] > kNoIndex) {
+        throw invalid_graph(std::to_string(edges[out_side]) + " edges out and " +
+                            std::to_string(edges[in_side]) + " in");
+    }
+    return edges[out_side];
+}
+
 } // namespace
 
 std::vector<std::uint32_t> QueryGraph::entity(std::uint32_t node) const {
     std::vector<std::uint32_t> out{node};
     std::unordered_set<std::uint32_t> seen;
+    // A `defines` edge has no candidates, so it is a record of its own.
     const auto add = [&](const QueryEdge& e) {
         if (e.kind == EdgeKind::defines && e.node != node && seen.insert(e.node).second) {
             out.push_back(e.node);
         }
     };
-    for (const QueryEdge& e : in(node)) {
+    for (const QueryEdge& e : records(in_adj(node))) {
         add(e); // its definition
     }
     for (std::size_t i = 0, ends = out.size(); i < ends; ++i) {
-        for (const QueryEdge& e : this->out(out[i])) {
+        for (const QueryEdge& e : records(out_adj(out[i]))) {
             add(e);
         }
     }
@@ -78,7 +139,7 @@ std::vector<std::uint32_t> QueryGraph::entity(std::uint32_t node) const {
 }
 
 std::uint32_t QueryGraph::canonical(std::uint32_t node) const {
-    const auto edges = in(node);
+    const auto edges = records(in_adj(node));
     const auto defined = std::ranges::find(edges, EdgeKind::defines, &QueryEdge::kind);
     return defined == edges.end() ? node : (*defined).node;
 }
@@ -167,31 +228,50 @@ std::uint32_t QueryGraph::add_block(std::shared_ptr<const EdgeBlock> block) {
     return static_cast<std::uint32_t>(blocks_.size() - 1);
 }
 
-void QueryGraph::account(const Adj& before, const Adj& after, bool out) {
-    garbage_ += before.size;
+void QueryGraph::account(std::size_t before, std::size_t after, bool out) {
+    garbage_ += before;
     if (out) {
-        edges_ = edges_ - before.size + after.size;
+        edges_ = edges_ - before + after;
     }
 }
 
 void QueryGraph::set_out(std::uint32_t node, Adj adj) {
-    account(out_adj(node), adj, true);
+    account(out(node).size(), adj.size, true);
     out_.set(node, adj);
 }
 
 void QueryGraph::set_in(std::uint32_t node, Adj adj) {
-    account(in_adj(node), adj, false);
+    account(in(node).size(), adj.size, false);
     in_.set(node, adj);
+}
+
+std::vector<QueryEdge> QueryGraph::put_back(const EdgeRecords& all, EdgeSide side) const {
+    std::vector<QueryEdge> edges;
+    for (const QueryEdge& record : all) {
+        if (record.kind == EdgeRecords::names_set) {
+            sets_.append(record.node, side, edges);
+        } else {
+            edges.push_back(record);
+        }
+    }
+    // The order ReadModel keeps both directions in.
+    std::ranges::sort(edges, {}, [&](const QueryEdge& e) {
+        return std::tuple{ids_[e.node], e.kind, e.provenance, e.candidates};
+    });
+    return edges;
 }
 
 QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>& keep) {
     const auto n = c.ids.size();
-    if (n > kNoIndex || c.refs.size() != n || c.out.size() != n + 1 || c.in.size() != n + 1 ||
-        c.out.front() != 0 || c.in.front() != 0 || c.out.back() != c.out_edges.size() ||
-        c.in.back() != c.in_edges.size() || c.out_edges.size() != c.in_edges.size()) {
-        throw invalid_graph("checkpoint adjacency size or endpoints do not match " +
-                            std::to_string(n) + " nodes and " + std::to_string(c.out_edges.size()) +
-                            " edges");
+    const std::array offsets{c.out, c.in};
+    for (const EdgeSide side : {out_side, in_side}) {
+        const auto& ends = offsets[side];
+        if (n > kNoIndex || c.refs.size() != n || ends.size() != n + 1 || ends.front() != 0 ||
+            ends.back() != c.records[side].size()) {
+            throw invalid_graph("checkpoint adjacency size or endpoints do not match " +
+                                std::to_string(n) + " nodes and " +
+                                std::to_string(c.records[side].size()) + " records");
+        }
     }
     QueryGraph g;
     g.ids_ = c.ids;
@@ -200,8 +280,10 @@ QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>
     g.in_ = g.out_;
     g.base_out_ = c.out;
     g.base_in_ = c.in;
-    g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, c.out_edges, keep}));
-    g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, c.in_edges, keep}));
+    g.sets_ = c.sets;
+    for (const EdgeRecords& records : c.records) {
+        g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, records, keep}));
+    }
     std::uint64_t max_id = 0;
     for (std::size_t v = 0; v < n; ++v) {
         max_id = std::max(max_id, c.ids[v]);
@@ -223,39 +305,60 @@ QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>
         g.dense_of_.set(c.ids[v], v);
         ++g.live_;
     }
-    for (const auto direction : std::array{c.out_edges, c.in_edges}) {
-        for (const QueryEdge edge : direction) {
-            if (edge.node >= n || c.ids[edge.node] == 0 ||
-                edge.kind > analysis::graph::kLastEdgeKind ||
-                edge.provenance > analysis::graph::Provenance::synthesized) {
-                throw invalid_graph("invalid edge naming node " + std::to_string(edge.node));
-            }
-        }
-    }
-    g.edges_ = c.out_edges.size();
+    g.edges_ = checked_edges(c, offsets);
     return g;
 }
 
-QueryGraph::Flat QueryGraph::flatten() const {
-    Flat f;
-    const auto n = ids_.size();
+QueryGraph::Packed QueryGraph::packed(std::span<const std::uint32_t> names) const {
+    if (names.size() != ids_.size()) {
+        throw invalid_graph(std::to_string(names.size()) + " names for " +
+                            std::to_string(ids_.size()) + " nodes");
+    }
     if (edges_ > kNoIndex) {
         throw invalid_graph("checkpoint edge count " + std::to_string(edges_) +
                             " does not fit the offset column");
     }
-    f.out.resize(n + 1);
-    f.in.resize(n + 1);
-    f.out_edges.reserve(edges_);
-    f.in_edges.reserve(edges_);
+    Packed p;
+    const auto n = static_cast<std::uint32_t>(ids_.size());
+    CandidateSetWriter sets(names);
+    std::vector<QueryEdge> records;
+    // The edges without candidates to `records`, the others back.
+    const auto split = [&](const QueryEdges& edges) {
+        std::vector<QueryEdge> candidates;
+        for (const QueryEdge& e : edges) {
+            (e.candidates == 0 ? records : candidates).push_back(e);
+        }
+        return candidates;
+    };
+    const auto end_node = [&](EdgeSide side) {
+        p.offsets[side].push_back(static_cast<std::uint32_t>(records.size()));
+    };
+    end_node(out_side);
     for (std::uint32_t v = 0; v < n; ++v) {
-        const auto o = out(v);
-        f.out_edges.insert(f.out_edges.end(), o.begin(), o.end());
-        f.out[v + 1] = static_cast<std::uint32_t>(f.out_edges.size());
-        const auto i = in(v);
-        f.in_edges.insert(f.in_edges.end(), i.begin(), i.end());
-        f.in[v + 1] = static_cast<std::uint32_t>(f.in_edges.size());
+        const auto named = sets.add(v, split(out(v)));
+        records.insert(records.end(), named.begin(), named.end());
+        end_node(out_side);
     }
-    return f;
+    p.records[out_side] = EdgeRecords::pack(records);
+    records.clear();
+    end_node(in_side);
+    const auto memberships = sets.memberships();
+    auto next = memberships.begin();
+    std::uint64_t candidates = 0;
+    for (std::uint32_t v = 0; v < n; ++v) {
+        candidates += split(in(v)).size();
+        for (; next != memberships.end() && next->node == v; ++next) {
+            records.push_back({.node = next->set, .kind = EdgeRecords::names_set});
+        }
+        end_node(in_side);
+    }
+    if (candidates != sets.edges()) {
+        throw invalid_graph(std::to_string(sets.edges()) + " candidate edges out and " +
+                            std::to_string(candidates) + " in");
+    }
+    p.records[in_side] = EdgeRecords::pack(records);
+    p.sets = sets.finish();
+    return p;
 }
 
 } // namespace ulsp::indexer

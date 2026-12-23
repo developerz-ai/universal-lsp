@@ -23,6 +23,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
                             std::string_view own) {
     Arity arity;
     const auto receiver = std::exchange(receiver_first_, kNoId);
+    const auto function = std::exchange(parameters_of_, TSNode{});
     bool first = true;
     const auto* lr = own.empty() ? rule(list) : nullptr;
     const bool one = lr != nullptr && lr->role == Role::identifier; // C# `x => x`
@@ -119,6 +120,9 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
                     annotated = or_null(annotated); // PHP `Repo $r = null` holds null too
                 }
                 equal(p, annotated, note, "parameter");
+            } else if (annotated = documented(function, "param", depth, text(name));
+                       annotated != kNoId) {
+                equal(p, annotated, c, "parameter");
             }
             if (const auto value = field(c, r->value); !ts_node_is_null(value)) {
                 const auto v = expr(value, depth + 1);
@@ -158,8 +162,13 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
             continue;
         }
         if (r != nullptr && r->role == Role::identifier) {
-            declare(text(c),
-                    {.type = p, .annotated = false, .scheme = std::nullopt, .arity = kNoId});
+            const auto said = documented(function, "param", depth, text(c));
+            if (said != kNoId) {
+                equal(p, said, c, "parameter");
+            }
+            declare(
+                text(c),
+                {.type = p, .annotated = said != kNoId, .scheme = std::nullopt, .arity = kNoId});
             site(c, SiteKind::name, p);
             ++arity.max;
             arity.known = arity.known && ++arity.min == arity.max;

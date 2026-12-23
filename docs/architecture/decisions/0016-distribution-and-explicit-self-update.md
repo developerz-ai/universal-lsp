@@ -141,3 +141,23 @@ runs only on bytes whose checksum is already verified.
   arbitrary code.
 - **An update notice on by default.** That is a phone-home with extra steps; 0013
   says no telemetry, and an unasked-for request is one.
+
+## Amendment 2026-12-22 — the new binary is run before it replaces the old
+
+Signature, checksum and archive prove whose bytes these are, not that they run: a release may need
+a newer processor or macOS than this machine has. Replaced by one that does not start, a user had
+no ulsp left, and no `--rollback` either, since that runs through the binary in place.
+
+- Between verification and replacement `ulsp update` runs the staged binary as `--version` and
+  installs it only if it exits 0 and prints the release's version. It has 30 seconds, an empty
+  stdin, no terminal and no handle of the updating process. Refused, everything is as it was, the
+  binary kept for `--rollback` included.
+- This is a process start, so [0003](0003-no-external-language-servers.md)'s guard pins a second
+  file, `engine/src/update/start_check.cpp`. It runs only the bytes just verified, as this user,
+  who was about to run them.
+- What this release's `--version` prints is therefore read by the updaters of every release before
+  it: the bare version on the first line of stdout, exit 0, and no more is asked. It is stable
+  (`docs/engine/stability.md`).
+- Rejected: declaring the minimum in the release's metadata and comparing. It repeats by hand what
+  the binary knows, says nothing of a build that is broken, and old updaters would not read it.
+- `--dry-run` does not run it: it replaces and writes nothing.

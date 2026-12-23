@@ -1,0 +1,19 @@
+fn f(‹a›a: i32, &‹b›b: &i32, mut ‹c›c: i32, Point { x, y: ‹y›yy, .. }: Point) {
+    let ‹d›a = ‹a›a + ‹b›b;
+    if let Some(‹e›a) = ‹d›a { g(‹e›a); } else { g(‹d›a); }
+    if let Some(‹h›a) = ‹d›a && let Ok(‹i›z) = ‹h›a { g(‹i›z); } else if ‹d›a > 1 { }
+    while let Some(‹j›a) = ‹d›a.next() { g(‹j›a) }
+    match ‹d›a { Foo::Bar(‹k›k) | Foo::Baz(‹k›k) => ‹k›k, ‹v›v if ‹v›v > 1 => ‹v›v, [‹l›first, ‹m›rest @ ..] => ‹l›first + ‹m›rest, _ => 1 };
+    println!("{‹d›a} {:?} {‹b›b:>5} {{b}} a", ‹d›a, x.a, a::b);
+    for ‹n›a in ‹d›a.iter() { ‹n›a; }
+    for (‹o›a, _) in ‹d›a.iter() { ‹o›a; }
+    fn nested() { a; }
+    ‹c›c += 1;
+    ‹y›yy;
+}
+impl<const ‹z›N: usize> Grid<‹z›N> { fn x(self) -> usize { ‹z›N } }
+
+fn pick(‹ra›n: usize, ‹rb›all: (usize, Option<usize>)) -> usize {
+    const MAX: usize = 4;
+    match ‹rb›all { (MAX, _) => ‹ra›n, (‹rc›low, Some(‹rd›x)) => ‹rc›low + ‹rd›x, _ => MAX }
+}

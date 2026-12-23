@@ -9,9 +9,10 @@
 
 (class_declaration name: (identifier) @name) @definition.class
 (record_declaration name: (identifier) @name) @definition.class
-(struct_declaration name: (identifier) @name) @definition.type
-(enum_declaration name: (identifier) @name) @definition.type
-(enum_member_declaration name: (identifier) @name) @definition.constant
+(record_declaration "struct" name: (identifier) @name) @definition.struct
+(struct_declaration name: (identifier) @name) @definition.struct
+(enum_declaration name: (identifier) @name) @definition.enum
+(enum_member_declaration name: (identifier) @name) @definition.enum_member
 (interface_declaration name: (identifier) @name) @definition.interface
 (delegate_declaration name: (identifier) @name) @definition.type
 
@@ -24,6 +25,24 @@
 (field_declaration
   (variable_declaration
     (variable_declarator name: (identifier) @name))) @definition.field
+; `const int Limit = 8;`, `static readonly Item Empty = ...;`: one value, the type's.
+((field_declaration
+  (modifier) @_const
+  (variable_declaration
+    (variable_declarator name: (identifier) @name))) @definition.constant
+  (#eq? @_const "const"))
+((field_declaration
+  (modifier) @_static
+  (modifier) @_readonly
+  (variable_declaration
+    (variable_declarator name: (identifier) @name))) @definition.constant
+  (#eq? @_static "static") (#eq? @_readonly "readonly"))
+((field_declaration
+  (modifier) @_readonly
+  (modifier) @_static
+  (variable_declaration
+    (variable_declarator name: (identifier) @name))) @definition.constant
+  (#eq? @_static "static") (#eq? @_readonly "readonly"))
 
 (class_declaration (base_list (identifier) @name)) @reference.inherit
 (struct_declaration (base_list (identifier) @name)) @reference.inherit

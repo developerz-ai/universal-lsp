@@ -2,8 +2,10 @@
 
 #include "engine/core/error.hpp"
 #include "lookup.hpp"
+#include "work_count.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
@@ -12,12 +14,6 @@ namespace ulsp::analysis::resolve {
 namespace {
 
 using Mark = std::pair<std::uint32_t, std::uint32_t>;
-
-bool in_conditional(const extract::FileFacts& facts, extract::Span at) {
-    return std::ranges::any_of(facts.cpp->conditionals, [&](extract::Span region) {
-        return region.begin <= at.begin && at.end <= region.end;
-    });
-}
 
 } // namespace
 
@@ -33,12 +29,18 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
 
     std::uint32_t segment = 0;
     std::vector<Frame> open;
-    // Whether that is a new way to get there.
+    WorkCount lines; // the #includes followed: where the walk stops with its file's time
+    // Whether that is a new way to get there. The root's lines are read in order: of the
+    // ways that come through one, only those through the line being read can be there, and
+    // they are the last two at most. That of the headers' own `#if`s comes at any time.
     const auto reach = [&](Entry& entry, Conditional how) {
         if (how == Conditional{}) {
             return std::exchange(entry.certain, std::min(entry.certain, segment)) == extract::kNone;
         }
-        if (std::ranges::find(entry.conditional, how) != entry.conditional.end()) {
+        const auto last =
+            std::span(entry.conditional).last(std::min<std::size_t>(entry.conditional.size(), 2));
+        if (how.root_line == extract::kNone ? std::exchange(entry.nested, true)
+                                            : std::ranges::find(last, how) != last.end()) {
             return false;
         }
         entry.conditional.push_back(how);
@@ -52,11 +54,11 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
             const auto [from, outer] = pending.back();
             pending.pop_back();
             const auto& record = ws.records[from];
-            const auto& facts = record.surface();
             for (std::size_t i = 0; i < record.imports.size(); ++i) {
                 auto inner = outer;
-                inner.nested = inner.nested || in_conditional(facts, facts.imports.range[i].bytes);
+                inner.nested = inner.nested || record.cpp_owners->in_branch(i);
                 for (const auto target : record.imports[i].targets) {
+                    lines.step();
                     const auto entry = entries_.find(target);
                     if (entry != entries_.end() && reach(entry->second, inner)) {
                         pending.emplace_back(target, inner);
@@ -70,6 +72,7 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
         visits_.emplace_back();
         auto [entry, fresh] = entries_.try_emplace(file);
         entry->second.visits.push_back(visit);
+        entry->second.open = true;
         reach(entry->second, conditional);
         if (fresh) {
             files_.push_back(file);
@@ -86,6 +89,7 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
             visits_[frame.visit] = {static_cast<std::uint32_t>(marks_.size()),
                                     static_cast<std::uint32_t>(frame.marks.size())};
             marks_.insert(marks_.end(), frame.marks.begin(), frame.marks.end());
+            entries_.find(frame.file)->second.open = false;
             open.pop_back();
             continue;
         }
@@ -94,17 +98,20 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
         if (frame.target >= targets.size()) {
             if (!targets.empty()) {
                 frame.marks.emplace_back(line.end, segment++);
+            } else if (!record.imports[frame.import].external) {
+                complete_ = false; // never looked for: the time of the file ran out before
             }
             ++frame.import;
             frame.target = 0;
             continue;
         }
+        lines.step();
         const auto target = targets[frame.target++];
         if (target >= ws.records.size() || !ws.records[target].live) {
             continue;
         }
         auto conditional = frame.conditional;
-        if (in_conditional(facts, line)) {
+        if (record.cpp_owners->in_branch(frame.import)) {
             if (frame.file == root && open.size() == 1) {
                 conditional.root_line = line.begin;
             } else {
@@ -114,7 +121,7 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
         const auto& included = ws.records[target].surface();
         if (const auto seen = entries_.find(target); seen != entries_.end()) {
             const bool anew = reach(seen->second, conditional);
-            if (std::ranges::any_of(open, [&](const Frame& f) { return f.file == target; })) {
+            if (seen->second.open) {
                 continue;
             }
             if (included.cpp->include_once) {
@@ -124,7 +131,7 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
                 continue;
             }
         }
-        if (visits_.size() >= kMaxInclusions) {
+        if (visits_.size() >= kMaxInclusions || segment >= kMaxSegments) {
             complete_ = false;
             continue;
         }

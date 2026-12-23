@@ -54,6 +54,14 @@ export const EXEMPT: Record<string, string> = {
 export interface TestCommand {
   argv: string[];
   cwd: string;
+  /** PASS_REGULAR_EXPRESSION: its output must match one, whatever its exit. */
+  passes: RegExp[];
+}
+
+/** Whether ctest would call this run of `command` passed. */
+export function passed(command: TestCommand, code: number, output: string): boolean {
+  if (command.passes.length === 0) return code === 0;
+  return command.passes.some((expression) => expression.test(output));
 }
 
 /**
@@ -81,12 +89,18 @@ export function registeredCommand(
     | undefined;
   if (test === undefined) return undefined;
   const argv = test.command;
-  const cwd = test.properties?.find((p) => p.name === 'WORKING_DIRECTORY')?.value;
+  const property = (key: string) => test.properties?.find((p) => p.name === key)?.value;
+  const cwd = property('WORKING_DIRECTORY');
   if (!Array.isArray(argv) || argv.length === 0 || typeof cwd !== 'string') {
     throw new Error(`ctest registers no command or WORKING_DIRECTORY for '${name}'`);
   }
   const inCopy = cwd === copy || cwd.startsWith(`${copy}/`);
-  return { argv: argv as string[], cwd: inCopy ? build + cwd.slice(copy.length) : cwd };
+  const expressions = (property('PASS_REGULAR_EXPRESSION') ?? []) as string[];
+  return {
+    argv: argv as string[],
+    cwd: inCopy ? build + cwd.slice(copy.length) : cwd,
+    passes: expressions.map((expression) => new RegExp(expression)),
+  };
 }
 
 export interface Overrun {
@@ -233,7 +247,7 @@ export async function measureCommand(
     if (usage === undefined) throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
     const cpu = Number(usage.cpuTime.total) / 1e6;
     if (timedOut) throw new WallGuardError(argv.join(' '), deadlineSeconds, { wall, cpu });
-    const stdout = code === 0 ? '' : await Bun.file(outputPath).text();
+    const stdout = await Bun.file(outputPath).text();
     return { wall, cpu, code, stdout };
   } finally {
     await output.close();

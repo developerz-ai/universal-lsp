@@ -37,7 +37,7 @@ struct UnreferencedOptions {
     /// Also report exported / public definitions (a library's API is used
     /// from outside the workspace, so they are skipped by default).
     bool include_exported = false;
-    /// Only files under these path prefixes; empty: all.
+    /// Only these files and directories (path_scope.hpp), relative to the root; empty: all.
     std::vector<std::string> paths;
 };
 

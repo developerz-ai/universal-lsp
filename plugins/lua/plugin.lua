@@ -4,7 +4,7 @@
 return {
   name = "lua",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Lua 5.1-5.4 and LuaJIT",
 
   languages = {
@@ -34,29 +34,9 @@ return {
     keywords = { { token = "local", visibility = "private" } },
   },
 
-  -- Tier 2: lexical scope. Lua scoping is regular, so tables cover it all.
-  scopes = {
-    scopes = {
-      "chunk",
-      "do_statement",
-      "while_statement",
-      "repeat_statement",
-      "if_statement",
-      "for_statement",
-      "function_declaration",
-      "function_definition",
-    },
-    definitions = {
-      { node = "function_declaration", kind = "function" },
-      { node = "for_numeric_clause", kind = "variable" },
-    },
-    references = { "identifier" },
-  },
-
   -- require("a.b") -> a/b.lua or a/b/init.lua, from the root, lua/ or src/,
   -- then from the requiring file's own dir.
   imports = {
-    calls = { "require" },
     resolvers = {
       {
         kind = "module",
@@ -69,11 +49,6 @@ return {
   },
 
   receivers = { member_access = { "colon" }, constructions = { "new_method" }, unseen_names = "candidates" },
-
-  test_markers = {
-    files = { "spec/**/*_spec.lua", "**/*_spec.lua", "test/**/*.lua", "tests/**/*.lua" },
-    calls = { "describe", "it", "test" },
-  },
 
   entrypoints = {
     files = { "main.lua", "bin/*.lua" },
@@ -92,10 +67,6 @@ return {
       { label = "for ipairs", body = "for ${1:i}, ${2:v} in ipairs(${3:t}) do\n\t$0\nend" },
       { label = "if", body = "if ${1:cond} then\n\t$0\nend" },
     },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "os.getenv" } },
   },
 
   -- Tier 3: one row per node type (docs/plugins/authoring.md). Tables are

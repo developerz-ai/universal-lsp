@@ -1,11 +1,13 @@
 // Loading: a community plugin from a path, the official Lua plugin compiled
 // in, and the native structs both compile to.
+#include "../core/temp_dir.hpp"
 #include "engine/plugin/official.hpp"
 #include "plugin_fixture.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <fstream>
 
 namespace ulsp::plugin {
 namespace {
@@ -18,15 +20,15 @@ TEST(EnginePluginManifest, CommunityPluginLoadsFromAPath) {
     EXPECT_EQ(p.manifest.name, "toy-lang");
     EXPECT_EQ(p.manifest.version, "1.2.3");
     EXPECT_EQ(p.manifest.description, "toy language for the plugin system tests");
-    EXPECT_EQ(p.manifest.engine_major, 0U);
-    EXPECT_EQ(p.manifest.engine_minor, 0U);
+    EXPECT_EQ(p.manifest.engine.major, 1U);
+    EXPECT_EQ(p.manifest.engine.minor, 0U);
     ASSERT_EQ(p.manifest.languages.size(), 1U);
     const LanguageSpec& toy = p.manifest.languages[0];
     EXPECT_EQ(toy.id, "toy");
     EXPECT_EQ(toy.extensions, (std::vector<std::string>{".toy", ".toy.txt"}));
     EXPECT_EQ(toy.filenames, (std::vector<std::string>{"Toyfile"}));
     EXPECT_EQ(toy.shebangs, (std::vector<std::string>{"toy"}));
-    EXPECT_EQ(std::get<OfficialGrammar>(p.manifest.grammar).id, "lua");
+    EXPECT_EQ(p.manifest.grammar, "lua");
     EXPECT_NE(p.manifest.query(QueryKind::tags).find("@definition.function"), std::string::npos);
     EXPECT_EQ(p.manifest.query(QueryKind::highlights), "(identifier) @variable"); // inline
     EXPECT_TRUE(p.manifest.query(QueryKind::locals).empty());
@@ -50,13 +52,12 @@ TEST(EnginePluginManifest, OfficialLuaPluginIsCompiledIn) {
                                   [](const Plugin& p) { return p.manifest.name == "lua"; });
     ASSERT_NE(lua, official.end());
     EXPECT_EQ(lua->origin, "plugins/lua");
-    EXPECT_EQ(std::get<OfficialGrammar>(lua->manifest.grammar).id, "lua");
+    EXPECT_EQ(lua->manifest.grammar, "lua");
     for (const QueryKind kind : {QueryKind::tags, QueryKind::locals, QueryKind::highlights,
                                  QueryKind::folds, QueryKind::outline, QueryKind::injections}) {
         EXPECT_FALSE(lua->manifest.query(kind).empty())
             << query_kind_names[static_cast<std::size_t>(kind)];
     }
-    EXPECT_TRUE(lua->manifest.query(QueryKind::textobjects).empty());
     EXPECT_TRUE(lua->callbacks.empty()); // Lua's rules are all declarative
 }
 
@@ -66,14 +67,6 @@ TEST(EnginePluginManifest, LuaRulesCompileToNativeStructs) {
                                   [](const Plugin& p) { return p.manifest.name == "lua"; });
     ASSERT_NE(lua, official.end());
     const Rules& rules = lua->rules;
-    EXPECT_EQ(rules.scopes.scope_nodes.front(), "chunk");
-    ASSERT_EQ(rules.scopes.definitions.size(), 2U);
-    EXPECT_EQ(rules.scopes.definitions[0].node, "function_declaration");
-    EXPECT_EQ(rules.scopes.definitions[0].name_field, "name"); // the default
-    EXPECT_EQ(rules.scopes.definitions[0].kind, DefinitionKind::function);
-    EXPECT_EQ(rules.scopes.reference_nodes, (std::vector<std::string>{"identifier"}));
-
-    EXPECT_EQ(rules.imports.calls, (std::vector<std::string>{"require"}));
     EXPECT_FALSE(rules.imports.wildcard);
     ASSERT_EQ(rules.imports.resolvers.size(), 2U);
     const ImportResolver& module = rules.imports.resolvers[0];
@@ -90,13 +83,9 @@ TEST(EnginePluginManifest, LuaRulesCompileToNativeStructs) {
     EXPECT_EQ(rules.extraction.keywords[0].visibility, 2U); // visibility_names[2] == "private"
     EXPECT_EQ(rules.extraction.keywords[0].modifiers, 0U);
 
-    EXPECT_EQ(rules.test_markers.calls, (std::vector<std::string>{"describe", "it", "test"}));
     EXPECT_EQ(rules.entrypoints.files, (std::vector<std::string>{"main.lua", "bin/*.lua"}));
     EXPECT_EQ(rules.completion.keywords.size(), 22U);
     EXPECT_EQ(rules.completion.snippets.front().label, "function");
-    ASSERT_EQ(rules.string_literals.size(), 1U);
-    EXPECT_EQ(rules.string_literals[0].kind, LiteralKind::env_var);
-    EXPECT_EQ(rules.string_literals[0].argument, 1U);
 }
 
 TEST(EnginePluginManifest, ExtractionTableCompilesToIndexesAndBits) {
@@ -133,11 +122,13 @@ TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     const Plugin p = test::from_source(test::manifest(
         "x", "  receivers = { member_access = { 'colon' },\n"
              "    constructions = { 'literal', 'any_case_literal', 'new_method' },\n"
+             "    constructors = { 'init', '@type' },\n"
              "    declarations = 'name_type', implicit_self = true, directory_package = true,\n"
              "    unseen_names = 'module' },\n"));
     const ReceiverTable& r = p.rules.receivers;
     EXPECT_EQ(r.member_access, 0b10U);   // colon = bit 1
     EXPECT_EQ(r.constructions, 0b1110U); // literal, any_case_literal, new_method = bits 1-3
+    EXPECT_EQ(r.constructors, (std::vector<std::string>{"init", "@type"}));
     EXPECT_EQ(r.declarations, 1U);
     EXPECT_TRUE(r.implicit_self);
     EXPECT_TRUE(r.directory_package);
@@ -146,6 +137,7 @@ TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     const ReceiverTable none = test::from_source(test::manifest("x", "")).rules.receivers;
     EXPECT_EQ(none.member_access, 0U);
     EXPECT_EQ(none.constructions, 0U);
+    EXPECT_TRUE(none.constructors.empty());
     EXPECT_FALSE(none.declarations.has_value());
     EXPECT_FALSE(none.implicit_self);
     EXPECT_FALSE(none.directory_package);
@@ -178,7 +170,7 @@ TEST(EnginePluginManifest, RootedResolverDefaultsToTheWorkspaceRoot) {
 
 TEST(EnginePluginManifest, SharedExtensionsComeWithTheirMarkers) {
     const auto load = [](const std::string& fields) {
-        return test::from_source("return { name = \"x\", version = \"0.1.0\", engine = \">=0.0\",\n"
+        return test::from_source("return { name = \"x\", version = \"0.1.0\", engine = \">=1.0\",\n"
                                  "languages = { { id = \"x\", extensions = { \".x\" }, " +
                                  fields + " } },\ngrammar = { official = \"lua\" } }\n");
     };
@@ -197,6 +189,8 @@ TEST(EnginePluginManifest, SharedExtensionsComeWithTheirMarkers) {
          R"('languages[1].content_markers[1]' "*" does not start with a word)"},
         {shared + R"(, content_markers = { "class" })",
          R"('languages[1].content_markers[1]' "class" is a single token)"},
+        {shared + R"(, content_markers = { "class * ..." })",
+         R"('languages[1].content_markers[1]' "class * ..." ends in `...`)"},
         {shared + R"(, content_markers = { "class X{" })",
          R"('languages[1].content_markers[1]' "class X{" is not tokens)"},
         {R"(shared_extensions = { "h" }, content_markers = { "a b" })",
@@ -214,10 +208,61 @@ TEST(EnginePluginManifest, SharedExtensionsComeWithTheirMarkers) {
     }
 }
 
+// The rule, on engines this build is not: `>=M.N` is that minor or a later one of
+// major M. A plugin written for 1.x never runs on a 2.x that changed a key's meaning.
+TEST(EnginePluginManifest, AMinimumEngineMeansItsMajorVersion) {
+    struct Row {
+        ApiVersion asked;
+        ApiVersion engine;
+        std::string_view fix; // "": loads
+    };
+
+    for (const auto& [asked, engine, fix] :
+         {Row{{1, 0}, {1, 0}, ""}, Row{{1, 0}, {1, 9}, ""}, Row{{1, 4}, {1, 4}, ""},
+          Row{{1, 4}, {1, 3}, "upgrade ulsp"}, Row{{2, 0}, {1, 9}, "upgrade ulsp"},
+          Row{{1, 0}, {2, 0}, "write engine = \">=2.0\""},
+          Row{{0, 7}, {1, 0}, "write engine = \">=1.0\""}}) {
+        const auto refused = engine_refusal(asked, engine);
+        const std::string at = std::to_string(asked.major) + "." + std::to_string(asked.minor) +
+                               " on " + std::to_string(engine.major) + "." +
+                               std::to_string(engine.minor);
+        ASSERT_EQ(refused.has_value(), !fix.empty()) << at;
+        if (refused) {
+            EXPECT_NE(refused->fix.find(fix), std::string::npos) << at << ": " << refused->fix;
+        }
+    }
+}
+
+// The release commit changes version.h and nothing else: what loads on the 0.x
+// tree must load on the 1.0.0 it becomes, and what 1.0.0 refuses it refuses already.
+TEST(EnginePluginManifest, TheTreeBeforeOneSpeaksItsApiAlready) {
+    EXPECT_EQ(plugin_api(0, 7).major, 1U);
+    EXPECT_EQ(plugin_api(0, 7).minor, 0U);
+    EXPECT_EQ(plugin_api(1, 3).major, 1U);
+    EXPECT_EQ(plugin_api(1, 3).minor, 3U);
+}
+
+TEST(EnginePluginManifest, PluginCheckNamesWhatIsProvisional) {
+    const auto check = [](const std::string& extra) {
+        const test::TempDir dir;
+        std::ofstream(dir.path() / "plugin.lua") << test::manifest("x", extra);
+        return check_plugin_dir(dir.path(), test::options()).provisional;
+    };
+    EXPECT_TRUE(check("").empty());
+    EXPECT_TRUE(check("  queries = { facts = '(call) @reference.call ; @route.path' },\n").empty())
+        << "a comment captures nothing";
+    EXPECT_EQ(check("  queries = { facts = '(call) @definition.route', folds = '(x) @fold' },\n"
+                    "  receivers = { implicit_self = true },\n"
+                    "  types = { style = 'lua', nodes = {} },\n"),
+              (std::vector<std::string_view>{"queries.folds", "receivers", "types",
+                                             route_captures_note}));
+}
+
 TEST(EnginePluginManifest, PluginCheckReportsWhatLoaded) {
     const CheckReport toy = check_plugin_dir(toy_dir, test::options());
     EXPECT_EQ(toy.name, "toy-lang");
     EXPECT_EQ(toy.version, "1.2.3");
+    EXPECT_EQ(toy.description, "toy language for the plugin system tests");
     EXPECT_EQ(toy.languages, (std::vector<std::string>{"toy"}));
     EXPECT_EQ(toy.queries, (std::vector<std::string_view>{"tags", "highlights", "facts"}));
     EXPECT_EQ(toy.callbacks, 1U);

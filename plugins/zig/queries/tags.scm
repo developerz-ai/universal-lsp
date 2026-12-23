@@ -26,8 +26,14 @@
   (identifier) @name
   [
     (struct_declaration)
-    (enum_declaration)
     (union_declaration)
+  ]) @definition.struct
+(variable_declaration
+  (identifier) @name
+  (enum_declaration)) @definition.enum
+(variable_declaration
+  (identifier) @name
+  [
     (opaque_declaration)
     (error_set_declaration)
   ]) @definition.type
@@ -42,7 +48,7 @@
 
 (enum_declaration
   (container_field
-    name: (identifier) @name) @definition.constant)
+    name: (identifier) @name) @definition.enum_member)
 
 ; File-level constants with a literal value. A constant bound to a container
 ; is the type above; one bound to @import is an import (facts.scm).

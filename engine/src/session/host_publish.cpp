@@ -1,0 +1,88 @@
+// What the host thread tells every other: the snapshot answers come from, the
+// status, what a request that is cut short has to say, the heap it takes.
+#include "engine/session/memory_budget.hpp"
+#include "engine/session/workspace_host.hpp"
+#include "session/host_impl.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <string>
+#include <utility>
+
+namespace ulsp::session {
+
+void WorkspaceHost::doing(std::string what) {
+    const std::scoped_lock lock(status_mutex_);
+    backlog_.doing = std::move(what);
+}
+
+WatchHealth WorkspaceHost::watch_health() const {
+    return watch_health_of(loaded_ && loaded_->index ? loaded_->index->workspace() : nullptr);
+}
+
+/// The estimate reads every file's record: again once the index is another size, not
+/// at every save.
+void WorkspaceHost::estimate_memory(const indexer::IndexSnapshot& snap) {
+    const std::size_t symbols = snap.symbol_count();
+    const std::size_t before = loaded_->estimated_symbols;
+    const std::size_t moved = symbols > before ? symbols - before : before - symbols;
+    const bool live = loaded_->index->live();
+    if (memory_.load() != 0 && live == loaded_->estimated_live && moved * 100 <= before) {
+        return;
+    }
+    loaded_->estimated_symbols = symbols;
+    loaded_->estimated_live = live;
+    memory_.store(estimate_bytes(snap, live));
+}
+
+void WorkspaceHost::publish_status(std::string problem) {
+    HostStatus next;
+    indexer::SnapshotPtr snap;
+    if (loaded_ && loaded_->index) {
+        const auto& index = *loaded_->index;
+        snap = index.snapshot();
+        next.files_done = snap->files().size();
+        next.files_pending = snap->status().pending;
+        next.epoch = index.epoch();
+        next.complete = index.complete();
+        next.role = loaded_->role();
+        next.reloads = loaded_->reloads;
+        estimate_memory(*snap);
+        state_.store(next.complete ? HostState::warm : HostState::indexing);
+        try {
+            changes_.record(snap);
+        } catch (const core::Error& e) {
+            // The history restarted there. Nothing else here may throw: this runs
+            // on the host thread, also to report another failure.
+            log(core::LogLevel::warn, std::string("change history restarted: ") + e.what());
+        }
+    }
+    Backlog behind;
+    if (next.files_pending != 0) {
+        behind.doing = (loaded_->index->preparing() ? "loading the code graph, then " : "") +
+                       ("indexing " + std::to_string(next.files_pending)) +
+                       (next.files_pending == 1 ? " file" : " files");
+        const auto& pending = loaded_->index->pending();
+        behind.files.assign(pending.begin(),
+                            std::next(pending.begin(), static_cast<std::ptrdiff_t>(std::min(
+                                                           pending.size(), Backlog::listed))));
+    }
+    next.watch = watch_health();
+    if (next.watch.degraded && next.watch.reason != logged_watch_reason_) {
+        logged_watch_reason_ = next.watch.reason;
+        log(core::LogLevel::warn,
+            "file watching is degraded, the index may lag the disk: " + next.watch.reason);
+    }
+    const std::scoped_lock lock(status_mutex_);
+    next.root = status_.root;
+    next.cache_dir = status_.cache_dir;
+    next.problem = std::move(problem);
+    status_ = std::move(next);
+    backlog_ = std::move(behind);
+    if (snap) {
+        latest_ = std::move(snap);
+    }
+}
+
+} // namespace ulsp::session

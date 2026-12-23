@@ -2,23 +2,21 @@
 // indexing on a cold repo, eviction under the budget and warm reload, the
 // grace period, workspace isolation, and the single-writer election between
 // hosts of one cache directory.
+#include "../core/gate.hpp"
+#include "../core/holding_clock.hpp"
 #include "../core/temp_dir.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "engine/watch/null_watcher.hpp"
 #include "engine/watch/watcher.hpp"
+#include "no_new_threads.hpp"
 #include "repo_fixture.hpp"
 
 #include <gtest/gtest.h>
 
-#if defined(__linux__)
-#include <sys/resource.h>
-#endif
-
 #include <algorithm>
 #include <atomic>
-#include <cstdlib>
 #include <functional>
 #include <future>
 #include <memory>
@@ -94,6 +92,29 @@ TEST_F(RegistryTest, WorkspacesAreKeyedByRealpathAndCreatedLazily) {
     EXPECT_EQ(registry.hosts().size(), 1U);
     EXPECT_EQ(registry.sessions(), 2U);
     EXPECT_THROW(registry.acquire(repo("missing")), core::ConfigError);
+}
+
+// Its constructor reads the disk, which may not answer: the daemon's I/O thread and
+// every other session take the registry's lock meanwhile.
+TEST_F(RegistryTest, AWorkspaceBeingMadeHoldsUpNobodyElse) {
+    test::make_chain_repo(repo("a"), "alpha", 3);
+    test::HoldingClock clock;
+    auto o = options();
+    o.host.clock = &clock;
+    session::WorkspaceRegistry registry(std::move(o));
+    const auto acquire = [&] { return registry.acquire(repo("a")); };
+    clock.hold_next();
+    auto slow = std::async(std::launch::async, acquire);
+    EXPECT_TRUE(clock.holds(deadline));
+    auto quick = std::async(std::launch::async, acquire);
+    EXPECT_EQ(quick.wait_for(deadline), std::future_status::ready);
+    auto upkeep = std::async(std::launch::async, [&] { return registry.tick(); });
+    EXPECT_EQ(upkeep.wait_for(deadline), std::future_status::ready);
+    clock.release();
+    const session::Lease one = quick.get();
+    const session::Lease two = slow.get();
+    EXPECT_EQ(&one.host(), &two.host()) << "one workspace, one host";
+    EXPECT_EQ(registry.hosts().size(), 1U);
 }
 
 TEST_F(RegistryTest, OverBudgetTheLeastRecentlyUsedEvictsAndReloadsWarmFromTheCache) {
@@ -284,32 +305,9 @@ TEST_F(RegistryTest, AHostWhoseThreadCouldNotStartStartsOneForTheNextRequest) {
     session::WorkspaceRegistry registry(options());
     const session::Lease lease = registry.acquire(repo("a"));
 
-    struct NoNewThreads {
-        rlimit before{};
-
-        NoNewThreads() {
-            EXPECT_EQ(::getrlimit(RLIMIT_NPROC, &before), 0);
-            const rlimit none{0, before.rlim_max};
-            EXPECT_EQ(::setrlimit(RLIMIT_NPROC, &none), 0);
-        }
-
-        ~NoNewThreads() { EXPECT_EQ(::setrlimit(RLIMIT_NPROC, &before), 0); }
-
-        NoNewThreads(const NoNewThreads&) = delete;
-        NoNewThreads& operator=(const NoNewThreads&) = delete;
-        NoNewThreads(NoNewThreads&&) = delete;
-        NoNewThreads& operator=(NoNewThreads&&) = delete;
-    };
-
     {
-        const NoNewThreads limit;
-        bool limited = false;
-        try {
-            std::thread([] {}).join();
-        } catch (const std::system_error&) {
-            limited = true;
-        }
-        if (!limited) {
+        const test::NoNewThreads limit;
+        if (!limit.binds()) {
             GTEST_SKIP() << "RLIMIT_NPROC does not bind this user (root)";
         }
         EXPECT_THROW(static_cast<void>(lease.host().prepare({}, {}, deadline)), std::system_error);
@@ -319,74 +317,113 @@ TEST_F(RegistryTest, AHostWhoseThreadCouldNotStartStartsOneForTheNextRequest) {
 }
 #endif
 
-/// Debug and sanitizer builds time nothing meaningful; the release lane does.
-bool timing_meaningful() {
-#if defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-    return true;
-#else
-    return std::getenv("ULSP_TIMING_TESTS") != nullptr;
-#endif
-}
+/// Queries of `b` for the functions make_chain_repo put in it, one after the other.
+class AskingB {
+public:
+    explicit AskingB(const session::Lease& b) : b_(b) {}
 
-std::chrono::nanoseconds p99(std::vector<std::chrono::nanoseconds> samples) {
-    std::ranges::sort(samples);
-    return samples[samples.size() * 99 / 100];
-}
-
-TEST_F(RegistryTest, APathologicalWorkspaceDoesNotMoveAnothersP99) {
-    // The storm is sized for the P99 assertion, which only an optimised build
-    // makes (timing_meaningful). Elsewhere a tenth of it still runs every path —
-    // the pool at every core, a settle beside live queries — in a tenth the time.
-    const int scale = timing_meaningful() ? 10 : 1;
-    test::make_chain_repo(repo("b"), "beta", 200);
-    test::make_chain_repo(repo("a"), "alpha", 300 * scale);
-    std::string huge = "export const table = [\n";
-    for (int i = 0; i < 20000 * scale; ++i) {
-        huge += "  " + std::to_string(i) + ",\n";
+    /// Whether the next one was found, and not at the end of its time.
+    bool finds_the_next() {
+        const std::string name = "betaFn" + std::to_string(next_++ % 200);
+        const auto answer = b_.host().prepare({{}, name}, {}, deadline);
+        return !answer.timed_out && !indexer::search(*answer.snapshot, name, 10).empty();
     }
-    test::write_file(repo("a") / "src/generated.ts", huge + "];\n");
+
+private:
+    const session::Lease& b_;
+    int next_ = 0;
+};
+
+// One workspace's work never stands before another's answers. No clock: `a` is stopped where it
+// works, its own thread first and then every index worker it can have, and b's queries are answered
+// while nothing of a's moves. One that waited for a thread, a lock or a worker of a's would not be.
+TEST_F(RegistryTest, AWorkspaceThatIsHeldHoldsNoOtherUp) {
+    test::make_chain_repo(repo("b"), "beta", 200);
+    test::make_chain_repo(repo("a"), "alpha", 200);
+    const auto loading = std::make_shared<test::Gate>();
+    const auto indexing = std::make_shared<test::Gate>();
     auto o = options();
-    o.host.threads = 0; // every core: the pathological one takes all it can
+    o.host.watcher = [loading, a = repo("a")](const fs::path& root) {
+        if (root.filename() == a.filename()) {
+            loading->enter(); // on the thread of a's host, before its first walk
+        }
+        return std::make_unique<watch::NullWatcher>();
+    };
+    o.host.extract_fault = [indexing](const std::string& path) {
+        if (path.find("alpha") != std::string::npos) {
+            indexing->enter();
+        }
+    };
     session::WorkspaceRegistry registry(o);
     const session::Lease b = registry.acquire(repo("b"));
     ASSERT_FALSE(b.host().settle({}, deadline).timed_out);
-    // At least 300 queries; under load, for as long as the storm lasts.
-    const auto measure = [&](const std::function<bool()>& more) {
-        std::vector<std::chrono::nanoseconds> samples;
-        for (int i = 0; i < 300 || more(); ++i) {
-            const auto start = std::chrono::steady_clock::now();
-            const auto answer =
-                b.host().prepare({{}, "betaFn" + std::to_string(i % 200)}, {}, deadline);
-            (void)indexer::search(*answer.snapshot, "betaFn" + std::to_string(i % 200), 10);
-            samples.push_back(std::chrono::steady_clock::now() - start);
+    AskingB b_queries(b);
+    const session::Lease a = registry.acquire(repo("a"));
+    auto settled = std::async(std::launch::async, [&] { return a.host().settle({}, deadline); });
+    const test::Opener open_indexing(indexing); // on the way out, before `settled` is waited for
+    const test::Opener open_loading(loading);
+
+    ASSERT_TRUE(loading->holds(1, deadline)) << "a's host never began to load";
+    for (int i = 0; i < 100; ++i) {
+        ASSERT_TRUE(b_queries.finds_the_next()) << i << ": while a's thread is held";
+    }
+    loading->open();
+    ASSERT_TRUE(indexing->holds(o.host.threads, deadline)) << "a never had every worker";
+    for (int i = 0; i < 100; ++i) {
+        ASSERT_TRUE(b_queries.finds_the_next()) << i << ": while a's index workers are held";
+    }
+    EXPECT_EQ(indexing->held(), o.host.threads) << "a held job was let go: the index moved on";
+    indexing->open();
+    EXPECT_FALSE(settled.get().timed_out);
+}
+
+// The same beside a workspace that takes all it can: a pool at every core, and a settle that
+// ends no sooner than a hundred of the other's queries were answered beside it.
+TEST_F(RegistryTest, APathologicalWorkspaceLeavesAnotherAnswering) {
+    test::make_chain_repo(repo("b"), "beta", 200);
+    test::make_chain_repo(repo("a"), "alpha", 300);
+    std::string huge = "export const table = [\n";
+    for (int i = 0; i < 20'000; ++i) {
+        huge += "  " + std::to_string(i) + ",\n";
+    }
+    test::write_file(repo("a") / "src/generated.ts", huge + "];\n");
+    const auto last = std::make_shared<test::Gate>();
+    auto o = options();
+    o.host.threads = 0; // every core
+    o.host.extract_fault = [last](const std::string& path) {
+        if (path.ends_with("generated.ts")) {
+            last->enter();
         }
-        return p99(samples);
     };
-    const auto baseline = measure([] { return false; });
+    session::WorkspaceRegistry registry(o);
+    const session::Lease b = registry.acquire(repo("b"));
+    ASSERT_FALSE(b.host().settle({}, deadline).timed_out);
+    AskingB b_queries(b);
     const session::Lease a = registry.acquire(repo("a"));
     auto storm = std::async(std::launch::async, [&] { return a.host().settle({}, deadline); });
-    const auto loaded = measure(
-        [&] { return storm.wait_for(std::chrono::seconds{0}) != std::future_status::ready; });
+    const test::Opener open_last(last); // on the way out, before `storm` is waited for
+    int answered = 0;
+    do {
+        ASSERT_TRUE(b_queries.finds_the_next()) << answered;
+        if (++answered == 100) {
+            ASSERT_TRUE(last->holds(1, deadline)) << "a's settle never began its work";
+            last->open();
+        }
+    } while (storm.wait_for(std::chrono::seconds{0}) != std::future_status::ready);
+    EXPECT_GE(answered, 100);
     EXPECT_FALSE(storm.get().timed_out);
-    RecordProperty("storm_files", std::to_string(a.host().status().files_done));
-    RecordProperty("baseline_p99_us", std::to_string(baseline.count() / 1000));
-    RecordProperty("loaded_p99_us", std::to_string(loaded.count() / 1000));
-    if (timing_meaningful()) {
-        EXPECT_LE(loaded.count(), baseline.count() * 110 / 100)
-            << "baseline " << baseline.count() << "ns, under load " << loaded.count() << "ns";
-    }
 }
 
 // The other pathological shape (plan 101 slice 16): a watch storm — an agent
 // rewriting a whole repository on disk, round after round, with no protocol
 // edit signal. The storm is integrated through the native watcher by the
 // host's own background work (no settle asked for it), while the neighbour's
-// queries keep their p99.
-TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
+// queries are answered.
+TEST_F(RegistryTest, AWatchStormInOneWorkspaceLeavesAnotherAnswering) {
     test::make_chain_repo(repo("b"), "beta", 200);
     test::make_chain_repo(repo("a"), "alpha", 400);
     // Short windows: the default debounce would spend 10 s of storm on one batch.
-    test::write_file(repo("a") / "ulsp.toml", "[watch]\nquiet_ms = 150\nmax_wait_ms = 1000\n");
+    test::write_file(repo("a") / "ulsp.toml", "[watch]\nquiet = \"150ms\"\nmax_wait = \"1s\"\n");
     const core::SystemClock wall; // the watcher's debounce runs on real time
     auto o = options();
     o.host.clock = &wall;
@@ -397,17 +434,7 @@ TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
     const session::Lease a = registry.acquire(repo("a"));
     ASSERT_FALSE(b.host().settle({}, deadline).timed_out);
     ASSERT_FALSE(a.host().settle({}, deadline).timed_out);
-    const auto query = [&](int i) {
-        const auto start = std::chrono::steady_clock::now();
-        const std::string name = "betaFn" + std::to_string(i % 200);
-        const auto answer = b.host().prepare({{}, name}, {}, deadline);
-        (void)indexer::search(*answer.snapshot, name, 10);
-        return std::chrono::steady_clock::now() - start;
-    };
-    std::vector<std::chrono::nanoseconds> quiet;
-    for (int i = 0; i < 300; ++i) {
-        quiet.push_back(query(i));
-    }
+    AskingB b_queries(b);
     // Every file of `a` rewritten, round after round, until enough of b's
     // queries overlapped a's integration work.
     std::atomic<bool> stop{false};
@@ -437,20 +464,15 @@ TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
             }
         }
     });
-    // A sample counts only if a background integration of `a` was in flight
-    // at some point while it ran: begun by its end, not finished by its start.
-    // Pooling the samples taken between bursts would let a slow overlap hide
-    // under the p99 of fast ones.
+    // A query counts only if a background integration of `a` was in flight at some point while it
+    // ran: begun by its end, not finished by its start.
     const StopOnExit stopper{stop};
-    std::vector<std::chrono::nanoseconds> stormy;
-    std::size_t taken = 0;
-    for (int i = 0; stormy.size() < 300; ++i) {
+    int overlapping = 0;
+    for (int taken = 0; overlapping < 300; ++taken) {
         const auto before = a.host().integrations();
-        const auto took = query(i);
-        if (a.host().integrations().begun > before.finished) {
-            stormy.push_back(took);
-        }
-        ASSERT_LT(++taken, 2'000'000U) << "a's integration never overlapped b's queries";
+        ASSERT_TRUE(b_queries.finds_the_next());
+        overlapping += a.host().integrations().begun > before.finished ? 1 : 0;
+        ASSERT_LT(taken, 2'000'000) << "a's integration never overlapped b's queries";
     }
     stop.store(true);
     storm.get();
@@ -458,14 +480,6 @@ TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
     test::write_file(repo("a") / "src/d0/alpha_0.ts", "export function stormMarker() {}\n");
     EXPECT_TRUE(test::wait_until([&] { return finds(*a.host().latest(), "stormMarker"); },
                                  std::chrono::seconds{60}));
-    RecordProperty("quiet_p99_us", std::to_string(p99(quiet).count() / 1000));
-    RecordProperty("storm_p99_us", std::to_string(p99(stormy).count() / 1000));
-    RecordProperty("samples_taken", std::to_string(taken));
-    if (timing_meaningful()) {
-        EXPECT_LE(p99(stormy).count(), p99(quiet).count() * 110 / 100)
-            << "quiet " << p99(quiet).count() << "ns, overlapping a's integration "
-            << p99(stormy).count() << "ns";
-    }
 }
 
 } // namespace

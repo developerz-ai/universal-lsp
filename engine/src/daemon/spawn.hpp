@@ -1,4 +1,4 @@
-// Private to the daemon: starting it (spawn.cpp is the product's only spawn site).
+// Private to the daemon: starting it (the only process a serving ulsp starts).
 #ifndef ULSP_ENGINE_SRC_DAEMON_SPAWN_HPP
 #define ULSP_ENGINE_SRC_DAEMON_SPAWN_HPP
 

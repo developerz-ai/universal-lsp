@@ -1,0 +1,189 @@
+// `ulsp doctor`: healthy on a repository nobody indexed yet, one row per thing that can
+// drift, and beside each row that is not ok what to run.
+#include "cli_fixture.hpp"
+#include "engine/version.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <map>
+
+namespace ulsp::test {
+namespace {
+
+using cli::Exit;
+
+struct Check {
+    std::string status;
+    std::string detail;
+    std::string fix;
+};
+
+class CliDoctor : public CliFixture {
+protected:
+    struct Diagnosis {
+        Exit exit = Exit::internal;
+        std::map<std::string, Check> checks;
+        std::vector<std::string> next;
+    };
+
+    Diagnosis diagnose() {
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        const cli::CliEnv env{repo(), cache_env(), in, out, err, clock_, outside_};
+        const std::vector<std::string_view> args{"doctor", "--json"};
+        Diagnosis d;
+        d.exit = cli::run(args, env);
+        const auto root = rpc::JsonDoc::parse(out.str()).root();
+        for (const auto& row : root.require("data").require("checks").elements()) {
+            const auto [at, fresh] =
+                d.checks.emplace(row.require("check").as_string(),
+                                 Check{std::string(row.require("status").as_string()),
+                                       std::string(row.require("detail").as_string()),
+                                       std::string(row.require("fix").as_string())});
+            EXPECT_TRUE(fresh) << at->first << " twice";
+            EXPECT_EQ(at->second.fix.empty(), at->second.status == "ok") << at->first;
+        }
+        for (const auto& command : root.require("next").elements()) {
+            d.next.emplace_back(command.as_string());
+        }
+        return d;
+    }
+
+    cli::Outside outside_;
+};
+
+TEST_F(CliDoctor, AFreshRepositoryIsHealthy) {
+    const auto d = diagnose();
+    EXPECT_EQ(d.exit, Exit::ok);
+    EXPECT_EQ(d.checks.at("index").status, "ok");
+    EXPECT_NE(d.checks.at("index").detail.find("none yet"), std::string::npos);
+    EXPECT_NE(d.checks.at("cache").detail.find("none yet"), std::string::npos);
+    EXPECT_FALSE(fs::exists(cache_dir())) << "looking creates nothing";
+    EXPECT_LE(d.checks.size(), 12U) << "one row for every grammar together";
+    EXPECT_NE(d.checks.at("grammars").detail.find("all "), std::string::npos);
+}
+
+TEST_F(CliDoctor, AnIndexedRepositoryNamesItsIndexMarkerAndCache) {
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const auto d = diagnose();
+    EXPECT_EQ(d.exit, Exit::ok);
+    EXPECT_NE(d.checks.at("index").detail.find("10 files"), std::string::npos)
+        << d.checks.at("index").detail;
+    EXPECT_NE(d.checks.at("marker").detail.find("index.json"), std::string::npos);
+    EXPECT_TRUE(d.checks.at("cache").detail.starts_with(cache_dir().string() + " ("));
+    const auto text = run({"doctor"});
+    EXPECT_TRUE(text.out.starts_with("ok    engine: ulsp " + std::string(version_string())))
+        << text.out;
+}
+
+TEST_F(CliDoctor, WhatFailsIsExitOneWithItsFix) {
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const auto index = slurp(cache_dir() / "index.ulix");
+    spit(cache_dir() / "index.ulix", index.substr(0, index.size() / 3));
+    spit(repo() / "ulsp.toml", "[watch]\nquiet_ms = 100\n");
+    const auto d = diagnose();
+    EXPECT_EQ(d.exit, Exit::verdict_false);
+    EXPECT_EQ(d.checks.at("index").status, "fail");
+    EXPECT_TRUE(d.checks.at("index").fix.starts_with("ulsp init ")) << d.checks.at("index").fix;
+    EXPECT_NE(std::ranges::find(d.next, d.checks.at("index").fix), d.next.end())
+        << "a fix that is a command is one to run next";
+    EXPECT_EQ(d.checks.at("config").status, "fail");
+    EXPECT_NE(d.checks.at("config").fix.find("quiet = \"100ms\""), std::string::npos)
+        << d.checks.at("config").fix;
+    const auto text = run({"doctor"});
+    EXPECT_NE(text.out.find("FAIL  index: "), std::string::npos) << text.out;
+    EXPECT_NE(text.out.find("\n      fix: ulsp init "), std::string::npos) << text.out;
+}
+
+#ifndef _WIN32
+// What `ulsp serve` refuses to start with, doctor names: the same check for both.
+TEST_F(CliDoctor, AVariableServeWouldRefuseFails) {
+    for (const auto& [name, value, fix] :
+         {std::array{"ULSP_MEMORY_BUDGET", "lots", "512M"},
+          std::array{"ULSP_WORKSPACE_IDLE", "5", "5ms"},
+          std::array{"ULSP_CACHE_TTL", "7", "7d"}, // read before a command runs: these two
+          std::array{"ULSP_MAX_THREADS", "many", "thread count"}, // stopped doctor as well
+          std::array{"ULSP_WORKSPACE_IDLE_MS", "5", "ULSP_WORKSPACE_IDLE=5ms"}}) {
+        ASSERT_EQ(::setenv(name, value, 1), 0);
+        const auto d = diagnose();
+        ASSERT_EQ(::unsetenv(name), 0);
+        EXPECT_EQ(d.exit, Exit::verdict_false) << name;
+        const auto& row = d.checks.at("environment");
+        EXPECT_EQ(row.status, "fail") << name;
+        EXPECT_NE(row.detail.find(name), std::string::npos) << row.detail;
+        EXPECT_NE(row.fix.find(fix), std::string::npos) << row.fix;
+    }
+    ASSERT_EQ(::setenv("ULSP_MEMORY_BUGDET", "1G", 1), 0);
+    const auto misspelt = diagnose();
+    ASSERT_EQ(::unsetenv("ULSP_MEMORY_BUGDET"), 0);
+    EXPECT_EQ(misspelt.exit, Exit::ok);
+    EXPECT_EQ(misspelt.checks.at("environment").status, "warn");
+}
+
+TEST_F(CliDoctor, EverythingWrongWithTheEnvironmentIsInItsRow) {
+    const std::vector<std::pair<const char*, const char*>> set{
+        {"ULSP_FOO", "1"}, {"ULSP_CACHE_TTL", "7"}, {"ULSP_MEMORY_BUDGET", "lots"}};
+    for (const auto& [name, value] : set) {
+        ASSERT_EQ(::setenv(name, value, 1), 0);
+    }
+    const auto d = diagnose();
+    for (const auto& [name, value] : set) {
+        ASSERT_EQ(::unsetenv(name), 0);
+    }
+    EXPECT_EQ(d.exit, Exit::verdict_false);
+    const auto& row = d.checks.at("environment");
+    EXPECT_EQ(row.status, "fail");
+    for (const auto& [name, value] : set) {
+        EXPECT_NE(row.detail.find(name), std::string::npos) << row.detail;
+    }
+    ASSERT_EQ(::setenv("ULSP_FOO", "1", 1), 0);
+    const auto stranger = diagnose();
+    ASSERT_EQ(::unsetenv("ULSP_FOO"), 0);
+    EXPECT_EQ(stranger.exit, Exit::ok);
+    EXPECT_EQ(stranger.checks.at("environment").status, "warn");
+    EXPECT_NE(stranger.checks.at("environment").detail.find("ULSP_FOO is not read"),
+              std::string::npos);
+}
+#endif
+
+TEST_F(CliDoctor, TheDaemonsVersionIsHeldAgainstThisBinarys) {
+    const auto with = [&](const std::string& answer) {
+        outside_.ask_daemon = [answer](std::string_view) { return answer; };
+        return diagnose().checks.at("daemon");
+    };
+    EXPECT_EQ(with("daemon: not running (/run/x.sock)\n").status, "ok");
+    EXPECT_EQ(with("status: ok\nversion: " + std::string(version_string()) + "\n").status, "ok");
+    const auto older = with("status: ok\nversion: 0.0.1\nuptime_s: 3\n");
+    EXPECT_EQ(older.status, "warn");
+    EXPECT_NE(older.detail.find("ulsp 0.0.1; this is " + std::string(version_string())),
+              std::string::npos)
+        << older.detail;
+    EXPECT_EQ(older.fix, "ulsp daemon stop");
+    EXPECT_EQ(with("daemon: no handshake reply\n").status, "fail");
+}
+
+TEST_F(CliDoctor, EveryClientThatIsSetUpHasARowAndTheOthersShareOne) {
+    using State = cli::ClientSetup::State;
+    outside_.clients = [] {
+        return std::vector<cli::ClientSetup>{
+            {"claude", State::current, "/h/.claude.json", {}},
+            {"codex", State::outdated, "/h/.codex/config.toml", {}},
+            {"cursor", State::by_hand, "/h/.cursor/mcp.json", {}},
+            {"zed", State::unreadable, "/h/zed/settings.json", "it is not JSON"},
+            {"opencode", State::absent, "/h/opencode.json", {}},
+            {"vscode", State::absent, "/h/mcp.json", {}},
+        };
+    };
+    const auto d = diagnose();
+    EXPECT_EQ(d.exit, Exit::verdict_false) << "the unreadable one";
+    EXPECT_EQ(d.checks.at("client claude").status, "ok");
+    EXPECT_EQ(d.checks.at("client codex").fix, "ulsp install --client codex");
+    EXPECT_EQ(d.checks.at("client cursor").status, "ok");
+    EXPECT_EQ(d.checks.at("client zed").status, "fail");
+    EXPECT_NE(d.checks.at("clients").detail.find("opencode, vscode"), std::string::npos);
+}
+
+} // namespace
+} // namespace ulsp::test

@@ -55,6 +55,15 @@ TEST_P(EnginePrivateDir, PublishesInTheStagingParentWithoutReplacingExistingFile
     EXPECT_FALSE(fs::exists(stage));
 }
 
+TEST_P(EnginePrivateDir, OwnershipIsOfTheDirectoryItself) {
+    const ulsp::test::TempDir mine;
+    EXPECT_TRUE(ulsp::core::owned_by_user(mine.path()));
+    EXPECT_FALSE(ulsp::core::owned_by_user(mine.path() / "missing"));
+#if !defined(_WIN32)
+    EXPECT_EQ(ulsp::core::owned_by_user("/"), ::geteuid() == 0);
+#endif
+}
+
 TEST_P(EnginePrivateDir, PublicationRequiresTwoBasenames) {
     const TempDir parent;
     const auto existing = parent.write("existing", "original");

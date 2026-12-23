@@ -1,181 +1,157 @@
 # The `ulsp` command line
 
-One binary. Batch verbs run the engine in-process (runner mode, [ADR 0013](../architecture/decisions/0013-process-modes-daemon-and-runner.md)),
-answer, and exit. Logic lives in `engine/src/cli/`; `cli/main.cpp` only forwards
-argv. Answers come from the same engine calls (`engine/index/queries.hpp`) and the
-same renderers (`engine/render/answers.hpp`) the MCP tools use.
+One binary, one table of commands. The table (`engine/src/cli/commands_*.cpp`) gives the parser,
+`ulsp --help`, `ulsp <command> --help`, the messages of a wrong command line, the shell
+completions and the [reference](#reference) below, so a flag is in all of them or in none.
 
-## Exit codes — verdicts, not just success
+The batch commands run the engine in this process and exit
+([ADR 0013](../architecture/decisions/0013-process-modes-daemon-and-runner.md)); they never use
+the daemon. Commands, flags, defaults and exit codes are stable
+(`stability.md`); `tests/engine/contract/` pins them.
 
-| Code | Meaning                                                                                                                                                                                                                                                |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0    | ok                                                                                                                                                                                                                                                     |
-| 1    | verdict false: `status --strict` stale, `cycles` / `check-layers` / `check-docs` / `sg --rules` found something, no such symbol / no path, `sg --rewrite` refused a file, an `ingest-*` that mapped nothing, `cache prune` left a cache that should go |
-| 2    | usage: unknown verb or flag, bad value, missing operand, not a directory                                                                                                                                                                               |
-| 3    | index unusable: none built, the checkpoint was rejected (run `ulsp init`), or a gate (`check-layers`, `check-docs`, `sg --rules`/`--rewrite`) saw files changed since the last sync (run `ulsp sync`)                                                  |
-| 4    | internal error (a bug: `ulsp report`)                                                                                                                                                                                                                  |
+## Conventions
 
-Pinned by `engine_cli_verbs_test.CliVerbs.ExitCodeTable`.
+- `--flag value` and `--flag=value` are the same. `--` ends the flags: `ulsp search -- --json`
+  looks for `--json`. `-` as a file is stdin or stdout.
+- Every command that is about a repository takes `--root <dir>` (default:
+  [the one the current directory is in](#which-repository)) and `--json`. `init`, `sync`,
+  `settle`, `index`, `status`, `doctor`, `cycles`, `check-layers`, `check-docs` and `bench` take
+  the repository as `[path]` too; giving it both ways is refused.
+- `--json` prints one line, `{status, summary, data, next}`: [cli-json.md](cli-json.md) has each
+  command's `data`. Plain text is for people and may change, but for `--version` (`X.Y.Z` and
+  nothing else), `sync` (`changed N files`) and `affected` (one path per line).
+- A time takes its unit (`7d`, `12h`), as in [config.md](config.md).
+- On a terminal, `init`, `sync`, `settle` and `index --rebuild` show on stderr how many of the
+  files they know are read. Not under `--json`, nor in a pipe.
+- A wrong command line is exit 2 and two lines: what is wrong with the nearest right word, and the
+  usage. `ulsp <command> --help` and `-h` are exit 0.
+- `source <(ulsp completions bash)`; `zsh` and `fish` too.
 
-## `--json`: one envelope
+## Which repository
 
-```json
-{"status": "ok", "summary": "changed 1 files", "data": {...}, "next": ["ulsp sync /repo"]}
-```
+`--root <dir>` and `[path]` name the directory itself. Without them it is the one the current
+directory is in, the same for every command, for `ulsp plugin` (it keeps `ulsp.lock` there) and
+for a client of `ulsp serve`:
 
-`status` is `ok | false | usage | unusable | error` (the exit code, spelled). `data.index`
-carries `epoch`, `pending_files` (changed on disk, not integrated yet), `pending` (up to
-20 paths), `reconciled`, `cache_dir` and `load` timings. Positions are 1-based lines.
-`status`, `init` and `index --rebuild` add `edges`, `parse_errors`, `unparsed`, `failed`,
-`languages` (per language: `level`, `files`, `symbols`, `parse_errors`, `unparsed`, `failed`) and
-`failures` (`path` and `reason` of every file whose extraction failed — indexed as a file
-without symbols; one bad file never fails the index). `level` is `T2`, `T1+tags` or `T1`
-([languages.md](../plugins/languages.md)); `config` files have none.
+1. the nearest directory, itself first, with an index marker (`.ulsp/index.json`);
+2. else the top of the git repository, a worktree's or a submodule's own;
+3. else the current directory.
 
-## Index lifecycle
+The search never goes above the top of the repository, nor into a directory another user owns.
+When the answer is not the current directory, a `note:` on stderr names it, and paths in answers
+are relative to it; `--json` has it in `data.index.root`. A file or directory you name is still
+relative to where you are (`affected`, `sg`, `map`), also with `--root`. What a pipe names,
+`affected --stdin` and `--diff`, is relative to the root.
 
-| Command                         | Does                                                                                                                                       |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ulsp init [path]`              | Builds the index, or repairs a broken one (a rejected checkpoint is discarded, logged, rebuilt). Writes the marker.                        |
-| `ulsp sync [path]`              | Integrates what changed since the last sync; prints `changed N files`. A no-op decodes nothing but the file table.                         |
-| `ulsp index [path] --rebuild`   | Full rebuild from source. Never implied.                                                                                                   |
-| `ulsp index snapshot <dir>`     | A consistent copy of the index (hardlinks on one filesystem) under a live writer.                                                          |
-| `ulsp settle [path]`            | Integrates every change on disk now: `sync` minus the marker.                                                                              |
-| `ulsp status [path] [--strict]` | Usable and fresh? `--strict` exits 1 unless the marker is complete and nothing is pending (CI).                                            |
-| `ulsp doctor [path]`            | One row per thing that can drift: engine, cache dir (owner, size), index, marker, watch limit, grammar ABI and extractor pin per language. |
+So `ulsp init` in `services/api` indexes the whole repository. For an index of that part alone:
+`ulsp init .` there, or `ulsp init services/api`. It then answers whoever stands inside it.
 
-`init`, `sync` and `index --rebuild` take `--no-marker` (do not write `<root>/.ulsp/`;
-for read-only checkouts and measurements) and `--base <dir>` (start from another
-index: a snapshot, another checkout's cache — see [cache.md](cache.md#overlay)).
+## Naming a symbol
 
-## Questions
+What the MCP tools take ([mcp.md](mcp.md#naming-a-symbol)): a handle (`#a1b2c3`,
+[ADR 0009](../architecture/decisions/0009-symbol-key-and-wire-identity.md)), a name, a qualified
+name or the end of one (`Repo.find`, `A::b`, `A#b`), one led by its module or package
+(`store.New`), each also as `path:name`. Lookups never guess: an unknown name is exit 1 with a
+`ulsp search` to run. A name of several symbols is exit 2 for `symbol`, `relations` and `path`,
+with the handle of each and, in `next`, the same question about each. `impact` starts from them
+all and says so. The overloads of a name in one file, a declaration and its definition, and a type
+and its constructor are one symbol: `path` takes a route between any of them, `relations` is about
+the first and names the others.
 
-Every question verb takes `--json`; those without a `[path]` operand also take `--root <path>`
-(default: the current directory). `cycles`, `check-layers` and `check-docs` take the workspace as
-that positional `[path]`.
-
-| Command                                         | Answers                                                                                                                                                                                 |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp search <words...> [--limit N]`            | Ranked symbols for names, qualified names or a plain question.                                                                                                                          |
-| `ulsp symbol <spec> [--limit N]`                | Where it is: kind, `path:start-end`, handle, signature, doc, edge counts, PageRank.                                                                                                     |
-| `ulsp relations <spec>`                         | Incoming and outgoing edges by kind; JSON `callers` / `callees` are call edges only.                                                                                                    |
-| `ulsp impact <spec...> \| --diff <file\|->`     | Reverse dependency walk: dependents by depth, files, tests. `--depth` (3), `--limit`.                                                                                                   |
-| `ulsp path <from> <to> [--allow-heuristic]`     | Shortest path over certain edges, each hop's edge and provenance; exit 1 if none.                                                                                                       |
-| `ulsp path <from> <to> --k N`                   | The MCP `path` answer instead: up to N (1-5) routes of at most 6 hops, best first, with each hop's source line while the file is as indexed; JSON `data.text` holds it. Exit 1 if none. |
-| `ulsp affected [files...] [--stdin] [--diff f]` | Test files affected, one per line (CI test selection). Nothing else on stdout.                                                                                                          |
-| `ulsp cycles [path]`                            | Import cycles; exit 1 when there are any.                                                                                                                                               |
-| `ulsp check-layers [path]`                      | Certain dependencies that break `ulsp.toml` `[layers.*]` ([config.md](config.md#layers)); exit 1 when any, exit 2 when no layer is declared.                                            |
-| `ulsp check-docs [path]`                        | Code spans in Markdown prose and tables, shaped like `Store.fetch`, that name no definition or indexed file; exit 1 when any.                                                           |
-| `ulsp trace [file\|-]`                          | `trace_to_symbols`: each frame of a stack trace (stdin by default) in this workspace, its enclosing definition and callers.                                                             |
-| `ulsp changes --since <dir>`                    | Definitions added, removed, or changed in signature or body since a `ulsp index snapshot <dir>`; a moved definition is no change.                                                       |
-
-A symbol spec is a handle (`#a1b2c3`, ADR 0009), `path:Qualified.name`, `Qualified.name`
-(`A::b` and `A#b` accepted) or a bare name. Lookups never guess: an unknown spec is
-exit 1 with a `ulsp search` suggestion. `--diff` reads `git diff` output from a file or
-stdin. `--git-range A..B` is refused (exit 2) naming the pipe that does it, because
-running `git` is a process spawn
+`--diff` reads `git diff` output from a file or stdin. ulsp runs no git
 ([ADR 0003](../architecture/decisions/0003-no-external-language-servers.md)):
 `git diff A..B | ulsp affected --diff -`.
 
-Questions read the last checkpoint and reconcile it with the disk by stat; files
-changed since are reported (`data.index.pending_files`, and a `note:` line in text
-mode), not integrated — that is `sync`'s job, and keeps answers read-only.
+## Test selection in CI
 
-## MCP parity
+```bash
+tests=$(git diff origin/main... | ulsp affected --diff -) || tests=$(ls tests/*_test.py)
+```
 
-`ulsp explore <query...>`, `ulsp map [focus...] [--mode repo_map|architecture|file_tree|unreferenced]`,
-`ulsp sg <pattern> --lang <id> [paths...]` and `ulsp trace` print the same text as the MCP
-tools `explore`, `map`, `structural_search` and `trace_to_symbols` ([mcp.md](mcp.md)).
-`map --mode unreferenced` lists definitions with no static reference — never "dead":
-exported definitions, plugin entrypoints, tests, overrides and dunders are skipped, and
-reflection is invisible.
+`affected` runs too many tests rather than too few: it follows guessed edges, and where no edge
+says who depends on a changed definition it takes the file's importers and every place that names
+it ([mcp.md](mcp.md#what-a-zero-says)). So `--diff` and the changed path itself select the same
+tests unless the index can prove the change reaches fewer.
 
-`ulsp sg` also filters, edits and gates:
+What it knows nothing of is an error, never silence. A changed path the index does not hold
+(deleted, excluded, of a language without a plugin) is named on stderr and in `data.not_indexed`,
+and the exit code is 1, with the tests of the other paths still on stdout; `impact --diff` does the
+same. Input that is no diff is exit 2. No change at all is exit 0 with nothing printed. A list that
+`--limit` cut, or a walk that `--depth` stopped, is exit 0 and says so on stderr and in
+`data.truncated` and `data.deeper`.
 
-| Command                                                                                                  | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp sg <pattern> --lang <id> [paths...] --inside <pattern>` (and `--has`, `--not-inside`, `--not-has`) | `structural_search`'s `rules`: keeps a match only when every rule given holds ([mcp.md](mcp.md)). Not with `--rewrite` or `--rules` (exit 2).                                                                                                                                                                                                                                                                                                                                                                          |
-| `ulsp sg <pattern> --lang <id> [paths...] --rewrite <template>`                                          | Replaces every match; `$X` in the template is the match's binding. Writes atomically; prints the diff. A file whose rewrite adds parse errors is refused and left alone (exit 1). When any other file cannot be replaced (access rules, a read-only directory) nothing is written and it is named in `refused` (exit 4; exit 1 when it only changed meanwhile). A write that still fails midway lists `written:` / `not written:` files; JSON `files` then holds the written ones and `not_written` the rest (exit 4). |
-| `... --rewrite <template> --dry-run`                                                                     | The same diff, nothing written.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `ulsp sg --rules <file>`                                                                                 | Each `[rule.<id>]` (`lang`, `pattern`, optional `message`, `paths`) of a TOML file runs as a lint rule; `path:line: id: message` per match; exit 1 on any.                                                                                                                                                                                                                                                                                                                                                             |
+`--diff` and `--stdin` read a path from the root of the index, wherever you run them: so does git
+write it, in a diff and with `--name-only`. Absolute paths are taken too. `--relative` is for the
+index of a part of the repository, in the directory of that index. Anywhere else a path it writes
+is not indexed (exit 1), or it is that of another file at the root: a line on stderr then names
+the file it was read as and the one it is from here.
 
-A `$$$` run is not captured, so a template may not use one; a match nested in an earlier
-match is left for the next run.
+## A question and the files on disk
 
-## Export, import, history
+Questions read the last checkpoint and compare it with the disk by stat. Files changed since are
+reported (`data.index.pending_files`, a `note:` line in text), not taken in: that is `sync`'s job
+and keeps a question read-only. The gates (`check-layers`, `check-docs`, `sg --rules`,
+`sg --rewrite`) answer about the code as it is now, so for them a changed file is exit 3.
 
-The graph goes out for other tools; precise indexes and history come in as files or
-pipes. The engine runs no git and no profiler ([ADR 0017](../architecture/decisions/0017-git-history-as-piped-text.md)).
+A list a `--limit` cuts says out of how many, in text and as `total` and `truncated`.
 
-| Command                                                                                                | Does                                                                                                                                                                                                                                                      |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp export --jsonl <file\|->`                                                                        | One JSON object per line: every node (`id`, `kind`, `name`, `path`, `line`, `end_line`, `handle`), then every edge (`from`, `to`, `kind`, `provenance`, `candidates`, `certain`).                                                                         |
-| `ulsp export --graphml <file\|->`                                                                      | GraphML 1.0 with the same attributes (yEd, Gephi, NetworkX).                                                                                                                                                                                              |
-| `ulsp export --scip <file\|->`                                                                         | A SCIP index: a document per indexed file, a definition occurrence per symbol, a reference occurrence per proven reference site. Symbols are `ulsp . . . <path>/<descriptors>`; ranges are UTF-8 code units.                                              |
-| `ulsp export --sqlite <file>`                                                                          | A SQLite database (`meta`, `files`, `nodes`, `edges`, indexed) for ad-hoc SQL. The file must not exist (an open database is never replaced). An export only: nothing reads it back, and no query path touches SQLite (`scripts/lint/sqlite-boundary.ts`). |
-| `ulsp import --scip <file\|->`                                                                         | Measures the graph against a precise SCIP index from a compiler-backed indexer: references our graph proves, ones only a candidate or heuristic edge covers (SCIP settles them), and ones we miss, with examples. Never rewrites the graph.               |
-| `git log --format=tformat:%x00%H --name-only --no-color --no-decorate -n 2000 \| ulsp ingest-cochange` | Files changed in the same commit (commits over 64 files skipped). `symbol` answers then say `changes with: a.ts (5), ...`.                                                                                                                                |
-| `git blame --line-porcelain f \| ulsp ingest-blame f`                                                  | Who last changed each definition of `f` (lines placed by their current number, so renames are fine; other files' blame is kept), and when: `last changed 2026-12-01 by Ann (1a2b3c4)` in `symbol` answers.                                                |
-| `ulsp ingest-profile <folded>`                                                                         | A folded-stack profile (`a;b;c 42`): samples per definition. `symbol` answers show them; `map` (repo_map) without a focus ranks around the hottest definitions.                                                                                           |
+Certain edges answer by default. An edge that is only a guess is counted, and followed with
+`--allow-heuristic` ([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md)).
+`relations`, `symbol` and `impact` print an `unexplained:` line for a symbol no proven call (for
+`impact`, dependency) reaches: a zero is checked against the text
+([ADR 0028](../architecture/decisions/0028-a-zero-is-checked-against-the-text.md)).
+That reads the files of the language for 8 s at most; past them the line says how many were not
+read. `affected` reads them all, however long it takes: a test left out is a red build nobody saw.
+`map --mode unreferenced` lists definitions nothing in the indexed files uses, by edge or by name,
+and never says "dead": exported definitions, plugin entry points,
+tests, overrides and dunders are left out, and reflection is invisible.
 
-File exports require a new destination. Choose another path or remove the previous export first.
-Pass `-` for raw stdout. `--json` requires a named output file.
+## `sg`: search, rewrite, gate
 
-SCIP reference comparisons require embedded source matching the indexed bytes in both the reference
-and definition documents. Textless indexes report declaration position matches separately from
-source-verified matches. Their references count as unverified and are excluded from the proven
-percentage.
+`$X` in a `--rewrite` template is what it matched. A `$$$` run is not captured, so a template may
+not use one, and a match inside an earlier match waits for the next run. A file whose rewrite adds
+a parse error is refused and left alone (exit 1). When any other file cannot be replaced (access
+rules, a read-only directory) nothing is written and it is named; when that shows only half way,
+the files not reached are listed. `--dry-run` prints the same diff.
 
-SCIP exports embed the indexed source text for documents with occurrences so
-comparison can detect stale positions. Blame ingest requires a fresh index and
-porcelain line contents that match the indexed file.
+A `--rules` file is TOML: each `[rule.<id>]` has `lang`, `pattern`, and optionally `message` and
+`paths`, relative to the root.
 
-History lives in `<cache dir>/history/*.tsv`, replaced whole by the next ingest of its
-kind, keyed by path or symbol handle (so it survives line shifts).
+A path covers a file, or a directory and all in it. One with nothing indexed is exit 2, in a rule
+too: a gate that guards nothing would always pass. A search lists up to `--limit` matches; the
+size of an MCP answer does not cut it.
 
-## Measuring
+## Data in and out
 
-`ulsp bench [path] [--runs N]` times a cold index, a warm open, a no-op sync and the
-median of `search` and `explore` answers, in a throwaway cache: the user's index is not
-touched.
+- `export` needs a destination that does not exist. `--jsonl`: a line per node, then per edge.
+  `--graphml`: the same for yEd, Gephi or NetworkX. `--scip`: a document per file, UTF-8 ranges,
+  with its source, so that a comparison sees a stale position. `--sqlite`: tables `meta`, `files`,
+  `nodes`, `edges`; an export only, nothing reads it back (`scripts/lint/sqlite-boundary.ts`).
+- `import --scip` measures the graph against a compiler's index and changes nothing. A reference
+  counts as proven only where both files' source is in the SCIP index and is the indexed one;
+  matches by position alone are listed apart.
+- `ingest-*` read git's and a profiler's output from a pipe
+  ([ADR 0017](../architecture/decisions/0017-git-history-as-piped-text.md)). They live in
+  `<cache dir>/history/*.tsv`, keyed by path or handle, and the next ingest of a kind replaces
+  them; a new ulsp version starts with a copy of the last one's. `symbol` then says who changed
+  a definition last and what changes with it.
 
-## Reporting a bug
+## Caches
 
-`ulsp report [--out <file>] [--include-paths]` writes a Markdown file with the build, the
-newest crash files, the daemon's counters, setting names, the places of recent log lines
-and this workspace's counts, and prints the address of the issue form filled in and the
-`gh issue create` command that posts the file as an issue. It holds
-no source, query, file or symbol name, and sends nothing
-([crash-reports.md](crash-reports.md)). `ulsp status` and `ulsp daemon status` say once
-that there is a new crash file (`data.crash` and `next` in `status --json`); their exit
-codes do not change.
+Each repository has one cache per ulsp version. What the states of `cache ls` mean and which of
+them `cache prune` deletes: [cache.md](cache.md).
 
-## Plugins
+## The hook
 
-| Command                                            | Does                                                                                                    |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `ulsp plugin install [<git-url>[@<ref>]] [--root]` | Fetches the forge archive, validates it, pins commit + content hash in `ulsp.lock`. No URL: fetch pins. |
-| `ulsp plugin update` / `remove` / `list`           | Re-pin, unpin, or list pins with their store state (`modified` when the stored tree no longer hashes).  |
-| `ulsp plugin check <dir>`                          | Validates a plugin directory against the schema and the official set, without installing it.            |
-
-Fetching is the CLI's job only: the daemon never fetches. Design and lockfile format:
-[ADR 0018](../architecture/decisions/0018-plugins-from-forge-archives-pinned-by-content.md),
-[distribution](../plugins/distribution.md).
-
-## Cache
-
-| Command                                                      | Does                                                                                                                             |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp cache ls [--json]`                                     | Every workspace cache under `<cache home>/ulsp/`: dir, state, size, last use, root. Deletes nothing.                             |
-| `ulsp cache prune [--older-than <dur>] [--dry-run] [--json]` | Deletes caches unused past the TTL, or whose root is gone or replaced. Exit 1 when one that should go was left (in use, unsafe). |
-
-States: `fresh`, `stale`, `orphaned`, `replaced`, `in-use`, `skipped`
-([cache.md](cache.md#hygiene)). `--older-than` takes the `ULSP_CACHE_TTL` syntax:
-`<n><s|m|h|d|w>` (`7d`, `12h`), or `0` for "never by age"; anything else is exit 2.
-Every other verb also runs the automatic sweep after answering, at most once a day
-(`<cache home>/ulsp/.sweep`); its warnings go to stderr and never change the exit
-code. `ULSP_CACHE_TTL` (default `7d`, `0`: no automatic sweep) applies to both;
-a malformed value is exit 2.
+`ulsp hook pre-tool-use` is the Claude Code PreToolUse hook on Grep / Glob
+([packaging/agents](../../packaging/agents/README.md)): it reads the hook event on
+stdin and, when the pattern's words name indexed definitions, prints them with the one
+`explore` call as non-blocking `additionalContext`. It answers from the last checkpoint's
+symbol table alone — the mapped VIEW columns, checksummed; never the facts, records or
+graph, and no disk walk (a few ms on a 24k-file repo) — and fails open: nothing to say prints nothing; a problem (a
+malformed or oversized event, an unusable index, a usage error) prints one stderr line;
+both **exit 0** — Claude Code reads exit 2 from a PreToolUse hook as "block
+the call", so this verb sits outside the exit-code table above.
 
 ## Examples
 
@@ -199,7 +175,7 @@ $ ulsp check-docs
 ```console
 $ ulsp sg 'parseConfig($X)' --lang typescript src/
 status: ok
-summary: 1 matches in 1 of 3 typescript files
+summary: 1 match in 1 of 3 typescript files
 index: epoch 1 · pending 0 files
 
 query: ((call_expression . function: (identifier) @_c0 . arguments: (arguments . (_) @X .) .) @__match
@@ -224,31 +200,951 @@ $ ulsp sg 'parseConfig($X)' --lang typescript --rewrite 'parseConfig($X, true)' 
 $ ulsp affected --git-range main..HEAD  # exit 2
 ```
 
-## Also
+## Reference
 
-`ulsp --version` prints bare `X.Y.Z` (dz contract #9). `ulsp serve --mcp|--lsp --no-daemon`
-serves one session over stdio and exits on EOF or parent death.
+Generated from the command table: `bin/dev golden contract` rewrites it.
 
-## Serving
+### Questions
 
-| Command                                                                  | Does                                                                                                |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `ulsp serve --lsp\|--mcp`                                                | The shim: through the shared per-user daemon, spawned on first use ([daemon.md](daemon.md)).        |
-| `ulsp serve --mcp --no-daemon`                                           | Runner mode: the engine in this process; exits on stdin EOF or parent death; writes only the cache. |
-| `ulsp daemon status` / `stop`                                            | Every workspace the daemon serves (exit 1 when none runs) / drain and exit.                         |
-| `ulsp daemon stats`                                                      | Threads, anon/mapped RSS, context switches, sessions, loaded workspaces, at rest or not.            |
-| `ulsp service install\|uninstall\|status [--dry-run] [--memory-high 4G]` | Writes / removes the systemd (launchd) user units; prints the `systemctl` command, never runs it.   |
+#### `explore`
 
-Environment, both serving modes: `ULSP_MEMORY_BUDGET` (`512M`, `2G`), `ULSP_WORKSPACE_GRACE_MS`,
-`ULSP_WORKSPACE_IDLE_MS` (an unused workspace is unloaded under its sessions; default 1 h), `ULSP_DAEMON_IDLE_EXIT_MS` (`0`: never exit), `ULSP_CACHE_TTL` (`7d`; `0`: no sweep). A malformed
-value is exit 2, never a silent default.
+```text
+usage: ulsp explore <query...> [--max-files <n>] [--budget <chars>] [--root <dir>] [--json]
 
-`ulsp hook pre-tool-use` is the Claude Code PreToolUse hook on Grep / Glob
-([packaging/agents](../../packaging/agents/README.md)): it reads the hook event on
-stdin and, when the pattern's words name indexed definitions, prints them with the one
-`explore` call as non-blocking `additionalContext`. It answers from the last checkpoint's
-symbol table alone — the mapped VIEW columns, checksummed; never the facts, records or
-graph, and no disk walk (a few ms on a 24k-file repo) — and fails open: nothing to say prints nothing; a problem (a
-malformed or oversized event, an unusable index, a usage error) prints one stderr line;
-both **exit 0** — Claude Code reads exit 2 from a PreToolUse hook as "block
-the call", so this verb sits outside the exit-code table above.
+one answer for a question or some names: blast radius, relations, source
+
+  query...          words, symbol names, paths or #handles
+
+  --max-files <n>   files shown with source (default: by the repository's size)
+  --budget <chars>  cap the answer at this many characters (default: by the repository's size)
+  --root <dir>      the repository (default: the one this directory is in)
+  --json            print the {status, summary, data, next} envelope
+
+exit 1: nothing matches
+MCP tool: explore
+
+examples:
+  ulsp explore parseConfig
+  ulsp explore how is the config loaded
+```
+
+#### `search`
+
+```text
+usage: ulsp search <query...> [--limit <n>] [--root <dir>] [--json]
+
+find symbols by name, qualified name or words, best first
+
+  query...      names or words
+
+  --limit <n>   at most this many matches (default: 20)
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+MCP tool: search
+
+examples:
+  ulsp search parseConfig --limit 5
+```
+
+#### `symbol`
+
+```text
+usage: ulsp symbol <symbol> [--limit <n>] [--root <dir>] [--json]
+
+where a symbol is and what it looks like, every overload
+
+  symbol        a #handle or a name: b, A.b (A::b, A#b), module.A; path:A.b for one in a file
+
+  --limit <n>   at most this many overloads (default: 20)
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: no such symbol
+MCP tool: symbol
+
+examples:
+  ulsp symbol src/config.ts:parseConfig
+```
+
+#### `relations`
+
+```text
+usage: ulsp relations <symbol> [--limit <n>] [--allow-heuristic] [--root <dir>] [--json]
+
+what one symbol uses and what uses it, one hop each way
+
+  symbol             a #handle or a name: b, A.b (A::b, A#b), module.A; path:A.b for one in a
+                     file
+
+  --limit <n>        at most this many edges each way; the totals are always said (default: 50)
+  --allow-heuristic  also follow edges that are not proven (heuristic, candidate)
+  --root <dir>       the repository (default: the one this directory is in)
+  --json             print the {status, summary, data, next} envelope
+
+exit 1: no such symbol
+MCP tool: relations
+
+examples:
+  ulsp relations parseConfig
+  ulsp relations '#ca17fc' --limit 500
+```
+
+#### `impact`
+
+```text
+usage: ulsp impact [symbol...] [--diff <file>] [options]
+
+everything that depends on a change, transitively, and the tests in it
+
+The change is the symbols named, a diff, or both.
+
+  symbol...          a #handle or a name: b, A.b (A::b, A#b), module.A; path:A.b for one in a
+                     file
+
+  --diff <file>      the change: `git diff` output in a file, or - for stdin
+  --depth <n>        at most this many hops away (default: 3)
+  --limit <n>        at most this many dependents; the total is always said (default: 200)
+  --allow-heuristic  also follow edges that are not proven (heuristic, candidate)
+  --root <dir>       the repository (default: the one this directory is in)
+  --json             print the {status, summary, data, next} envelope
+
+exit 1: no such symbol, or a file of the diff is not indexed (named on stderr)
+MCP tool: impact
+
+examples:
+  ulsp impact parseConfig --depth 5
+  git diff | ulsp impact --diff -
+```
+
+#### `affected`
+
+```text
+usage: ulsp affected [file...] [--stdin] [--diff <file>] [--depth <n>] [--limit <n>] [--root <dir>] [--json]
+
+the test files a change can break, one per line (CI test selection)
+
+Follows unproven edges too: a test that may depend on the change is listed.
+
+  file...        a changed file
+
+  --stdin        read changed files, one per line, relative to the repository's root
+  --diff <file>  the change: `git diff` output in a file, or - for stdin
+  --depth <n>    at most this many hops away (default: 8)
+  --limit <n>    at most this many test files; the total is always said (default: 10000)
+  --root <dir>   the repository (default: the one this directory is in)
+  --json         print the {status, summary, data, next} envelope
+
+exit 1: a changed file is not indexed (named on stderr); the tests of the others are printed
+
+examples:
+  git diff main... | ulsp affected --diff -
+  git diff --name-only main... | ulsp affected --stdin
+```
+
+#### `path`
+
+```text
+usage: ulsp path <from> <to> [--k <n>] [--max-hops <n>] [--allow-heuristic] [--root <dir>] [--json]
+
+how one symbol reaches another: the shortest dependency path
+
+  from               a #handle or a name: b, A.b (A::b, A#b), module.A; path:A.b for one in a
+                     file
+  to                 a #handle or a name: b, A.b (A::b, A#b), module.A; path:A.b for one in a
+                     file
+
+  --k <n>            this many different routes, best first (default: 1)
+  --max-hops <n>     no route longer than this (default: any length for one route, 6 for more)
+  --allow-heuristic  also follow edges that are not proven (heuristic, candidate)
+  --root <dir>       the repository (default: the one this directory is in)
+  --json             print the {status, summary, data, next} envelope
+
+exit 1: no path, or no such symbol
+MCP tool: path
+
+examples:
+  ulsp path src/main.ts:main defaults
+  ulsp path src/main.ts:main defaults --k 3
+```
+
+#### `map`
+
+```text
+usage: ulsp map [focus...] [--mode <mode>] [--budget <chars>] [--root <dir>] [--json]
+
+the repository at a glance
+
+  focus...          paths or #handles to rank around
+
+  --mode <mode>     the most central symbols, how the files depend on each other, the files, or
+                    definitions nothing refers to: repo_map, architecture, file_tree,
+                    unreferenced (default: repo_map)
+  --budget <chars>  cap the answer at this many characters (default: by the repository's size)
+  --root <dir>      the repository (default: the one this directory is in)
+  --json            print the {status, summary, data, next} envelope
+
+MCP tool: map
+
+examples:
+  ulsp map
+  ulsp map src/ --mode file_tree
+```
+
+#### `trace`
+
+```text
+usage: ulsp trace [file] [--root <dir>] [--json]
+
+a stack trace to the definitions it passed through, and their callers
+
+  file          the trace; stdin without it, or for -
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: no frame is in this repository
+MCP tool: trace_to_symbols
+
+examples:
+  ulsp trace crash.txt
+```
+
+#### `changes`
+
+```text
+usage: ulsp changes --since <dir> [--root <dir>] [--json]
+
+definitions added, removed, moved, renamed or edited since a snapshot
+
+  --since <dir>  a directory `ulsp index snapshot` made
+  --root <dir>   the repository (default: the one this directory is in)
+  --json         print the {status, summary, data, next} envelope
+
+MCP tool: changes_since
+
+examples:
+  ulsp changes --since /tmp/before
+```
+
+### Index
+
+#### `init`
+
+```text
+usage: ulsp init [path] [--no-marker] [--base <dir>] [--root <dir>] [--json]
+
+build the index, or repair a broken one
+
+Writes <root>/.ulsp/index.json, the marker that says the index is usable.
+An agent's MCP server needs no init: it indexes on the first call.
+
+  path          the repository, as --root names it
+
+  --no-marker   do not write <root>/.ulsp/index.json
+  --base <dir>  start from this index: a snapshot, or another checkout's cache directory
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: incomplete: files changed while they were indexed; `ulsp sync` takes them in
+
+examples:
+  ulsp init
+  ulsp init ~/src/app --no-marker
+```
+
+#### `sync`
+
+```text
+usage: ulsp sync [path] [--no-marker] [--base <dir>] [--root <dir>] [--json]
+
+take in what changed since the last sync; prints `changed N files`
+
+  path          the repository, as --root names it
+
+  --no-marker   do not write <root>/.ulsp/index.json
+  --base <dir>  start from this index: a snapshot, or another checkout's cache directory
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: incomplete: files changed while they were indexed; `ulsp sync` takes them in
+
+examples:
+  ulsp sync
+```
+
+#### `settle`
+
+```text
+usage: ulsp settle [path] [--root <dir>] [--json]
+
+take in what changed, as `sync` does, without writing the marker
+
+  path          the repository, as --root names it
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: incomplete: files changed while they were indexed; `ulsp sync` takes them in
+MCP tool: settle
+
+examples:
+  ulsp settle --json
+```
+
+#### `index`
+
+```text
+usage: ulsp index [path] --rebuild [--no-marker] [--root <dir>] [--json]
+
+rebuild the whole index from source
+
+  path          the repository, as --root names it
+
+  --rebuild     say so: a full rebuild is never implied
+  --no-marker   do not write <root>/.ulsp/index.json
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: incomplete: files changed while they were indexed; `ulsp sync` takes them in
+
+examples:
+  ulsp index --rebuild
+
+usage: ulsp index snapshot <dir> [--root <dir>] [--json]
+
+copy the index, consistent under a live writer, into <dir>
+
+  dir           a directory that does not exist yet
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+examples:
+  ulsp index snapshot /tmp/before
+```
+
+#### `status`
+
+```text
+usage: ulsp status [path] [--strict] [--root <dir>] [--json]
+
+is the index usable and fresh, and what does it hold
+
+  path          the repository, as --root names it
+
+  --strict      exit 1 unless the index is complete and fresh (CI)
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: --strict: files changed since the last sync, or no complete marker
+
+examples:
+  ulsp status
+  ulsp status --strict
+```
+
+### Data in and out
+
+#### `export`
+
+```text
+usage: ulsp export <file> --jsonl|--graphml|--scip|--sqlite [--root <dir>] [--json]
+
+write the graph for other tools
+
+  file          a new file, or - for stdout
+
+  --jsonl       one JSON object for each node, then for each edge
+  --graphml     GraphML 1.0 (yEd, Gephi, NetworkX)
+  --scip        a SCIP index (Sourcegraph)
+  --sqlite      a SQLite database for ad-hoc SQL; never read back, never to stdout
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+examples:
+  ulsp export --jsonl graph.jsonl
+  ulsp export --scip index.scip
+```
+
+#### `import`
+
+```text
+usage: ulsp import --scip <file> [--root <dir>] [--json]
+
+measure the graph against a compiler's index: proven, guessed, missing
+
+  --scip <file>  the SCIP index, or - for stdin
+  --root <dir>   the repository (default: the one this directory is in)
+  --json         print the {status, summary, data, next} envelope
+
+examples:
+  ulsp import --scip index.scip
+```
+
+#### `ingest-cochange`
+
+```text
+usage: ulsp ingest-cochange [file] [--root <dir>] [--json]
+
+store which files change together, from `git log` text
+
+ulsp runs no git (it starts no process): pipe the text in.
+
+  file          the log; stdin without it, or for -
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: no commit in the text
+
+examples:
+  git log --format=tformat:%x00%H --name-only --no-color --no-decorate -n 2000 | ulsp ingest-cochange
+```
+
+#### `ingest-blame`
+
+```text
+usage: ulsp ingest-blame <source> [file] [--root <dir>] [--json]
+
+store who last changed each definition of a file, from `git blame` text
+
+  source        the file that was blamed
+  file          the blame; stdin without it, or for -
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: the source is not indexed, or no definition was blamed
+
+examples:
+  git blame --line-porcelain src/a.ts | ulsp ingest-blame src/a.ts
+```
+
+#### `ingest-profile`
+
+```text
+usage: ulsp ingest-profile [file] [--root <dir>] [--json]
+
+store samples per definition, from a folded-stack profile (`a;b;c 42`)
+
+  file          the profile; stdin without it, or for -
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: no sample names a definition here
+
+examples:
+  ulsp ingest-profile out.folded
+```
+
+### Checks and edits
+
+#### `sg`
+
+```text
+usage: ulsp sg <pattern> --lang <id> [path...] [--rewrite <template> [--dry-run]] | --rules <file> [options]
+
+search code by shape ($X one node, $$$ any run), rewrite it, or lint with it
+
+--rewrite replaces every match, atomically, and refuses a file whose rewrite
+adds parse errors. --rules runs a TOML file of [rule.<id>] tables (lang,
+pattern, message, paths) as a lint gate.
+
+  pattern                 code in the target language
+  path...                 only this file or directory
+
+  --lang <id>             the language: typescript, python, go, ...
+  --inside <pattern>      only matches within a match of this pattern
+  --has <pattern>         only matches with a match of this pattern in them
+  --not-inside <pattern>  no match within a match of this pattern
+  --not-has <pattern>     no match with a match of this pattern in it
+  --limit <n>             at most this many matches (default: 50)
+  --rewrite <template>    replace each match with this ($X: what it matched)
+  --dry-run               with --rewrite: print the diff, write nothing
+  --rules <file>          a file of lint rules
+  --root <dir>            the repository (default: the one this directory is in)
+  --json                  print the {status, summary, data, next} envelope
+
+exit 1: --rules: a rule matched; --rewrite: a file was refused
+MCP tool: structural_search
+
+examples:
+  ulsp sg 'parseConfig($X)' --lang typescript src/
+  ulsp sg 'foo($X)' --lang go --rewrite 'bar($X)' --dry-run
+  ulsp sg --rules lint.toml
+```
+
+#### `cycles`
+
+```text
+usage: ulsp cycles [path] [--root <dir>] [--json]
+
+files that import each other in a circle
+
+  path          the repository, as --root names it
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: there are cycles
+
+examples:
+  ulsp cycles
+```
+
+#### `check-layers`
+
+```text
+usage: ulsp check-layers [path] [--root <dir>] [--json]
+
+dependencies that break the [layers.*] rules of ulsp.toml
+
+  path          the repository, as --root names it
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: a rule is broken
+
+examples:
+  ulsp check-layers
+```
+
+#### `check-docs`
+
+```text
+usage: ulsp check-docs [path] [--root <dir>] [--json]
+
+code spans in Markdown, like `Store.fetch`, that name nothing
+
+  path          the repository, as --root names it
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: a span names nothing
+
+examples:
+  ulsp check-docs
+```
+
+### When something is wrong
+
+#### `doctor`
+
+```text
+usage: ulsp doctor [path] [--root <dir>] [--json]
+
+what is wrong here, and the command that fixes it
+
+  path          the repository, as --root names it
+
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+exit 1: a check failed (a warning is exit 0)
+
+examples:
+  ulsp doctor
+```
+
+#### `report`
+
+```text
+usage: ulsp report [--out <file>] [--include-paths] [--root <dir>] [--json]
+
+write a file for a bug report, and print the address of the form
+
+It holds the build, the newest crashes, counters and the places of log lines:
+no source, query, file or symbol name. Nothing is sent.
+
+  --out <file>     the file to write (default: ulsp-report-<time>.md here)
+  --include-paths  also log messages and paths, which can name your files
+  --root <dir>     the repository (default: the one this directory is in)
+  --json           print the {status, summary, data, next} envelope
+
+examples:
+  ulsp report
+```
+
+#### `bench`
+
+```text
+usage: ulsp bench [path] [--runs <n>] [--root <dir>] [--json]
+
+time indexing and answers here, in a throwaway cache
+
+  path          the repository, as --root names it
+
+  --runs <n>    answers timed for each median (default: 5)
+  --root <dir>  the repository (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+examples:
+  ulsp bench --runs 9
+```
+
+#### `cache ls`
+
+```text
+usage: ulsp cache ls [--json]
+
+every repository's cache: ulsp version, size, last use, state
+
+  --json  print the {status, summary, data, next} envelope
+
+examples:
+  ulsp cache ls
+```
+
+#### `cache prune`
+
+```text
+usage: ulsp cache prune [--older-than <time>] [--dry-run] [--json]
+
+delete caches unused, of another ulsp version, or whose repository is gone
+
+  --older-than <time>  unused for this long; 0: never by age (default: 7d, or ULSP_CACHE_TTL)
+  --dry-run            say what would go, delete nothing
+  --json               print the {status, summary, data, next} envelope
+
+exit 1: a cache that should go was left: in use, or unsafe to touch
+
+examples:
+  ulsp cache prune --older-than 30d --dry-run
+```
+
+#### `help`
+
+```text
+usage: ulsp help [command...] [--json]
+
+this list, or one command's help; --json: the whole table
+
+  command...  search, cache prune, ...
+
+  --json      print the {status, summary, data, next} envelope
+
+examples:
+  ulsp help cache prune
+  ulsp help --json
+```
+
+### Serving agents and editors
+
+#### `serve`
+
+```text
+usage: ulsp serve --mcp|--lsp [--no-daemon]
+
+answer an agent (MCP) or an editor (LSP) over stdin and stdout
+
+Through the shared daemon, started on first use. With --no-daemon in this
+process, which exits when stdin closes and leaves only the cache behind.
+The repository is the one it is started in, unless the client names another.
+
+  --mcp        the Model Context Protocol
+  --lsp        the Language Server Protocol
+  --no-daemon  serve from this process
+
+exit 1: the session broke off: the client went away, or sent `exit` without `shutdown`
+
+examples:
+  ulsp serve --mcp
+  ulsp serve --lsp --no-daemon
+```
+
+#### `daemon status`
+
+```text
+usage: ulsp daemon status [--json]
+
+every repository the shared daemon has loaded
+
+  --json  print the {status, summary, data, next} envelope
+
+exit 1: no daemon runs (one starts when a client connects)
+MCP tool: status
+
+examples:
+  ulsp daemon status
+```
+
+#### `daemon stats`
+
+```text
+usage: ulsp daemon stats [--json]
+
+the daemon's threads, memory and sessions
+
+  --json  print the {status, summary, data, next} envelope
+
+exit 1: no daemon runs
+
+examples:
+  ulsp daemon stats
+```
+
+#### `daemon stop`
+
+```text
+usage: ulsp daemon stop [--json]
+
+ask the daemon to finish what it is answering and exit
+
+  --json  print the {status, summary, data, next} envelope
+
+exit 1: no daemon runs
+
+examples:
+  ulsp daemon stop
+```
+
+#### `daemon run`
+
+```text
+usage: ulsp daemon run
+
+be the daemon, in the foreground (what `serve` starts)
+
+examples:
+  ulsp daemon run
+```
+
+#### `service install`
+
+```text
+usage: ulsp service install [--memory-high <size>] [--dry-run] [--json]
+
+write the user units that start the daemon on a connection
+
+systemd on Linux, launchd on macOS. Prints the command that enables them;
+ulsp never runs it.
+
+  --memory-high <size>  the unit's memory limit (default: 4G)
+  --dry-run             print the units, write nothing
+  --json                print the {status, summary, data, next} envelope
+
+examples:
+  ulsp service install --memory-high 2G
+```
+
+#### `service uninstall`
+
+```text
+usage: ulsp service uninstall [--dry-run] [--json]
+
+remove the user units
+
+  --dry-run  say what would go, remove nothing
+  --json     print the {status, summary, data, next} envelope
+
+exit 1: the socket is still enabled: disable it first
+
+examples:
+  ulsp service uninstall
+```
+
+#### `service status`
+
+```text
+usage: ulsp service status [--json]
+
+are the units installed and enabled, is there a socket
+
+  --json  print the {status, summary, data, next} envelope
+
+exit 1: the units are not installed
+
+examples:
+  ulsp service status
+```
+
+#### `hook pre-tool-use`
+
+```text
+usage: ulsp hook pre-tool-use
+
+Claude Code's PreToolUse hook on Grep and Glob: names what the index defines
+
+Reads the event on stdin. It never blocks a call: whatever goes wrong is one
+line on stderr and exit 0.
+
+examples:
+  ulsp hook pre-tool-use
+```
+
+### Setup
+
+#### `install`
+
+```text
+usage: ulsp install --client <name> [--hooks] [--dry-run] [--json]
+
+register the MCP server with an agent or an editor
+
+Edits the client's own user configuration, and adds a short block to the
+instructions file of a client that has one. Again: updates an entry another
+version of ulsp wrote.
+
+  --client <name>  the client to set up; may be given again: claude, codex, cursor, opencode,
+                   zed, vscode
+  --hooks          claude: also the Grep/Glob hook in ~/.claude/settings.json
+  --dry-run        print the diff, write nothing
+  --json           print the {status, summary, data, next} envelope
+
+examples:
+  ulsp install --client claude --hooks
+  ulsp install --client codex --client zed --dry-run
+```
+
+#### `uninstall`
+
+```text
+usage: ulsp uninstall --client <name> [--dry-run] [--json]
+
+take the MCP server out of a client again
+
+Restores a file byte for byte when it is as `install` left it, and removes only
+ulsp's own entry otherwise.
+
+  --client <name>  the client to clean; may be given again: claude, codex, cursor, opencode,
+                   zed, vscode
+  --dry-run        print the diff, write nothing
+  --json           print the {status, summary, data, next} envelope
+
+examples:
+  ulsp uninstall --client claude
+```
+
+#### `plugin install`
+
+```text
+usage: ulsp plugin install [git-url[@ref]] [--root <dir>] [--json]
+
+pin a community plugin in ulsp.lock, or fetch what ulsp.lock pins
+
+Fetches the repository's archive over HTTPS, validates it and pins its commit
+and content hash. Without a URL: fetches the pins this machine lacks.
+
+  git-url[@ref]  a tag, branch or commit after @
+
+  --root <dir>   the project holding ulsp.lock (default: the one this directory is in)
+  --json         print the {status, summary, data, next} envelope
+
+examples:
+  ulsp plugin install https://github.com/acme/ulsp-zig@v1.2.0
+```
+
+#### `plugin update`
+
+```text
+usage: ulsp plugin update [name] [--root <dir>] [--json]
+
+move pins to what their tag or branch names now
+
+  name          as `ulsp plugin list` shows it
+
+  --root <dir>  the project holding ulsp.lock (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+examples:
+  ulsp plugin update
+```
+
+#### `plugin remove`
+
+```text
+usage: ulsp plugin remove <name> [--root <dir>] [--json]
+
+take a plugin out of ulsp.lock
+
+  name          as `ulsp plugin list` shows it
+
+  --root <dir>  the project holding ulsp.lock (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+examples:
+  ulsp plugin remove zig
+```
+
+#### `plugin list`
+
+```text
+usage: ulsp plugin list [--root <dir>] [--json]
+
+the pinned plugins, and whether this machine has them
+
+  --root <dir>  the project holding ulsp.lock (default: the one this directory is in)
+  --json        print the {status, summary, data, next} envelope
+
+examples:
+  ulsp plugin list
+```
+
+#### `plugin check`
+
+```text
+usage: ulsp plugin check <dir> [--json]
+
+validate a plugin's directory the way the engine loads it
+
+  dir     the directory holding plugin.lua
+
+  --json  print the {status, summary, data, next} envelope
+
+exit 1: the plugin is invalid; the answer says what and how to fix it
+
+examples:
+  ulsp plugin check ./my-plugin
+```
+
+#### `update`
+
+```text
+usage: ulsp update [--check | --dry-run] [--channel <name> | --version <X.Y.Z>] | --rollback | --notice <on|off> [options]
+
+replace this binary with a newer release, verified
+
+Downloads from GitHub, checks the signature and the sha256, and keeps the old
+binary for --rollback. Only `update`, `plugin install` and `plugin update` use
+the network.
+
+  --check            say whether there is a newer release, no more
+  --dry-run          download and verify, replace nothing
+  --channel <name>   where to look; beta has prereleases too: stable, beta (default: stable)
+  --version <X.Y.Z>  exactly that release, older ones too
+  --rollback         back to the binary the last update replaced
+  --notice <on|off>  a line about a newer release after a command you typed, once a day (off
+                     until you turn it on): on, off
+  --json             print the {status, summary, data, next} envelope
+
+examples:
+  ulsp update --check
+  ulsp update
+```
+
+#### `completions`
+
+```text
+usage: ulsp completions <shell>
+
+print a shell's completion script
+
+  shell  bash, zsh or fish
+
+examples:
+  ulsp completions bash > ~/.local/share/bash-completion/completions/ulsp
+```
+
+### Exit codes
+
+| Code | `status`   | Meaning                                                                                                                  |
+| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 0    | `ok`       | it did it, or the answer is yes                                                                                          |
+| 1    | `false`    | it ran, and the answer is no: `ulsp <command> --help` says to what                                                       |
+| 2    | `usage`    | the command line, a file it names, a client's config or an environment variable is wrong                                 |
+| 3    | `unusable` | the repository is not ready: no index, a broken one, one behind the files on disk, or a wrong `ulsp.toml` or `ulsp.lock` |
+| 4    | `error`    | it failed: a file, the network, or a bug (`ulsp report`)                                                                 |

@@ -2,8 +2,12 @@
 
 #include "engine/workspace/worktree.hpp"
 
+#include <algorithm>
+#include <string>
 #include <system_error>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace ulsp::cache {
 
@@ -56,18 +60,49 @@ indexer::FactsLookup OverlayBase::lookup() const {
 
 std::optional<fs::path> default_base_dir(const fs::path& root, const CacheEnv& env) {
     const auto git = workspace::find_git_layout(root);
-    if (!git || !git->base_checkout) {
+    if (!git) {
         return std::nullopt;
     }
     std::error_code ec;
-    if (!fs::is_directory(*git->base_checkout, ec)) {
-        return std::nullopt;
+    const fs::path below = fs::weakly_canonical(root, ec).lexically_relative(git->work_root);
+
+    struct Candidate {
+        bool same_commit;
+        bool main;
+        fs::file_time_type written;
+        fs::path root;
+        fs::path dir;
+    };
+
+    std::vector<Candidate> candidates;
+    const std::string commit = workspace::head_commit(git->git_dir, git->common_dir);
+    for (const workspace::Checkout& other : workspace::other_checkouts(*git)) {
+        const fs::path at = (other.root / below).lexically_normal();
+        if (!fs::is_directory(at, ec)) {
+            continue;
+        }
+        fs::path dir = cache_dir_for(at, env);
+        const auto written = fs::last_write_time(dir / index_file, ec);
+        if (!ec) {
+            candidates.push_back({!commit.empty() && other.commit == commit, other.main, written,
+                                  other.root, std::move(dir)});
+        }
     }
-    fs::path dir = cache_dir_for(*git->base_checkout, env);
-    if (!fs::exists(dir / index_file, ec)) {
-        return std::nullopt;
+    std::ranges::sort(candidates, [](const Candidate& a, const Candidate& b) {
+        return std::tie(b.same_commit, b.main, b.written, a.root) <
+               std::tie(a.same_commit, a.main, a.written, b.root);
+    });
+    for (Candidate& candidate : candidates) {
+        try {
+            const CheckpointMeta meta = read_meta(candidate.dir);
+            if (meta.complete && (candidate.main || meta.base_dir.empty())) {
+                return std::move(candidate.dir);
+            }
+        } catch (const CacheRejected&) {
+            continue; // damaged: its own workspace says so when it opens it
+        }
     }
-    return dir;
+    return std::nullopt;
 }
 
 } // namespace ulsp::cache

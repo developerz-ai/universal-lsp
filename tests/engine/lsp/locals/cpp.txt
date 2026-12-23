@@ -1,0 +1,46 @@
+#include <map>
+#include <string>
+
+namespace shop {
+class Cart {
+public:
+    explicit Cart(int ‹z›size) : size_(‹z›size) {}
+    int total(const std::map<std::string, int>& ‹p›items, int ‹q›start = 0) const;
+
+private:
+    int size_;
+};
+
+int Cart::total(const std::map<std::string, int>& ‹p2›items, int ‹q2›start) const {
+    int ‹r›total = ‹q2›start + size_;
+    for (const auto& [‹n›name, ‹c›count] : ‹p2›items) {
+        ‹r›total += ‹c›count + static_cast<int>(‹n›name.size());
+    }
+    for (auto& ‹i›item : ‹p2›items) {
+        ‹r›total += ‹i›item.second;
+    }
+    auto ‹f›add = [&‹r›total, ‹m›more = ‹q2›start](int ‹x›n) mutable {
+        ‹r›total += ‹x›n + ‹m›more++;
+    };
+    ‹f›add(1);
+    {
+        int ‹s›total = 1;
+        ‹s›total++;
+    }
+    if (const auto* ‹h›found = &size_; ‹h›found != nullptr) {
+        ‹r›total += *‹h›found;
+    }
+    try {
+        ‹f›add(this->size_);
+    } catch (const std::exception& ‹e›error) {
+        throw std::runtime_error(‹e›error.what());
+    }
+    int ‹a›first{1}, *‹b›second = &‹a›first, ‹g›grid[2][2];
+    return ‹r›total + *‹b›second + ‹g›grid[0][0];
+}
+
+template <typename T, int ‹k›N>
+int width(T (&‹w›array)[‹k›N]) {
+    return ‹k›N + sizeof(‹w›array);
+}
+} // namespace shop

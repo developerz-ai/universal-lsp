@@ -34,7 +34,7 @@ std::string expect(std::string_view rest) {
 }
 
 TEST(EnginePluginSchema, MissingRequiredKey) {
-    EXPECT_EQ(load_error("return { version = '0.1.0', engine = '>=0.0', languages = { { id = 'x', "
+    EXPECT_EQ(load_error("return { version = '0.1.0', engine = '>=1.0', languages = { { id = 'x', "
                          "extensions = { '.x' } } }, grammar = { official = 'lua' } }"),
               expect("key 'name' is required but missing (fix: add it — Plugin name: lowercase "
                      "letters, digits, `-` and `_`. Unique among loaded plugins. "
@@ -42,7 +42,7 @@ TEST(EnginePluginSchema, MissingRequiredKey) {
 }
 
 TEST(EnginePluginSchema, WrongTypeNamesTheNestedKey) {
-    EXPECT_EQ(load_error("return { name = 'x', version = '0.1.0', engine = '>=0.0', languages = "
+    EXPECT_EQ(load_error("return { name = 'x', version = '0.1.0', engine = '>=1.0', languages = "
                          "{ { id = 'x', extensions = '.x' } }, grammar = { official = 'lua' } }"),
               expect("key 'languages[1].extensions' must be a list, got the string \".x\" (fix: "
                      "write a list, e.g. { \"a\", \"b\" } (docs/plugins/schema.md))"));
@@ -51,25 +51,21 @@ TEST(EnginePluginSchema, WrongTypeNamesTheNestedKey) {
 TEST(EnginePluginSchema, UnknownTopLevelKeyListsTheKnownOnes) {
     EXPECT_EQ(load_error(manifest("x", "  langauges = {},\n")),
               expect("key 'langauges' is not a known key (fix: use one of: name, version, engine, "
-                     "description, languages, grammar, queries, extraction, scopes, imports, "
-                     "receivers, test_markers, entrypoints, completion, string_literals, types "
-                     "(docs/plugins/schema.md))"));
+                     "description, languages, grammar, queries, extraction, imports, receivers, "
+                     "entrypoints, completion, types (docs/plugins/schema.md))"));
 }
 
 TEST(EnginePluginSchema, UnknownNestedKey) {
     EXPECT_EQ(load_error(manifest("x", "  queries = { tag = 'queries/tags.scm' },\n")),
               expect("key 'queries.tag' is not a known key (fix: use one of: tags, locals, "
-                     "highlights, folds, outline, injections, textobjects, facts "
+                     "highlights, folds, outline, injections, facts "
                      "(docs/plugins/schema.md))"));
 }
 
 TEST(EnginePluginSchema, ValueOutsideChoices) {
-    EXPECT_EQ(
-        load_error(
-            manifest("x", "  scopes = { definitions = { { node = 'f', kind = 'func' } } },\n")),
-        expect("key 'scopes.definitions[1].kind' is \"func\", not a known value (fix: use one "
-               "of: module, namespace, class, struct, interface, trait, enum, enum_member, "
-               "function, method, field, property, constant, variable, type_alias)"));
+    EXPECT_EQ(load_error(manifest("x", "  imports = { resolvers = { { kind = 'root' } } },\n")),
+              expect("key 'imports.resolvers[1].kind' is \"root\", not a known value (fix: use one "
+                     "of: relative, rooted, module, callback)"));
 }
 
 TEST(EnginePluginSchema, FunctionWhereDataBelongs) {
@@ -102,24 +98,42 @@ TEST(EnginePluginSchema, LuaSyntaxErrorNamesTheLine) {
                      "plugin.lua)"));
 }
 
-TEST(EnginePluginSchema, EngineTooNew) {
-    EXPECT_EQ(
-        load_error("return { name = 'x', version = '0.1.0', engine = '>=9.1', languages = "
-                   "{ { id = 'x', extensions = { '.x' } } }, grammar = { official = 'lua' } }"),
-        expect("key 'engine' asks for >=9.1, but this engine is " ULSP_VERSION_STRING
-               " (fix: upgrade ulsp, or pin an older version of this plugin)"));
+TEST(EnginePluginSchema, EngineOfAnotherMajorOrALaterMinor) {
+    const auto asks = [](const std::string& engine) {
+        return load_error("return { name = 'x', version = '0.1.0', engine = '" + engine +
+                          "', languages = { { id = 'x', extensions = { '.x' } } }, "
+                          "grammar = { official = 'lua' } }");
+    };
+    const ApiVersion api = plugin_api(ULSP_VERSION_MAJOR, ULSP_VERSION_MINOR);
+    const std::string spoken = std::to_string(api.major) + "." + std::to_string(api.minor);
+    EXPECT_EQ(asks(">=99.1"),
+              expect("key 'engine' asks for >=99.1, and this engine's plugin API is " + spoken +
+                     " (fix: upgrade ulsp, or pin an older version of this plugin)"));
+    EXPECT_EQ(asks(">=0.7"),
+              expect("key 'engine' asks for >=0.7, and this engine's plugin API is " + spoken +
+                     ", another major version: keys may have changed meaning or left (fix: use a "
+                     "version of the plugin made for " +
+                     std::to_string(api.major) +
+                     ".x; if it is yours, check it against docs/plugins/schema.md and write "
+                     "engine = \">=" +
+                     spoken + "\")"));
+    // Said of the plugin's version before any key that version had and this one has not.
+    const std::string old_key = load_error("return { engine = '>=0.7', scopes = { 'block' } }");
+    EXPECT_TRUE(old_key.starts_with(expect("key 'engine' asks for >=0.7"))) << old_key;
+    EXPECT_EQ(asks("1.0"), expect("key 'engine' is \"1.0\", not a minimum version (fix: write "
+                                  "engine = \">=MAJOR.MINOR\", e.g. \">=1.0\")"));
 }
 
 TEST(EnginePluginSchema, ExtensionWithoutDot) {
     EXPECT_EQ(
-        load_error("return { name = 'x', version = '0.1.0', engine = '>=0.0', languages = "
+        load_error("return { name = 'x', version = '0.1.0', engine = '>=1.0', languages = "
                    "{ { id = 'x', extensions = { 'lua' } } }, grammar = { official = 'lua' } }"),
         expect("key 'languages[1].extensions[1]' is \"lua\", not an extension (fix: write it "
                "with the leading dot, e.g. \".lua\")"));
 }
 
 TEST(EnginePluginSchema, LanguageMatchingNoFile) {
-    EXPECT_EQ(load_error("return { name = 'x', version = '0.1.0', engine = '>=0.0', languages = "
+    EXPECT_EQ(load_error("return { name = 'x', version = '0.1.0', engine = '>=1.0', languages = "
                          "{ { id = 'x' } }, grammar = { official = 'lua' } }"),
               expect("key 'languages[1]' matches no file (fix: give it extensions, filenames or "
                      "shebangs (or several))"));
@@ -131,28 +145,42 @@ TEST(EnginePluginSchema, UnknownOfficialGrammar) {
         shipped += (shipped.empty() ? "" : ", ") + id;
     }
     EXPECT_EQ(
-        load_error("return { name = 'x', version = '0.1.0', engine = '>=0.0', languages = "
+        load_error("return { name = 'x', version = '0.1.0', engine = '>=1.0', languages = "
                    "{ { id = 'x', extensions = { '.x' } } }, grammar = { official = 'cobol' } }"),
         expect("key 'grammar.official' names \"cobol\", which this engine does not ship "
                "(fix: use one of: " +
                shipped + ")"));
 }
 
-TEST(EnginePluginSchema, CommunityGrammarIsValidatedThenRefused) {
-    const std::string lua = "return { name = 'x', version = '0.1.0', engine = '>=0.0', languages = "
-                            "{ { id = 'x', extensions = { '.x' } } }, grammar = { path = "
-                            "'grammar/x.so', symbol = 'tree_sitter_x', abi = { min = 14, max = 15 "
-                            "} } }";
-    EXPECT_EQ(load_error(lua),
-              expect("grammar.path \"grammar/x.so\" asks for a community grammar library, which "
-                     "this engine cannot load yet (fix: use grammar = { official = \"<id>\" } for "
-                     "now; loading plugin-built grammars is planned (docs/plugins/authoring.md, "
-                     "\"Bringing your own grammar\"))"));
-    std::string escaping = lua;
-    escaping.replace(escaping.find("grammar/x.so"), 12, "../x.so");
-    EXPECT_EQ(load_error(escaping),
-              expect("key 'grammar.path' is \"../x.so\", not a library inside the plugin dir (fix: "
-                     "give a relative path ending in .so, .dylib or .dll, without '..')"));
+TEST(EnginePluginSchema, AGrammarLibraryIsRefusedWithTheReason) {
+    const std::string expected =
+        "left the schema in 1.0: it described a grammar library of the plugin's own, and this "
+        "engine loads none (fix: name a grammar the engine ships: grammar = { official = "
+        "\"<id>\" })";
+    const auto grammar = [](const std::string& table) {
+        return load_error("return { name = 'x', version = '0.1.0', engine = '>=1.0', languages = "
+                          "{ { id = 'x', extensions = { '.x' } } }, grammar = " +
+                          table + " }");
+    };
+    EXPECT_EQ(grammar("{ path = 'grammar/x.so' }"), expect("key 'grammar.path' " + expected));
+    EXPECT_EQ(grammar("{ path = 'grammar/x.so', symbol = 'tree_sitter_x', abi = { min = 14 } }"),
+              expect("key 'grammar.abi' " + expected));
+}
+
+// A plugin written for 0.x says these: each refusal names what does the job now.
+TEST(EnginePluginSchema, AKeyThatLeftSaysWhatToWriteInstead) {
+    EXPECT_EQ(
+        load_error(manifest("x", "  test_markers = { calls = { 'it' } },\n")),
+        expect("key 'test_markers' left the schema in 1.0: nothing read it (fix: remove it; a "
+               "@test or @test.suite capture in `queries.facts` marks a test)"));
+    EXPECT_EQ(load_error(manifest("x", "  imports = { calls = { 'use' } },\n")),
+              expect("key 'imports.calls' left the schema in 1.0: nothing read it (fix: remove it; "
+                     "an @import capture in `queries.facts` extracts an import)"));
+    for (const RemovedKey& key : removed_keys()) {
+        EXPECT_TRUE(std::ranges::none_of(
+            schema(), [&](const FieldSpec& row) { return row.path == key.path; }))
+            << key.path << " is a key of the schema and one that left it";
+    }
 }
 
 TEST(EnginePluginSchema, QueryFileMustExistInsideThePlugin) {
@@ -178,10 +206,10 @@ TEST(EnginePluginSchema, CallbackResolverNeedsItsFunction) {
                "is \"relative\" (fix: remove fn, or set kind = \"callback\")"));
 }
 
-TEST(EnginePluginSchema, LiteralArgumentsAreLuaPositions) {
-    EXPECT_EQ(load_error(manifest("x", "  string_literals = { { kind = 'env_var', "
-                                       "calls = { 'getenv' }, argument = 0 } },\n")),
-              expect("key 'string_literals[1].argument' is 0, not an argument position "
+TEST(EnginePluginSchema, ArgumentsAreLuaPositions) {
+    EXPECT_EQ(load_error(manifest("x", "  types = { style = 'lua', nodes = {}, metatables = "
+                                       "{ { call = 'setmetatable', argument = 0 } } },\n")),
+              expect("key 'types.metatables[1].argument' is 0, not an argument position "
                      "(fix: count arguments from 1, as Lua does)"));
 }
 
@@ -293,6 +321,20 @@ TEST(EnginePluginSchema, TableIsWellFormed) {
         ASSERT_NE(p, schema().end()) << row.path << " has no parent row " << parent;
         EXPECT_TRUE(p->type == FieldType::list || p->type == FieldType::record) << row.path;
         EXPECT_FALSE(row.summary.empty()) << row.path;
+    }
+    for (const ProvisionalKey& key : provisional_keys()) {
+        EXPECT_TRUE(seen.contains(key.path)) << key.path << " is provisional and no key";
+    }
+}
+
+TEST(EnginePluginSchema, WhatIsUnderAProvisionalKeyIsProvisional) {
+    for (const std::string_view path :
+         {"types", "types.nodes[].role", "receivers.declarations", "queries.folds"}) {
+        EXPECT_NE(provisional(path), nullptr) << path;
+    }
+    for (const std::string_view path : {"queries", "queries.tags", "imports.resolvers[].kind",
+                                        "entrypoints", "typesetting", "languages[].id"}) {
+        EXPECT_EQ(provisional(path), nullptr) << path;
     }
 }
 

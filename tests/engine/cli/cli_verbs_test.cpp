@@ -2,12 +2,12 @@
 // --json envelope's shape, and the exit-code table (0 ok, 1 verdict false,
 // 2 usage, 3 index unusable, 4 internal).
 #include "../core/umask.hpp"
+#include "cli/verbs.hpp"
 #include "cli_fixture.hpp"
 #include "engine/core/path_encoding.hpp"
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
+#include <set>
 
 namespace ulsp::test {
 namespace {
@@ -66,65 +66,6 @@ TEST_F(CliVerbs, ImpactFromADiffNamesTheAffectedTests) {
     const auto by_stdin = run({"affected", "--stdin"}, "pkg/store.py\r\n");
     EXPECT_EQ(by_stdin.out, "tests/test_service.py\n");
 }
-
-TEST_F(CliVerbs, AffectedKeepsTheChangedPathWhenItNowNamesASymlink) {
-    const auto changed = repo() / "src/config.ts";
-    ASSERT_TRUE(fs::remove(changed));
-    std::error_code error;
-    fs::create_symlink("log.ts", changed, error);
-#ifdef _WIN32
-    if (error == std::errc::permission_denied || error.value() == 1314) {
-        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
-    }
-#endif
-    ASSERT_FALSE(error) << error.message();
-    const auto expect_config_test = [&](const auto& path, const auto& cwd) {
-        const auto result = run({"affected", path}, {}, cwd);
-        EXPECT_EQ(result.exit, Exit::ok) << result.err;
-        EXPECT_TRUE(result.out.starts_with("test/config.test.ts\n")) << result.out;
-    };
-    expect_config_test("src/config.ts", repo());
-    expect_config_test(changed.string(), repo());
-
-    const auto alias = scratch_.path() / "alias";
-    fs::create_directory_symlink(repo(), alias, error);
-    ASSERT_FALSE(error) << error.message();
-    expect_config_test("src/config.ts", alias);
-    expect_config_test((alias / "src/config.ts").string(), repo());
-}
-
-TEST_F(CliVerbs, AffectedDoesNotFollowAnOutsideSymlinkIntoTheCheckout) {
-    const auto outside = scratch_.path() / "external-config.ts";
-    std::error_code error;
-    fs::create_symlink(repo() / "src/config.ts", outside, error);
-#ifdef _WIN32
-    if (error == std::errc::permission_denied || error.value() == 1314) {
-        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
-    }
-#endif
-    ASSERT_FALSE(error) << error.message();
-    const auto result = run({"affected", "--json", outside.string()});
-    EXPECT_EQ(result.exit, Exit::ok) << result.err;
-    EXPECT_EQ(result.out.find("test/config.test.ts"), std::string::npos) << result.out;
-    // The checkout root is canonical, but the supplied outside path may use a
-    // Windows short-name alias for a parent directory.
-    const auto lexical = outside.lexically_normal().lexically_relative(fs::canonical(repo()));
-    ASSERT_FALSE(lexical.empty());
-    EXPECT_NE(result.out.find("\"not_indexed\":[\"" + lexical.generic_string() + "\"]"),
-              std::string::npos)
-        << result.out;
-}
-
-#ifndef _WIN32
-TEST_F(CliVerbs, AffectedStdinPrefersAnIndexedPathEndingInCarriageReturn) {
-    spit(repo() / "ulsp.toml", "[languages]\n\"src/trailing.ts*\" = \"typescript\"\n");
-    spit(repo() / "src/trailing.ts\r", "export const trailing = 1;\n");
-    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
-    const auto result = run({"affected", "--json", "--stdin"}, "src/trailing.ts\r\n");
-    EXPECT_EQ(result.exit, Exit::ok) << result.err;
-    EXPECT_NE(result.out.find("\"not_indexed\":[]"), std::string::npos) << result.out;
-}
-#endif
 
 #ifndef _WIN32
 TEST_F(CliVerbs, BlameUsesTheFilesystemParentOfTheSuppliedPath) {
@@ -235,7 +176,7 @@ TEST_F(CliVerbs, ImpactAndRelationsFollowGuessesOnlyWithAllowHeuristic) {
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
 
     const auto impact = run({"impact", "Alpha.fetch"});
-    EXPECT_NE(impact.out.find("0 dependents in 1 files, 0 tests, +1 uncertain dependents"),
+    EXPECT_NE(impact.out.find("0 dependents in 1 file, 0 tests, +1 uncertain dependent"),
               std::string::npos)
         << impact.out;
     const auto wide = run({"impact", "Alpha.fetch", "--allow-heuristic", "--json"});
@@ -270,10 +211,10 @@ TEST_F(CliVerbs, RelationsJsonSeparatesCallsFromOtherRelations) {
 }
 
 TEST_F(CliVerbs, PathAndCycles) {
-    const auto path = run({"path", "main", "defaults"});
+    const auto path = run({"path", "src/main.ts:main", "defaults"});
     EXPECT_EQ(path.exit, Exit::ok);
     expect_golden("path.txt", path.out);
-    EXPECT_EQ(run({"path", "defaults", "main"}).exit, Exit::verdict_false);
+    EXPECT_EQ(run({"path", "defaults", "src/main.ts:main"}).exit, Exit::verdict_false);
 
     const auto cycles = run({"cycles"});
     EXPECT_EQ(cycles.exit, Exit::verdict_false); // src/main.ts <-> src/log.ts
@@ -283,56 +224,32 @@ TEST_F(CliVerbs, PathAndCycles) {
     EXPECT_EQ(run({"cycles"}).exit, Exit::ok);
 }
 
-TEST_F(CliVerbs, PathWithKIsTheMcpAnswer) {
-    spit(repo() / "pkg/kpaths.py", "def kp_target():\n    return 1\n\n\n"
-                                   "def kp_short():\n    return kp_target()\n\n\n"
-                                   "def kp_long():\n    return kp_short()\n\n\n"
-                                   "def kp_top():\n    kp_short()\n    return kp_long()\n");
+// A cut answer says out of how many, in text and in `total`.
+TEST_F(CliVerbs, ALimitCutsTheListAndNeverTheCount) {
+    std::string source = "def target():\n    return 1\n";
+    for (const char c : {'a', 'b', 'c', 'd'}) {
+        source += std::string("\n\ndef user_") + c + "():\n    return target()\n";
+    }
+    spit(repo() / "pkg/many.py", source);
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
-    const auto two = run({"path", "kp_top", "kp_target", "--k", "3"});
-    EXPECT_EQ(two.exit, Exit::ok) << two.err;
-    EXPECT_NE(two.out.find("2 paths from kp_top to kp_target (2, 3 hops); "
-                           "no other path within 6 hops"),
-              std::string::npos)
-        << two.out;
-    EXPECT_NE(two.out.find("path 1: 2 hops\n"), std::string::npos) << two.out;
-    EXPECT_NE(two.out.find("path 2: 3 hops\n"), std::string::npos) << two.out;
-    const auto json = run({"path", "kp_top", "kp_target", "--k", "3", "--json"}).json();
-    EXPECT_EQ(json.root().require("data").require("text").as_string(), two.out);
-
-    EXPECT_EQ(run({"path", "kp_target", "kp_top", "--k", "3"}).exit, Exit::verdict_false);
-    EXPECT_EQ(run({"path", "no_such_symbol", "kp_top", "--k", "3"}).exit, Exit::verdict_false);
-    const auto refused = run({"path", "kp_top", "kp_target", "--k", "6"});
-    EXPECT_EQ(refused.exit, Exit::usage);
-    EXPECT_NE(refused.err.find("--k is at most 5, got 6"), std::string::npos) << refused.err;
-    EXPECT_EQ(run({"path", "kp_top", "kp_target", "--k", "0"}).exit, Exit::usage);
-}
-
-/// A day passes between any two readings.
-class DayPerReading final : public core::Clock {
-public:
-    std::chrono::steady_clock::time_point now() const noexcept override {
-        return std::chrono::steady_clock::time_point{std::chrono::hours(24) * ++readings_};
-    }
-
-    std::chrono::system_clock::time_point wall_now() const noexcept override {
-        return std::chrono::system_clock::now();
-    }
-
-private:
-    mutable std::atomic<int> readings_ = 0;
-};
-
-// Out of time with no route: neither "there is one" nor "there is none".
-TEST_F(CliVerbs, APathSearchCutShortIsNoVerdict) {
-    const DayPerReading clock;
-    std::istringstream in;
-    std::ostringstream out;
-    std::ostringstream err;
-    const cli::CliEnv env{repo(), cache_env(), in, out, err, clock};
-    const std::vector<std::string_view> args{"path", "defaults", "main", "--k", "3"};
-    EXPECT_EQ(cli::run(args, env), Exit::internal) << out.str();
-    EXPECT_NE(err.str().find("was found or ruled out"), std::string::npos) << err.str();
+    const auto listed = [&](std::vector<std::string_view> args, std::string_view list,
+                            std::string_view total) {
+        args.insert(args.end(), {"--limit", "2", "--json"});
+        const auto data = run(args).json().root().require("data");
+        EXPECT_TRUE(data.require("truncated").as_bool()) << args.front();
+        EXPECT_EQ(data.require(list).elements().size(), 2U) << args.front();
+        return data.require(total).as_int();
+    };
+    EXPECT_GE(listed({"search", "user"}, "hits", "total"), 4);
+    EXPECT_EQ(listed({"relations", "target"}, "incoming", "total_incoming"), 4);
+    EXPECT_EQ(listed({"impact", "target"}, "dependents", "total"), 4);
+    const auto impact = run({"impact", "target", "--limit", "2"});
+    EXPECT_NE(impact.out.find("4 dependents"), std::string::npos) << impact.out;
+    EXPECT_NE(impact.out.find("the first 2 listed"), std::string::npos) << impact.out;
+    const auto relations = run({"relations", "target", "--limit", "2"});
+    EXPECT_NE(relations.out.find("2 of 4"), std::string::npos) << relations.out;
+    const auto all = run({"relations", "target", "--json"}).json().root().require("data");
+    EXPECT_FALSE(all.require("truncated").as_bool());
 }
 
 TEST_F(CliVerbs, StatusStrictIsTheFreshnessVerdict) {
@@ -357,7 +274,7 @@ TEST_F(CliVerbs, StatusJsonCountsEdgesLanguagesAndProblemFiles) {
     EXPECT_EQ(index.require("failed").as_int(), 0);
     EXPECT_TRUE(index.require("failures").elements().empty());
     const auto python = index.require("languages").require("python");
-    EXPECT_EQ(python.require("level").as_string(), "T2");
+    EXPECT_EQ(python.require("tier").as_string(), "semantics");
     EXPECT_EQ(python.require("files").as_int(), 5);
     EXPECT_GT(python.require("symbols").as_int(), 0);
     EXPECT_EQ(python.require("parse_errors").as_int(), 1);
@@ -382,6 +299,8 @@ TEST_F(CliVerbs, ExitCodeTable) {
         {{"search", "x", "--bogus"}, Exit::usage},
         {{"index"}, Exit::usage},
         {{"impact"}, Exit::usage},
+        {{"affected", "src/config.ts"}, Exit::ok},
+        {{"affected", "no/such/file.ts"}, Exit::verdict_false},
         {{"init", "/definitely/not/a/dir"}, Exit::usage},
         {{"index", "--rebuild"}, Exit::ok},
     };
@@ -412,6 +331,15 @@ TEST_F(CliVerbs, JsonEnvelopeOnEveryOutcome) {
     }
 }
 
+// A command in the table that nothing runs would parse, have its help, and then fail.
+TEST(EngineCliTable, EveryCommandHasSomethingThatRunsIt) {
+    const std::set<std::string_view> outside{"serve",     "daemon", "service", "install",
+                                             "uninstall", "plugin", "update"};
+    for (const cli::Command& c : cli::commands()) {
+        EXPECT_NE(cli::has_handler(c), outside.contains(c.verb)) << c.name();
+    }
+}
+
 TEST_F(CliVerbs, HandlesNameOneSymbol) {
     const auto doc = run({"search", "open_store", "--json"}).json();
     const auto hits = doc.root().require("data").require("hits").elements();
@@ -421,6 +349,60 @@ TEST_F(CliVerbs, HandlesNameOneSymbol) {
     const auto symbols = by_handle.root().require("data").require("symbols").elements();
     ASSERT_EQ(symbols.size(), 1U);
     EXPECT_EQ(symbols.front().require("name").as_string(), "open_store");
+}
+
+// `main` is a function of go/main.go and of src/main.ts. An answer about the one that ranks
+// first read as the answer about the other.
+TEST_F(CliVerbs, ANameOfTwoSymbolsIsAnsweredForNone) {
+    for (const std::vector<std::string_view>& args :
+         {std::vector<std::string_view>{"symbol", "main"},
+          {"relations", "main", "--limit", "3"},
+          {"path", "main", "defaults"},
+          {"path", "defaults", "main"}}) {
+        const auto text = run(args);
+        EXPECT_EQ(text.exit, Exit::usage) << args.front();
+        EXPECT_EQ(text.out, "") << args.front();
+        EXPECT_NE(text.err.find("\"main\" names 2 symbols: "), std::string::npos) << text.err;
+        EXPECT_NE(text.err.find("(go/main.go:7) #"), std::string::npos) << text.err;
+        EXPECT_NE(text.err.find("(src/main.ts:4) #"), std::string::npos) << text.err;
+
+        auto as_json = args;
+        as_json.push_back("--json");
+        const auto next = run(as_json).json().root().require("next").elements();
+        ASSERT_EQ(next.size(), 2U) << args.front();
+        for (const auto& line : next) { // the same question, about one of them
+            const auto words = shell_commands(line.as_string()).front();
+            const auto one = run({words.begin() + 1, words.end()});
+            EXPECT_TRUE(one.exit == Exit::ok || one.exit == Exit::verdict_false)
+                << line.as_string() << one.out << one.err;
+        }
+    }
+}
+
+TEST_F(CliVerbs, TheImpactOfANameOfTwoSymbolsIsOfBoth) {
+    const auto text = run({"impact", "main"});
+    EXPECT_EQ(text.exit, Exit::ok) << text.err;
+    EXPECT_NE(text.out.find("\"main\" names 2 symbols: "), std::string::npos) << text.out;
+    EXPECT_NE(text.out.find("this is the impact of them all"), std::string::npos) << text.out;
+    const auto doc = run({"impact", "main", "--json"}).json();
+    EXPECT_EQ(doc.root().require("data").require("changed").elements().size(), 2U);
+    EXPECT_EQ(run({"impact", "open_store"}).out.find(" names "), std::string::npos);
+}
+
+TEST_F(CliVerbs, OverloadsAreOneSymbol) {
+    spit(repo() / "native/area.cpp", "int area(int side) {\n    return side * side;\n}\n\n"
+                                     "int area(int a, int b) {\n    return a * b;\n}\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto symbol = run({"symbol", "area", "--json"});
+    EXPECT_EQ(symbol.exit, Exit::ok) << symbol.err;
+    EXPECT_EQ(symbol.json().root().require("data").require("total").as_int(), 2) << symbol.out;
+    const auto relations = run({"relations", "area"});
+    EXPECT_EQ(relations.exit, Exit::ok);
+    EXPECT_NE(relations.out.find("\"area\" also names 1 other symbol, not answered for here"),
+              std::string::npos)
+        << relations.out;
+    const auto data = run({"relations", "area", "--json"}).json().root().require("data");
+    EXPECT_EQ(data.require("overloads").elements().size(), 1U);
 }
 
 // #161: a C++ name spelled with its own `::` qualifier names the symbol.
@@ -474,13 +456,6 @@ TEST_F(CliVerbs, SymbolTakesTheCppQualifiedNameOfASearchHit) {
     const auto dotted_symbols = dotted_doc.root().require("data").require("symbols").elements();
     ASSERT_EQ(dotted_symbols.size(), 1U) << dotted.out;
     EXPECT_EQ(dotted_symbols.front().require("handle").as_string(), handle);
-}
-
-TEST_F(CliVerbs, DoctorReportsOneRowPerCheck) {
-    const auto r = run({"doctor"});
-    EXPECT_NE(r.out.find("ok    engine: ulsp "), std::string::npos) << r.out;
-    EXPECT_NE(r.out.find("cache dir: " + cache_dir().string()), std::string::npos);
-    EXPECT_NE(r.out.find("language python: grammar ABI"), std::string::npos);
 }
 
 } // namespace

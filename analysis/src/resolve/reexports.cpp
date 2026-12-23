@@ -2,6 +2,7 @@
 // walk through it.
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "paths.hpp"
 #include "records.hpp"
 
 #include <algorithm>
@@ -20,17 +21,33 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
             if (use.in_block) {
                 continue;
             }
-            std::string line(use.reexport ? "pub" : "");
+            std::string line(use.reexport ? "pub" : use.restriction);
             line += use.conditional ? "#[cfg]" : "";
+            line += use.of_crate ? "extern" : "";
             for (const auto& part : use.path) {
                 line += part + "::";
             }
             out.push_back(line + '\x1f' + use.bound + '\x1f' + use.space);
         }
+        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+            if ((facts.defs.modifiers[d] & extract::modifier::relocated) != 0) {
+                out.push_back("path " + std::string(facts.str(facts.defs.qualified_name[d])) +
+                              '\x1f' + std::string(facts.receiver_of(d)));
+            }
+        }
+        // A macro is seen below it: which of the file's modules that is.
+        const auto macro = [&](extract::DefKind kind) { return kind == extract::DefKind::macro; };
+        if (std::ranges::any_of(facts.defs.kind, macro)) {
+            for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+                if (macro(facts.defs.kind[d]) || facts.defs.kind[d] == extract::DefKind::module) {
+                    out.push_back("macro " + std::string(facts.str(facts.defs.name[d])));
+                }
+            }
+        }
         return out;
     }
     for (std::uint32_t i = 0; i < im.size(); ++i) {
-        if (im.reexport[i] == 0) {
+        if (!exports_import(facts, i)) {
             continue;
         }
         std::string line(facts.str(im.spec[i]));
@@ -42,6 +59,27 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
         }
         out.push_back(std::move(line));
     }
+    if (c_family(facts.language)) {
+        return out;
+    }
+    const auto& aliases = facts.namespace_aliases;
+    std::vector<std::pair<std::string_view, std::uint32_t>> bound; // what it imports, by name
+    for (std::uint32_t k = 0; aliases.size() != 0 && k < im.bound_names.size(); ++k) {
+        if (im.exported_names[k].length != 0) {
+            bound.emplace_back(facts.str(im.bound_names[k]), k);
+        }
+    }
+    std::ranges::sort(bound);
+    for (std::uint32_t a = 0; a < aliases.size(); ++a) {
+        const auto target = facts.str(aliases.target[a]);
+        auto line = std::string(facts.str(aliases.name[a])) + '=' + std::string(target);
+        for (const auto& [_, k] : std::ranges::equal_range(
+                 bound, target, {}, &std::pair<std::string_view, std::uint32_t>::first)) {
+            line += '\x1f' + std::string(facts.str(im.spec[import_of(im, k)])) + '\x1f' +
+                    std::string(facts.str(im.exported_names[k]));
+        }
+        out.push_back(std::move(line));
+    }
     return out;
 }
 
@@ -50,7 +88,7 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     const auto sid = consult(name);
     auto usable = [&](const FileRecord& r, std::uint32_t d) {
         ++ws_.candidates_examined;
-        return accepts(context, r.surface().defs.kind[d]) && !member_kind(r.surface().defs.kind[d]);
+        return accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d);
     };
     std::vector<SymRef> found;
     bool barrel = false;
@@ -59,7 +97,9 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         if (!r.live) {
             continue;
         }
-        if (const auto rows = r.exports.find(sid); !rows.empty()) {
+        if (!r.exported_as.find(sid).empty()) {
+            barrel = true; // `export { f as run }`: no `run` of its own is meant
+        } else if (const auto rows = r.exports.find(sid); !rows.empty()) {
             for (const auto d : rows) {
                 if (usable(r, d)) {
                     found.push_back({f, d});
@@ -116,6 +156,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
     // or a pathological tree: past it the name stays unresolved, never guessed.
     constexpr std::uint32_t max_reexport_depth = 8;
     for (const auto f : files) {
+        ws_.candidates_examined.step();
         if (std::ranges::find(visited, std::pair{f, sid}) != visited.end()) {
             continue;
         }
@@ -124,50 +165,84 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
         if (!r.live) {
             continue;
         }
-        if (const auto rows = r.exports.find(sid); !rows.empty()) {
-            for (const auto d : rows) {
-                out.defs.push_back({f, d});
-            }
-            continue; // its own definition shadows anything it re-exports
-        }
         const auto& im = r.surface().imports;
-        for (std::uint32_t i = 0; i < im.size() && depth < max_reexport_depth; ++i) {
-            if (im.reexport[i] == 0) {
-                continue;
-            }
-            bool named = im.bound_count[i] == 0; // `export * from`: every name
-            for (std::uint32_t k = 0; k < im.bound_count[i] && !named; ++k) {
-                named = r.surface().str(im.bound_names[im.first_bound[i] + k]) == name;
-            }
-            if (!named) {
-                continue;
-            }
+        // What statement `i` brings in as `called`, in the module it names.
+        const auto pass_on = [&](std::uint32_t i, std::string_view called, Sid as) {
+            ws_.candidates_examined.step();
             const auto key = (std::uint64_t{f} << 32U) | i;
             auto it = ws_.reexport_targets.find(key);
             if (it == ws_.reexport_targets.end()) {
                 auto res = resolve_import({.language = r.language,
                                            .importer = ws_.files.path(f),
                                            .spec = r.surface().str(im.spec[i]),
-                                           .bound = {}},
+                                           .bound = r.language == "python"
+                                                        ? python_members(r.surface(), i)
+                                                        : std::vector<std::string_view>{}},
                                           ws_);
                 it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
             }
             if (it->second.empty()) {
                 out.missing.push_back(key);
             }
-            const std::vector<FileId> targets = it->second; // the recursion may rehash the map
             // `export { f as run } from`: there it is `f`. `export { default as run }`:
             // the default is most likely called `run` there too, unproven.
-            auto there = exported_name(r.surface(), i, name);
+            auto there = exported_name(r, i, as);
+            // A copy: the recursion may rehash the map.
+            const auto targets = module_exporters(ws_.files, r.language,
+                                                  r.surface().str(im.spec[i]), it->second, there);
             if (there == kDefaultExport) {
                 out.guessed = true;
-                there = name;
+                there = called;
             }
-            const auto next = there.empty() || there == name ? sid : ws_.strings.intern(there);
+            there = there.empty() ? called : there;
+            const auto next = ws_.strings.intern(there);
             if (next != sid) {
                 out.names.push_back(next);
             }
-            walk_exports(targets, next, next == sid ? name : there, depth + 1, visited, out);
+            walk_exports(targets, next, there, depth + 1, visited, out);
+        };
+        if (const auto given = r.exported_as.find(sid); !given.empty()) {
+            const auto called =
+                r.surface().str(r.surface().namespace_aliases.target[given.front()]);
+            const auto own = ws_.strings.intern(called);
+            if (own != sid) {
+                out.names.push_back(own);
+            }
+            const auto rows = r.exports.find(own);
+            for (const auto d : rows) {
+                out.defs.push_back({f, d});
+            }
+            if (!rows.empty() || depth == max_reexport_depth) {
+                continue;
+            }
+            for (const auto k : r.bound.find(own)) {
+                // Not the default, nor a module as a whole: neither has a name there.
+                if (const auto i = import_of(im, k);
+                    !exports_import(r.surface(), i) && im.exported_names[k].length != 0) {
+                    pass_on(i, called, own);
+                }
+            }
+            continue;
+        }
+        if (const auto rows = r.exports.find(sid); !rows.empty()) {
+            for (const auto d : rows) {
+                out.defs.push_back({f, d});
+            }
+            continue; // its own definition shadows anything it re-exports
+        }
+        if (depth == max_reexport_depth) {
+            continue;
+        }
+        for (const auto k : r.bound.find(sid)) {
+            if (const auto i = import_of(im, k); exports_import(r.surface(), i)) {
+                pass_on(i, name, sid);
+            }
+        }
+        // `export * from`: every name; Python's `import *`: none with a leading `_`.
+        if (r.language != "python" || !name.starts_with('_')) {
+            for (const auto i : r.star_exports) {
+                pass_on(i, name, sid);
+            }
         }
     }
 }
@@ -176,21 +251,36 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                       const extract::FileFacts& facts, FlatSet<Sid>& out) {
     if (language == "rust") {
         out.insert(ws.strings.intern(rust_uses_of(importer)));
+        // A file a `#[path]` names, or named before, has another place in the crate: it
+        // asked for what its own path says (RustPaths::Query::depend_on_place).
+        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+            if ((facts.defs.modifiers[d] & extract::modifier::relocated) != 0) {
+                out.insert(ws.strings.intern(facts.str(facts.defs.name[d])));
+                const auto path = facts.receiver_of(d);
+                out.insert(ws.strings.intern(paths::basename(paths::without_extension(path))));
+                out.insert(ws.strings.intern(paths::basename(paths::dirname(path))));
+            }
+        }
         return;
     }
     constexpr std::uint32_t max_reexport_depth = 8;
+    if (!c_family(language)) {
+        for (const auto name : facts.namespace_aliases.name) {
+            out.insert(ws.strings.intern(facts.str(name)));
+        }
+    }
     std::vector<FileId> visited;
     const auto walk = [&](const auto& self, std::string_view path, std::string_view lang,
                           const extract::FileFacts& f, std::uint32_t depth) -> void {
         const auto& im = f.imports;
         for (std::uint32_t i = 0; i < im.size(); ++i) {
-            if (im.reexport[i] == 0) {
+            if (!exports_import(f, i)) {
                 continue;
             }
             for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
                 out.insert(ws.strings.intern(f.str(im.bound_names[im.first_bound[i] + k])));
             }
-            if (im.bound_count[i] != 0 || depth == max_reexport_depth) {
+            if (!exports_all(f, i) || depth == max_reexport_depth) {
                 continue;
             }
             const auto res = resolve_import(
@@ -202,6 +292,7 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                 }
                 visited.push_back(t);
                 target.exports.for_each_name([&](Sid name) { out.insert(name); });
+                target.exported_as.for_each_name([&](Sid name) { out.insert(name); });
                 self(self, ws.files.path(t), target.language, target.surface(), depth + 1);
             }
         }

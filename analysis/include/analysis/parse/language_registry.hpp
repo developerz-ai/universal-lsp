@@ -167,6 +167,8 @@ public:
     /// so a language pays for scope analysis only when a predicate reads it.
     const CompiledQuery* locals() const { return compiled_->locals_used ? scope_query() : nullptr; }
 
+    /// The locals query without the patterns that only say where a name is used
+    /// (Language::names_query has them), for a LocalsIndex.
     const CompiledQuery* scope_query() const { return opt(compiled_->locals); }
 
     const CompiledQuery* injections() const { return opt(compiled_->injections); }
@@ -234,6 +236,10 @@ public:
     /// Whether type_rules() is non-null. Loads no plugin.
     bool has_type_rules() const noexcept;
 
+    /// Whether `name`, a method of a type named `type`, runs when an instance of it is
+    /// made (`receivers.constructors`). Loads no plugin.
+    bool constructs(std::string_view name, std::string_view type) const;
+
     const plugin::CompletionRules& completion() const { return spec().completion; }
 
     const PluginCallbacks& callbacks() const { return spec().callbacks; }
@@ -246,6 +252,10 @@ public:
     /// apart from them: indexing never needs it. nullptr: the plugin has none.
     /// Throws ConfigError naming the plugin and file. Thread-safe.
     std::shared_ptr<const CompiledQuery> highlights() const;
+
+    /// The whole locals query, for a LocalNames: compiled on first use, as
+    /// highlights() is, for an editor alone. nullptr: the language has none.
+    std::shared_ptr<const CompiledQuery> names_query() const;
 
     /// Releases this language's compiled queries; handles already taken keep
     /// theirs. Thread-safe.
@@ -270,12 +280,14 @@ private:
     const Grammar* grammar_;
     std::string id_;
     QuerySources sources_;
+    std::vector<std::string> constructors_;
     /// The plugin, "plugins/go", to name in a query's errors.
     std::string origin_;
     std::uint64_t extractor_version_ = 0;
     mutable std::mutex mutex_;
     mutable std::shared_ptr<const Queries::Compiled> compiled_;
     mutable std::shared_ptr<const CompiledQuery> highlights_;
+    mutable std::shared_ptr<const CompiledQuery> names_;
 };
 
 /// Config overrides: ".ext" or exact base name -> language id.

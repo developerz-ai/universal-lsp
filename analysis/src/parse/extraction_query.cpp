@@ -3,6 +3,7 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/rooted_patterns.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
 
 #include <algorithm>
@@ -25,10 +26,20 @@ void validate_vocabulary(const CompiledQuery& q) {
                 "remove it: C++'s `using namespace` is read without a query, and a statement "
                 "that loads a module is @import with @import.source");
         }
-        if (name.starts_with("definition.")) {
-            ok = extract::def_kind_from_capture(name.substr(11)).has_value();
+        if (name.starts_with("definition.") && name != "definition.until" &&
+            name != "definition.skip") {
+            if (!extract::def_kind_from_capture(name.substr(11))) {
+                std::string kinds;
+                for (const auto kind : plugin::definition_kind_names) {
+                    kinds += (kinds.empty() ? "" : ", ") + std::string(kind);
+                }
+                throw core::ConfigError(
+                    "parse::Language", q.what() + ": unknown kind @" + std::string(name),
+                    "a definition is one of: " + kinds + " (docs/plugins/kinds.md)");
+            }
         } else if (name.starts_with("reference.")) {
             ok = name == "reference.skip" || name == "reference.local" ||
+                 name == "reference.tokens" || name == "reference.path" ||
                  extract::ref_context_from_capture(name.substr(10)).has_value();
         } else if (name.starts_with("route.")) {
             ok = std::ranges::find(extract::route_captures, name.substr(6)) !=
@@ -40,7 +51,7 @@ void validate_vocabulary(const CompiledQuery& q) {
         if (!ok) {
             throw core::ConfigError("parse::Language",
                                     q.what() + ": unknown capture @" + std::string(name),
-                                    "use a kind/context from analysis/extract/vocabulary.hpp, "
+                                    "use a context from analysis/extract/vocabulary.hpp, "
                                     "a literal kind from engine/plugin/compile_rules.hpp");
         }
     }
@@ -120,6 +131,7 @@ const CompiledQuery& Queries::routes() const {
                                    "ask has_routes() first");
     }
     c.routes_once.call([&c] {
+        const TimeLimit::Pause pause;
         auto query = std::make_unique<const CompiledQuery>(
             c.language, c.routes, c.name + " facts query, patterns of routes");
         validate_vocabulary(*query);

@@ -1,6 +1,7 @@
 #include "records.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "cpp_names.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -15,16 +16,31 @@ const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view l
     return language == nullptr ? none : language->rules();
 }
 
-// The modifier another file's lookup of `def` asks for, where there is one.
-static bool decides_lookups(const FileRecord& r, std::uint32_t def) {
-    if (r.language == "rust") { // a path through it reads its file, or its items; an
-        return rust_out_of_line(r, def) || r.rust_conditional(def); // `#[cfg]` doubts it
+/// What another file's lookup reads of `def` beside its name, kind and type: modifiers,
+/// and whether a Rust module is a file.
+static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
+    namespace m = extract::modifier;
+    constexpr std::uint32_t read = m::static_ | m::final_ | m::handed | m::inert;
+    constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported;
+    constexpr std::uint32_t out_of_line = 1U << 16U; // past every modifier
+    const std::uint32_t modifiers = r.surface().defs.modifiers[def];
+    if (r.language != "rust") {
+        return modifiers & read;
     }
-    if (r.language == "php") {
-        return (r.surface().defs.modifiers[def] & extract::modifier::final_) != 0;
+    return (modifiers & read_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
+}
+
+/// What is around `def`, outermost last: a value for the kinds and visibilities.
+static std::uint64_t around(const extract::Defs& defs, std::uint32_t def) {
+    constexpr std::uint64_t fnv_prime = 1099511628211ULL;
+    std::uint64_t out = 0;
+    for (auto p = defs.parent[def]; p != kNone; p = defs.parent[p]) {
+        const auto level = (static_cast<std::uint64_t>(defs.kind[p]) << 8U |
+                            static_cast<std::uint64_t>(defs.visibility[p])) +
+                           1U; // one more level is another value, whatever it is
+        out = (out ^ level) * fnv_prime;
     }
-    return (r.language == "java" || r.language == "csharp" || r.language == "ruby") &&
-           r.is_static(def);
+    return out;
 }
 
 std::vector<Entry> entries(const FileRecord& r) {
@@ -40,12 +56,25 @@ std::vector<Entry> entries(const FileRecord& r) {
             std::uint64_t{arity.parameters[f]} << 32U | std::uint64_t{arity.shape[f]} << 17U |
             (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U | arity.most[f];
     }
+    for (std::uint32_t d = 0; r.language == "c" && d < defs.size(); ++d) {
+        if (extract::names_type(defs.kind[d])) {
+            const auto named = c_names(r.surface(), d);
+            takes[d] = (named.tag ? 1U : 0U) | (named.ordinary ? 2U : 0U);
+            if (const auto held = c_struct_in(r.surface(), d)) {
+                // `T`'s type names the struct; of two called that, this is the one.
+                takes[d] |= (std::uint64_t{defs.ordinal[*held]} + 1U) << 2U;
+            }
+        }
+    }
+    const bool cpp = r.language == "cpp";
     const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
-        out.emplace_back(name, qname, defs.kind[d], r.def_type[d], decides_lookups(r, d),
+        // Which block of a C++ namespace is which, nobody asks (entries_seen).
+        const bool block = cpp && defs.kind[d] == extract::DefKind::module;
+        out.emplace_back(name, qname, defs.kind[d], r.def_type[d], read_elsewhere(r, d),
                          defs.visibility[d] == extract::Visibility::file,
                          r.surface().static_parameters(d), defs.visibility[d], r.script, takes[d],
                          (defs.modifiers[d] & extract::modifier::receiver) != 0,
-                         r.surface().receiver_of(d));
+                         r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d));
     };
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
         entry(d, r.def_name[d], r.def_qname[d]);
@@ -57,20 +86,21 @@ std::vector<Entry> entries(const FileRecord& r) {
     return out;
 }
 
-std::vector<FileRecord::MacroBlock> rust_macro_blocks(StringPool& strings,
-                                                      const extract::FileFacts& facts) {
+/// FileRecord::macro_blocks of a Rust file's facts.
+static std::vector<FileRecord::MacroBlock> rust_macro_blocks(StringPool& strings,
+                                                             const extract::FileFacts& facts) {
     std::vector<FileRecord::MacroBlock> out;
     for (std::size_t i = 0; i < facts.macro_blocks.size(); ++i) {
         const auto span = facts.macro_blocks[i];
         if (out.empty() || out.back().span != span) {
-            out.push_back({.span = span, .opaque = false, .standard = {}});
+            out.push_back({.span = span, .opaque = false, .calls = {}});
         }
         auto& block = out.back();
         const auto name = facts.str(facts.macro_names[i]);
         if (name.empty()) {
             block.opaque = true;
         } else {
-            block.standard.push_back(strings.intern(name));
+            block.calls.push_back(strings.intern(name));
         }
     }
     return out;
@@ -84,6 +114,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.family = ws.strings.intern(family(r.language));
     const auto& rules = rules_of(ws, r.language);
     r.sep = rules.qualifier;
+    r.module_sep = rules.joint(extract::DefKind::module);
     r.setter_suffix = rules.setter_suffix;
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
@@ -91,6 +122,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.unseen_names = rules.receivers.unseen_names;
     r.script = r.unseen_names == extract::UnseenNames::es_module &&
                facts->surface().imports.size() == 0 &&
+               facts->surface().namespace_aliases.size() == 0 &&
                std::ranges::none_of(facts->surface().defs.modifiers, [](std::uint16_t m) {
                    return (m & extract::modifier::exported) != 0;
                });
@@ -104,7 +136,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         const auto& refs = r.surface().refs;
         for (std::uint32_t i = 0; i < refs.size(); ++i) {
             if (refs.context[i] == extract::RefContext::inherit) {
-                r.mixins.emplace_back(ws.strings.intern(r.surface().str(refs.name[i])), i);
+                r.mixins.emplace_back(ws.strings.intern(r.surface().str(refs.name[i])), BaseRow{i});
             }
         }
     }
@@ -140,14 +172,48 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         qualified.reserve(defs.size());
         for (std::uint32_t d = 0; d < defs.size(); ++d) {
             qualified.emplace_back(r.def_qname[d], d);
+            if (defs.kind[d] == extract::DefKind::module && r.rust_exported(d)) {
+                r.rust_macro_modules.push_back(d);
+            }
+            if (defs.parent[d] == kNone && !r.rust_path_of(d).empty()) {
+                r.rust_moved.push_back(d);
+            }
         }
         r.rust_qualified = Index(std::move(qualified));
         r.macro_blocks = rust_macro_blocks(ws.strings, r.surface());
     }
-    r.reexports =
-        std::ranges::any_of(r.surface().imports.reexport, [](std::uint8_t x) { return x != 0; });
+    const auto& im = r.surface().imports;
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        const bool handed = exports_import(r.surface(), i);
+        r.reexports = r.reexports || handed;
+        if (handed && exports_all(r.surface(), i)) {
+            r.star_exports.push_back(i);
+        }
+    }
+    std::vector<std::pair<Sid, std::uint32_t>> bound;
+    bound.reserve(im.bound_names.size());
+    for (std::uint32_t k = 0; k < im.bound_names.size(); ++k) {
+        bound.emplace_back(ws.strings.intern(r.surface().str(im.bound_names[k])), k);
+    }
+    r.bound = Index(std::move(bound));
+    if (r.language == "csharp" || r.language == "php") {
+        // Not once it is resolved: a file that comes in the same batch asks for it before.
+        r.import_scopes = import_namespaces(r.surface());
+    }
     if (r.language == "cpp" || r.language == "c") {
         r.cpp_owners.edit() = cpp_owners(ws.strings, r.surface());
+    } else {
+        const auto& aliases = r.surface().namespace_aliases;
+        std::vector<std::pair<Sid, std::uint32_t>> given;
+        for (std::uint32_t i = 0; i < aliases.size(); ++i) {
+            const auto name = r.surface().str(aliases.name[i]);
+            const auto sid = ws.strings.intern(name);
+            if (name != r.surface().str(aliases.target[i]) || r.exports.find(sid).empty()) {
+                given.emplace_back(sid, i);
+            }
+        }
+        r.reexports = r.reexports || !given.empty();
+        r.exported_as = Index(std::move(given));
     }
     const auto& b = r.surface().bindings;
     std::vector<std::pair<Sid, std::uint32_t>> bindings;
@@ -158,24 +224,24 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     // Of one name, those of one scope together: Lookup::bindings_around.
     std::ranges::stable_sort(bindings, {}, [&b](const auto& row) { return b.scope[row.second]; });
     r.bindings = Index(std::move(bindings));
-    std::vector<std::pair<Sid, std::uint32_t>> bases;
-    std::vector<std::pair<Sid, std::uint32_t>> extends;
+    std::vector<std::pair<Sid, BaseRow>> bases;
+    std::vector<std::pair<Sid, BaseRow>> extends;
     const auto& refs = r.surface().refs;
     for (std::uint32_t i = 0; i < refs.size(); ++i) {
         if (refs.context[i] != extract::RefContext::inherit) {
             continue;
         }
         if (refs.enclosing[i] != kNone) {
-            bases.emplace_back(refs.enclosing[i], i);
-        } else if (refs.singleton[i] != 0) {
+            bases.emplace_back(refs.enclosing[i], BaseRow{i});
+        } else if (refs.mixed(i) == extract::Mixin::extended) {
             if (const auto around = definition_at(r.surface(), refs.range[i].bytes.begin);
                 around != kNone) {
-                extends.emplace_back(around, i);
+                extends.emplace_back(around, BaseRow{i});
             }
         }
     }
-    r.bases = Index(std::move(bases));
-    r.extends = Index(std::move(extends));
+    r.bases = RowsOf<BaseRow>(std::move(bases));
+    r.extends = RowsOf<BaseRow>(std::move(extends));
     return r;
 }
 
@@ -201,27 +267,38 @@ std::vector<std::string_view> python_members(const extract::FileFacts& facts, st
     return out;
 }
 
-std::string_view exported_name(const extract::FileFacts& facts, std::uint32_t i,
-                               std::string_view bound) {
-    const auto& im = facts.imports;
-    for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
-        if (facts.str(im.bound_names[k]) == bound) {
-            return facts.str(im.exported_names[k]);
-        }
-    }
-    return {};
+std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound) {
+    const auto& im = r.surface().imports;
+    const auto places = r.bound.find(bound);
+    const auto at = std::ranges::lower_bound(places, im.first_bound[i]);
+    return at != places.end() && *at < im.first_bound[i] + im.bound_count[i]
+               ? r.surface().str(im.exported_names[*at])
+               : std::string_view{};
 }
 
-std::uint32_t definition_at(const extract::FileFacts& facts, std::uint32_t at) {
-    const auto& defs = facts.defs;
-    const auto next = std::ranges::upper_bound(
-        defs.range, at, {}, [](const extract::Range& r) { return r.bytes.begin; });
-    auto d = next == defs.range.begin() ? kNone
-                                        : static_cast<std::uint32_t>(next - defs.range.begin() - 1);
-    while (d != kNone && defs.range[d].bytes.end <= at) {
-        d = defs.parent[d];
+std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at) {
+    // One that binds nothing starts where the next one does.
+    const auto after = std::ranges::upper_bound(imports.first_bound, at);
+    return static_cast<std::uint32_t>(after - imports.first_bound.begin()) - 1;
+}
+
+bool exports_import(const extract::FileFacts& facts, std::uint32_t i) {
+    const auto& im = facts.imports;
+    if (im.reexport[i] != 0) {
+        return true;
     }
-    return d;
+    if (facts.language != "python" || im.bound_count[i] == 0) {
+        return false;
+    }
+    const auto k = im.first_bound[i];
+    return im.bound_visible[k].empty() &&
+           (im.exported_names[k].length != 0 || facts.str(im.bound_names[k]) == "*");
+}
+
+bool exports_all(const extract::FileFacts& facts, std::uint32_t i) {
+    const auto& im = facts.imports;
+    return im.bound_count[i] == 0 ||
+           (facts.language == "python" && facts.str(im.bound_names[im.first_bound[i]]) == "*");
 }
 
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
@@ -235,19 +312,21 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
         if (refs.context[r] == extract::RefContext::inherit && owner != kNone) {
             out.emplace_back(facts.str(facts.defs.name[owner]), facts.str(refs.name[r]),
                              facts.str(facts.defs.qualified_name[owner]),
-                             facts.str(refs.receiver[r]), positions[owner]++, refs.guarded[r] != 0);
+                             facts.str(refs.receiver[r]), positions[owner]++, refs.guarded[r] != 0,
+                             refs.mixin[r]);
         } else if (refs.context[r] == extract::RefContext::inherit && ruby) {
             // `extend M` is credited to no class, but its readers are the
-            // class's around it (Lookup::ruby_extended); `other.extend M` no class's.
+            // class's around it (RubyLookup::extended); `other.extend M` no class's.
             // Its qualified name tells `A::C`'s from `B::C`'s.
-            const auto around =
-                refs.singleton[r] != 0 ? definition_at(facts, refs.range[r].bytes.begin) : kNone;
+            const auto around = refs.mixed(r) == extract::Mixin::extended
+                                    ? definition_at(facts, refs.range[r].bytes.begin)
+                                    : kNone;
             const auto name = [&](const auto& names) {
                 return around == kNone ? std::string_view{} : facts.str(names[around]);
             };
             out.emplace_back(name(facts.defs.name), facts.str(refs.name[r]),
                              name(facts.defs.qualified_name), facts.str(refs.receiver[r]),
-                             unnamed++, refs.guarded[r] != 0);
+                             unnamed++, refs.guarded[r] != 0, refs.mixin[r]);
         }
     }
     std::ranges::sort(out);
@@ -273,7 +352,8 @@ std::vector<ImportBinding> import_bindings(const extract::FileFacts& facts) {
         const auto first = facts.imports.first_bound[i];
         for (std::uint32_t k = 0; k < facts.imports.bound_count[i]; ++k) {
             const auto b = facts.str(facts.imports.bound_names[first + k]);
-            out.emplace_back(b, facts.str(facts.imports.spec[i]), exported_name(facts, i, b),
+            out.emplace_back(b, facts.str(facts.imports.spec[i]),
+                             facts.str(facts.imports.exported_names[first + k]),
                              facts.imports.bound_visible[first + k].empty());
         }
     }

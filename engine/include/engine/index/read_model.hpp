@@ -65,6 +65,9 @@ public:
     /// the model is then unusable; build a new one.
     void apply(const ReadModelChange& change);
 
+    /// Refreshes every row's PageRank: `score` by graph-lite node id.
+    void rescore(const std::function<float(std::uint64_t)>& score);
+
     /// The same answers without tombstones and superseded edge slices.
     ReadModel compacted() const;
 
@@ -98,8 +101,8 @@ public:
     QueryGraph graph;
     /// Strings of the table's store this version uses (ids below it).
     std::size_t strings = 0;
-    /// The search index a cache saved for exactly this table (SymbolSearch::
-    /// save), kept alive by `saved_keep`; empty once a change applied.
+    /// The search index a cache saved for this table (SymbolSearch::save), kept
+    /// alive by `saved_keep`: still good after a change, for the rows it covers.
     std::string_view saved_search;
     std::shared_ptr<const void> saved_keep;
 };

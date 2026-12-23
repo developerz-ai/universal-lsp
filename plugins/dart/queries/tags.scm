@@ -17,9 +17,9 @@
 (extension_declaration
   name: (identifier) @name) @definition.class
 (enum_declaration
-  name: (identifier) @name) @definition.type
+  name: (identifier) @name) @definition.enum
 (enum_constant
-  name: (identifier) @name) @definition.constant
+  name: (identifier) @name) @definition.enum_member
 ; typedef Lines = List<Line>; and the older typedef int Compare(int a, int b);
 (type_alias
   .

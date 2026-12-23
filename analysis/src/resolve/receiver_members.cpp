@@ -1,6 +1,7 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "ruby_lookup.hpp"
 
 #include <algorithm>
 #include <array>
@@ -45,11 +46,6 @@ bool supplies_property(const FileRecord& declaring, std::uint32_t member) {
     return (visibility == Visibility::public_ || visibility == Visibility::protected_ ||
             visibility == Visibility::internal) &&
            !declaring.is_static(member) && !interface_member(declaring, member);
-}
-
-bool class_like(DefKind kind) {
-    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
-           kind == DefKind::module;
 }
 
 bool primitive(std::string_view type) {
@@ -134,6 +130,7 @@ void Lookup::remove_shadowed_java_imports(std::span<const SymRef> named,
 }
 
 bool Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
+    ws_.candidates_examined.step(); // asked of every two
     auto left = rec(derived.file).surface().static_parameters(derived.def);
     auto right = rec(inherited.file).surface().static_parameters(inherited.def);
     if (!left.starts_with('(') || !left.ends_with(')') || !right.starts_with('(') ||
@@ -223,17 +220,34 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         return local;
     }
     std::string q(o.surface().str(defs.qualified_name[owner.def]));
-    q += o.sep;
+    q += defs.kind[owner.def] == DefKind::module ? o.module_sep : o.sep;
     q += name;
     const auto qsid = ws_.strings.find(q);
     if (!qsid) {
         return {};
     }
+    // Swift's `Event.moved(1)` makes the case `moved`, `Store.make(1)` calls what the
+    // constant `make` holds.
+    const bool calls_values = o.language == "swift" && context == RefContext::call;
+    // Rust: a value's member is its field or, called, its method; no path leads to a
+    // field, and what is written as a type can be a variant.
+    const bool rust = o.language == "rust";
+    const auto wanted = [&](DefKind kind) {
+        if (rust && rust_value_) {
+            return kind == (context == RefContext::call ? DefKind::method : DefKind::field);
+        }
+        if (rust) {
+            return kind != DefKind::field &&
+                   (rust_accepts(context, kind) || rust_value_as_type(context, kind));
+        }
+        return (o.members_only ? cpp_accepts : accepts)(context, kind) ||
+               (calls_values && (kind == DefKind::enum_member || kind == DefKind::constant));
+    };
     std::vector<SymRef> out_of_line;
     for (const auto& e : ws_.names.by_qname(*qsid)) {
         ++ws_.candidates_examined;
-        if (e.family != o.family || (e.file_local && e.ref.file != owner.file) ||
-            !accepts(context, e.kind) || (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
+        if (e.family != o.family || (e.file_local && e.ref.file != owner.file) || !wanted(e.kind) ||
+            (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
             continue;
         }
         if (o.members_only) {
@@ -250,12 +264,13 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         }
         (e.ref.file == owner.file ? local : out_of_line).push_back(e.ref);
     }
-    if (!local.empty()) {
+    if (rust) { // an `impl` stands anywhere in the crate, whatever the type's own file has
+        std::erase_if(out_of_line, [&](SymRef member) { return !rust_impl_of(member, owner); });
+        local.insert(local.end(), out_of_line.begin(), out_of_line.end());
         return local;
     }
-    if (o.language == "rust") {
-        std::erase_if(out_of_line, [&](SymRef member) { return !rust_impl_of(member, owner); });
-        return out_of_line;
+    if (!local.empty()) {
+        return local;
     }
     // A member belongs to its own class declaration even when qualified names coincide.
     std::erase_if(out_of_line, [&](SymRef member) {
@@ -264,109 +279,11 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         return std::ranges::any_of(target.by_name.find(o.def_name[owner.def]),
                                    [&](std::uint32_t row) {
                                        ++ws_.candidates_examined;
-                                       return class_like(facts.defs.kind[row]) &&
+                                       return extract::owns_members(facts.defs.kind[row]) &&
                                               target.def_qname[row] == o.def_qname[owner.def];
                                    });
     });
     return out_of_line;
-}
-
-std::optional<SymRef> Lookup::proven_base(std::uint32_t ref) {
-    // The one place a cycle of classes and bases has to come back to, in
-    // every language. The bound is for a chain too long to be a hierarchy.
-    constexpr std::size_t max_open = 64;
-
-    class Open {
-    public:
-        Open(std::vector<std::uint64_t>& open, std::uint64_t key)
-            : open_(open),
-              entered_(open.size() < max_open && std::ranges::find(open, key) == open.end()) {
-            if (entered_) {
-                open_.push_back(key);
-            }
-        }
-
-        Open(const Open&) = delete;
-        Open& operator=(const Open&) = delete;
-        Open(Open&&) = delete;
-        Open& operator=(Open&&) = delete;
-
-        ~Open() {
-            if (entered_) {
-                open_.pop_back(); // scopes nest, so the last one is this one's
-            }
-        }
-
-        bool entered() const { return entered_; }
-
-    private:
-        std::vector<std::uint64_t>& open_;
-        bool entered_;
-    };
-
-    const Open open(ws_.bases_open, (std::uint64_t{file_} << 32U) | ref);
-    const auto base = open.entered() ? named_base(ref) : std::nullopt;
-    if (base && self_.language == "cpp") {
-        const auto& facts = rec(base->file).surface();
-        if (cpp_specialized(facts.str(facts.defs.qualified_name[base->def]))) {
-            return std::nullopt; // `Box<int>` may be one written out for `int`
-        }
-    }
-    return base;
-}
-
-std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {
-    const auto& facts = self_.surface();
-    const auto& refs = facts.refs;
-    const auto name = facts.str(refs.name[ref]);
-    const auto enclosing = refs.enclosing[ref];
-    const auto qualifier = facts.str(refs.receiver[ref]);
-    const bool ruby = self_.language == "ruby";
-    if (qualifier.empty()) {
-        auto provenance = graph::Provenance::resolved;
-        at_ = refs.range[ref].bytes.begin;
-        // A C++ base is named from the scope around the class: looked up
-        // inside it, finding the base would need the base.
-        const bool outside = self_.language == "cpp" && enclosing != extract::kNone;
-        const auto base =
-            type_named(name, outside ? facts.defs.parent[enclosing] : enclosing, provenance);
-        // A Ruby constant is one name in the whole program: the only class
-        // called that is proof enough.
-        return provenance == graph::Provenance::resolved || ruby ? base : std::nullopt;
-    }
-    if (self_.language == "cpp" || ruby) {
-        at_ = refs.range[ref].bytes.begin;
-        auto provenance = graph::Provenance::resolved;
-        return type_named(cpp_join(qualifier, name),
-                          enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing],
-                          provenance);
-    }
-    if (self_.language == "csharp") {
-        // `Lib.Base(0)`: each enclosing namespace outward, as a short name is.
-        at_ = refs.range[ref].bytes.begin;
-        const auto o = detail::csharp_visible_type(ws_, self_,
-                                                   std::string(qualifier) + "." + std::string(name),
-                                                   extract::RefContext::type, enclosing);
-        return o.certain() && o.provenance == graph::Provenance::resolved
-                   ? std::optional(o.targets.front())
-                   : std::nullopt;
-    }
-    if (self_.language != "python") {
-        return std::nullopt;
-    }
-    const auto receiver = consult(qualifier);
-    const auto scope = enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing];
-    at_ = refs.range[ref].bytes.begin;
-    std::vector<std::uint32_t> held;
-    if (local(receiver, extract::RefContext::read, scope).kind != Outcome::Kind::none ||
-        imports_in_view(receiver, scope, held).size() != 1) {
-        return std::nullopt;
-    }
-    const auto base = imported_member(receiver, name, extract::RefContext::type, scope);
-    if (!base.certain() || base.provenance != graph::Provenance::resolved) {
-        return std::nullopt;
-    }
-    return base.targets.front();
 }
 
 std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
@@ -381,13 +298,21 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
                                                        RefContext context, int depth,
                                                        bool static_only) {
     if (rec(owner.file).language == "ruby") {
-        return ruby_member(owner, name, context, depth);
+        return ruby().member(owner, name, context);
     }
+    Asked<std::optional<std::vector<SymRef>>> asked;
+    return find_member(owner, name, context, depth, static_only, asked);
+}
+
+std::optional<std::vector<SymRef>>
+Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int depth,
+                    bool static_only, Asked<std::optional<std::vector<SymRef>>>& asked) {
     // Bound long inheritance chains and cycles in incomplete source.
     constexpr int kMaxDepth = 4;
     if (depth > kMaxDepth) {
         return std::nullopt;
     }
+    ws_.candidates_examined.step(); // a class asked
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
     // Kotlin: the extensions written on exactly this class are of its table too, beside
@@ -418,11 +343,21 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     // Resolve bases in the owner's scope, including inherited static overloads.
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     there.member_depth_ = depth + 1;
-    const auto parents = o.bases.find(owner.def);
+    const auto written = o.bases.find(owner.def);
+    std::vector<BaseRow> parents(written.begin(), written.end());
+    if (o.language == "php") {
+        // `class C implements I { use T; }`: what T defines, I only declares.
+        std::ranges::stable_partition(parents, [&](BaseRow r) {
+            const auto base = there.proven_base(r);
+            return base && rec(base->file).surface().defs.kind[base->def] != DefKind::interface;
+        });
+    }
     for (const auto r : parents) {
         const auto base = there.proven_base(r).value_or(owner);
-        auto inherited =
-            base != owner ? find_member(base, name, context, depth + 1, static_only) : std::nullopt;
+        const auto of_base = [&] {
+            return find_member(base, name, context, depth + 1, static_only, asked);
+        };
+        auto inherited = base != owner ? once(asked, base, depth + 1, of_base) : std::nullopt;
         if (!inherited) {
             // An unavailable ancestor cannot erase the Java overloads we know.
             // For ordered lookup, an unknown earlier base may shadow later ones.

@@ -14,16 +14,16 @@ L23 CREATE FUNCTION order_total
 
 ## facts
 language sql
-def class customers @2:1-6:2 name@2:14-2:23 sig="CREATE TABLE customers ("
+def struct customers @2:1-6:2 name@2:14-2:23 sig="CREATE TABLE customers (" doc="-- Orders schema and the queries the API runs."
   def field customers.id @3:5-3:26 name@3:5-3:7 sig="id BIGINT PRIMARY KEY"
   def field customers.email @4:5-4:32 name@4:5-4:10 sig="email VARCHAR(255) NOT NULL"
   def field customers.created_at @5:5-5:34 name@5:5-5:15 sig="created_at TIMESTAMP NOT NULL"
-def class orders @8:1-13:2 name@8:14-8:20 sig="CREATE TABLE orders ("
+def struct orders @8:1-13:2 name@8:14-8:20 sig="CREATE TABLE orders ("
   def field orders.id @9:5-9:26 name@9:5-9:7 sig="id BIGINT PRIMARY KEY"
   def field orders.customer_id @10:5-10:58 name@10:5-10:16 sig="customer_id BIGINT NOT NULL REFERENCES customers (id)"
   def field orders.total @11:5-11:34 name@11:5-11:10 sig="total NUMERIC(10, 2) NOT NULL"
   def field orders.status @12:5-12:32 name@12:5-12:11 sig="status VARCHAR(20) NOT NULL"
-def class open_orders @17:1-21:24 name@17:13-17:24 sig="CREATE VIEW open_orders AS"
+def struct open_orders @17:1-21:24 name@17:13-17:24 sig="CREATE VIEW open_orders AS"
 def function order_total @23:1-25:16 name@23:17-23:28 sig="CREATE FUNCTION order_total(order_id BIGINT) RETURNS NUMERIC..."
 ref read customers @10:44-10:53 in=orders.customer_id
 ref read orders @15:37-15:43

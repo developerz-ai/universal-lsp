@@ -5,70 +5,15 @@
 // files is let go. A hover that queued behind the index, or waited on it,
 // would never be answered (the fixture's wait gives up and fails the test).
 //
-// lsp_latency_test.cpp keeps the spec's wall-clock p99 on the real repository;
-// a clock under load says little, this does not depend on one.
+// lsp_latency_test.cpp counts, on the real repository, how often a hover waits
+// for anything at all.
+#include "../core/gate.hpp"
 #include "lsp_fixture.hpp"
 
-#include <condition_variable>
-#include <cstddef>
 #include <memory>
-#include <mutex>
 
 namespace ulsp::test {
 namespace {
-
-/// Where the extraction jobs wait until the test lets them go.
-class Gate {
-public:
-    /// From a job: counted, then held until `open()`.
-    void enter() {
-        std::unique_lock lock(mutex_);
-        ++held_;
-        changed_.notify_all();
-        changed_.wait(lock, [this] { return open_; });
-    }
-
-    void open() {
-        {
-            const std::scoped_lock lock(mutex_);
-            open_ = true;
-        }
-        changed_.notify_all();
-    }
-
-    /// Whether `jobs` are held at once, within the fixture's wait limit.
-    bool holds(std::size_t jobs) {
-        std::unique_lock lock(mutex_);
-        return changed_.wait_for(lock, wait_limit, [&] { return held_ >= jobs; });
-    }
-
-    std::size_t held() {
-        const std::scoped_lock lock(mutex_);
-        return held_;
-    }
-
-private:
-    std::mutex mutex_;
-    std::condition_variable changed_;
-    std::size_t held_ = 0;
-    bool open_ = false;
-};
-
-/// Opens the gate on the way out, whatever failed: the server joins its workers after.
-class Opener {
-public:
-    explicit Opener(std::shared_ptr<Gate> gate) : gate_(std::move(gate)) {}
-
-    ~Opener() { gate_->open(); }
-
-    Opener(const Opener&) = delete;
-    Opener& operator=(const Opener&) = delete;
-    Opener(Opener&&) = delete;
-    Opener& operator=(Opener&&) = delete;
-
-private:
-    std::shared_ptr<Gate> gate_;
-};
 
 class LspStarvation : public LspFixture {};
 
@@ -80,7 +25,7 @@ TEST_F(LspStarvation, HoverIsAnsweredWhileEveryIndexWorkerIsHeld) {
     start();
     const auto doc = uri("src/config.ts");
     open(doc, slurp(repo() / "src/config.ts"), "typescript");
-    ASSERT_TRUE(gate->holds(index_threads_)) << "the index never held every worker";
+    ASSERT_TRUE(gate->holds(index_threads_, wait_limit)) << "the index never held every worker";
 
     constexpr int kHovers = 50;
     for (int i = 0; i < kHovers; ++i) {
@@ -92,6 +37,23 @@ TEST_F(LspStarvation, HoverIsAnsweredWhileEveryIndexWorkerIsHeld) {
                   std::string::npos);
     }
     EXPECT_EQ(gate->held(), index_threads_) << "a held job was let go: the index moved on";
+}
+
+TEST_F(LspStarvation, ASettleThatRanOutOfTimeSaysWhatItWaitsFor) {
+    const auto gate = std::make_shared<Gate>();
+    const Opener opener(gate);
+    extract_fault_ = [gate](const std::string&) { gate->enter(); };
+    start();
+    ASSERT_TRUE(gate->holds(1, wait_limit));
+    const Reply r = request("ulsp/settle", R"({"timeoutMs":100})");
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_FALSE(r.result().require("settled").as_bool());
+    const auto folder = r.result().require("folders").elements().at(0);
+    EXPECT_FALSE(folder.require("finished").as_bool());
+    const std::string waiting(folder.require("waitingFor").as_string());
+    EXPECT_NE(waiting.find("indexing "), std::string::npos) << waiting;
+    // The files on disk were not compared for this request: no count to give.
+    EXPECT_FALSE(folder.field("pending").present());
 }
 
 } // namespace

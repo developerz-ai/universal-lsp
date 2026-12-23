@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <limits>
+#include <set>
+#include <string_view>
 
 namespace ulsp::analysis::resolve {
 
@@ -20,24 +22,20 @@ namespace {
 /// files its receivers' types come from.
 constexpr std::size_t kMaxUnits = 64;
 
-bool class_kind(DefKind kind) {
-    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type;
-}
-
 std::shared_ptr<CppUnit> unit_of(Workspace& ws, FileId root) {
     if (const auto it = ws.cpp_units.find(root); it != ws.cpp_units.end()) {
         return it->second;
     }
     auto unit = std::make_shared<CppUnit>(ws, root);
+    std::set<std::string_view> inlined;
     for (const auto file : unit->tu.files()) {
         const auto& facts = ws.records[file].surface();
         unit->opaque =
             unit->opaque || facts.cpp_preproc_sensitive || facts.unparsed || facts.partial;
         for (const auto row : facts.cpp->inline_namespaces) {
-            const std::string child(facts.str(facts.defs.qualified_name[row]));
-            auto& children = unit->inlined[std::string(cpp_parent(child))];
-            if (std::ranges::find(children, child) == children.end()) {
-                children.push_back(child);
+            const auto child = facts.str(facts.defs.qualified_name[row]);
+            if (inlined.insert(child).second) {
+                unit->inlined[std::string(cpp_parent(child))].emplace_back(child);
             }
         }
     }
@@ -78,7 +76,7 @@ CppLookup::From CppLookup::from(Site site) const {
         const auto& facts = rec(root_).surface();
         const auto name = cpp_untemplated(facts.str(facts.defs.qualified_name[site.enclosing]));
         const auto kind = facts.defs.kind[site.enclosing];
-        out.owner = kind == DefKind::module || class_kind(kind) ? name : cpp_parent(name);
+        out.owner = extract::owns_members(kind) ? name : cpp_parent(name);
     }
     return out;
 }
@@ -88,6 +86,7 @@ bool CppLookup::visible(FileId file, std::uint32_t offset, std::uint32_t at) con
 }
 
 std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const From& at) const {
+    ws_.candidates_examined.step();
     const auto sid = ws_.strings.find(qualified);
     if (!sid || qualified.empty()) {
         return std::nullopt;
@@ -95,7 +94,8 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
     std::optional<SymRef> best;
     int best_rank = 0;
     for (const auto& e : ws_.names.by_qname(*sid)) {
-        if (e.family != rec(root_).family || !class_kind(e.kind) ||
+        ws_.candidates_examined.step();
+        if (e.family != rec(root_).family || !extract::names_type(e.kind) ||
             (e.file_local && e.ref.file != root_ && !unit_->tu.first(e.ref.file, 0))) {
             continue;
         }
@@ -124,7 +124,7 @@ std::optional<SymRef> CppLookup::defined_here(std::span<const SymRef> members) c
             continue;
         }
         const auto kind = rec(member.file).surface().defs.kind[member.def];
-        if (declared || (kind != DefKind::function && kind != DefKind::method)) {
+        if (declared || !extract::callable(kind)) {
             return std::nullopt; // an overload set, or no function
         }
         declared = member;
@@ -145,7 +145,7 @@ std::optional<SymRef> CppLookup::defined_here(std::span<const SymRef> members) c
 }
 
 CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext context,
-                                const From& at) {
+                                const From& at, CppFound* dependent) {
     CppFound out;
     const auto& record = rec(cls.file);
     const auto owner = record.def_qname[cls.def];
@@ -163,25 +163,33 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
         ++ws_.candidates_examined;
         const auto declared_at = record.surface().cpp->hidden.at[e.row];
         if (mine(e) && body.begin <= declared_at && declared_at <= body.end &&
-            !excluded(e.file, declared_at, at)) {
+            !lookup_.cpp_alias_row(e) && !excluded(e.file, declared_at, at)) {
             out.hidden = true;
             out.conditional = out.conditional && in_conditional(e.file, declared_at, at);
         }
     }
     merge(out, enumerators(sid, context, at, mine));
     const auto& facts = record.surface();
-    if (context != RefContext::call && accepts(context, facts.defs.kind[cls.def]) &&
+    if (context != RefContext::call && cpp_accepts(context, facts.defs.kind[cls.def]) &&
         facts.str(facts.defs.name[cls.def]) == name) {
         add_target(out, cls, at); // inside a class its own name is the class
         return out;
     }
     auto members = lookup_.member_of(cls, name, context, 0);
+    if (dependent != nullptr) {
+        auto independent = lookup_.cpp_independent(cls, name, context, members);
+        if (independent.empty()) {
+            dependent->targets.insert(dependent->targets.end(), members.begin(), members.end());
+        }
+        members = std::move(independent);
+    }
     std::erase_if(members, [&](SymRef m) {
         return excluded(m.file, rec(m.file).surface().defs.range[m.def].bytes.begin, at);
     });
     // The first base that has it, of which another may have one too.
     out.uncertain =
-        out.uncertain || (!members.empty() && !lookup_.cpp_supplied(cls, name, context));
+        out.uncertain ||
+        (!members.empty() && !lookup_.cpp_supplied(cls, name, context, dependent != nullptr));
     if (const auto here = defined_here(members)) {
         add_target(out, *here, at);
         return out;
@@ -189,59 +197,42 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
     for (const auto member : members) {
         add_target(out, member, at);
     }
-    out.inherited = !out.any() && lookup_.base_may_have(cls, sid);
+    out.inherited = !out.any() && lookup_.base_may_have(cls, sid, dependent != nullptr);
     return out;
 }
 
 CppFound CppLookup::named_level(const std::string& owner, std::string_view name, RefContext context,
-                                const From& at) {
+                                const From& at, CppFound* dependent) {
     if (const auto cls = class_named(owner, at)) {
-        return class_level(*cls, name, context, at);
+        return class_level(*cls, name, context, at, dependent);
     }
     return namespace_level(owner, name, context, at);
 }
 
-CppFound CppLookup::in_namespace(const std::string& space, std::string_view name,
-                                 RefContext context, const From& at, bool qualified,
-                                 std::vector<std::string>& seen) {
+CppFound CppLookup::in_namespaces(std::vector<Nominated> spaces, Spaces seen, std::string_view name,
+                                  RefContext context, const From& at, bool qualified) {
     CppFound out;
-    if (std::ranges::find(seen, space) != seen.end()) {
-        return out;
-    }
-    seen.push_back(space);
-    out = declared(space, name, context, at);
-    if (qualified && out.any() && !out.conditional) {
-        return out; // a qualified name follows directives only when the namespace has no such name
-    }
-    const auto& all = directives();
-    for (std::size_t i = 0; i < all.size(); ++i) { // the vector may grow under us
-        const auto directive = all[i];
-        if (directive.owner != space || directive.kind > CppScope::anonymous ||
-            directive.point > at.point || excluded(directive.file, directive.statement, at)) {
-            continue;
-        }
-        auto found = in_namespace(directive.target, name, context, at, qualified, seen);
-        found.uncertain = found.uncertain || unsure(directive, at);
+    search_nominated(std::move(spaces), std::move(seen), at, [&](Nominated& in) {
+        auto found = declared(in.space, name, context, at);
+        in.unsure = in.unsure || found.uncertain;
+        found.uncertain = in.unsure;
+        const bool answers = found.any() && !found.conditional;
         merge(out, std::move(found));
-    }
+        return !(qualified && answers);
+    });
     return out;
+}
+
+CppFound CppLookup::in_namespace(const std::string& space, std::string_view name,
+                                 RefContext context, const From& at) {
+    return in_namespaces({{.space = space, .unsure = false}}, {}, name, context, at, true);
 }
 
 CppFound CppLookup::namespace_level(const std::string& space, std::string_view name,
                                     RefContext context, const From& at) {
     auto out = declared(space, name, context, at);
     prefer_own(out.targets);
-    const auto& all = directives();
-    std::vector<std::string> seen{space};
-    for (std::size_t i = 0; i < all.size(); ++i) {
-        const auto directive = all[i];
-        if (!applies(directive, at) || cpp_common(directive.owner, directive.target) != space) {
-            continue;
-        }
-        auto found = in_namespace(directive.target, name, context, at, false, seen);
-        found.uncertain = found.uncertain || unsure(directive, at);
-        merge(out, std::move(found));
-    }
+    merge(out, in_namespaces(shown_in(space, at), {space}, name, context, at, false));
     if (!space.empty()) {
         add_definitions(out);
     }
@@ -252,17 +243,17 @@ CppFound CppLookup::namespace_level(const std::string& space, std::string_view n
 
 CppFound CppLookup::unqualified(std::string_view name, RefContext context, Site site,
                                 std::uint32_t call) {
-    const auto sid = lookup_.consult(name);
-    const auto& record = rec(root_);
-    const auto& facts = record.surface();
+    lookup_.consult(name);
+    const auto& facts = rec(root_).surface();
     const auto& defs = facts.defs;
     auto enclosing = site.enclosing;
     if (context == RefContext::inherit && enclosing != extract::kNone &&
-        class_kind(defs.kind[enclosing])) {
+        extract::names_type(defs.kind[enclosing])) {
         enclosing = defs.parent[enclosing]; // a base is named from outside the class
     }
     const auto at = from({.offset = site.offset, .enclosing = enclosing});
     CppFound out;
+    CppFound dependent;          // members of a base a template's parameter decides: not looked up
     auto inner = extract::kNone; // block scopes opening before this are still to search
     const auto done = [&](CppFound level) {
         const bool stop = level.any() && !level.conditional;
@@ -285,22 +276,11 @@ CppFound CppLookup::unqualified(std::string_view name, RefContext context, Site 
                 }
                 continue;
             }
-            if (class_kind(defs.kind[d])) {
-                if (done(class_level({root_, d}, name, context, at))) {
+            if (extract::names_type(defs.kind[d])) {
+                if (done(class_level({root_, d}, name, context, at, &dependent))) {
                     return;
                 }
                 continue;
-            }
-            CppFound locals; // a local class, a function declared in the body
-            for (const auto row : record.by_name.find(sid)) {
-                if (defs.parent[row] == d && accepts(context, defs.kind[row]) &&
-                    defs.name_range[row].bytes.end <= site.offset &&
-                    !excluded(root_, defs.range[row].bytes.begin, at)) {
-                    add_target(locals, {root_, row}, at);
-                }
-            }
-            if (done(std::move(locals))) {
-                return;
             }
             // `int lib::Store::size() { ... }`: the scopes its name spells.
             const auto parent = defs.parent[d];
@@ -309,7 +289,7 @@ CppFound CppLookup::unqualified(std::string_view name, RefContext context, Site 
                                     : cpp_untemplated(facts.str(defs.qualified_name[parent]));
             for (auto owner = cpp_parent(full); owner.size() > around.size();
                  owner = cpp_parent(owner)) {
-                if (done(named_level(std::string(owner), name, context, at))) {
+                if (done(named_level(std::string(owner), name, context, at, &dependent))) {
                     return;
                 }
             }
@@ -322,15 +302,17 @@ CppFound CppLookup::unqualified(std::string_view name, RefContext context, Site 
     if (call != extract::kNone) {
         associated(out, call, name, at);
     }
-    out.uncertain = out.uncertain || macro_before(sid, at.point);
+    if (!out.any() && !dependent.targets.empty()) {
+        dependent.uncertain = true; // no other: some compilers do look there
+        return dependent;
+    }
     return out;
 }
 
 void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view name,
                            const From& at) {
     const auto function = [&](SymRef t) {
-        const auto kind = rec(t.file).surface().defs.kind[t.def];
-        return kind == DefKind::function || kind == DefKind::method;
+        return extract::callable(rec(t.file).surface().defs.kind[t.def]);
     };
     if (found.hidden ||
         (found.any() && !(found.in_namespace && std::ranges::all_of(found.targets, function)))) {
@@ -339,6 +321,7 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
     const auto& cpp = *lookup_.facts_.cpp;
     const auto rows = std::ranges::equal_range(cpp.argument_call, call);
     std::vector<std::string> spaces;
+    std::set<std::tuple<FileId, std::uint32_t, int>> asked;
     bool unknown = false;
     for (auto row = rows.begin(); row != rows.end(); ++row) {
         const auto type = lookup_.facts_.str(
@@ -352,7 +335,7 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
             for (const auto& scope : resolve_path(path, at).found) {
                 if (!scope.type.empty()) {
                     known = true;
-                    associated_spaces(scope.type.front(), spaces, unknown, 0);
+                    associated_spaces(scope.type.front(), spaces, unknown, 0, asked);
                 }
             }
             unknown = unknown || !known;
@@ -361,6 +344,9 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
     CppFound added;
     for (const auto& space : spaces) {
         merge(added, declared(space, name, RefContext::call, at));
+    }
+    if (unknown && !found.any() && added.targets.empty()) {
+        added.targets = in_some_namespace(name, at); // one of them may be the argument's
     }
     // What ordinary lookup found stays as certain as it was, and another
     // file's declaration of this file's definition is no second function.
@@ -380,8 +366,12 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
 
 /// The namespaces `type` associates: its own and its bases'.
 void CppLookup::associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown,
-                                  int depth) {
+                                  int depth,
+                                  std::set<std::tuple<FileId, std::uint32_t, int>>& asked) {
     constexpr int max_bases = 4;
+    if (!asked.emplace(type.file, type.def, depth).second) {
+        return;
+    }
     const auto& record = rec(type.file);
     const auto& facts = record.surface();
     auto owner = facts.defs.parent[type.def];
@@ -404,7 +394,7 @@ void CppLookup::associated_spaces(SymRef type, std::vector<std::string>& spaces,
     for (const auto r : record.bases.find(type.def)) {
         const auto base = depth < max_bases ? there.proven_base(r) : std::nullopt;
         if (base && *base != type) {
-            associated_spaces(*base, spaces, unknown, depth + 1);
+            associated_spaces(*base, spaces, unknown, depth + 1, asked);
         } else {
             unknown = true;
         }
@@ -413,7 +403,7 @@ void CppLookup::associated_spaces(SymRef type, std::vector<std::string>& spaces,
 
 CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefContext context,
                               Site site, std::string* canonical) {
-    const auto sid = lookup_.consult(name);
+    lookup_.consult(name);
     const auto at = from(site);
     const auto scopes = resolve_path(path, at);
     CppFound out;
@@ -422,8 +412,7 @@ CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefC
             merge(out, class_level(scope.type.front(), name, context, at));
             continue;
         }
-        std::vector<std::string> seen;
-        auto found = in_namespace(scope.space, name, context, at, true, seen);
+        auto found = in_namespace(scope.space, name, context, at);
         prefer_own(found.targets);
         add_definitions(found);
         merge(out, std::move(found));
@@ -431,8 +420,7 @@ CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefC
             *canonical = scope.space;
         }
     }
-    out.uncertain =
-        out.uncertain || scopes.uncertain || macro_before(sid, at.point) || !unit_->tu.complete();
+    out.uncertain = out.uncertain || scopes.uncertain || !unit_->tu.complete();
     return out;
 }
 
@@ -455,10 +443,10 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
     // Forward declarations of a class whose body is in view add nothing.
     const auto bodied = [&](SymRef t) {
         const auto& facts = rec(t.file).surface();
-        return class_kind(facts.defs.kind[t.def]) && cpp_has_body(facts, t.def);
+        return extract::names_type(facts.defs.kind[t.def]) && cpp_has_body(facts, t.def);
     };
     const auto same = [&](SymRef t) {
-        return class_kind(rec(t.file).surface().defs.kind[t.def]) &&
+        return extract::names_type(rec(t.file).surface().defs.kind[t.def]) &&
                rec(t.file).def_qname[t.def] ==
                    rec(found.targets.front().file).def_qname[found.targets.front().def];
     };

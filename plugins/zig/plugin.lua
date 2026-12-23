@@ -1,4 +1,4 @@
--- The official Zig plugin. Level: T1+tags. Definitions and references come
+-- The official Zig plugin. Tier: syntax. Definitions and references come
 -- from queries/tags.scm, authored here (tree-sitter-zig ships none).
 -- @import("file.zig") resolves from the importing file's dir; a package name
 -- (@import("std"), a build.zig module) stays unresolved.
@@ -6,7 +6,7 @@
 return {
   name = "zig",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Zig",
 
   languages = {
@@ -31,14 +31,8 @@ return {
   },
 
   imports = {
-    calls = { "@import" },
     resolvers = { { kind = "relative" } },
   },
 
   entrypoints = { files = { "src/main.zig", "build.zig" }, functions = { "main" } },
-
-  string_literals = {
-    { kind = "env_var", calls = { "std.posix.getenv" } },
-    { kind = "env_var", calls = { "std.process.getEnvVarOwned", "std.process.hasEnvVar" }, argument = 2 },
-  },
 }

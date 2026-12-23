@@ -1,5 +1,5 @@
 // A plugin is a directory with `plugin.lua` at its root, returning one table:
-// identity (name, version, minimum engine), the languages it serves, its
+// identity (name, version, the engine it is for), the languages it serves, its
 // grammar, its queries, and the tier tables compiled by compile_rules.hpp.
 // Schema: docs/plugins/schema.md (generated from schema.cpp).
 //
@@ -9,6 +9,7 @@
 #ifndef ULSP_ENGINE_PLUGIN_MANIFEST_HPP
 #define ULSP_ENGINE_PLUGIN_MANIFEST_HPP
 
+#include "engine/core/error.hpp"
 #include "engine/plugin/budget.hpp"
 #include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/schema.hpp"
@@ -20,25 +21,15 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 namespace ulsp::plugin {
 
-enum class QueryKind : std::uint8_t {
-    tags,
-    locals,
-    highlights,
-    folds,
-    outline,
-    injections,
-    textobjects,
-    facts
-};
+enum class QueryKind : std::uint8_t { tags, locals, highlights, folds, outline, injections, facts };
 
 /// Spelled as plugin.lua's `queries` keys, in `QueryKind` order.
-inline constexpr std::array<std::string_view, 8> query_kind_names{
-    "tags", "locals", "highlights", "folds", "outline", "injections", "textobjects", "facts"};
+inline constexpr std::array<std::string_view, 7> query_kind_names{
+    "tags", "locals", "highlights", "folds", "outline", "injections", "facts"};
 
 struct LanguageSpec {
     std::string id;
@@ -52,36 +43,48 @@ struct LanguageSpec {
     std::vector<std::string> aliases;  // modeline / fence names
 };
 
-/// A grammar compiled into the engine, by id.
-struct OfficialGrammar {
-    std::string id;
+/// A version of the plugin API, which is the engine's own version. Stable from
+/// 1.0: a plugin's `engine = ">=M.N"` accepts minor N and later of major M, and no
+/// other major.
+struct ApiVersion {
+    std::uint32_t major = 0;
+    std::uint32_t minor = 0;
 };
 
-/// A plugin-author-built grammar library. Declared and validated; not loadable
-/// yet (`open_community_grammar`).
-struct CommunityGrammar {
-    std::string path; // relative to the plugin dir
-    std::string symbol;
-    std::uint32_t abi_min = 0;
-    std::uint32_t abi_max = 0;
-};
-
-using GrammarRef = std::variant<OfficialGrammar, CommunityGrammar>;
+/// What an engine speaks. A 0.x engine is a preview of the next major and speaks
+/// its `.0`: cutting the major then changes no plugin's fate.
+ApiVersion plugin_api(std::uint32_t engine_major, std::uint32_t engine_minor);
 
 struct Manifest {
     std::string name;
     std::string version;
     std::string description;
-    std::uint32_t engine_major = 0;
-    std::uint32_t engine_minor = 0;
+    ApiVersion engine;
     std::vector<LanguageSpec> languages;
-    GrammarRef grammar;
+    /// The id of a grammar compiled into the engine.
+    std::string grammar;
     /// Query text by `QueryKind`, file contents already read; empty: none.
     std::array<std::string, query_kind_names.size()> queries;
 
     const std::string& query(QueryKind kind) const noexcept {
         return queries[static_cast<std::size_t>(kind)];
     }
+};
+
+/// Why an engine that speaks `api` refuses a plugin written for `asked`: the
+/// problem and the fix; nullopt when it loads it.
+struct EngineRefusal {
+    std::string problem;
+    std::string fix;
+};
+
+std::optional<EngineRefusal> engine_refusal(ApiVersion asked, ApiVersion api);
+
+/// The plugin is for another engine than this one. Nothing else in it was judged: another
+/// version may have keys this one has not.
+class EngineRefused final : public core::PluginError {
+public:
+    using core::PluginError::PluginError;
 };
 
 struct LoadOptions {
@@ -101,7 +104,8 @@ struct Plugin {
     std::string source; // plugin.lua
     Manifest manifest;
     Rules rules;
-    std::vector<CallbackPath> callbacks; // CallbackRef::slot indexes this
+    std::vector<std::string_view> provisional; // the `provisional_keys()` it uses
+    std::vector<CallbackPath> callbacks;       // CallbackRef::slot indexes this
 };
 
 /// The identity/language/grammar/query part of a schema-validated `root`.
@@ -114,10 +118,6 @@ Plugin load_plugin(std::string origin, const FileReader& files, const LoadOption
 
 /// `load_plugin` over a directory on disk.
 Plugin load_plugin_dir(const std::filesystem::path& dir, const LoadOptions& options);
-
-/// The seam where a community grammar's library will be opened. Until that
-/// lands it always throws `PluginError` saying so — never a silent fallback.
-[[noreturn]] void open_community_grammar(const CommunityGrammar& grammar, std::string_view source);
 
 } // namespace ulsp::plugin
 

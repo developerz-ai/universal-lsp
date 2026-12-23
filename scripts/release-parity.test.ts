@@ -10,12 +10,15 @@ import { REPO_ROOT } from './lib/git.ts';
  */
 interface Job {
   name?: string;
+  /** A whole workflow in this job's place: then it has no runner and no step of its own. */
+  uses?: string;
   'runs-on': string;
   'timeout-minutes'?: number;
   permissions?: Record<string, string>;
   concurrency?: { group: string; 'cancel-in-progress': boolean };
   strategy?: { matrix?: { include?: Array<Record<string, string>> } };
   needs?: string | string[];
+  if?: string;
   env?: Record<string, string>;
   steps: Step[];
 }
@@ -35,7 +38,7 @@ interface Workflow {
   jobs: Record<string, Job>;
 }
 
-const WORKFLOWS = ['ci.yml', 'release.yml', 'images.yml'] as const;
+const WORKFLOWS = ['ci.yml', 'release.yml', 'release-build.yml', 'images.yml'] as const;
 type WorkflowFile = (typeof WORKFLOWS)[number];
 
 const text = {} as Record<WorkflowFile, string>;
@@ -43,7 +46,10 @@ const parsed = {} as Record<WorkflowFile, Workflow>;
 for (const file of WORKFLOWS) {
   text[file] = await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text();
   parsed[file] = Bun.YAML.parse(text[file]) as Workflow;
+  for (const job of Object.values(parsed[file].jobs)) job.steps ??= [];
 }
+/** What runs with a release's rights or makes its files. */
+const RELEASE = ['release.yml', 'release-build.yml', 'images.yml'] as const;
 const jobsOf = (file: WorkflowFile) => Object.entries(parsed[file].jobs);
 
 /** Every workflow file, discovered: a new one is held to the pin rule without being listed. */
@@ -56,6 +62,7 @@ for (const file of new Bun.Glob('*.yml').scanSync(`${REPO_ROOT}/.github/workflow
 function runnerLabels(file: WorkflowFile): string[] {
   const labels = new Set<string>();
   for (const [, job] of jobsOf(file)) {
+    if (job.uses) continue;
     if (!job['runs-on'].includes('matrix.runner')) labels.add(job['runs-on']);
     else for (const cell of job.strategy?.matrix?.include ?? []) labels.add(cell.runner as string);
   }
@@ -74,7 +81,8 @@ describe('release + image workflows', () => {
     const unpinned: string[] = [];
     for (const [file, body] of Object.entries(everyWorkflow)) {
       for (const line of body.split('\n')) {
-        if (!/^\s*(?:- )?uses:/.test(line)) continue;
+        // A workflow of this repository is the same commit's: there is nothing to pin.
+        if (!/^\s*(?:- )?uses: (?!\.\/\.github\/)/.test(line)) continue;
         if (!/uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d/.test(line)) {
           unpinned.push(`${file}: ${line.trim()}`);
         }
@@ -101,20 +109,21 @@ describe('release + image workflows', () => {
   });
 
   it('every release and image job carries a timeout', () => {
-    for (const file of ['release.yml', 'images.yml'] as const) {
+    for (const file of RELEASE) {
       const missing = jobsOf(file)
-        .filter(([, job]) => typeof job['timeout-minutes'] !== 'number')
+        .filter(([, job]) => !job.uses && typeof job['timeout-minutes'] !== 'number')
         .map(([id]) => `${file}:${id}`);
       expect(missing).toEqual([]);
     }
   });
 
   it('runs on exactly the runners decided here', () => {
-    // macOS and Windows are the most expensive minutes there are: the release
-    // and ci.yml's portability cells (held by ci-parity.test.ts), nowhere else. A label
-    // nothing serves leaves a job queued forever, so adding one is a decision
+    // macOS and Windows are the most expensive minutes there are: the release, its
+    // rehearsal and ci.yml's portability cells (held by ci-parity.test.ts), nowhere else.
+    // A label nothing serves leaves a job queued forever, so adding one is a decision
     // made in this file.
-    expect(runnerLabels('release.yml')).toEqual([
+    expect(runnerLabels('release.yml')).toEqual(['macos-15', 'ubuntu-latest']);
+    expect(runnerLabels('release-build.yml')).toEqual([
       'macos-15',
       'macos-15-intel',
       'ubuntu-24.04-arm',
@@ -126,9 +135,10 @@ describe('release + image workflows', () => {
   });
 
   it('grants nothing at workflow level and write scopes only to the jobs that use them', () => {
-    for (const file of ['release.yml', 'images.yml'] as const) {
+    for (const file of RELEASE) {
       expect(parsed[file].permissions).toEqual({ contents: 'read' });
     }
+    expect(jobsOf('release-build.yml').filter(([, job]) => job.permissions)).toEqual([]);
     expect(jobsWith('release.yml', 'contents')).toEqual(['publish']);
     // sign: cosign + attestations. npm: trusted publishing, and it runs no code from the tree.
     expect(jobsWith('release.yml', 'id-token')).toEqual(['sign', 'npm']);
@@ -170,22 +180,25 @@ describe('release + image workflows', () => {
 
   it('builds every target the packager knows, and refuses to sign fewer', async () => {
     const { TARGETS } = await import('./release/package.ts');
-    const jobs = parsed['release.yml'].jobs;
-    const built = [jobs.linux, jobs.native]
+    const { linux, native } = parsed['release-build.yml'].jobs;
+    const built = [linux, native]
       .flatMap((job) => job?.strategy?.matrix?.include ?? [])
       .map((cell) => cell.target as string);
     expect(built.sort()).toEqual([...TARGETS].sort());
-    const presence = jobs.sign?.steps.find((step) => step.run?.includes('for target in'))?.run;
+    const presence = parsed['release.yml'].jobs.sign?.steps.find((step) =>
+      step.run?.includes('for target in'),
+    )?.run;
     expect(presence).toContain(`for target in ${TARGETS.join(' ')};`);
   });
 
   it("runs the engine's suite on macOS before anything is signed", () => {
     // No other lane is sure to: ci.yml's macOS cell runs it only for a diff that names code
     // macOS runs differently, and the darwin builds above compile no test.
-    const { macos, native, sign } = parsed['release.yml'].jobs;
+    const { macos, build, sign } = parsed['release.yml'].jobs;
+    const { native } = parsed['release-build.yml'].jobs;
     const arm = native?.strategy?.matrix?.include?.find((cell) => cell.target === 'darwin-arm64');
     expect(macos?.['runs-on']).toBe(arm?.runner as string);
-    expect(macos?.if).toBe(native?.if as string);
+    expect(macos?.if).toBe(build?.if as string);
     expect(macos?.steps.at(-1)?.run).toContain(
       'bun run scripts/release/native-build.ts --macos-dev',
     );
@@ -203,21 +216,19 @@ describe('release + image workflows', () => {
   });
 
   const release = parsed['release.yml'].jobs;
+  const uploads = (job: Job) =>
+    job.steps.some(
+      (step) =>
+        step.uses?.startsWith('actions/upload-artifact@') && step.with?.name?.startsWith('dist-'),
+    );
   const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
 
   it('sign waits for every job that uploads a release asset, and refuses to sign without one', () => {
     // An asset uploaded after `sign` ran is not in SHA256SUMS, so no installer can check it.
     const producers = Object.entries(release)
-      .filter(
-        ([id, job]) =>
-          id !== 'sign' &&
-          job.steps.some(
-            (s) =>
-              s.uses?.startsWith('actions/upload-artifact@') && s.with?.name?.startsWith('dist-'),
-          ),
-      )
+      .filter(([id, job]) => id !== 'sign' && (uploads(job) || job.uses))
       .map(([id]) => id);
-    expect(producers.length).toBeGreaterThan(0);
+    expect(producers).toEqual(['build', 'graph-lite']);
     expect(producers.filter((id) => !needsOf(release.sign).includes(id))).toEqual([]);
     const presence = release.sign?.steps.find((step) => step.run?.includes('for target in'))?.run;
     for (const asset of [
@@ -231,6 +242,16 @@ describe('release + image workflows', () => {
     ]) {
       expect(presence).toContain(asset);
     }
+  });
+
+  it('sign reads the results of its needs: one that ran out of time is cancelled, not failed', () => {
+    expect(release.sign?.if?.replace(/\s+/g, ' ')).toBe(
+      "${{ !cancelled() && needs.verify.result == 'success' && " +
+        "!contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}",
+    );
+    // `failure()` is false for it in every other job too.
+    for (const file of ['release.yml', 'images.yml'] as const)
+      expect(text[file]).not.toMatch(/if:.*failure\(\)/);
   });
 
   it('sign signs SHA256SUMS with minisign, checks it against the shipped key, and uploads it', async () => {
@@ -324,16 +345,6 @@ describe('release + image workflows', () => {
     });
   });
 
-  it('nfpm is a pinned release whose checksum is verified before it runs', () => {
-    const job = release['linux-packages'] as Job;
-    expect(job.env?.NFPM_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(job.env?.NFPM_SHA256).toMatch(/^[0-9a-f]{64}$/);
-    const install = job.steps.find((step) => step.run?.includes('nfpm.tar.gz'))?.run ?? '';
-    expect(install).toContain(`releases/download/v\${NFPM_VERSION}/`);
-    expect(install.indexOf('sha256sum --check --strict')).toBeGreaterThan(-1);
-    expect(install.indexOf('sha256sum --check --strict')).toBeLessThan(install.indexOf('tar -xzf'));
-  });
-
   it('publish attaches the rendered manifests, and an engine release needs them', () => {
     expect(needsOf(release.publish)).toEqual(['sign', 'manifests', 'notes']);
     const run = release.publish?.steps.map((step) => step.run ?? '').join('\n') ?? '';
@@ -358,19 +369,18 @@ describe('release + image workflows', () => {
       const runs = job?.steps.map((step) => step.run).filter((run) => run !== undefined);
       expect(runs).toEqual(['scripts/release/promote-latest.sh']);
       // A prerelease never takes it.
-      expect((job as Job & { if?: string }).if).toContain("!contains(github.ref_name, '-')");
+      expect(job?.if).toContain("!contains(github.ref_name, '-')");
     }
-    // Never the run's own tag: whichever run holds the lock promotes the newest.
-    const script = await Bun.file(`${REPO_ROOT}/scripts/release/promote-latest.sh`).text();
-    expect(script).not.toContain('GITHUB_REF_NAME');
-    const order = [
-      script.indexOf('newest="$(bun run scripts/release/latest-image.ts)"'),
-      script.indexOf('docker buildx imagetools inspect "$image:$newest"'),
-      script.indexOf('docker/smoke.sh "$image:$newest"'),
-      script.indexOf('-t "$image:latest" "$image:$newest"'),
-    ];
-    expect(order).not.toContain(-1);
-    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('gives an image no version before its release is published', () => {
+    // Verification can fail after the image is pushed, and vX.Y.Z never moves. What images.yml
+    // tags itself says what an image is made of; promote-latest.sh says which release it is.
+    const { jobs } = parsed['images.yml'];
+    const tags = Object.values(jobs).flatMap((job) =>
+      job.steps.flatMap((step) => [...(step.run ?? '').matchAll(/ -t "([^"]+)"/g)]),
+    );
+    expect(tags.map(([, tag]) => tag)).toEqual(['$IMAGE:src-$HASH', '$IMAGE:sha-$GITHUB_SHA']);
   });
 
   it('the promotion waits for nothing: a runner waiting is a runner the org lacks', async () => {

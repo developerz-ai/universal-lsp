@@ -1,0 +1,1 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup Condition="'$(A)'=='b'"><X>1</X></PropertyGroup><ItemGroup><Compile Include="src/**/*.cs" Exclude="b.cs"/><Using Include="System"/><ProjectReference Include="..\b\b.csproj"/></ItemGroup></Project>

@@ -1,8 +1,11 @@
 // Multi-root from day one (spec §11): every `workspaceFolders` entry gets its
 // own index; a document resolves in the folder that contains it; workspace
 // symbols search them all; folders come and go with didChangeWorkspaceFolders.
+#include "../daemon/repo_fixture.hpp"
 #include "lsp_fixture.hpp"
 
+#include <atomic>
+#include <memory>
 #include <set>
 
 namespace ulsp::test {
@@ -34,18 +37,6 @@ protected:
     std::size_t folder_count() {
         return request("ulsp/status", "{}").result().require("folders").elements().size();
     }
-
-    /// Folder changes are notifications on their own lane: a later request
-    /// may overtake one. Asks again until it shows (each ask is a round trip).
-    bool folders_become(std::size_t count) {
-        const auto until = std::chrono::steady_clock::now() + wait_limit;
-        while (folder_count() != count) {
-            if (std::chrono::steady_clock::now() > until) {
-                return false;
-            }
-        }
-        return true;
-    }
 };
 
 TEST_F(LspMultiRoot, EachDocumentResolvesInItsOwnFolder) {
@@ -72,13 +63,77 @@ TEST_F(LspMultiRoot, FoldersComeAndGo) {
     const std::string folder = lsp::path_to_uri(fs::canonical(other()));
     notify("workspace/didChangeWorkspaceFolders",
            R"({"event":{"added":[],"removed":[{"uri":")" + folder + R"(","name":"o"}]}})");
-    ASSERT_TRUE(folders_become(1));
+    ASSERT_EQ(folder_count(), 1U) << "a request sent after the change saw the folders before it";
     EXPECT_EQ(symbol_files("greeting").count(uri("lib/greeting.py", other())), 0U);
     notify("workspace/didChangeWorkspaceFolders",
            R"({"event":{"added":[{"uri":")" + folder + R"(","name":"o"}],"removed":[]}})");
-    ASSERT_TRUE(folders_become(2));
+    ASSERT_EQ(folder_count(), 2U);
     settle_index();
     EXPECT_EQ(symbol_files("greet").count(uri("lib/greeting.py", other())), 1U);
+}
+
+TEST_F(LspMultiRoot, AFolderThatDoesNotOpenIsItsOwnProblem) {
+    const fs::path broken = scratch_.path() / "broken";
+    const fs::path fine = scratch_.path() / "fine";
+    fs::create_directories(broken / "ulsp.toml"); // a directory: it cannot be read
+    spit(fine / "lib/welcome.py", "def welcome(name):\n    return name\n");
+    notify("workspace/didChangeWorkspaceFolders",
+           R"({"event":{"added":[{"uri":")" + lsp::path_to_uri(fs::canonical(broken)) +
+               R"(","name":"b"},{"uri":")" + lsp::path_to_uri(fs::canonical(fine)) +
+               R"(","name":"f"}],"removed":[]}})");
+    const auto ms = std::chrono::milliseconds{settle_limit}.count();
+    const Reply settled = request("ulsp/settle", R"({"timeoutMs":)" + std::to_string(ms) + "}");
+    const auto folders = settled.result().require("folders").elements();
+    ASSERT_EQ(folders.size(), 4U);
+    EXPECT_FALSE(folders[2].require("finished").as_bool());
+    const std::string problem(folders[2].require("problem").as_string());
+    EXPECT_NE(problem.find("ulsp.toml"), std::string::npos) << problem;
+    EXPECT_TRUE(folders[3].require("finished").as_bool());
+    EXPECT_EQ(symbol_files("welcome").count(uri("lib/welcome.py", fine)), 1U);
+
+    // Fixed under the editor, which says nothing of it: the next request opens the folder.
+    fs::remove(broken / "ulsp.toml");
+    spit(broken / "lib/mended.py", "def mended(name):\n    return name\n");
+    settle_index();
+    EXPECT_EQ(symbol_files("mended").count(uri("lib/mended.py", broken)), 1U);
+}
+
+// Its workspace is another client's then, or nobody's, and that one is unloaded.
+TEST_F(LspMultiRoot, AFolderThatIsRemovedLetsGoOfItsWorkspace) {
+    const auto host = registry_->find(other());
+    ASSERT_TRUE(host);
+    EXPECT_EQ(host->sessions(), 1U);
+    notify("workspace/didChangeWorkspaceFolders", R"({"event":{"added":[],"removed":[{"uri":")" +
+                                                      lsp::path_to_uri(fs::canonical(other())) +
+                                                      R"(","name":"o"}]}})");
+    ASSERT_EQ(folder_count(), 1U);
+    EXPECT_EQ(host->sessions(), 0U);
+    clock_.advance(registry_->options().grace);
+    EXPECT_EQ(registry_->tick(true), 1U);
+    EXPECT_FALSE(host->loaded());
+    EXPECT_TRUE(registry_->find(repo())->loaded()) << "the folder that stayed";
+}
+
+// `cold` is a workspace that loads for the first time, and one whose first load failed.
+TEST_F(LspFixture, AWorkspaceThatCouldNotLoadIsLoadedOnceItCan) {
+    const auto loads = std::make_shared<std::atomic<int>>(0);
+    on_load_ = [loads] { loads->fetch_add(1); };
+    const fs::path lockfile = repo() / "ulsp.lock";
+    spit(lockfile, "garbage ][\n");
+    start();
+    const Reply settled = request("ulsp/settle", "{}"); // its load has failed when this is answered
+    const auto folder = settled.result().require("folders").elements().at(0);
+    EXPECT_FALSE(folder.require("finished").as_bool());
+    EXPECT_NE(folder.require("problem").as_string().find("ulsp.lock"), std::string_view::npos);
+
+    fs::remove(lockfile);
+    const std::string search = R"({"query":"parseConfig"})";
+    EXPECT_TRUE(request("workspace/symbol", search).result().elements().empty())
+        << "a first load is not waited for";
+    EXPECT_TRUE(wait_until([&] { return loads->load() == 1; })) << "nothing tried again";
+    settle_index();
+    EXPECT_FALSE(request("workspace/symbol", search).result().elements().empty());
+    EXPECT_EQ(loads->load(), 1);
 }
 
 } // namespace

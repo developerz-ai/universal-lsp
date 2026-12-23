@@ -65,14 +65,15 @@ TEST(CppDoubt, ALocalOfAnotherBranchLeavesTheRead) {
 
 TEST(CppDoubt, UsingEnumTakesTheNearestEnum) {
     const std::string code = "enum class E {\nv };\nint v;\nnamespace in {\nenum class E {\nw };\n";
+    // The enum itself is named by the statement; `v` is the variable.
     EXPECT_EQ(targets_in(code + "int run() { using enum E; return v; }\n}\n", "main.cpp:in::run"),
-              Targets{});
+              (Targets{"main.cpp:3", "main.cpp:5"}));
     EXPECT_EQ(targets_in(code + "int run() { using enum E; return w; }\n}\n", "main.cpp:in::run"),
-              Targets{"main.cpp:6"});
+              (Targets{"main.cpp:5", "main.cpp:6"}));
     EXPECT_EQ(
         targets_in("enum class E {\nv };\nnamespace in { int run() { using enum E; return v; } }\n",
                    "main.cpp:in::run"),
-        Targets{"main.cpp:2"});
+        (Targets{"main.cpp:1", "main.cpp:2"}));
     // An unscoped enum shows its own enumerators, not a namesake's.
     EXPECT_EQ(targets_in("enum class E {\nv };\nnamespace in { enum E {\nw };\n"
                          "int run() { return v; } }\n",
@@ -83,10 +84,10 @@ TEST(CppDoubt, UsingEnumTakesTheNearestEnum) {
 TEST(CppDoubt, AConditionalUsingEnumLeavesTheOuterName) {
     EXPECT_EQ(targets_in("enum class E {\nx };\nenum {\nx };\nint run() {\n#if A\nusing enum E;\n"
                          "#endif\nreturn x;\n}\n"),
-              (Targets{"? main.cpp:2", "? main.cpp:4"}));
+              (Targets{"? main.cpp:2", "? main.cpp:4", "main.cpp:1"}));
     EXPECT_EQ(targets_in("enum class E {\nx };\nenum {\nx };\n#if A\nint run() {\nusing enum E;\n"
                          "return x;\n}\n#endif\n"),
-              Targets{"main.cpp:2"});
+              (Targets{"main.cpp:1", "main.cpp:2"}));
 }
 
 TEST(CppDoubt, AnUnnamedNamespacesDirectiveHoldsAfterIt) {
@@ -261,6 +262,25 @@ TEST(CppDoubt, AConfiguredIncludePathIsNotGuessedPast) {
     graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(g, files);
     EXPECT_EQ(targets(g), Targets{"? examples/archive/api/widget.hpp:1"});
+}
+
+// `normalize(v)`: where nothing says what `v` is, its type may be of any namespace read.
+TEST(CppDoubt, AnArgumentOfAnUnknownTypeMayBringItsNamespace) {
+    const auto call = [](const std::string& body, const std::string& from = "run") {
+        return targets(
+            {{"v.h", "namespace geo {\nstruct Vec { float x; };\nVec turn(Vec v);\n"
+                     "Vec both(Vec v, Vec w);\n}\nnamespace app {\nint turn(int, int);\n}\n"},
+             {"main.cpp", "#include \"v.h\"\n" + body}},
+            "main.cpp:" + from);
+    };
+    EXPECT_EQ(call("void run() { auto v = make(); turn(v); }\n"), Targets{"? v.h:3"});
+    EXPECT_EQ(call("template <class T> void run(T v) { turn(v); }\n"), Targets{"? v.h:3"});
+    EXPECT_EQ(call("struct H {\n  geo::Vec v;\n  void go() { turn(v); }\n};\n", "H::go"),
+              (Targets{"? v.h:3", "main.cpp:3"}));
+    // No argument has a namespace: nothing shows one there.
+    EXPECT_EQ(call("void run() { turn(1); }\n"), Targets{});
+    EXPECT_EQ(call("void turn(int);\nvoid run() { auto v = make(); turn(v); }\n"),
+              Targets{"main.cpp:2"});
 }
 
 } // namespace

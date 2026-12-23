@@ -29,12 +29,6 @@ inline std::uint64_t definition_key(StrRef qualified, DefKind kind) {
     return (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(kind);
 }
 
-/// A definition kind whose members belong to it.
-inline bool owns_members(DefKind kind) {
-    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
-           kind == DefKind::module;
-}
-
 } // namespace ulsp::analysis::extract::detail
 
 #endif // ULSP_ANALYSIS_SRC_EXTRACT_COLLECTOR_NODES_HPP

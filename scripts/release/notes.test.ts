@@ -160,7 +160,6 @@ describe('release-notes templates', () => {
       'releases/download/v0.2.0/install.sh | sh -s -- --version v0.2.0',
       'releases/download/v0.2.0/install.ps1',
       'npx -y @developerz.ai/ulsp@0.2.0 serve --mcp --no-daemon',
-      'brew install developerz-ai/tap/ulsp',
       'releases/download/v0.2.0/ulsp.json',
       'winget install --manifest',
       'ulsp_0.2.0_amd64.deb',

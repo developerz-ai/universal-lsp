@@ -1,0 +1,172 @@
+// Where the workspace's code spells a symbol's name and nothing the index
+// proved says what it means there.
+//
+// Edges record the uses extraction reads and resolution can bind. A use a
+// language's rules do not record, or the resolver could not bind, leaves no
+// edge: "0 callers" and "every site renamed" are then claims about the index,
+// not about the code. This reads the text itself, so it stays true whatever a
+// plugin records: every whole-word occurrence of the name that is not
+//   - a reference of the symbol the index lists (certain or guessed: its own
+//     answer has it), or its definition,
+//   - another definition of the name, or a reference proven to mean one,
+//   - in a comment or a string, a local variable, a name from outside the
+//     workspace, or a place the language cannot mean the symbol by
+// is an unexplained use. Those of a type that its constructors, its destructor and its
+// members outside it spell are listed apart (NameUses::along). What tells them apart:
+// name_syntax.hpp (the syntax), FileFacts (definitions, imports), the graph (what a scope reaches).
+//
+// `rename` (MCP, LSP), `edit_symbol`, and every answer that reports a zero
+// read this one scan. A text search is the prefilter: only a file that has the
+// word is decoded, and only one with an occurrence the facts leave open is
+// parsed.
+#ifndef ULSP_ENGINE_INDEX_NAME_USES_HPP
+#define ULSP_ENGINE_INDEX_NAME_USES_HPP
+
+#include "engine/index/index_snapshot.hpp"
+#include "engine/index/reference_sites.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::indexer {
+
+struct NameUse {
+    std::uint32_t file = 0; // index into IndexSnapshot::files()
+    std::uint32_t begin = 0;
+    std::uint32_t end = 0;
+    std::uint32_t line = 0; // 0-based
+    /// The line, trimmed and cut at 160 bytes.
+    std::string code;
+
+    friend bool operator==(const NameUse&, const NameUse&) = default;
+};
+
+struct NameUses {
+    /// By path, then offset; at most NameScan::limit.
+    std::vector<NameUse> unexplained;
+    /// The limit was reached and the scan of this name stopped: there may be more.
+    bool more = false;
+    /// Where another definition has the name of the type asked about: its constructors
+    /// (`Gate(int n)`), its destructor, what makes one by its constructor's edge, and the
+    /// type before a member that stands outside it (`int Gate::run() {}`). And the other
+    /// definitions of the symbol in its own scope (engine/index/symbol_parts.hpp), with what
+    /// uses it by their edge. No use of the one asked about, and wrong the moment that one
+    /// alone is renamed. Of several asked about that are one symbol, the first has them. By
+    /// path, then offset.
+    std::vector<NameUse> along;
+    /// The definitions that may be the symbol's too, most in another file: a Ruby class
+    /// opened again, a C# partial class, a C++ namespace. And what uses it by their edge.
+    /// By path, then offset; only where NameScan::again asks.
+    std::vector<NameUse> again;
+    /// The statements that import it by another name, which the text around it cannot show:
+    /// `import make from './store'` of an `export default function createStore`. A use by
+    /// all signs, and no place the name is written. By path, then offset; at most
+    /// NameScan::limit.
+    std::vector<NameUse> aliases;
+    /// Strings that spell the name (`"app.tasks.run"`), which a framework may
+    /// look it up by. No use by themselves; at most NameScan::limit.
+    std::vector<NameUse> quoted;
+    /// Every file that can spell the name was read. False when the deadline
+    /// stopped the scan, or one file alone took too long to search: an empty
+    /// `unexplained` then proves nothing. In a file whose extraction failed, or
+    /// whose places took too long to judge, every place is unexplained.
+    bool complete = true;
+    /// The files not read, or not to their end: 0 when `complete`.
+    std::size_t unread = 0;
+
+    /// Nothing in the code uses it that the index does not know of.
+    bool none() const noexcept { return unexplained.empty() && aliases.empty(); }
+};
+
+struct NameScan {
+    std::filesystem::path root;
+    std::size_t limit = 50;
+    /// Polled per file and per place; true stops the scan. Null never stops it.
+    std::function<bool()> expired{};
+    std::stop_token stop{};
+    /// What a file holds instead of what is on disk (an editor's buffer);
+    /// nullopt: the disk. Null: always the disk.
+    std::function<std::optional<std::string>(std::string_view path)> buffer{};
+    /// NameUses::again is wanted, and all of it whatever `limit`: a rename writes it, and half
+    /// of it breaks the code. A module opened in thousands of files has as many for each of
+    /// its definitions asked about, so who does not read it does not ask.
+    bool again = false;
+};
+
+/// The unexplained uses of the symbols `nodes` (dense; a C/C++ function's
+/// declarations are one symbol), one entry each, from one pass over the files.
+/// A file node has none.
+std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
+                                       std::span<const std::uint32_t> nodes, const NameScan& scan);
+
+NameUses unexplained_uses(const IndexSnapshot& snap, std::uint32_t node, const NameScan& scan);
+
+/// An edge speaks for a scope, a function or a file's top level, not for a line:
+/// beside `io.load(f)`, `json.load(f)` in one function is listed for `load` as well.
+/// This is what the text says a listed reference means.
+enum class SiteMeaning : std::uint8_t {
+    listed,  // its scope writes the name one way: what the edge says
+    other,   // it cannot be the symbol
+    open,    // it may be
+    subject, // it can be nothing else
+};
+
+/// A listed reference: where the name starts in what the file holds now, and whether
+/// its edge is certain.
+struct SitePlace {
+    std::uint32_t file = 0;
+    std::uint32_t begin = 0;
+    bool certain = true;
+};
+
+/// One per place, in their order; files are read as unexplained_uses reads them.
+std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t node,
+                                       std::span<const SitePlace> places, const NameScan& scan);
+
+/// reference_sites with each meaning applied: what cannot be the symbol left out,
+/// `certain` where the text proves it or the edge stands alone. Only files with a site
+/// in doubt are read, and one changed since it was indexed keeps what the index says.
+/// `guesses` false leaves the uncertain sites as they are, for an answer that lists them
+/// as such: a method called `filter` has thousands, each a file to parse.
+std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                         const NameScan& scan, bool guesses = true);
+
+/// What renaming the symbol to `new_name` writes at each place: the name, or a pair where
+/// one word is a key and a value. `{ run }` keeps its key, `{ run: start }`; a member's
+/// becomes `{ start: run }`.
+std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
+                                           std::span<const SitePlace> places,
+                                           const std::string& new_name, const NameScan& scan);
+
+/// The certain edges into a symbol, but its own (recursion).
+struct ProvenUses {
+    std::size_t calls = 0;
+    /// Reads, writes, types, bases ...: every other dependency.
+    std::size_t others = 0;
+
+    bool none() const noexcept { return calls + others == 0; }
+};
+
+ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node);
+
+/// The unexplained uses of each symbol of `nodes` that a zero would be claimed
+/// of: no certain call reaches it (`calls_only`), or no certain dependency.
+struct Unproven {
+    std::uint32_t node = 0;
+    NameUses uses;
+};
+
+std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
+                                      std::span<const std::uint32_t> nodes, bool calls_only,
+                                      const NameScan& scan);
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_INDEX_NAME_USES_HPP

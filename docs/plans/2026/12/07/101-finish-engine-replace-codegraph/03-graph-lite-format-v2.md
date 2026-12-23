@@ -43,7 +43,7 @@ load = verify + point spans into the mapping.
 | Golden            | Byte-exact encode of a fixed graph; fixture checked in; repurpose or delete `persistence_v2.bin`.                                                                                       |
 | Truncation sweep  | Existing sweep in `persistence_test.cpp` ported to v2 (every prefix length refused).                                                                                                    |
 | Bit-flip sweep    | Flip each byte of a small file ⇒ `CORRUPT` with block offset, never a crash.                                                                                                            |
-| Fuzz              | `fuzz_load` (bytes → load), `fuzz_roundtrip` (op stream → save → load → equal). libFuzzer + ASan; seed corpus checked in; CI 60 s per target per PR, 30 min nightly.                    |
+| Fuzz              | `fuzz_load` (bytes → load), `fuzz_roundtrip` (op stream → save → load → equal). libFuzzer + ASan; seed corpus checked in; CI 60 s per target per PR, 30 min before a release.           |
 | Crash consistency | Fork, kill child at every fsync/rename step via the existing failure-injection shim (`tests/graph-lite/persistence_failure_injection.cpp`); parent asserts old-or-new file, never torn. |
 | Windows           | `graph_lite_persistence_windows_test` currently never runs — wire into the Windows CI lane in 24.                                                                                       |
 | Big file          | > 256 MiB synthetic file loads (cap removed), RSS growth ≈ 0 before first touch.                                                                                                        |

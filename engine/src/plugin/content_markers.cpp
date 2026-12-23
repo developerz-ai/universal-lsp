@@ -4,11 +4,17 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 
 namespace ulsp::plugin {
 namespace {
 
 constexpr std::string_view any_word = "*";
+constexpr std::string_view any_tokens = "...";
+
+/// The most tokens `...` takes: a text of nothing but the start of a marker is
+/// still read in linear time.
+constexpr int max_tokens = 256;
 
 bool digit(char c) {
     return c >= '0' && c <= '9';
@@ -170,6 +176,28 @@ bool matches(std::string_view pattern, std::string_view token) {
                : pattern == token;
 }
 
+/// `rest` starts with `pattern`.
+bool starts(std::span<const std::string> pattern, Tokens rest) {
+    for (; !pattern.empty(); pattern = pattern.subspan(1)) {
+        if (pattern[0] == any_tokens) {
+            for (int taken = 0; taken <= max_tokens; ++taken) {
+                if (starts(pattern.subspan(1), rest)) {
+                    return true;
+                }
+                const auto token = rest.next();
+                if (token.empty() || token == ";" || token == "{" || token == "}") {
+                    return false;
+                }
+            }
+            return false;
+        }
+        if (!matches(pattern[0], rest.next())) {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::vector<std::string> split(std::string_view marker) {
     std::vector<std::string> out;
     for (std::size_t at = 0;;) {
@@ -195,8 +223,11 @@ std::string_view ContentMarkers::problem(std::string_view marker) {
     if (parts.size() < 2) {
         return "is a single token, which the other language may hold too";
     }
+    if (parts.back() == any_tokens) {
+        return "ends in `...`, which says nothing there";
+    }
     const bool tokens = std::ranges::all_of(parts, [](const std::string& part) {
-        return !part.empty() && Tokens(part).next() == part;
+        return !part.empty() && (part == any_tokens || Tokens(part).next() == part);
     });
     return tokens ? "" : "is not tokens with one space between them";
 }
@@ -222,13 +253,7 @@ bool ContentMarkers::found_in(std::string_view text) const {
     Tokens tokens(text);
     for (auto token = tokens.next(); !token.empty(); token = tokens.next()) {
         for (const auto& marker : markers_) {
-            if (token != marker[0]) {
-                continue;
-            }
-            Tokens rest = tokens;
-            if (std::all_of(marker.begin() + 1, marker.end(), [&](const std::string& pattern) {
-                    return matches(pattern, rest.next());
-                })) {
+            if (token == marker[0] && starts(std::span(marker).subspan(1), tokens)) {
                 return true;
             }
         }

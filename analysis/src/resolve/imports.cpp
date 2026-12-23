@@ -4,6 +4,7 @@
 #include "engine/core/error.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "records.hpp"
 #include "workspace.hpp"
 
 #include <algorithm>
@@ -63,8 +64,9 @@ ImportResolution resolve_python(const ImportRequest& r, const FileSet& files) {
         add_if(files, base + ".py", out.targets);
         add_if(files, base + "/__init__.py", out.targets);
         for (const auto name : r.bound) {
-            add_if(files, (base.empty() ? "" : base + "/") + std::string(name) + ".py",
-                   out.targets);
+            const auto module = (base.empty() ? "" : base + "/") + std::string(name);
+            add_if(files, module + ".py", out.targets);
+            add_if(files, module + "/__init__.py", out.targets);
         }
         if (out.targets.size() != before) {
             break; // first root that has the module wins, as on sys.path
@@ -225,7 +227,7 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
         return native([] { return ImportResolution{}; }); // Lookup::rust_imports, once all are read
     }
     if (lang == "go") {
-        return native([&] { return detail::resolve_go(request, files, config); });
+        return native([&] { return detail::resolve_go(request, ws); });
     }
     if (lang == "swift") {
         return native([&] { return detail::resolve_swift(request, files); });
@@ -241,16 +243,10 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     }
     constexpr std::string_view here = "__DIR__";
     const bool from_here = std::ranges::find(request.bound, here) != request.bound.end();
-    // `use function A\f` binds a name; `require 'function x.php'` binds none.
-    if (lang == "php" && !request.bound.empty() && !from_here &&
-        request.spec.starts_with(detail::kPhpFunction)) {
-        return detail::resolve_php_function(request, ws);
-    }
     if (lang == "php" && !request.bound.empty() && !from_here) {
-        // `use A\B\C` (or `use Foo`) binds a name: a class, found through
-        // composer's PSR-4 rules only. A require binds none: a path, the
-        // plugin's resolvers only.
-        return detail::resolve_psr4(request, files, config);
+        // `use A\B\C`, `use function A\f` and `use Foo` bind a name. A require binds none:
+        // a path, the plugin's resolvers only.
+        return detail::resolve_php_use(request, ws);
     }
     if (lang == "php" && from_here) {
         // `require __DIR__ . '/Repo.php'`, from the requiring file's directory.
@@ -273,6 +269,24 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     return resolve_with_rules(request, files, *language);
 }
 
+ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std::string_view path,
+                                   std::uint32_t i, std::vector<std::string>* named_stems) {
+    const auto& facts = record.surface();
+    const auto bound =
+        record.language == "python" ? python_members(facts, i) : bound_names(facts, i);
+    if (record.language == "csharp") {
+        return bound.empty() ? detail::resolve_csharp_namespace(ws, record, i)
+                             : detail::resolve_csharp_alias(ws, record, i);
+    }
+    return resolve_import({.language = record.language,
+                           .importer = path,
+                           .spec = facts.str(facts.imports.spec[i]),
+                           .bound = bound,
+                           .angled = std::ranges::binary_search(facts.cpp->angled, i),
+                           .named_stems = named_stems},
+                          ws);
+}
+
 void detail::watch_import(Workspace& ws, std::string_view language, std::string_view spec,
                           ImportResolution& imp, FlatSet<Sid>& consulted) {
     if (language == "csharp" && imp.wildcard) {
@@ -280,6 +294,9 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
         // or losing it is indexed by.
         consulted.insert(ws.strings.intern(imp.original));
         consulted.insert(ws.strings.intern(spec.substr(spec.rfind('.') + 1)));
+    }
+    if (language == "go") { // a package renamed is bound under another name
+        consulted.insert(ws.strings.intern(imp.implicit_binding));
     }
     if (language == "elixir") { // `defmodule A.B` is named whole, `B` nested in A is not
         consulted.insert(ws.strings.intern(spec));
@@ -309,10 +326,12 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
         std::erase_if(imp.targets, [&](FileId t) {
             const auto& target = ws.records[t];
             return std::ranges::none_of(target.by_name.find(declared), [&](std::uint32_t row) {
+                ws.candidates_examined.step();
                 return (!spec.starts_with("static ") || target.is_static(row)) &&
                        (language != "php" ||
-                        accepts(spec.starts_with(kPhpFunction) ? extract::RefContext::call
-                                                               : extract::RefContext::type,
+                        accepts(php_use_kind(spec) == kPhpFunction ? extract::RefContext::call
+                                : php_use_kind(spec) == kPhpConst  ? extract::RefContext::read
+                                                                   : extract::RefContext::type,
                                 target.surface().defs.kind[row])) &&
                        target.declares_import(spec, row);
             });

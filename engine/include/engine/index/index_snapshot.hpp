@@ -8,17 +8,18 @@
 // and a removed graph node is `!graph().live(n)`. Lookups and walks return
 // live entries only; code that iterates every row or node checks liveness.
 //
-// The name index behind `exact()` and the handle index behind
-// `with_handle()` are shared across versions: a new version reuses the
-// previous one's and scans only the rows appended since. The full
-// search index is built on first use — a commit nobody searches pays nothing.
+// The name index behind `exact()` is shared across versions: a new version reuses the
+// previous one's and scans only the rows appended since. So does the full
+// search index, made on first use — a commit nobody searches pays nothing.
 #ifndef ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
 #define ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
 
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/search/symbol_search.hpp"
 #include "engine/core/once.hpp"
+#include "engine/index/handles.hpp"
 #include "engine/index/read_model.hpp"
+#include "engine/workspace/left_out.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -44,6 +45,9 @@ struct IndexStatus {
     bool reconciled = false;
     /// Live files in the workspace table, indexed or not.
     std::size_t workspace_files = 0;
+    /// The source this index leaves out by ulsp's own judgement: a "nothing calls it" is
+    /// not about those files. Null before the disk was walked.
+    std::shared_ptr<const workspace::LeftOutReport> left_out = nullptr;
 };
 
 class IndexSnapshot {
@@ -123,23 +127,13 @@ public:
     /// Live Java and Kotlin type rows with this exact package and nested name.
     std::vector<analysis::index::Row> exact_jvm_type(std::string_view qualified) const;
 
-    /// Live rows whose handle (SymbolKey::handle) starts with `#` + `hex`,
-    /// 1 to 32 lowercase hex digits; nothing for any other `hex`. Backed by
-    /// an index of every key's hash, built once per lineage: a lookup never
-    /// hashes every key (~170 ms at 373k symbols).
-    std::vector<analysis::index::Row> with_handle(std::string_view hex) const;
+    /// The handles of this version's symbols, made on first use: one pass over a column.
+    const Handles& handles() const;
 
     /// Live symbols.
     std::size_t symbol_count() const noexcept { return model().table.live_count(); }
 
 private:
-    /// The high 64 bits of each live row's key hash (the first 16 handle
-    /// digits), rows [0, upto), sorted.
-    struct HandleIndex {
-        std::vector<std::pair<std::uint64_t, analysis::index::Row>> entries;
-        analysis::index::Row upto = 0;
-    };
-
     /// Names of rows [0, upto), sorted for exact lookup.
     struct NameIndex {
         analysis::search::PrefixIndex index;
@@ -150,6 +144,8 @@ private:
     struct Body {
         std::shared_ptr<const ReadModel> model;
         std::shared_ptr<const analysis::parse::LanguageRegistry> languages;
+        /// What the last search made in this lineage shares; null: none was.
+        analysis::search::SymbolSearch::Shared earlier_search;
         mutable core::Once search_once;
         mutable std::unique_ptr<analysis::search::SymbolSearch> search;
         mutable std::atomic<bool> search_ready{false}; // `search` is set for good
@@ -157,12 +153,11 @@ private:
         mutable std::shared_ptr<const NameIndex> names;
         mutable std::mutex jvm_types_mutex;
         mutable std::shared_ptr<const NameIndex> jvm_types;
-        mutable std::mutex handles_mutex;
-        mutable std::shared_ptr<const HandleIndex> handles;
+        mutable core::Once handles_once;
+        mutable Handles handles;
     };
 
     std::shared_ptr<const NameIndex> names() const;
-    std::shared_ptr<const HandleIndex> handles() const;
 
     IndexStatus status_;
     std::shared_ptr<const Body> body_;

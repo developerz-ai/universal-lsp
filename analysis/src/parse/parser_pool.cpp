@@ -1,5 +1,9 @@
 #include "analysis/parse/parser_pool.hpp"
 
+#include "analysis/parse/prefix_macros.hpp"
+#include "analysis/parse/time_limit.hpp"
+
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -23,7 +27,8 @@ ThreadState& thread_state() {
 }
 
 bool stop_requested(TSParseState* state) {
-    return static_cast<const std::stop_token*>(state->payload)->stop_requested();
+    return static_cast<const std::stop_token*>(state->payload)->stop_requested() ||
+           TimeLimit::reached();
 }
 
 } // namespace
@@ -41,7 +46,7 @@ core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_toke
     }
     // tree-sitter polls the callback every ~100 operations; a small input can
     // finish before the first poll, so an already-stopped job stops here.
-    if (stop.stop_requested()) {
+    if (stop.stop_requested() || TimeLimit::reached()) {
         return core::fail(core::Cancelled("parse::parse", "stop requested before parse",
                                           "none: the job was superseded or cancelled"));
     }
@@ -69,6 +74,16 @@ core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_toke
     // Local copies: the C payloads are non-const pointers.
     std::stop_token token = stop;
     std::string_view text = request.bytes;
+    std::string blanked;
+    if (has_prefix_macros(request.language)) {
+        if (const auto macros = prefix_macros(text); !macros.empty()) {
+            blanked = text;
+            for (const auto at : macros) {
+                std::fill(blanked.begin() + at.begin, blanked.begin() + at.end, ' ');
+            }
+            text = blanked;
+        }
+    }
 
     TSParseOptions options{};
     options.payload = &token;

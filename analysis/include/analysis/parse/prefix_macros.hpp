@@ -1,0 +1,35 @@
+// Macros a C or C++ declaration carries as words: `FMT_API void f();`,
+// `class FMT_API Buffer {`, `FMT_CONSTEXPR Buffer(int n) : size_(n) {`.
+//
+// The grammar runs no preprocessor and has no place for them: it reads the macro as
+// the type, the type as a name, and one constructor with two initializers takes the
+// class around it apart. So the parser is given spaces in their place
+// (parser_pool.cpp); every byte keeps its offset. Which words they are is told from
+// the text alone, and from nothing outside the file: one text always parses one way.
+#ifndef ULSP_ANALYSIS_PARSE_PREFIX_MACROS_HPP
+#define ULSP_ANALYSIS_PARSE_PREFIX_MACROS_HPP
+
+#include <tree_sitter/api.h>
+
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::parse {
+
+struct MacroSpan {
+    std::uint32_t begin = 0;
+    std::uint32_t end = 0;
+
+    friend bool operator==(const MacroSpan&, const MacroSpan&) = default;
+};
+
+/// Those of `source`, ascending: a name in capitals that a declaration does without.
+std::vector<MacroSpan> prefix_macros(std::string_view source);
+
+/// `language` is the C or the C++ grammar, whose sources have them.
+bool has_prefix_macros(const TSLanguage* language);
+
+} // namespace ulsp::analysis::parse
+
+#endif // ULSP_ANALYSIS_PARSE_PREFIX_MACROS_HPP

@@ -1,29 +1,35 @@
 // `impact`: what breaks if this changes. The change is named by handles, a
 // unified diff, or file ranges; all seeds walk together (one multi-source
 // reverse BFS) over certain edges, the others counted (`+K`) and followed only
-// with allow_heuristic (ADR 0010), then the affected tests and a risk class.
+// with allow_heuristic (ADR 0010), then the affected tests and a risk class. The
+// dependents are paged; what they come to is on the first page.
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
+#include <algorithm>
 #include <charconv>
-#include <map>
+#include <optional>
+#include <set>
+#include <span>
 
 namespace ulsp::mcp {
 namespace {
 
-using Ranges = std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>;
+constexpr std::size_t max_diff = std::size_t{8} << 20;
 
 struct ImpactParams {
     std::vector<std::string> handles;
     std::string diff;
-    Ranges ranges;
+    indexer::LineRanges ranges;
     std::uint32_t depth = 3;
     std::size_t limit = 200;
+    /// The first dependent of a page that goes on with the list; none: the whole answer.
+    std::optional<std::size_t> offset;
     bool allow_heuristic = false;
 };
 
 /// `path`, `path:12`, or `path:12-40`.
-void parse_range(const ToolArgs& args, std::string_view spec, Ranges& out) {
+void parse_range(const ToolArgs& args, std::string_view spec, indexer::LineRanges& out) {
     const auto colon = spec.rfind(':');
     if (colon == std::string_view::npos) {
         out[std::string(spec)].emplace_back(0, 0);
@@ -44,26 +50,72 @@ void parse_range(const ToolArgs& args, std::string_view spec, Ranges& out) {
     out[std::string(spec.substr(0, colon))].emplace_back(first, last);
 }
 
-std::string risk(const indexer::IndexSnapshot& snap, const indexer::Impact& im) {
-    std::size_t fan_in = 0;
-    for (const auto& item : im.items) {
-        fan_in += item.depth == 1 ? 1 : 0;
+/// `unexplained <name>: …` per changed symbol no certain edge leads to. How many
+/// of them the code still names.
+std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::string& body) {
+    constexpr std::size_t symbols = 50; // a change larger than that is read by its tests
+    constexpr std::size_t wanted = 20;
+    const auto seeds = std::span(im.seeds).first(std::min(im.seeds.size(), symbols));
+    std::size_t named = 0;
+    std::string out;
+    for (const auto& zero :
+         indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted))) {
+        named += zero.uses.none() ? 0U : 1U;
+        out += "- " + detail::node_line(*env.snap, zero.node) + ": " +
+               render::unexplained(*env.snap, zero.uses) + "\n";
     }
-    bool exported = false;
+    if (!out.empty()) {
+        body += "\nunexplained (changed symbols with no proven dependents):\n" + out;
+    }
+    return named;
+}
+
+constexpr std::size_t max_handles = 100;
+
+/// The question again with `name` set to `json`. One asked by a diff is asked by the
+/// symbols it changed, for a diff can be a megabyte; nullopt when they are too many to
+/// name or one is a whole file.
+std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& p,
+                                        const std::vector<std::uint32_t>& seeds,
+                                        std::string_view name, std::string json) {
+    render::Call call = env.call.without("cursor");
+    if (!p.diff.empty()) {
+        std::vector<std::string> handles;
+        for (const auto seed : seeds) {
+            const auto row = env.snap->graph().ref(seed).row;
+            if (row == indexer::kNoIndex || handles.size() == max_handles) {
+                return std::nullopt;
+            }
+            handles.push_back(indexer::symbol_handle(*env.snap, row));
+        }
+        call = call.without("diff").without("files_ranges").with("handles", render::quote(handles));
+    }
+    return call.with(name, std::move(json));
+}
+
+/// What the change comes to, before what depends on it: the changed symbols, the risk,
+/// `unproven` of them still named by code no edge explains, the tests and the files.
+std::string verdict(const ToolEnv& env, const indexer::Impact& im, const std::string& several,
+                    const std::vector<std::string>& unknown, std::size_t& unproven) {
+    std::string out = "changed (" + std::to_string(im.seeds.size()) + "):\n";
     for (const auto s : im.seeds) {
-        const auto& ref = snap.graph().ref(s);
-        exported = exported ||
-                   (ref.row != indexer::kNoIndex &&
-                    (snap.symbols().flags[ref.row] & analysis::index::symbol_flags::exported) != 0);
+        out += "- " + detail::node_line(*env.snap, s) + "\n";
     }
-    const bool untested = im.tests.empty();
-    constexpr std::size_t wide = 10;
-    constexpr std::size_t some = 3;
-    const char* level = ((fan_in >= wide || exported) && untested) ? "high"
-                        : (fan_in >= some || exported || untested) ? "medium"
-                                                                   : "low";
-    return std::string(level) + " (fan-in " + std::to_string(fan_in) + ", public API " +
-           (exported ? "yes" : "no") + ", tests " + std::to_string(im.tests.size()) + ")";
+    out += several;
+    out += "\nrisk: " + indexer::risk(*env.snap, im).describe() + "\n";
+    unproven = add_unexplained(env, im, out);
+    out += "\ntests (" + std::to_string(im.tests.size()) + "):\n";
+    for (const auto& t : im.tests) {
+        out += "- " + t + "\n";
+    }
+    out += "\nfiles (" + std::to_string(im.files.size()) + "):\n";
+    for (const auto& file : im.files) {
+        out += "- " + file + "\n";
+    }
+    for (const auto& u : unknown) {
+        out += "not indexed: " + u + "\n";
+    }
+    return out;
 }
 
 render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
@@ -71,16 +123,32 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     render::Frame f;
     std::vector<std::uint32_t> seeds;
     std::vector<std::string> unknown;
+    std::string several;
     for (const auto& h : p.handles) {
-        const auto rows = detail::lookup(snap, h);
-        if (rows.empty()) {
+        const auto symbols = detail::named(snap, h);
+        if (symbols.empty()) {
             unknown.push_back(h);
-            continue;
         }
-        seeds.push_back(snap.row_node(rows.front()));
+        std::set<std::uint32_t> declared; // a C++ declaration and its definition are one
+        for (const auto& rows : symbols) {
+            for (const auto row : rows) {
+                if (declared.insert(snap.graph().canonical(snap.row_node(row))).second) {
+                    seeds.push_back(snap.row_node(row));
+                }
+            }
+        }
+        if (symbols.size() > 1) {
+            several += "\"" + h + "\" names " + std::to_string(symbols.size()) +
+                       " symbols: every one is taken as changed\n";
+        }
     }
     if (!p.diff.empty()) {
-        auto more = indexer::seeds_for_changes(snap, indexer::parse_unified_diff(p.diff), unknown);
+        const auto changes = indexer::parse_unified_diff(p.diff);
+        if (changes.empty()) {
+            throw BadArgument("impact", "'diff' holds no file of a unified diff",
+                              "pass `git diff` output, or file ranges in files_ranges");
+        }
+        auto more = indexer::seeds_for_changes(snap, changes, unknown);
         seeds.insert(seeds.end(), more.begin(), more.end());
     }
     if (!p.ranges.empty()) {
@@ -93,64 +161,80 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         for (const auto& u : unknown) {
             f.body += "- not indexed: " + u + "\n";
         }
-        f.next.push_back(
-            "search " +
-            detail::json_args({{"query", render::quote(unknown.empty() ? "" : unknown.front())}}));
+        if (!unknown.empty()) {
+            f.next.push_back({"search", {{"query", render::quote(unknown.front())}}});
+        }
         return f;
     }
-    const auto im = indexer::impact(snap, std::move(seeds), p.depth, p.limit, p.allow_heuristic);
-    std::size_t guessed = 0;
-    for (const auto& item : im.items) {
-        guessed += item.heuristic ? 1 : 0;
+    const auto im = indexer::impact(snap, std::move(seeds), p.depth, p.allow_heuristic,
+                                    [&] { return env.deadline.passed(); });
+    if (im.cut) {
+        f.status = "partial";
+        f.retry_after_s = 1;
     }
-    f.body = "changed (" + std::to_string(im.seeds.size()) + "):\n";
-    for (const auto s : im.seeds) {
-        f.body += "- " + detail::node_line(snap, s) + "\n";
+    // The certain ones first; each keeps the walk's order.
+    auto items = im.items;
+    const auto guesses = std::ranges::stable_partition(
+        items, [](const indexer::ImpactItem& item) { return !item.heuristic; });
+    std::size_t unproven = 0;
+    if (!p.offset) {
+        // Dependents last: a long list is what the size cap cuts, never the verdict.
+        f.body = verdict(env, im, several, unknown, unproven);
     }
-    // Dependents last: a long list is what the size cap cuts, never the verdict.
-    f.body += "\nrisk: " + risk(snap, im) + "\n";
-    f.body += "\ntests (" + std::to_string(im.tests.size()) + "):\n";
-    for (const auto& t : im.tests) {
-        f.body += "- " + t + "\n";
+    // A verdict that fills the answer leaves the dependents to the next page.
+    const bool crowded = f.body.size() > f.cap / 2;
+    auto pg = detail::page(items.size(), p.offset.value_or(0), crowded ? 0 : p.limit);
+    f.body +=
+        std::string(p.offset ? "" : "\n") + "dependents (" +
+        std::to_string(items.size() - guesses.size()) + " certain" +
+        (p.allow_heuristic   ? ", " + std::to_string(guesses.size()) + " uncertain"
+         : im.uncertain != 0 ? ", +" + std::to_string(im.uncertain) + " uncertain not followed"
+                             : "") +
+        "; depth ≤ " + std::to_string(p.depth) + "):\n";
+    for (std::size_t i = pg.begin; i < pg.end; ++i) {
+        const auto& item = items[i];
+        const std::string line = "  " + std::to_string(item.depth) + " " +
+                                 std::string(analysis::graph::to_string(item.via)) + "  " +
+                                 detail::node_line(snap, item.node) +
+                                 (item.heuristic ? " (uncertain)" : "") + "\n";
+        if (!pg.takes(i, f, line)) {
+            break;
+        }
+        f.body += line;
     }
-    f.body += "\nfiles (" + std::to_string(im.files.size()) + "):\n";
-    for (const auto& file : im.files) {
-        f.body += "- " + file + "\n";
+    const std::size_t listed = pg.end - pg.begin;
+    std::optional<render::Call> rest;
+    if (const auto cursor = pg.next_cursor) {
+        rest = asked_again(env, p, im.seeds, "cursor", render::quote(*cursor));
+        f.body += "  ... " + std::to_string(items.size() - pg.end) + " more" +
+                  (rest ? "" : " (the same call with cursor " + render::quote(*cursor) + ")") +
+                  "\n";
     }
-    for (const auto& u : unknown) {
-        f.body += "not indexed: " + u + "\n";
-    }
-    std::string guesses;
-    if (p.allow_heuristic) {
-        guesses = ", " + std::to_string(guessed) + " uncertain";
-    } else if (im.uncertain != 0) {
-        guesses = ", +" + std::to_string(im.uncertain) + " uncertain not followed";
-    }
-    f.body += "\ndependents (" + std::to_string(im.items.size() - guessed) + " certain" + guesses +
-              "; depth ≤ " + std::to_string(p.depth) + "):\n";
-    for (const bool uncertain : {false, true}) {
-        for (const auto& item : im.items) {
-            if (item.heuristic != uncertain) {
-                continue;
-            }
-            f.body += "  " + std::to_string(item.depth) + " " +
-                      std::string(analysis::graph::to_string(item.via)) + "  " +
-                      detail::node_line(snap, item.node) + (uncertain ? " (uncertain)" : "") + "\n";
+    f.summary =
+        std::to_string(im.seeds.size()) + " changed → " + std::to_string(items.size()) +
+        " dependents in " + std::to_string(im.files.size()) + " files, " +
+        std::to_string(im.tests.size()) + " tests" +
+        (listed == items.size() ? ""
+         : pg.begin == 0        ? " (" + std::to_string(listed) + " listed)"
+         : listed == 0
+             ? " (the cursor is past the last one)"
+             : " (" + std::to_string(pg.begin + 1) + "-" + std::to_string(pg.end) + " listed)") +
+        (im.deeper ? "; more past depth " + std::to_string(p.depth) : "") +
+        (im.cut ? "; the deadline stopped the walk, there may be more" : "") +
+        (im.uncertain == 0 ? "" : ", +" + std::to_string(im.uncertain) + " uncertain") +
+        (unproven == 0
+             ? ""
+             : "; uses of " + std::to_string(unproven) + " changed names no edge explains") +
+        (unknown.empty() ? ""
+                         : "; " + std::to_string(unknown.size()) + " not indexed: " +
+                               unknown.front() + (unknown.size() > 1 ? ", …" : ""));
+    if (im.uncertain != 0) {
+        if (auto call = asked_again(env, p, im.seeds, "allow_heuristic", "true")) {
+            f.next.push_back(std::move(*call));
         }
     }
-    f.summary = std::to_string(im.seeds.size()) + " changed → " + std::to_string(im.items.size()) +
-                " dependents in " + std::to_string(im.files.size()) + " files, " +
-                std::to_string(im.tests.size()) + " tests" + (im.truncated ? " (truncated)" : "") +
-                (im.uncertain == 0 ? "" : ", +" + std::to_string(im.uncertain) + " uncertain");
-    if (im.uncertain != 0) {
-        f.next.push_back("impact with allow_heuristic:true to follow the " +
-                         std::to_string(im.uncertain) + " uncertain dependents");
-    }
-    if (im.truncated) {
-        f.next.push_back("impact with a smaller depth, or relations on one dependent");
-    }
-    if (!im.tests.empty()) {
-        f.next.push_back("run the tests listed above");
+    if (rest) {
+        f.next.push_back(std::move(*rest));
     }
     return f;
 }
@@ -161,42 +245,34 @@ ToolSpec impact_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "impact",
         .description =
-            "What depends on a change, transitively: give #handles, a unified diff "
-            "(git diff output) or file ranges. Returns the changed symbols, their "
-            "dependents over certain edges (heuristic, candidate and synthesized ones "
-            "counted, followed only with allow_heuristic:true), affected tests and a risk class "
-            "(fan-in, public API, untested).",
-        .input_schema =
-            R"j({"type":"object","properties":{)j"
-            R"j("handles":{"type":"array","items":{"type":"string"},"maxItems":100},)j"
-            R"j("diff":{"type":"string","description":"Unified diff text"},)j"
-            R"j("files_ranges":{"type":"array","items":{"type":"string"},"maxItems":500,"description":"path, path:12 or path:12-40"},)j"
-            R"j("depth":{"type":"integer","minimum":1,"maximum":8},)j"
-            R"j("limit":{"type":"integer","minimum":1,"maximum":5000},)j"
-            R"j("allow_heuristic":{"type":"boolean","description":"Also follow edges that are not certain (heuristic, candidate, synthesized); default false"},)j"
-            R"j("projectPath":{"type":"string"}},"additionalProperties":false})j",
+            "What a change affects, before it is made. Takes #handles, a unified diff or file "
+            "ranges; returns the changed symbols, everything that depends on them, the tests they "
+            "reach and a risk class. Guessed edges are counted; allow_heuristic follows them.",
+        .arguments = {arg::list("handles", max_handles, "#handles or names"),
+                      arg::text("diff", "Output of git diff", max_diff),
+                      arg::list("files_ranges", 500, "path, path:12 or path:12-40"),
+                      arg::integer("depth", 1, 8, 3, "Hops"), detail::limit_argument(200, 200),
+                      detail::cursor_argument(), detail::heuristic_argument()},
         .read_only = true,
         .destructive = false,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(
-                        arguments, "impact",
-                        {"handles", "diff", "files_ranges", "depth", "limit", "allow_heuristic"});
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                return run_tool(ctx, args, request, [&](const ToolEnv& env) {
                     ImpactParams p;
-                    p.handles = args.strings("handles", 100, 1000);
-                    constexpr std::size_t max_diff = std::size_t{8} << 20;
-                    p.diff = args.string("diff", max_diff).value_or("");
-                    for (const auto& r : args.strings("files_ranges", 500, 4096)) {
+                    p.handles = args.list("handles");
+                    p.diff = args.text("diff");
+                    for (const auto& r : args.list("files_ranges")) {
                         parse_range(args, r, p.ranges);
                     }
                     if (p.handles.empty() && p.diff.empty() && p.ranges.empty()) {
                         args.fail("nothing names the change", "pass handles, diff or files_ranges");
                     }
-                    p.depth = static_cast<std::uint32_t>(args.integer("depth", 1, 8).value_or(3));
-                    p.limit =
-                        static_cast<std::size_t>(args.integer("limit", 1, 5000).value_or(200));
-                    p.allow_heuristic = args.boolean("allow_heuristic", false);
+                    p.depth = static_cast<std::uint32_t>(args.integer("depth"));
+                    p.limit = args.count("limit");
+                    if (args.has("cursor")) {
+                        p.offset = args.cursor();
+                    }
+                    p.allow_heuristic = args.flag("allow_heuristic");
                     return impact(env, p);
                 });
             },

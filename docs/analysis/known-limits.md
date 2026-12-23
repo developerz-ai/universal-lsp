@@ -24,6 +24,25 @@ the behaviour changes, so that change updates it and this page.
   `ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase`,
   `resolve_csharp_records_test.cpp`.
 
+- **C++: a type a template's parameter defaults to brings in no namespace.** With
+  `template <class V = N::T> struct Box`, a bare `g(b)` on a `Box<> b` looks `g` up in
+  `N` too; here only the arguments a use spells are asked, so a `g` in view that takes
+  the call is taken for the one meant. A value parameter's default brings in none, and
+  that is right. Reading defaults needs the template's own facts at every such call,
+  for a call with a namesake in both places. Pinned:
+  `PinnedADefaultTypeTemplateArgumentAssociatesNoNamespace`.
+- **C++: a member that a macro makes is not seen.** Beside gmock's
+  `MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize))`, a call of `xsputn`
+  is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is
+  the name in the macro itself, which declares the other one: a wrong edge of its own (`:143`).
+  Pinned: `PinnedAMemberAMacroMakesIsNotSeen`, `resolve_cpp_overloads_test.cpp`.
+- **C++: a macro in a class body whose arguments are no C++ can close the namespace early.**
+  After `FMT_PRAGMA_CLANG(diagnostic ignored "-Wundefined-inline")` in `fmt`'s `base.h` the
+  parser ends `detail` with the class the line is in, 25 lines before its end, with or
+  without a `;` behind the macro. What is declared there is filed outside, so two calls of
+  `detail::vformat_to` (`format-inl.h:1444`, `format.h:4127`) go to the template in
+  `format.h`, not to the function in `base.h:2389`. It takes the whole file: in a small one
+  the same lines read well, so no test pins it.
 - **Java, Kotlin: a field an unindexed base may declare is not seen.**
   `Repo.create()` names the class `Repo` only where no variable `Repo` is in scope.
   Locals, fields, indexed bases and Java static imports are checked
@@ -35,9 +54,61 @@ the behaviour changes, so that change updates it and this page.
   does not carry a nested type's name across files (`State state()`), so
   `switch (lamp.state()) { case ON -> }` is no certain `Lamp.State.ON`.
   Pinned: `PinnedJavaLabelsOverANestedEnumAMethodReturnsAreCandidates`.
-- **Python: a classmethod of an imported class types nothing.** `made =
-  Repo.create()` gives `made` no type, so `made.cached().put()` stays a candidate set.
-  Pinned: `PinnedAPythonClassmethodOfAnImportedClassTypesNothing`.
+
+## What plain words miss
+
+A question in words (`search`, `explore`) is answered from names, holders, doc comments
+and paths. What it cannot find, seen on tokio in 2026-12:
+
+- **What a file says of itself is not indexed.** Rust's `//!`, a Python module's docstring
+  and Go's package comment belong to no definition.
+- **A header right above the first definition is taken for its doc.** `-- Orders schema.` on
+  the line above the first `CREATE TABLE`, `# CI pipeline.` above `name:`: only a blank line,
+  a licence or Rust's `//!` tells a comment on the file from one on what follows.
+- **C#'s XML tags are part of a doc.** `<summary>` is shown by hover and indexed as a word.
+- **Of a doc comment, the first 160 characters are searched** (`doc_head_of`). All of it
+  would make django's index 1.3 % larger, and no measured question found more by it.
+- **What a Rust macro wraps is not defined here.** Of `cfg_x! { fn f() {} }`, tokio's way to
+  write a feature, `f` has no row: no question and no name finds it.
+- **The definition one edge away is named, not shown.** When the best answer calls the one
+  asked for, or is the interface it implements, `explore` prints the call or the name, not
+  the signature.
+- **Another word for the same thing finds nothing** (`start` for `spawn`), unless a comment
+  has both. There is no list of synonyms.
+
+## Reads
+
+- **Python: an attribute only ever assigned through `self` is no definition.**
+  `self.side = 1` in `__init__` with no `side` in the class body lists no
+  symbol, so `self.side` reads and writes nothing `relations` can show. Listing
+  them needs one definition per class and name out of many assignments, each
+  file on its own while a base in another may declare it. Tier 3 has their
+  types all the same: `self.repo.find()` resolves. Pinned:
+  `PinnedAPythonAttributeOnlyAssignedIsNoDefinition`.
+- **Lua: a module's table under another name is a guess.** After `local data =
+require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
+  `return d`, which would say that the table is `d`. Under its own name it is
+  certain. Pinned: `LuaTables`, `resolve_reads_more_test.cpp`.
+
+- **C: a name read through a field of a struct with no tag, or through an array field of
+  another file, is a candidate.** `q->i->n` with `typedef struct { struct in *i; } out_t;`:
+  Tier 3 declares no struct it cannot name. `q->v[1].n` with `struct in v[2];` in a header:
+  a definition's type is a name, and an array has none; in one file the read is certain, a
+  designator (`{.v[1].n = 3}`) is a candidate there too. Pinned:
+  `AStructAnotherHeaderCompletesIsFound`, `resolve_c_receivers_test.cpp`, and
+  `EveryNameOfADesignatorIsAUse`, `resolve_c_doubt_test.cpp`.
+
+## Kinds of a definition
+
+What each construct is: [kinds.md](../plugins/kinds.md).
+
+- **Python: a class over an enum or a protocol of the project is a `class`.** `class
+  Color(BaseColor)` says nothing of `BaseColor` in its own file, and a file's facts never
+  depend on another's: per-file caching rules it out. A direct base named `Enum` or
+  `Protocol` (and the standard library's and Django's others) is read by its name.
+- **Objective-C: `typedef NS_ENUM(NSInteger, State) { ... }` is not an `enum`.** The grammar
+  reads the macro as a type and the body as an error, so neither the enum nor its members
+  are defined as such. A plain `typedef enum { ... } State;` is.
 
 ## Writes
 
@@ -66,9 +137,57 @@ the behaviour changes, so that change updates it and this page.
   write and `self.lines.append(l)` a read. Pinned:
   `AFileClassNamedLikeAValueTypeProvesNothing`.
 - **No value-type element writes elsewhere.** PHP's are writes (arrays are
-  values). Go, Rust, C and C++ record no field reads or writes at all; in C#,
-  Java, Kotlin, JavaScript, Python and Ruby an element write goes through a
-  reference and writes no field.
+  values). Rust's `self.lines[0] = l` reads `lines`, and `x.items[0] = l` reads `items`
+  in C and C++; in C#, Go, Java, Kotlin, JavaScript, Python and Ruby an element write
+  goes through a reference and writes no field.
+
+## In an editor
+
+What a request about one place leaves out. Each answers less, never something wrong.
+
+- **Completion behind `x.` lists what `x`'s type declares in its own file**, in the
+  package's files where the language has packages or namespaces (Go, Java, Kotlin,
+  C#), and what its proven bases declare. Not listed: members a Ruby class gets
+  where another file reopens it, a Rust `impl` or a Swift extension in another
+  file than the type, and extension functions (`fun Store.size()`). Nothing is
+  listed for a receiver whose type Tier 3 does not know and no declaration spells.
+  No fact says that Python's `self.repo = ...` makes a field, in a class with no base.
+- **Go's `implementation` and `typeHierarchy` follow what a type names**: an
+  embedded struct or interface. A type that satisfies an interface by its methods
+  alone has no edge to it, so an interface nothing embeds answers nothing.
+- **A local is renamed only where every use is proven.** Go's `sizes{total: 1}` is
+  a member or a map key by the type of `sizes`: where that type is not in the
+  workspace, a local `total` in scope there is not renamed, and the refusal names
+  the line. A variable of the whole file that is no definition of its language's
+  index (PHP's `$total` outside every function) is not either.
+
+## Rust
+
+What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
+
+- **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `lazy_static!`'s static,
+  `bitflags!`' type) is no definition, so a use of it has no answer. In a macro the engine does not
+  know, every use is a candidate: `select! { x = size() => x }` may call `size`. The macros it knows
+  to take expressions are listed in `extract/rust_macro_names.cpp`.
+- **A name inside a format string.** `println!("{LIMIT}")` reads `LIMIT` for rustc; the string is
+  one token here, and no use is recorded.
+- **What cargo decides.** A crate a `[patch]` may replace, a dependency that differs by target:
+  candidates. A root a build script writes to `OUT_DIR` is not here.
+- **An item under `#[cfg]`** is a candidate, the only one of its name too, and from code under the
+  same condition: a `#[cfg(test)] fn helper()` called in a `#[cfg(test)] mod tests`. In ripgrep
+  that is 190 uses, in three other repositories measured 17.
+- **A module named in a path** (`limits` of `limits::MAX`) is followed, never listed as a use of
+  the module.
+- **A type parameter's associated type** (`S::Error` with `S: Sink`) has no answer: only a path
+  that starts at a type or a trait does.
+- **A path through a type alias** (`type K = Kind; K::new()`, `K::One`) ends at the alias, which is
+  recorded: what `Kind` has is not found through it.
+- **`#[path]` in an inline module** (`mod a { #[path = "x.rs"] mod b; }`) leads to the file, but the
+  file itself does not know whose module it is: its `super` is a guess, and a candidate.
+- **Which `impl` is a trait's** is not told: where a type and a trait it has both have a `load`, a
+  call of it has two candidates, though rustc takes the type's own.
+- **`extern crate self as app;`** is no syntax the grammar knows: `app::f()` after it finds
+  nothing, `crate::f()` does.
 
 ## Speed
 
@@ -85,20 +204,58 @@ the behaviour changes, so that change updates it and this page.
   checked against the whole file's answer and bounded in time by
   `Highlight.ARangeOfALongFileCostsOneReadOfTheFile`.
 
+## Files that are not in the index
+
+An answer is about the files indexed. What ulsp leaves out by itself is reported
+([config.md](../engine/config.md#what-is-left-out)); these cases are open:
+
+- **A new directory named like build output is out until `git add`.** An agent that creates
+  `src/deps/` and asks about it at once gets an answer without it, and the `status` that
+  names it. Nothing tells such a directory from the output of a build that nobody ignored.
+  Pinned: `GitAddAloneBringsADirectoryIn`, `left_out_test.cpp`.
+- **A repository inside the workspace is judged by names.** Its own `.git/index`, and a
+  submodule's, is not read: a committed `deps/` in there is left out and reported with no
+  tracked file.
+- **Reported as `unparsed`, without a list**: files over 1 MiB, and minified ones (a mean
+  line over 300 bytes). They are file nodes; what they call is not known.
+
 ## Recall
 
 Measured against SCIP on pinned revisions (`bin/qa scip`, gated on
 `tests/corpus/scip/baseline.json`), not by a unit test. What is missing is
 whole classes of symbols ulsp does not list or resolve, not single bugs.
-Measured 2026-12-20 on a dev build of this branch (`bin/qa scip <repo> --explain`):
+TypeScript was measured 2026-12-20, C++ and C 2026-12-23, on dev builds; "before" is
+the build before the C and C++ rules of 2026-12-22 (`bin/qa scip <repo> --explain`):
 
-- **C++ (`fmt`)**: certain edges 93.3% right raw, 96.4% adjusted (the target,
-  95%, is met adjusted only); definitions 65.6% found, references 26.1%. The
-  largest reference misses (namespaces, functions and types "target indexed,
-  no answer") are at macro uses such as gtest's `EXPECT_EQ`: SCIP records what
-  the expansion names at the macro's line, and ulsp runs no preprocessor. 833
-  of the missing definitions are SCIP's `other`, the macros themselves
-  (`#define FMT_BEGIN_EXPORT`), 208 a file's own namespace symbol.
+- **C++ (`fmt`)**: definitions 88.8% found (before: 65.6%).
+  **References** 69.7% found and 71.6% of the answers right (0.7.0: 20.8% and 40.1%). More than
+  half of the 2 000 asked are at the use of a macro, such as gtest's `EXPECT_EQ`: SCIP files
+  there what the expansion names, beside the macro. ulsp runs no preprocessor and answers the
+  macro, and an answer for any symbol SCIP has at the place counts as right. What is missing
+  most: 504 answers, at 21 places, only point back at the place. At a `TEST(...)` (374), or a
+  macro called in a class body (63), ulsp lists a definition of its own and answers with that,
+  not with the macro; at a declaration (63), such as `void PushTrace(…);` in `gtest.h`, it
+  answers the declaration, not the definition in the `.cc`. At the name itself 595 of 732 are
+  found (81.3%) and 81.5% of the answers are right (0.7.0: 55.7% and 67.2%).
+  **Certain edges**: 90.8% are right raw and 93.3% adjusted, under the plan's 95%. It was 93.4%
+  and 96.4% on 4 985 edges; there are 13 331 now. `adjusted` counts 878 wrong. On 850 of them
+  SCIP says nothing: 555 are in the text of a macro, 554 of those in the googletest that fmt
+  vendors and not in fmt itself (SCIP records mostly nothing for a macro that is never used),
+  and 295 are elsewhere, 238 of them in templates. They are not judged by the number C++ is
+  held to, which is not to say right: of 136 drawn and read by two readers 134 are right, one is
+  wrong (`MOCK_METHOD` above) and one cannot be told
+  ([scip-samples.md](../engine/scip-samples.md)). For the other 28 SCIP has another symbol of
+  the name; 25 are right all the same, and three are wrong: the call of `xsputn` and the two of
+  `detail::vformat_to` above. So of the edges SCIP has an opinion on, it confirms 99.8%
+  (12 223 of 12 251), and on 8.1% of all it has none. Outside macros 94.7% are right raw
+  (11 924 of 12 589).
+- **C (Lua 5.4, not gated)**: definitions 93.8% found, references 98.6%; at the name itself
+  1 409 of 1 420 (99.2%). Which edges SCIP confirms depends on the build it indexed. With
+  the default one, where `lua_assert` is empty, 87.0% of the certain edges are right raw,
+  92.2% adjusted and 91.0% outside macros; with the one of Lua's own tests, 94.9%, 95.3%
+  and 99.4%.
+- **What these numbers do not see**: a certain edge to a place where SCIP defines nothing,
+  such as a declaration in a header, is not judged (1 073 in `fmt`, 2 185 in Lua).
 - **TypeScript (`hono`)**: definitions 49.5% found, references 68.0%. Of the
   2 439 definitions not listed, 1 568 are members of object and type literals
   (`{ Stringify: 1 }`, `type Opts = { buffer?: … }`), 290 parameters and 223

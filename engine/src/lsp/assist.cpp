@@ -1,24 +1,18 @@
 // L4: hover (the definition's signature and doc comment, plus the Tier 3
 // type at the cursor when the language's type rules prove one — never a
-// guess), signatureHelp (the callee's
-// signature span, the active argument by comma count) and completion
-// (names visible in the document, workspace symbols by prefix, the plugin's
-// keywords and snippets — or the grammar's keyword tokens when the plugin
-// declares none; either list narrowed to what the grammar accepts at the
-// cursor, syntax.cpp).
+// guess) and signatureHelp (the callee's signature span, the active argument by
+// comma count).
+#include "analysis/extract/doc_text.hpp"
 #include "analysis/parse/children.hpp"
-#include "engine/index/queries.hpp"
+#include "engine/core/utf8.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 
 #include <algorithm>
-#include <map>
 #include <set>
 
 namespace ulsp::lsp::detail {
 namespace {
-
-using analysis::extract::DefKind;
 
 /// Whitespace runs folded to one space, at most `limit` bytes (whole characters).
 std::string folded(std::string_view text, std::size_t limit = 300) {
@@ -36,55 +30,8 @@ std::string folded(std::string_view text, std::size_t limit = 300) {
         out.push_back(c);
     }
     if (out.size() > limit) {
-        std::size_t cut = limit;
-        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0U) == 0x80U) {
-            --cut;
-        }
-        out.resize(cut);
+        out.resize(core::utf8::head(out, limit).size());
         out += "…";
-    }
-    return out;
-}
-
-/// A doc comment without its markers (`///`, `/** */`, `#`, `--`, `"""`).
-std::string doc_text(std::string_view raw) {
-    std::string out;
-    std::size_t start = 0;
-    while (start <= raw.size()) {
-        std::size_t end = raw.find('\n', start);
-        if (end == std::string_view::npos) {
-            end = raw.size();
-        }
-        std::string_view line = raw.substr(start, end - start);
-        const auto trim = [&line] {
-            while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
-                line.remove_prefix(1);
-            }
-            while (!line.empty() && (line.back() == ' ' || line.back() == '\r')) {
-                line.remove_suffix(1);
-            }
-        };
-        trim();
-        for (const std::string_view mark :
-             {"///", "//!", "/**", "/*", "//", "--", "\"\"\"", "'''", "#", "*"}) {
-            if (line.starts_with(mark) && !line.starts_with("*/")) {
-                line.remove_prefix(mark.size());
-                break;
-            }
-        }
-        for (const std::string_view mark : {"*/", "\"\"\"", "'''"}) {
-            if (line.ends_with(mark)) {
-                line.remove_suffix(mark.size());
-            }
-        }
-        trim();
-        if (!line.empty() || !out.empty()) {
-            out.append(line).push_back('\n');
-        }
-        start = end + 1;
-    }
-    while (!out.empty() && out.back() == '\n') {
-        out.pop_back();
     }
     return out;
 }
@@ -95,7 +42,8 @@ std::string_view span_text(const DefPlace& at, analysis::extract::Span span) {
                                                   : text.substr(span.begin, span.end - span.begin);
 }
 
-/// The definition's signature span, else the first line of its range.
+} // namespace
+
 std::string signature_of(const DefPlace& at) {
     std::string_view sig = span_text(at, at.facts->defs.signature[at.def]);
     if (sig.empty()) {
@@ -104,6 +52,8 @@ std::string signature_of(const DefPlace& at) {
     }
     return folded(sig);
 }
+
+namespace {
 
 rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const std::uint32_t offset = request_offset(context, *view, service.encoding());
@@ -128,13 +78,15 @@ rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr&
     };
     if (cursor) {
         Places places(service);
-        for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
+        const auto symbols = resolve(service, view, *cursor, context.stop());
+        for (const Symbol& symbol : symbols) {
             const auto at = place(places, symbol, context.stop());
             if (!at || at->facts == nullptr) {
-                continue; // a parameter or syntax-only declaration: no definition to show
+                continue; // a local, a parameter: no definition to show
             }
             const std::string language = at->facts->language;
-            const std::string doc = doc_text(span_text(*at, at->facts->defs.doc[at->def]));
+            const std::string doc =
+                analysis::extract::doc_text(span_text(*at, at->facts->defs.doc[at->def]));
             std::string value;
             if (markdown) {
                 value = "```" + language + "\n" + signature_of(*at) + "\n```";
@@ -148,7 +100,10 @@ rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr&
                 value += "\n\n" + doc;
             }
             if (!symbol.certain) {
-                value += "\n\n(one of several same-name definitions: not proven)";
+                value += symbols.size() == 1
+                             ? "\n\n(the only definition of the name: not proven to be meant)"
+                             : "\n\n(one of " + std::to_string(symbols.size()) +
+                                   " same-name definitions: not proven)";
             }
             return answer(value, cursor->begin, cursor->end);
         }
@@ -158,6 +113,17 @@ rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr&
         // but a type the rules proved.
         return answer(type_section(*typed, doc_language, markdown), typed->span.begin,
                       typed->span.end);
+    }
+    if (const auto local = cursor
+                               ? local_at(view, view->facts(context.stop()), offset, context.stop())
+                               : std::nullopt) {
+        // Of a type nothing says: the line that declares it.
+        const auto declared = local->declaration();
+        const std::string_view text = view->text();
+        const auto line = text.rfind('\n', declared.begin) + 1; // npos + 1 is 0
+        const std::string code = folded(text.substr(line, text.find('\n', declared.begin) - line));
+        return answer(markdown ? "```" + std::string(doc_language) + "\n" + code + "\n```" : code,
+                      local->span.begin, local->span.end);
     }
     return out.null();
 }
@@ -255,7 +221,8 @@ rpc::MutVal signature_help(Service& service, rpc::RequestContext& context, const
         rpc::MutVal signature = out.object();
         out.set(signature, "label", out.string(label));
         out.set(signature, "parameters", params);
-        if (const std::string doc = doc_text(span_text(*at, at->facts->defs.doc[at->def]));
+        if (const std::string doc =
+                analysis::extract::doc_text(span_text(*at, at->facts->defs.doc[at->def]));
             !doc.empty()) {
             out.set(signature, "documentation", out.string(doc));
         }
@@ -271,168 +238,6 @@ rpc::MutVal signature_help(Service& service, rpc::RequestContext& context, const
     return result;
 }
 
-std::int64_t completion_kind(DefKind kind) noexcept {
-    switch (kind) {
-    case DefKind::function:
-        return 3;
-    case DefKind::method:
-        return 2;
-    case DefKind::class_:
-        return 7;
-    case DefKind::interface:
-        return 8;
-    case DefKind::module:
-        return 9;
-    case DefKind::type:
-        return 22;
-    case DefKind::constant:
-        return 21;
-    case DefKind::macro:
-        return 3;
-    case DefKind::variable:
-        return 6;
-    case DefKind::field:
-        return 5;
-    case DefKind::section:
-    case DefKind::route:
-        return 1;
-    }
-    return 1;
-}
-
-bool starts_with_folded(std::string_view label, std::string_view prefix) {
-    if (prefix.size() > label.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < prefix.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(label[i])) !=
-            std::tolower(static_cast<unsigned char>(prefix[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/// Whether a name at `begin` follows `.`, `?.`, `->` or `::`, comments aside: a member,
-/// which no variable of the name hides. `...name` is none.
-bool member_access(TSNode root, std::string_view text, std::uint32_t begin) {
-    constexpr std::string_view space = " \t\r\n";
-    auto last = text.substr(0, begin).find_last_not_of(space); // npos + 1 is 0
-    while (last != std::string_view::npos) {
-        const auto at = static_cast<std::uint32_t>(last);
-        const auto token = ts_node_descendant_for_byte_range(root, at, at + 1);
-        if (!ts_node_is_extra(token)) {
-            break;
-        }
-        last = text.substr(0, ts_node_start_byte(token)).find_last_not_of(space);
-    }
-    const auto before = text.substr(0, last + 1);
-    return before.ends_with("->") || before.ends_with("::") ||
-           (before.ends_with('.') && !before.ends_with(".."));
-}
-
-rpc::MutVal completion(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
-    const std::uint32_t offset = request_offset(context, *view, service.encoding());
-    const std::string_view text = view->text();
-    std::uint32_t begin = offset;
-    while (begin > 0 && (std::isalnum(static_cast<unsigned char>(text[begin - 1])) != 0 ||
-                         text[begin - 1] == '_' || text[begin - 1] == '$')) {
-        --begin;
-    }
-    const std::string_view prefix = text.substr(begin, offset - begin);
-    rpc::MutDoc& out = context.out();
-    rpc::MutVal items = out.array();
-    std::set<std::string, std::less<>> seen{std::string(prefix)};
-    const auto add = [&](std::string_view label, std::int64_t kind, std::string_view detail,
-                         std::string_view snippet) {
-        if (!starts_with_folded(label, prefix) || !seen.emplace(label).second) {
-            return;
-        }
-        rpc::MutVal item = out.object();
-        out.set(item, "label", out.string(label));
-        out.set(item, "kind", out.integer(kind));
-        if (!detail.empty()) {
-            out.set(item, "detail", out.string(detail));
-        }
-        if (!snippet.empty()) {
-            out.set(item, "insertText", out.string(snippet));
-            out.set(item, "insertTextFormat", out.integer(2));
-        }
-        out.push(items, item);
-    };
-    const FileFacts& facts = view->facts(context.stop());
-    const auto tree = view->tree();
-    const bool member = member_access(ts_tree_root_node(tree.get()), text, begin);
-    const auto field = [&facts](std::uint32_t binding) {
-        const auto scope = facts.bindings.scope[binding];
-        return scope != kNone && (facts.defs.kind[scope] == DefKind::class_ ||
-                                  facts.defs.kind[scope] == DefKind::type);
-    };
-    // Variables first: where one is in scope, it hides a definition of its name.
-    std::map<std::string_view, std::vector<std::uint32_t>> variables;
-    for (std::uint32_t b = 0; b < facts.bindings.size(); ++b) {
-        if (!member || field(b)) {
-            variables[facts.str(facts.bindings.name[b])].push_back(b);
-        }
-    }
-    const std::uint32_t enclosing = enclosing_def(facts, begin);
-    for (const auto& [name, rows] : variables) {
-        const auto visible = facts.binding_at(rows, enclosing, begin);
-        if (!visible.visible) {
-            continue;
-        }
-        add(name,
-            completion_kind(field(visible.row.value_or(rows.front())) ? DefKind::field
-                                                                      : DefKind::variable),
-            visible.row ? facts.str(facts.bindings.type[*visible.row]) : std::string_view{}, {});
-    }
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        add(facts.str(facts.defs.name[d]), completion_kind(facts.defs.kind[d]), {}, {});
-    }
-    for (std::uint32_t p = 0; p < facts.params.size() && !member; ++p) {
-        const auto function = facts.defs.range[facts.params.owner[p]].bytes;
-        if (function.begin <= offset && offset <= function.end) { // in scope at the cursor
-            add(facts.str(facts.params.name[p]), completion_kind(DefKind::variable), {}, {});
-        }
-    }
-    for (std::size_t i = 0; i < facts.imports.bound_names.size() && !member; ++i) {
-        add(facts.str(facts.imports.bound_names[i]), 9, {}, {});
-    }
-    bool incomplete = false;
-    if (prefix.size() >= 2) {
-        const Context ctx = context_of(service, *view, context.stop());
-        if (ctx.snap) {
-            constexpr std::size_t limit = 50;
-            const auto hits = indexer::search(*ctx.snap, prefix, limit);
-            incomplete = hits.size() >= limit;
-            for (const auto& hit : hits) {
-                const auto& table = ctx.snap->symbols();
-                add(table.name(hit.row), symbol_kind(table.kind[hit.row]) == 6 ? 2 : 3,
-                    table.path(hit.row), {});
-            }
-        }
-    }
-    const plugin::CompletionRules& rules = view->language()->completion();
-    // Only the keywords the grammar accepts here, where the tree can say.
-    const auto here =
-        keywords_accepted_at(*view->language(), ts_tree_root_node(tree.get()), text, begin);
-    for (const std::string& keyword :
-         rules.keywords.empty() ? grammar_keywords(*view->language()) : rules.keywords) {
-        if (!here || here->offers(keyword)) {
-            add(keyword, 14, {}, {});
-        }
-    }
-    if (service.client().snippets) {
-        for (const auto& snippet : rules.snippets) {
-            add(snippet.label, 15, snippet.detail, snippet.body);
-        }
-    }
-    rpc::MutVal result = out.object();
-    out.set(result, "isIncomplete", out.boolean(incomplete));
-    out.set(result, "items", items);
-    return result;
-}
-
 } // namespace
 
 void advertise_assist(rpc::MutDoc& out, rpc::MutVal capabilities) {
@@ -443,12 +248,6 @@ void advertise_assist(rpc::MutDoc& out, rpc::MutVal capabilities) {
     out.push(triggers, out.string(","));
     out.set(signature, "triggerCharacters", triggers);
     out.set(capabilities, "signatureHelpProvider", signature);
-    rpc::MutVal complete = out.object();
-    rpc::MutVal characters = out.array();
-    out.push(characters, out.string("."));
-    out.set(complete, "triggerCharacters", characters);
-    out.set(complete, "resolveProvider", out.boolean(false));
-    out.set(capabilities, "completionProvider", complete);
 }
 
 void register_assist(Service& service, rpc::Dispatcher& dispatcher) {
@@ -459,9 +258,6 @@ void register_assist(Service& service, rpc::Dispatcher& dispatcher) {
                                  [&service](rpc::RequestContext& c, const ViewPtr& v) {
                                      return signature_help(service, c, v);
                                  });
-    service.add_document_request(
-        dispatcher, "textDocument/completion", Tier::syntax,
-        [&service](rpc::RequestContext& c, const ViewPtr& v) { return completion(service, c, v); });
 }
 
 } // namespace ulsp::lsp::detail

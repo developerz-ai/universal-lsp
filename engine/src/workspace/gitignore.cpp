@@ -271,7 +271,7 @@ std::string_view trim_trailing_spaces(std::string_view line) {
 }
 
 std::string read_or_empty(const fs::path& path) {
-    return path.empty() ? std::string() : read_text_if_exists(path).value_or(std::string());
+    return path.empty() ? std::string() : read_config_if_exists(path).value_or(std::string());
 }
 
 } // namespace

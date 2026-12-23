@@ -50,6 +50,10 @@ struct ResolvedFrame {
     /// The innermost definition containing the line (and the column, when
     /// the frame has one and the file is as indexed).
     std::optional<Row> symbol;
+    /// The path lies under the workspace root and no indexed file is there (an
+    /// ignored one, one of a language without a plugin): code of this
+    /// workspace the index knows nothing of, no library.
+    bool unindexed = false;
 };
 
 /// Paths are normalized first (`a/../b.ts` is `b.ts`); an absolute path under

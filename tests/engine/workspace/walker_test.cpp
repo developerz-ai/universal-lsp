@@ -1,5 +1,6 @@
 #include "../core/temp_dir.hpp"
 #include "engine/workspace/walker.hpp"
+#include "git_index_writer.hpp"
 
 #include <gtest/gtest.h>
 
@@ -31,14 +32,20 @@ std::vector<std::string> paths_of(const WalkResult& result) {
     return out;
 }
 
+std::vector<std::string> sorted(std::vector<std::string> paths) {
+    std::ranges::sort(paths); // tasks finish in any order
+    return paths;
+}
+
 struct Fixture {
     ulsp::test::TempDir dir;
     BackgroundPool pool{4};
     Config config;
+    TrackedFiles tracked;
     IgnoreLayer base{nullptr, {}};
 
     WalkResult run(std::string start = {}) {
-        return walk(WalkSpec{dir.path(), "", std::move(start), &base, &config}, pool);
+        return walk(WalkSpec{dir.path(), "", std::move(start), &base, &config, &tracked}, pool);
     }
 
     void file(const std::string& rel, const std::string& text = "x") {
@@ -154,6 +161,36 @@ TEST(EngineWalker, UnreadableDirectoryIsReportedAndSkipped) {
         << result.problems[0].reason;
 }
 
+TEST(EngineWalker, WhatGitTracksInADirectoryNamedLikeOutputIsWalked) {
+    Fixture fx;
+    fx.file("src/deps/b.ts");
+    fx.file("src/deps/new.ts"); // written since: git ignores nothing here
+    fx.file("deps/x.c");
+    fx.file("node_modules/lib/x.js");
+    fx.tracked = ulsp::test::tracked({"src/deps/b.ts", "node_modules/lib/x.js"});
+    const WalkResult result = fx.run();
+    EXPECT_EQ(paths_of(result), (std::vector<std::string>{"src/deps/b.ts", "src/deps/new.ts"}));
+    EXPECT_EQ(sorted(result.left_out), (std::vector<std::string>{"deps/", "node_modules/"}));
+}
+
+TEST(EngineWalker, OfAnIgnoredDirectoryOnlyWhatGitTracksIsWalked) {
+    Fixture fx;
+    fx.file(".gitignore", "out/\n*.gen.ts\n");
+    fx.file("out/kept/a.ts");
+    fx.file("out/kept/b.ts");
+    fx.file("out/kept/.gitignore", "!b.ts\n"); // git reads no ignore file in there
+    fx.file("out/log.ts");
+    fx.file("out/cache/c.ts");
+    fx.file("src/x.gen.ts");
+    fx.file("src/y.gen.ts");
+    fx.tracked = ulsp::test::tracked({"out/kept/a.ts", "src/x.gen.ts"});
+    const WalkResult result = fx.run();
+    EXPECT_EQ(paths_of(result),
+              (std::vector<std::string>{".gitignore", "out/kept/a.ts", "src/x.gen.ts"}));
+    EXPECT_EQ(result.dirs, (std::vector<std::string>{"", "out/", "out/kept/", "src/"}));
+    EXPECT_TRUE(result.left_out.empty()) << "git's rules, not ulsp's judgement";
+}
+
 TEST(EngineWalker, SubtreeWalkStartsBelowTheRoot) {
     Fixture fx;
     fx.file("a/x.c");
@@ -176,8 +213,9 @@ TEST(EngineWalker, ConfigIncludeAndExtensionsFilterFilesNotDirectories) {
 TEST(EngineWalker, MissingRootIsAProblemNotACrash) {
     BackgroundPool pool(1);
     const Config config;
+    const TrackedFiles tracked;
     const WalkResult result =
-        walk(WalkSpec{"/nonexistent/ulsp/walk/root", "", "", nullptr, &config}, pool);
+        walk(WalkSpec{"/nonexistent/ulsp/walk/root", "", "", nullptr, &config, &tracked}, pool);
     EXPECT_TRUE(result.files.empty());
     ASSERT_EQ(result.problems.size(), 1U);
 }
@@ -190,7 +228,8 @@ TEST(EngineWalker, StopTokenEndsTheWalkEarly) {
     std::stop_source stop;
     stop.request_stop();
     const WalkResult result =
-        walk(WalkSpec{fx.dir.path(), "", "", &fx.base, &fx.config}, fx.pool, stop.get_token());
+        walk(WalkSpec{fx.dir.path(), "", "", &fx.base, &fx.config, &fx.tracked}, fx.pool,
+             stop.get_token());
     EXPECT_TRUE(result.files.empty());
 }
 

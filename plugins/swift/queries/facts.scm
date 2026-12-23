@@ -94,6 +94,31 @@
   target: (directly_assignable_expression
     (navigation_expression
       suffix: (navigation_suffix suffix: (simple_identifier) @name)))) @reference.write
+; `total = 1`, without `self`: none where a local has the name, nor for `_ = f()`.
+(assignment
+  target: (directly_assignable_expression
+    . (simple_identifier) @name @reference.write @reference.local .)
+  (#not-eq? @name "_"))
+; A name where a value stands: a property, a constant, a function handed on, the type of
+; `Item.top`; `.red` is a member of whatever type is wanted there. None where a parameter
+; or a local has the name, nor for what no one declares: `$0`, `_`, an accessor's `newValue`,
+; the `error` of a `catch`.
+((simple_identifier) @name @reference.read @reference.local
+  (#not-any-of? @name "$0" "$1" "$2" "$3" "_" "newValue" "oldValue" "error")
+  (#not-has-parent? @name
+    navigation_suffix value_argument_label parameter lambda_parameter identifier call_suffix
+    constructor_suffix tuple_expression tuple_type_item enum_type_parameters directive
+    attribute macro_declaration macro_invocation operator_declaration
+    precedence_group_declaration precedence_group_attribute
+    deprecated_operator_declaration_body inheritance_constraint equality_constraint
+    value_parameter_pack))
+((simple_identifier) @name @reference.read @reference.local
+  (#eq? @name "error")
+  (#not-has-parent? @name navigation_suffix value_argument_label parameter tuple_expression)
+  (#not-has-ancestor? @name catch_block))
+(tuple_expression value: (simple_identifier) @name @reference.read @reference.local)
+; A local of the name is what is called, not a function elsewhere.
+(call_expression . (simple_identifier) @reference.local . (call_suffix))
 ; Arrays and dictionaries are values: writing an element writes the property
 ; (`self.lines[0] = l`, `o.totals["a", default: 0] += l`, `self.cube[0][1][2] = l`).
 ; A subscript and a call are one node; only a subscript (`[`) can be assigned.

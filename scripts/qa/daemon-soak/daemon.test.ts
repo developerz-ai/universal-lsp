@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { scratchDir } from '../../lib/scratch.ts';
@@ -64,5 +65,29 @@ describe('the soak daemon', () => {
     const d = new SoakDaemon(join(scratch.dir, 'd'));
     expect(d.owns(process.pid)).toBe(false);
     expect(() => d.kill(process.pid)).toThrow('not a daemon this soak started');
+  });
+
+  it('sets its limits in the names the installed release reads, and only those', () => {
+    using scratch = scratchDir('ulsp-qa-limits-');
+    const bin = join(scratch.dir, 'ulsp');
+    writeFileSync(bin, '');
+    const d = new SoakDaemon(join(scratch.dir, 'd'), 240_000);
+    const limits = () => Object.entries(d.env).filter(([name]) => /IDLE/.test(name));
+    d.install(bin, '0.7.0');
+    expect(limits()).toEqual([
+      ['ULSP_WORKSPACE_IDLE_MS', '240000'],
+      ['ULSP_DAEMON_IDLE_EXIT_MS', '600000'],
+    ]);
+    // 1.0 refuses to start with a name of 0.x set: an upgrade leaves none behind.
+    for (const release of [undefined, '1.0.0']) {
+      d.install(bin, release);
+      expect(limits()).toEqual([
+        ['ULSP_WORKSPACE_IDLE', '240000ms'],
+        ['ULSP_DAEMON_IDLE_EXIT', '10m'],
+      ]);
+    }
+    const plain = new SoakDaemon(join(scratch.dir, 'p'));
+    plain.install(bin);
+    expect(Object.keys(plain.env).filter((name) => /IDLE/.test(name))).toEqual([]);
   });
 });

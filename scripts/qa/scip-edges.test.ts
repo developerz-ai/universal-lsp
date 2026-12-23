@@ -73,6 +73,20 @@ describe('scoreEdges', () => {
     expect(wrong[0]?.example).toContain('b.ts:3 use -> f a.ts:4, SCIP b.ts:1');
   });
 
+  it('tells a reader of each edge what SCIP does not confirm, and has no `opinion` but for C++', () => {
+    const { scores, wrong } = score([edge(3, 1), edge(2, 1), edge(3, 0)]);
+    expect(scores.certain.opinion).toBeNull();
+    expect(wrong.map((w) => [w.id, w.silent, w.macroText])).toEqual([
+      ['b.ts:1 use -calls-> function f a.ts:4', false, false],
+      ['b.ts:6 h -calls-> class C a.ts:1', true, false],
+    ]);
+    expect(wrong[0]?.text).toEqual([
+      'b.ts:1 | export function use(f) {',
+      'b.ts:3 | f()',
+      'target a.ts:4 | export function f() {}',
+    ]);
+  });
+
   it('moves a constructor call in adjusted only, and counts the rule', () => {
     const { scores } = score([edge(2, 0, 'instantiates')]);
     expect(scores.certain.raw.right).toBe(0);

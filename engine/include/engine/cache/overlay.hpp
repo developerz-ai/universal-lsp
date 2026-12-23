@@ -1,6 +1,6 @@
-// A stacked index (Glean-style): an immutable base checkpoint — the main
-// checkout's cache for a linked worktree, a snapshot for review-at-sha — under
-// a workspace that starts from it. The base is read-only: its facts answer
+// A stacked index (Glean-style): an immutable base checkpoint — another checkout's
+// cache for a worktree, a snapshot for review-at-sha — under a workspace that starts
+// from it. The base is read-only: its facts answer
 // lookups for unchanged content, its file table and records seed the first
 // sync, and the workspace's own checkpoints store only the delta.
 #ifndef ULSP_ENGINE_CACHE_OVERLAY_HPP
@@ -48,9 +48,14 @@ private:
     LoadedCheckpoint checkpoint_;
 };
 
-/// The base a workspace overlays by default: for a linked git worktree, its
-/// main checkout's cache directory when that holds a checkpoint. nullopt
-/// otherwise (plain checkout, no main cache yet).
+/// The base a workspace without an index of its own starts from: the cache directory of
+/// the nearest checkout of the same repository that has a complete index of the same
+/// directory. Nearest: at the same commit, then the main checkout, then the index
+/// written last, then by path. nullopt when there is none.
+///
+/// A linked worktree's index that itself lies over a base is not one: every worktree
+/// stands on the same index, not on each other in a chain, and two can never stand on
+/// one another.
 std::optional<std::filesystem::path> default_base_dir(const std::filesystem::path& root,
                                                       const CacheEnv& env);
 

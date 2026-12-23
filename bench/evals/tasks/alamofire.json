@@ -1,0 +1,81 @@
+{
+  "name": "alamofire",
+  "repo": "alamofire@513364f870f6",
+  "tasks": [
+    {
+      "id": "concept-retry",
+      "kind": "concept",
+      "query": "how does it decide if a failed request should be retried",
+      "grep": "[Rr]etry",
+      "expect": [
+        "Source/Features/RetryPolicy.swift",
+        "open func shouldRetry(request: Request, dueTo error: any Error) -> Bool"
+      ]
+    },
+    {
+      "id": "concept-refresh-loop",
+      "kind": "concept",
+      "query": "what stops the access token from being refreshed over and over",
+      "grep": "[Rr]efresh",
+      "expect": [
+        "Source/Features/AuthenticationInterceptor.swift",
+        "private func isRefreshExcessive(insideLock mutableState: inout MutableState) -> Bool"
+      ]
+    },
+    {
+      "id": "topic-pinning",
+      "kind": "concept",
+      "query": "certificate pinning",
+      "grep": "[Pp]inn",
+      "expect": [
+        "Source/Features/ServerTrustEvaluation.swift",
+        "public final class PinnedCertificatesTrustEvaluator"
+      ]
+    },
+    {
+      "id": "concept-mime-type",
+      "kind": "concept",
+      "query": "how is the mime type of an uploaded file chosen",
+      "grep": "[Mm]ime",
+      "expect": [
+        "Source/Features/MultipartFormData.swift",
+        "private func mimeType(forPathExtension pathExtension: String) -> String"
+      ]
+    },
+    {
+      "id": "topic-reachability",
+      "kind": "concept",
+      "query": "network reachability",
+      "grep": "[Rr]eachab",
+      "expect": [
+        "Source/Features/NetworkReachabilityManager.swift",
+        "open class NetworkReachabilityManager"
+      ]
+    },
+    {
+      "id": "concept-resume-download",
+      "kind": "concept",
+      "query": "how does a cancelled download continue where it stopped",
+      "grep": "[Rr]esum",
+      "expect": ["Source/Core/Session.swift", "open func download(resumingWith data: Data,"]
+    },
+    {
+      "id": "concept-curl",
+      "kind": "concept",
+      "query": "how can I see a request as a curl command",
+      "grep": "[Cc][Uu][Rr][Ll]",
+      "expect": ["Source/Core/Request.swift", "public func cURLDescription() -> String {"]
+    },
+    {
+      "id": "callers-retry-or-finish",
+      "kind": "callers",
+      "query": "retryOrFinish",
+      "grep": "retryOrFinish",
+      "expect": [
+        "Source/Core/Request.swift",
+        "func retryOrFinish(error: AFError?)",
+        "Source/Core/UploadRequest.swift"
+      ]
+    }
+  ]
+}

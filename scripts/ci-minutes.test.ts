@@ -211,10 +211,10 @@ describe('ci minutes', () => {
       job('CI', 'Build + test (gcc)', '2026-12-01T10:00:00Z', '2026-12-01T10:08:10Z'),
       job('CI', 'Build + test (gcc)', '2026-12-02T10:00:00Z', '2026-12-02T10:00:05Z'),
       job('CI', 'Aggregate CI', '2026-12-02T10:00:00Z', '2026-12-02T10:00:01Z'),
-      job('Nightly QA', 'Soak (10 min)', '2026-12-02T03:00:00Z', '2026-12-02T03:14:00Z'),
+      job('Rust truth', 'Score', '2026-12-02T03:00:00Z', '2026-12-02T03:14:00Z'),
     ]);
     expect(rows).toEqual([
-      { workflow: 'Nightly QA', job: 'Soak (10 min)', runs: 1, minutes: 14 },
+      { workflow: 'Rust truth', job: 'Score', runs: 1, minutes: 14 },
       { workflow: 'CI', job: 'Build + test (gcc)', runs: 2, minutes: 10 },
       { workflow: 'CI', job: 'Aggregate CI', runs: 1, minutes: 1 },
     ]);

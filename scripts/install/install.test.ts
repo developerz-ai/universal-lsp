@@ -1,5 +1,14 @@
-import { afterAll, describe, expect, it } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,6 +19,9 @@ import { REPO_ROOT } from '../lib/git.ts';
  * install.sh against a local release server: the happy path, the refusals, and
  * the URL layout. The server is in this process, so the script is spawned async.
  */
+// Each test starts dozens of processes: on a loaded machine that is over bun's five seconds.
+setDefaultTimeout(60_000);
+
 const SCRIPT = join(REPO_ROOT, 'scripts/install/install.sh');
 const work = mkdtempSync(join(tmpdir(), 'ulsp-install-'));
 
@@ -18,12 +30,16 @@ const arch = { x64: 'x64', arm64: 'arm64' }[process.arch as string];
 const target = `${os}-${arch}`;
 const asset = `ulsp-${target}.tar.gz`;
 
-/** A release directory: the tarball plus SHA256SUMS, optionally tampered. */
-async function release(name: string, sums: (real: string) => string): Promise<string> {
+/** A release directory: the tarball plus SHA256SUMS, optionally tampered, of a `binary` in sh. */
+async function release(
+  name: string,
+  sums: (real: string) => string,
+  binary = 'echo 0.0.1',
+): Promise<string> {
   const dir = join(work, name);
   const stage = join(dir, 'stage', `ulsp-${target}`, 'bin');
   mkdirSync(stage, { recursive: true });
-  writeFileSync(join(stage, 'ulsp'), '#!/bin/sh\necho 0.0.1\n');
+  writeFileSync(join(stage, 'ulsp'), `#!/bin/sh\n${binary}\n`);
   chmodSync(join(stage, 'ulsp'), 0o755);
   const tar = await run(['tar', '-czf', join(dir, asset), `ulsp-${target}`], join(dir, 'stage'));
   expect(tar.code).toBe(0);
@@ -56,19 +72,51 @@ afterAll(() => {
 });
 const base = `http://127.0.0.1:${server.port}/releases`;
 
-/** A PATH directory holding a fake `minisign` that exits with `code`. */
-function fakeMinisign(code: number): string {
+/** A PATH directory holding these commands, each a line of sh. */
+function fakeCommands(commands: Record<string, string>): string {
   const dir = mkdtempSync(join(work, 'fakebin-'));
-  writeFileSync(join(dir, 'minisign'), `#!/bin/sh\necho "$@" > "${dir}/args"\nexit ${code}\n`);
-  chmodSync(join(dir, 'minisign'), 0o755);
+  for (const [name, body] of Object.entries(commands)) {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body.replaceAll('$DIR', dir)}\n`);
+    chmodSync(join(dir, name), 0o755);
+  }
   return dir;
 }
 
-async function install(dir: string, args: string[], pathPrefix?: string) {
+/** A PATH directory holding a fake `minisign`: the trusted comment it prints, its exit code. */
+const fakeMinisign = (code: number, comment = 'ulsp v0.0.1 SHA256SUMS'): string =>
+  fakeCommands({ minisign: `echo "$@" > "$DIR/args"; echo '${comment}'; exit ${code}` });
+
+/** A PATH directory that makes this host look like a Mac on Apple silicon at `version`. */
+const fakeMac = (version: string): string =>
+  fakeCommands({
+    uname: 'case "$1" in -s) echo Darwin ;; *) echo arm64 ;; esac',
+    sw_vers: `echo ${version}`,
+    sysctl: 'echo 0',
+  });
+
+/** What install.sh runs, but no curl: a PATH on which it takes `wget`, a line of sh. */
+function onlyWget(wget: string): string {
+  const dir = fakeCommands({ wget });
+  const tools =
+    'awk cat chmod cp cut grep gzip ls mkdir mktemp mv rm sh sha256sum shasum tar uname';
+  for (const tool of [...tools.split(' '), 'sw_vers', 'sysctl']) {
+    const path = Bun.which(tool);
+    if (path) symlinkSync(path, join(dir, tool));
+  }
+  return dir;
+}
+
+async function install(
+  dir: string,
+  args: string[],
+  pathPrefix?: string,
+  extra: Record<string, string> = {},
+) {
   served = dir;
   requested.length = 0;
   const prefix = join(dir, 'prefix');
-  const env = { ...process.env, PATH: [pathPrefix, process.env.PATH].filter(Boolean).join(':') };
+  const PATH = [pathPrefix, process.env.PATH].filter(Boolean).join(':');
+  const env: Record<string, string | undefined> = { ...process.env, PATH, ...extra };
   delete env.ULSP_INSTALL_BASE_URL;
   const proc = Bun.spawn(['sh', SCRIPT, '--base-url', base, '--prefix', prefix, ...args], {
     env,
@@ -116,7 +164,26 @@ describe('install.sh', () => {
     expect(ran).toMatchObject({ code: 0, stdout: '0.0.1\n' });
     expect(res.stdout).toContain(`installed 0.0.1 to ${res.bin}`);
     expect(res.stdout).toContain('is not on PATH');
+    // By its path: the name finds nothing yet, or another one.
+    expect(res.stdout).toContain(
+      `next, tell your agent about it: ${res.bin} install --client claude`,
+    );
+    expect(res.stdout).toEndWith(`then, in a repository: ${res.bin} init\n`);
+    expect(res.stdout).toContain('the release signature was not checked');
     expect(existsSync(join(dir, 'prefix', 'bin', '.ulsp.new'))).toBe(false);
+  });
+
+  it('refuses a macOS older than the binary is built for, before it downloads anything', async () => {
+    const dir = await release('old-mac', (real) => real);
+    const refused = await install(dir, [], fakeMac('14.7.1'));
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('macOS 14.7.1 is too old: ulsp needs macOS 15 or later');
+    expect(requested).toEqual([]);
+    // New enough, or not to be told: on to the download.
+    for (const version of ['15.0', '26.1', '']) {
+      await install(dir, [], fakeMac(version));
+      expect(requested[0]).toBe('/releases/latest/download/ulsp-darwin-arm64.tar.gz');
+    }
   });
 
   it('uses the pinned tag layout for --version, with or without the v', async () => {
@@ -147,6 +214,124 @@ describe('install.sh', () => {
     expect(existsSync(res.bin)).toBe(false);
   });
 
+  it('refuses the signature of another release than the one asked for', async () => {
+    const dir = await release('replayed', (real) => real);
+    const res = await install(dir, ['--version', 'v0.0.2'], fakeMinisign(0));
+    expect(res.code).not.toBe(0);
+    expect(res.stderr).toContain("the signature of v0.0.2 is for 'ulsp v0.0.1 SHA256SUMS'");
+    expect(existsSync(res.bin)).toBe(false);
+  });
+
+  it('lets no redirect leave https when the releases are on it', async () => {
+    const curl = fakeCommands({ curl: 'echo "$@" >> "$DIR/args"; exit 22' });
+    await install(work, ['--base-url', 'https://example.test/releases'], curl);
+    expect(await Bun.file(join(curl, 'args')).text()).toContain('--proto =https --retry');
+  });
+
+  it('says what to do next, by name when the name is the ulsp it installed', async () => {
+    const dir = await release('on-path', (real) => real);
+    const bin = join(dir, 'prefix', 'bin');
+    // An earlier directory may hold a link to it: that is the same one.
+    const links = fakeCommands({});
+    symlinkSync(join(bin, 'ulsp'), join(links, 'ulsp'));
+    for (const path of [bin, `${links}:${bin}`]) {
+      const res = await install(dir, [], `${fakeMinisign(0)}:${path}`);
+      expect(res).toMatchObject({ code: 0, stderr: '' });
+      expect(res.stdout).not.toContain('PATH');
+      expect(res.stdout).toContain('about it: ulsp install --client claude (ulsp install --help');
+      expect(res.stdout).toEndWith('then, in a repository: ulsp init\n');
+    }
+  });
+
+  it('warns that another ulsp is earlier on PATH, naming both', async () => {
+    const dir = await release('shadowed', (real) => real);
+    const bin = join(dir, 'prefix', 'bin');
+    const older = fakeCommands({ ulsp: 'echo 0.0.0' });
+    const res = await install(dir, [], `${fakeMinisign(0)}:${older}:${bin}`);
+    expect(res.code).toBe(0);
+    expect(res.stderr).toContain(`'ulsp' runs ${older}/ulsp, which is before ${bin}/ulsp on PATH`);
+    expect(res.stdout).toContain(`about it: ${bin}/ulsp install --client claude`);
+  });
+
+  it.each(['wget', 'busybox wget'])('downloads with %s where there is no curl', async (wget) => {
+    const [tool = '', ...applet] = wget.split(' ');
+    const path = Bun.which(tool);
+    if (!path) {
+      console.warn(`install.test: no ${tool}; install.sh is not run with it (CI has it)`);
+      return;
+    }
+    const dir = await release(`with-${tool}`, (real) => real);
+    const PATH = onlyWget(`exec ${[path, ...applet].join(' ')} "$@"`);
+    const res = await install(dir, [], undefined, { PATH });
+    expect(res).toMatchObject({ code: 0, stderr: '' });
+    expect(res.stdout).toContain(`installed 0.0.1 to ${res.bin}`);
+    // And what it says when a download fails is not lost.
+    const missing = await install(work, [], undefined, { PATH });
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toMatch(/404[\s\S]*download failed: /);
+  });
+
+  it.skipIf(!Bun.which('openssl') || !Bun.which('wget'))(
+    'takes no download wget was redirected to http for',
+    async () => {
+      const dir = await release('downgraded', (real) => real);
+      const [key, cert] = [join(work, 'key.pem'), join(work, 'cert.pem')];
+      const request = 'req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=127.0.0.1';
+      const names = ['-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', key, '-out', cert];
+      expect((await run(['openssl', ...request.split(' '), ...names])).code).toBe(0);
+      const tls = { key: Bun.file(key), cert: Bun.file(cert) };
+      let to = '';
+      const secure = Bun.serve({
+        port: 0,
+        hostname: '127.0.0.1',
+        tls,
+        fetch: (req) => {
+          const { pathname } = new URL(req.url);
+          if (to && !pathname.startsWith('/there')) {
+            return Response.redirect(`${to}/there${pathname}`, 302);
+          }
+          return new Response(Bun.file(join(dir, pathname.split('/').at(-1) ?? '')));
+        },
+      });
+      const here = `https://127.0.0.1:${secure.port}`;
+      const PATH = onlyWget(`exec ${Bun.which('wget')} "$@"`);
+      const from = () =>
+        install(dir, ['--base-url', here], undefined, { PATH, SSL_CERT_FILE: cert });
+      try {
+        to = here;
+        expect(await from()).toMatchObject({ code: 0, stderr: '' });
+        rmSync(join(dir, 'prefix'), { recursive: true });
+        to = `http://127.0.0.1:${server.port}`;
+        const res = await from();
+        expect(res.code).toBe(1);
+        expect(res.stderr).toContain(`${asset} redirects from https to http`);
+        expect(existsSync(res.bin)).toBe(false);
+      } finally {
+        secure.stop(true);
+      }
+    },
+  );
+
+  // `curl | sh` runs what has arrived. Cut anywhere, it must do nothing at all, and say so.
+  it('does nothing when its own download was cut short', async () => {
+    const dir = await release('cut', (real) => real);
+    const whole = await Bun.file(SCRIPT).text();
+    for (const at of [whole.lastIndexOf('}'), whole.indexOf('chmod 755')]) {
+      const cut = join(work, `cut-${at}.sh`);
+      writeFileSync(cut, whole.slice(0, at));
+      requested.length = 0;
+      served = dir;
+      const prefix = join(work, `cut-prefix-${at}`);
+      const proc = Bun.spawn(['sh', cut, '--base-url', base, '--prefix', prefix], {
+        stdout: 'ignore',
+        stderr: 'ignore',
+      });
+      expect(await proc.exited).not.toBe(0);
+      expect(requested).toEqual([]);
+      expect(existsSync(prefix)).toBe(false);
+    }
+  });
+
   it('refuses a tampered checksum and installs nothing', async () => {
     const dir = await release('tampered', (real) =>
       real.replace(/^[0-9a-f]/, (c) => (c === 'a' ? 'b' : 'a')),
@@ -155,6 +340,26 @@ describe('install.sh', () => {
     expect(res.code).not.toBe(0);
     expect(res.stderr).toContain('checksum mismatch');
     expect(existsSync(res.bin)).toBe(false);
+  });
+
+  // A CPU without x86-64-v2 kills it (132, SIGILL); an old macOS cannot load it; and one that
+  // starts and says nothing is no ulsp.
+  it.each([
+    ['exit 132', 'exit 132: this CPU lacks x86-64-v2, or another instruction the release needs'],
+    ['echo "dyld: Symbol not found" >&2; exit 134', 'exit 134'],
+    ['exit 0', 'exit 0 and printed no version'],
+  ])('keeps the ulsp that works when the new one cannot run: %s', async (binary, reason) => {
+    const dir = await release(`cannot-run-${binary.length}`, (real) => real, binary);
+    const bin = join(dir, 'prefix', 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'ulsp'), 'the one that works');
+    const res = await install(dir, [], fakeMinisign(0));
+    expect(res.code).toBe(1);
+    expect(res.stderr).toContain(`does not run here (${reason}`);
+    expect(res.stderr).toContain(`nothing in ${bin} was changed`);
+    expect(res.stdout).not.toContain('installed');
+    expect(await Bun.file(join(bin, 'ulsp')).text()).toBe('the one that works');
+    expect(readdirSync(bin)).toEqual(['ulsp']);
   });
 
   it('refuses when SHA256SUMS has no line for the asset', async () => {
@@ -169,5 +374,69 @@ describe('install.sh', () => {
     const res = await install(work, ['--frobnicate']);
     expect(res.code).not.toBe(0);
     expect(res.stderr).toContain("unknown argument '--frobnicate'");
+  });
+});
+
+// PowerShell runs on Linux too, and CI's runners have it: a `.exe` that is a line of sh stands
+// for the binary. Where it is missing this says so, as the shellcheck test does.
+const hasPwsh = (await has('pwsh')) && (await has('zip'));
+if (!hasPwsh) console.warn('install.test: no pwsh and zip; install.ps1 is not run (CI has them)');
+
+describe.skipIf(!hasPwsh)('install.ps1', () => {
+  const zip = 'ulsp-windows-x64.zip';
+
+  /** Runs it against a release of `binary`, over a prefix that holds a working ulsp.exe. */
+  async function installPs(name: string, binary: string, path = '') {
+    const dir = join(work, name);
+    const stage = join(dir, 'ulsp-windows-x64', 'bin');
+    const bin = join(dir, 'prefix', 'bin');
+    for (const path of [stage, bin]) mkdirSync(path, { recursive: true });
+    writeFileSync(join(stage, 'ulsp.exe'), `#!/bin/sh\n${binary}\n`);
+    chmodSync(join(stage, 'ulsp.exe'), 0o755);
+    expect((await run(['zip', '-qr', zip, 'ulsp-windows-x64'], dir)).code).toBe(0);
+    const bytes = await Bun.file(join(dir, zip)).arrayBuffer();
+    const hash = new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
+    writeFileSync(join(dir, 'SHA256SUMS'), `${hash}  ${zip}\n`);
+    writeFileSync(join(bin, 'ulsp.exe'), 'the one that works');
+    served = dir;
+    const script = join(REPO_ROOT, 'scripts/install/install.ps1');
+    const args = ['-BaseUrl', base, '-Prefix', join(dir, 'prefix')];
+    const res = await run(
+      ['pwsh', '-NoProfile', '-NonInteractive', '-File', script, ...args],
+      undefined,
+      {
+        ...process.env,
+        PATH: [path, process.env.PATH].filter(Boolean).join(':'),
+        NO_COLOR: '1',
+        POWERSHELL_TELEMETRY_OPTOUT: '1',
+      },
+    );
+    const kept = await Bun.file(join(bin, 'ulsp.exe')).text();
+    return { ...res, kept, files: readdirSync(bin), exe: join(bin, 'ulsp.exe') };
+  }
+
+  it('installs a binary that prints its version', async () => {
+    const res = await installPs('ps-ok', 'echo 0.0.1');
+    expect(res.stderr).toBe('');
+    expect(res.stdout).toContain('installed 0.0.1 to ');
+    expect(res.stdout).toContain(`tell your agent about it: ${res.exe} install --client claude`);
+    expect(res.stdout).toEndWith(`then, in a repository: ${res.exe} init\n`);
+    expect(res).toMatchObject({ code: 0, kept: '#!/bin/sh\necho 0.0.1\n', files: ['ulsp.exe'] });
+  });
+
+  it('warns that another ulsp is found first, naming both', async () => {
+    const older = fakeCommands({ ulsp: 'echo 0.0.0' });
+    const res = await installPs('ps-shadowed', 'echo 0.0.1', older);
+    expect(res.code).toBe(0);
+    const said = (res.stdout + res.stderr).replace(/\s+/g, ' ');
+    expect(said).toContain(`'ulsp' runs ${older}/ulsp, which is before ${res.exe} on PATH`);
+  });
+
+  it('keeps the ulsp that works when the new one cannot run', async () => {
+    const res = await installPs('ps-cannot-run', 'exit 29');
+    // The error view wraps, each line behind a bar.
+    expect(res.stderr.replace(/[\s|]+/g, ' ')).toContain('does not run here, exit 29 (0x0000001D)');
+    expect(res.stdout).not.toContain('installed');
+    expect(res).toMatchObject({ code: 1, kept: 'the one that works', files: ['ulsp.exe'] });
   });
 });

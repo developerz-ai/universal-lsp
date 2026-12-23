@@ -1,0 +1,72 @@
+{
+  "name": "zod",
+  "repo": "zod@b500a2ee9513",
+  "tasks": [
+    {
+      "id": "concept-error-text",
+      "kind": "concept",
+      "query": "where does the text of an error message come from",
+      "grep": "[Mm]essage",
+      "expect": ["packages/zod/src/v4/core/util.ts", "export function finalizeIssue("]
+    },
+    {
+      "id": "concept-union-option",
+      "kind": "concept",
+      "query": "how does a union pick the option that matches",
+      "grep": "[Uu]nion",
+      "expect": ["packages/zod/src/v4/core/schemas.ts", "function handleUnionResults("]
+    },
+    {
+      "id": "concept-to-json-schema",
+      "kind": "concept",
+      "query": "how do I turn a schema into json schema",
+      "grep": "[Jj][Ss][Oo][Nn]_?[Ss]chema",
+      "expect": [
+        "packages/zod/src/v4/core/json-schema-processors.ts",
+        "export function toJSONSchema"
+      ]
+    },
+    {
+      "id": "concept-extra-keys",
+      "kind": "concept",
+      "query": "what happens to keys the object does not know",
+      "grep": "[Uu]nrecognized|[Uu]nknown",
+      "expect": ["packages/zod/src/v4/core/schemas.ts", "function handleCatchall("]
+    },
+    {
+      "id": "concept-default-value",
+      "kind": "concept",
+      "query": "when is a default value filled in",
+      "grep": "[Dd]efault",
+      "expect": [
+        "packages/zod/src/v4/core/schemas.ts",
+        "function handleDefaultResult(payload: ParsePayload, def: $ZodDefaultDef)"
+      ]
+    },
+    {
+      "id": "topic-email",
+      "kind": "concept",
+      "query": "email validation",
+      "grep": "[Ee]mail",
+      "expect": ["packages/zod/src/v4/core/schemas.ts", "export const $ZodEmail"]
+    },
+    {
+      "id": "concept-readable-errors",
+      "kind": "concept",
+      "query": "how can I print errors so that a person can read them",
+      "grep": "[Ee]rror",
+      "expect": ["packages/zod/src/v4/core/errors.ts", "export function prettifyError("]
+    },
+    {
+      "id": "callers-prefix-issues",
+      "kind": "callers",
+      "query": "prefixIssues",
+      "grep": "prefixIssues",
+      "expect": [
+        "packages/zod/src/v4/core/util.ts",
+        "export function prefixIssues(",
+        "packages/zod/src/v4/core/schemas.ts"
+      ]
+    }
+  ]
+}

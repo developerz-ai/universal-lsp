@@ -1,4 +1,4 @@
--- The official Luau plugin (Roblox, Lune). Level: T1+tags (ADR 0005):
+-- The official Luau plugin (Roblox, Lune). Tier: syntax (ADR 0005):
 -- highlights, folds, outline, and definitions/references from
 -- queries/tags.scm (authored here: the grammar ships no tags.scm). `.lua`
 -- belongs to the Lua plugin; this one serves `.luau`. A string require
@@ -7,7 +7,7 @@
 return {
   name = "luau",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Luau",
 
   languages = {
@@ -34,15 +34,8 @@ return {
   },
 
   imports = {
-    calls = { "require" },
     resolvers = {
       { kind = "relative", suffixes = { ".luau", ".lua", "/init.luau", "/init.lua" } },
     },
-  },
-
-  -- TestEZ / jest-lua.
-  test_markers = {
-    files = { "**/*.spec.luau", "**/*.test.luau", "tests/**/*.luau" },
-    calls = { "describe", "it", "test" },
   },
 }

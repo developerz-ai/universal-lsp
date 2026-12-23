@@ -24,8 +24,11 @@
 
 namespace ulsp::analysis::extract::detail {
 
+/// Whether `struct S` is `S` (C++), or another name (C): `struct:S`, extract::kTag.
+enum class Tags : std::uint8_t { dropped, apart };
+
 /// A type as written.
-std::string cpp_type_text(std::string_view written);
+std::string cpp_type_text(std::string_view written, Tags tags = Tags::dropped);
 
 std::string cpp_expression(TSNode node, std::string_view source);
 
@@ -45,7 +48,8 @@ struct CppDeclared {
 };
 
 /// `type`: the declaration's `type` field, or null.
-CppDeclared cpp_declared(TSNode type, TSNode declarator, std::string_view source);
+CppDeclared cpp_declared(TSNode type, TSNode declarator, std::string_view source,
+                         Tags tags = Tags::dropped);
 
 } // namespace ulsp::analysis::extract::detail
 

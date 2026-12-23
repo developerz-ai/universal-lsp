@@ -1,5 +1,6 @@
 #include "install/plugin_stage.hpp"
 
+#include "analysis/parse/plugin_languages.hpp"
 #include "engine/core/error.hpp"
 #include "engine/plugin/lockfile.hpp"
 #include "engine/update/archive.hpp"
@@ -81,7 +82,7 @@ Fetched fetch_tree(const PluginEnv& env, const std::string& git, const std::stri
 }
 
 // `fetched` is a parameter, not a member: its file buffers die with this call.
-Staged::Staged(const PluginEnv& env, std::string origin, Fetched fetched)
+Staged::Staged(const PluginEnv& env, std::string origin, Fetched fetched, OtherEngine other)
     : origin_(std::move(origin)), commit_(std::move(fetched.commit)),
       content_(std::move(fetched.content)), staging_(created_dir(env.store), ".stage-"),
       tree_(staging_.path() / "tree") {
@@ -102,18 +103,30 @@ Staged::Staged(const PluginEnv& env, std::string origin, Fetched fetched)
                                    "this filesystem cannot hold the plugin's file names apart; "
                                    "report the plugin's file list");
     }
+    // Name the source, not a staging directory that is about to vanish.
+    const auto from_origin = [this](std::string text) {
+        replace_all(text, tree_.generic_string(), origin_);
+        return text;
+    };
     try {
         report_ = plugin::check_plugin_dir(tree_, env.options);
         plugin_ = plugin::load_plugin_dir(tree_, env.options);
-    } catch (const core::PluginError& e) {
-        // Name the source, not a staging directory that is about to vanish.
-        std::string where = e.seam();
-        std::string problem = e.problem();
-        replace_all(where, tree_.generic_string(), origin_);
-        replace_all(problem, tree_.generic_string(), origin_);
-        throw core::PluginError(where, problem, e.fix());
+        plugin_->origin = origin_;
+        analysis::parse::check_queries(*plugin_);
+    } catch (const plugin::EngineRefused& e) {
+        refused_.emplace(from_origin(e.seam()), from_origin(e.problem()), e.fix());
+        if (other == OtherEngine::refuse) {
+            throw plugin::EngineRefused(*refused_);
+        }
+    } catch (const core::Error& e) {
+        if (e.code() == core::ErrorCode::config) { // a query's: it names the language alone
+            throw core::PluginError(origin_, e.problem(), e.fix());
+        }
+        if (e.code() != core::ErrorCode::plugin) {
+            throw;
+        }
+        throw core::PluginError(from_origin(e.seam()), from_origin(e.problem()), e.fix());
     }
-    plugin_->origin = origin_;
 }
 
 const plugin::Plugin& Staged::plugin() const {

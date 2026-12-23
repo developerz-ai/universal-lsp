@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #if !defined(_WIN32)
 #include <unistd.h>
@@ -132,41 +133,57 @@ TEST(EngineLog, CapBelowOneRecordIsAConfigError) {
 }
 
 #if !defined(_WIN32)
-TEST(EngineLog, AFullDiskIsAnIoErrorNotASilentDrop) {
+// What logs is in the middle of something else, often where nothing may throw.
+static_assert(noexcept(std::declval<Logger&>().log(LogLevel::error, std::string_view{})));
+
+TEST(EngineLog, AFullDiskCostsItsRecordsAndSaysSoOnceThereIsSpace) {
     if (!std::filesystem::exists("/dev/full")) {
         GTEST_SKIP() << "no /dev/full on this system";
     }
+    const TempDir dir;
     const FakeClock clock;
-    Logger log(LogConfig{.file = "/dev/full"}, clock);
-    EXPECT_THROW(log.log(LogLevel::error, "lost"), ulsp::core::IoError);
-    EXPECT_THROW(log.log(LogLevel::error, "lost again"), ulsp::core::IoError);
+    const auto file = dir.path() / "daemon.log";
+    std::filesystem::create_symlink("/dev/full", file);
+    Logger log(LogConfig{.file = file}, clock);
+    log.log(LogLevel::info, "one");
+    log.log(LogLevel::info, "two");
+    EXPECT_EQ(log.lost(), 2U);
+
+    std::filesystem::remove(file); // there is space again
+    log.log(LogLevel::info, "three");
+    log.log(LogLevel::info, "four");
+    EXPECT_EQ(log.lost(), 2U) << "how many there were stays to be read";
+    const std::string text = read(file);
+    EXPECT_EQ(std::ranges::count(text, '\n'), 3) << text;
+    EXPECT_LT(text.find("2 log records are missing here"), text.find("three")) << text;
+    EXPECT_NE(text.find("four"), std::string::npos) << text;
 }
 
-TEST(EngineLog, KeepZeroThatCannotRemoveTheLogIsAnIoError) {
+TEST(EngineLog, ALogThatCannotRotateTakesNothingPastItsCapUntilItCan) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root ignores directory permissions";
     }
-    const TempDir dir;
-    const FakeClock clock;
-    const auto locked = dir.path() / "locked";
-    std::filesystem::create_directory(locked);
-    Logger log(LogConfig{.file = locked / "daemon.log",
-                         .max_file_bytes = ulsp::core::min_log_file_bytes,
-                         .keep_rotated = 0},
-               clock);
-    using std::filesystem::perms;
-    std::filesystem::permissions(locked, perms::owner_read | perms::owner_exec);
-    bool threw = false;
-    for (int i = 0; i < 100 && !threw; ++i) {
-        try {
+    for (const unsigned keep : {0U, 2U}) {
+        const TempDir dir;
+        const FakeClock clock;
+        const auto locked = dir.path() / "locked";
+        const auto file = locked / "daemon.log";
+        std::filesystem::create_directory(locked);
+        Logger log(LogConfig{.file = file,
+                             .max_file_bytes = ulsp::core::min_log_file_bytes,
+                             .keep_rotated = keep},
+                   clock);
+        using std::filesystem::perms;
+        std::filesystem::permissions(locked, perms::owner_read | perms::owner_exec);
+        for (int i = 0; i < 100; ++i) {
             log.log(LogLevel::info, std::string(100, 'x'));
-        } catch (const ulsp::core::IoError&) {
-            threw = true;
         }
+        std::filesystem::permissions(locked, perms::owner_all);
+        EXPECT_GT(log.lost(), 0U) << keep;
+        EXPECT_LE(std::filesystem::file_size(file), ulsp::core::min_log_file_bytes) << keep;
+        log.log(LogLevel::info, "again");
+        EXPECT_NE(read(file).find("again"), std::string::npos) << keep;
     }
-    std::filesystem::permissions(locked, perms::owner_all);
-    EXPECT_TRUE(threw) << "rotation kept appending past the cap";
-    EXPECT_LE(std::filesystem::file_size(locked / "daemon.log"), ulsp::core::min_log_file_bytes);
 }
 #endif
 
@@ -216,7 +233,16 @@ TEST(EngineLog, ZeroCapIsAConfigError) {
                  ulsp::core::ConfigError);
 }
 
-TEST(EngineLog, UnopenableFileIsAnIoError) {
+TEST(EngineLog, ARecordCutShortDoesNotTakeTheNextWithIt) {
+    const TempDir dir;
+    const FakeClock clock;
+    const auto file = dir.path() / "daemon.log";
+    std::ofstream(file, std::ios::binary) << R"({"ts":"1970-01-01T00:0)";
+    Logger(LogConfig{.file = file}, clock).log(LogLevel::info, "next");
+    EXPECT_NE(read(file).find("T00:0\n{\"ts\":"), std::string::npos) << read(file);
+}
+
+TEST(EngineLog, AMissingDirectoryIsAnIoError) {
     const TempDir dir;
     const FakeClock clock;
     EXPECT_THROW(Logger(LogConfig{.file = dir.path() / "missing-dir" / "x.log"}, clock),

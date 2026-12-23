@@ -1,3 +1,5 @@
+#include "engine/cache/location.hpp"
+#include "engine/cache/usage.hpp"
 #include "engine/index/history.hpp"
 #include "exports_history_fixture.hpp"
 
@@ -46,15 +48,17 @@ TEST_F(ExportsHistory, CoChangeReadsOnlyFileLinesOfGitLog) {
     ASSERT_EQ(log.pairs.size(), 1U);
     EXPECT_EQ((log.pairs.at({std::string(utf8_path), "src/log.ts"})), 1U);
 
-#ifndef _WIN32
-    spit(repo() / "src/form\ffeed.ts", "export const f = 1;\n");
+    // No file with a control character in its name is indexed, and `\f` is one: not the
+    // letter of the file beside it.
+    spit(repo() / "src/formffeed.ts", "export const f = 1;\n");
     index_ = open();
     snap_ = index_->settle().snapshot;
+    ASSERT_TRUE(snap_->file_index("src/formffeed.ts"));
     const auto control = indexer::parse_cochange("\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n"
                                                  "\"src/form\\ffeed.ts\"\nsrc/log.ts\n"sv,
                                                  *snap_, "");
-    EXPECT_EQ(control.pairs.size(), 1U);
-#endif
+    EXPECT_EQ(control.commits, 1U);
+    EXPECT_TRUE(control.pairs.empty());
 
     // A file named like a header or a commit line is still a file.
     spit(repo() / "commit deadbeef notes.ts", "export const n = 1;\n");
@@ -133,6 +137,17 @@ TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
     EXPECT_NE(both.blame(handle("open_store")), nullptr);
     ASSERT_NE(both.blame(handle("serve")), nullptr);
     EXPECT_EQ(both.blame(handle("serve"))->commit, sha256);
+
+    // Since then another symbol came whose handle begins the same, or one went.
+    const auto full = snap_->symbols().key(indexer::resolve_symbol(*snap_, "serve")[0]).handle(32);
+    ASSERT_NE(both.blame(full.substr(0, 9)), nullptr);
+    EXPECT_EQ(both.blame(full.substr(0, 9))->commit, sha256);
+    auto longer = service;
+    longer[0].handle = full.substr(0, 9);
+    indexer::History::save(cache(), longer, "pkg/service.py");
+    const auto regrown = indexer::History::load(cache());
+    ASSERT_NE(regrown.blame(handle("serve")), nullptr);
+    EXPECT_EQ(regrown.blame(handle("serve"))->commit, sha256);
 }
 
 TEST_F(ExportsHistory, FoldedProfilesUseTheWholeParenthesizedLocation) {
@@ -207,6 +222,46 @@ TEST_F(ExportsHistory, ACorruptHistoryFileNamesTheIngestThatRewritesIt) {
     const auto shown = indexer::History::load(cache(), indexer::History::Part::blame)
                            .describe("#tab", "odd\tname\\x.py", "");
     EXPECT_NE(shown.find(" by A?B (c)"), std::string::npos) << shown;
+}
+
+// Every engine version has a cache directory of its own. The index in it is
+// built again from the source; what was piped in cannot be.
+TEST_F(ExportsHistory, AnUpgradeKeepsWhatWasPipedIn) {
+    const cache::CacheEnv env{(scratch_.path() / "xdg").string(), std::nullopt, std::nullopt};
+    const fs::path own = cache::cache_dir_for(repo(), env);
+    const auto beside = [&](std::string_view suffix) {
+        const auto name = cache::parse_cache_name(own.filename().string());
+        return own.parent_path() / (name.value().root + std::string(suffix));
+    };
+    const auto ingest = [&](const fs::path& dir, const char* author, cache::WallTime used,
+                            const fs::path& root) {
+        fs::create_directories(dir);
+        cache::write_usage(dir, fs::canonical(root), cache::root_identity(root).value(), used);
+        indexer::History::save(dir, {{"#h", "pkg/store.py", "open_store", author, 7, "c0"}},
+                               "pkg/store.py");
+    };
+    const auto author = [&] {
+        const auto h = indexer::History::load(own);
+        const auto* blame = h.blame("#h");
+        return blame == nullptr ? std::string() : blame->author;
+    };
+    using namespace std::chrono_literals;
+    const auto now = std::chrono::system_clock::now();
+    ingest(beside(""), "older", now - 48h, repo());
+    ingest(beside("-0.9.9-f1"), "newer", now - 1h, repo());
+    const fs::path elsewhere = scratch_.path() / "elsewhere";
+    fs::create_directories(elsewhere);
+    ingest(beside("-0.9.8-f1"), "another tree's", now, elsewhere);
+    fs::create_directories(beside("-0.9.7-f1")); // it never ingested anything
+
+    { const auto index = open(options(own)); }
+    EXPECT_EQ(author(), "newer");
+
+    // Its own history, once there is any, is never replaced.
+    indexer::History::save(own, {{"#h", "pkg/store.py", "open_store", "own", 9, "c1"}},
+                           "pkg/store.py");
+    { const auto index = open(options(own)); }
+    EXPECT_EQ(author(), "own");
 }
 
 } // namespace

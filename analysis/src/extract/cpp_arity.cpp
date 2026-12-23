@@ -22,6 +22,8 @@ TSNode last_name(TSNode node) {
         } else if (kind == "qualified_identifier" || kind == "template_function" ||
                    kind == "template_method") {
             node = field_of(node, Field::name);
+        } else if (kind == "parenthesized_declarator") { // `int (f)(int);`
+            node = ts_node_named_child(node, 0);
         } else {
             return node;
         }
@@ -158,9 +160,12 @@ bool misread(TSNode list) {
 }
 
 /// The tokens of a parameter that make its type: no name, no default value, no
-/// comment, and no `const` of the value itself, which changes no function.
-void spell_type(TSNode node, bool declarator, std::string_view source, std::string& out) {
-    const auto count = ts_node_child_count(node);
+/// comment, and no `const` of the value itself, which changes no function. One of what it
+/// points to comes first: `char const*` is `const char*`.
+void spell_type(TSNode node, bool declarator, std::string_view source, std::string& out,
+                int depth = 0) {
+    constexpr int max_depth = 64; // `A<A<A<...`: from there on as it is written
+    const auto count = depth == max_depth ? 0 : ts_node_child_count(node);
     if (count == 0) {
         if (!declarator || type_of(node) != "identifier") {
             out += parse::node_text(node, source);
@@ -171,23 +176,33 @@ void spell_type(TSNode node, bool declarator, std::string_view source, std::stri
     const bool parameter = type_of(node).ends_with("parameter_declaration");
     const auto inner = parameter ? type_of(field_of(node, Field::declarator)) : std::string_view{};
     const bool by_value = parameter && (inner.empty() || inner == "identifier");
+    for (const TSNode child : parse::children(node)) {
+        if (parameter && !by_value && type_of(child) == "type_qualifier") {
+            spell_type(child, false, source, out, depth + 1);
+        }
+    }
     auto children = parse::children(node);
     for (auto it = children.begin(); it != children.end(); ++it) {
         const TSNode child = *it;
         const char* const name = it.field();
         const std::string_view field = name == nullptr ? std::string_view{} : name;
         if (ts_node_is_extra(child) || field == "default_value" ||
-            (parameter && type_of(child) == "=") ||
-            (by_value && type_of(child) == "type_qualifier")) {
+            (parameter && (type_of(child) == "=" || type_of(child) == "type_qualifier"))) {
             continue;
         }
-        spell_type(child, field == "declarator" || (declarator && field.empty()), source, out);
+        spell_type(child, field == "declarator" || (declarator && field.empty()), source, out,
+                   depth + 1);
     }
 }
 
 /// What tells one template head from another: kinds and types of the parameters
 /// and the constraints; no names, no defaults, `class` for `typename`.
-void spell_head(TSNode list, std::string_view source, std::string& out) {
+void spell_head(TSNode list, std::string_view source, std::string& out, int depth = 0) {
+    constexpr int max_depth = 16; // `template <template <template <...`
+    if (depth == max_depth) {
+        out += parse::node_text(list, source);
+        return;
+    }
     out += '<';
     for (const TSNode parameter : parse::named_children(list)) {
         const auto kind = type_of(parameter);
@@ -195,7 +210,7 @@ void spell_head(TSNode list, std::string_view source, std::string& out) {
             continue;
         }
         if (kind == "template_template_parameter_declaration") {
-            spell_head(field_of(parameter, Field::parameters), source, out);
+            spell_head(field_of(parameter, Field::parameters), source, out, depth + 1);
             out += "class";
         } else if (kind.ends_with("type_parameter_declaration")) {
             out += kind.starts_with("variadic") ? "class..." : "class";
@@ -237,6 +252,10 @@ void spell_result(TSNode node, std::string_view source, std::string& out) {
             return;
         }
     }
+}
+
+bool owns_arity(DefKind kind) {
+    return callable(kind) || kind == DefKind::variable || kind == DefKind::constant;
 }
 
 /// `f(T)`: `T` may be another name of `void`, and then `f` takes nothing.
@@ -299,7 +318,10 @@ void CppArities::function(TSNode node, std::string_view source) {
             spell_type(parameter, false, source, types);
             types += ',';
         }
-        if (kind == "..." || kind == "variadic_parameter_declaration") {
+        // C's grammar has its own name for `...`, and reads `int f(a, b) int a, b; { }` as names,
+        // which no call is checked against.
+        if (kind == "..." || kind == "variadic_parameter_declaration" ||
+            kind == "variadic_parameter" || kind == "identifier") {
             variadic = true;
         } else if (kind == "optional_parameter_declaration") {
             ++most;
@@ -335,6 +357,15 @@ void CppArities::definition(TSNode node) {
     }
     if (const auto name = function_name(node)) {
         defined_.push_back(*name);
+    }
+}
+
+void CppArities::variable(TSNode name, bool defined) {
+    static const auto parameters = types_hash("a variable"); // one name, one variable
+    const auto at = ts_node_start_byte(name);
+    functions_.push_back({at, 0, kAnyArity, parameters});
+    if (defined) {
+        defined_.push_back(at);
     }
 }
 
@@ -404,7 +435,7 @@ void CppArities::finish(FileFacts& facts) {
     std::ranges::stable_sort(functions_, {}, &Function::name);
     const auto& defs = facts.defs;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        if (defs.kind[d] != DefKind::function && defs.kind[d] != DefKind::method) {
+        if (!owns_arity(defs.kind[d])) {
             continue;
         }
         const auto at = std::ranges::lower_bound(functions_, defs.name_range[d].bytes.begin, {},
@@ -425,25 +456,6 @@ void CppArities::finish(FileFacts& facts) {
                 (std::ranges::binary_search(internal_, at->name) ? cpp_shape::internal : 0)));
         }
     }
-}
-
-void c_functions_into(FileFacts& facts, TSNode root, std::string_view source) {
-    CppArities arities;
-    std::vector<TSNode> open{root};
-    while (!open.empty()) {
-        const auto around = open.back();
-        open.pop_back();
-        for (const TSNode node : parse::named_children(around)) {
-            const auto kind = type_of(node);
-            if (kind == "function_definition" || kind == "declaration") {
-                arities.c_function(node, source);
-            } else if (conditional(node) || kind == "linkage_specification" ||
-                       kind == "declaration_list") {
-                open.push_back(node);
-            }
-        }
-    }
-    arities.finish(facts);
 }
 
 } // namespace ulsp::analysis::extract::detail

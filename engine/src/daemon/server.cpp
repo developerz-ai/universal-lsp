@@ -1,19 +1,21 @@
 #include "daemon/server.hpp"
 
+#include "daemon/cache_sweeper.hpp"
 #include "daemon/control_response.hpp"
+#include "daemon/event_loop.hpp"
+#include "daemon/sessions.hpp"
 #include "daemon/spawn.hpp"
-#include "engine/cache/sweep.hpp"
-#include "engine/core/interactive_pool.hpp"
-#include "engine/core/thread_pool.hpp"
+#include "daemon/status.hpp"
+#include "engine/core/error.hpp"
 #include "engine/crash/crash.hpp"
 #include "engine/daemon/footprint.hpp"
 #include "engine/daemon/socket_activation.hpp"
-#include "engine/rpc/dispatcher.hpp"
+#include "engine/rpc/json.hpp"
 #include "engine/session/front_end.hpp"
 #include "engine/session/session.hpp"
 #include "engine/version.h"
-#include "transport/stream_connection.hpp"
 
+#include <asio/executor_work_guard.hpp>
 #include <asio/post.hpp>
 #include <asio/read_until.hpp>
 #include <asio/signal_set.hpp>
@@ -21,10 +23,10 @@
 #include <asio/streambuf.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <csignal>
+#include <exception>
+#include <future>
 #include <istream>
-#include <map>
 #include <optional>
 #include <source_location>
 #include <string>
@@ -36,6 +38,7 @@ namespace ulsp::daemon {
 
 namespace {
 
+using detail::Stats;
 using transport::NativeStream;
 
 class Server {
@@ -44,7 +47,9 @@ public:
         : config_(std::move(config)), log_(log), instance_(std::move(instance)),
           process_{"daemon", process_id(), clock.now(), &clock}, registry_(config_.registry),
           listener_(io_, config_.paths.socket, config_.inherited_socket), maintenance_(io_),
-          idle_timer_(io_), signals_(io_, SIGTERM, SIGINT) {}
+          idle_timer_(io_), drain_deadline_(io_), signals_(io_, SIGTERM, SIGINT),
+          sessions_(io_, log, [this] { session_gone(); }),
+          sweeper_(config_.cache_base, config_.cache_ttl, log, clock) {}
 
     ~Server() = default;
     Server(const Server&) = delete;
@@ -54,33 +59,20 @@ public:
 
     int run() {
         listener_.start([this](NativeStream stream) { handshake(std::move(stream)); });
-        signals_.async_wait([this](const std::error_code& error, int signal) {
-            if (!error) {
-                info("signal " + std::to_string(signal) + ": draining");
-                drain(true);
-            }
-        });
+        await_signal();
         info(std::string(config_.inherited_socket ? "serving the activated socket "
                                                   : "listening on ") +
              config_.paths.socket.string() + " (pid " + std::to_string(process_.pid) +
              ", version " + std::string(version_string()) + ")");
         tell_manager("READY=1");
-        sweep_caches();
+        sweeper_.sweep_if_due();
         review();
-        io_.run();
-        info("drained; checkpointing and exiting");
+        detail::run_handlers(io_, log_);
+        info("drained; exiting");
         return 0;
     }
 
 private:
-    struct Connection {
-        std::unique_ptr<transport::StreamConnection> stream;
-        std::unique_ptr<rpc::Dispatcher> dispatcher;
-        std::unique_ptr<runner::FrontEnd> front_end;
-        ClientKind kind = ClientKind::mcp;
-        bool closing = false;
-    };
-
     struct Pending {
         NativeStream stream;
         asio::streambuf buffer{max_handshake_line};
@@ -104,46 +96,15 @@ private:
         }
     }
 
-    /// The cache sweep (engine/cache/sweep.hpp): at start, then at most once a
-    /// day, on a session arriving — an event, never a timer of its own, so the
-    /// daemon at rest still has nothing to wake for. It runs on a thread of its
-    /// own, never on the I/O thread: the daemon is listening before it starts,
-    /// and no handshake waits for it however many caches it deletes.
-    void sweep_caches() {
-        next_sweep_ = process_.clock->now() + cache::sweep_interval;
-        if (sweeper_.joinable()) {
-            sweeper_.join(); // the previous one, a day old
-        }
-        sweeping_ = true;
-        sweeper_ = std::jthread([this] {
-            const crash::ThreadScope thread("cache sweep");
-            sweep_now();
-            sweeping_ = false;
-        });
-    }
-
-    void sweep_now() {
-        try {
-            cache::SweepPolicy policy;
-            policy.ttl = config_.cache_ttl;
-            policy.now = process_.clock->wall_now();
-            const auto report = cache::sweep_if_due(config_.cache_base, policy);
-            if (!report) {
+    void await_signal() {
+        signals_.async_wait([this](const std::error_code& error, int signal) {
+            if (error) {
                 return;
             }
-            for (const auto& warning : report->warnings) {
-                log_.log(core::LogLevel::warn, "cache sweep: " + warning);
-            }
-            for (const auto& e : report->entries) {
-                if (e.removed) {
-                    info("cache sweep: removed " + e.dir.string() + " (" + e.reason + ")");
-                }
-            }
-            info("cache sweep: removed " + std::to_string(report->removed) + " caches, " +
-                 std::to_string(report->freed) + " bytes");
-        } catch (const core::Error& e) {
-            log_.log(core::LogLevel::warn, std::string("cache sweep failed: ") + e.what());
-        }
+            await_signal(); // first: another one is what cuts the drain short
+            info("signal " + std::to_string(signal) + ": draining");
+            drain(true);
+        });
     }
 
     static std::string take_line(asio::streambuf& buffer) {
@@ -188,118 +149,158 @@ private:
             return;
         }
         if (hello.value().version != version_string()) {
-            info("client of version " + hello.value().version + " connected: handing off");
             auto stream = std::move(pending->stream); // finish() only closes pending streams
             drain(false); // withdraw and release first, so the client can spawn its own
             reply(stream, false);
+            info("client of version " + hello.value().version + " connected: handed off");
             return;
         }
         if (draining_ || pending->buffer.size() != 0) {
             return; // draining, or bytes before our reply: closing tells the client
         }
         reply(pending->stream, true);
-        open(*pending, hello.value());
+        sessions_.open(std::move(pending->stream), hello.value().kind,
+                       session::FrontEndContext{&registry(), &process_, hello.value().cwd});
+        sweeper_.sweep_if_due();
+        review();
     }
 
     void control(const std::shared_ptr<Pending>& pending, const std::string& command) {
         constexpr auto response_timeout = std::chrono::seconds(5);
-        if (command == "status") {
-            detail::send_control_response(std::move(pending->stream),
-                                          session::render_status(registry_, process_),
-                                          response_timeout);
-        } else if (command == "stats") {
-            detail::send_control_response(std::move(pending->stream), stats(), response_timeout);
-        } else if (command == "stop") {
+        if (command == "stop") {
             write_all(pending->stream.native_handle(), "draining\n");
             drain(true);
-        } else {
-            detail::send_control_response(
-                std::move(pending->stream),
-                "unknown command '" + command + "' (status, stats, stop)\n", response_timeout);
+            return;
         }
+        detail::send_control_response(
+            std::move(pending->stream),
+            detail::control_text(command, [&] { return answer_to(command); }), response_timeout);
     }
 
-    void open(Pending& pending, const Hello& hello) {
-        const auto protocol =
-            hello.kind == ClientKind::lsp ? rpc::Protocol::lsp : rpc::Protocol::mcp;
-        const std::uint64_t id = next_id_++;
-        auto conn = std::make_unique<Connection>();
-        conn->kind = hello.kind;
-        conn->stream = std::make_unique<transport::StreamConnection>(
-            io_, std::move(pending.stream),
-            protocol == rpc::Protocol::lsp ? transport::Framing::content_length
-                                           : transport::Framing::newline,
-            log_);
-        auto* stream = conn->stream.get();
-        if (!pool_) {
-            pool_.emplace(core::default_thread_count()); // the first session's
+    std::string answer_to(const std::string& command) {
+        if (leaving_) { // the workspaces are being unloaded: nobody is left to ask
+            throw core::Cancelled("daemon", "the daemon is stopping", "ask again: the next one");
         }
-        conn->dispatcher = std::make_unique<rpc::Dispatcher>(
-            protocol, *pool_, [stream](std::string body) { stream->send(std::move(body)); }, log_);
-        auto* dispatcher = conn->dispatcher.get();
-        conn->front_end = session::make_front_end(
-            *dispatcher, session::FrontEndContext{&registry_, &process_, hello.cwd});
-        dispatcher->on_exit([stream] { stream->close(); });
-        stream->start([dispatcher](std::string_view body) { dispatcher->receive(body); },
-                      [this, id] { close_when_idle(id); },
-                      [this, id] { asio::post(io_, [this, id] { remove(id); }); });
-        connections_.emplace(id, std::move(conn));
-        if (process_.clock->now() >= next_sweep_) {
-            sweep_caches();
+        if (command == "status") {
+            return detail::status_text(registry(), process_, log_);
+        }
+        if (command == "status --json") {
+            rpc::MutDoc doc;
+            const auto data = doc.object();
+            detail::set_status(registry(), process_, log_, doc, data);
+            return doc.write(data);
+        }
+        if (command == "stats") {
+            return "status: ok\n" + detail::stats_text(stats());
+        }
+        if (command == "stats --json") {
+            return detail::stats_json(stats());
+        }
+        return "unknown command '" + command + "' (status, stats, stop)\n";
+    }
+
+    void session_gone() {
+        if (draining_ && sessions_.empty()) {
+            unload();
         }
         review();
     }
 
-    /// Answers what is in flight, then closes. Once per connection.
-    void close_when_idle(std::uint64_t id) {
-        const auto it = connections_.find(id);
-        if (it == connections_.end() || it->second->closing) {
-            return;
-        }
-        it->second->closing = true;
-        auto* stream = it->second->stream.get();
-        it->second->dispatcher->when_idle([stream] { stream->close(); });
-    }
-
-    void remove(std::uint64_t id) {
-        const auto it = connections_.find(id);
-        if (it == connections_.end()) {
-            return;
-        }
-        std::unique_ptr<Connection> conn = std::move(it->second);
-        connections_.erase(it);
-        conn->front_end.reset(); // drains: sends posted from here run before the stream dies
-        conn->dispatcher.reset();
-        asio::post(io_, [conn = std::move(conn)] {});
-        if (connections_.empty()) {
-            pool_.reset(); // no dispatcher is left to use it: join its threads
-            if (draining_) {
-                finish();
-                return;
-            }
-        }
-        review();
-    }
-
+    /// Stops listening; with `close_sessions` ends every session too, and the second time
+    /// it is asked for that, the wait it is in.
     void drain(bool close_sessions) {
         if (!draining_) {
             draining_ = true;
-            tell_manager("STOPPING=1");
             listener_.close();
             instance_.reset(); // a successor may start now; cache writer locks stay ours
+            tell_manager("STOPPING=1");
+        }
+        if (close_sessions && closing_) {
+            hurry("asked again");
+            return;
         }
         if (close_sessions) {
-            std::vector<std::uint64_t> ids;
-            ids.reserve(connections_.size());
-            for (const auto& [id, conn] : connections_) {
-                ids.push_back(id);
+            closing_ = true;
+            await_drain();
+            sessions_.close_all();
+        }
+        if (sessions_.empty()) {
+            unload();
+        }
+    }
+
+    /// Bounds the wait that begins now.
+    void await_drain() {
+        drain_deadline_.expires_after(config_.drain_patience);
+        drain_deadline_.async_wait([this](const std::error_code& error) {
+            if (!error) {
+                hurry("waited " + std::to_string(config_.drain_patience.count()) + " ms");
             }
-            for (const auto id : ids) {
-                close_when_idle(id);
+        });
+    }
+
+    /// Ends the wait the drain is in: for the answers in flight, then for what is left.
+    void hurry(const std::string& why) {
+        const std::string left = std::to_string(sessions_.count()) + " session(s) still at work";
+        if (!leaving_) {
+            log_.log(core::LogLevel::warn, "drain: " + why + ", closing " + left);
+            sessions_.abort_all();
+            unload();
+            return;
+        }
+        log_.log(core::LogLevel::warn, "drain: " + why + ", leaving with " + left +
+                                           (unloading_ ? " and workspaces not unloaded" : ""));
+        config_.leave_now();
+    }
+
+    /// Checkpoints every workspace and lets its cache lock go, which a successor waits
+    /// for; done with no session left, the drain is over. On a thread of its own: this one
+    /// goes on hearing signals and the deadline.
+    void unload() {
+        if (!leaving_) {
+            leaving_ = true;
+            maintenance_.cancel();
+            await_drain();
+        }
+        if (unloading_) {
+            return;
+        }
+        unloading_ = true;
+        unloader_ = std::jthread(
+            [this, nobody_asks = sessions_.empty(), alive = asio::make_work_guard(io_)] {
+                const crash::ThreadScope thread("unload");
+                try {
+                    unload_workspaces(nobody_asks);
+                } catch (const std::exception& e) {
+                    log_.log(core::LogLevel::error, std::string("unloading failed: ") + e.what());
+                }
+                sweeper_.join();
+                asio::post(io_, [this, nobody_asks] {
+                    unloading_ = false;
+                    if (nobody_asks) {
+                        finish();
+                    } else if (sessions_.empty()) {
+                        unload(); // the last one went meanwhile
+                    }
+                });
+            });
+    }
+
+    /// Each on its host's thread, so one on a disk that does not answer holds up no other.
+    void unload_workspaces(bool nobody_asks) {
+        auto hosts = registry().hosts();
+        std::vector<std::future<void>> unloads;
+        for (const auto& host : hosts) {
+            if (host->has_thread()) {
+                unloads.push_back(host->evict());
             }
         }
-        if (connections_.empty()) {
-            finish();
+        if (nobody_asks) {
+            hosts.clear();
+            registry_.reset(); // gives up a load that is under way
+        }
+        for (const auto& unload : unloads) {
+            unload.wait();
         }
     }
 
@@ -307,6 +308,7 @@ private:
         std::error_code ignored;
         maintenance_.cancel();
         idle_timer_.cancel();
+        drain_deadline_.cancel();
         signals_.cancel(ignored);
         for (const auto& weak : handshakes_) {
             if (const auto pending = weak.lock()) {
@@ -322,7 +324,7 @@ private:
         if (draining_) {
             return;
         }
-        if (!connections_.empty() || !registry_.idle()) {
+        if (!sessions_.empty() || !registry().idle()) {
             at_rest_ = false;
             idle_timer_.cancel();
             if (!maintaining_) {
@@ -335,17 +337,20 @@ private:
             return;
         }
         at_rest_ = true;
-        if (!sweeping_ && sweeper_.joinable()) {
-            sweeper_.join(); // finished: hand its stack back too
+        maintaining_ = false;
+        maintenance_.cancel();
+        if (config_.idle_exit.count() != 0) {
+            await_idle_exit();
         }
+        sweeper_.reap(); // finished: hand its stack back too
         // Pools and indexes just went, and nothing parses until a session
         // comes: drop the compiled queries too, then hand the heap back.
         session::drop_queries(config_.registry.host);
         release_memory();
         info("at rest: no session, nothing loaded");
-        if (config_.idle_exit.count() == 0) {
-            return;
-        }
+    }
+
+    void await_idle_exit() {
         idle_timer_.expires_after(config_.idle_exit);
         idle_timer_.async_wait([this](const std::error_code& error) {
             if (!error && at_rest_) { // a session may have arrived after it fired
@@ -358,67 +363,77 @@ private:
     void maintain() {
         maintenance_.expires_after(config_.maintenance);
         maintenance_.async_wait([this](const std::error_code& error) {
-            maintaining_ = false;
-            if (error) {
+            if (error || !maintaining_ || leaving_) {
                 return;
             }
-            registry_.tick(); // evictions start here; their threads are joined next time
-            if (const auto unloads = registry_.unloads(); unloads != unloads_seen_) {
+            maintain();        // first: it goes on whatever this round meets
+            registry().tick(); // evictions start here; their threads are joined next time
+            if (const auto unloads = registry().unloads(); unloads != unloads_seen_) {
                 unloads_seen_ = unloads;
-                if (pool_) {
-                    pool_->release_free_heaps(); // sessions stay, the workspace's memory must not
-                }
+                sessions_.release_free_heaps(); // they stay, the workspace's memory must not
             }
             review();
         });
     }
 
-    std::string stats() const {
-        const auto hosts = registry_.hosts();
+    Stats stats() {
+        const auto hosts = registry().hosts();
         const auto loaded = std::ranges::count_if(hosts, [](const auto& h) { return h->loaded(); });
-        std::string out = "status: ok\npid: " + std::to_string(process_.pid) + "\n";
+        Stats out{{"pid", process_.pid}};
+        const auto add = [&](std::string_view key, auto n) {
+            out.emplace_back(key, static_cast<std::int64_t>(n));
+        };
         if (const auto f = read_footprint("/proc/self")) {
-            out += "threads: " + std::to_string(f->threads) + "\n";
-            out += "anon_rss: " + std::to_string(f->anon_rss) + "\n";
-            out += "mapped_rss: " + std::to_string(f->mapped_rss) + "\n";
-            out += "context_switches: " + std::to_string(f->context_switches) + "\n";
+            add("threads", f->threads);
+            add("anon_rss", f->anon_rss);
+            add("mapped_rss", f->mapped_rss);
+            add("context_switches", f->context_switches);
         }
-        out += "interactive_threads: " + std::to_string(pool_ ? pool_->size() : 0) + "\n";
-        out += "sessions: " + std::to_string(connections_.size()) + "\n";
-        const auto lsp = std::ranges::count_if(
-            connections_, [](const auto& c) { return c.second->kind == ClientKind::lsp; });
-        out += "lsp_clients: " + std::to_string(lsp) + "\n";
-        out += "mcp_clients: " + std::to_string(std::ssize(connections_) - lsp) + "\n";
-        out += "workspaces: " + std::to_string(hosts.size()) + "\n";
-        out += "workspaces_loaded: " + std::to_string(loaded) + "\n";
-        out += "at_rest: " + std::string(at_rest_ ? "true" : "false") + "\n";
-        out += "idle_exit_ms: " + std::to_string(config_.idle_exit.count()) + "\n";
-        out +=
-            "socket_activated: " + std::string(config_.inherited_socket ? "true" : "false") + "\n";
+        add("interactive_threads", sessions_.workers());
+        add("sessions", sessions_.count());
+        add("lsp_clients", sessions_.count(ClientKind::lsp));
+        add("mcp_clients", sessions_.count(ClientKind::mcp));
+        add("workspaces", hosts.size());
+        add("workspaces_loaded", loaded);
+        out.emplace_back("at_rest", at_rest_);
+        add("idle_exit_ms", config_.idle_exit.count());
+        out.emplace_back("socket_activated", config_.inherited_socket.has_value());
         return out;
+    }
+
+    /// Whoever asks once it is gone asks a daemon that is leaving: `leaving_` and `draining_`
+    /// keep that from happening.
+    session::WorkspaceRegistry& registry() {
+        if (!registry_) {
+            throw core::InvariantError("daemon::Server::registry", "the workspaces are unloaded",
+                                       "ask nothing of them once the daemon is leaving");
+        }
+        return *registry_;
     }
 
     DaemonConfig config_;
     core::Logger& log_;
     std::optional<FileLock> instance_;
     session::ProcessInfo process_;
-    std::optional<core::InteractivePool> pool_; // while any session is connected
-    session::WorkspaceRegistry registry_;
+    /// Until the last session is gone and `unload_workspaces` took it down.
+    std::optional<session::WorkspaceRegistry> registry_;
     asio::io_context io_;
     Listener listener_;
     asio::steady_timer maintenance_;
     asio::steady_timer idle_timer_;
+    asio::steady_timer drain_deadline_;
     asio::signal_set signals_;
-    std::map<std::uint64_t, std::unique_ptr<Connection>> connections_;
+    Sessions sessions_;
+    CacheSweeper sweeper_;
     std::vector<std::weak_ptr<Pending>> handshakes_;
-    std::uint64_t next_id_ = 0;
     std::uint64_t unloads_seen_ = 0;
-    std::chrono::steady_clock::time_point next_sweep_;
-    bool draining_ = false;
     bool maintaining_ = false;
     bool at_rest_ = false;
-    std::atomic<bool> sweeping_{false};
-    std::jthread sweeper_; // last: joined before anything it reads dies
+    bool draining_ = false; // it listens no more
+    bool closing_ = false;  // every session was told to end
+    bool leaving_ = false;  // the registry is `unloader_`'s
+    bool unloading_ = false;
+    std::jthread unloader_; // last: joined before anything it uses dies
 };
 
 } // namespace

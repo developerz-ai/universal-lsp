@@ -98,6 +98,15 @@ TEST(TypesKotlin, ALambdaMayRunOnAnotherObject) {
     EXPECT_EQ(in_method("val o = object : Run { fun g() { val x = store } }", "x ="), "<none>");
 }
 
+// `launch { ... }` runs on a CoroutineScope: a library's, with no `store` of a class here.
+TEST(TypesKotlin, ALibrarysBlockStillSeesTheClass) {
+    for (const std::string call : {"launch", "scope.launch", "runTest", "withContext(io)"}) {
+        EXPECT_EQ(in_method(call + " { val x = store }", "x ="), "Store") << call;
+        EXPECT_EQ(in_method(call + " { val x = this.store }", "x ="), "<none>") << call;
+        EXPECT_EQ(in_method(call + " { any.apply { val x = store } }", "x ="), "<none>") << call;
+    }
+}
+
 TEST(TypesKotlin, WhatNothingProvesIsUnknown) {
     EXPECT_EQ(in_method("val x = pick(1)", "x ="), "<none>") << "overloads";
     EXPECT_EQ(in_method("val x = later", "x ="), "<none>") << "a delegate's value";

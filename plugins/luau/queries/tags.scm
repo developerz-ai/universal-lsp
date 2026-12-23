@@ -28,7 +28,7 @@
 (table_constructor
   (field
     name: (identifier) @name
-    value: (function_definition))) @definition.function
+    value: (function_definition))) @definition.method
 
 (type_definition
   name: (identifier) @name) @definition.type

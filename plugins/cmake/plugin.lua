@@ -1,4 +1,4 @@
--- The official CMake plugin. Level: T1+tags.
+-- The official CMake plugin. Tier: syntax.
 -- function()/macro() definitions, set()/option() variables and targets
 -- (queries/tags.scm, authored here: the grammar ships no tags.scm);
 -- `$ENV{NAME}` is an `env_var` literal.
@@ -6,7 +6,7 @@
 return {
   name = "cmake",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "CMake",
 
   languages = {
@@ -30,7 +30,6 @@ return {
   -- CMAKE_MODULE_PATH, by convention cmake/. A module CMake itself ships
   -- (GNUInstallDirs) matches no file and stays unresolved.
   imports = {
-    calls = { "include", "add_subdirectory" },
     resolvers = {
       { kind = "relative", suffixes = { ".cmake", "/CMakeLists.txt" } },
       { kind = "rooted", roots = { "", "cmake/" }, suffixes = { ".cmake" } },

@@ -1,0 +1,15 @@
+struct S { int a; S(int ‹a›a, int ‹b›b) : a(‹a›a), c{‹b›b} { a_ = ‹a›a; } int m(int b) const; int c; };
+int g(int a = 1);
+void f(int ‹x›a, int ‹y›b, V ‹v›v) {
+  Foo ‹o›foo(‹x›a, ‹y›b);
+  ‹o›foo.run(N::a);
+  for (auto& ‹w›v : ‹v›v.items()) { use(‹w›v); }
+  auto ‹l›lam = [‹z›a = ‹x›a, &‹y›b](auto... ‹r›args) { return ‹z›a + ‹y›b + sum(‹r›args...); };
+  if (auto ‹i›it = ‹v›v.find(‹x›a); ‹i›it != ‹v›v.end()) { use(‹i›it); } else { use(‹i›it); }
+  use(it);
+  while (auto* ‹p›p = next()) { use(‹p›p); }
+  switch (int ‹s›s = ‹x›a; ‹s›s) { case 1: { } }
+  try {} catch (E ‹e›e2) { use(‹e›e2); }
+  int proto(int a);
+  ‹l›lam(‹x›a);
+}

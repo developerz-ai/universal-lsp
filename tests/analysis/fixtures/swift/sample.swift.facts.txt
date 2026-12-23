@@ -18,13 +18,17 @@ ref type Double @10:25-10:31 in=Circle.radius
 ref type Double @12:18-12:24 in=Circle.init
 ref write radius @13:14-13:20 in=Circle.init recv=self
 ref type Double @16:20-16:26 in=Circle.area
+ref read Double @17:16-17:22 in=Circle.area
 ref read pi @17:23-17:25 in=Circle.area recv=Double
+ref read radius @17:28-17:34 in=Circle.area
+ref read radius @17:37-17:43 in=Circle.area
 ref type Shape @20:28-20:33 in=Circle.many
 ref type Shape @21:19-21:24 in=Circle.many
 ref call append @22:13-22:19 in=Circle.many recv=out rtype=Array
 ref call Circle @22:20-22:26 in=Circle.many
 ref type Circle @27:11-27:17
 ref type Double @28:19-28:25 in=Circle.diameter
+ref read radius @28:28-28:34 in=Circle.diameter
 ref type Shape @31:25-31:30 in=largest
 ref type Shape @31:36-31:41 in=largest
 ref type Shape @32:15-32:20 in=largest

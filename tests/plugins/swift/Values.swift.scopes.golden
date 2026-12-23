@@ -7,6 +7,7 @@ source_file 1:1-43:1
     subscript_declaration 9:5-12:6
       bind key @9:15
       computed_property 9:35-12:6
+        computed_setter 11:9-11:15
   class_body 15:14-42:2
     function_declaration 24:5-35:6
       bind l @24:25 <- 25:25 26:41 27:27 28:30 29:20 30:27 33:33 34:29

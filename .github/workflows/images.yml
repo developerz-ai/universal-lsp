@@ -8,8 +8,11 @@ name: Images
 # Tags on `ulsp` mean three different things, deliberately kept apart:
 #
 #   src-<build hash>   identity: the content of everything the Dockerfile bakes in
-#   vX.Y.Z             a release (`sha-<commit>` names the same image by its commit)
+#   sha-<commit>       the image of a release's commit, published or not
+#   vX.Y.Z             a published release; it never moves, so nothing here creates it before
 #   latest             the channel: the newest stable release
+#
+# The last two are placed by scripts/release/promote-latest.sh, once release.yml has published.
 #
 # `ulsp` is built at a release and nowhere else: every engine merge changes its inputs, so
 # an image per merge was two cold static builds that nobody pulled. BUILD? is still "does an
@@ -122,7 +125,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.ulsp_build == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # Took 25 minutes at 0.7.0, with four fifths of today's source.
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -191,26 +195,25 @@ jobs:
       - name: Join the architectures under the build hash
         if: env.BUILT == 'true'
         run: docker buildx imagetools create -t "$IMAGE:src-$HASH" "$IMAGE:src-$HASH-amd64" "$IMAGE:src-$HASH-arm64"
-      - name: Tag the release and its commit
+      - name: Tag the commit
         run: |
           set -euo pipefail
-          # The image is found by content, so prove it is this version before
-          # it carries the version's name.
+          # The image is found by content, so prove it is this version before the commit
+          # that will be this release names it. The version itself waits for the release.
           version=$(docker run --rm --network none --entrypoint /ulsp "$IMAGE:src-$HASH" --version)
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::the image prints $version but the tag is $GITHUB_REF_NAME; bump the engine version before tagging"
             exit 1
           fi
-          docker buildx imagetools create \
-            -t "$IMAGE:sha-$GITHUB_SHA" -t "$IMAGE:$GITHUB_REF_NAME" "$IMAGE:src-$HASH"
+          docker buildx imagetools create -t "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:src-$HASH"
 
-  # `latest` follows release.yml, not CI: a release whose verification failed (CI, the Rust
-  # ground truth) stays a draft, and its image must not become the channel. The same
+  # `vX.Y.Z` and `latest` follow release.yml, not CI: a release whose verification failed (CI,
+  # the Rust ground truth) stays a draft, and its image must carry neither. The same
   # promotion runs at the end of release.yml; whichever of the two finishes last promotes
-  # (scripts/release/promote-latest.sh). Never "to this run's tag": a re-run of an old
-  # release that takes a newer one's place in the lock promotes the newer one.
+  # (scripts/release/promote-latest.sh). `latest` never goes "to this run's tag": a re-run of
+  # an old release that takes a newer one's place in the lock promotes the newer one.
   promote:
-    name: Promote latest
+    name: Promote the published release
     needs: publish
     if: ${{ !cancelled() && needs.publish.result == 'success' && !contains(github.ref_name, '-') }}
     concurrency:
@@ -235,7 +238,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Move latest to the newest published release
+      - name: Name the published release, and move latest to the newest
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/release/promote-latest.sh

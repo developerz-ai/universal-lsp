@@ -1,0 +1,116 @@
+// What the grammar reads as a definition and is none, for want of a preprocessor: the
+// words of a macro's use, of a branch, of a macro's text behind a comment. Such a row
+// takes the calls of the function around it, and every use of its name.
+#include "cpp_targets.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using namespace ulsp::analysis::test;
+
+/// `from` in the one file, `main.c` or `main.cpp`.
+Targets uses(const std::string& source, const std::string& path = "main.c",
+             const std::string& from = "run") {
+    return targets(Files{{path, source}}, path + ":" + from);
+}
+
+/// Whether anything in the file is defined as `name`, in whatever.
+bool defined(const std::string& source, const std::string& name,
+             const std::string& path = "main.c") {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    load(g, {{path, source}});
+    return std::ranges::any_of(g.dump_edges(), [&](const std::string& edge) {
+        return edge.find(" -contains[") != std::string::npos &&
+               (edge.ends_with(":" + name) || edge.ends_with("." + name));
+    });
+}
+
+TEST(CMisread, AMacroBeforeABlockIsNoFunctionInTheFunction) {
+    const std::string source = "#define dispatch(o) switch (o)\n"
+                               "#define OP(i) ((i) & 7)\n"
+                               "void step(void);\n"
+                               "void run(int i) {\n"
+                               "  dispatch (OP(i)) {\n"
+                               "    case 1: step(); break;\n"
+                               "  }\n"
+                               "}\n";
+    for (const std::string path : {"main.c", "main.cpp"}) {
+        EXPECT_FALSE(defined(source, "run.OP", path)) << path;
+        EXPECT_FALSE(defined(source, "run::dispatch", path)) << path;
+        EXPECT_EQ(uses(source, path), (Targets{path + ":1", path + ":2", path + ":3"})) << path;
+    }
+    // A class in a function has its constructor there, and that has the calls in it.
+    const std::string local = "void step(void);\n"
+                              "void run() {\n"
+                              "  struct S { S(int) { step(); } };\n"
+                              "  EACH(int x, xs) { step(); }\n"
+                              "}\n";
+    EXPECT_FALSE(defined(local, "run::EACH", "main.cpp"));
+    EXPECT_EQ(uses(local, "main.cpp"), Targets{"main.cpp:1"});
+    EXPECT_EQ(uses(local, "main.cpp", "run::S::S"), Targets{"main.cpp:1"});
+}
+
+TEST(CMisread, ABranchAfterADirectiveIsNoFunction) {
+    const std::string source = "void step(void);\n"
+                               "int run(int e) {\n"
+                               "  if (e == 1)\n"
+                               "    return 1;\n"
+                               "#if defined(COMPAT)\n"
+                               "  else if (e == 2) {\n"
+                               "    step();\n"
+                               "  }\n"
+                               "#endif\n"
+                               "  return 0;\n"
+                               "}\n";
+    for (const std::string path : {"main.c", "main.cpp"}) {
+        EXPECT_FALSE(defined(source, "if", path)) << path;
+        EXPECT_EQ(uses(source, path), Targets{path + ":1"}) << path;
+    }
+}
+
+TEST(CMisread, ACommentInAMacrosTextLeavesItItsName) {
+    const std::string source = "int save(int);\n"
+                               "int restore(int);\n"
+                               "#define keep(n, p)  \\\n"
+                               "  grow(n, \\\n"
+                               "    int t = save(p),  /* save 'p' */ \\\n"
+                               "    p = restore(t))  /* restore 'p' */\n"
+                               "struct s {\n"
+                               "  int p;\n"
+                               "};\n"
+                               "int run(struct s* v) { return v->p; }\n"
+                               "void use(int q) { keep(1, q); }\n";
+    for (const std::string path : {"main.c", "main.cpp"}) {
+        EXPECT_FALSE(defined(source, "p", path) && !defined(source, "keep", path)) << path;
+        EXPECT_EQ(uses(source, path), (Targets{path + ":7", path + ":8"})) << path;
+        EXPECT_EQ(uses(source, path, "use"), Targets{path + ":3"}) << path;
+    }
+    EXPECT_EQ(uses(source, "main.c", "keep"), (Targets{"main.c:1", "main.c:2"}));
+    // In C++ the scopes where the macro is used come first.
+    EXPECT_EQ(uses(source, "main.cpp", "keep"), (Targets{"? main.cpp:1", "? main.cpp:2"}));
+}
+
+TEST(CMisread, AnApiMacroBeforeANameInParenthesesLeavesItItsName) {
+    const std::string source = "typedef long Int;\n"
+                               "API Int (get)(int a);\n"
+                               "API const Int (peek) (int a);\n"
+                               "API int (first)(int a);\n"
+                               "long run(void) { return get(1) + peek(2) + first(3); }\n";
+    for (const std::string path : {"main.c", "main.cpp"}) {
+        EXPECT_EQ(uses(source, path), (Targets{path + ":2", path + ":3", path + ":4"})) << path;
+    }
+}
+
+TEST(CMisread, AnOperatorOfTheLanguageIsNoFunction) {
+    EXPECT_FALSE(
+        defined("template <typename To, typename From, ENABLE(sizeof(To) > sizeof(From))>\n"
+                "To cast(From f) { return To(f); }\n",
+                "sizeof", "main.cpp"));
+}
+
+} // namespace

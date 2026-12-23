@@ -54,6 +54,8 @@ describe('the compile database clang-tidy reads', () => {
 
 describe('the flags of a linted file the tree does not build', () => {
   const sources = [
+    'engine/src/cli/answer.cpp',
+    'engine/src/cli/verbs_bench.cpp',
     'engine/src/core/arena.cpp',
     'engine/src/core/once.cpp',
     'engine/src/mcp/tools/map.cpp',
@@ -67,6 +69,8 @@ describe('the flags of a linted file the tree does not build', () => {
     for (const [file, from] of [
       ['engine/include/engine/core/once.hpp', 'engine/src/core/once.cpp'],
       ['engine/include/engine/core/handles.hpp', 'engine/src/core/arena.cpp'],
+      // Beside it is a file of another target, which has no path to what this one includes.
+      ['engine/src/cli/verbs.hpp', 'engine/src/cli/verbs_bench.cpp'],
       ['engine/src/mcp/tools/new.hpp', 'engine/src/mcp/tools/map.cpp'],
       ['engine/include/engine/version.h', 'engine/src/version.cpp'],
       ['engine/include/engine/nowhere/x.hpp', 'engine/src/version.cpp'],

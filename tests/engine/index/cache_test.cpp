@@ -454,20 +454,28 @@ TEST_F(CacheTest, KeywordTargetsFollowAParameterThatMovesAfterWarmLoad) {
     EXPECT_EQ(bound(*warm->settle().snapshot), "mode");
 }
 
-TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {
-    const TempDir dir;
-    const fs::path root = dir.path() / "ws";
-    fs::create_directories(root);
-    fs::create_directory_symlink(root, dir.path() / "link");
-    const cache::CacheEnv env{(dir.path() / "xdg").string(), "/home/someone", std::nullopt};
-    const auto a = cache::cache_dir_for(root, env);
-    EXPECT_EQ(a, cache::cache_dir_for(dir.path() / "link", env)); // one realpath, one cache
-    EXPECT_EQ(a.parent_path(), dir.path() / "xdg" / "ulsp");
-    EXPECT_EQ(a.filename().string().size(), 16U);
-    const cache::CacheEnv home_only{std::nullopt, "/home/someone", std::nullopt};
-    EXPECT_EQ(cache::cache_dir_for(root, home_only).parent_path(),
-              fs::path("/home/someone/.cache/ulsp"));
-    EXPECT_THROW(cache::cache_base({}), core::ConfigError);
+TEST_F(CacheTest, KeywordTargetsOutliveACommentSavedAfterAWarmLoad) {
+    const std::string caller = "from keyword_owner import send\nsend(mode=1)\n";
+    spit(repo() / "keyword_owner.py", "def send(mode): pass\n");
+    spit(repo() / "keyword_caller.py", caller);
+    first_checkpoint();
+
+    const auto bound = [](const indexer::IndexSnapshot& snap) {
+        const auto file = *snap.file_index("keyword_caller.py");
+        const auto& refs = snap.files()[file]->extracted->facts().refs;
+        return indexer::keyword_parameter(snap, file, refs.keyword_labels.at(0)).has_value();
+    };
+    {
+        auto warm = open();
+        warm->load_answers();
+        ASSERT_TRUE(bound(*warm->snapshot()));
+        spit(repo() / "keyword_caller.py", "# said\n" + caller);
+        EXPECT_TRUE(bound(*warm->settle().snapshot));
+        ASSERT_TRUE(warm->checkpoint().has_value());
+    }
+    auto again = open(); // and what the next start reads
+    again->load_answers();
+    EXPECT_TRUE(bound(*again->snapshot()));
 }
 
 } // namespace

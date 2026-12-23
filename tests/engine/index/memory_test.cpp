@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <new>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -172,39 +173,55 @@ TEST_F(MemoryTest, AChunkCostsTheSameHoweverManyFilesWait) {
     EXPECT_LT(many, few + 2000); // a byte a file would already be more than a counter
 }
 
-TEST(EngineQueryGraphMemory, PackedEdgesDoNotAllocateAnExpandedArrayOnAdoption) {
-    constexpr std::uint32_t edges = 32768;
-    const std::array<std::uint64_t, 2> ids{1, 2};
-    const std::array<indexer::NodeRef, 2> refs{};
-    std::vector<indexer::QueryEdge> endpoints;
-    endpoints.reserve(edges);
-    for (std::uint32_t i = 0; i < edges; ++i) {
-        endpoints.push_back({1, static_cast<std::uint16_t>(i),
-                             analysis::graph::EdgeKind::calls_candidate,
-                             analysis::graph::Provenance::heuristic});
+// 256 functions that use a name with 256 definitions: 65536 edges each way, over 512
+// records and one candidate set. Adopting them allocates for neither, and reading one node
+// for that node only.
+TEST(EngineQueryGraphMemory, AdoptedEdgesStayMappedAndCandidateSetsShared) {
+    constexpr std::uint32_t half = 256;
+    std::vector<std::uint64_t> ids(2 * half);
+    std::iota(ids.begin(), ids.end(), 1);
+    const std::vector<indexer::NodeRef> refs(ids.size());
+    const std::vector<std::uint32_t> names(ids.size());
+    indexer::CandidateSetWriter sets(names);
+    std::vector<indexer::QueryEdge> targets;
+    for (std::uint32_t t = half; t < 2 * half; ++t) {
+        targets.push_back({t, half, analysis::graph::EdgeKind::calls_candidate,
+                           analysis::graph::Provenance::heuristic});
     }
-    const std::string out = indexer::QueryEdges::pack(endpoints);
-    for (auto& edge : endpoints) {
-        edge.node = 0;
+    std::vector<indexer::QueryEdge> named;
+    std::vector<std::uint32_t> out(1);
+    std::vector<std::uint32_t> in(1);
+    for (std::uint32_t v = 0; v < 2 * half; ++v) {
+        if (v < half) {
+            named.push_back(sets.add(v, targets).at(0));
+        }
+        out.push_back(std::min(v + 1, half));
+        in.push_back(v < half ? 0 : v + 1 - half);
     }
-    const std::string in = indexer::QueryEdges::pack(endpoints);
-    const std::array<std::uint32_t, 3> out_offsets{0, edges, edges};
-    const std::array<std::uint32_t, 3> in_offsets{0, 0, edges};
+    const std::string records = indexer::EdgeRecords::pack(named);
+    const auto packed = sets.finish();
     const indexer::QueryGraph::Columns columns{
         .ids = core::CowArray<std::uint64_t>::adopt(ids, {}),
         .refs = core::CowArray<indexer::NodeRef>::adopt(refs, {}),
-        .out = out_offsets,
-        .in = in_offsets,
-        .out_edges = indexer::QueryEdges::adopt(out),
-        .in_edges = indexer::QueryEdges::adopt(in),
+        .out = out,
+        .in = in,
+        .records = {indexer::EdgeRecords::adopt(records), indexer::EdgeRecords::adopt(records)},
+        .sets = {.rows = packed.rows,
+                 .members = {indexer::EdgeRecords::adopt(packed.members[0]),
+                             indexer::EdgeRecords::adopt(packed.members[1])}},
     };
     indexer::QueryGraph graph;
     const Counted adopted = count([&] { graph = indexer::QueryGraph::adopt(columns, {}); });
-    EXPECT_EQ(graph.out(0).size(), edges);
-    EXPECT_EQ(graph.in(1)[edges - 1].candidates, edges - 1);
-    // The node-id lookup needs one page. Expanding either edge array
-    // would allocate 256 KiB regardless of the two-node graph.
-    EXPECT_LT(adopted.bytes, 32U * 1024);
+    EXPECT_EQ(graph.edge_count(), std::size_t{half} * half);
+    // The node-id lookup needs one page. Expanding either direction would allocate 512 KiB.
+    EXPECT_LT(adopted.bytes, 48U * 1024);
+    const Counted read = count([&] {
+        EXPECT_EQ(graph.out(0).size(), half);
+        EXPECT_EQ(graph.in(half)[half - 1],
+                  (indexer::QueryEdge{half - 1, half, analysis::graph::EdgeKind::calls_candidate,
+                                      analysis::graph::Provenance::heuristic}));
+    });
+    EXPECT_LT(read.bytes, 16U * 1024);
 }
 
 } // namespace

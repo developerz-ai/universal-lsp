@@ -33,7 +33,7 @@ export interface EvalTask {
 
 export interface TaskSet {
   name: string;
-  /** `self` (this checkout), or a path relative to the main checkout's parent. */
+  /** `self`, a pinned corpus repo (`chi@0a20a0e3400e`), or a path beside the main checkout. */
   repo: string;
   tasks: EvalTask[];
 }

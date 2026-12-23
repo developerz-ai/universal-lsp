@@ -62,6 +62,14 @@ public:
     /// the last run. Returns whether it ran.
     bool update(const graph::CodeGraph& graph);
 
+    /// `update` for a caller that has an answer waiting: recomputes when it never ran or
+    /// more than 1% of edges changed since `before` (`changes` then), so small changes
+    /// that add up do not make the last of them pay. They count for the next `update`.
+    bool update_after(const graph::CodeGraph& graph, std::uint64_t before);
+
+    /// Edges `graph` added and removed since it was made.
+    static std::uint64_t changes(const graph::CodeGraph& graph) noexcept;
+
     /// Warm start: the scores of a run a cache saved, over the graph the
     /// CodeGraph was restored into. The next update() counts changes from here.
     void restore(FlatMap<graph::GraphId, float> scores, const graph::CodeGraph& graph);

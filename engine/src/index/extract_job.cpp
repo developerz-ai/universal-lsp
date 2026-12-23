@@ -61,7 +61,7 @@ std::vector<DefDigest> digest(const std::string& path, const FileFacts& facts,
 }
 
 ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
-    auto mapped = core::MappedFile::open(root / core::path_from_utf8(req.path));
+    auto mapped = core::MappedFile::open_beneath(root, core::path_from_utf8(req.path));
     if (!mapped) {
         return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
     }
@@ -80,14 +80,15 @@ core::Result<FileFacts> parse_and_extract(const ExtractRequest& req,
                                           std::string_view bytes,
                                           std::pmr::memory_resource* scratch, RecentTrees* trees,
                                           ExtractCounters& counters, const ExtractFault& fault) {
-    if (fault) {
-        fault(req.path);
-    }
     const analysis::extract::ExtractContext context{.registry = &registry,
                                                     .stop = req.stop,
                                                     .scratch = scratch,
                                                     .skip = skip_policy_for(language)};
-    auto facts = [&] {
+    analysis::parse::TimeLimit limit(req.max_time);
+    const auto extract = [&]() -> core::Result<FileFacts> {
+        if (fault) {
+            fault(req.path);
+        }
         if (!req.edit || trees == nullptr) {
             return analysis::extract::extract_file_facts(language, bytes, context);
         }
@@ -96,7 +97,22 @@ core::Result<FileFacts> parse_and_extract(const ExtractRequest& req,
             counters.incremental.fetch_add(1, std::memory_order_relaxed);
         }
         return std::move(extraction.facts);
+    };
+    auto facts = [&]() -> core::Result<FileFacts> {
+        try {
+            return extract();
+        } catch (const core::Cancelled& stopped) {
+            // What throws at the limit instead of returning. Taken for a stop, the file
+            // would stay pending and be tried for ever.
+            return core::fail(stopped);
+        }
     }();
+    if (!facts && !req.stop.stop_requested() && limit.over()) {
+        throw core::BudgetExceeded("indexer::extract",
+                                   "parsing took over " + std::to_string(req.max_time.count()) +
+                                       " ms of processor time",
+                                   "exclude the file in ulsp.toml if it is generated");
+    }
     if (facts) {
         // The materializer keys every definition; a fact it would refuse must
         // fail this file here, not the whole commit later.
@@ -117,7 +133,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     }
     const core::ArenaScope scope;
     const auto open = [&] {
-        return core::MappedFile::open(root / core::path_from_utf8(req.path), scope.resource());
+        return core::MappedFile::open_beneath(root, core::path_from_utf8(req.path),
+                                              scope.resource());
     };
     std::optional<core::MappedFile> file; // opened early when the text names the language
     if (req.language.empty() && registry.reads_text(req.path)) {
@@ -225,23 +242,26 @@ const analysis::parse::Language* detect_language(const analysis::parse::Language
     return language;
 }
 
-std::vector<ExtractOutcome> run_extract_jobs(const fs::path& root,
-                                             std::span<const ExtractRequest> requests,
-                                             const analysis::parse::LanguageRegistry& registry,
-                                             const FactsLookup& lookup, core::BackgroundPool& pool,
-                                             ExtractCounters& counters, RecentTrees* trees,
-                                             const ExtractFault& fault) {
+std::vector<ExtractOutcome>
+run_extract_jobs(const fs::path& root, std::span<const ExtractRequest> requests,
+                 const analysis::parse::LanguageRegistry& registry, const FactsLookup& lookup,
+                 core::BackgroundPool& pool, ExtractCounters& counters, RecentTrees* trees,
+                 const ExtractFault& fault, const ExtractProgress& progress) {
     if (pool.runs_on_this_thread()) {
         throw core::InvariantError("indexer::run_extract_jobs", "called from a pool worker",
                                    "drive the index from its owner thread, never from the pool "
                                    "it fans out to (the wait would deadlock)");
     }
     std::vector<ExtractOutcome> out(requests.size());
+    std::atomic<std::size_t> done{0};
     std::vector<core::TaskHandle> tasks;
     tasks.reserve(requests.size());
     for (std::size_t i = 0; i < requests.size(); ++i) {
         tasks.push_back(pool.submit(requests[i].size, [&, i](const std::stop_token&) {
             out[i] = extract_one(root, requests[i], registry, lookup, counters, trees, fault);
+            if (progress) {
+                progress(++done, requests.size());
+            }
         }));
     }
     // Every task writes into `out`: wait for all before rethrowing the first failure.

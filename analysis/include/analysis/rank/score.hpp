@@ -3,12 +3,14 @@
 //   score = name × kind prior × (1 + log(1 + PR·N)) × proximity × (1 + BM25)
 //           × provenance × path penalty
 //
-// name      fuzzy/exact name match in [0, 1] (a floor when only BM25 matched);
+// name      fuzzy/exact name match in [0, 1], at least kNameFloor when BM25 matched;
+//           or how much of a question the definition answers;
 // PR·N      PageRank scaled so the average symbol is 1;
 // proximity 1.5 same file as the focus, 1.25 same directory, else 1;
 // BM25      normalized to [0, 1] over the candidate set;
-// penalty   tests and vendored/generated code × 0.6 unless the query asks
-//           for tests.
+// penalty   tests, vendored and generated code, and the keys of data files × 0.6
+//           unless the query asks for tests, or names the file; the last two × 0.15
+//           in answer to a question, where they come after code.
 #ifndef ULSP_ANALYSIS_RANK_SCORE_HPP
 #define ULSP_ANALYSIS_RANK_SCORE_HPP
 
@@ -28,8 +30,19 @@ struct Features {
     float proximity = 1;
     graph::NodeKind kind = graph::NodeKind::function;
     graph::Provenance provenance = graph::Provenance::resolved;
-    bool deprioritized = false;
+    /// What the path takes off: 1, kBeside, kTestAnswer, kBelow.
+    float penalty = 1;
 };
+
+/// The name score of what only BM25 found for a name typed.
+inline constexpr float kNameFloor = 0.15F;
+
+/// Tests; and for a name typed, vendored code and data files.
+inline constexpr float kBeside = 0.6F;
+/// Tests, for a question: a test's name spells out the behaviour asked about.
+inline constexpr float kTestAnswer = 0.3F;
+/// Vendored code and data files, for a question.
+inline constexpr float kBelow = 0.15F;
 
 float kind_prior(graph::NodeKind kind) noexcept;
 float proximity(std::string_view focus, std::string_view path) noexcept;

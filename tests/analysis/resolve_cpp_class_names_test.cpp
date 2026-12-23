@@ -100,4 +100,56 @@ TEST(CppClassNames, ABaseThatMayHaveTheNameLeavesAGuess) {
         << with("std::thread");
 }
 
+// `class FMT_API buffer { ... }`: with the macro or without it, the class has its
+// constructor, methods, fields and base, and they have their uses.
+TEST(CppClassNames, AMacroInFrontOfAClassNameChangesNoneOfItsMembers) {
+    const auto declared = [](const std::string& api) {
+        return edges("#define FMT_API __attribute__((visibility(\"default\")))\n"
+                     "struct base { int kept; };\nclass " +
+                     api +
+                     "buffer : public base {\n public:\n"
+                     "  explicit buffer(int n) : size_(n) { grow(); }\n"
+                     "  int size() const { return size_; }\n  void grow();\n"
+                     " private:\n  int size_;\n};\n"
+                     "void buffer::grow() { size_ = size() + kept; }\n"
+                     "int run(buffer& b) { b.grow(); return b.size(); }\n");
+    };
+    const auto with = declared("FMT_API ");
+    EXPECT_TRUE(has(with, "-> main.cpp:FMT_API\n")) << with;
+    for (const std::string edge : {"buffer -extends[resolved]-> main.cpp:base",
+                                   "run -calls[resolved]-> main.cpp:buffer::size",
+                                   "run -calls[resolved]-> main.cpp:buffer::grow",
+                                   "buffer::buffer -calls[resolved]-> main.cpp:buffer::grow",
+                                   "buffer::buffer -writes[resolved]-> main.cpp:buffer::size_",
+                                   "buffer::size -reads[resolved]-> main.cpp:buffer::size_",
+                                   "buffer::grow -writes[resolved]-> main.cpp:buffer::size_",
+                                   "buffer::grow -reads[resolved]-> main.cpp:base::kept"}) {
+        EXPECT_TRUE(has(with, "main.cpp:" + edge + "\n")) << edge << "\n" << with;
+    }
+    std::string rest;
+    for (std::size_t at = 0; at < with.size();) {
+        const auto line = with.substr(at, with.find('\n', at) + 1 - at);
+        rest += line.find("FMT_API") == std::string::npos ? line : "";
+        at += line.size();
+    }
+    EXPECT_EQ(rest, declared(""));
+}
+
+// `class Trace { ... } trace;` defines `Trace` beside `trace`. It was `trace::Trace`, and its
+// own members, written outside of it, were nobody's.
+TEST(CppClassNames, AClassWithAVariableBehindItsBodyKeepsItsName) {
+    for (const std::string behind : {"", " trace", " *trace, other[2]", " UNUSED_MARK"}) {
+        const auto out = edges(
+            {{"a.h",
+              "class Trace {\n public:\n  void push(int n);\n  int last;\n}" + behind + ";\n"},
+             {"a.cpp", "#include \"a.h\"\nvoid Trace::push(int n) { last = n; }\n"},
+             {"main.cpp", "#include \"a.h\"\nint run(Trace& t) { t.push(1); return t.last; }\n"}});
+        for (const std::string edge : {"a.cpp:Trace::push -writes[resolved]-> a.h:Trace::last",
+                                       "main.cpp:run -calls[resolved]-> a.h:Trace::push",
+                                       "main.cpp:run -reads[resolved]-> a.h:Trace::last"}) {
+            EXPECT_TRUE(has(out, edge + "\n")) << behind << ": " << edge << "\n" << out;
+        }
+    }
+}
+
 } // namespace

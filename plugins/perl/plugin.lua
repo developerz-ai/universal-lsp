@@ -1,4 +1,4 @@
--- The official Perl plugin. Level: T1+tags. Definitions and references come
+-- The official Perl plugin. Tier: syntax. Definitions and references come
 -- from queries/tags.scm, authored here (tree-sitter-perl ships none).
 -- `use A::B` resolves to A/B.pm under lib/ and the root; `require "x.pl"`
 -- from the root, lib/ and the requiring file's dir. @INC edits (`use lib`)
@@ -6,7 +6,7 @@
 return {
   name = "perl",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Perl 5 (Test::More)",
 
   languages = {
@@ -37,17 +37,11 @@ return {
   },
 
   imports = {
-    nodes = { "use_statement", "require_expression" },
     resolvers = {
       { kind = "module", separator = "::", roots = { "lib/", "" }, suffixes = { ".pm" } },
       { kind = "rooted", roots = { "", "lib/" } },
       { kind = "relative" },
     },
-  },
-
-  test_markers = {
-    files = { "t/**/*.t", "xt/**/*.t" },
-    calls = { "subtest" },
   },
 
   entrypoints = { files = { "bin/*", "script/*", "app.psgi" } },

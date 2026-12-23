@@ -1,5 +1,10 @@
 #include "engine/index/architecture.hpp"
 
+#include "analysis/index/beside_code.hpp"
+#include "engine/index/callers.hpp"
+#include "engine/index/path_scope.hpp"
+#include "engine/index/reference_sites.hpp"
+
 #include <algorithm>
 #include <filesystem>
 #include <map>
@@ -15,30 +20,30 @@ using analysis::graph::EdgeKind;
 using analysis::graph::NodeKind;
 namespace flags = analysis::index::symbol_flags;
 
-/// Edges a change propagates along (not structure, not history).
-bool dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
-}
-
-/// Definition kinds a reader would delete; members of a type, modules and
-/// sections are reached through their container.
+/// Definition kinds a reader would delete; what a type's own use reaches (a field, an
+/// enum's member), modules and sections are not.
 bool reportable(NodeKind kind) noexcept {
     switch (kind) {
     case NodeKind::class_:
     case NodeKind::struct_:
     case NodeKind::interface:
-    case NodeKind::trait:
     case NodeKind::enum_:
+    case NodeKind::type:
     case NodeKind::function:
     case NodeKind::method:
     case NodeKind::constant:
-    case NodeKind::type_alias:
-    case NodeKind::type:
     case NodeKind::macro:
         return true;
-    default:
+    case NodeKind::file:
+    case NodeKind::module:
+    case NodeKind::enum_member:
+    case NodeKind::variable:
+    case NodeKind::field:
+    case NodeKind::section:
+    case NodeKind::route:
         return false;
     }
+    return false;
 }
 
 bool special_name(std::string_view name) {
@@ -127,7 +132,7 @@ std::vector<LayerViolation> layer_violations(const IndexSnapshot& snap,
             continue;
         }
         for (const auto& e : g.out(v)) {
-            if (!dependency(e.kind) || !certain(e) || g.ref(e.node).file == kNoIndex) {
+            if (!is_dependency(e.kind) || !certain(e) || g.ref(e.node).file == kNoIndex) {
                 continue;
             }
             const auto* to = layer_of_file[g.ref(e.node).file];
@@ -160,29 +165,22 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
     for (std::uint32_t v = 0; v < g.size(); ++v) {
         const auto in = g.in(v);
         if (std::any_of(in.begin(), in.end(),
-                        [](const QueryEdge& e) { return dependency(e.kind); })) {
+                        [](const QueryEdge& e) { return is_dependency(e.kind); })) {
             used[g.canonical(v)] = true;
         }
     }
+    const PathScope scope({}, options.paths);
     std::vector<Row> out;
     for (Row r = 0; r < t.size(); ++r) {
         if (!t.live(r) || !reportable(t.kind[r]) ||
             (t.flags[r] & (flags::test | flags::vendored)) != 0 ||
+            analysis::index::in_document(t, r) || // an example is there to be read
             (!options.include_exported && (t.flags[r] & flags::exported) != 0) ||
             special_name(t.name(r))) {
             continue;
         }
         const std::string_view path = t.path(r);
-        if (!options.paths.empty() &&
-            std::none_of(options.paths.begin(), options.paths.end(), [&](std::string_view given) {
-                // `./pkg/` and `pkg` are the same scope.
-                std::string p = std::filesystem::path(given).lexically_normal().generic_string();
-                while (p.ends_with('/')) {
-                    p.pop_back();
-                }
-                return p.empty() || p == "." || path == p ||
-                       (path.starts_with(p) && path[p.size()] == '/');
-            })) {
+        if (!scope.covers(path)) {
             continue;
         }
         const std::uint32_t node = snap.row_node(r);
@@ -191,6 +189,10 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         }
         if (used[g.canonical(node)]) {
             continue;
+        }
+        if (std::ranges::any_of(types_made_by(snap, node),
+                                [&](std::uint32_t type) { return used[g.canonical(type)]; })) {
+            continue; // what uses the class may run its constructor
         }
         const auto outgoing = g.out(node);
         if (std::any_of(outgoing.begin(), outgoing.end(), [](const QueryEdge& e) {

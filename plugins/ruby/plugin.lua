@@ -7,7 +7,7 @@
 return {
   name = "ruby",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Ruby 3 (Rails, RSpec, minitest)",
 
   languages = {
@@ -34,21 +34,9 @@ return {
 
   extraction = { qualifier = "::", setter_suffix = "=" },
 
-  scopes = {
-    scopes = { "program", "class", "module", "method", "singleton_method", "block", "do_block", "lambda" },
-    definitions = {
-      { node = "class", kind = "class" },
-      { node = "module", kind = "module" },
-      { node = "method", kind = "method" },
-      { node = "singleton_method", kind = "method" },
-    },
-    references = { "identifier", "constant" },
-  },
-
   -- require_relative from the file's dir first, then the load path roots
   -- Bundler and Rails set up. A `require` brings every top-level name in.
   imports = {
-    calls = { "require", "require_relative", "load" },
     wildcard = true,
     resolvers = {
       { kind = "relative", suffixes = { ".rb" } },
@@ -56,12 +44,9 @@ return {
     },
   },
 
-  receivers = { constructions = { "new_method" }, implicit_self = true, unseen_names = "workspace" },
-
-  test_markers = {
-    files = { "spec/**/*_spec.rb", "test/**/*_test.rb", "test/**/test_*.rb" },
-    calls = { "describe", "context", "it", "specify", "test" },
-    function_prefixes = { "test_" },
+  receivers = {
+    constructors = { "initialize" },
+    constructions = { "new_method" }, implicit_self = true, unseen_names = "workspace",
   },
 
   entrypoints = {
@@ -83,11 +68,6 @@ return {
       { label = "describe", body = "describe ${1:Subject} do\n\t$0\nend" },
       { label = "it", body = "it \"${1:does something}\" do\n\t$0\nend" },
     },
-  },
-
-  string_literals = {
-    -- `ENV["X"]` is an element reference, matched in facts.scm.
-    { kind = "env_var", calls = { "ENV.fetch", "ENV.key?" } },
   },
 
   -- Tier 3. Ruby declares no types: a local, an instance variable and a

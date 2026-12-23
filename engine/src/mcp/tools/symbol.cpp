@@ -1,6 +1,7 @@
-// `symbol`: one symbol — every overload of an ambiguous name — with its
+// `symbol`: one symbol, every overload of it, with its
 // body and the signatures of what it calls, one hop out, so reading it needs
 // no second call. With only `file`: the file's outline, signatures only.
+#include "engine/core/one_line.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -21,7 +22,12 @@ struct SymbolParams {
     std::string file;
     bool include_code = true;
     bool callee_signatures = true;
-    bool dedup = true;
+    bool dedup = false;
+
+    /// `file:name`; a handle says which file by itself.
+    std::string named() const {
+        return file.empty() || spec.starts_with('#') ? spec : file + ":" + spec;
+    }
 };
 
 std::string outline(const ToolEnv& env, std::uint32_t file, detail::SourceCache& sources) {
@@ -52,7 +58,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         if (!file) {
             f.status = "not_found";
             f.summary = "no indexed file \"" + p.file + "\"";
-            f.next.push_back("map " + detail::json_args({{"mode", "\"file_tree\""}}));
+            f.next.push_back({"map", {{"mode", "\"file_tree\""}}});
             return f;
         }
         f.summary = "outline of " + p.file + ": " +
@@ -60,10 +66,19 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         f.body = outline(env, *file, sources);
         return f;
     }
-    auto rows = detail::lookup(snap, p.file.empty() ? p.spec : p.file + ":" + p.spec);
-    if (rows.empty()) {
-        return detail::not_found(snap, p.spec, "symbol");
+    const auto symbols = detail::named(snap, p.named());
+    if (symbols.empty()) {
+        return detail::not_found(snap, p.spec, env.call);
     }
+    if (symbols.size() > 1) {
+        std::vector<indexer::Row> choices;
+        choices.reserve(symbols.size());
+        for (const auto& one : symbols) {
+            choices.push_back(one.front());
+        }
+        return detail::which_of(env, p.spec, choices, "handle");
+    }
+    auto rows = symbols.front();
     const std::size_t total = rows.size();
     if (rows.size() > max_overloads) {
         rows.resize(max_overloads);
@@ -76,6 +91,13 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         f.status = "partial";
         f.retry_after_s = 1;
     }
+    std::vector<std::uint32_t> nodes;
+    for (const auto row : rows) {
+        nodes.push_back(snap.row_node(row));
+    }
+    constexpr std::size_t uses_wanted = 20;
+    const auto zeroes =
+        indexer::unproven_zeroes(snap, nodes, true, detail::name_scan(env, uses_wanted));
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto row = rows[i];
         const auto node = snap.row_node(row);
@@ -84,31 +106,40 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
                   "-" + std::to_string(v.end_line) + ") " + indexer::symbol_handle(snap, row) +
                   "\n";
         if (const auto doc = t.doc_head(row); !doc.empty()) {
-            f.body += "doc: " + std::string(doc) + "\n";
+            f.body += "doc: " + core::one_line(std::string(doc)) + "\n";
         }
         const auto rel = indexer::relations(snap, node, true);
         // Callers and callees are call edges; everything else (a type named,
         // a trait implemented) is counted apart, never as a caller.
         const auto calls = [](const std::vector<indexer::Related>& all) {
-            return static_cast<std::size_t>(
-                std::count_if(all.begin(), all.end(),
-                              [](const auto& r) { return analysis::graph::is_call(r.edge.kind); }));
+            const auto sure = std::ranges::count_if(all, [](const auto& r) {
+                return analysis::graph::is_call(r.edge.kind) && indexer::certain(r.edge);
+            });
+            const auto any = std::ranges::count_if(
+                all, [](const auto& r) { return analysis::graph::is_call(r.edge.kind); });
+            return std::pair(static_cast<std::size_t>(sure), static_cast<std::size_t>(any));
         };
-        const std::size_t n_callers = calls(rel.incoming);
-        const std::size_t n_callees = calls(rel.outgoing);
+        const auto [n_callers, all_callers] = calls(rel.incoming);
+        const auto [n_callees, all_callees] = calls(rel.outgoing);
+        const auto uncertain = [](std::size_t sure, std::size_t any) {
+            return any == sure ? std::string() : " (+" + std::to_string(any - sure) + " uncertain)";
+        };
         f.body +=
-            "callers: " + std::to_string(n_callers) + ", callees: " + std::to_string(n_callees) +
-            ", other relations: " +
-            std::to_string(rel.incoming.size() + rel.outgoing.size() - n_callers - n_callees) +
+            "callers: " + std::to_string(n_callers) + (n_callers == 0 ? " proven" : "") +
+            uncertain(n_callers, all_callers) + ", callees: " + std::to_string(n_callees) +
+            uncertain(n_callees, all_callees) + ", other relations: " +
+            std::to_string(rel.incoming.size() + rel.outgoing.size() - all_callers - all_callees) +
             "\n";
+        if (const auto zero = std::ranges::find(zeroes, node, &indexer::Unproven::node);
+            zero != zeroes.end()) {
+            f.body += "unexplained: " + render::unexplained(snap, zero->uses) + "\n";
+        }
         f.body += history.describe(indexer::symbol_handle(snap, row), v.path, "");
         f.body += indexer::describe_mentions(docs.rows[i], "");
         const auto& src = sources.get(snap.row_file(row));
         if (p.include_code && src.state() == render::SourceFile::State::fresh) {
-            const std::string key = v.path + ":" + std::to_string(v.line) + "-" +
-                                    std::to_string(v.end_line) + "@" +
-                                    std::to_string(snap.files()[snap.row_file(row)]->content.low);
-            if (p.dedup && env.session != nullptr && env.session->seen(key)) {
+            auto key = detail::source_key(snap, row);
+            if (p.dedup && env.session != nullptr && env.session->sent(key)) {
                 f.body += "(source sent earlier in this session; dedup:false resends it)\n";
             } else {
                 bool truncated = false;
@@ -116,6 +147,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
                                                   detail::fence_language(snap, snap.row_file(row)),
                                                   remaining, truncated);
                 f.body += block;
+                f.sources.push_back({std::move(key), render::numbered(src, v.line, v.end_line)});
                 remaining -= std::min(remaining, block.size());
             }
         } else if (p.include_code) {
@@ -132,7 +164,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
                 }
                 const auto cv = indexer::view(snap, r.node);
                 callees += "- " + cv.name + " (" + cv.path + ":" + std::to_string(cv.line) + ") " +
-                           indexer::symbol_handle(snap, ref.row) + detail::provenance(r.edge) +
+                           indexer::symbol_handle(snap, ref.row) + render::provenance(r.edge) +
                            " — " + sources.signature(ref.row).value_or(cv.kind) + "\n";
             }
             if (!callees.empty()) {
@@ -144,10 +176,9 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     f.summary = std::to_string(total) + (total == 1 ? " symbol" : " symbols") + " named \"" +
                 p.spec + "\"" +
                 (total > rows.size() ? ", first " + std::to_string(rows.size()) : "");
-    f.next.push_back(
-        "relations " +
-        detail::json_args({{"handle", render::quote(indexer::symbol_handle(snap, rows.front()))},
-                           {"direction", "\"callers\""}}));
+    f.next.push_back({"relations",
+                      {{"handle", render::quote(indexer::symbol_handle(snap, rows.front()))},
+                       {"direction", "\"callers\""}}});
     if (env.session != nullptr) {
         env.session->note_focus({std::string(t.path(rows.front()))});
     }
@@ -159,49 +190,45 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
 ToolSpec symbol_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "symbol",
-        .description = "One symbol by #handle or name (every overload of an ambiguous name), "
-                       "with its line-numbered body and the signatures of what it calls. With "
-                       "only `file`: that file's outline, signatures only.",
-        .input_schema =
-            R"j({"type":"object","properties":{)j"
-            R"j("handle":{"type":"string","description":"#handle, name, A.b or path:A.b"},)j"
-            R"j("name":{"type":"string","description":"Same as handle"},)j"
-            R"j("file":{"type":"string","description":"Restrict to this file; alone: its outline"},)j"
-            R"j("include_code":{"type":"boolean","description":"Default true"},)j"
-            R"j("callee_signatures":{"type":"boolean","description":"Default true"},)j"
-            R"j("dedup":{"type":"boolean","description":"Reference source already sent this session (default true)"},)j"
-            R"j("federated":{"type":"boolean","description":"Add its uses in the other loaded workspaces that import this one's package (default false)"},)j"
-            R"j("projectPath":{"type":"string"}},"additionalProperties":false})j",
+        .description = "One symbol: its source with line numbers, how many callers and callees it "
+                       "has, the signatures of what it calls. A name that several symbols have is "
+                       "answered with their handles; `file` alone gives that file's outline.",
+        .arguments = {arg::text("handle", "#handle, name, A.b or path:A.b"),
+                      arg::text("file", "Only in this file; alone, its outline"),
+                      arg::flag("include_code", {}, true), arg::flag("callee_signatures", {}, true),
+                      arg::flag("dedup",
+                                "Name source already sent this session instead of repeating it"),
+                      arg::flag("federated", "Also its uses in the other repositories loaded here "
+                                             "that import this one")},
         .read_only = true,
         .destructive = false,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "symbol",
-                                        {"handle", "name", "file", "include_code",
-                                         "callee_signatures", "dedup", "federated"});
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                return run_tool(ctx, args, request, [&](const ToolEnv& env) {
                     SymbolParams p;
-                    p.spec = args.string("handle", 1000)
-                                 .value_or(args.string("name", 1000).value_or(""));
-                    p.file = args.string("file", 4096).value_or("");
+                    p.spec = args.text("handle");
+                    p.file = args.text("file");
                     if (p.spec.empty() && p.file.empty()) {
-                        args.fail("one of 'handle', 'name' or 'file' is required",
-                                  "pass a #handle from search/explore, a name, or a file path");
+                        args.fail("'handle' or 'file' is required",
+                                  "pass a #handle from search or explore, a name, or a file path");
                     }
-                    p.include_code = args.boolean("include_code", true);
-                    p.callee_signatures = args.boolean("callee_signatures", true);
-                    p.dedup = args.boolean("dedup", true);
+                    p.include_code = args.flag("include_code");
+                    p.callee_signatures = args.flag("callee_signatures");
+                    p.dedup = args.flag("dedup");
                     render::Frame f = symbol(env, p);
-                    if (args.boolean("federated", false) && !p.spec.empty()) {
-                        const auto rows = detail::lookup(
-                            *env.snap, p.file.empty() ? p.spec : p.file + ":" + p.spec);
-                        if (!rows.empty()) {
-                            f.body +=
-                                "\n" +
-                                session::federated_uses(
-                                    ctx.workspaces->registry(), *env.host,
-                                    std::string(env.snap->symbols().qualified_name(rows.front())),
-                                    request.stop(), ctx.deadline);
+                    if (args.flag("federated") && !p.spec.empty()) {
+                        const auto symbols = detail::named(*env.snap, p.named());
+                        if (symbols.size() == 1) {
+                            const auto uses = session::federated_uses(
+                                ctx.workspaces->registry(), *env.host,
+                                std::string(
+                                    env.snap->symbols().qualified_name(symbols.front().front())),
+                                request.stop(), [&env] { return env.deadline.left(); });
+                            f.body += "\n" + uses.text;
+                            if (!uses.complete) {
+                                f.status = "partial";
+                                f.retry_after_s = 1;
+                            }
                         }
                     }
                     return f;

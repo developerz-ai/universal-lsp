@@ -13,6 +13,7 @@
 #include "daemon/socket_identity_win.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/daemon/protocol.hpp"
 #include "transport/windows_stream_io.hpp"
 
 #include <asio/windows/overlapped_ptr.hpp>
@@ -432,7 +433,7 @@ void close_write(NativeHandle stream) {
     (void)blocking_io(stream, true, &none, 0, error);
 }
 
-int forward_stdio(NativeHandle stream) {
+std::optional<int> forward_stdio(NativeHandle stream) {
     transport::WindowsStreamIo in(::GetStdHandle(STD_INPUT_HANDLE));
     transport::WindowsOutputWriter out(::GetStdHandle(STD_OUTPUT_HANDLE), stdout_write_timeout);
     // A separate reader also supports a synchronous console or pipe.
@@ -451,14 +452,17 @@ int forward_stdio(NativeHandle stream) {
             close_write(stream); // the peer may still have responses in flight
         }
     });
-    int code = 0;
+    std::optional<int> code;
+    SessionEnd end;
     std::array<char, transport::read_chunk> buffer{};
     for (;;) {
         const std::size_t got = read_some(stream, buffer);
         if (got == 0) {
-            break; // the daemon ended the session
+            code = end.exit_code();
+            break;
         }
-        if (!out.write(std::string_view(buffer.data(), got))) {
+        const std::string_view text = end.take(std::string_view(buffer.data(), got));
+        if (!text.empty() && !out.write(text)) {
             code = 1; // stdout closed or stopped making progress
             break;
         }

@@ -102,12 +102,21 @@ public:
                      std::string_view path);
     static void save(const std::filesystem::path& cache_dir, const ProfileLog& profile);
 
+    /// For a cache with no history: copies the newest one that another engine
+    /// version keeps for the tree at `root`. Every version has a cache directory
+    /// of its own, and piped-in text cannot be read again from the source.
+    /// True when it copied one. Throws IoError.
+    static bool carry_over(const std::filesystem::path& cache_dir,
+                           const std::filesystem::path& root);
+
     bool empty() const noexcept { return cochange_.empty() && blame_.empty() && samples_.empty(); }
 
     /// Files that changed together with `path`, most often first.
     std::vector<std::pair<std::string, std::uint32_t>> cochanges(std::string_view path,
                                                                  std::size_t limit) const;
 
+    /// What was ingested for the symbol `handle` names. A handle is as long as its index
+    /// needs, so the one stored then may be shorter or longer than the one asked for now.
     const Blame* blame(std::string_view handle) const;
     const Samples* samples(std::string_view handle) const;
 

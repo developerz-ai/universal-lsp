@@ -102,9 +102,14 @@ public:
     const RegistryOptions& options() const noexcept { return options_; }
 
 private:
+    /// The host of a canonical root; null when there is none.
+    std::shared_ptr<WorkspaceHost> hosted(const std::filesystem::path& real) const;
+
     RegistryOptions options_;
     /// `tick` saw something loaded and has not cleaned up after it yet.
     bool loaded_seen_ = false;
+    /// Guards `hosts_` only: never held over the disk, for the daemon's I/O
+    /// thread takes it.
     mutable std::mutex mutex_;
     std::map<std::filesystem::path, std::shared_ptr<WorkspaceHost>> hosts_;
 };

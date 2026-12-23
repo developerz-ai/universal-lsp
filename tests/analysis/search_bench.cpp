@@ -244,14 +244,14 @@ int main(int argc, char** argv) {
     const search::SymbolSearch search(table);
     const auto heap1 = heap_in_use();
     const auto t2 = Clock::now();
-    const auto saved = search.save();
+    const auto saved = search::SymbolSearch::save(table);
     const auto t3 = Clock::now();
     {
         const search::SymbolSearch loaded(table, saved);
-        std::printf("search index: %.1f MB heap, %.1f MB saved (save %.0f ms, load %.0f ms)\n",
-                    static_cast<double>(heap1 - heap0) / 1e6,
-                    static_cast<double>(saved.size()) / 1e6,
-                    std::chrono::duration<double, std::milli>(t3 - t2).count(), ms_since(t3));
+        std::printf(
+            "search index: %.1f MB heap, %.1f MB saved (build and save %.0f ms, load %.0f ms)\n",
+            static_cast<double>(heap1 - heap0) / 1e6, static_cast<double>(saved.size()) / 1e6,
+            std::chrono::duration<double, std::milli>(t3 - t2).count(), ms_since(t3));
     }
 
     std::vector<std::string> exact;

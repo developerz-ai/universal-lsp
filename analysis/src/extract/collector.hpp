@@ -8,12 +8,16 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/locals.hpp"
+#include "analysis/parse/prefix_macros.hpp"
 #include "analysis/support/scoped_rows.hpp"
 #include "csharp_records.hpp"
 #include "routes.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <memory_resource>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -36,19 +40,26 @@ enum class RoleKind : std::uint8_t {
     name,
     name_path,
     name_arguments,
+    name_declarator,
     doc,
+    doc_attribute,
     qualifier,
     receiver,
     def,
+    def_skip,
+    def_until,
     ref,
     ref_class,
     ref_parameter_read,
     ref_skip,
     ref_local,
+    ref_tokens,
+    ref_path,
     parameter,
     parameter_list,
     package,
     import,
+    import_part,
     import_reexport,
     import_project,
     import_source,
@@ -93,6 +104,10 @@ public:
     void add(const parse::CompiledQuery& query, const parse::Match& match,
              std::span<const Role> roles, const ExtractionRules& rules, bool from_rules);
 
+    /// Once a tree's matches are in: the names of each `@import.part` that is one of an
+    /// import are its names. Before find_locals.
+    void join_import_parts();
+
     /// Some use added since find_locals may mean a local variable, or a
     /// router's name a variable of its own.
     bool asks_for_locals() const { return !maybe_local_.empty() || routes_.names_routers(); }
@@ -105,13 +120,15 @@ public:
     void find_type_parameters(std::span<const TSNode> lists, std::string_view language);
 
     /// `receivers`: the host language's, for receivers and bindings.
-    FileFacts finalize(std::string language, const ReceiverRules& receivers) &&;
+    /// `macros`: C, C++: those the tree has not (parse/prefix_macros.hpp).
+    FileFacts finalize(std::string language, const ReceiverRules& receivers,
+                       std::span<const parse::MacroSpan> macros) &&;
 
 private:
     struct Rows;
 
     // collector_defs.cpp
-    void keep_defs(Rows& rows);
+    void keep_defs(Rows& rows, bool c_family);
     // collector_routes.cpp
     void find_routes();
     /// Emits the rows of `kept[i]`, a route; they are what `around` holds.
@@ -158,12 +175,25 @@ private:
     /// Once the bindings are read: the writes of a local (`@reference.local`)
     /// leave, so none resolves to an outer name the local hides.
     static void drop_local_writes(FileFacts& f, const Rows& rows);
+    /// Python: adds to those `self.side` in a class that has no base and assigns it, for it
+    /// is the instance's own and no other class's `side`; with a base it is a kOwnAttribute.
+    static void own_attributes(FileFacts& f, Interner& intern, Rows& rows);
     /// `name` at `at` is a type parameter of a declaration around it.
     bool type_parameter(std::string_view name, TSNode at) const;
+    /// The names imports bind, when a local of the file may hide one.
+    std::pmr::unordered_set<std::string_view> shadowed_imports(std::string_view language) const;
+    /// Every name a bare read can mean where a file sees what it defines and imports
+    /// (Python); none where another file may add one (`from m import *`). A name that
+    /// `import m` binds is a module's: a member of it is meant, never `m`.
+    std::optional<std::pmr::unordered_set<std::string_view>> nameable(std::string_view language,
+                                                                      const Rows& rows) const;
     std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more) const;
     // collector_imports.cpp
     std::string import_spec(TSNode prefix, TSNode source) const;
     void add_imports(FileFacts& f, Interner& intern);
+    /// `export { make as open };`, a statement of ECMAScript that names no other module.
+    static bool exports_own(TSNode statement);
+    static void exported_aliases(FileFacts& f, TSNode statement, std::uint32_t first);
 
     struct RawDef {
         DefKind kind;
@@ -189,6 +219,8 @@ private:
         TSNode receiver{};               // @receiver: the one name of that value's type
         bool handed = false;             // a C# record parameter: modifier::handed
         bool positional = false;         // a C# record parameter: its public property
+        bool until = false;              // @definition.<kind>.until: none after `until_`
+        std::uint32_t qualifier_end = 0; // past its node: `a::B` of `int a::B::run() {}`
     };
 
     struct RawRef {
@@ -203,6 +235,7 @@ private:
         bool singleton = false;
         bool also = false;    // @reference.<context>.also: beside another use of the name
         bool guarded = false; // @reference.inherit.guarded: the body may not run it
+        bool bare = false;    // a read that @reference.local asks about
     };
 
     struct RawImportPiece {
@@ -214,6 +247,13 @@ private:
         bool wildcard = false;     // `a.b.*`: the spec gets `.*`
         std::uint32_t name_at = 0; // where the bound name starts (`#strip! @import.name`)
         bool project = false;      // @import.project: holds in every file of the project
+    };
+
+    /// A name in an `@import.part`.
+    struct RawPartName {
+        const void* part; // its node's id
+        TSNode name;
+        std::uint32_t name_at;
     };
 
     struct RawTest {
@@ -229,6 +269,8 @@ private:
 
     /// What finalize()'s steps know of the definitions and references so far.
     struct Rows {
+        std::span<const parse::MacroSpan> macros; // finalize()'s
+
         explicit Rows(std::pmr::memory_resource* scratch)
             : by_name_span(scratch), by_node_span(scratch), kept(scratch), ranges(scratch),
               emitted(scratch), emitted_count(scratch), member_rows(scratch), def_nodes(scratch),
@@ -263,16 +305,29 @@ private:
     std::pmr::vector<RawRef> refs_;
     std::pmr::vector<RawParam> params_; // @parameter + @parameter.list
     std::pmr::vector<RawImportPiece> imports_;
+    std::pmr::unordered_map<const void*, TSNode> import_parts_; // by node id: its statement
+    std::pmr::vector<RawPartName> part_names_;
+    std::pmr::unordered_set<const void*> no_defs_; // `@definition.skip`, by node id
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;
-    Routes routes_;                        // what the matches say
-    std::vector<RawRoute> served_;         // the routes that makes
-    bool routes_partial_ = false;          // a bound left some of them out
-    std::pmr::vector<Span> skips_;         // `@reference.skip`: nothing in them is a use
-    std::pmr::vector<Span> other_self_;    // `@scope.other_self`: `self` is not the class around
-    std::pmr::vector<TSNode> maybe_local_; // `@reference.local`
-    std::pmr::unordered_set<std::uint64_t> hidden_; // span_key of those that are one
-    CsharpRecords csharp_records_;                  // which record parameters are properties
+    Routes routes_;                     // what the matches say
+    std::vector<RawRoute> served_;      // the routes that makes
+    bool routes_partial_ = false;       // a bound left some of them out
+    std::pmr::vector<Span> skips_;      // `@reference.skip`: nothing in them is a use
+    std::pmr::vector<Span> other_self_; // `@scope.other_self`: `self` is not the class around
+
+    /// `@reference.local`; `read`: on a read, which means a parameter too.
+    struct MaybeLocal {
+        TSNode node;
+        bool read = false;
+    };
+
+    std::pmr::vector<MaybeLocal> maybe_local_;
+    std::pmr::unordered_set<std::uint64_t> hidden_;          // span_key of the uses that are one
+    std::pmr::unordered_set<std::uint64_t> hidden_reads_;    // of the reads that are one
+    std::pmr::unordered_set<std::uint64_t> parameter_reads_; // of those, a parameter's
+    std::pmr::unordered_map<std::uint64_t, Span> doc_attributes_; // span_key -> DocContext
+    CsharpRecords csharp_records_; // which record parameters are properties
 
     /// Name -> the declarations that have a type parameter of that name.
     ScopedRows<std::string_view> type_parameters_;
@@ -284,6 +339,8 @@ private:
     } located_; // how many of each find_locals has seen: the earlier trees' own
 
     /// `@scope.file` regions: definitions inside them get Visibility::file.
+    /// Where the first `@definition.until` starts.
+    std::uint32_t until_ = std::numeric_limits<std::uint32_t>::max();
     std::pmr::vector<Span> file_scopes_;
     std::pmr::vector<Span> global_scopes_; // `@scope.global`: Visibility::global
 };

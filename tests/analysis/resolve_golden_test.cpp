@@ -122,6 +122,17 @@ TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
               std::vector<std::string>{"build.outer.tags"});
 }
 
+TEST(ResolveFixtures, PythonKeywordLabelsAreFoundWhateverStandsBeforeTheirSign) {
+    const std::string source = "def go(a, b, c, d, e):\n"
+                               "    go(a = 1, b # why\n = 2, c \\\n = 3, d\n= 4, e=a == b)\n";
+    const auto facts = test::extract("python", source);
+    std::vector<std::string> labels;
+    for (const auto ref : facts.refs.keyword_labels) {
+        labels.emplace_back(facts.str(facts.refs.name[ref]));
+    }
+    EXPECT_EQ(labels, (std::vector<std::string>{"a", "b", "c", "d", "e"}));
+}
+
 TEST(ResolveFixtures, PythonParametersAreNotDefinitions) {
     const auto facts = test::extract("python", "class C:\n"
                                                "    def m(self, a, /, b=1, *rest, c, **kw):\n"

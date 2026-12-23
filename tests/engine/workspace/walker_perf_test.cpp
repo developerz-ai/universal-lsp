@@ -46,11 +46,13 @@ TEST(EngineWalkerPerf, SyntheticTreeWalksAndHashesEveryFile) {
 
     ulsp::core::BackgroundPool pool(4);
     const Config config;
+    const TrackedFiles tracked;
     const IgnoreLayer base{nullptr, {}};
     double best_ms = 0;
     for (int round = 0; round < 2; ++round) { // round 0 warms the page and dentry caches
         const auto start = std::chrono::steady_clock::now();
-        const WalkResult walked = walk(WalkSpec{dir.path(), "", "", &base, &config}, pool);
+        const WalkResult walked =
+            walk(WalkSpec{dir.path(), "", "", &base, &config, &tracked}, pool);
         std::vector<std::string> paths;
         std::vector<std::uint64_t> sizes;
         paths.reserve(walked.files.size());

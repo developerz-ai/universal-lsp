@@ -1,6 +1,7 @@
-// Class members: fields, methods, Python's class-level bindings and
-// decorated definitions, TypeScript's parameter properties and accessors.
+// Class members: fields, methods, Python's class-level bindings, TypeScript's
+// parameter properties and accessors. Decorated definitions: decorators.cpp.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -55,11 +56,17 @@ std::string_view member_name(std::string_view spelled) {
 
 /// `= x`, read once when the instance is made; C#'s `=> x` is read each time.
 bool assigned(TSNode value) {
-    auto before = ts_node_is_null(value) ? TSNode{} : ts_node_prev_sibling(value);
-    while (!ts_node_is_null(before) && ts_node_is_extra(before)) {
-        before = ts_node_prev_sibling(before); // `= /* note */ x`
+    if (ts_node_is_null(value)) {
+        return false;
     }
-    return !ts_node_is_null(before) && std::string_view(ts_node_type(before)) == "=";
+    std::string_view before;
+    for (const TSNode child : parse::children(parse::parent_of(value))) {
+        if (ts_node_eq(child, value)) {
+            break;
+        }
+        before = ts_node_is_extra(child) ? before : ts_node_type(child); // `= /* note */ x`
+    }
+    return before == "=";
 }
 
 } // namespace
@@ -119,7 +126,8 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     if (r->role == Role::field) {
         const auto s = slot(solver_, klass, member, is_static);
         // TypeScript `title?: string`: an object may have none, read as undefined.
-        member_value(s, field(m, r->annotation), field(m, r->value), depth, optional(m, *r));
+        member_value(s, field(m, r->annotation), field(m, r->value), depth, optional(m, *r),
+                     documented(m, "type", depth));
         site(name, SiteKind::name, s);
         site(name, SiteKind::def_type, s);
         self_.pop_back();
@@ -197,49 +205,11 @@ void Generator::parameter_properties(TSNode m, const NodeRule& r, Sym klass, Ter
     }
 }
 
-bool Generator::wrapped_member(TSNode m, Sym klass, TermId self, int depth) {
-    std::vector<std::pair<TSNode, const NodeRule*>> inner;
-    for (const auto c : named(m)) {
-        const auto* r = rule(c);
-        if (r != nullptr && (r->role == Role::function || r->role == Role::field)) {
-            inner.emplace_back(c, r);
-        }
-    }
-    if (inner.empty()) {
-        return false;
-    }
-    for (const auto c : named(m)) {
-        if (std::ranges::none_of(inner, [c](const auto& i) { return ts_node_eq(i.first, c); })) {
-            (void)expr(c, depth + 1); // the decorators
-        }
-    }
-    for (const auto& [c, r] : inner) {
-        const auto name = field(c, r->name);
-        if (ts_node_is_null(name)) {
-            continue;
-        }
-        // A decorator may make it a property, a static method, anything: its
-        // slot is unknown, and so is a method's first parameter.
-        const auto member = store_.intern(text(name));
-        self_.push_back(self);
-        if (r->role == Role::function) {
-            if (r->method) {
-                receiver_first_ = store_.unknown();
-            }
-            (void)function(c, *r, kNoId, depth, nullptr);
-            checks_.methods.insert_or_assign(method_key(klass, false, member),
-                                             Arity{.min = 0, .max = 0, .known = false});
-        }
-        self_.pop_back();
-        equal(slot(solver_, klass, member, false), store_.unknown(), name, "class.decorated");
-    }
-    return true;
-}
-
-void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, bool absent) {
-    const bool annotated = !ts_node_is_null(note);
+void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, bool absent,
+                             TermId said) {
+    const bool annotated = !ts_node_is_null(note) || said != kNoId;
     if (annotated) {
-        const auto declared = annotation(note, depth + 1);
+        const auto declared = said != kNoId ? said : annotation(note, depth + 1);
         equal(slot, absent && !rules_.nullish.empty() ? or_null(declared) : declared, note,
               "class.field");
     }

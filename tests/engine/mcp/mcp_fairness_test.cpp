@@ -7,8 +7,10 @@
 // queued behind them until their deadline. What the queue key may cost the I/O
 // thread, and what an LSP session is queued under, is tested here too.
 #include "../cli/cli_fixture.hpp"
+#include "../core/holding_clock.hpp"
 #include "../rpc/harness.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/lsp/uri.hpp"
 #include "engine/session/front_end.hpp"
 #include "engine/watch/null_watcher.hpp"
@@ -16,7 +18,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
@@ -118,63 +119,6 @@ struct Client {
     std::unique_ptr<ulsp::runner::FrontEnd> front_end;
 };
 
-/// Opens the gate on the way out, however the test ended: the stuck
-/// workspace's host thread must be able to finish before the registry joins it.
-class Gate {
-public:
-    Gate() = default;
-
-    ~Gate() { open(); }
-
-    Gate(const Gate&) = delete;
-    Gate& operator=(const Gate&) = delete;
-    Gate(Gate&&) = delete;
-    Gate& operator=(Gate&&) = delete;
-
-    void open() {
-        if (!opened_) {
-            opened_ = true;
-            open_.set_value();
-        }
-    }
-
-    void wait() const { waited_.wait(); }
-
-    bool opened_within(std::chrono::seconds limit) const {
-        return waited_.wait_for(limit) == std::future_status::ready;
-    }
-
-private:
-    std::promise<void> open_;
-    std::shared_future<void> waited_ = open_.get_future().share();
-    bool opened_ = false;
-};
-
-/// The hosts' clock. Creating a workspace's host reads it with the session's
-/// lock held, so holding that read holds the lock, as a slow disk would.
-class HoldingClock final : public core::Clock {
-public:
-    std::chrono::steady_clock::time_point now() const noexcept override {
-        if (armed.exchange(false)) {
-            held.open();
-            release.wait();
-        }
-        return clock_.now();
-    }
-
-    std::chrono::system_clock::time_point wall_now() const noexcept override {
-        return clock_.wall_now();
-    }
-
-    /// The next read opens `held` and waits for `release`.
-    mutable std::atomic<bool> armed{false};
-    mutable Gate held;
-    Gate release;
-
-private:
-    core::FakeClock clock_;
-};
-
 class EngineMcpFairness : public CliFixture {
 protected:
     static constexpr std::size_t workers = 4;
@@ -192,7 +136,7 @@ protected:
         // The stuck workspace's load stops at its watcher until the gate opens.
         options.host.watcher = [this, stuck_root = fs::canonical(stuck())](const fs::path& root) {
             if (root == stuck_root) {
-                gate_.wait();
+                gate_.enter();
             }
             return std::make_unique<ulsp::watch::NullWatcher>();
         };
@@ -201,7 +145,7 @@ protected:
 
     ~EngineMcpFairness() override {
         gate_.open();
-        host_clock_.release.open();
+        host_clock_.release();
         clients_.clear();
         registry_.reset();
     }
@@ -228,10 +172,10 @@ protected:
     }
 
     core::FakeClock clock_;
-    HoldingClock host_clock_;
+    ulsp::test::HoldingClock host_clock_;
     core::Logger log_{ulsp::test::quiet_log(), clock_};
     session::ProcessInfo process_{"runner", 0, clock_.now(), &clock_};
-    Gate gate_; // before the registry: opened before its hosts are joined
+    ulsp::test::Gate gate_; // before the registry: opened before its hosts are joined
     std::optional<session::WorkspaceRegistry> registry_;
     core::InteractivePool pool_{workers};
     core::InteractivePool alone_{workers}; // for a client that shares its workers with nobody
@@ -329,16 +273,60 @@ TEST_F(EngineMcpFairness, LspSessionsOfOneDirectoryAreQueuedUnderTheRootsTheyIni
 // holds its session's lock, and routing that session's next call must not wait.
 TEST_F(EngineMcpFairness, ACallIsQueuedWhileAWorkerHoldsTheSessionsLock) {
     Client& client = connect(repo());
-    host_clock_.armed = true;
+    host_clock_.hold_next();
     client.search(1, "parseConfig");
-    ASSERT_TRUE(host_clock_.held.opened_within(reply_limit)) << "no worker opened the workspace";
+    ASSERT_TRUE(host_clock_.holds(reply_limit)) << "no worker opened the workspace";
     std::future<void> io_thread =
         std::async(std::launch::async, [&client] { client.search(2, "parseConfig"); });
     EXPECT_EQ(io_thread.wait_for(reply_limit), std::future_status::ready)
         << "the I/O thread waited for a lock a worker holds";
-    host_clock_.release.open();
+    host_clock_.release();
     io_thread.wait();
     EXPECT_FALSE(client.out.wait(3, reply_limit).empty());
+}
+
+// One session, two repositories: the one whose disk does not answer is opened under no
+// lock that a call about the other needs.
+TEST_F(EngineMcpFairness, ACallAboutAnotherWorkspaceWaitsForNoneThatOpens) {
+    const fs::path other = scratch_.path() / "other";
+    spit(other / "src/b.ts", "export function otherOne(): number {\n  return 1;\n}\n");
+    Client& client = connect(repo());
+    host_clock_.hold_next();
+    client.search(1, "parseConfig");
+    ASSERT_TRUE(host_clock_.holds(reply_limit)) << "no worker opened the workspace";
+    client.send(2, "tools/call",
+                R"({"name":"search","arguments":{"query":"otherOne","projectPath":")" +
+                    ulsp::core::path_to_utf8(other) + R"("}})");
+    const std::string first = client.out.wait(2, reply_limit);
+    EXPECT_NE(first.find("otherOne"), std::string::npos) << first;
+    host_clock_.release();
+    EXPECT_NE(client.out.wait(3, reply_limit).find("parseConfig"), std::string::npos);
+}
+
+// An editor that starts on a disk that does not answer: its folder is opened on
+// a worker, with no lock another session needs, and its own messages wait there.
+TEST_F(EngineMcpFairness, AnEditorOnAStuckDiskIsInitializedAndHoldsUpNoOtherSession) {
+    host_clock_.hold_next(); // nothing else reads it before the folder's host is made
+    std::future<Client*> io_thread = std::async(std::launch::async, [this] {
+        Client& editor = edit(scratch_.path(), stuck());
+        editor.send(1, "ulsp/status", "{}");
+        return &editor;
+    });
+    EXPECT_TRUE(host_clock_.holds(reply_limit)) << "nobody opened the folder";
+    EXPECT_EQ(io_thread.wait_for(reply_limit), std::future_status::ready)
+        << "the I/O thread opened the folder";
+    Client& other = connect(repo());
+    other.search(1, "parseConfig");
+    EXPECT_NE(other.out.wait(2, reply_limit).find("parseConfig"), std::string::npos)
+        << "another session waited for the folder";
+    std::future<std::size_t> evictions =
+        std::async(std::launch::async, [this] { return registry_->tick(); });
+    EXPECT_EQ(evictions.wait_for(reply_limit), std::future_status::ready)
+        << "the daemon's upkeep, on the I/O thread, waited for the folder";
+    host_clock_.release();
+    Client& editor = *io_thread.get();
+    EXPECT_NE(editor.out.wait(2, reply_limit).find(R"("folders":[{)"), std::string::npos)
+        << "the request after `initialize` was handled before the folder was open";
 }
 
 TEST_F(EngineMcpFairness, OneRootIsOneQueueHoweverItIsSpelled) {

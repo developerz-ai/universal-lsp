@@ -1,21 +1,22 @@
 ; From tree-sitter/tree-sitter-rust (MIT, grammar-rust in third_party/manifest.json): rust/queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: a struct is a struct, an enum an enum, an alias a type.
 
 ; ADT definitions
 
 (struct_item
-    name: (type_identifier) @name) @definition.class
+    name: (type_identifier) @name) @definition.struct
 
 (enum_item
-    name: (type_identifier) @name) @definition.class
+    name: (type_identifier) @name) @definition.enum
 
 (union_item
-    name: (type_identifier) @name) @definition.class
+    name: (type_identifier) @name) @definition.struct
 
 ; type aliases
 
 (type_item
-    name: (type_identifier) @name) @definition.class
+    name: (type_identifier) @name) @definition.type
 
 ; method definitions
 

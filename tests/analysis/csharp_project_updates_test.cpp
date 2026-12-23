@@ -3,7 +3,6 @@
 // creates one, and a change that may make a using static (C's extensions, of any
 // namespace) is not modelled: maybe, never a certain no.
 #include "../../analysis/src/resolve/csharp_projects.hpp"
-#include "process_cpu.hpp"
 
 #include <gtest/gtest.h>
 
@@ -139,86 +138,10 @@ TEST(CSharpProjectUpdates, AnUpdateValueMustItselfNameAnItemThatExists) {
     EXPECT_EQ(r.visible("A/App.cs", "Other/X.cs", false), Tri::yes);
 }
 
-// N items each updated by a literal Update of its own value: an update finds the items
-// of its value by index, never by scanning the ones before it (N*N). Measured in CPU time.
-TEST(CSharpProjectUpdates, AnUpdateFindsItsItemsByValue) {
-    const auto cpu_seconds = [](int items) {
-        std::string body;
-        for (int i = 0; i < items; ++i) {
-            const auto n = "N" + std::to_string(i);
-            body += "<Using Include=\"" + n + "\" Alias=\"A\" /><Using Update=\"" + n +
-                    "\" Alias=\"\" />";
-        }
-        CSharpProjects p;
-        EXPECT_TRUE(p.set("A/A.csproj", sdk("<ItemGroup>" + body + "</ItemGroup>")));
-        EXPECT_EQ(p.scope("A/App.cs", "N0", {}), Tri::maybe); // links
-        return ulsp::test::cpu_seconds_per_call(
-            [&] { EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::no); });
-    };
-    const double few = cpu_seconds(1000);
-    const double many = cpu_seconds(8000);
-    // Linear, 8x the items cost 8x; scanning the items before each update measured 64x.
-    EXPECT_LE(many, 16 * few) << "8000 items cost " << many << " s of CPU, 1000 cost " << few
-                              << " s";
-}
-
-// N spellings of one value that differ in case, then N removes of it: a remove reaches the
-// other spellings as `maybe`, noted once for all of them, never one by one (N*N).
-TEST(CSharpProjectUpdates, ARemoveReachesTheOtherSpellingsOfItsValueAtOnce) {
-    const auto cpu_seconds = [](unsigned items) {
-        std::string body;
-        for (unsigned i = 0; i < items; ++i) {
-            std::string spelling = "abcdefghijklm"; // 2^13 spellings
-            for (unsigned bit = 0; bit < spelling.size(); ++bit) {
-                if (((i >> bit) & 1U) != 0) {
-                    spelling[bit] = static_cast<char>(spelling[bit] - 'a' + 'A');
-                }
-            }
-            body += "<Using Include=\"" + spelling + "\" />";
-        }
-        for (unsigned i = 0; i < items; ++i) {
-            body += "<Using Remove=\"abcdefghijklm\" />";
-        }
-        CSharpProjects p;
-        EXPECT_TRUE(p.set("A/A.csproj", sdk("<ItemGroup>" + body + "</ItemGroup>")));
-        EXPECT_EQ(p.scope("A/App.cs", "Abcdefghijklm", {}), Tri::maybe); // links
-        EXPECT_EQ(p.scope("A/App.cs", "abcdefghijklm", {}), Tri::no);
-        return ulsp::test::cpu_seconds_per_call(
-            [&] { EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::no); });
-    };
-    const double few = cpu_seconds(1000);
-    const double many = cpu_seconds(8000);
-    // Linear, 8x the items cost 8x; visiting every spelling on each remove costs 64x.
-    EXPECT_LE(many, 16 * few) << "8000 spellings cost " << many << " s of CPU, 1000 cost " << few
-                              << " s";
-}
-
-// N projects each reference `../Shared/*.csproj`, a folder of one project: the glob's
-// fixed directory narrows the projects it is matched against, so linking is linear, not
-// N*N. Measured in CPU time.
-TEST(CSharpProjectUpdates, AGlobReferenceIsMatchedOnlyUnderItsFixedDirectory) {
-    // Setting the projects and the first question, which links them: both linear when
-    // linking is, so the unit repeated is the whole of it.
-    const auto cpu_seconds = [](int projects) {
-        return ulsp::test::cpu_seconds_per_call([projects] {
-            CSharpProjects p;
-            EXPECT_TRUE(p.set("Shared/Lib.csproj", sdk("")));
-            for (int i = 0; i < projects; ++i) {
-                const auto n = "P" + std::to_string(i);
-                EXPECT_TRUE(p.set(n + "/" + n + ".csproj",
-                                  sdk("<ItemGroup><Compile Include=\"../Common/Caller.cs\" />"
-                                      "<ProjectReference Include=\"../Shared/*.csproj\" />"
-                                      "</ItemGroup>")));
-            }
-            EXPECT_EQ(p.visible("Common/Caller.cs", "Shared/X.cs", false), Tri::yes); // links
-        });
-    };
-    const double few = cpu_seconds(100);
-    const double many = cpu_seconds(800);
-    // Linear, 8x the projects cost 8x; matching every project measured 64x.
-    EXPECT_LE(many, 16 * few) << "800 projects cost " << many << " s of CPU, 100 cost " << few
-                              << " s";
-    // What the narrowing must keep: a nested folder under `**`, a glob in the folder.
+// A glob's fixed directory narrows the projects it is matched against
+// (csharp_projects_steps_test.cpp). What the narrowing must keep: a nested folder under `**`, a
+// glob in the folder.
+TEST(CSharpProjectUpdates, AGlobReferenceReachesEveryProjectItMayName) {
     CSharpProjects g;
     EXPECT_TRUE(g.set("Shared/Deep/Lib.csproj", sdk("")));
     EXPECT_TRUE(g.set("Lib2/Lib2.csproj", sdk("")));

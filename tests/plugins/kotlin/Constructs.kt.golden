@@ -67,8 +67,8 @@ L152 fun reset
 
 ## facts
 language kotlin
-def variable LIMIT @11:1-11:20 name@11:11-11:16 mods=const sig="const val LIMIT = 8"
-def variable defaultName @12:1-12:34 name@12:5-12:16 sig="val defaultName: String = \"shape\""
+def constant LIMIT @11:1-11:20 name@11:11-11:16 mods=const sig="const val LIMIT = 8"
+def constant defaultName @12:1-12:34 name@12:5-12:16 sig="val defaultName: String = \"shape\""
 def variable counter @13:1-13:16 name@13:5-13:12 sig="var counter = 0"
 def variable shared @15:1-15:26 name@15:14-15:20 type=Repo sig="lateinit var shared: Repo"
 def variable lazyValue @16:1-16:36 name@16:5-16:14 sig="val lazyValue by lazy { compute() }"
@@ -80,17 +80,17 @@ def interface Shape @20:1-25:2 name@20:11-20:16 sig="interface Shape {"
   def method Shape.area @23:5-23:23 name@23:9-23:13 sig="fun area(): Double"
   def method Shape.describe @24:5-24:47 name@24:9-24:17 sig="fun describe(): String = \"shape ${area()}\""
 def class Event @27:1-31:2 name@27:14-27:19 sig="sealed class Event {"
-  def module Event.Started @28:5-28:29 name@28:12-28:19 sig="object Started : Event()"
+  def class Event.Started @28:5-28:29 name@28:12-28:19 sig="object Started : Event()"
   def class Event.Moved @29:5-29:55 name@29:16-29:21 sig="data class Moved(val x: Int, val y: Int) : Event()"
     def field Event.Moved.x @29:22-29:32 name@29:26-29:27 sig="val x: Int"
     def field Event.Moved.y @29:34-29:44 name@29:38-29:39 sig="val y: Int"
   def class Event.Named @30:5-30:44 name@30:11-30:16 sig="class Named(val name: String) : Event()"
     def field Event.Named.name @30:17-30:33 name@30:21-30:25 sig="val name: String"
 def interface Result @33:1-33:31 name@33:18-33:24 sig="sealed interface Result<out T>"
-def class Color @35:1-46:2 name@35:12-35:17 sig="enum class Color(val code: String) {"
+def enum Color @35:1-46:2 name@35:12-35:17 sig="enum class Color(val code: String) {"
   def field Color.code @35:18-35:34 name@35:22-35:26 sig="val code: String"
-  def constant Color.RED @36:5-36:13 name@36:5-36:8 sig="RED(\"r\")"
-  def constant Color.GREEN @37:5-39:6 name@37:5-37:10 sig="GREEN(\"g\") {"
+  def enum_member Color.RED @36:5-36:13 name@36:5-36:8 sig="RED(\"r\")"
+  def enum_member Color.GREEN @37:5-39:6 name@37:5-37:10 sig="GREEN(\"g\") {"
     def method Color.GREEN.label @38:9-38:39 name@38:22-38:27 mods=override sig="override fun label() = \"green\""
   def method Color.label @41:5-41:36 name@41:14-41:19 sig="open fun label(): String = code"
   def method Color.parse @44:9-44:75 name@44:13-44:18 sig="fun parse(code: String): Color = entries.first { it.code == c..."
@@ -108,7 +108,7 @@ def class Base @53:1-82:2 name@53:16-53:20 mods=abstract sig="abstract class Bas
   def method Base.with @70:5-70:73 name@70:28-70:32 sig="inline fun <reified R> with(mapper: (T) -> R): R = mapper(ma..."
   def class Base.Cursor @72:5-74:6 name@72:17-72:23 sig="inner class Cursor {"
     def method Base.Cursor.next @73:9-73:34 name@73:13-73:17 sig="fun next(): T? = cache[0]"
-  def field Base.VERSION @77:9-77:32 name@77:19-77:26 mods=const sig="const val VERSION = \"1\""
+  def constant Base.VERSION @77:9-77:32 name@77:19-77:26 mods=const sig="const val VERSION = \"1\""
   def method Base.create @79:9-80:34 name@80:13-80:19 sig="@JvmStatic"
 def class Square @84:1-92:2 name@84:7-84:13 sig="class Square(override val name: String, private val side: Do..."
   def field Square.name @84:14-84:39 name@84:27-84:31 mods=override sig="override val name: String"
@@ -117,8 +117,8 @@ def class Square @84:1-92:2 name@84:7-84:13 sig="class Square(override val name:
   def method Square.compareTo @87:5-87:76 name@87:18-87:27 mods=override sig="override fun compareTo(other: Square): Int = side.compareTo(..."
   def method Square.plus @89:5-89:71 name@89:18-89:22 type=Square sig="operator fun plus(other: Square) = Square(name, side + other..."
   def method Square.fits @91:5-91:64 name@91:15-91:19 sig="infix fun fits(other: Square): Boolean = side <= other.side"
-def module Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<Shape> {"
-  def field Registry.shapes @95:5-95:48 name@95:17-95:23 vis=private sig="private val shapes = mutableListOf<Shape>()"
+def class Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<Shape> {"
+  def constant Registry.shapes @95:5-95:48 name@95:17-95:23 vis=private sig="private val shapes = mutableListOf<Shape>()"
   def method Registry.add @97:5-97:46 name@97:9-97:12 type=mutableListOf() add() sig="fun add(shape: Shape) = shapes.add(shape)"
   def method Registry.iterator @99:5-99:48 name@99:18-99:26 mods=override type=mutableListOf() iterator() sig="override fun iterator() = shapes.iterator()"
 def function Shape.doubled @102:1-102:41 name@102:11-102:18 mods=receiver on=Shape sig="fun Shape.doubled(): Double = area() * 2"
@@ -154,8 +154,10 @@ ref type String @30:27-30:33 in=Event.Named.name
 ref inherit Event @30:37-30:42 in=Event.Named
 ref type String @35:28-35:34 in=Color.code
 ref type String @41:23-41:29 in=Color.label
+ref read code @41:32-41:36 in=Color.label
 ref type String @44:25-44:31 in=Color.parse
 ref type Color @44:34-44:39 in=Color.parse
+ref read entries @44:42-44:49 in=Color.parse
 ref call first @44:50-44:55 in=Color.parse recv=entries
 ref read code @44:61-44:65 in=Color.parse recv=it
 ref type String @48:37-48:43 in=Audited.value
@@ -169,39 +171,51 @@ ref type Id @54:38-54:40 in=Base.cache
 ref type String @55:16-55:22 in=Base.label
 ref call uppercase @56:23-56:32 in=Base recv=field
 ref call trim @58:27-58:31 in=Base recv=value
+ref write counter @63:9-63:16 in=Base
 ref type Repo @66:23-66:27 in=Base.constructor
 ref type Double @68:39-68:45 in=Base.make
-ref call mapper @70:56-70:62 in=Base.with
 ref call make @70:63-70:67 in=Base.with
+ref read cache @73:26-73:31 in=Base.Cursor.next
 ref decorate JvmStatic @79:10-79:19 in=Base.create
 ref type Int @80:23-80:26 in=Base.create
+ref read LIMIT @80:29-80:34 in=Base.create
 ref type String @84:33-84:39 in=Square.name
 ref type Double @84:59-84:65 in=Square.side
 ref inherit Shape @84:69-84:74 in=Square
 ref inherit Comparable @84:76-84:86 in=Square
 ref type Square @84:87-84:93 in=Square
+ref read side @85:27-85:31 in=Square.area
+ref read side @85:34-85:38 in=Square.area
 ref type Square @87:35-87:41 in=Square.compareTo
 ref type Int @87:44-87:47 in=Square.compareTo
+ref read side @87:50-87:54 in=Square.compareTo
 ref call compareTo @87:55-87:64 in=Square.compareTo recv=side
 ref read side @87:71-87:75 in=Square.compareTo recv=other rtype=Square
 ref type Square @89:30-89:36 in=Square.plus
 ref call Square @89:40-89:46 in=Square.plus
+ref read name @89:47-89:51 in=Square.plus
+ref read side @89:53-89:57 in=Square.plus
 ref read side @89:66-89:70 in=Square.plus recv=other rtype=Square
 ref type Square @91:27-91:33 in=Square.fits
 ref type Boolean @91:36-91:43 in=Square.fits
+ref read side @91:46-91:50 in=Square.fits
 ref read side @91:60-91:64 in=Square.fits recv=other rtype=Square
 ref inherit Iterable @94:19-94:27 in=Registry
 ref type Shape @94:28-94:33 in=Registry
 ref call mutableListOf @95:26-95:39 in=Registry.shapes
 ref type Shape @95:40-95:45 in=Registry.shapes
 ref type Shape @97:20-97:25 in=Registry.add
+ref read shapes @97:29-97:35 in=Registry.add
 ref call add @97:36-97:39 in=Registry.add recv=shapes rcall=mutableListOf
+ref read shapes @99:31-99:37 in=Registry.iterator
 ref call iterator @99:38-99:46 in=Registry.iterator recv=shapes rcall=mutableListOf
 ref type Shape @102:5-102:10 in=Shape.doubled
 ref type Double @102:22-102:28 in=Shape.doubled
 ref call area @102:31-102:35 in=Shape.doubled
 ref type Shape @104:5-104:10 in=label
 ref type String @104:18-104:24 in=label
+ref read name @105:15-105:19
+ref read sides @105:21-105:26
 ref type Comparable @107:10-107:20 in=largest
 ref type List @107:25-107:29 in=largest
 ref call maxOrNull @107:49-107:58 in=largest
@@ -224,9 +238,8 @@ ref type Shape @118:23-118:28 in=total
 ref call area @118:38-118:42 in=total recv=shape rtype=Shape
 ref type Double @120:23-120:29 in=total
 ref inherit Runnable @121:25-121:33 in=total
+ref write counter @123:13-123:20 in=total.run
 ref call withIndex @127:35-127:44 in=total recv=shapes rtype=List
-ref call double @128:16-128:22 in=total
-ref call scaled @128:23-128:29 in=total
 ref call forEach @130:11-130:18 in=total recv=extra rtype=Array
 ref call abs @130:28-130:31 in=total
 ref call doubled @130:35-130:42 in=total recv=it
@@ -239,6 +252,7 @@ ref call println @139:9-139:16 in=total
 ref call sumOf @141:19-141:24 in=total recv=shapes rtype=List
 ref read area @141:32-141:36 in=total recv=Shape
 ref type Int @144:16-144:19 in=compute
+ref read Base @144:22-144:26 in=compute
 ref call create @144:27-144:33 in=compute recv=Base
 ref type Array @146:16-146:21 in=main
 ref type String @146:22-146:28 in=main
@@ -289,8 +303,12 @@ import "kotlin.math.abs" @9:1-9:23 names=abs
 
 ## edges
 Constructs.kt:Base -references[resolved]-> Constructs.kt:Shape
+Constructs.kt:Base -writes[resolved]-> Constructs.kt:counter
+Constructs.kt:Base.Cursor.next -reads[resolved]-> Constructs.kt:Base.cache
 Constructs.kt:Base.cache -references[resolved]-> Constructs.kt:Id
+Constructs.kt:Base.create -reads[resolved]-> Constructs.kt:LIMIT
 Constructs.kt:Base.with -calls[resolved]-> Constructs.kt:Base.make
+Constructs.kt:Color.label -reads[resolved]-> Constructs.kt:Color.code
 Constructs.kt:Color.parse -reads_candidate[heuristic of 1]-> Constructs.kt:Color.code
 Constructs.kt:Color.parse -references[resolved]-> Constructs.kt:Color
 Constructs.kt:Event.Moved -extends[resolved]-> Constructs.kt:Event
@@ -298,22 +316,27 @@ Constructs.kt:Event.Named -extends[resolved]-> Constructs.kt:Event
 Constructs.kt:Event.Started -extends[resolved]-> Constructs.kt:Event
 Constructs.kt:Registry -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Registry.add -calls_candidate[heuristic of 1]-> Constructs.kt:Registry.add
+Constructs.kt:Registry.add -reads[resolved]-> Constructs.kt:Registry.shapes
 Constructs.kt:Registry.add -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Registry.iterator -calls_candidate[heuristic of 1]-> Constructs.kt:Registry.iterator
+Constructs.kt:Registry.iterator -reads[resolved]-> Constructs.kt:Registry.shapes
 Constructs.kt:Registry.shapes -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Shape.describe -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Shape.doubled -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Shape.doubled -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -extends[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -references[resolved]-> Constructs.kt:Square
+Constructs.kt:Square.area -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.compareTo -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.compareTo -references[resolved]-> Constructs.kt:Square
 Constructs.kt:Square.fits -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.fits -references[resolved]-> Constructs.kt:Square
 Constructs.kt:Square.plus -calls[resolved]-> Constructs.kt:Square
+Constructs.kt:Square.plus -reads[resolved]-> Constructs.kt:Square.name
 Constructs.kt:Square.plus -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.plus -references[resolved]-> Constructs.kt:Square
 Constructs.kt:compute -calls[resolved]-> Constructs.kt:Base.create
+Constructs.kt:compute -references[resolved]-> Constructs.kt:Base
 Constructs.kt:countdown -calls[resolved]-> Constructs.kt:countdown
 Constructs.kt:label -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:lazyValue -calls[resolved]-> Constructs.kt:compute
@@ -323,6 +346,7 @@ Constructs.kt:main -calls[resolved]-> Constructs.kt:total
 Constructs.kt:reset -writes[resolved]-> Constructs.kt:field
 Constructs.kt:total -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:total -calls_candidate[heuristic of 1]-> Constructs.kt:Shape.doubled
+Constructs.kt:total -calls_candidate[heuristic of 1]-> Constructs.kt:total.run
 Constructs.kt:total -decorates[resolved]-> Constructs.kt:Audited
 Constructs.kt:total -reads[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:total -reads_candidate[heuristic of 3]-> Constructs.kt:Base.label
@@ -330,3 +354,4 @@ Constructs.kt:total -reads_candidate[heuristic of 3]-> Constructs.kt:Color.GREEN
 Constructs.kt:total -reads_candidate[heuristic of 3]-> Constructs.kt:Color.label
 Constructs.kt:total -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:total -references[resolved]-> Constructs.kt:Square
+Constructs.kt:total.run -writes[resolved]-> Constructs.kt:counter

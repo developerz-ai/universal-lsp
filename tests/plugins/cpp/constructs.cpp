@@ -161,3 +161,18 @@ auto make(double side) -> Shape::Ptr {
 extern "C" int shop_main(int argc, char** argv) {
     return static_cast<int>(shop::make(argc)->area());
 }
+
+// A class with a variable behind its body keeps its name, and its members theirs.
+class Meter {
+public:
+    int read() const;
+
+    enum Level { low, high } level = low;
+
+private:
+    int unit_ = 0;
+} main_meter, *spare_meter;
+
+int Meter::read() const {
+    return level == high ? unit_ : main_meter.read();
+}

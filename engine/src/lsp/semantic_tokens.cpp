@@ -23,7 +23,8 @@ std::vector<Highlight> collect(const DocView& view, std::uint32_t from, std::uin
                                          .source = view.text(),
                                          .from = from,
                                          .to = to,
-                                         .stop = stop})) {
+                                         .stop = stop,
+                                         .scan = &view.highlight_scan()})) {
         for (std::uint32_t begin = h.begin; begin < h.end;) {
             const auto line = at.line_of(core::ByteOffset{begin});
             const std::uint32_t line_end =

@@ -3,6 +3,7 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/location.hpp"
+#include "engine/cache/mapped_search.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/cache/view_codec.hpp"
 #include "engine/core/handles.hpp"
@@ -122,7 +123,7 @@ std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
 std::string encode_keyword_targets(const std::vector<indexer::RecordPtr>& records) {
     ByteWriter w;
     for (std::uint32_t i = 0; i < records.size(); ++i) {
-        const auto& targets = records[i]->keyword_targets;
+        const auto& targets = records[i]->resolved.keyword_targets;
         if (targets.empty()) {
             continue;
         }
@@ -337,6 +338,19 @@ bool stores_search(const PackIndex& packs) noexcept {
     return stores(packs, search_section);
 }
 
+MappedSearch map_search(const fs::path& dir, const core::Hash128& fingerprint) {
+    try {
+        auto file = CheckpointFile::open(dir);
+        const auto bytes = file->section(search_section);
+        if (!bytes || file->index().fingerprint() != fingerprint) {
+            return {};
+        }
+        return {*bytes, std::move(file)};
+    } catch (const CacheRejected&) {
+        return {}; // replaced or swept while it was opened
+    }
+}
+
 CheckpointMeta read_meta(const fs::path& dir) {
     return decode_meta(UlixFile::open(dir / index_file).require(meta_section, "META"));
 }
@@ -413,17 +427,17 @@ CheckpointReader::load(const indexer::FactsLookup& base,
                 if (config || count == 0) {
                     targets.fail("keyword targets require a source file and at least one label");
                 }
-                rec->keyword_targets.reserve(count);
+                rec->resolved.keyword_targets.reserve(count);
                 for (std::uint32_t j = 0; j < count; ++j) {
                     const auto reference = targets.u32();
                     const auto node = targets.u64();
                     const auto parameter = targets.u32();
                     if (node == 0 || node >= out.state.meta.node_end ||
-                        (!rec->keyword_targets.empty() &&
-                         rec->keyword_targets.back().reference >= reference)) {
+                        (!rec->resolved.keyword_targets.empty() &&
+                         rec->resolved.keyword_targets.back().reference >= reference)) {
                         targets.fail("invalid node or unordered keyword reference");
                     }
-                    rec->keyword_targets.push_back({reference, node, parameter});
+                    rec->resolved.keyword_targets.push_back({reference, node, parameter});
                 }
                 next = targets.done() ? n : targets.u32();
                 if (next <= i || next > n || (next == n && !targets.done())) {

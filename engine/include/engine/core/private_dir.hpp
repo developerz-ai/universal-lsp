@@ -75,6 +75,9 @@ WinLocal owner_only_descriptor(bool directory);
 bool owner_controls_recovery(void* handle, bool directory);
 #endif
 
+/// Whether this user owns `dir` itself, not what a link there names.
+bool owned_by_user(const std::filesystem::path& dir);
+
 /// Creates `dir` and its missing parents for ulsp's own state: owner-only from
 /// creation, whatever the umask (POSIX) or inherited list (Windows: the user
 /// owns it and alone has access). One that exists keeps its access.

@@ -91,10 +91,8 @@ void Extracted::check_summary(const analysis::extract::FileFacts& facts) const {
 }
 
 std::string qualified_jvm_type(const analysis::extract::FileFacts& facts, std::uint32_t def) {
-    using analysis::extract::DefKind;
-    const auto kind = facts.defs.kind[def];
     if ((facts.language != "java" && facts.language != "kotlin") ||
-        (kind != DefKind::class_ && kind != DefKind::interface && kind != DefKind::type)) {
+        !analysis::extract::names_type(facts.defs.kind[def])) {
         return {};
     }
     const auto nested = facts.str(facts.defs.qualified_name[def]);

@@ -1,0 +1,47 @@
+package shop;
+
+import java.util.List;
+import java.util.function.IntUnaryOperator;
+
+class Cart {
+    private int total;
+    private final int size;
+
+    Cart(int ‹z›size) {
+        this.size = ‹z›size;
+    }
+
+    int sum(List<Item> ‹p›items, int ‹q›start, String... ‹r›rest) {
+        int ‹t›total = ‹q›start;
+        for (Item ‹i›item : ‹p›items) {
+            ‹t›total += ‹i›item.total();
+        }
+        for (int ‹k›i = 0; ‹k›i < ‹r›rest.length; ‹k›i++) {
+            ‹t›total = ‹t›total + ‹k›i;
+        }
+        int ‹b›base = ‹t›total;
+        IntUnaryOperator ‹f›add = ‹n›n -> ‹n›n + ‹b›base;
+        ‹f›add.applyAsInt(this.total);
+        for (Item ‹o›item : ‹p›items) {
+            System.out.println(‹o›item);
+        }
+        Object ‹x›any = ‹p›items;
+        if (‹x›any instanceof String ‹s›text) {
+            System.out.println(‹s›text.length());
+        }
+        try (Reader ‹h›reader = open()) {
+            ‹h›reader.read();
+        } catch (Exception ‹e›error) {
+            throw new IllegalStateException(‹e›error);
+        }
+        int[] ‹a›array = {‹b›base, ‹q›start};
+        return switch (‹x›any) {
+            case Point(int ‹px›px, int ‹py›py) -> ‹px›px + ‹py›py;
+            default -> ‹a›array[0] + total();
+        };
+    }
+
+    int total() {
+        return total;
+    }
+}

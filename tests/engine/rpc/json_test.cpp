@@ -133,6 +133,23 @@ TEST(EngineJson, LargeMessagesOutgrowTheInlineArena) {
     EXPECT_EQ(out.write(copy), big);
 }
 
+TEST(EngineJson, ADefaultStringViewIsAnEmptyString) {
+    MutDoc out;
+    const auto root = out.object();
+    out.set(root, "none", out.string(std::string_view()));
+    EXPECT_EQ(out.write(root), R"({"none":""})");
+}
+
+// What JSON cannot hold is repaired, never a reason to give no answer: a file name in
+// Latin-1, an argument typed in another encoding.
+TEST(EngineJson, TextThatIsNotUtf8IsWrittenAllTheSame) {
+    MutDoc out;
+    const auto list = out.array();
+    out.push(list, out.string("caf\xe9"));
+    out.push(list, out.path(std::filesystem::path(u8"caf\u00e9")));
+    EXPECT_EQ(out.write(list), "[\"caf\xef\xbf\xbd\",\"caf\xc3\xa9\"]");
+}
+
 TEST(EngineJson, MutDocBuildsCompactJson) {
     MutDoc out;
     ulsp::rpc::MutVal root = out.object();
@@ -154,6 +171,18 @@ TEST(EngineJson, McpVersionNegotiationEchoesKnownAndFallsBackToNewest) {
     EXPECT_EQ(negotiate_mcp_version("2025-11-25"), "2025-11-25");
     EXPECT_EQ(negotiate_mcp_version("2024-11-05"), "2025-11-25");
     EXPECT_EQ(negotiate_mcp_version("garbage"), "2025-11-25");
+}
+
+// Paths are bytes, and source is in whatever encoding it was written in: an answer
+// about a Latin-1 file is an answer, not an error.
+TEST(EngineJson, TextThatIsNoUtf8IsWrittenWithReplacementCharacters) {
+    MutDoc doc;
+    const auto root = doc.object();
+    doc.set(root, "caf\xe9",
+            doc.string("a\xff\xe2\x82"
+                       "b"));
+    EXPECT_EQ(doc.write(root), "{\"caf\xef\xbf\xbd\":\"a\xef\xbf\xbd\xef\xbf\xbd"
+                               "b\"}");
 }
 
 } // namespace

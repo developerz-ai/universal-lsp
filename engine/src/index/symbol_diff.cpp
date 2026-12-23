@@ -44,7 +44,6 @@ SymbolState state(const IndexSnapshot& snap, Row r) {
 SymbolDelta describe(const IndexSnapshot& snap, Row r, const std::string& key) {
     const auto& t = snap.symbols();
     return {key,
-            t.key(r).handle(),
             std::string(t.path(r)),
             std::string(t.qualified_name(r)),
             std::string(analysis::graph::to_string(t.kind[r])),
@@ -115,21 +114,41 @@ std::optional<SymbolChangeKind> SymbolDelta::change() const {
     return std::nullopt;
 }
 
+std::vector<FileChange> changed_files(const IndexSnapshot& before, const IndexSnapshot& after) {
+    const auto& old = before.files();
+    const auto& now = after.files();
+    std::vector<FileChange> out;
+    std::uint32_t b = 0;
+    std::uint32_t a = 0;
+    while (b < old.size() || a < now.size()) {
+        if (b < old.size() && a < now.size() && old[b] == now[a]) {
+            ++b;
+            ++a;
+            continue;
+        }
+        const int order = b == old.size()   ? 1
+                          : a == now.size() ? -1
+                                            : old[b]->path.compare(now[a]->path);
+        if (order < 0) {
+            out.push_back({b++, std::nullopt});
+        } else if (order > 0) {
+            out.push_back({std::nullopt, a++});
+        } else {
+            if (old[b]->content != now[a]->content) {
+                out.push_back({b, a});
+            }
+            ++b;
+            ++a;
+        }
+    }
+    return out;
+}
+
 std::vector<SymbolDelta> symbol_diff(const IndexSnapshot& before, const IndexSnapshot& after,
                                      Moves moves) {
     std::vector<SymbolDelta> out;
-    for (std::uint32_t f = 0; f < after.files().size(); ++f) {
-        const auto& rec = *after.files()[f];
-        const auto old = before.file_index(rec.path);
-        if (old && before.files()[*old]->content == rec.content) {
-            continue;
-        }
-        diff_file(before, old, after, f, moves, out);
-    }
-    for (std::uint32_t f = 0; f < before.files().size(); ++f) {
-        if (!after.file_index(before.files()[f]->path)) {
-            diff_file(before, f, after, std::nullopt, moves, out);
-        }
+    for (const FileChange& file : changed_files(before, after)) {
+        diff_file(before, file.before, after, file.after, moves, out);
     }
     sort_deltas(out);
     return out;

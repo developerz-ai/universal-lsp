@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync } from 'node:fs';
+import { chmodSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
+import { canConfigureWindows, configureWindows } from '../lib/windows-tree.ts';
 import {
+  graphLiteEnvironment,
   hostProblem,
   macosDevEnvironment,
   NATIVE_TARGETS,
@@ -12,6 +14,7 @@ import {
   parseSetOutput,
   prependPath,
   VS_COMPONENTS,
+  WINDOWS_DEV_OPTIONS,
   windowsDevEnvironment,
 } from './native-build.ts';
 import { TARGETS } from './package.ts';
@@ -90,6 +93,51 @@ describe('native release build', () => {
       Path: `${join(REPO_ROOT, 'build', 'dev', 'graph-lite')};C:\\Windows`,
       INCLUDE: 'sdk',
       CTEST_PARALLEL_LEVEL: '4',
+    });
+  });
+
+  it("keeps the suites' files on the disk of the checkout, not on the runner's slow C:", () => {
+    const temp = 'D:\\a\\_temp';
+    const env = { TEMP: 'C:\\Users\\RUNNER~1\\Temp', TMP: 'C:\\Temp', RUNNER_TEMP: temp };
+    expect(windowsDevEnvironment(env, 4)).toMatchObject({ TEMP: temp, TMP: temp });
+    // Off Actions there is nothing to prefer.
+    expect(windowsDevEnvironment({ TEMP: 'C:\\Temp' }, 4)).toMatchObject({ TEMP: 'C:\\Temp' });
+  });
+
+  it.skipIf(!canConfigureWindows())(
+    'compiles the Windows cells without debug info',
+    async () => {
+      using scratch = scratchDir('ulsp-windows-dev-');
+      await Bun.write(join(scratch.dir, 'a.cpp'), 'int a;\n');
+      await Bun.write(
+        join(scratch.dir, 'CMakeLists.txt'),
+        'cmake_minimum_required(VERSION 3.24)\nproject(p LANGUAGES C CXX)\nadd_library(a a.cpp)\n',
+      );
+      const flags = async (options: readonly string[]) => {
+        const tree = await configureWindows(scratch.dir, options);
+        const ninja = await Bun.file(join(tree, 'build.ninja')).text();
+        return /^ {2}FLAGS = (.*)$/m.exec(ninja)?.[1];
+      };
+      const without = await flags(WINDOWS_DEV_OPTIONS);
+      // Still a Debug build, on the debug runtime.
+      expect(without).toStartWith('-O0 -std=gnu++20 -D_DEBUG');
+      expect(without).not.toMatch(/ -g/);
+      rmSync(join(scratch.dir, 'build'), { recursive: true });
+      expect(await flags([])).toStartWith('-O0 -g -Xclang -gcodeview ');
+    },
+    60_000,
+  );
+
+  it('compiles graph-lite alone through ccache where there is one', () => {
+    const env = { PATH: '/bin' };
+    expect(graphLiteEnvironment(env, 'win32', false)).toEqual(env);
+    expect(graphLiteEnvironment(env, 'win32', true)).toEqual({
+      ...env,
+      CMAKE_CXX_COMPILER_LAUNCHER: 'ccache',
+    });
+    // A new Xcode behind the same /usr/bin/c++ is another compiler here too.
+    expect(graphLiteEnvironment(env, 'darwin', true)).toMatchObject({
+      CCACHE_COMPILERCHECK: '%compiler% --version',
     });
   });
 

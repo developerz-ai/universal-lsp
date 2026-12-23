@@ -8,18 +8,21 @@ repository by design — they need no approval and no place here.
 | ----------------------------------------- | ---------------------------------------------------------------------------------- |
 | [authoring.md](authoring.md)              | writing a plugin for a new language, tier by tier                                  |
 | [distribution.md](distribution.md)        | installing, pinning and publishing a community plugin (`ulsp plugin`, `ulsp.lock`) |
+| [kinds.md](kinds.md)                      | what each construct of each language is, and how a qualified name is spelled       |
 | [schema.md](schema.md)                    | every `plugin.lua` key (generated from `engine/src/plugin/schema.cpp`)             |
-| [languages.md](languages.md)              | every shipped language and its level (generated from the registry)                 |
+| [languages.md](languages.md)              | every shipped language and its tier (generated from the registry)                  |
 | [examples/](examples/starlark/plugin.lua) | a community plugin outside `plugins/`, loaded by `plugins_community_test`          |
 
 ## Languages
 
-The shipped set, with the level each one declares: [languages.md](languages.md).
+The shipped set, each with its tier: [languages.md](languages.md). The tier is what the plugin's
+rules reach ([tiers.md](../architecture/tiers.md)), never a claim beside them.
 
-Lua is the first official plugin ([`plugins/lua/`](../../plugins/lua/plugin.lua))
-and the reference the authoring guide walks through. Depth per language is
-declared, not implied: T1+tags or T2+T4
-([ADR 0005](../architecture/decisions/0005-language-tiers-deep-and-breadth.md)).
+Lua was the first official plugin ([`plugins/lua/`](../../plugins/lua/plugin.lua)), and is the
+one the authoring guide walks through.
+
+What a plugin can rely on from one release to the next:
+[stability.md](../engine/stability.md#plugins).
 
 ## Distribution
 

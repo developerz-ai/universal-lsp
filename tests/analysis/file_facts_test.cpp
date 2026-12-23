@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -80,6 +81,21 @@ TEST(FileFacts, NamesOfOneDeclarationAreSiblings) {
     EXPECT_NE(find_def(swift, "Color.green"), kNone);
     const auto cpp = extract("cpp", "namespace a::b { void f(); }\n");
     EXPECT_NE(find_def(cpp, "a::b"), kNone);
+}
+
+TEST(FileFacts, ACppDefinitionIsCalledTheLastNameOfItsPath) {
+    const std::string source = "int B::run() { return 1; }\nint a::B::run() { return 1; }\n"
+                               "a::B::C<int>::~C() {}\n";
+    const auto f = extract("cpp", source);
+    for (const auto& [qualified, name] : {std::pair{"B::run", "run"}, std::pair{"a::B::run", "run"},
+                                          std::pair{"a::B::C<int>::~C", "~C"}}) {
+        SCOPED_TRACE(qualified);
+        const auto def = find_def(f, qualified);
+        ASSERT_NE(def, kNone);
+        EXPECT_EQ(f.str(f.defs.name[def]), name);
+        const auto at = f.defs.name_range[def].bytes;
+        EXPECT_EQ(source.substr(at.begin, at.end - at.begin), name);
+    }
 }
 
 TEST(FileFacts, EachNameOfOneDeclarationOwnsWhatFollowsIt) {

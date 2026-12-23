@@ -1,7 +1,7 @@
 ## Code navigation: ulsp
 
-This workspace has a ulsp code index; the `ulsp` MCP server answers from it and keeps
-it in step with the disk, including files written without an editor.
+The `ulsp` MCP server has a code index of this workspace: it builds it on first use and
+keeps it in step with the disk, including files written without an editor.
 
 - **Start with the `explore` tool** (or `ulsp explore <query>` in a shell). One call
   takes a question or symbol names and returns the definitions, their callers, their

@@ -1,11 +1,12 @@
 // Walk-shaped queries over the snapshot's CSR: impact (reverse dependency
-// BFS), import cycles (Tarjan), and the diff/file seeding that turns
-// "these lines changed" into graph nodes. Paths: paths.cpp.
+// BFS) and import cycles (Tarjan). Where a walk starts, from a diff or files:
+// changed_seeds.cpp. Paths: paths.cpp.
 #include "analysis/index/symbol_table.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/reference_sites.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <deque>
 #include <set>
 #include <tuple>
@@ -16,35 +17,17 @@ namespace {
 using analysis::graph::EdgeKind;
 using analysis::graph::Provenance;
 
-/// Edges a change propagates along. `contains` is structure, not
-/// dependency; `co_changes` is history, not code; `defines` joins one symbol's nodes.
-bool dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
-}
-
 bool is_test_path(std::string_view path) {
     return (analysis::index::path_flags(path) & analysis::index::symbol_flags::test) != 0;
 }
 
-std::uint32_t parse_number(std::string_view text) {
-    std::uint32_t value = 0;
-    std::from_chars(text.data(), text.data() + text.size(), value);
-    return value;
-}
-
-std::string strip_prefix(std::string_view path) {
-    if (path.starts_with("a/") || path.starts_with("b/")) {
-        path.remove_prefix(2);
-    }
-    const auto tab = path.find('\t'); // `+++ b/x\t2024-...` from some diff tools
-    return std::string(path.substr(0, tab));
-}
-
-/// Breadth-first over in-edges from `seeds`. `certain_only`: an edge that
+/// Breadth-first over the uses of `seeds` (callers.hpp). `certain_only`: an edge that
 /// is not certain is not followed; the nodes only such edges reach are
-/// counted in `uncertain`.
-void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, std::uint32_t depth,
-                  std::size_t limit, bool certain_only, Impact& out) {
+/// counted in `uncertain`. Ends early, `cut`, once `stop` says so.
+void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& seeds,
+                  std::uint32_t depth, bool certain_only, const std::function<bool()>& stop,
+                  Impact& out) {
+    const QueryGraph& g = snap.graph();
     std::vector<std::uint32_t> seen(g.size(), kNoIndex);
     std::deque<std::uint32_t> queue;
     std::set<std::uint32_t> guessed;
@@ -59,10 +42,14 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
         queue.push_back(s);
     }
     while (!queue.empty()) {
+        if (stop && stop()) {
+            out.cut = true;
+            break;
+        }
         const std::uint32_t n = queue.front();
         queue.pop_front();
-        for (const QueryEdge& e : g.entity_in(n)) {
-            if (!dependency(e.kind) || seen[e.node] != kNoIndex) {
+        for (const QueryEdge& e : uses_of(snap, n)) {
+            if (!is_dependency(e.kind) || seen[e.node] != kNoIndex) {
                 continue;
             }
             if (certain_only && !certain(e)) {
@@ -72,12 +59,7 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
                 continue;
             }
             if (seen[n] == depth) {
-                out.truncated = true; // deeper dependents exist; this node's walk ends
-                break;
-            }
-            if (out.items.size() == limit) {
-                out.truncated = true;
-                queue.clear();
+                out.deeper = true; // this node's walk ends
                 break;
             }
             mark(e.node, seen[n] + 1);
@@ -94,197 +76,106 @@ void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, 
     out.uncertain = unseen.size();
 }
 
+/// The files of the seeds and the items, once each, in the snapshot's order: by path.
+std::vector<std::uint32_t> files_of(const QueryGraph& g, const Impact& reached) {
+    std::vector<std::uint32_t> files;
+    for (const auto s : reached.seeds) {
+        for (const auto twin : g.entity(s)) {
+            files.push_back(g.ref(twin).file);
+        }
+    }
+    for (const auto& item : reached.items) {
+        files.push_back(g.ref(item.node).file);
+    }
+    std::ranges::sort(files);
+    files.erase(std::unique(files.begin(), files.end()), files.end());
+    return files;
+}
+
 } // namespace
 
+TestsReached tests_reaching(const IndexSnapshot& snap, std::uint32_t node, std::uint32_t depth,
+                            const std::function<bool()>& stop) {
+    Impact reached;
+    reached.seeds = {node};
+    reverse_walk(snap, reached.seeds, depth, false, stop, reached);
+    TestsReached out{{}, reached.cut};
+    for (const auto file : files_of(snap.graph(), reached)) {
+        if (const std::string& path = snap.files()[file]->path; is_test_path(path)) {
+            out.files.push_back(path);
+        }
+    }
+    return out;
+}
+
 Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
-              std::size_t limit, bool allow_heuristic) {
+              bool allow_heuristic, const std::function<bool()>& stop) {
     const QueryGraph& g = snap.graph();
     Impact out;
     std::sort(seeds.begin(), seeds.end());
     seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
-    out.seeds = seeds;
-    reverse_walk(g, seeds, depth, limit, true, out);
-    if (allow_heuristic && out.items.size() >= limit) {
-        // The certain walk filled the limit, so the merge below cannot decide
-        // whether a heuristic-dependent was dropped. Probe for one without
-        // changing the result: a single slot is enough to detect it.
-        Impact probe;
-        reverse_walk(g, seeds, depth, limit + 1, false, probe);
-        out.truncated = probe.truncated;
-        std::vector<bool> proven(g.size(), false);
-        for (const auto& item : out.items) {
-            proven[item.node] = true;
-        }
-        for (const auto& item : probe.items) {
-            if (!proven[item.node]) {
-                out.truncated = true;
-                break;
-            }
-        }
-        out.uncertain = 0;
-    } else if (allow_heuristic) {
-        // A dependent a certain route reaches keeps that route's depth and
-        // edge; the wider walk adds only the ones no certain route reaches.
-        // The certain walk ended under the limit, so it holds every certain
-        // dependent within the depth: `limit` more from the wider walk is enough.
+    out.seeds = std::move(seeds);
+    reverse_walk(snap, out.seeds, depth, true, stop, out);
+    if (allow_heuristic) {
+        // A dependent a certain route reaches keeps that route's depth and edge; the wider
+        // walk adds only the ones no certain route reaches.
         Impact wide;
-        reverse_walk(g, seeds, depth, limit + out.items.size(), false, wide);
-        // The wider walk supersedes the certain walk's truncation flag, but
-        // the merge can still omit additional results at the result limit.
-        out.truncated = wide.truncated;
+        reverse_walk(snap, out.seeds, depth, false, stop, wide);
+        out.deeper = wide.deeper;
+        out.cut = out.cut || wide.cut;
+        out.uncertain = 0;
         std::vector<bool> proven(g.size(), false);
         for (const auto& item : out.items) {
             proven[item.node] = true;
         }
         for (auto item : wide.items) {
-            if (proven[item.node]) {
-                continue;
+            if (!proven[item.node]) {
+                item.heuristic = true;
+                out.items.push_back(item);
             }
-            if (out.items.size() == limit) {
-                out.truncated = true;
-                break;
-            }
-            item.heuristic = true;
-            out.items.push_back(item);
-        }
-        out.uncertain = 0;
-    }
-    std::vector<std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t>> order;
-    for (std::size_t i = 0; i < out.items.size(); ++i) {
-        const NodeView v = view(snap, out.items[i].node);
-        order.emplace_back(out.items[i].depth, v.path, v.line, i);
-    }
-    std::sort(order.begin(), order.end());
-    std::vector<ImpactItem> sorted;
-    sorted.reserve(order.size());
-    for (const auto& o : order) {
-        sorted.push_back(out.items[std::get<3>(o)]);
-    }
-    out.items = std::move(sorted);
-
-    std::set<std::string> files;
-    std::set<std::string> tests;
-    const auto note = [&](std::uint32_t node) {
-        const NodeView v = view(snap, node);
-        files.insert(v.path);
-        if (is_test_path(v.path) || v.kind == "test") {
-            tests.insert(v.path);
-        }
-    };
-    for (const auto s : out.seeds) {
-        for (const auto twin : g.entity(s)) {
-            note(twin);
         }
     }
-    for (const auto& item : out.items) {
-        note(item.node);
-    }
-    out.files.assign(files.begin(), files.end());
-    out.tests.assign(tests.begin(), tests.end());
-    return out;
-}
-
-std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>
-parse_unified_diff(std::string_view diff) {
-    std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>> out;
-    std::string old_path;
-    std::string current;
-    while (!diff.empty()) {
-        const auto nl = diff.find('\n');
-        std::string_view line = diff.substr(0, nl);
-        diff.remove_prefix(nl == std::string_view::npos ? diff.size() : nl + 1);
-        if (line.ends_with('\r')) {
-            line.remove_suffix(1);
-        }
-        if (line.starts_with("--- ")) {
-            old_path = line.substr(4) == "/dev/null" ? std::string() : strip_prefix(line.substr(4));
-        } else if (line.starts_with("+++ ")) {
-            if (line.substr(4) == "/dev/null") { // deleted: the whole old file changed
-                current.clear();
-                if (!old_path.empty()) {
-                    out[old_path].emplace_back(0, 0);
-                }
-            } else {
-                current = strip_prefix(line.substr(4));
-                out[current]; // a file with no hunks (mode change, binary) still counts
-            }
-        } else if (line.starts_with("@@ ") && !current.empty()) {
-            const auto plus = line.find(" +");
-            if (plus == std::string_view::npos) {
-                continue;
-            }
-            std::string_view spec = line.substr(plus + 2);
-            spec = spec.substr(0, spec.find(' '));
-            const auto comma = spec.find(',');
-            const std::uint32_t start = parse_number(spec.substr(0, comma));
-            const std::uint32_t count =
-                comma == std::string_view::npos ? 1 : parse_number(spec.substr(comma + 1));
-            const std::uint32_t first = std::max<std::uint32_t>(start, 1);
-            out[current].emplace_back(first, count == 0 ? first : start + count - 1);
-        }
-    }
-    return out;
-}
-
-std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
-                                           const std::vector<std::string>& paths,
-                                           std::vector<std::string>& unknown) {
-    std::vector<std::uint32_t> seeds;
-    for (const std::string& path : paths) {
-        const auto file = snap.file_index(path);
-        if (!file || snap.file_node(*file) == kNoIndex) {
-            unknown.push_back(path);
-            continue;
-        }
-        seeds.push_back(snap.file_node(*file));
-        for (const Row r : snap.rows_of_file(*file)) {
-            seeds.push_back(snap.row_node(r));
-        }
-    }
-    return seeds;
-}
-
-std::vector<std::uint32_t> seeds_for_changes(
-    const IndexSnapshot& snap,
-    const std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>& changes,
-    std::vector<std::string>& unknown) {
+    // By depth, then path (a snapshot's files are sorted by it), then line. A hub has tens
+    // of thousands of dependents: compared as numbers, no string made for any of them.
     const auto& t = snap.symbols();
-    std::vector<std::uint32_t> seeds;
-    for (const auto& [path, ranges] : changes) {
-        const auto file = snap.file_index(path);
-        const bool whole = ranges.empty() || std::any_of(ranges.begin(), ranges.end(),
-                                                         [](auto r) { return r.first == 0; });
-        if (whole || !file) {
-            auto more = seeds_for_files(snap, {path}, unknown);
-            seeds.insert(seeds.end(), more.begin(), more.end());
-            continue;
-        }
-        std::set<Row> hit;
-        for (const Row r : snap.rows_of_file(*file)) {
-            for (const auto& [first, last] : ranges) {
-                if (t.start_line[r] + 1 <= last && first <= t.end_line[r] + 1) {
-                    hit.insert(r);
-                }
-            }
-        }
-        std::set<Row> enclosing;
-        for (const Row r : hit) {
-            for (Row p = t.parent[r]; p != analysis::index::SymbolTable::kNoRow; p = t.parent[p]) {
-                enclosing.insert(p);
-            }
-        }
-        bool any = false;
-        for (const Row r : hit) {
-            if (!enclosing.contains(r)) {
-                seeds.push_back(snap.row_node(r));
-                any = true;
-            }
-        }
-        if (!any && snap.file_node(*file) != kNoIndex) {
-            seeds.push_back(snap.file_node(*file)); // top-level code between definitions
+    const auto place = [&](const ImpactItem& item) {
+        const auto& ref = g.ref(item.node);
+        return std::tuple(item.depth, ref.file,
+                          ref.row == kNoIndex ? 0U : t.start_line[ref.row] + 1);
+    };
+    std::ranges::stable_sort(out.items, {}, place);
+
+    for (const auto file : files_of(g, out)) {
+        const std::string& path = snap.files()[file]->path;
+        out.files.push_back(path);
+        if (is_test_path(path)) {
+            out.tests.push_back(path);
         }
     }
-    return seeds;
+    return out;
+}
+
+Risk risk(const IndexSnapshot& snap, const Impact& impact) {
+    Risk out;
+    out.tests = impact.tests.size();
+    out.fan_in = static_cast<std::size_t>(std::ranges::count(impact.items, 1U, &ImpactItem::depth));
+    out.exported = std::ranges::any_of(impact.seeds, [&](std::uint32_t seed) {
+        const auto row = snap.graph().ref(seed).row;
+        return row != kNoIndex &&
+               (snap.symbols().flags[row] & analysis::index::symbol_flags::exported) != 0;
+    });
+    constexpr std::size_t wide = 10;
+    constexpr std::size_t some = 3;
+    const bool untested = out.tests == 0;
+    out.level = (out.fan_in >= wide || out.exported) && untested ? "high"
+                : out.fan_in >= some || out.exported || untested ? "medium"
+                                                                 : "low";
+    return out;
+}
+
+std::string Risk::describe() const {
+    return std::string(level) + " (fan-in " + std::to_string(fan_in) + ", public API " +
+           (exported ? "yes" : "no") + ", tests " + std::to_string(tests) + ")";
 }
 
 bool certain(const QueryEdge& edge) noexcept {

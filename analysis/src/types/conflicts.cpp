@@ -14,6 +14,9 @@
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
+#include <span>
+#include <tuple>
+#include <utility>
 
 namespace ulsp::analysis::types {
 
@@ -41,6 +44,29 @@ bool Solver::same_shape(TermId x, TermId y) const {
         return false; // equal ones are the same hash-consed term
     }
     return false;
+}
+
+bool Solver::before(TermId x, TermId y) const {
+    const Term& a = store_.term(x);
+    const Term& b = store_.term(y);
+    const auto key = [](TermId id, const Term& t) {
+        const bool by_name = t.kind == TermKind::nominal || t.kind == TermKind::record;
+        return std::tuple{t.kind, t.count,
+                          by_name                        ? t.name
+                          : t.kind == TermKind::function ? 0U
+                                                         : id};
+    };
+    const auto ka = key(x, a);
+    const auto kb = key(y, b);
+    return ka != kb ? ka < kb
+                    : a.kind == TermKind::record &&
+                          std::ranges::lexicographical_compare(store_.labels(x), store_.labels(y));
+}
+
+std::span<const TermId> Solver::alike(std::span<const TermId> shapes, TermId t) const {
+    const auto found =
+        std::ranges::equal_range(shapes, t, [this](TermId x, TermId y) { return before(x, y); });
+    return {found.begin(), found.end()};
 }
 
 TermId Solver::flatten(TermId t, std::uint32_t level, std::uint32_t reason) {
@@ -94,7 +120,7 @@ void Solver::poison(VarId root, std::uint32_t reason) {
     root = store_.find(root);
     const auto b = store_.var(root).binding;
     if (b != kNoId && b != store_.unknown()) {
-        shapes_[root].push_back(flat_binding(root)); // a poisoned class still decomposes
+        absorb(root, flat_binding(root), reason); // a poisoned class still decomposes
     }
     bind(root, store_.unknown(), reason);
 }
@@ -104,23 +130,21 @@ void Solver::absorb(VarId root, TermId t, std::uint32_t reason) {
     if (t == store_.unknown()) {
         return;
     }
-    if (const auto it = shapes_.find(root); it != shapes_.end()) {
-        for (const auto s : it->second) {
-            if (s == t) {
-                return;
-            }
-            if (same_shape(s, t)) {
-                const auto xs = store_.args(s);
-                const auto ys = store_.args(t);
-                for (std::size_t i = xs.size(); i-- > 0;) {
-                    pairs_.push_back({.a = xs[i], .b = ys[i], .owner = root});
-                }
-                return;
+    if (const auto met = alike(shapes_[root], t); !met.empty()) {
+        if (met.front() != t) {
+            const auto xs = store_.args(met.front());
+            const auto ys = store_.args(t);
+            for (std::size_t i = xs.size(); i-- > 0;) {
+                pairs_.push_back({.a = xs[i], .b = ys[i], .owner = root});
             }
         }
+        return;
     }
     const auto flat = flatten(t, store_.var(root).level, reason);
-    shapes_[root].push_back(flat);
+    auto& shapes = shapes_[root];
+    shapes.insert(
+        std::ranges::upper_bound(shapes, flat, [this](TermId x, TermId y) { return before(x, y); }),
+        flat);
     changed(root); // a check reads the shapes
 }
 
@@ -137,15 +161,23 @@ void Solver::join(VarId rx, VarId ry, std::uint32_t reason) {
             return;
         }
     }
+    // The side with more shapes keeps them; the other's are met again, one by one.
+    std::vector<TermId> kept;
     std::vector<TermId> moved;
     for (const auto r : {rx, ry}) {
         if (const auto it = shapes_.find(r); it != shapes_.end()) {
+            if (it->second.size() > kept.size()) {
+                kept.swap(it->second);
+            }
             moved.insert(moved.end(), it->second.begin(), it->second.end());
             shapes_.erase(it);
         }
     }
     link(rx, ry, reason);
     const auto root = store_.find(rx);
+    if (!kept.empty()) {
+        shapes_[root] = std::move(kept);
+    }
     if (bx != kNoId && by != kNoId) {
         if (bx != unknown && by != unknown) {
             const auto other = store_.var(root).binding == bx ? by : bx;
@@ -169,6 +201,9 @@ void Solver::join(VarId rx, VarId ry, std::uint32_t reason) {
         }
     }
     for (const auto t : moved) {
+        if (!step()) {
+            return;
+        }
         absorb(root, t, reason);
     }
 }
@@ -242,30 +277,26 @@ void Solver::poison_cycle(VarId root, TermId t, std::uint32_t reason) {
 bool Solver::shares_shape(TermId a, TermId b) {
     // The shapes a side's class has met: its binding, or every shape a
     // poisoned class keeps. An unbound side or `unknown` has none.
-    auto shapes_of = [this](TermId t) {
-        std::vector<TermId> out;
+    const auto shapes_of = [this](const TermId& t) -> std::span<const TermId> {
         if (store_.term(t).kind != TermKind::var) {
-            if (t != store_.unknown()) {
-                out.push_back(t);
-            }
-            return out;
+            return {&t, t == store_.unknown() ? 0U : 1U};
         }
         const auto root = store_.find(store_.term(t).name);
-        const auto bound = store_.var(root).binding;
+        const TermId& bound = store_.var(root).binding;
         if (bound == store_.unknown()) {
-            if (const auto it = shapes_.find(root); it != shapes_.end()) {
-                out = it->second;
-            }
-        } else if (bound != kNoId) {
-            out.push_back(bound);
+            const auto it = shapes_.find(root);
+            return it == shapes_.end() ? std::span<const TermId>{} : it->second;
         }
-        return out;
+        return {&bound, bound == kNoId ? 0U : 1U};
     };
-    const auto xs = shapes_of(a);
-    const auto ys = shapes_of(b);
-    return std::ranges::any_of(xs, [&](TermId x) {
-        return std::ranges::any_of(
-            ys, [&](TermId y) { return same_shape(x, y) && !store_.args(x).empty(); });
+    auto few = shapes_of(a);
+    auto many = shapes_of(b);
+    if (few.size() > many.size()) {
+        std::swap(few, many);
+    }
+    return std::ranges::any_of(few, [&](TermId x) {
+        return step() && !store_.args(x).empty() &&
+               std::ranges::any_of(alike(many, x), [&](TermId y) { return same_shape(x, y); });
     });
 }
 

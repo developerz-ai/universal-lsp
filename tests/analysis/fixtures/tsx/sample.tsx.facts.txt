@@ -5,7 +5,7 @@ def function Counter @9:8-12:2 name@9:17-9:24 mods=export sig="function Counter(
 def function Wrapper @14:14-14:73 name@14:14-14:21 mods=const,export sig="Wrapper = (props: Props) =>"
 def constant LIMIT @20:14-20:33 name@20:14-20:19 mods=const,export sig="LIMIT = 10 as const"
 def constant limits @21:7-21:68 name@21:7-21:13 mods=const sig="limits = { low: 1, clamp: (n: number) => Math.min(n, LIMIT) }"
-  def function limits.clamp @21:26-21:66 name@21:26-21:31 sig="clamp: (n: number) =>"
+  def method limits.clamp @21:26-21:66 name@21:26-21:31 sig="clamp: (n: number) =>"
 def constant shared @22:7-22:31 name@22:7-22:13 mods=const sig="shared = greeterFor(\"x\")"
 def class Counter @24:1-35:2 name@24:7-24:14 sig="class Counter"
   def field Counter.#count @25:3-25:13 name@25:3-25:9 sig="#count = 0"

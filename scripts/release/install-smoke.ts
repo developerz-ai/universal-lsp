@@ -1,0 +1,165 @@
+#!/usr/bin/env bun
+/**
+ * Installs a release's files as its users will, before anything is signed or public:
+ *
+ *   bun run scripts/release/install-smoke.ts <dist>
+ *
+ * `<dist>` holds the files of the machine this runs on, named as release-build.yml names them.
+ * The install script of that system takes them from a local server; what it installed then
+ * replaces itself with a published release (`ulsp update`), since a release whose own updater is
+ * broken can be repaired by hand only. On Linux the `.deb` and the `.rpm` are installed in the
+ * oldest Debian and RHEL we say they are for, with no network, and asked about a small project.
+ *
+ * The step before cannot be tried: an installed `ulsp` updates to nothing the release key has
+ * not signed, from nowhere but GitHub, and that key is not here.
+ */
+import { existsSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+import { cli } from '../lib/cli.ts';
+import { run } from '../lib/cmd.ts';
+import { REPO_ROOT } from '../lib/git.ts';
+import { fail, ok } from '../lib/log.ts';
+import { scratchDir } from '../lib/scratch.ts';
+import { headerVersion, VERSION_HEADER } from './version-check.ts';
+
+/** A published release to update to, by its pin: any but the one in the tree. */
+export const PUBLISHED = '0.6.0';
+
+/**
+ * What `ulsp update` says when GitHub refuses a shared runner's address its 61st question in an
+ * hour. It has then resolved, verified and spoken to api.github.com, and nothing is broken.
+ */
+export const RATE_LIMITED = "GitHub's unauthenticated API limit";
+
+const FIXTURE = 'tests/engine/fixtures/polyglot';
+
+/** The two package formats: the image each is installed in, and its file for a CPU. */
+export const PACKAGES = [
+  {
+    image: 'debian:12-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c',
+    file: (version: string, arch: string) =>
+      `ulsp_${version}_${arch === 'arm64' ? 'arm64' : 'amd64'}.deb`,
+    install: 'apt-get install -y',
+  },
+  {
+    image: 'almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342',
+    file: (version: string, arch: string) =>
+      `ulsp-${version}-1.${arch === 'arm64' ? 'aarch64' : 'x86_64'}.rpm`,
+    install: "dnf install -y --disablerepo='*'",
+  },
+] as const;
+
+class SmokeError extends Error {}
+
+/** Runs `argv` and returns what it printed; throws a SmokeError with all of it when it fails. */
+async function must(argv: string[], env?: Record<string, string | undefined>): Promise<string> {
+  const res = await run(argv, REPO_ROOT, env);
+  if (res.code !== 0)
+    throw new SmokeError(`\`${argv.join(' ')}\` exited ${res.code}:\n${res.stdout}${res.stderr}`);
+  return res.stdout;
+}
+
+/** The files of `dist` and their SHA256SUMS, where the install scripts look for the latest release. */
+async function serve(dist: string) {
+  const files = readdirSync(dist);
+  const sums = await Promise.all(
+    files.map(async (file) => {
+      const bytes = await Bun.file(join(dist, file)).arrayBuffer();
+      return `${new Bun.CryptoHasher('sha256').update(bytes).digest('hex')}  ${file}\n`;
+    }),
+  );
+  return Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(request) {
+      const file = new URL(request.url).pathname.replace('/latest/download/', '');
+      if (file === 'SHA256SUMS') return new Response(sums.join(''));
+      if (files.includes(file)) return new Response(Bun.file(join(dist, file)));
+      return new Response('not found', { status: 404 });
+    },
+  });
+}
+
+/** Installs from `dist` under `prefix` with this system's script, and returns the binary. */
+export async function installFrom(dist: string, prefix: string, version: string): Promise<string> {
+  const server = await serve(dist);
+  const base = `http://127.0.0.1:${server.port}`;
+  const windows = process.platform === 'win32';
+  // Windows PowerShell, the one every machine has: `irm … | iex` runs in it.
+  const script = windows
+    ? 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install/install.ps1'
+    : 'sh scripts/install/install.sh';
+  const flags = windows ? ['-BaseUrl', base, '-Prefix'] : ['--base-url', base, '--prefix'];
+  // A step's shell is PowerShell 7, whose module path the older one inherits and cannot load.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'psmodulepath'),
+  );
+  try {
+    await must([...script.split(' '), ...flags, prefix], env);
+  } finally {
+    server.stop(true);
+  }
+  const binary = join(prefix, 'bin', windows ? 'ulsp.exe' : 'ulsp');
+  await expectVersion(binary, version);
+  return binary;
+}
+
+async function expectVersion(binary: string, version: string): Promise<void> {
+  const said = await must([binary, '--version']);
+  if (said !== `${version}\n`)
+    throw new SmokeError(`${binary} --version printed ${JSON.stringify(said)}, not ${version}`);
+}
+
+/** Has `binary` replace itself with the published release. */
+export async function updateItself(binary: string, state: string): Promise<string> {
+  const argv = [binary, 'update', '--version', PUBLISHED];
+  const res = await run(argv, REPO_ROOT, { ...process.env, XDG_STATE_HOME: state });
+  if (res.code !== 0 && res.stderr.includes(RATE_LIMITED)) {
+    const why = `not tried: ${RATE_LIMITED} was hit from this runner's address`;
+    if (process.env.GITHUB_ACTIONS) console.log(`::warning::ulsp update ${why}`);
+    return why;
+  }
+  if (res.code !== 0)
+    throw new SmokeError(`\`${argv.join(' ')}\` exited ${res.code}:\n${res.stdout}${res.stderr}`);
+  await expectVersion(binary, PUBLISHED);
+  return `replaced itself with ${PUBLISHED}`;
+}
+
+async function installPackages(dist: string, version: string): Promise<void> {
+  for (const { image, file, install } of PACKAGES) {
+    const name = file(version, process.arch);
+    if (!existsSync(join(dist, name))) throw new SmokeError(`${dist} holds no ${name}`);
+    const said = await must([
+      'docker',
+      ...['run', '--rm', '--network', 'none', '-v', `${dist}:/dist:ro`],
+      ...['-v', `${join(REPO_ROOT, FIXTURE)}:/project:ro`, image, 'sh', '-ec'],
+      `${install} /dist/${name} >&2 && cp -r /project /tmp/project && cd /tmp/project &&
+       ulsp --version && ulsp init --no-marker >&2 && ulsp search parse config`,
+    ]);
+    if (!said.startsWith(`${version}\n`) || !said.includes('parseConfig'))
+      throw new SmokeError(`${name} in ${image} answered, for ulsp ${version}:\n${said}`);
+    ok(`${name}: installs in ${image.replace(/@.*/, '')}, and answers`);
+  }
+}
+
+if (import.meta.main) {
+  const { args } = cli({
+    usage: 'bun run scripts/release/install-smoke.ts <dist>',
+    about: "Install this system's release files from a directory, as their users will.",
+    args: [1, 1],
+  });
+  const dist = resolve(args[0] as string);
+  try {
+    const version = headerVersion(await Bun.file(`${REPO_ROOT}/${VERSION_HEADER}`).text());
+    using scratch = scratchDir('ulsp-install-smoke-');
+    const binary = await installFrom(dist, scratch.dir, version);
+    ok(`the install script installs ulsp ${version}`);
+    ok(`ulsp update: ${await updateItself(binary, join(scratch.dir, 'state'))}`);
+    if (process.platform === 'linux') await installPackages(dist, version);
+  } catch (error) {
+    if (!(error instanceof SmokeError)) throw error;
+    fail(error.message);
+    process.exit(1);
+  }
+}

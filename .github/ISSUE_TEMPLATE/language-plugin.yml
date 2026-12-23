@@ -27,7 +27,7 @@ body:
       options:
         - "1 — syntax: highlighting, folding, outline"
         - "2 — structure: definition, references, rename"
-        - "3 — semantics: types, type diagnostics"
+        - "3 — semantics: types, and calls resolved through them"
     validations: { required: true }
   - type: textarea
     id: irregular

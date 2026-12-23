@@ -8,6 +8,7 @@
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/source_block.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/explore_blast.hpp"
 #include "mcp/tools/explore_sites.hpp"
 
 #include <algorithm>
@@ -23,10 +24,7 @@ using indexer::Row;
 
 constexpr std::size_t ranked_limit = 40;
 constexpr std::size_t max_blast_lines = 8;
-constexpr std::size_t caller_files_shown = 3;
-constexpr std::size_t tests_shown = 3;
 constexpr std::size_t relation_lines_per_kind = 10;
-constexpr std::uint32_t test_hops = 3;
 /// Source shown per name a query names exactly (a name defined in many
 /// places: the best ranked; the rest are listed).
 constexpr std::size_t focus_per_name = 3;
@@ -35,57 +33,6 @@ constexpr std::uint32_t max_body_lines = 60;
 constexpr std::uint32_t body_head_lines = 40;
 /// Kept for the frame, the not-shown list and the closing note.
 constexpr std::size_t reserve_chars = 1600;
-
-std::string backticked(const std::vector<std::string>& items, std::size_t shown) {
-    std::string out;
-    for (std::size_t i = 0; i < items.size() && i < shown; ++i) {
-        out += (i == 0 ? "`" : ", `") + items[i] + "`";
-    }
-    if (items.size() > shown) {
-        out += " +" + std::to_string(items.size() - shown) + " more";
-    }
-    return out;
-}
-
-/// ``- `Name` (path:LINE) — N callers in `a`, `b` +K more; tests: `t`  #handle``
-std::string blast_line(const IndexSnapshot& snap, Row row) {
-    const auto node = snap.row_node(row);
-    const indexer::NodeView v = indexer::view(snap, node);
-    std::set<std::uint32_t> callers;
-    std::vector<std::string> files;
-    std::size_t uncertain = 0;
-    for (const auto& e : snap.graph().entity_in(node)) {
-        if (!analysis::graph::is_call(e.kind) || e.node == node) {
-            continue;
-        }
-        const indexer::NodeView c = indexer::view(snap, e.node);
-        if (detail::is_test_path(c.path) || !callers.insert(e.node).second) {
-            continue;
-        }
-        if (!detail::provenance(e).empty()) {
-            ++uncertain;
-        }
-        if (std::find(files.begin(), files.end(), c.path) == files.end()) {
-            files.push_back(c.path);
-        }
-    }
-    std::string out = "- `" + v.name + "` (" + v.path + ":" + std::to_string(v.line) + ") — ";
-    if (callers.empty()) {
-        out += "0 callers";
-    } else {
-        out += std::to_string(callers.size()) +
-               (callers.size() == 1 ? " caller in " : " callers in ") +
-               backticked(files, caller_files_shown);
-        if (uncertain != 0) {
-            out += " (" + std::to_string(uncertain) + " uncertain)";
-        }
-    }
-    // Test discovery: a test that maybe calls this still names one to run.
-    const auto im = indexer::impact(snap, {node}, test_hops, 2000, true);
-    out += im.tests.empty() ? "; no tests found within 3 caller hops"
-                            : "; tests: " + backticked(im.tests, tests_shown);
-    return out + "  " + indexer::symbol_handle(snap, row) + "\n";
-}
 
 std::string relationships(const IndexSnapshot& snap, const std::vector<RankedSymbol>& ranked) {
     std::set<std::uint32_t> members;
@@ -97,13 +44,13 @@ std::string relationships(const IndexSnapshot& snap, const std::vector<RankedSym
         const auto from = snap.row_node(r.row);
         for (const auto& e : snap.graph().out(from)) {
             // Candidate edges are guesses (`x.size()` → every `size`): noise here.
-            if (!detail::dependency(e.kind) || analysis::graph::is_candidate(e.kind) ||
+            if (!indexer::is_dependency(e.kind) || analysis::graph::is_candidate(e.kind) ||
                 !members.contains(e.node) || e.node == from) {
                 continue;
             }
             by_kind[static_cast<int>(e.kind)].push_back("- " + indexer::view(snap, from).name +
                                                         " → " + indexer::view(snap, e.node).name +
-                                                        detail::provenance(e));
+                                                        render::provenance(e));
         }
     }
     if (by_kind.empty()) {
@@ -131,6 +78,8 @@ std::string relationships(const IndexSnapshot& snap, const std::vector<RankedSym
 
 struct FileGroup {
     std::uint32_t file = 0;
+    /// Holds code the query is about: before a document that only explains it.
+    bool code = false;
     double score = 0;
     std::vector<std::size_t> symbols; // indices into the ranking
 };
@@ -157,8 +106,7 @@ std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t, Ro
 
 /// Containers (a namespace, a module) span whole files: never their source.
 bool container(const analysis::index::SymbolTable& t, Row row) {
-    const auto k = t.kind[row];
-    return k == analysis::graph::NodeKind::module || k == analysis::graph::NodeKind::namespace_;
+    return t.kind[row] == analysis::graph::NodeKind::module;
 }
 
 std::string kinds_list(const IndexSnapshot& snap, const std::vector<Row>& rows) {
@@ -174,6 +122,16 @@ std::string kinds_list(const IndexSnapshot& snap, const std::vector<Row>& rows) 
     return out;
 }
 
+/// A question is answered by the words it has that mean something here: which did not.
+std::string unknown_words(const indexer::ExploreRanking& ranking) {
+    constexpr std::size_t shown = 3;
+    std::string out;
+    for (std::size_t i = 0; ranking.question && i < ranking.unknown.size() && i < shown; ++i) {
+        out += (i == 0 ? "; nothing here says " : ", ") + render::quote(ranking.unknown[i]);
+    }
+    return out;
+}
+
 } // namespace
 
 render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
@@ -185,8 +143,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     render::Frame f;
     f.cap = budget;
     const auto ranking = indexer::rank_for_explore(snap, params.query, ranked_limit);
-    if (ranking.symbols.empty()) {
-        f = detail::not_found(snap, params.query, "explore");
+    if (ranking.symbols.empty() || !ranking.found) {
+        f = detail::not_found(snap, params.query, {"explore", {}}, "query");
         f.cap = budget;
         return f;
     }
@@ -197,6 +155,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         auto& g = groups[file];
         g.file = file;
         g.score += ranking.symbols[i].score;
+        g.code = g.code || (ranking.symbols[i].named && !ranking.symbols[i].beside);
         g.symbols.push_back(i);
     }
     std::vector<FileGroup> files;
@@ -204,25 +163,26 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     for (auto& [file, g] : groups) {
         files.push_back(std::move(g));
     }
-    std::stable_sort(files.begin(), files.end(),
-                     [](const FileGroup& a, const FileGroup& b) { return a.score > b.score; });
+    std::stable_sort(files.begin(), files.end(), [](const FileGroup& a, const FileGroup& b) {
+        return a.code != b.code ? a.code : a.score > b.score;
+    });
 
     std::string head = "**Exploration: " + params.query.substr(0, params.query.find('\n')) +
                        "**\n\nFound " + std::to_string(ranking.symbols.size()) +
                        " symbols across " + std::to_string(files.size()) + " files.\n\n";
     std::vector<Row> blast;
+    const bool code_named = std::ranges::any_of(files, &FileGroup::code);
     for (const auto& r : ranking.symbols) {
-        if (r.named && blast.size() < max_blast_lines) {
+        // Nothing calls a heading: it has a line only where no code is meant.
+        if (r.named && (!r.beside || !code_named) && blast.size() < max_blast_lines) {
             blast.push_back(r.row);
         }
     }
     if (blast.empty()) {
         blast.push_back(ranking.symbols.front().row);
     }
-    head += "**Blast radius — what depends on these (update/verify before editing)**\n\n";
-    for (const Row r : blast) {
-        head += blast_line(snap, r);
-    }
+    bool partial = false;
+    head += detail::blast_radius(env, blast, partial);
     head += "\n";
 
     // Focused: the query names symbols. Their uses (each site's line) and
@@ -243,8 +203,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     const bool focused = !focus.empty();
     if (focused) {
         detail::SourceCache site_sources(snap, env.root);
-        head +=
-            detail::call_sites(snap, site_sources, focus_rows) + detail::callees(snap, focus_rows);
+        head += detail::call_sites(env, site_sources, focus_rows, partial) +
+                detail::callees(snap, focus_rows);
     } else {
         head += relationships(snap, ranking.symbols);
     }
@@ -254,15 +214,16 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         files.resize(max_files);
     }
 
-    // Focused, the named symbols come first; walked neighbours get a quarter
-    // of the source budget, and only when some query term named nothing (a
-    // question, not a list of names).
+    // Focused, the named symbols come first, code before what stands beside it; walked
+    // neighbours get a quarter of the source budget, and only for a question, or when
+    // some query term named nothing.
     struct Pool {
         std::vector<render::Candidate> candidates;
         std::vector<std::pair<std::size_t, std::size_t>> owner; // (file slot, ranking index)
     };
 
     Pool named_pool;
+    Pool beside_pool;
     Pool walked_pool;
     std::vector<render::SourceFile> sources;
     for (std::size_t s = 0; s < files.size(); ++s) {
@@ -278,7 +239,9 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
                     chars += run_chars(sources.back(), run.first, run.last);
                 }
             }
-            Pool& pool = focused && !focus.contains(i) ? walked_pool : named_pool;
+            Pool& pool = focused && !focus.contains(i)             ? walked_pool
+                         : code_named && ranking.symbols[i].beside ? beside_pool
+                                                                   : named_pool;
             pool.candidates.push_back({ranking.symbols[i].score, chars});
             pool.owner.emplace_back(s, i);
         }
@@ -298,7 +261,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         }
     };
     fill(named_pool, source_budget);
-    if (focused && !ranking.unmatched.empty()) {
+    fill(beside_pool, source_budget > filled ? source_budget - filled : 0);
+    if (focused && (ranking.question || !ranking.unmatched.empty())) {
         const std::size_t left = source_budget > filled ? source_budget - filled : 0;
         fill(walked_pool, std::min(left, source_budget / 4));
     }
@@ -306,8 +270,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     std::string source = "**Source Code**\n\n> Verbatim source re-read from disk on this call, "
                          "line-numbered like a Read: treat each block as already read.\n\n";
     bool truncated = false;
-    bool partial = false;
     std::size_t remaining = source_budget;
+    std::size_t sent_before = 0;
     for (std::size_t s = 0; s < files.size(); ++s) {
         if (env.deadline.passed()) {
             partial = true;
@@ -335,18 +299,29 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         }
         std::vector<render::LineRun> runs;
         std::vector<Row> rows;
+        std::vector<Row> again;
         for (const std::size_t i : shown[s]) {
             const Row row = ranking.symbols[i].row;
-            if (params.dedup && env.session != nullptr &&
-                env.session->seen(rec.path + ":" + std::to_string(t.start_line[row]) + "-" +
-                                  std::to_string(t.end_line[row]) + "@" +
-                                  std::to_string(rec.content.low))) {
+            auto key = detail::source_key(snap, row);
+            if (params.dedup && env.session != nullptr && env.session->sent(key)) {
+                again.push_back(row);
                 continue;
             }
-            for (const auto& run : body_runs(t, row)) {
-                runs.push_back(run);
+            const auto body = body_runs(t, row);
+            runs.insert(runs.end(), body.begin(), body.end());
+            if (body.size() == 1) { // else its middle is left out
+                f.sources.push_back(
+                    {std::move(key), render::numbered(src, body[0].first, body[0].last)});
             }
             rows.push_back(row);
+        }
+        if (!again.empty()) {
+            const std::string line = "**`" + rec.path + "`** — " + kinds_list(snap, again) +
+                                     ": source sent earlier in this session (dedup:false "
+                                     "resends it)\n\n";
+            source += line;
+            remaining -= std::min(remaining, line.size());
+            sent_before += again.size();
         }
         if (runs.empty()) {
             continue;
@@ -395,6 +370,11 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         }
     }
 
+    for (const auto& [file, of] : ranking.twins) {
+        rest += "- " + snap.files()[file]->path + " defines nearly the same as " +
+                snap.files()[of]->path + "\n";
+    }
+
     f.body = head + source + rest;
     f.status = partial ? "partial" : "ok";
     if (partial) {
@@ -402,23 +382,23 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     }
     f.summary =
         std::to_string(ranking.symbols.size()) + " symbols across " +
-        std::to_string(groups.size()) + " files; source for " + std::to_string(shown_rank.size()) +
+        std::to_string(groups.size()) + " files; source for " +
+        std::to_string(shown_rank.size() - sent_before) +
+        (sent_before == 0 ? "" : " (" + std::to_string(sent_before) + " sent earlier)") +
         (truncated ? " (truncated to budget)" : "") + ", ≈" +
         std::to_string(render::estimate_tokens(f.body.size())) + " tokens" +
         (ranking.unmatched.empty()
              ? ""
-             : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms");
+             : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms") +
+        unknown_words(ranking);
     if (!hidden_names.empty()) {
         std::string q;
         for (const auto& n : hidden_names) {
             q += (q.empty() ? "" : " ") + n;
         }
-        f.next.push_back("explore " + detail::json_args({{"query", render::quote(q)}}));
+        f.next.push_back({"explore", {{"query", render::quote(q)}}});
     }
-    f.next.push_back(
-        "impact " +
-        detail::json_args(
-            {{"handles", "[" + render::quote(indexer::symbol_handle(snap, blast.front())) + "]"}}));
+    f.next.push_back(detail::impact_of({indexer::symbol_handle(snap, blast.front())}));
     return f;
 }
 
@@ -426,36 +406,26 @@ ToolSpec explore_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "explore",
         .description =
-            "The primary code question tool. Takes a question or a bag of symbol names, "
-            "paths or #handles; returns in one call the blast radius of the named symbols "
-            "(callers, tests), their relationships, and verbatim line-numbered source of "
-            "the relevant symbols grouped by file — read-equivalent, so a follow-up file "
-            "read is rarely needed. Answers stay under a size budget; what did not fit is "
-            "listed for a next call.",
-        .input_schema =
-            R"j({"type":"object","properties":{)j"
-            R"j("query":{"type":"string","maxLength":2000,"description":"A question or symbol names, paths, #handles"},)j"
-            R"j("max_files":{"type":"integer","minimum":1,"maximum":20,"description":"Files with source (default by repo size: 4/5/8)"},)j"
-            R"j("budget_chars":{"type":"integer","minimum":2000,"maximum":24000,"description":"Answer size cap in characters (default by repo size: 13k/18k/24k)"},)j"
-            R"j("dedup":{"type":"boolean","description":"Reference source already sent in this session instead of resending it (default false)"},)j"
-            R"j("projectPath":{"type":"string","description":"Optional; must be the served workspace"}},)j"
-            R"j("required":["query"],"additionalProperties":false})j",
+            "Answers a question about this code in one call. Takes a question, symbol names, paths "
+            "or #handles; returns the source that matters with line numbers, its callers and what "
+            "a change to it breaks: what a grep and several file reads would find.",
+        .arguments = {arg::required(
+                          arg::text("query", "A question, or names, paths, #handles", 2000)),
+                      arg::integer("max_files", 1, 20, std::nullopt,
+                                   "Files with source; default 4, 5 or 8 by repository size"),
+                      detail::budget_argument(),
+                      arg::flag("dedup",
+                                "Name source already sent this session instead of repeating it")},
         .read_only = true,
         .destructive = false,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "explore",
-                                        {"query", "max_files", "budget_chars", "dedup"});
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                return run_tool(ctx, args, request, [&](const ToolEnv& env) {
                     ExploreParams p;
-                    p.query = args.require_string("query", 2000);
-                    if (const auto n = args.integer("max_files", 1, 20)) {
-                        p.max_files = static_cast<std::size_t>(*n);
-                    }
-                    if (const auto n = args.integer("budget_chars", 1, 1'000'000)) {
-                        p.budget_chars = static_cast<std::size_t>(*n);
-                    }
-                    p.dedup = args.boolean("dedup", false);
+                    p.query = args.text("query");
+                    p.max_files = args.optional_count("max_files");
+                    p.budget_chars = args.optional_count("budget_chars");
+                    p.dedup = args.flag("dedup");
                     return explore(env, p);
                 });
             },

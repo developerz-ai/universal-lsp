@@ -6,12 +6,15 @@ shop/app.go:Run -calls[resolved]-> shop/store.go:Store.Get
 shop/app.go:Run -calls[resolved]-> shop/store.go:Store.Put
 shop/app.go:Run -calls_candidate[heuristic of 2]-> shop/store.go:Cache.Get
 shop/app.go:Run -calls_candidate[heuristic of 2]-> shop/store.go:Store.Get
+shop/app.go:Run -reads[resolved]-> shop/repo.go:Repo.store
 shop/app.go:Run -references[resolved]-> shop/repo.go:Repo
 shop/app.go:Run -references[resolved]-> shop/store.go:Store
 shop/repo.go:NewRepo -instantiates[resolved]-> shop/repo.go:Repo
 shop/repo.go:NewRepo -references[resolved]-> shop/repo.go:Repo
+shop/repo.go:Repo.Cached -reads[resolved]-> shop/repo.go:Repo.cache
 shop/repo.go:Repo.Cached -references[resolved]-> shop/repo.go:Repo
 shop/repo.go:Repo.Cached -references[resolved]-> shop/store.go:Cache
+shop/repo.go:Repo.Find -reads[resolved]-> shop/repo.go:Repo.store
 shop/repo.go:Repo.Find -references[resolved]-> shop/repo.go:Repo
 shop/repo.go:Repo.Find -references[resolved]-> shop/store.go:Store
 shop/repo.go:Repo.cache -references[resolved]-> shop/store.go:Cache

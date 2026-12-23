@@ -71,7 +71,7 @@ describe('smoke checks', () => {
     expect(v.some((n) => n.startsWith('one-file edit'))).toBe(true);
   });
 
-  // Nightly 48412427912 read 567 ms for one fastapi edit sync, with every query normal;
+  // Run 48412427912 read 567 ms for one fastapi edit sync, with every query normal;
   // 48861727984 ran on a machine 1.4x slower at everything. A median drops the first
   // and must still fail the second.
   it('gates the median: one stalled sample passes, a machine slow throughout fails', () => {
@@ -248,7 +248,7 @@ describe('smoke baselines', () => {
     expect(c.detail).toContain('re-pin');
   });
 
-  // Nightly 49672849898 failed the ripgrep RSS row: 100 MiB against an 86 MiB pin
+  // Run 49672849898 failed the ripgrep RSS row: 100 MiB against an 86 MiB pin
   // (±15%) on a new EPYC runner, while 49373680047 read 90 MiB on the old Xeon one.
   // The pin was moved to 95 MiB for the float, not the tolerance. Both observed
   // readings must pass; a real jump past the band must still fail.

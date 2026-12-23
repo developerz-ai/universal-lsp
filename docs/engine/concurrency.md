@@ -2,11 +2,13 @@
 
 ## Thread roles
 
-| Thread / pool    | Owns                     | Must never                               |
-| ---------------- | ------------------------ | ---------------------------------------- |
-| I/O thread       | transport decode/encode  | parse, analyse, or take an analysis lock |
-| Interactive pool | open/focused documents   | be blocked by background work            |
-| Background pool  | whole-workspace indexing | outrank an interactive request           |
+| Thread / pool    | Owns                     | Must never                                                    |
+| ---------------- | ------------------------ | ------------------------------------------------------------- |
+| I/O thread       | transport decode/encode  | parse, analyse, read a workspace's disk, or wait for a worker |
+| Interactive pool | open/focused documents   | be blocked by background work                                 |
+| Background pool  | whole-workspace indexing | outrank an interactive request                                |
+
+In the daemon one I/O thread serves every session, so what holds it holds them all.
 
 An open document's messages run **one at a time, in arrival order**, on whichever
 interactive worker is free, so its syntax tree needs no cross-thread lock — the
@@ -15,10 +17,32 @@ workspaces take turns for a free worker and one holds at most half of them
 ([ADR 0023](../architecture/decisions/0023-per-workspace-fair-queueing.md),
 `core::InteractivePool`).
 
-In the daemon each workspace has its own background pool, its threads at background
-OS priority (`core::Priority::background`), so one repository indexing on every core
-cannot starve another's queries — pinned by
-`engine_daemon_registry_test.RegistryTest.APathologicalWorkspaceDoesNotMoveAnothersP99`.
+A session gives the pool a message only once it may start
+(`rpc::detail::MessageOrder`): a request that reads other documents than its own after
+every text sync that came before it ([lsp.md](lsp.md#what-a-request-waits-for)), and
+nothing before the work it depends on, the opening of the session's folders. Until then it
+waits in the session, not on a worker, and only ever for messages older than itself.
+
+In the daemon each workspace has two pools of its own while it is loaded:
+
+| Pool                      | OS priority                 | Runs                                                                                              |
+| ------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| `IndexOptions::bulk_pool` | background (`nice` +10)     | extraction of more than 256 files at once, the last part of a checkpoint                          |
+| `IndexOptions::pool`      | normal, as the request's is | what a request waits for: the walk, reads, extraction of a save's files, every commit, going live |
+
+The first keeps one repository that indexes on every core from starving another's
+queries: `engine_pool_test` pins the priority, and
+`engine_daemon_registry_test.RegistryTest.AWorkspaceThatIsHeldHoldsNoOtherUp` that no answer waits
+for another workspace's thread or worker.
+The second exists because the first is no place to wait on: beside a build on every core a
+thread at `nice` +10 gets about a tenth of one, so a one-file commit that needed 60 ms of
+CPU took seconds. A request must never wait for a thread below its own priority.
+
+**Work on the whole index does not stand between a save and its answer.** What reads or
+writes all of it — going live, a checkpoint with its compaction, a PageRank recomputed for
+many small changes — runs before anything asks for it or after the answer is out, and
+gives way to a commit
+([ADR 0032](../architecture/decisions/0032-whole-index-work-behind-answers.md)).
 
 ## Shared state
 

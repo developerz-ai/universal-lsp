@@ -4,6 +4,7 @@
 #include <cctype>
 #include <charconv>
 #include <limits>
+#include <system_error>
 
 namespace ulsp::update {
 namespace {
@@ -104,7 +105,14 @@ core::Result<Url> resolve_location(const Url& base, std::string_view location) {
         next.target = std::string(location);
         return parse_url(next.to_string());
     }
-    return parse_url(location);
+    auto next = parse_url(location);
+    if (next && base.tls && !next.value().tls) {
+        return core::fail(core::IoError("update::resolve_location",
+                                        "'" + base.host + "' redirects from https to '" +
+                                            next.value().to_string() + "'",
+                                        "the server or the network is misconfigured; retry later"));
+    }
+    return next;
 }
 
 std::string encode_get(const Url& url, const std::vector<Header>& extra) {

@@ -145,10 +145,10 @@ TEST_F(LspCompletionScope, AParameterDoesNotHideAMemberOfThis) {
         return out;
     };
     using Kinds = std::vector<std::pair<std::int64_t, std::string>>;
-    EXPECT_EQ(offered(3, 61), (Kinds{{2, ""}}));     // CompletionItemKind.Method
-    EXPECT_EQ(offered(4, 51), (Kinds{{5, "Beta"}})); // Field, with its own type
+    EXPECT_EQ(offered(3, 61), (Kinds{{2, "item() (Shelf)"}}));   // CompletionItemKind.Method
+    EXPECT_EQ(offered(4, 51), (Kinds{{5, "item: Beta (Box)"}})); // Field, with its own type
     EXPECT_EQ(offered(5, 41), (Kinds{{6, "Alpha"}})) << "a spread is no member access";
-    EXPECT_EQ(offered(6, 68), (Kinds{{2, ""}})) << "a comment is no token";
+    EXPECT_EQ(offered(6, 68), (Kinds{{2, "item() (Rack)"}})) << "a comment is no token";
     EXPECT_EQ(offered(7, 48), (Kinds{{6, "Alpha"}}));
 }
 

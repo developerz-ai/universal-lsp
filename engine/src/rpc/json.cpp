@@ -1,6 +1,7 @@
 #include "engine/rpc/json.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/utf8.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -215,7 +216,21 @@ MutVal MutDoc::array() {
 }
 
 MutVal MutDoc::string(std::string_view text) {
+    if (text.data() == nullptr) { // a default view is "", which yyjson takes for a failed call
+        text = "";
+    }
+    // A Latin-1 source file, a file name: JSON cannot hold their bytes, and an answer
+    // that quotes them must not fail over it.
+    if (!core::utf8::valid(text)) {
+        const std::string repaired = core::utf8::repaired(text);
+        return checked(yyjson_mut_strncpy(doc_.get(), repaired.data(), repaired.size()));
+    }
     return checked(yyjson_mut_strncpy(doc_.get(), text.data(), text.size()));
+}
+
+MutVal MutDoc::path(const std::filesystem::path& path) {
+    const auto text = path.u8string();
+    return string({reinterpret_cast<const char*>(text.data()), text.size()});
 }
 
 MutVal MutDoc::integer(std::int64_t number) {
@@ -266,7 +281,7 @@ std::string MutDoc::write(MutVal root) const {
         throw core::InvariantError("rpc::MutDoc::write",
                                    std::string("yyjson cannot serialise the value: ") +
                                        (err.msg != nullptr ? err.msg : "unknown error"),
-                                   "strings put into a MutDoc must be valid UTF-8");
+                                   "numbers put into a MutDoc must be finite");
     }
     return {json, length};
 }

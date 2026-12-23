@@ -4,12 +4,17 @@ A language gets exactly the depth its plugin's rules describe. Never more, never
 less, and **never as a function of what is installed on the machine** — that
 independence is the product.
 
-| Tier              | Capability                                         | Engine machinery                                      | Plugin declares                                                                          |
-| ----------------- | -------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| 1 — Syntax        | highlighting, folding, outline, bracket matching   | tree-sitter                                           | grammar reference + query files                                                          |
-| 2 — Structure     | definition, references, rename, workspace symbols  | native scope-resolution algorithm                     | which node types open scopes, bind names, are references (+ optional pure Lua callbacks) |
-| 3 — Semantics     | typed hover, type diagnostics, semantic completion | native constraint generation + union-find unification | declarative type rules (+ callbacks for irregular constructs)                            |
-| 4 — Relationships | call graph, imports, impact radius, call paths     | the `analysis` translation layer over graph-lite      | nothing extra — falls out of Tier 2/3 output                                             |
+| Tier                | Capability                                                             | Engine machinery                                      | Plugin declares                                                                          |
+| ------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| 1 — `syntax`        | highlighting, folding, outline, bracket matching                       | tree-sitter                                           | grammar reference + query files                                                          |
+| 2 — `structure`     | definition, references, rename, workspace symbols                      | native scope-resolution algorithm                     | which node types open scopes, bind names, are references (+ optional pure Lua callbacks) |
+| 3 — `semantics`     | typed hover, arity and unknown-member diagnostics, semantic completion | native constraint generation + union-find unification | declarative type rules (+ callbacks for irregular constructs)                            |
+| 4 — `relationships` | call graph, imports, impact radius, call paths                         | the `analysis` translation layer over graph-lite      | nothing extra — falls out of Tier 2/3 output                                             |
+
+These four names are the only ones: the CLI, MCP, LSP and
+[languages.md](../plugins/languages.md) use them, and 1.0 keeps them
+([stability.md](../engine/stability.md)). `ulsp status` prints `syntax`, `structure` or
+`semantics` per language; `relationships` is the graph, which every one of them feeds.
 
 ## Rules that apply across tiers
 
@@ -37,9 +42,9 @@ substitution. That traceability is what turns "type mismatch" into "this call
 requires X because of the earlier argument at line N", and retrofitting it later
 is expensive.
 
-## Tier 3 today (plan 101 slice 20)
+## Tier 3 today
 
-TypeScript, Lua, Python, Go, Java, Rust, Ruby, C#, Kotlin and PHP, each from its
+The languages at tier `semantics` in [languages.md](../plugins/languages.md), each from its
 plugin's `types` table (`plugins/<language>/plugin.lua`). The engine lives in
 `analysis/src/types/` ([analysis README](../analysis/README.md#types-tier-3)):
 
@@ -97,8 +102,8 @@ plugin's `types` table (`plugins/<language>/plugin.lua`). The engine lives in
   method is called on, so `Child.build` is a `Child`. What is not looked for is
   in [authoring](../plugins/authoring.md): a subclass that overrides the method.
 - **Diagnostics, only when certain**: a call passing a count the declaration
-  cannot take (TypeScript, Python; not Lua, where a missing argument is nil),
-  and a member a class and all its bases lack (TypeScript; a base from another
+  cannot take (`strict_arity`: TypeScript, TSX, Python; not Lua, where a missing argument is nil),
+  and a member a class and all its bases lack (`closed_classes`: TypeScript, TSX; a base from another
   file, an index signature or a decorated member silences it). None for a file
   with a syntax error. Published as warnings, `code` `type.arity` /
   `type.member`.

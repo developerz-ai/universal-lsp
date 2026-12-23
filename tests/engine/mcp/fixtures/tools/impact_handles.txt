@@ -18,5 +18,3 @@ files (3):
 dependents (2 certain; depth ≤ 5):
   1 calls  function serve (pkg/service.py:4) #8491ac
   2 calls  function test_serve (tests/test_service.py:4) #3059fb
-
-next: run the tests listed above

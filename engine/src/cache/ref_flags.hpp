@@ -16,7 +16,7 @@ namespace ulsp::cache::detail {
 inline constexpr unsigned via_shift = 4;
 inline constexpr unsigned path_bit = 6;
 inline constexpr unsigned guarded_bit = 7;
-inline constexpr auto last_context = static_cast<unsigned>(analysis::extract::RefContext::constant);
+inline constexpr auto last_context = static_cast<unsigned>(analysis::extract::RefContext::macro);
 static_assert(last_context < (1U << via_shift),
               "a new RefContext needs a wider field in the reference flags");
 static_assert(static_cast<unsigned>(analysis::extract::TypeVia::member_path) < 4U,

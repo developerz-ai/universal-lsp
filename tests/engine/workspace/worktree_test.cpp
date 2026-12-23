@@ -1,6 +1,7 @@
 #include "../core/temp_dir.hpp"
 #include "engine/core/error.hpp"
 #include "engine/workspace/worktree.hpp"
+#include "git_repository.hpp"
 
 #include <gtest/gtest.h>
 #if !defined(_WIN32)
@@ -8,12 +9,18 @@
 #endif
 
 #include <filesystem>
+#include <string>
+#include <vector>
 
 namespace {
 
 namespace fs = std::filesystem;
 using ulsp::core::ConfigError;
+using ulsp::test::GitRepository;
+using ulsp::workspace::Checkout;
 using ulsp::workspace::find_git_layout;
+using ulsp::workspace::head_commit;
+using ulsp::workspace::other_checkouts;
 
 TEST(EngineWorktree, NoRepositoryIsNullopt) {
     const ulsp::test::TempDir dir;
@@ -34,7 +41,7 @@ TEST(EngineWorktree, PlainCheckoutFoundFromASubdirectory) {
     EXPECT_FALSE(layout->is_linked_worktree());
 }
 
-TEST(EngineWorktree, LinkedWorktreeResolvesCommonDirAndBaseCheckout) {
+TEST(EngineWorktree, LinkedWorktreeResolvesCommonDir) {
     const ulsp::test::TempDir dir;
     const fs::path main = dir.path() / "main";
     const fs::path admin = main / ".git" / "worktrees" / "feature";
@@ -48,7 +55,6 @@ TEST(EngineWorktree, LinkedWorktreeResolvesCommonDirAndBaseCheckout) {
     EXPECT_TRUE(layout->is_linked_worktree());
     EXPECT_EQ(layout->git_dir, fs::canonical(admin));
     EXPECT_EQ(layout->common_dir, fs::canonical(main / ".git"));
-    EXPECT_EQ(layout->base_checkout, fs::canonical(main));
 }
 
 TEST(EngineWorktree, RelativeGitdirIsRelativeToTheWorkTree) {
@@ -109,5 +115,73 @@ TEST(EngineWorktree, UnreadableCommonDirIsAConfigError) {
     EXPECT_THROW(static_cast<void>(find_git_layout(dir.path())), ConfigError);
 }
 #endif
+
+const std::string first(40, 'a');
+const std::string second(40, 'b');
+
+/// "name commit" per checkout, the main one marked.
+std::vector<std::string> others(const fs::path& root) {
+    std::vector<std::string> out;
+    for (const Checkout& c : other_checkouts(find_git_layout(root).value())) {
+        out.push_back(c.root.filename().string() + (c.main ? " (main) " : " ") +
+                      c.commit.substr(0, 1));
+    }
+    return out;
+}
+
+TEST(EngineWorktree, TheWorktreesOfABareRepositoryKnowEachOther) {
+    const ulsp::test::TempDir dir;
+    const GitRepository bare(dir.path() / "project.git");
+    bare.worktree(dir.path() / "one", first);
+    bare.worktree(dir.path() / "two", second);
+    bare.worktree(dir.path() / "three", first);
+    EXPECT_EQ(others(dir.path() / "one"), (std::vector<std::string>{"three a", "two b"}));
+    EXPECT_EQ(others(dir.path() / "two"), (std::vector<std::string>{"one a", "three a"}));
+}
+
+TEST(EngineWorktree, AMainCheckoutAndItsWorktreesKnowEachOther) {
+    const ulsp::test::TempDir dir;
+    const GitRepository repo(dir.path() / "main" / ".git", first);
+    EXPECT_TRUE(others(dir.path() / "main").empty());
+    repo.worktree(dir.path() / "one", second);
+    EXPECT_EQ(others(dir.path() / "main"), (std::vector<std::string>{"one b"}));
+    EXPECT_EQ(others(dir.path() / "one"), (std::vector<std::string>{"main (main) a"}));
+}
+
+// git lists a worktree until `git worktree prune`: its directory may be gone, or be
+// another repository by now.
+TEST(EngineWorktree, AWorktreeThatIsNotThereAnyMoreIsNoCheckout) {
+    const ulsp::test::TempDir dir;
+    const GitRepository bare(dir.path() / "project.git");
+    for (const char* name : {"one", "deleted", "taken", "broken"}) {
+        bare.worktree(dir.path() / name, first);
+    }
+    fs::remove_all(dir.path() / "deleted");
+    fs::remove_all(dir.path() / "taken");
+    const GitRepository another(dir.path() / "taken" / ".git", first);
+    GitRepository::write(dir.path() / "broken" / ".git", "gitdir: /nowhere\n");
+    GitRepository::write(bare.git_dir() / "worktrees/empty/HEAD", "");
+    EXPECT_TRUE(others(dir.path() / "one").empty());
+}
+
+TEST(EngineWorktree, HeadCommitReadsLooseAndPackedRefsAndADetachedHead) {
+    const ulsp::test::TempDir dir;
+    const auto commit = [&] { return head_commit(dir.path(), dir.path()); };
+    EXPECT_EQ(commit(), "");
+    dir.write("HEAD", first + "\n");
+    EXPECT_EQ(commit(), first);
+    dir.write("HEAD", "ref: refs/heads/feature/x\n");
+    EXPECT_EQ(commit(), "") << "an unborn branch";
+    dir.write("packed-refs", "# pack-refs with: peeled fully-peeled sorted\n" + first +
+                                 " refs/heads/feature/x\n" + second + " refs/heads/main\n");
+    EXPECT_EQ(commit(), first);
+    fs::create_directories(dir.path() / "refs/heads/feature");
+    dir.write("refs/heads/feature/x", second + "\n");
+    EXPECT_EQ(commit(), second) << "a loose ref is newer than a packed one";
+    dir.write("HEAD", "ref: ../../etc/passwd\n");
+    EXPECT_EQ(commit(), "");
+    dir.write("HEAD", "ref: refs/heads/.invalid\n"); // reftable's placeholder
+    EXPECT_EQ(commit(), "");
+}
 
 } // namespace

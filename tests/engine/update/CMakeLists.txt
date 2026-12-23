@@ -26,7 +26,14 @@ ulsp_add_test(engine_update_command_test
     SOURCES command_test.cpp
     LINK    ulsp::update)
 
+# The binary of a release, for the suites that install one: `ulsp update` runs it.
+add_executable(update_release_stub release_stub.cpp)
+target_link_libraries(update_release_stub PRIVATE ulsp_warnings)
+
 ulsp_add_test(engine_update_flow_test
     SOURCES self_update_test.cpp
     LINK    ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf vendor::asio
     LABELS  concurrency)
+target_compile_definitions(engine_update_flow_test PRIVATE
+    ULSP_RELEASE_STUB="$<TARGET_FILE:update_release_stub>")
+add_dependencies(engine_update_flow_test update_release_stub)

@@ -12,3 +12,23 @@ target_link_libraries(engine_micro_bench PRIVATE ulsp_micro_kernels ulsp_warning
 ulsp_add_test(engine_micro_kernels_test
     SOURCES micro_kernels_test.cpp counted_alloc.cpp
     LINK    ulsp_micro_kernels)
+
+if(ULSP_COUNT_STEPS)
+    ulsp_add_test(engine_steps_test
+        SOURCES steps_test.cpp explore_steps_test.cpp name_steps_test.cpp
+        LINK    ulsp::index)
+    target_compile_definitions(engine_steps_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
+    target_include_directories(engine_steps_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+    ulsp_count_steps(engine_steps_test ulsp_index src/index/symbol_diff.cpp src/lsp/highlight.cpp
+        src/index/callers.cpp src/index/impact.cpp src/index/name_places.cpp
+        src/index/name_subject.cpp src/index/name_types.cpp src/index/name_uses.cpp
+        src/index/name_verdict.cpp src/index/query_graph.cpp src/index/reference_sites.cpp
+        src/index/site_meanings.cpp src/index/symbol_parts.cpp
+        src/mcp/tools/explore_blast.cpp src/mcp/tools/explore_sites.cpp)
+    ulsp_count_steps(engine_steps_test ulsp_analysis
+        src/parse/injections.cpp src/parse/local_captures.cpp src/parse/locals.cpp
+        src/parse/parser_pool.cpp src/parse/query_runner.cpp)
+    get_target_property(_tree_sitter vendor_tree_sitter SOURCES)
+    ulsp_count_steps(engine_steps_test vendor_tree_sitter ${_tree_sitter})
+endif()

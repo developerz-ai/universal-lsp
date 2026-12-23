@@ -527,6 +527,8 @@ jobs:
         run: cmake --build --preset release
       - name: Smoke every plugin sample
         run: bun run scripts/grammar-smoke.ts
+      - name: Index, question and serve with it
+        run: bun run scripts/binary-smoke.ts
       - name: Query cost per indexed file
         run: bun run scripts/perf/query-growth.ts
       # graph-lite must configure and build with no knowledge of this repo. Phase
@@ -611,6 +613,8 @@ jobs:
       PLATFORM: ${{ matrix.runner == 'macos-15' && '--macos-dev' || '--windows-dev' }}
       SUITE: ${{ matrix.suite }}
       SHARD: ${{ matrix.shard }}
+      # On Windows beside the checkout: the home directory's disk took 10 to 37 s to unpack it.
+      CPM_SOURCE_CACHE: ${{ matrix.runner == 'macos-15' && '~' || github.workspace }}/.cache/CPM
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
       CCACHE_MAXSIZE: 1200M

@@ -178,12 +178,10 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
     repos.push(await cloneRepo(source, scratch.dir, i));
   for (const [i, label] of labels(repos).entries()) (repos[i] as SoakRepo).label = label;
 
-  const daemon = new SoakDaemon(join(scratch.dir, 'd'), {
-    ULSP_WORKSPACE_IDLE_MS: String(idleMs),
-    ULSP_DAEMON_IDLE_EXIT_MS: '600000',
-  });
-  daemon.install(oldBin ?? bin);
+  const daemon = new SoakDaemon(join(scratch.dir, 'd'), idleMs);
   const version = async (b: string) => (await run([b, '--version'])).stdout.trim();
+  if (oldBin === null) daemon.install(bin);
+  else daemon.install(oldBin, await version(oldBin));
   const m: SoakMeasure = {
     minutes,
     repos: repos.map((r) => ({ label: r.label, files: r.files })),

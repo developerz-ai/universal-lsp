@@ -15,7 +15,7 @@ std::vector<Plugin> three_plugins() {
     std::vector<Plugin> plugins = load_official_plugins(test::options());
     plugins.push_back(load_plugin_dir(toy_dir, test::options()));
     plugins.push_back(test::from_source(
-        "return { name = 'cfg', version = '0.1.0', engine = '>=0.0', languages = { { id = 'cfg', "
+        "return { name = 'cfg', version = '0.1.0', engine = '>=1.0', languages = { { id = 'cfg', "
         "extensions = { '.cfg', '.d.cfg' }, filenames = { 'Cfgfile' } } }, grammar = { official "
         "= 'json' } }"));
     return plugins;
@@ -54,7 +54,7 @@ TEST(EnginePluginRegistry, ShebangSelectsByInterpreter) {
 TEST(EnginePluginRegistry, TwoPluginsClaimingOneExtensionIsAnError) {
     std::vector<Plugin> plugins = load_official_plugins(test::options());
     plugins.push_back(test::from_source(
-        "return { name = 'other', version = '0.1.0', engine = '>=0.0', languages = { { id = "
+        "return { name = 'other', version = '0.1.0', engine = '>=1.0', languages = { { id = "
         "'other', extensions = { '.lua' } } }, grammar = { official = 'lua' } }"));
     try {
         const Registry r(std::move(plugins));
@@ -76,7 +76,7 @@ TEST(EnginePluginRegistry, DuplicatePluginNamesAreAnError) {
 TEST(EnginePluginRegistry, TwoPluginsCannotShareOneExtension) {
     const auto sharing = [](const std::string& name) {
         return test::from_source("return { name = \"" + name +
-                                 "\", version = \"0.1.0\", engine = \">=0.0\",\n"
+                                 "\", version = \"0.1.0\", engine = \">=1.0\",\n"
                                  "languages = { { id = \"" +
                                  name + "\", extensions = { \"." + name +
                                  "\" }, shared_extensions = { \".h\" }, "

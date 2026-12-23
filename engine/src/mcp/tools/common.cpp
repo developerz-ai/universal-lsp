@@ -4,8 +4,36 @@
 
 namespace ulsp::mcp::detail {
 
-using analysis::graph::EdgeKind;
-using analysis::graph::Provenance;
+Argument handle_argument(std::string name) {
+    return arg::required(arg::text(std::move(name), "#handle or name"));
+}
+
+Argument heuristic_argument(std::string about) {
+    return arg::flag("allow_heuristic", std::move(about));
+}
+
+Argument keep_argument() {
+    return arg::list("keep", 500, "Uses to leave as they are: path:line, a file or a directory");
+}
+
+Argument limit_argument(std::int64_t max, std::int64_t fallback) {
+    return arg::integer("limit", 1, max, fallback);
+}
+
+Argument cursor_argument() {
+    return arg::text("cursor", "From a next: line");
+}
+
+Argument budget_argument() {
+    return arg::integer("budget_chars", render::min_budget_chars, render::max_budget_chars,
+                        std::nullopt,
+                        "Default 13000, 18000 or 24000 by repository "
+                        "size");
+}
+
+Argument apply_argument() {
+    return arg::flag("apply", "Write it; without, only the diff");
+}
 
 std::string location(const indexer::IndexSnapshot& snap, std::uint32_t node) {
     const indexer::NodeView v = indexer::view(snap, node);
@@ -21,33 +49,21 @@ std::string node_line(const indexer::IndexSnapshot& snap, std::uint32_t node) {
            indexer::symbol_handle(snap, *v.row);
 }
 
-std::string provenance(const indexer::QueryEdge& edge) {
-    if (edge.candidates != 0 || analysis::graph::is_candidate(edge.kind)) {
-        return " (candidate" +
-               (edge.candidates != 0 ? " 1 of " + std::to_string(edge.candidates) : "") + ")";
-    }
-    switch (edge.provenance) {
-    case Provenance::resolved:
-        return "";
-    case Provenance::name_unique:
-        return " (name_unique)";
-    case Provenance::heuristic:
-        return " (heuristic)";
-    case Provenance::synthesized:
-        return " (synthesized)";
-    }
-    return "";
-}
-
-bool dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
-}
-
 bool is_test_path(std::string_view path) {
     return (analysis::index::path_flags(path) & analysis::index::symbol_flags::test) != 0;
 }
 
-std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec) {
+indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
+    return {.root = env.root,
+            .limit = limit,
+            .expired = [&env] { return env.deadline.passed(); },
+            .stop = env.deadline.stop()};
+}
+
+namespace {
+
+/// A spec as an agent copies it out of prose or code: "`run()`".
+std::string_view bare(std::string_view spec) {
     while (!spec.empty() && (spec.front() == ' ' || spec.front() == '`')) {
         spec.remove_prefix(1);
     }
@@ -57,11 +73,25 @@ std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string
     if (spec.ends_with("(")) {
         spec.remove_suffix(1);
     }
+    return spec;
+}
+
+} // namespace
+
+std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec) {
+    spec = bare(spec);
     return spec.empty() ? std::vector<indexer::Row>{} : indexer::resolve_symbol(snap, spec);
 }
 
+std::vector<std::vector<indexer::Row>> named(const indexer::IndexSnapshot& snap,
+                                             std::string_view spec) {
+    spec = bare(spec);
+    return spec.empty() ? std::vector<std::vector<indexer::Row>>{}
+                        : indexer::named_symbols(snap, spec);
+}
+
 render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spec,
-                        std::string_view tool) {
+                        const render::Call& again, std::string_view argument) {
     render::Frame f;
     f.status = "not_found";
     f.summary = "no symbol matches \"" + std::string(spec) + "\"";
@@ -69,8 +99,8 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
     if (hits.empty()) {
         f.body = "Nothing similar is indexed either. The name may be outside the indexed "
                  "languages, or new since the last settle.\n";
-        f.next.push_back("settle {}");
-        f.next.push_back("explore " + json_args({{"query", render::quote(spec)}}));
+        f.next.push_back({"settle", {}});
+        f.next.push_back({"explore", {{"query", render::quote(spec)}}});
         return f;
     }
     f.body = "Nearest matches:\n";
@@ -78,37 +108,95 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
         f.body += "- " + node_line(snap, snap.row_node(hit.row)) + "\n";
     }
     f.next.push_back(
-        std::string(tool) + " " +
-        json_args({{"handle", render::quote(indexer::symbol_handle(snap, hits.front().row))}}));
+        again
+            .without("apply") // a write is offered for what was named, never for a near miss
+            .with(argument, render::quote(indexer::symbol_handle(snap, hits.front().row))));
     return f;
 }
 
-std::optional<indexer::Row> one_symbol(const indexer::IndexSnapshot& snap, std::string_view spec,
-                                       std::string_view tool, render::Frame& frame, bool unique) {
-    const auto rows = lookup(snap, spec);
+std::vector<indexer::Row> rows_of_one(const ToolEnv& env, std::string_view spec,
+                                      render::Frame& frame, std::string_view argument) {
+    auto symbols = named(*env.snap, spec);
+    if (symbols.empty()) {
+        frame = not_found(*env.snap, spec, env.call, argument);
+        return {};
+    }
+    if (symbols.size() > 1) {
+        std::vector<indexer::Row> choices;
+        choices.reserve(symbols.size());
+        for (const auto& rows : symbols) {
+            choices.push_back(rows.front());
+        }
+        frame = which_of(env, spec, choices, argument);
+        return {};
+    }
+    return std::move(symbols.front());
+}
+
+std::optional<indexer::Row> one_symbol(const ToolEnv& env, std::string_view spec,
+                                       render::Frame& frame, bool unique) {
+    const auto rows = rows_of_one(env, spec, frame, "handle");
     if (rows.empty()) {
-        frame = not_found(snap, spec, tool);
         return std::nullopt;
     }
     if (unique && rows.size() > 1) {
-        frame.status = "refused";
-        frame.summary = "\"" + std::string(spec) + "\" names " + std::to_string(rows.size()) +
-                        " symbols; this tool changes one";
-        frame.body = "Candidates:\n";
-        for (const auto r : rows) {
-            frame.body += "- " + node_line(snap, snap.row_node(r)) + "\n";
-        }
-        frame.next.push_back(
-            std::string(tool) + " " +
-            json_args({{"handle", render::quote(indexer::symbol_handle(snap, rows.front()))}}));
+        frame = which_of(env, spec, rows, "handle");
         return std::nullopt;
     }
     return rows.front();
 }
 
+render::Frame which_of(const ToolEnv& env, std::string_view spec,
+                       const std::vector<indexer::Row>& choices, std::string_view argument) {
+    constexpr std::size_t listed = 50;
+    constexpr std::size_t offered = 3;
+    const auto& snap = *env.snap;
+    render::Frame f;
+    f.status = "refused";
+    f.summary = "\"" + std::string(spec) + "\" names " + std::to_string(choices.size()) +
+                " symbols, and this is about one: ask again with its handle";
+    f.body = "Candidates:\n";
+    for (std::size_t i = 0; i < choices.size() && i < listed; ++i) {
+        f.body += "- " + node_line(snap, snap.row_node(choices[i])) + "\n";
+        if (i < offered) {
+            f.next.push_back(env.call.without("apply").with(
+                argument, render::quote(indexer::symbol_handle(snap, choices[i]))));
+        }
+    }
+    if (choices.size() > listed) {
+        f.body += "- +" + std::to_string(choices.size() - listed) + " more\n";
+    }
+    return f;
+}
+
+render::Call impact_of(const std::vector<std::string>& handles) {
+    return {"impact", {{"handles", render::quote(handles)}}};
+}
+
+std::string language_id(const indexer::IndexSnapshot& snap, std::string_view tool,
+                        std::string_view name) {
+    const auto& languages = snap.languages();
+    if (const auto* found = languages.find_by_name(name)) {
+        return std::string(found->id());
+    }
+    std::string known;
+    for (const auto& l : languages.languages()) {
+        known.append(known.empty() ? "" : ", ").append(l->id());
+    }
+    throw BadArgument(std::string(tool), "no language is named \"" + std::string(name) + "\"",
+                      "use one of: " + known);
+}
+
 std::string fence_language(const indexer::IndexSnapshot& snap, std::uint32_t file) {
     const auto& record = *snap.files()[file];
     return record.extracted ? record.extracted->summary().language : std::string();
+}
+
+std::string source_key(const indexer::IndexSnapshot& snap, indexer::Row row) {
+    const auto& t = snap.symbols();
+    return std::string(t.path(row)) + ":" + std::to_string(t.start_line[row] + 1) + "-" +
+           std::to_string(t.end_line[row] + 1) + "@" +
+           std::to_string(snap.files()[snap.row_file(row)]->content.low);
 }
 
 const render::SourceFile& SourceCache::get(std::uint32_t file) {
@@ -121,32 +209,21 @@ const render::SourceFile& SourceCache::get(std::uint32_t file) {
 
 std::optional<std::string> SourceCache::signature(indexer::Row row) {
     const auto file = snap_.row_file(row);
-    const auto& record = *snap_.files()[file];
-    const auto span = record.extracted->facts().defs.signature[snap_.row_def(row)];
-    const auto& src = get(file);
-    if (span.empty() || src.state() != render::SourceFile::State::fresh ||
-        span.end > src.text().size()) {
-        return std::nullopt;
+    return render::signature(get(file), *snap_.files()[file], snap_.row_def(row));
+}
+
+bool fits(const render::Frame& frame, std::string_view text) {
+    constexpr std::size_t reserve = 3000; // for the frame's own lines and what ends the body
+    return frame.body.size() + text.size() + reserve <= frame.cap;
+}
+
+bool Page::takes(std::size_t at, const render::Frame& frame, std::string_view line) {
+    if (at > begin && !fits(frame, line)) {
+        end = at;
+        next_cursor = make_cursor(at);
+        return false;
     }
-    std::string text;
-    bool space = false;
-    for (const char c : std::string_view(src.text()).substr(span.begin, span.end - span.begin)) {
-        if (c == '\n' || c == '\r' || c == '\t' || c == ' ') {
-            space = !text.empty();
-            continue;
-        }
-        if (space) {
-            text += ' ';
-            space = false;
-        }
-        text += c;
-    }
-    constexpr std::size_t max_signature = 200;
-    if (text.size() > max_signature) {
-        text.resize(max_signature);
-        text += "...";
-    }
-    return text;
+    return true;
 }
 
 Page page(std::size_t total, std::size_t offset, std::size_t limit) {
@@ -157,14 +234,6 @@ Page page(std::size_t total, std::size_t offset, std::size_t limit) {
         p.next_cursor = make_cursor(p.end);
     }
     return p;
-}
-
-std::string json_args(const std::vector<std::pair<std::string, std::string>>& pairs) {
-    std::string out = "{";
-    for (const auto& [k, v] : pairs) {
-        out += (out.size() == 1 ? "" : ",") + render::quote(k) + ":" + v;
-    }
-    return out + "}";
 }
 
 } // namespace ulsp::mcp::detail

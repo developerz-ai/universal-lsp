@@ -1,0 +1,158 @@
+// The half of Workspace that knows what decides: git's ignore rules, git's index, and
+// what was left out because of them (docs/engine/config.md, "How a path is decided").
+#include "engine/core/error.hpp"
+#include "engine/core/one_line.hpp"
+#include "engine/workspace/workspace.hpp"
+#include "workspace/dir_reader.hpp"
+#include "workspace/read_text.hpp"
+
+#include <algorithm>
+#include <map>
+#include <utility>
+
+namespace ulsp::workspace {
+
+void Workspace::rebuild_ignores() {
+    static_cast<void>(refresh_tracked()); // everything is walked again as it is
+    auto tree = std::make_unique<IgnoreTree>();
+    const IgnoreLayer* top = git_ ? load_base_layers(*tree, *git_, git_env_)
+                                  : tree->adopt(std::make_unique<IgnoreLayer>());
+    // `.gitignore` files between the git root and the workspace root apply too.
+    for (std::size_t slash = 0; git_ && slash < prefix_.size(); ++slash) {
+        if (slash != 0 && prefix_[slash - 1] != '/') {
+            continue;
+        }
+        const std::string dir = prefix_.substr(0, slash);
+        if (auto text = read_config_if_exists(git_->work_root / dir / ".gitignore")) {
+            top = tree->adopt(
+                std::make_unique<IgnoreLayer>(IgnoreLayer{top, IgnoreRules::parse(*text, dir)}));
+        }
+    }
+    ignores_ = std::move(tree);
+    above_root_ = top;
+}
+
+std::optional<TrackedFiles> Workspace::refresh_tracked() {
+    if (!git_) {
+        return std::nullopt;
+    }
+    // git writes a new file and renames it: another inode, and another size whenever the
+    // list of paths changed.
+    std::optional<FileStat> stat;
+    if (const auto found = detail::stat_path(git_index_path(*git_))) {
+        if (const auto& entry = found.value()) {
+            stat = entry->stat;
+        }
+    }
+    if (tracked_read_ && stat == tracked_stat_) {
+        return std::nullopt;
+    }
+    tracked_read_ = true;
+    tracked_stat_ = stat;
+    ++left_out_version_;
+    try {
+        TrackedFiles now = read_git_index(*git_);
+        git_problem_.clear();
+        return std::exchange(tracked_, std::move(now));
+    } catch (const core::Error& e) {
+        // The list read before stands, so nothing vanishes over one bad read; with none,
+        // names alone decide. Reported either way (LeftOutReport::git_problem).
+        git_problem_ = e.problem();
+        return std::nullopt;
+    }
+}
+
+void Workspace::follow_git_index() {
+    if (const auto before = refresh_tracked(); before && decides_otherwise(*before)) {
+        commit(watch::Batch{{}, {}, {""}, 0});
+    }
+}
+
+bool Workspace::decides_otherwise(const TrackedFiles& before) const {
+    if (!before.same_submodules(tracked_)) {
+        return true;
+    }
+    // Most writes of the index change no path, and most new paths are files the watcher
+    // reported already: only a tracked file that is not indexed, or one that is and is no
+    // longer tracked, is worth a walk.
+    const auto below_root = [this](std::string_view git_path) {
+        return git_path.starts_with(prefix_) ? git_path.substr(prefix_.size()) : std::string_view();
+    };
+    std::size_t old = 0;
+    std::size_t now = 0;
+    while (old < before.size() || now < tracked_.size()) {
+        const bool gone = now == tracked_.size() ||
+                          (old < before.size() && before.path(old) < tracked_.path(now));
+        const bool added = !gone && (old == before.size() || tracked_.path(now) < before.path(old));
+        const std::string_view path = gone ? before.path(old) : tracked_.path(now);
+        old += added ? 0U : 1U;
+        now += gone ? 0U : 1U;
+        const std::string_view rel = below_root(path);
+        if (rel.empty() || gone == added) {
+            continue;
+        }
+        if (config_.below_a_copy(path)) {
+            return true; // how much it holds counts
+        }
+        const bool indexed = table_.find(rel).has_value();
+        if (gone ? indexed : !indexed && !skipped_.contains(rel) && config_.wants_file(path)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Workspace::note_left_out(std::string entry) {
+    left_out_.insert(std::move(entry));
+    ++left_out_version_;
+}
+
+void Workspace::forget_left_out(std::string_view path) {
+    const std::size_t held = left_out_.size();
+    if (const auto it = left_out_.find(path); it != left_out_.end()) {
+        left_out_.erase(it);
+    }
+    // "" is the workspace: every entry is below it.
+    const std::string below = path.empty() ? std::string() : std::string(path) + "/";
+    for (auto it = left_out_.lower_bound(below); it != left_out_.end() && it->starts_with(below);) {
+        it = left_out_.erase(it);
+    }
+    if (left_out_.size() != held) {
+        ++left_out_version_;
+    }
+}
+
+LeftOutReport Workspace::left_out(const IsSource& is_source) const {
+    std::map<std::string, LeftOut> rows; // a `.gitattributes` pattern has many entries
+    for (const std::string& entry : left_out_) {
+        const bool is_dir = entry.ends_with('/');
+        const std::string git_path = prefix_ + entry.substr(0, entry.size() - (is_dir ? 1 : 0));
+        LeftOutRule rule = config_.left_out_rule(git_path, is_dir);
+        const bool declared = !rule.attribute.empty();
+        LeftOut& row = rows[declared ? rule.attribute : entry];
+        // The repository chose both, and they are printed as ours.
+        row.path = core::one_line(declared ? rule.attribute : entry);
+        row.declared = declared;
+        row.bring_back = core::one_line(std::move(rule.bring_back));
+        const auto count = [&](std::string_view path) {
+            ++row.tracked;
+            row.source += is_source(path) ? 1U : 0U;
+        };
+        if (is_dir) {
+            const TrackedFiles::Range in = tracked_.under(git_path);
+            for (std::size_t i = in.begin; i < in.end; ++i) {
+                count(tracked_.path(i));
+            }
+        } else if (tracked_.contains(git_path)) {
+            count(git_path);
+        }
+    }
+    LeftOutReport out{{}, git_problem_};
+    for (auto& [name, row] : rows) {
+        out.rows.push_back(std::move(row));
+    }
+    std::ranges::stable_sort(out.rows, std::ranges::greater{}, &LeftOut::source);
+    return out;
+}
+
+} // namespace ulsp::workspace

@@ -1,6 +1,7 @@
 // Types spelled for people, the way each language's own tools spell them
 // (LuaLS for Lua, RBS for Ruby). Unknown is spelled `unknown` in all; past a
 // nesting depth, `…`.
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/types/infer.hpp"
 
 #include <algorithm>
@@ -106,6 +107,9 @@ public:
     }
 
 private:
+    /// C's `struct store` and a typedef of it read alike: `store`.
+    std::string_view shown(Sym name) const { return extract::untagged(store_.display_name(name)); }
+
     bool consume(std::size_t bytes) {
         if (exhausted_ || bytes > remaining_) {
             exhausted_ = true;
@@ -126,7 +130,7 @@ private:
         const Term& term = store_.term(t);
         if (term.kind == TermKind::prim || term.kind == TermKind::statics ||
             term.kind == TermKind::nominal) {
-            if (!consume(store_.display_name(term.name).size())) {
+            if (!consume(shown(term.name).size())) {
                 return {};
             }
         }
@@ -139,7 +143,7 @@ private:
         case TermKind::prim:
             return std::string(store_.name(term.name));
         case TermKind::statics:
-            return std::string(how_.statics_open) + std::string(store_.display_name(term.name)) +
+            return std::string(how_.statics_open) + std::string(shown(term.name)) +
                    std::string(how_.statics_close);
         case TermKind::nominal:
             return nominal(t, depth);
@@ -228,7 +232,7 @@ private:
     std::string nominal(TermId t, int depth) {
         const Term& term = store_.term(t);
         const auto args = store_.args(t);
-        std::string name(store_.display_name(term.name));
+        std::string name(shown(term.name));
         if (args.empty()) {
             return name;
         }
@@ -337,6 +341,13 @@ std::string FileTypes::nominal_name(TermId type) const {
     }
     const auto& t = store_.term(present(type));
     return t.kind == TermKind::nominal ? path_name(t.name) : std::string{};
+}
+
+std::uint32_t FileTypes::declared_at(TermId type) const {
+    const auto& t = store_.term(present(type));
+    const bool written = t.kind == TermKind::nominal && store_.written_in(t.name) != kNoId;
+    return exhausted() || t.kind != TermKind::nominal || written ? kNoId
+                                                                 : store_.declared_at(t.name);
 }
 
 std::string FileTypes::path_name(Sym name) const {

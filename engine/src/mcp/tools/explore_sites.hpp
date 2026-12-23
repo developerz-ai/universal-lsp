@@ -15,9 +15,11 @@ namespace ulsp::mcp::detail {
 
 /// "**Uses of `name`** (N; M in tests)" and one line per site:
 /// `- path:line in \`caller\`: \`code\``, test sites folded per file. One
-/// section per distinct name of `rows`; "" when nothing references them.
-std::string call_sites(const indexer::IndexSnapshot& snap, SourceCache& sources,
-                       const std::vector<indexer::Row>& rows);
+/// section per symbol of `rows` (a C/C++ function's declarations are one), never
+/// per simple name: `Store.pool` and `tests.pool` are two. "" when nothing
+/// references them. `cut` is set when the deadline left some of `rows` out.
+std::string call_sites(const ToolEnv& env, SourceCache& sources,
+                       const std::vector<indexer::Row>& rows, bool& cut);
 
 /// "Calls `a` path:line, `b` path:line" for what `rows` call (certain edges),
 /// one line per row that calls anything; "" when none do.

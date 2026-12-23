@@ -3,6 +3,7 @@
 #include "engine/core/error.hpp"
 
 #include <array>
+#include <cstddef>
 #include <string>
 
 namespace ulsp::analysis::graph {
@@ -26,16 +27,9 @@ std::optional<Provenance> provenance_of(std::uint64_t tag) noexcept {
     return static_cast<Provenance>(p);
 }
 
-constexpr std::array kNodeNames{
-    std::string_view{"file"},        std::string_view{"module"},   std::string_view{"namespace"},
-    std::string_view{"class"},       std::string_view{"struct"},   std::string_view{"interface"},
-    std::string_view{"trait"},       std::string_view{"enum"},     std::string_view{"enum_member"},
-    std::string_view{"function"},    std::string_view{"method"},   std::string_view{"field"},
-    std::string_view{"property"},    std::string_view{"constant"}, std::string_view{"variable"},
-    std::string_view{"type_alias"},  std::string_view{"route"},    std::string_view{"test"},
-    std::string_view{"doc_section"}, std::string_view{"type"},     std::string_view{"macro"},
-};
-static_assert(kNodeNames.size() == static_cast<std::size_t>(NodeKind::macro) + 1);
+// `file`, then one per kind of definition.
+constexpr std::size_t kNodeKinds = plugin::definition_kind_names.size() + 1;
+static_assert(kNodeKinds == static_cast<std::size_t>(NodeKind::route) + 1);
 
 constexpr std::array kEdgeNames{
     std::string_view{"contains"},
@@ -69,7 +63,8 @@ static_assert(kEdgeNames.size() == static_cast<std::size_t>(kLastEdgeKind) + 1);
 } // namespace
 
 std::string_view to_string(NodeKind kind) noexcept {
-    return kNodeNames.at(static_cast<std::size_t>(kind));
+    const auto definition = def_kind(kind);
+    return definition ? extract::to_string(*definition) : "file";
 }
 
 std::string_view to_string(EdgeKind kind) noexcept {
@@ -109,7 +104,7 @@ std::uint64_t tag(EdgeTag edge) {
 std::optional<NodeTag> node_tag(std::uint64_t tag) noexcept {
     const auto kind = tag & 0xffffU;
     const auto provenance = provenance_of(tag);
-    if (kind < kNodeBase || kind >= kNodeBase + kNodeNames.size() || !provenance ||
+    if (kind < kNodeBase || kind >= kNodeBase + kNodeKinds || !provenance ||
         (tag >> kCandidatesShift) != 0) {
         return std::nullopt;
     }
@@ -131,28 +126,34 @@ std::optional<EdgeTag> edge_tag(std::uint64_t tag) noexcept {
 
 NodeKind node_kind(extract::DefKind kind) noexcept {
     switch (kind) {
+    case extract::DefKind::module:
+        return NodeKind::module;
+    case extract::DefKind::class_:
+        return NodeKind::class_;
+    case extract::DefKind::struct_:
+        return NodeKind::struct_;
+    case extract::DefKind::interface:
+        return NodeKind::interface;
+    case extract::DefKind::enum_:
+        return NodeKind::enum_;
+    case extract::DefKind::type:
+        return NodeKind::type;
     case extract::DefKind::function:
         return NodeKind::function;
     case extract::DefKind::method:
         return NodeKind::method;
-    case extract::DefKind::class_:
-        return NodeKind::class_;
-    case extract::DefKind::interface:
-        return NodeKind::interface;
-    case extract::DefKind::module:
-        return NodeKind::module;
-    case extract::DefKind::type:
-        return NodeKind::type;
+    case extract::DefKind::enum_member:
+        return NodeKind::enum_member;
     case extract::DefKind::constant:
         return NodeKind::constant;
-    case extract::DefKind::macro:
-        return NodeKind::macro;
     case extract::DefKind::variable:
         return NodeKind::variable;
     case extract::DefKind::field:
         return NodeKind::field;
+    case extract::DefKind::macro:
+        return NodeKind::macro;
     case extract::DefKind::section:
-        return NodeKind::doc_section;
+        return NodeKind::section;
     case extract::DefKind::route:
         return NodeKind::route;
     }
@@ -160,16 +161,22 @@ NodeKind node_kind(extract::DefKind kind) noexcept {
 }
 
 std::optional<extract::DefKind> def_kind(NodeKind kind) noexcept {
-    for (const auto d :
-         {extract::DefKind::function, extract::DefKind::method, extract::DefKind::class_,
-          extract::DefKind::interface, extract::DefKind::module, extract::DefKind::type,
-          extract::DefKind::constant, extract::DefKind::macro, extract::DefKind::variable,
-          extract::DefKind::field, extract::DefKind::section, extract::DefKind::route}) {
-        if (node_kind(d) == kind) {
+    for (std::size_t i = 0; i < plugin::definition_kind_names.size(); ++i) {
+        if (const auto d = static_cast<extract::DefKind>(i); node_kind(d) == kind) {
             return d;
         }
     }
     return std::nullopt;
+}
+
+bool names_type(NodeKind kind) noexcept {
+    const auto definition = def_kind(kind);
+    return definition && extract::names_type(*definition);
+}
+
+bool callable(NodeKind kind) noexcept {
+    const auto definition = def_kind(kind);
+    return definition && extract::callable(*definition);
 }
 
 std::optional<EdgeKind> edge_kind(extract::RefContext context) noexcept {
@@ -182,6 +189,7 @@ std::optional<EdgeKind> edge_kind(extract::RefContext context) noexcept {
         return EdgeKind::writes;
     case extract::RefContext::type:
     case extract::RefContext::constant:
+    case extract::RefContext::macro:
         return EdgeKind::references;
     case extract::RefContext::inherit:
         return EdgeKind::extends;
@@ -230,7 +238,8 @@ EdgeKind certain_of(EdgeKind kind) noexcept {
 }
 
 bool is_call(EdgeKind kind) noexcept {
-    return kind == EdgeKind::calls || kind == EdgeKind::calls_candidate;
+    return kind == EdgeKind::calls || kind == EdgeKind::calls_candidate ||
+           kind == EdgeKind::instantiates || kind == EdgeKind::instantiates_candidate;
 }
 
 } // namespace ulsp::analysis::graph

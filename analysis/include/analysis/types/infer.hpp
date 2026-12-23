@@ -110,6 +110,9 @@ public:
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
     std::string nominal_name(TermId type) const;
+    /// Where the name of a type stands that nominal_name() has no answer for, being
+    /// declared in a function or a block; kNoId for any other type.
+    std::uint32_t declared_at(TermId type) const;
     /// A receiver of `type` may be the language's null, and that null answers
     /// calls of its own (Ruby's `nil.to_s`; a gem may add any): no one class
     /// has the member sent to it.

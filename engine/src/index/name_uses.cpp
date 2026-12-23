@@ -1,0 +1,388 @@
+// The pass over the files: which can spell the names at all, where they do,
+// and what each occurrence comes to (index/name_verdict.hpp).
+#include "engine/index/name_uses.hpp"
+
+#include "engine/core/one_line.hpp"
+#include "engine/core/utf8.hpp"
+#include "engine/index/callers.hpp"
+#include "engine/index/queries.hpp"
+#include "index/file_text.hpp"
+#include "index/files_ahead.hpp"
+#include "index/name_verdict.hpp"
+
+#include <algorithm>
+#include <array>
+#include <map>
+#include <set>
+#include <tuple>
+#include <unordered_map>
+
+namespace ulsp::indexer {
+namespace {
+
+constexpr std::size_t shown_bytes = 160;
+
+/// One name, and the subjects called it.
+struct Wanted {
+    std::string_view name;
+    std::vector<std::size_t> subjects;
+    /// Made of name bytes alone: a word a tokenizer finds (`empty?` is not).
+    bool word = true;
+};
+
+/// Calls `fn(wanted, begin)` for each whole-word occurrence of a name. A few
+/// names are searched one by one, many at once by reading every word. False when the time
+/// of the file ran out first.
+template <class Fn>
+bool occurrences(std::string_view text, const std::vector<Wanted>& wanted,
+                 const std::unordered_map<std::string_view, std::size_t>& words, Fn&& fn) {
+    constexpr std::size_t few = 4;
+    const bool one_by_one = wanted.size() <= few;
+    for (std::size_t w = 0; w < wanted.size(); ++w) {
+        if (!one_by_one && wanted[w].word) {
+            continue;
+        }
+        if (analysis::parse::TimeLimit::reached()) {
+            return false;
+        }
+        const auto name = wanted[w].name;
+        for (auto at = text.find(name); at != std::string_view::npos;
+             at = text.find(name, at + 1)) {
+            if (whole_word(text, at, at + name.size())) {
+                fn(w, static_cast<std::uint32_t>(at));
+            }
+        }
+    }
+    if (one_by_one) {
+        return true;
+    }
+    for (std::size_t i = 0; i < text.size();) {
+        if (!name_byte(text[i])) {
+            ++i;
+            continue;
+        }
+        const std::size_t begin = i;
+        while (i < text.size() && name_byte(text[i])) {
+            ++i;
+        }
+        if (const auto it = words.find(text.substr(begin, i - begin)); it != words.end()) {
+            fn(it->second, static_cast<std::uint32_t>(begin));
+        }
+    }
+    return true;
+}
+
+/// The lines of a text, for places that mostly come in order: each is found once.
+class Lines {
+public:
+    explicit Lines(std::string_view text) : text_(text) { enter(0); }
+
+    NameUse use(std::uint32_t file, std::uint32_t begin, std::size_t length) {
+        if (begin < begin_) {
+            line_ = 0;
+            enter(0);
+        }
+        while (end_ < begin) {
+            ++line_;
+            enter(end_ + 1);
+        }
+        auto line = text_.substr(code_, shown_bytes + 1);
+        line = line.substr(0, line.find_first_of("\r\n", std::min(begin - code_, line.size())));
+        const auto shown = core::utf8::head(line, shown_bytes);
+        std::string code = core::one_line(std::string(shown));
+        if (shown.size() < line.size()) {
+            code += "…";
+        }
+        return {file, begin, begin + static_cast<std::uint32_t>(length), line_, std::move(code)};
+    }
+
+private:
+    void enter(std::size_t begin) {
+        begin_ = begin;
+        end_ = std::min(text_.find('\n', begin), text_.size());
+        code_ = std::min(text_.find_first_not_of(" \t", begin), end_);
+    }
+
+    std::string_view text_;
+    std::size_t begin_ = 0;
+    std::size_t end_ = 0;
+    std::size_t code_ = 0; // the first byte that is no indentation
+    std::uint32_t line_ = 0;
+};
+
+/// The files that import `file`, by index.
+std::set<std::uint32_t> importers(const IndexSnapshot& snap, std::uint32_t file) {
+    std::set<std::uint32_t> out;
+    for (const QueryEdge& e : snap.graph().in(snap.file_node(file))) {
+        const NodeRef& from = snap.graph().ref(e.node);
+        if (e.kind == analysis::graph::EdgeKind::imports && from.row == kNoIndex &&
+            !snap.files()[from.file]->is_config()) {
+            out.insert(from.file);
+        }
+    }
+    return out;
+}
+
+/// The languages in which a file can hand out what it declares by a name no other file
+/// spells. In every other one the statement that gives it a new name spells the old.
+bool hands_out_otherwise(std::string_view group) {
+    return group == speech("javascript") || group == speech("lua");
+}
+
+/// A script without these words does not: it needs no parse.
+bool may_hand_out_otherwise(std::string_view text, std::string_view group) {
+    return group == speech("lua") ||
+           std::ranges::any_of(
+               std::array<std::string_view, 4>{"default", "exports", " as ", "export ="},
+               [&](std::string_view word) { return text.find(word) != std::string_view::npos; });
+}
+
+/// Whether `file` can spell a name of the languages `group`.
+bool can_spell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
+    const auto& record = *snap.files()[file];
+    return !record.is_config() && speech(record.language()) == group;
+}
+
+/// NameUses::aliases of `asking`, all declared in `file`. `unread` gains the files the time
+/// ran out before.
+void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWords& workspace,
+                  std::uint32_t file,
+                  const std::vector<std::pair<const NameSubject*, NameUses*>>& asking,
+                  std::set<std::uint32_t>& unread) {
+    const auto from = importers(snap, file);
+    const FileText held(scan, snap.files()[file]->path);
+    if (from.empty() || !held.present() ||
+        !may_hand_out_otherwise(held.view(), speech(snap.files()[file]->language()))) {
+        return;
+    }
+    std::vector<std::pair<NameUses*, std::vector<std::string>>> exported;
+    {
+        const analysis::parse::TimeLimit limit(kNamesTime);
+        FileNames names(snap, file, held.view(), workspace, scan.stop);
+        for (const auto& [subject, uses] : asking) {
+            auto as = names.in_time(std::vector<std::string>{},
+                                    [&] { return names.exported_as(*subject); });
+            if (!as.empty()) {
+                exported.emplace_back(uses, std::move(as));
+            }
+        }
+        if (analysis::parse::TimeLimit::reached()) {
+            unread.insert(from.begin(), from.end());
+            return;
+        }
+    }
+    for (auto at = from.begin(); !exported.empty() && at != from.end(); ++at) {
+        if (scan.expired && scan.expired()) {
+            unread.insert(at, from.end());
+            return;
+        }
+        const std::uint32_t importer = *at;
+        const FileText text(scan, snap.files()[importer]->path);
+        if (!text.present()) {
+            continue;
+        }
+        const analysis::parse::TimeLimit limit(kNamesTime);
+        FileNames names(snap, importer, text.view(), workspace, scan.stop);
+        Lines lines(text.view());
+        for (const auto& [uses, as] : exported) {
+            for (const auto begin : names.in_time(std::vector<std::uint32_t>{},
+                                                  [&] { return names.imports_of(file, as); })) {
+                if (uses->aliases.size() < scan.limit) {
+                    uses->aliases.push_back(lines.use(importer, begin, 0));
+                }
+            }
+        }
+        if (analysis::parse::TimeLimit::reached()) {
+            unread.insert(at, from.end());
+            return;
+        }
+    }
+}
+
+} // namespace
+
+std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
+                                       std::span<const std::uint32_t> nodes, const NameScan& scan) {
+    std::vector<NameUses> out(nodes.size());
+    // One pass per group of languages that share names.
+    std::map<std::string_view, std::vector<std::size_t>> groups;
+    std::vector<std::optional<NameSubject>> subjects(nodes.size());
+    std::vector<bool> first(nodes.size()); // of the definitions of one symbol
+    NamesakeLists lists;
+    SymbolParts parts(snap, scan);
+    std::set<const void*> families;
+    const auto files = static_cast<std::uint32_t>(snap.files().size());
+    std::map<std::string_view, std::size_t> all; // the files of a group
+    const auto files_of = [&](std::string_view group) {
+        const auto [it, fresh] = all.try_emplace(group, 0);
+        for (std::uint32_t file = 0; fresh && file < files; ++file) {
+            it->second += can_spell(snap, file, group) ? 1U : 0U;
+        }
+        return it->second;
+    };
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const auto row = snap.graph().ref(nodes[i]).row;
+        if (row == kNoIndex) {
+            continue;
+        }
+        if (scan.expired && scan.expired()) {
+            out[i].complete = false; // nothing was looked for
+            out[i].unread = files_of(speech(snap.symbols().language(row)));
+            continue;
+        }
+        subjects[i].emplace(snap, nodes[i], lists, parts);
+        first[i] = families.insert(&subjects[i]->parts()).second;
+        groups[speech(subjects[i]->language)].push_back(i);
+    }
+    for (const auto& [group, members] : groups) {
+        std::vector<Wanted> wanted;
+        std::unordered_map<std::string_view, std::size_t> words;
+        for (const auto i : members) {
+            const std::string_view name = subjects[i]->name;
+            const auto [it, fresh] = words.try_emplace(name, wanted.size());
+            if (fresh) {
+                wanted.push_back({name, {}, std::ranges::all_of(name, name_byte)});
+            }
+            wanted[it->second].subjects.push_back(i);
+        }
+        std::size_t active = members.size();
+        bool stopped = false;
+        std::set<std::uint32_t> unread; // or not to its end
+        const auto expired = [&] { return stopped = stopped || (scan.expired && scan.expired()); };
+        WorkspaceWords workspace(snap, scan.root, group);
+        FilesAhead ahead(scan.root);
+        std::uint32_t file = 0;
+        for (; file < files && active != 0 && !stopped; ++file) {
+            if (!can_spell(snap, file, group)) {
+                continue;
+            }
+            if (expired()) {
+                unread.insert(file);
+                continue; // the last round
+            }
+            ahead.before(file, snap,
+                         [&](std::uint32_t next) { return can_spell(snap, next, group); });
+            const FileText held(scan, snap.files()[file]->path);
+            if (!held.present()) {
+                continue; // it names nothing any more
+            }
+            const std::string_view text = held.view();
+            analysis::parse::TimeLimit limit(kNamesTime);
+            Lines lines(text);
+            std::optional<FileNames> names; // read only when a word is found
+            const auto found = [&](std::size_t w, std::uint32_t begin) {
+                auto& asking = wanted[w].subjects;
+                if (asking.empty() || expired()) {
+                    return;
+                }
+                if (!names) {
+                    names.emplace(snap, file, text, workspace, scan.stop);
+                }
+                const auto length = wanted[w].name.size();
+                const auto end = begin + static_cast<std::uint32_t>(length);
+                std::optional<NameUse> use; // the same for each of them
+                std::erase_if(asking, [&](std::size_t i) {
+                    const auto verdict = names->in_time(
+                        NameVerdict::open, [&] { return names->of(*subjects[i], begin, end); });
+                    const bool open = verdict == NameVerdict::open;
+                    if ((verdict == NameVerdict::along && first[i]) ||
+                        (verdict == NameVerdict::again && scan.again)) {
+                        use = use ? use : lines.use(file, begin, length);
+                        (verdict == NameVerdict::along ? out[i].along : out[i].again)
+                            .push_back(*use);
+                        return false;
+                    }
+                    if (!open &&
+                        (verdict != NameVerdict::quoted || out[i].quoted.size() >= scan.limit)) {
+                        return false;
+                    }
+                    use = use ? use : lines.use(file, begin, length);
+                    (open ? out[i].unexplained : out[i].quoted).push_back(*use);
+                    out[i].more = out[i].unexplained.size() == scan.limit;
+                    active -= out[i].more ? 1U : 0U;
+                    return out[i].more;
+                });
+            };
+            if (!occurrences(text, wanted, words, found) || stopped) {
+                unread.insert(file);
+            }
+        }
+        for (; stopped && file < files; ++file) {
+            if (can_spell(snap, file, group)) {
+                unread.insert(file);
+            }
+        }
+        std::map<std::uint32_t, std::vector<std::pair<const NameSubject*, NameUses*>>> declared;
+        for (const auto i : members) {
+            const NameSubject& subject = *subjects[i];
+            const auto& t = snap.symbols();
+            const Row up = t.parent[snap.graph().ref(nodes[i]).row];
+            const bool top =
+                up == analysis::index::SymbolTable::kNoRow || t.name(up) == module_function;
+            if (hands_out_otherwise(group) && !out[i].more && !subject.member && top) {
+                declared[subject.files.front()].emplace_back(&subject, &out[i]);
+            }
+        }
+        for (const auto& [declaring, asking] : declared) {
+            if (!expired()) {
+                find_aliases(snap, scan, workspace, declaring, asking, unread);
+            } else {
+                unread.merge(importers(snap, declaring));
+            }
+        }
+        for (const auto i : members) {
+            out[i].complete = out[i].more || unread.empty();
+            out[i].unread = out[i].complete ? 0 : unread.size();
+        }
+    }
+    const auto by_place = [&](const NameUse& a, const NameUse& b) {
+        return std::tie(snap.files()[a.file]->path, a.begin) <
+               std::tie(snap.files()[b.file]->path, b.begin);
+    };
+    for (auto& uses : out) {
+        std::ranges::sort(uses.unexplained, by_place);
+        std::ranges::sort(uses.quoted, by_place);
+        std::ranges::sort(uses.along, by_place);
+        std::ranges::sort(uses.again, by_place);
+        std::ranges::sort(uses.aliases, by_place);
+    }
+    return out;
+}
+
+NameUses unexplained_uses(const IndexSnapshot& snap, std::uint32_t node, const NameScan& scan) {
+    return std::move(unexplained_uses(snap, std::span(&node, 1), scan).front());
+}
+
+ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node) {
+    ProvenUses out;
+    for (const QueryEdge& e : uses_of(snap, node)) {
+        if (is_dependency(e.kind) && certain(e) && e.node != node) {
+            ++(analysis::graph::is_call(e.kind) ? out.calls : out.others);
+        }
+    }
+    return out;
+}
+
+std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
+                                      std::span<const std::uint32_t> nodes, bool calls_only,
+                                      const NameScan& scan) {
+    std::vector<std::uint32_t> zero;
+    for (const auto node : nodes) {
+        if (snap.graph().ref(node).row == kNoIndex) {
+            continue; // a file is imported, not named
+        }
+        const ProvenUses proven = proven_uses(snap, node);
+        if (calls_only ? proven.calls == 0 : proven.none()) {
+            zero.push_back(node);
+        }
+    }
+    auto uses = unexplained_uses(snap, zero, scan);
+    std::vector<Unproven> out;
+    out.reserve(zero.size());
+    for (std::size_t i = 0; i < zero.size(); ++i) {
+        out.push_back({zero[i], std::move(uses[i])});
+    }
+    return out;
+}
+
+} // namespace ulsp::indexer

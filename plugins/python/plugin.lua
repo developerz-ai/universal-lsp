@@ -7,7 +7,7 @@
 return {
   name = "python",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Python 3",
 
   languages = {
@@ -41,27 +41,9 @@ return {
     name_visibility = "underscore_is_private",
   },
 
-  scopes = {
-    scopes = {
-      "module", "function_definition", "class_definition", "lambda", "list_comprehension",
-      "dictionary_comprehension", "set_comprehension", "generator_expression",
-    },
-    definitions = {
-      { node = "function_definition", kind = "function" },
-      { node = "class_definition", kind = "class" },
-    },
-    references = { "identifier" },
-  },
-
-  imports = { calls = { "importlib.import_module", "__import__" }, nodes = { "import_statement", "import_from_statement" } },
-
-  receivers = { constructions = { "type_call" }, unseen_names = "module" },
-
-  -- pytest and unittest.
-  test_markers = {
-    files = { "**/test_*.py", "**/*_test.py", "tests/**/*.py", "test/**/*.py", "**/conftest.py" },
-    function_prefixes = { "test" },
-    annotations = { "pytest.mark.parametrize", "pytest.fixture" },
+  receivers = {
+    constructors = { "__init__", "__new__", "__post_init__" },
+    constructions = { "type_call" }, unseen_names = "module",
   },
 
   entrypoints = {
@@ -82,11 +64,6 @@ return {
       { label = "main", body = "if __name__ == \"__main__\":\n\t${0:main()}" },
       { label = "test", body = "def test_${1:name}():\n\t${0:assert True}" },
     },
-  },
-
-  string_literals = {
-    -- `os.environ["X"]` is a subscript, matched in facts.scm.
-    { kind = "env_var", calls = { "os.getenv", "os.environ.get" } },
   },
 
   -- Tier 3 (docs/plugins/authoring.md): annotated parameters, returns and
@@ -121,6 +98,8 @@ return {
       { node = "type", role = "annotation", form = "wrapper" },
       { node = "identifier", role = "annotation", form = "named" },
       { node = "string", role = "annotation", form = "named" },
+      -- `conf.Item`: a class of a module this file imports.
+      { node = "attribute", role = "annotation", form = "named" },
       { node = "none", role = "annotation", form = "literal" },
       { node = "generic_type", role = "annotation", form = "generic" },
       { node = "union_type", role = "annotation", form = "union" },

@@ -29,6 +29,10 @@ export const CATALOG: Array<[string, string]> = [
     'regenerate gitignore golden expectations with real git (dev-time)',
   ],
   [
+    'bun run scripts/fixtures/git-index.ts',
+    'regenerate the `.git/index` fixtures and what real git tracks in each (dev-time)',
+  ],
+  [
     'bun run scripts/symbolize.ts <report or crash file> [--debug <path>]',
     "the functions and lines of a user's crash, from the release's debug archive",
   ],

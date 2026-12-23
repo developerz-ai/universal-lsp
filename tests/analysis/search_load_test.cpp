@@ -200,6 +200,8 @@ struct Bm25Bytes {
     std::uint32_t rows = 0;
     std::string postings; // (gap, frequency) pairs of one term
     std::size_t count = 0;
+    std::size_t said = 0;      // of the count, those whose doc comment has the term
+    std::size_t commented = 0; // rows with a doc comment
 };
 
 std::string saved(const Bm25Bytes& term, std::string_view postings, std::size_t terms = 1) {
@@ -210,12 +212,14 @@ std::string saved(const Bm25Bytes& term, std::string_view postings, std::size_t 
         BytesOut one;
         one.str("load");
         one.varint(term.count);
+        one.varint(term.said);
         bytes += one.take();
         bytes += postings;
     }
     BytesOut tail;
     tail.varint(term.rows);
     tail.varint(std::min<std::size_t>(term.count, term.rows));
+    tail.varint(term.commented);
     return bytes + tail.take();
 }
 
@@ -297,6 +301,25 @@ TEST(SearchLoad, ABm25TermSavedTwiceIsRefused) {
     EXPECT_FALSE(loaded_bm25(saved(term, postings, 2), 2));
 }
 
+TEST(SearchLoad, MoreDocCommentsThanRowsAreRefused) {
+    Bm25Bytes term;
+    term.rows = 2;
+    term.count = 1;
+    BytesOut out;
+    out.varint(1);
+    out.varint(3);
+    const auto postings = out.take();
+    term.said = 1;
+    term.commented = 1;
+    const auto most = saved(term, postings);
+    EXPECT_EQ(loaded_bm25(most, 2), most);
+    term.said = 2;
+    EXPECT_FALSE(loaded_bm25(saved(term, postings), 2)) << "of a term";
+    term.said = 1;
+    term.commented = 2;
+    EXPECT_FALSE(loaded_bm25(saved(term, postings), 2)) << "of the index";
+}
+
 // The length of a document is not saved: it is what its postings add up to.
 TEST(SearchLoad, ALoadedBm25IndexScoresAsTheBuiltOne) {
     std::mt19937 rng(14);
@@ -370,15 +393,16 @@ TEST(SearchLoad, EqualPrefixKeysShareTheirBytes) {
 // not all there: a lookup that finds nothing would look like an answer.
 TEST(SearchLoad, SavedNamesMustCoverEveryLiveRow) {
     const index::SymbolTable empty;
-    const auto nothing = search::SymbolSearch(empty).save();
-    EXPECT_EQ(search::SymbolSearch::saved_names(empty, nothing).size(), 0U);
+    const auto nothing = search::SymbolSearch::save(empty);
+    EXPECT_EQ(search::SymbolSearch::saved_names(empty, nothing).names.size(), 0U);
 
     index::SymbolTable table;
     table.add_file("a.py", test::extract("python", "def f():\n    pass\n"), "", {});
     ASSERT_EQ(table.live_count(), 1U);
     BytesOut size;
     size.pod(static_cast<std::uint64_t>(table.size()));
-    const auto short_of_one = size.take() + nothing.substr(sizeof(std::uint64_t));
+    size.pod(static_cast<std::uint64_t>(table.live_count()));
+    const auto short_of_one = size.take() + nothing.substr(2 * sizeof(std::uint64_t));
     EXPECT_THROW(search::SymbolSearch::saved_names(table, short_of_one),
                  ulsp::core::InvariantError);
     EXPECT_THROW(search::SymbolSearch(table, short_of_one), ulsp::core::InvariantError);

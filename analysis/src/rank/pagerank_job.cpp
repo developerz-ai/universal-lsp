@@ -15,12 +15,17 @@ bool ranked(EdgeKind kind) {
            kind == EdgeKind::imports;
 }
 
-std::uint64_t changes(const graph::CodeGraph& g) {
-    const auto& s = g.materializer().stats();
-    return s.edges_added + s.edges_removed;
+/// More than 1% of the edges changed.
+bool enough(std::uint64_t changed, const graph::CodeGraph& g) {
+    return changed * 100 > std::max<std::uint64_t>(1, g.sink().edge_count());
 }
 
 } // namespace
+
+std::uint64_t PageRankJob::changes(const graph::CodeGraph& g) noexcept {
+    const auto& s = g.materializer().stats();
+    return s.edges_added + s.edges_removed;
+}
 
 std::vector<double> pagerank(const Csr& csr, std::span<const double> teleport,
                              const PageRankOptions& options) {
@@ -157,8 +162,7 @@ Csr PageRankJob::build(const graph::CodeGraph& g, std::vector<graph::GraphId>& i
 
 bool PageRankJob::update(const graph::CodeGraph& g) {
     const auto now = changes(g);
-    const auto edges = std::max<std::uint64_t>(1, g.sink().edge_count());
-    if (ran_ && (now - changes_at_last_run_) * 100 <= edges) {
+    if (ran_ && !enough(now - changes_at_last_run_, g)) {
         return false;
     }
     std::vector<graph::GraphId> ids;
@@ -173,6 +177,10 @@ bool PageRankJob::update(const graph::CodeGraph& g) {
     ran_ = true;
     ++runs_;
     return true;
+}
+
+bool PageRankJob::update_after(const graph::CodeGraph& g, std::uint64_t before) {
+    return (!ran_ || enough(changes(g) - before, g)) && update(g);
 }
 
 void PageRankJob::restore(FlatMap<graph::GraphId, float> scores, const graph::CodeGraph& g) {

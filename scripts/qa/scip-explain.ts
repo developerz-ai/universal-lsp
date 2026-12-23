@@ -5,7 +5,7 @@
  */
 import type { EdgeScores, Graph, WrongEdge } from './scip-edges.ts';
 import { ranked } from './scip-edges.ts';
-import type { Answers, Location, Truth } from './scip-score.ts';
+import { type Answers, answered, type Location, type Truth } from './scip-score.ts';
 
 const key = (l: Location) => `${l.path}:${l.line}:${l.character}`;
 const shown = (l: Location) => `${l.path}:${l.line + 1}`;
@@ -14,7 +14,7 @@ const shown = (l: Location) => `${l.path}:${l.line + 1}`;
 export function missedAnswers(answers: Answers, graph: Graph): WrongEdge[] {
   const indexed = new Set([...graph.nodes.values()].map((n) => `${n.path}:${n.line - 1}`));
   return answers.references.flatMap(({ ref, answers: got }) => {
-    if (ref.defs.some((d) => got.includes(key(d)))) return [];
+    if (answered({ ref, answers: got })) return [];
     const known = ref.defs.some((d) => indexed.has(`${d.path}:${d.line}`));
     const how =
       got.length === 0 ? 'no answer' : got.length === 1 ? 'wrong answer' : 'wrong guesses';

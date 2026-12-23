@@ -10,8 +10,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -352,9 +354,12 @@ std::optional<unsigned> cgroup_cpu_limit(const std::filesystem::path& cgroup_roo
     return tightest;
 }
 
+std::size_t available_threads(const char* max_threads_env) {
+    return thread_count(std::thread::hardware_concurrency(), live_cgroup_cpus(), max_threads_env);
+}
+
 std::size_t default_thread_count() {
-    return thread_count(std::thread::hardware_concurrency(), live_cgroup_cpus(),
-                        std::getenv("ULSP_MAX_THREADS"));
+    return available_threads(std::getenv("ULSP_MAX_THREADS"));
 }
 
 } // namespace ulsp::core

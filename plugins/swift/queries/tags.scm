@@ -10,14 +10,17 @@
   declaration_kind: ["class" "actor"]
   name: (type_identifier) @name) @definition.class
 (class_declaration
-  declaration_kind: ["struct" "enum"]
-  name: (type_identifier) @name) @definition.type
+  declaration_kind: "struct"
+  name: (type_identifier) @name) @definition.struct
+(class_declaration
+  declaration_kind: "enum"
+  name: (type_identifier) @name) @definition.enum
 (protocol_declaration
   name: (type_identifier) @name) @definition.interface
 (typealias_declaration
   name: (type_identifier) @name) @definition.type
 (enum_entry
-  name: (simple_identifier) @name) @definition.constant
+  name: (simple_identifier) @name) @definition.enum_member
 
 (source_file
   (function_declaration
@@ -43,6 +46,18 @@
 (enum_class_body
   (property_declaration
     name: (pattern bound_identifier: (simple_identifier) @name)) @definition.field)
+
+; `let limit = 8` of a file and `static let shared = Store()` of a type: one value,
+; never assigned again.
+(source_file
+  (property_declaration
+    (value_binding_pattern "let")
+    name: (pattern bound_identifier: (simple_identifier) @name)) @definition.constant)
+((property_declaration
+  (modifiers (property_modifier) @_static)
+  (value_binding_pattern "let")
+  name: (pattern bound_identifier: (simple_identifier) @name)) @definition.constant
+  (#eq? @_static "static"))
 
 (protocol_property_declaration
   name: (pattern bound_identifier: (simple_identifier) @name)) @definition.field
@@ -76,12 +91,21 @@
   declaration_kind: "extension"
   name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
   body: (class_body
-    [
-      (class_declaration
-        declaration_kind: ["struct" "enum"]
-        name: (type_identifier) @name)
-      (typealias_declaration name: (type_identifier) @name)
-    ] @definition.type))
+    (class_declaration
+      declaration_kind: "struct"
+      name: (type_identifier) @name) @definition.struct))
+(class_declaration
+  declaration_kind: "extension"
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
+  body: (class_body
+    (class_declaration
+      declaration_kind: "enum"
+      name: (type_identifier) @name) @definition.enum))
+(class_declaration
+  declaration_kind: "extension"
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
+  body: (class_body
+    (typealias_declaration name: (type_identifier) @name) @definition.type))
 
 ; `: Base`, `: Store<Item>`, `: Outer.Base`.
 (inheritance_specifier

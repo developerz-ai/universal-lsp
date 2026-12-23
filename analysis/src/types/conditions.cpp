@@ -97,7 +97,14 @@ bool Generator::preprocessed(TSNode n, const NodeRule& r, int depth) {
                std::ranges::find(r.operators, ts_node_type(c.node)) != r.operators.end();
     });
     const auto tested = field(n, r.name);
-    const auto first = ts_node_is_null(tested) ? TSNode{} : ts_node_next_named_sibling(tested);
+    TSNode first{}; // the child after `tested`
+    for (bool next = false; const TSNode c : parse::named_children(n)) {
+        if (next) {
+            first = c;
+            break;
+        }
+        next = ts_node_eq(c, tested);
+    }
     const auto defined = ts_node_is_null(first) ? TSNode{} : raw_field(first, r.name);
     if (one_branch && negated && !ts_node_is_null(defined) && text(defined) == text(tested)) {
         children(n, depth);

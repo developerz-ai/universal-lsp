@@ -18,7 +18,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace ulsp {
@@ -44,6 +43,7 @@ TEST(CommunityPlugins, StarlarkPassesTheCheck) {
     EXPECT_EQ(report.version, "0.1.0");
     EXPECT_EQ(report.languages, std::vector<std::string>{"starlark"});
     EXPECT_EQ(report.queries, (std::vector<std::string_view>{"tags", "highlights", "facts"}));
+    EXPECT_EQ(report.provisional, std::vector<std::string_view>{"receivers"});
     EXPECT_EQ(report.callbacks, 0U);
 }
 
@@ -81,10 +81,10 @@ sh_test(name = "util_test", srcs = ["util_test.sh"])
 
 extract::FileFacts extract_sample(std::string_view sample = kSample) {
     const plugin::Plugin p = plugin::load_plugin_dir(starlark_dir, shipped());
-    const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar);
     const plugin::LanguageSpec& spec = p.manifest.languages.at(0);
-    const analysis::parse::Language language({
-        .grammar = analysis::find_grammar(grammar.id),
+    // The type is named: GCC 13 crashes on these designators when it has to deduce it (#369).
+    const analysis::parse::Language language(analysis::parse::LanguageSpec{
+        .grammar = analysis::find_grammar(p.manifest.grammar),
         .rules = extract::rules_from_plugin(p),
         .highlights = extract::query_text(p.manifest.query(plugin::QueryKind::highlights)),
         .origin = p.origin,
@@ -97,7 +97,8 @@ extract::FileFacts extract_sample(std::string_view sample = kSample) {
         .imports = p.rules.imports,
         .entrypoints = p.rules.entrypoints,
     });
-    EXPECT_NE(language.highlights(), nullptr) << "highlights.scm compiles against " << grammar.id;
+    EXPECT_NE(language.highlights(), nullptr)
+        << "highlights.scm compiles against " << p.manifest.grammar;
     return extract::extract_file_facts(language, sample, {}).value();
 }
 

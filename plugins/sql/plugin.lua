@@ -1,4 +1,4 @@
--- The official SQL plugin. Level: T1+tags.
+-- The official SQL plugin. Tier: syntax.
 -- Tables and views are classes, columns fields, functions functions; a
 -- statement reads or writes the tables it names (queries/tags.scm, authored
 -- here: the grammar ships no tags.scm). The grammar is dialect-neutral
@@ -8,7 +8,7 @@
 return {
   name = "sql",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "SQL (DDL and DML)",
 
   languages = {

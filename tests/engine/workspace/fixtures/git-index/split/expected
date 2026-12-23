@@ -1,0 +1,10 @@
+file README.md
+file aa.c
+file deps.md
+file deps/a.c
+file deps/deep/c.c
+file deps0
+file src/café 😀.ts
+file src/deps/b.ts
+file src/deps/new.ts
+file vendor/lib/x.go

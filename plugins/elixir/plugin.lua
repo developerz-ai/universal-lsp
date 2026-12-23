@@ -12,7 +12,7 @@
 return {
   name = "elixir",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Elixir (Mix, ExUnit, Phoenix, Ecto)",
 
   languages = {
@@ -47,19 +47,6 @@ return {
     },
   },
 
-  -- Definitions are calls (`def name(...)`), so `scopes.definitions`, which
-  -- reads a node's name field, cannot state them; queries/locals.scm does.
-  -- No `receivers`: Elixir has no objects, `Mod.f()` is a path.
-  scopes = {
-    scopes = { "source", "do_block", "anonymous_function", "stab_clause" },
-    references = { "identifier", "alias" },
-  },
-
-  test_markers = {
-    files = { "test/**/*_test.exs", "**/test/**/*_test.exs" },
-    calls = { "describe", "test" },
-  },
-
   entrypoints = { files = { "mix.exs", "lib/**/application.ex" } },
 
   completion = {
@@ -78,11 +65,5 @@ return {
       { label = "case", body = "case ${1:value} do\n\t${2:pattern} -> $0\nend" },
       { label = "test", body = "test \"${1:does something}\" do\n\t$0\nend" },
     },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "System.get_env", "System.fetch_env", "System.fetch_env!" } },
-    -- Ecto: schema "users" do.
-    { kind = "sql_table", calls = { "schema" } },
   },
 }

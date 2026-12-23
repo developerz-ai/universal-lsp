@@ -51,6 +51,17 @@ protected:
         return dir;
     }
 
+    /// The cache another engine version keeps for the workspace of `dir`.
+    fs::path other_version(const fs::path& dir, const std::string& suffix, WallTime last) const {
+        const auto name = cache::parse_cache_name(dir.filename().string());
+        const fs::path other = dir.parent_path() / (name.value().root + suffix);
+        cache::ensure_private_dir(other);
+        spit(other / cache::index_file, "an index this version cannot read\n");
+        const auto usage = cache::read_usage(dir).usage.value();
+        cache::write_usage(other, usage.root, usage.identity, last);
+        return other;
+    }
+
     cache::SweepPolicy policy(bool dry_run = false) const {
         cache::SweepPolicy p;
         p.ttl = week;
@@ -163,6 +174,59 @@ TEST_F(CacheSweepTest, ATtlOfZeroNeverExpiresByAgeButAGoneRootStillGoes) {
     EXPECT_FALSE(cache::sweep_if_due(base(), p).has_value()) << "ttl 0: no automatic sweep";
 }
 
+// Beside each other, two versions each keep a warm cache; after an upgrade the
+// old one's goes within a day of its last use, not a week later.
+TEST_F(CacheSweepTest, VersionsUsedBesideEachOtherBothKeepTheirCache) {
+    const fs::path own = make_cache("shared", now_ - 1h);
+    const fs::path older = other_version(own, "-0.9.0-f12", now_ - 23h);
+    const fs::path oldest = other_version(own, "", now_ - 5h); // a 0.x engine's
+    const auto report = cache::sweep(base(), policy());
+    EXPECT_EQ(report.entries.size(), 3U);
+    for (const fs::path& dir : {own, older, oldest}) {
+        EXPECT_TRUE(fs::exists(dir / cache::index_file)) << dir;
+        EXPECT_EQ(entry(report, dir).state, CacheState::fresh) << dir;
+    }
+    EXPECT_EQ(entry(report, older).name.engine_version, "0.9.0");
+    EXPECT_EQ(entry(report, oldest).name.engine_version, "");
+}
+
+TEST_F(CacheSweepTest, WhatAnUpgradeLeftBehindGoesADayAfterItsLastUse) {
+    const fs::path own = make_cache("upgraded", now_ - 1h);
+    const fs::path older = other_version(own, "-0.9.0-f12", now_ - 25h);
+    const fs::path oldest = other_version(own, "", now_ - 26h);
+    const fs::path elsewhere = make_cache("elsewhere", now_ - 48h); // the only one of its root
+    const auto report = cache::sweep(base(), policy());
+    EXPECT_FALSE(fs::exists(older));
+    EXPECT_FALSE(fs::exists(oldest));
+    EXPECT_EQ(entry(report, older).state, CacheState::superseded);
+    EXPECT_NE(entry(report, older).reason.find(own.filename().string()), std::string::npos)
+        << entry(report, older).reason;
+    EXPECT_EQ(report.removed, 2U);
+    EXPECT_TRUE(fs::exists(own / cache::index_file));
+    EXPECT_TRUE(fs::exists(elsewhere / cache::index_file)) << "no other version took it over";
+}
+
+// A rollback: the cache in use is the older version's, and the newer one's goes.
+TEST_F(CacheSweepTest, ItIsTheUnusedCacheThatGoesNotTheOlderVersions) {
+    const fs::path own = make_cache("rolled-back", now_ - 30h);
+    const fs::path older = other_version(own, "-0.9.0-f12", now_ - 1h);
+    cache::sweep(base(), policy());
+    EXPECT_FALSE(fs::exists(own));
+    EXPECT_TRUE(fs::exists(older / cache::index_file));
+}
+
+TEST_F(CacheSweepTest, ACacheLeftBehindStaysWhileItsDaemonHoldsItOrAgeNeverCounts) {
+    const fs::path own = make_cache("held", now_ - 1h);
+    const fs::path older = other_version(own, "-0.9.0-f12", now_ - 48h);
+    auto never = policy();
+    never.ttl = 0s;
+    EXPECT_EQ(entry(cache::sweep(base(), never), older).state, CacheState::fresh);
+    session::CacheWriterLock old_daemon(older);
+    ASSERT_TRUE(old_daemon.try_acquire());
+    EXPECT_EQ(entry(cache::sweep(base(), policy()), older).state, CacheState::in_use);
+    EXPECT_TRUE(fs::exists(older / cache::index_file));
+}
+
 TEST_F(CacheSweepTest, DryRunReportsWhatWouldGoAndDeletesNothing) {
     const fs::path stale = make_cache("old", now_ - week - 1h);
     const fs::path fresh = make_cache("new", now_);
@@ -193,8 +257,9 @@ TEST_F(CacheSweepTest, OnlyCacheShapedNamesAreLookedAt) {
     cache::ensure_private_dir(base());
     spit(base() / "daemon.log", "log\n");
     fs::create_directories(base() / "notes");
-    fs::create_directories(base() / "0123456789abcde");  // 15 hex digits
-    fs::create_directories(base() / "0123456789ABCDEF"); // upper case
+    fs::create_directories(base() / "0123456789abcde");        // 15 hex digits
+    fs::create_directories(base() / "0123456789ABCDEF");       // upper case
+    fs::create_directories(base() / "0123456789abcdef-1.0.0"); // no format
     cache::set_modified_time(base() / "notes", now_ - 365 * 24h);
     const auto report = cache::sweep(base(), policy());
     EXPECT_TRUE(report.entries.empty());
@@ -203,6 +268,7 @@ TEST_F(CacheSweepTest, OnlyCacheShapedNamesAreLookedAt) {
     EXPECT_TRUE(fs::exists(base() / "notes"));
     EXPECT_TRUE(fs::exists(base() / "0123456789abcde"));
     EXPECT_TRUE(fs::exists(base() / "0123456789ABCDEF"));
+    EXPECT_TRUE(fs::exists(base() / "0123456789abcdef-1.0.0"));
 }
 
 #if !defined(_WIN32)

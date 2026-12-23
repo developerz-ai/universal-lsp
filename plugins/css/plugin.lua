@@ -1,4 +1,4 @@
--- The official CSS plugin. Level: T1+tags. Reference: plugins/lua/plugin.lua,
+-- The official CSS plugin. Tier: syntax. Reference: plugins/lua/plugin.lua,
 -- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
 --
 -- tags.scm is authored here (the grammar ships none): class and id selectors,
@@ -6,7 +6,7 @@
 return {
   name = "css",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "CSS",
 
   languages = {
@@ -27,7 +27,6 @@ return {
 
   -- @import "x.css" is a URL relative to the importing stylesheet.
   imports = {
-    nodes = { "import_statement" },
     resolvers = {
       { kind = "relative" },
     },

@@ -42,7 +42,7 @@ def module Shop.Properties @4:1-91:1 name@4:11-4:26 sig="namespace Shop.Properti
     def method Shop.Properties.Reader.Read @33:5-46:6 name@33:16-33:20 vis=public sig="public int Read(Item item, Item? maybe, object value)"
     def method Shop.Properties.Reader.Count @48:5-51:6 name@48:16-48:21 vis=public sig="public int Count(List<Item> items)"
     def field Shop.Properties.Reader.Id2 @53:5-53:26 name@53:16-53:19 vis=public sig="public int Id2 => Id;"
-  def class Shop.Properties.Holder @58:1-82:2 name@58:14-58:20 vis=public sig="public class Holder"
+  def class Shop.Properties.Holder @58:1-82:2 name@58:14-58:20 vis=public sig="public class Holder" doc="// Holder has a member of each name below, and none of these..."
     def field Shop.Properties.Holder.Id @60:5-60:32 name@60:16-60:18 vis=public sig="public int Id { get; set; }"
     def field Shop.Properties.Holder.Name @61:5-61:43 name@61:19-61:23 vis=public sig="public string Name { get; set; } = \"\";"
     def field Shop.Properties.Holder.Label @62:5-62:44 name@62:19-62:24 vis=public sig="public string Label { get; set; } = \"\";"

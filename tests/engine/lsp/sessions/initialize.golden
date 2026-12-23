@@ -1,0 +1,317 @@
+{
+  "positionEncoding": "utf-16",
+  "textDocumentSync": {
+    "openClose": true,
+    "change": 2,
+    "save": true
+  },
+  "workspace": {
+    "workspaceFolders": {
+      "supported": true,
+      "changeNotifications": true
+    }
+  },
+  "experimental": {
+    "ulsp": {
+      "languages": [
+        {
+          "languageId": "c",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "cpp",
+          "tier": "structure"
+        },
+        {
+          "languageId": "javascript",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "typescript",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "tsx",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "python",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "lua",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "ruby",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "rust",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "go",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "java",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "json",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "bash",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "markdown",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "csharp",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "php",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "kotlin",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "swift",
+          "tier": "semantics"
+        },
+        {
+          "languageId": "scala",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "dart",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "elixir",
+          "tier": "structure"
+        },
+        {
+          "languageId": "erlang",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "haskell",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "ocaml",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "elm",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "clojure",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "zig",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "objc",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "powershell",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "perl",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "r",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "julia",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "gdscript",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "luau",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "nix",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "hcl",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "sql",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "proto",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "graphql",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "dockerfile",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "make",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "cmake",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "yaml",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "toml",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "html",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "css",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "scss",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "vue",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "svelte",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "astro",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "erb",
+          "tier": "syntax"
+        },
+        {
+          "languageId": "solidity",
+          "tier": "syntax"
+        }
+      ],
+      "methods": [
+        "ulsp/settle",
+        "ulsp/impact",
+        "ulsp/explore",
+        "ulsp/status"
+      ]
+    }
+  },
+  "documentSymbolProvider": true,
+  "foldingRangeProvider": true,
+  "selectionRangeProvider": true,
+  "semanticTokensProvider": {
+    "legend": {
+      "tokenTypes": [
+        "namespace",
+        "type",
+        "class",
+        "enum",
+        "interface",
+        "struct",
+        "typeParameter",
+        "parameter",
+        "variable",
+        "property",
+        "enumMember",
+        "event",
+        "function",
+        "method",
+        "macro",
+        "keyword",
+        "modifier",
+        "comment",
+        "string",
+        "number",
+        "regexp",
+        "operator",
+        "decorator",
+        "label"
+      ],
+      "tokenModifiers": [
+        "declaration",
+        "definition",
+        "readonly",
+        "static",
+        "deprecated",
+        "abstract",
+        "async",
+        "modification",
+        "documentation",
+        "defaultLibrary"
+      ]
+    },
+    "full": {
+      "delta": true
+    },
+    "range": true
+  },
+  "definitionProvider": true,
+  "declarationProvider": true,
+  "typeDefinitionProvider": true,
+  "implementationProvider": true,
+  "referencesProvider": true,
+  "documentHighlightProvider": true,
+  "renameProvider": {
+    "prepareProvider": true
+  },
+  "workspaceSymbolProvider": true,
+  "callHierarchyProvider": true,
+  "typeHierarchyProvider": true,
+  "hoverProvider": true,
+  "signatureHelpProvider": {
+    "triggerCharacters": [
+      "(",
+      ","
+    ]
+  },
+  "completionProvider": {
+    "triggerCharacters": [
+      ".",
+      ">",
+      ":"
+    ],
+    "resolveProvider": false
+  },
+  "documentLinkProvider": {
+    "resolveProvider": false
+  },
+  "codeLensProvider": {
+    "resolveProvider": false
+  },
+  "inlayHintProvider": true
+}

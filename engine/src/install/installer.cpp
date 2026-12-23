@@ -180,13 +180,11 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
 
 core::Result<ClientPlan> plan_install(std::string_view client, const Environment& env,
                                       const LaunchCommand& launch, bool hooks) {
-    if (hooks || client != "claude") {
-        return plan_client(client, env, launch, hooks);
-    }
-    core::Result<ClientPlan> plan = plan_client(client, env, launch, true);
-    if (plan) { // the hook is planned last; whether it is written is the record's to say
-        plan.value().if_recorded = std::move(plan.value().edits.back());
-        plan.value().edits.pop_back();
+    core::Result<ClientPlan> plan = plan_client(client, env, launch, hooks);
+    if (plan && !hooks && client == "claude") {
+        // The hook is planned last; whether it is written is the record's to say.
+        plan.value().if_recorded =
+            std::move(plan_client(client, env, launch, true).value().edits.back());
     }
     return plan;
 }

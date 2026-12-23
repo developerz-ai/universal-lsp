@@ -54,6 +54,7 @@ bool Lookup::takes_arguments(SymRef target) {
     const auto name = record.def_qname[target.def];
     return std::ranges::any_of(
         ws_.names.by_name(record.def_name[target.def]), [&](const NameEntry& e) {
+            ws_.candidates_examined.step(); // of every overload, for every one
             const auto& there = rec(e.ref.file);
             const bool same_name = there.def_qname[e.ref.def] == name;
             if (e.family != record.family || !(same_name || there.surface().syntax_errors)) {
@@ -79,32 +80,66 @@ void Lookup::keep_viable(std::vector<SymRef>& targets) {
     }
 }
 
-bool Lookup::base_may_have(SymRef cls, Sid name, int depth) {
+std::vector<SymRef> Lookup::cpp_independent(SymRef cls, std::string_view name,
+                                            extract::RefContext context,
+                                            std::vector<SymRef> found) {
+    const auto& record = rec(cls.file);
+    const auto guarded = [&](BaseRow at) { return record.base(at).guarded; };
+    const auto bases = record.bases.find(cls.def);
+    if (found.empty() || std::ranges::none_of(bases, guarded) ||
+        found == direct_members(cls, name, context, false)) {
+        return found;
+    }
+    found.clear();
+    Lookup there(ws_, cls.file, record.surface(), consulted_, stems_);
+    for (const auto ref : bases) {
+        const auto base = guarded(ref) ? std::nullopt : there.proven_base(ref);
+        if (base && *base != cls && found.empty()) {
+            found = member_of(*base, name, context, 1);
+        }
+    }
+    return found;
+}
+
+bool Lookup::base_may_have(SymRef cls, Sid name, bool bare) {
+    Asked<bool> asked;
+    return base_may_have(cls, name, bare, 0, asked);
+}
+
+bool Lookup::base_may_have(SymRef cls, Sid name, bool bare, int depth, Asked<bool>& asked) {
     constexpr int max_bases = 4;
     const auto& record = rec(cls.file);
     const auto bases = record.bases.find(cls.def);
     if (bases.empty() || depth > max_bases) {
         return false;
     }
-    Lookup there(ws_, cls.file, record.surface(), consulted_, stems_);
-    return std::ranges::any_of(bases, [&](std::uint32_t ref) {
-        if (const auto base = there.proven_base(ref)) {
-            return *base != cls && base_may_have(*base, name, depth + 1);
-        }
-        const auto& refs = record.surface().refs;
-        const auto spelled = record.surface().str(refs.name[ref]);
-        consult(spelled);
-        return std::ranges::any_of(ws_.names.by_name(name), [&](const NameEntry& e) {
-            const auto& facts = rec(e.ref.file).surface();
-            const auto owner = facts.defs.parent[e.ref.def];
-            return e.family == record.family && owner != extract::kNone &&
-                   facts.defs.kind[owner] != DefKind::module &&
-                   facts.str(facts.defs.name[owner]) == spelled;
+    return once(asked, cls, depth, [&] {
+        Lookup there(ws_, cls.file, record.surface(), consulted_, stems_);
+        return std::ranges::any_of(bases, [&](BaseRow ref) {
+            ws_.candidates_examined.step();
+            const auto written = record.base(ref);
+            if (bare && written.guarded) {
+                return false;
+            }
+            if (const auto base = there.proven_base(ref)) {
+                return *base != cls && base_may_have(*base, name, false, depth + 1, asked);
+            }
+            const auto spelled = written.name;
+            consult(spelled);
+            return std::ranges::any_of(ws_.names.by_name(name), [&](const NameEntry& e) {
+                ws_.candidates_examined.step();
+                const auto& facts = rec(e.ref.file).surface();
+                const auto owner = facts.defs.parent[e.ref.def];
+                return e.family == record.family && owner != extract::kNone &&
+                       facts.defs.kind[owner] != DefKind::module &&
+                       facts.str(facts.defs.name[owner]) == spelled;
+            });
         });
     });
 }
 
 std::optional<bool> CppLookup::same_function(SymRef a, SymRef b) const {
+    ws_.candidates_examined.step(); // asked of every two
     if (rec(a.file).def_qname[a.def] != rec(b.file).def_qname[b.def]) {
         return false;
     }
@@ -121,18 +156,15 @@ void CppLookup::add_definitions(CppFound& found) const {
     const auto shown = found.targets;
     for (const auto target : shown) {
         const auto& record = rec(target.file);
-        const auto function = [](DefKind kind) {
-            return kind == DefKind::function || kind == DefKind::method;
-        };
         const auto& defs = record.surface().defs;
-        if (target.file == root_ || !record.header || !function(defs.kind[target.def]) ||
+        if (target.file == root_ || !record.header || !extract::callable(defs.kind[target.def]) ||
             defs.visibility[target.def] == extract::Visibility::file) {
             continue;
         }
         for (const auto& e : ws_.names.by_qname(record.def_qname[target.def])) {
-            if (e.family == record.family && e.global && !e.file_local && function(e.kind) &&
-                !rec(e.ref.file).header && !unit_->tu.first(e.ref.file, 0) &&
-                same_function(target, e.ref).value_or(true)) {
+            if (e.family == record.family && e.global && !e.file_local &&
+                extract::callable(e.kind) && !rec(e.ref.file).header &&
+                !unit_->tu.first(e.ref.file, 0) && same_function(target, e.ref).value_or(true)) {
                 found.targets.push_back(e.ref);
             }
         }
@@ -144,6 +176,24 @@ void CppLookup::add_definitions(CppFound& found) const {
 /// that name and those parameters than this file has shows overloads (by
 /// their template's head): they stay. With no parameter there is nothing to
 /// overload, only to declare again.
+std::vector<SymRef> CppLookup::in_some_namespace(std::string_view name, const From& at) const {
+    std::vector<SymRef> out;
+    const auto all = ws_.names.by_name(ws_.strings.intern(name));
+    if (all.size() > std::size_t{4} * kCandidateCap) {
+        return out;
+    }
+    for (const auto& e : all) {
+        ++ws_.candidates_examined;
+        const auto& facts = rec(e.ref.file).surface();
+        if (e.family == rec(root_).family && extract::callable(e.kind) &&
+            resolve::in_namespace(facts, e.ref.def) && lookup_.takes_arguments(e.ref) &&
+            shown(e.ref.file, facts.defs.name_range[e.ref.def].bytes.end, at)) {
+            out.push_back(e.ref);
+        }
+    }
+    return out;
+}
+
 void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
     const auto own = [&](SymRef t) { return t.file == root_; };
     if (targets.size() < 2 || std::ranges::none_of(targets, own)) {
@@ -156,9 +206,8 @@ void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
     const auto key = [&](FileId file, SymRef t) -> std::optional<Declared> {
         const auto& record = rec(t.file);
         const auto taken = takes(record.surface(), t.def);
-        const auto kind = record.surface().defs.kind[t.def];
         const bool known = taken && taken->parameters != extract::kUnknownParameters;
-        if (!known && (kind == DefKind::function || kind == DefKind::method)) {
+        if (!known && extract::callable(record.surface().defs.kind[t.def])) {
             return std::nullopt;
         }
         return Declared{file, record.def_qname[t.def], taken ? taken->parameters : 0};

@@ -46,11 +46,13 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     out.never = tables.never;
     out.returns_receiver = tables.returns_receiver;
     out.rebinds_self = tables.rebinds_self;
+    out.library_self = tables.library_self;
     out.implicit_parameters = tables.implicit_parameters;
     out.static_receivers = tables.static_receivers;
     out.bare_members = tables.bare_members;
     out.self_name = tables.self_name;
     out.properties_apart = tables.properties_apart;
+    out.doc_types = tables.doc_types;
     for (const auto& a : tables.attributes) {
         out.attributes.push_back(
             {.call = a.call, .prefix = a.prefix, .reads = a.reads, .writes = a.writes});
@@ -143,7 +145,8 @@ std::string fingerprint(const TypeRules& rules) {
     for (const auto* list :
          {&rules.nullish, &rules.opaque, &rules.primitives, &rules.object_members,
           &rules.class_factories, &rules.visibility_calls, &rules.ancestor_calls, &rules.never,
-          &rules.returns_receiver, &rules.rebinds_self, &rules.implicit_parameters}) {
+          &rules.returns_receiver, &rules.rebinds_self, &rules.library_self,
+          &rules.implicit_parameters}) {
         add_all(*list);
     }
     add(rules.array_type);
@@ -157,7 +160,8 @@ std::string fingerprint(const TypeRules& rules) {
     add(rules.self_name);
     add(std::to_string((rules.open_classes ? 1 : 0) | (rules.agreeing_writes ? 2 : 0) |
                        (rules.self_calls ? 4 : 0) | (rules.static_receivers ? 8 : 0) |
-                       (rules.bare_members ? 16 : 0) | (rules.properties_apart ? 32 : 0)));
+                       (rules.bare_members ? 16 : 0) | (rules.properties_apart ? 32 : 0) |
+                       (rules.doc_types ? 64 : 0)));
     add(std::to_string(rules.attributes.size()));
     for (const auto& a : rules.attributes) {
         add(a.call);

@@ -50,18 +50,21 @@ const stem = (path: string) => path.slice(path.lastIndexOf('/') + 1).replace(/\.
 
 /**
  * The source whose flags lint `file`, which has none, of the repo-relative `sources`: of its
- * subsystem, in the module nearest to its own, one with its name when there is one, else the
- * first by name. A file of no subsystem that is built (a scratch file nobody added yet) takes
+ * subsystem, in the module nearest to its own, one with its name when there is one, else one
+ * whose name goes on from it (`verbs_bench.cpp` for `verbs.hpp`: files of one directory can be
+ * of two targets, and only one of them sees what the header includes), else the first by name. A file of no subsystem that is built (a scratch file nobody added yet) takes
  * some source's: with none it would stop the lint of every other file.
  */
 export function standIn(file: string, sources: readonly string[]): string | undefined {
   const wanted = moduleOf(file);
+  const name = stem(file);
   const near = (source: string) => {
     const module = moduleOf(source);
     const apart = wanted.findIndex((dir, i) => module[i] !== dir);
     const shared = apart === -1 ? wanted.length : apart;
     // Of two that share as much, the one that goes less far elsewhere.
-    return shared * 1000 - (module.length - shared) * 10 + (stem(source) === stem(file) ? 1 : 0);
+    const kin = stem(source) === name ? 2 : stem(source).startsWith(`${name}_`) ? 1 : 0;
+    return shared * 1000 - (module.length - shared) * 10 + kin;
   };
   const [subsystem] = file.split('/');
   const own = sources.filter((source) => source.split('/')[0] === subsystem);

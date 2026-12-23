@@ -20,14 +20,34 @@ struct FilePlan {
     std::vector<edit::TextEdit> edits;
 };
 
+/// The uses a caller has read and wants left as they are (`keep`): `path:line`,
+/// or a file or directory for every use in it.
+class Keep {
+public:
+    explicit Keep(std::vector<std::string> places) : places_(std::move(places)) {}
+
+    /// `line` is 1-based.
+    bool covers(std::string_view path, std::uint32_t line) const;
+
+    bool empty() const noexcept { return places_.empty(); }
+
+    /// These and `more` (`path:line` each), as the JSON array a call takes.
+    std::string json(const std::vector<std::string>& more = {}) const;
+
+private:
+    std::vector<std::string> places_;
+};
+
 struct WriteRequest {
     std::string tool;
     /// What the call targets, for the summary and the audit line.
     std::string target;
     std::vector<FilePlan> files;
     bool apply = false;
-    /// The same call with `"apply":true`, offered after a preview.
-    std::string apply_call;
+    /// This call, naming its symbol by handle: with `apply` it is what a preview offers.
+    render::Call again;
+    /// Under the diff, in the preview and after the write alike.
+    std::string notes;
     /// Test seam (edit::ReplaceFault).
     edit::ReplaceFault fault;
 };

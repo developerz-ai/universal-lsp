@@ -11,7 +11,9 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 #define ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 
+#include "analysis/extract/cpp_facts.hpp"
 #include "analysis/extract/skip_policy.hpp"
+#include "analysis/extract/text_ref.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/language_registry.hpp"
@@ -19,7 +21,6 @@
 #include "engine/core/error.hpp"
 
 #include <cstdint>
-#include <limits>
 #include <memory_resource>
 #include <optional>
 #include <span>
@@ -29,33 +30,6 @@
 #include <vector>
 
 namespace ulsp::analysis::extract {
-
-inline constexpr std::uint32_t kNone = std::numeric_limits<std::uint32_t>::max();
-
-struct StrRef {
-    std::uint32_t offset = 0;
-    std::uint32_t length = 0;
-};
-
-/// Byte span [begin, end) in the file. begin == end: absent.
-struct Span {
-    std::uint32_t begin = 0;
-    std::uint32_t end = 0;
-
-    bool empty() const noexcept { return begin == end; }
-
-    friend constexpr bool operator==(Span, Span) noexcept = default;
-};
-
-/// A span plus its 0-based line/column start and end (columns in bytes —
-/// the internal encoding; UTF-16 exists only at the wire).
-struct Range {
-    Span bytes;
-    std::uint32_t start_line = 0;
-    std::uint32_t start_col = 0;
-    std::uint32_t end_line = 0;
-    std::uint32_t end_col = 0;
-};
 
 struct Defs {
     std::vector<DefKind> kind;
@@ -77,12 +51,13 @@ struct Defs {
     std::vector<StrRef> type;
     /// Erased Java static method parameters. Absent for other languages.
     std::vector<StrRef> static_parameters;
-    /// Rust: the block an item of a function is written in, which alone sees it
+    /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
-    /// in no block; absent when every one is.
+    /// in no block but the function's body; absent when every one is.
     std::vector<Span> block;
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
-    /// does (`Store` of `fun Store.m()`, `this Store s`); else empty. Absent when all are.
+    /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's
+    /// `#[path]` names (modifier::relocated). Else empty; absent when all are.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }
@@ -95,6 +70,11 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
     return defs.kind[def] == DefKind::method &&
            (parent == kNone || defs.kind[parent] == DefKind::module);
 }
+
+/// How a Ruby class has a base: as its superclass (and any other language's base), or a
+/// module by one of the calls that add one.
+enum class Mixin : std::uint8_t { none, included, prepended, extended };
+inline constexpr std::uint8_t kMixinListed = 1U << 7U;
 
 struct Refs {
     std::vector<RefContext> context;
@@ -122,12 +102,19 @@ struct Refs {
     /// 1 for a base the class may not have: an `include` its body runs under a
     /// condition (Ruby `include M if x`, `@reference.inherit.guarded`), or one of
     /// its singleton class (`extend M if x`, `@reference.inherit.singleton.guarded`).
+    /// C++: one that names a parameter of a template around the class (`struct D :
+    /// B<T>`), in which a bare name is not looked up.
     std::vector<std::uint8_t> guarded;
-    /// 1 for a base of the singleton class of the class around, credited to no
-    /// definition (Ruby `extend M`, `self.extend M` in its body,
-    /// `@reference.inherit.singleton`). 0 for any other: `other.extend M` is not
-    /// that class's.
-    std::vector<std::uint8_t> singleton;
+    /// How the class around has a base (`Mixin`), with kMixinListed on it where the same
+    /// call names another module after it. A base of the singleton class of the class
+    /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
+    /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
+    std::vector<std::uint8_t> mixin;
+
+    Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }
+
+    /// `include A, B`: A stands before B, where two calls have it the other way round.
+    bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }
 
     std::size_t size() const noexcept { return context.size(); }
 };
@@ -213,132 +200,6 @@ struct Imports {
     std::size_t size() const noexcept { return spec.size(); }
 };
 
-/// The C++ scope a declaration sits in. Preprocessor branches and linkage
-/// specifications are transparent: neither is a scope.
-enum class CppScope : std::uint8_t {
-    file,
-    /// A named namespace: the same scope wherever it is reopened.
-    space,
-    anonymous,
-    /// A class body.
-    type,
-    /// Function, lambda, statement, template parameters.
-    block,
-};
-
-/// C++ using-directives as written, with the scope each one sits in.
-struct NamespaceDirectives {
-    std::vector<StrRef> name;
-    std::vector<Span> statement;
-    std::vector<Span> scope;
-    std::vector<CppScope> scope_kind;
-
-    std::size_t size() const noexcept { return name.size(); }
-};
-
-/// A C++ namespace alias as written (`namespace fs = lib;`). The target is the
-/// spelled path, resolved where the alias is declared, never where it is used.
-struct NamespaceAliases {
-    std::vector<StrRef> name;
-    std::vector<StrRef> target;
-    std::vector<Span> statement;
-    std::vector<Span> scope;
-    std::vector<CppScope> scope_kind;
-
-    std::size_t size() const noexcept { return name.size(); }
-};
-
-/// `using a::f;` and `using enum E;`. An unscoped `enum E { red };` counts as
-/// the latter: it declares its enumerators in the scope around it.
-struct UsingDeclarations {
-    std::vector<StrRef> path;
-    std::vector<Span> statement;
-    std::vector<Span> scope;
-    std::vector<CppScope> scope_kind;
-    /// 1: every enumerator of the enum `path`; 0: the name `path` ends in.
-    std::vector<std::uint8_t> enumerators;
-
-    std::size_t size() const noexcept { return path.size(); }
-};
-
-/// Names C++ declares that are no definition row (type aliases, variables,
-/// fields, parameters): they hide a same-named definition further out. A block
-/// scope's are kept only when a reference binds to them.
-struct HiddenNames {
-    std::vector<StrRef> name;
-    /// Where the name becomes visible.
-    std::vector<std::uint32_t> at;
-    std::vector<Span> scope;
-    std::vector<CppScope> scope_kind;
-    /// A field's type as src/extract/cpp_types.hpp spells it; `=` with the type
-    /// an alias outside functions stands for, alone for a template parameter and
-    /// an alias that is not told; empty for the other names.
-    std::vector<StrRef> type;
-
-    std::size_t size() const noexcept { return name.size(); }
-};
-
-/// In CppArity: a parameter list that takes any number of further arguments.
-inline constexpr std::uint8_t kAnyArity = 255;
-/// In CppArity: an `#if` decides which parameters there are.
-inline constexpr std::uint32_t kUnknownParameters = 0;
-
-/// What else tells a declaration of a C++ function from another.
-namespace cpp_shape {
-/// Defined here, not only declared.
-inline constexpr std::uint8_t body = 1;
-/// C: `static`. A C++ one is Visibility::file.
-inline constexpr std::uint8_t internal = 2;
-} // namespace cpp_shape
-
-/// How many arguments calls pass and functions take. A row the syntax does not
-/// settle (a pack, an error between the parentheses) is absent: unknown.
-struct CppArity {
-    /// Call reference rows, sorted, and the arguments each passes.
-    std::vector<std::uint32_t> call;
-    std::vector<std::uint8_t> passed;
-    /// Function and method definition rows, sorted, and the arguments each
-    /// needs and takes; `most` is kAnyArity for `...` and parameter packs.
-    std::vector<std::uint32_t> function;
-    std::vector<std::uint8_t> least;
-    std::vector<std::uint8_t> most;
-    /// A hash of the parameter types as spelled, and of a member's `const`, `&`
-    /// and a template's head (no parameter names) and result: two functions of one name with other
-    /// ones are overloads, or one spelled two ways.
-    std::vector<std::uint32_t> parameters;
-    /// cpp_shape bits.
-    std::vector<std::uint8_t> shape;
-};
-
-/// What C++ name lookup needs of a file beyond its definitions and references.
-struct CppFacts {
-    UsingDeclarations usings;
-    HiddenNames hidden;
-    /// Macros the file defines (not its include guard), and where.
-    std::vector<StrRef> macro;
-    std::vector<std::uint32_t> macro_at;
-    /// Every `#if`, `#elif` and `#else` branch, nested ones too, by where it
-    /// begins; the include guard's excepted. Branches of one `#if` touch, and
-    /// its `#endif` is in none.
-    std::vector<Span> conditionals;
-    /// A hash of what has to hold for each of them, as spelled: two `#if A` of
-    /// one translation unit are both read, or neither.
-    std::vector<std::uint32_t> condition;
-    /// Definition rows of inline namespaces, sorted.
-    std::vector<std::uint32_t> inline_namespaces;
-    /// Argument-dependent lookup: (call reference row, a class-typed
-    /// argument's type as spelled), sorted by row; `?` for an argument whose
-    /// type the file does not show.
-    std::vector<std::uint32_t> argument_call;
-    std::vector<StrRef> argument_type;
-    CppArity arity;
-    /// Rows of the `#include <...>`s among the imports, sorted; the others are
-    /// quoted.
-    std::vector<std::uint32_t> angled;
-    /// `#pragma once` or an include guard: a second #include adds nothing.
-    bool include_once = false;
-};
-
 /// Plugin-declared string literals (`@literal.<label>`): routes, env vars, table names.
 struct Literals {
     std::vector<StrRef> label;
@@ -411,9 +272,13 @@ struct FileFacts {
     /// Rust: the blocks that call a macro where an item may stand, which may write any
     /// item into them (rust_attributes.hpp), sorted; one row per block and name.
     std::vector<Span> macro_blocks;
-    /// The name of the macro called, when it may be a standard one that writes no item
-    /// (`println`); empty for any other.
+    /// The name of the macro called, when it may write no item: a standard one's
+    /// (`println`), or a bare one's given no word that declares one; empty for any other.
     std::vector<StrRef> macro_names;
+    /// A document's code: each fence of Markdown in a language ulsp reads, in document
+    /// order, and that language. A name of one is nothing in another's. Absent for code.
+    std::vector<Span> snippets;
+    std::vector<StrRef> snippet_languages;
     /// A query hit its match limit, or a bound on what a file may give (its
     /// routes) cut it: some facts are missing.
     bool partial = false;
@@ -444,6 +309,9 @@ struct FileFacts {
                                               : str(defs.static_parameters[def]);
     }
 
+    /// The language of what is at byte `at`: its snippet's, or the file's own.
+    std::string_view language_at(std::uint32_t at) const;
+
     /// The parameter `owner` declares named `name`, or kNone.
     std::uint32_t parameter(std::uint32_t owner, std::string_view name) const noexcept;
 
@@ -456,6 +324,17 @@ struct FileFacts {
     /// Heap bytes held (capacity, not size): what a cache charges for this entry.
     std::size_t memory_bytes() const noexcept;
 };
+
+/// The innermost definition around byte `at`, or kNone.
+std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at);
+
+/// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
+bool in_class(const FileFacts& facts, std::uint32_t def);
+
+/// A method, a field or a type's constant: reached through a receiver or an
+/// implicit one. No Ruby constant, which every scope around it shows, and no
+/// enum's member: a bare name reaches one in C, in a Java `case`, in OCaml.
+bool is_member(const FileFacts& facts, std::uint32_t def);
 
 struct ExtractContext {
     /// Resolves injected languages; injections are skipped when null.

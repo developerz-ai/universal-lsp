@@ -3,8 +3,8 @@
 // doc comment, all stemmed (query_parse::stem). This is what answers "where
 // is the config loaded" with `loadConfig` when no name was typed.
 //
-// Statistics (document frequency, average length) are per index, i.e. per
-// workspace build.
+// Statistics (document frequency, average length) are of the indexes asked
+// together: one, or one and the rows appended since it was built.
 //
 // A term's postings are (row gap, frequency) varint pairs, in memory exactly
 // as they are saved: rows of one file are neighbours, so a path segment's
@@ -18,6 +18,7 @@
 #include "analysis/support/strings.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,7 +45,8 @@ public:
     };
 
     struct Scores {
-        /// The k best rows, best first; equal scores, higher row first.
+        /// The k best rows (of those `only` takes), best first; equal scores, higher row
+        /// first.
         std::vector<Hit> best;
         /// The score of each row asked for, in the order asked (0: no term matches).
         std::vector<float> of;
@@ -55,7 +57,30 @@ public:
     /// Scores the rows matching any term, as query_parse produced them:
     /// the `k` best, and whatever each of `rows` scored.
     Scores score(std::span<const std::string> terms, std::size_t k,
-                 std::span<const std::uint32_t> rows) const;
+                 std::span<const std::uint32_t> rows) const {
+        const Part self{this, 0};
+        return score(std::span(&self, 1), terms, k, rows);
+    }
+
+    /// An index and the row its row 0 is.
+    struct Part {
+        const Bm25Index* index = nullptr;
+        std::uint32_t first = 0;
+    };
+
+    /// The same over several indexes, none of whose rows overlap, with the
+    /// statistics of all their documents.
+    static Scores score(std::span<const Part> parts, std::span<const std::string> terms,
+                        std::size_t k, std::span<const std::uint32_t> rows,
+                        const std::function<bool(std::uint32_t)>& only = nullptr);
+
+    /// How much a stemmed term tells one row of them from another, in (0, 1]: the more
+    /// the fewer rows have it, and the fewer doc comments say it. `up` is in few names,
+    /// but people write it all the time.
+    static float rarity(std::span<const Part> parts, std::string_view term);
+
+    /// Whether some row of them has the stemmed term.
+    static bool holds(std::span<const Part> parts, std::string_view term);
 
     /// Bytes of score array the calling thread holds between queries.
     static std::size_t scratch_bytes() noexcept;
@@ -70,11 +95,15 @@ private:
         std::vector<std::uint8_t> bytes;
         std::uint32_t count = 0;
         std::uint32_t last = 0;
+        /// How many of the rows say the term in their doc comment.
+        std::uint32_t said = 0;
     };
 
     /// Derives what scoring needs from lengths: their sum, and the length
     /// part of the BM25 denominator for every length there is.
     void freeze();
+    /// That part, for lengths up to `longest` when they average `average`.
+    static std::vector<double> length_norm(std::size_t longest, double average);
 
     StringMap<List> postings_;
     /// The path of the last document added and its terms' slots in postings_.
@@ -85,6 +114,8 @@ private:
     std::vector<double> length_norm_;
     double total_length_ = 0;
     std::uint32_t docs_ = 0;
+    /// Of them, those with a doc comment.
+    std::uint32_t commented_ = 0;
 };
 
 } // namespace ulsp::analysis::search

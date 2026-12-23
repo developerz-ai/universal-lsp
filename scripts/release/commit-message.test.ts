@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 
-import { releaseMessages, unparsed } from './commit-message.ts';
+import { breakingCommits, lostBreaking, releaseMessages, unparsed } from './commit-message.ts';
 
 // The line that made release-please drop #391's squash commit: a `(` left open.
 const DROPPED = [
@@ -50,4 +50,40 @@ it('keeps a breaking header in the body before it, as release-please does', () =
   expect(releaseMessages('feat: first', 'Notes.\n\nfix!: remove a field')).toEqual([
     'feat: first\n\nNotes.\n\nfix!: remove a field',
   ]);
+});
+
+// release-please 17.6.0 keeps one note a commit (toConventionalChangelogFormat, `breaking`): of
+// footers in one block the last, of footers a paragraph each the first. The others are in no
+// changelog, and nothing says so.
+it('refuses a second breaking change in one commit, which the changelog would lose', () => {
+  for (const between of ['\n', '\n\n', '\nmore of it\n\n'])
+    expect(
+      lostBreaking('feat!: a', `Body.\n\nBREAKING CHANGE: one${between}BREAKING CHANGE: two`),
+    ).toEqual([expect.stringContaining('"feat!: a" has 2')]);
+  expect(lostBreaking('feat: a', 'BREAKING CHANGE: one\nBREAKING-CHANGE: two')).toHaveLength(1);
+});
+
+it('accepts a breaking change for each commit of the body, and one with a list', () => {
+  const body = 'Body.\n\nfeat(a): x\n\nBREAKING CHANGE: one\n\nfix: y\n\nBREAKING CHANGE: two';
+  expect(lostBreaking('feat: a', body)).toEqual([]);
+  expect(lostBreaking('feat!: a', 'BREAKING CHANGE: these\n- one\n- two')).toEqual([]);
+  expect(lostBreaking('feat!: a', 'No BREAKING CHANGE: one, said in a sentence.')).toEqual([]);
+});
+
+it("writes a branch's breaking commits as the commits of a pull request's body", () => {
+  const written = breakingCommits([
+    'feat(cli)!: one parser\n\nWhy.\n\nBREAKING CHANGE: an option given\ntwice is refused.\n\nCo-Authored-By: x',
+    'fix: nothing broke',
+    // No footer: its subject is what a changelog says.
+    'refactor!: one list',
+    'feat: quiet\n\nBREAKING CHANGE: a default moved\nReviewed-by: y',
+  ]);
+  expect(written).toEqual([
+    'feat(cli): one parser\n\nBREAKING CHANGE: an option given\ntwice is refused.',
+    'refactor: one list\n\nBREAKING CHANGE: one list',
+    'feat: quiet\n\nBREAKING CHANGE: a default moved',
+  ]);
+  const body = `A body.\n\n${written.join('\n\n')}`;
+  expect(releaseMessages('feat!: 1.0', body)).toEqual(['feat!: 1.0\n\nA body.', ...written]);
+  expect([...unparsed('feat!: 1.0', body), ...lostBreaking('feat!: 1.0', body)]).toEqual([]);
 });

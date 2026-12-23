@@ -8,7 +8,7 @@
 return {
   name = "csharp",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "C# (xUnit, NUnit, MSTest, ASP.NET Core)",
 
   languages = {
@@ -43,45 +43,10 @@ return {
     },
   },
 
-  scopes = {
-    scopes = {
-      "compilation_unit", "namespace_declaration", "declaration_list", "class_declaration",
-      "struct_declaration", "record_declaration", "delegate_declaration", "operator_declaration",
-      "indexer_declaration", "method_declaration", "constructor_declaration",
-      "local_function_statement", "accessor_declaration", "lambda_expression",
-      "anonymous_method_expression", "block", "for_statement", "foreach_statement",
-      "catch_clause", "using_statement", "switch_section", "switch_expression_arm",
-      "query_expression",
-    },
-    definitions = {
-      { node = "class_declaration", kind = "class" },
-      { node = "record_declaration", kind = "class" },
-      { node = "struct_declaration", kind = "struct" },
-      { node = "interface_declaration", kind = "interface" },
-      { node = "enum_declaration", kind = "enum" },
-      { node = "enum_member_declaration", kind = "enum_member" },
-      { node = "delegate_declaration", kind = "type_alias" },
-      { node = "method_declaration", kind = "method" },
-      { node = "constructor_declaration", kind = "method" },
-      { node = "local_function_statement", kind = "function" },
-      { node = "property_declaration", kind = "property" },
-      { node = "variable_declarator", kind = "variable" },
-      { node = "parameter", kind = "variable" },
-      { node = "foreach_statement", name = "left", kind = "variable" },
-      { node = "catch_declaration", kind = "variable" },
-    },
-    references = { "identifier" },
-  },
-
-  imports = { nodes = { "using_directive" } },
-
   -- `UserRepo repo`, `var r = new UserRepo()`; a bare `Show()` in a class is `this.Show()`.
-  receivers = { declarations = "type_name", implicit_self = true, unseen_names = "namespace" },
-
-  -- xUnit, NUnit, MSTest.
-  test_markers = {
-    files = { "**/*Tests.cs", "**/*Test.cs", "tests/**/*.cs", "test/**/*.cs" },
-    annotations = { "Fact", "Theory", "Test", "TestCase", "TestMethod", "DataTestMethod" },
+  receivers = {
+    constructors = { "@type" },
+    declarations = "type_name", implicit_self = true, unseen_names = "namespace",
   },
 
   entrypoints = { files = { "Program.cs" }, functions = { "Main" } },
@@ -104,12 +69,6 @@ return {
       { label = "foreach", body = "foreach (var ${1:item} in ${2:items})\n{\n\t$0\n}" },
       { label = "fact", body = "[Fact]\npublic void ${1:Name}()\n{\n\t$0\n}" },
     },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "Environment.GetEnvironmentVariable" } },
-    -- EF Core: modelBuilder.Entity<User>().ToTable("users"), [Table("users")].
-    { kind = "sql_table", calls = { "ToTable", "Table" } },
   },
 
   -- Tier 3. The declared types of locals, fields, properties, parameters and

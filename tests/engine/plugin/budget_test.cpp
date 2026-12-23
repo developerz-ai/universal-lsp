@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <climits>
 
 namespace ulsp::plugin {
@@ -111,6 +112,58 @@ TEST(EnginePluginBudget, RunawayPluginLuaTopLevelIsRefusedAtLoad) {
                                "load budget (instructions) (fix: build the manifest with plain "
                                "tables; do work in callbacks)");
     }
+}
+
+// Few instructions, each of them megabytes of work in C.
+TEST(EnginePluginBudget, WorkInsideCFunctionsIsBoundedByCpuTime) {
+    const Budget budget{.cpu_time = std::chrono::milliseconds(50)};
+    for (const char* body : {
+             "local s = string.rep('a', 5000)\nwhile true do s:find('[ab]-c') end",
+             "local s = string.rep('a', 8 << 20)\nwhile true do local t = s .. 'b' end",
+             "local a, b = string.rep('a', 9 << 20), string.rep('a', 9 << 20)\n"
+             "while true do local same = a == b end",
+             "local s = 'return ' .. string.rep('1 + ', 200000) .. '1'\nwhile true do load(s) end",
+         }) {
+        const Harness h(body, budget);
+        expect_budget(h.call(), "50 ms of CPU time");
+        EXPECT_EQ(h.stats().budget_exceeded, 1U) << body;
+    }
+}
+
+TEST(EnginePluginBudget, APluginThatKeepsBurningCpuTimeIsNotCalledAgain) {
+    const Budget budget{.cpu_time = std::chrono::milliseconds(5)};
+    const Harness h("if spec == 'ok' then return 'fine' end\n"
+                    "local s = string.rep('a', 8 << 20)\nwhile true do local t = s .. 'b' end",
+                    budget);
+    for (std::uint32_t i = 0; i < Registry::max_cpu_overruns; ++i) {
+        ASSERT_TRUE(h.call("ok").has_value()) << i;
+        expect_budget(h.call("burn"), "5 ms of CPU time");
+    }
+    expect_budget(h.call("ok"), "is not called again");
+}
+
+// Shared tables and strings are small in Lua and copied per use here.
+TEST(EnginePluginBudget, APluginTableThatUnfoldsIsRefused) {
+    const std::string doubled = "local t = { 'x' }\nfor i = 1, 29 do t = { t, t } end\n";
+    const std::string repeated = "local s, t = string.rep('x', 1 << 20), {}\n"
+                                 "for i = 1, 100000 do t[i] = s end\n";
+    for (const std::string& build : {doubled, repeated}) {
+        try {
+            (void)from_source(build + "return { name = 'x', description = t }");
+            FAIL() << "expected PluginError: " << build;
+        } catch (const core::PluginError& e) {
+            EXPECT_NE(std::string(e.what()).find("unfolds"), std::string::npos) << e.what();
+        }
+    }
+}
+
+TEST(EnginePluginBudget, ACallbackResultThatUnfoldsIsRefused) {
+    const Harness h("local s, t = string.rep('x', 1 << 20), {}\n"
+                    "for i = 1, 10000 do t[i] = s end\nreturn t");
+    const auto r = h.call();
+    ASSERT_FALSE(r.has_value());
+    EXPECT_NE(r.error().problem().find("returned more than"), std::string::npos)
+        << r.error().what();
 }
 
 TEST(EnginePluginBudget, OutOfRangeInstructionBudgetIsAConfigError) {

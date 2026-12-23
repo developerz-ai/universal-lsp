@@ -10,7 +10,7 @@ the reasoning survives the reversal.
 | [0002](0002-graph-lite-lives-here-under-mit.md)               | graph-lite develops in this repo, under its own license and version                                    | Accepted |
 | [0003](0003-no-external-language-servers.md)                  | No external language-server processes, ever                                                            | Accepted |
 | [0004](0004-graph-lite-c-abi.md)                              | graph-lite's embedding surface is a stable C ABI                                                       | Accepted |
-| [0005](0005-language-tiers-deep-and-breadth.md)               | Languages ship at two declared depths: deep (T2+T4) and breadth (T1+tags)                              | Accepted |
+| [0005](0005-language-tiers-deep-and-breadth.md)               | Languages ship at two depths: deep and breadth. The names are now the tiers of 0024                    | Accepted |
 | [0006](0006-graph-lite-csr-base-delta-overlay.md)             | graph-lite storage is a frozen CSR base plus a delta overlay                                           | Accepted |
 | [0007](0007-graph-lite-format-v2.md)                          | graph-lite format v2 replaces v1; v1 is refused, not migrated                                          | Accepted |
 | [0008](0008-graph-lite-thread-contract-snapshot-batch.md)     | graph-lite thread contract: read-only snapshots, off-graph batches, thread-safe reservation            | Accepted |
@@ -29,6 +29,13 @@ the reasoning survives the reversal.
 | [0021](0021-official-plugins-load-on-first-use.md)            | An official plugin loads on first use; the build writes down what is needed before                     | Accepted |
 | [0022](0022-a-route-is-a-definition.md)                       | A route is a definition of kind `route`, captured by `facts.scm` alone; the `frameworks` table is gone | Accepted |
 | [0023](0023-per-workspace-fair-queueing.md)                   | Interactive requests queue per workspace; FIFO within one, no priorities                               | Accepted |
+| [0024](0024-what-one-point-zero-promises.md)                  | 1.0 promises structure, not prose; stability.md is the contract                                        | Accepted |
+| [0025](0025-one-closed-vocabulary-of-kinds.md)                | One closed vocabulary of kinds, an idea each and never a keyword; qualified names as the language does | Accepted |
+| [0026](0026-rust-crates-are-read-from-cargo-toml.md)          | A Rust crate is what `Cargo.toml` says, read as data; what cargo would evaluate stays a candidate      | Accepted |
+| [0028](0028-a-zero-is-checked-against-the-text.md)            | "0 callers" and a rename are checked against the text: what no edge explains is listed, and refuses    | Accepted |
+| [0029](0029-macros-before-a-declaration-are-blanked.md)       | The parser reads spaces for the macros in front of a C or C++ declaration; offsets stay the file's     | Accepted |
+| [0031](0031-what-git-tracks-outranks-a-name.md)               | What git tracks is indexed whatever its directory is called; what a name leaves out is reported        | Accepted |
+| [0032](0032-whole-index-work-behind-answers.md)               | Work on the whole index runs before a request asks or after its answer, never in front of one          | Accepted |
 
 ## When to write one
 

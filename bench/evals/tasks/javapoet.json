@@ -1,0 +1,86 @@
+{
+  "name": "javapoet",
+  "repo": "javapoet@714e05ca6017",
+  "tasks": [
+    {
+      "id": "concept-unique-names",
+      "kind": "concept",
+      "query": "how are names allocated without collisions",
+      "grep": "[Aa]llocat",
+      "expect": [
+        "src/main/java/com/squareup/javapoet/NameAllocator.java",
+        "public String newName(String suggestion, Object tag)"
+      ]
+    },
+    {
+      "id": "concept-imports",
+      "kind": "concept",
+      "query": "how are imported types collected while a file is emitted",
+      "grep": "import",
+      "expect": [
+        "src/main/java/com/squareup/javapoet/CodeWriter.java",
+        "private void importableType(ClassName className)"
+      ]
+    },
+    {
+      "id": "concept-wrapping",
+      "kind": "concept",
+      "query": "when are long lines wrapped",
+      "grep": "[Ww]rap",
+      "expect": [
+        "src/main/java/com/squareup/javapoet/LineWrapper.java",
+        "void wrappingSpace(int indentLevel) throws IOException"
+      ]
+    },
+    {
+      "id": "concept-string-literal",
+      "kind": "concept",
+      "query": "how are string literals escaped and quoted",
+      "grep": "[Ll]iteral",
+      "expect": [
+        "src/main/java/com/squareup/javapoet/Util.java",
+        "static String stringLiteralWithDoubleQuotes(String value, String indent)"
+      ]
+    },
+    {
+      "id": "concept-control-flow",
+      "kind": "concept",
+      "query": "how does a code block begin a control flow",
+      "grep": "[Cc]ontrolFlow",
+      "expect": [
+        "src/main/java/com/squareup/javapoet/CodeBlock.java",
+        "public Builder beginControlFlow(String controlFlow, Object... args)"
+      ]
+    },
+    {
+      "id": "concept-overriding",
+      "kind": "concept",
+      "query": "how is a method built that overrides another one",
+      "grep": "[Oo]verrid",
+      "expect": [
+        "src/main/java/com/squareup/javapoet/MethodSpec.java",
+        "public static Builder overriding(ExecutableElement method)"
+      ]
+    },
+    {
+      "id": "concept-indentation",
+      "kind": "concept",
+      "query": "how is indentation emitted at the start of a line",
+      "grep": "[Ii]ndent",
+      "expect": [
+        "src/main/java/com/squareup/javapoet/CodeWriter.java",
+        "private void emitIndentation() throws IOException"
+      ]
+    },
+    {
+      "id": "def-qualified",
+      "kind": "definition",
+      "query": "NameAllocator#newName",
+      "grep": "newName",
+      "expect": [
+        "src/main/java/com/squareup/javapoet/NameAllocator.java",
+        "public String newName(String suggestion, Object tag)"
+      ]
+    }
+  ]
+}

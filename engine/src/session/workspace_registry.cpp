@@ -52,24 +52,29 @@ Lease WorkspaceRegistry::acquire(const fs::path& root) {
                                 "pass an existing directory as projectPath (or start the session "
                                 "inside the repository)");
     }
-    std::shared_ptr<WorkspaceHost> host;
+    if (auto known = hosted(real)) {
+        return Lease(std::move(known));
+    }
+    // Reads the disk, so not under the lock: every session's requests and the
+    // daemon's I/O thread take it. Of two made at once, the first one in is kept.
+    auto host = std::make_shared<WorkspaceHost>(real, options_.host);
     {
         const std::scoped_lock lock(mutex_);
-        auto& slot = hosts_[real];
-        if (!slot) {
-            slot = std::make_shared<WorkspaceHost>(real, options_.host);
-        }
-        host = slot;
+        host = hosts_.try_emplace(std::move(real), host).first->second;
     }
     return Lease(std::move(host));
+}
+
+std::shared_ptr<WorkspaceHost> WorkspaceRegistry::hosted(const fs::path& real) const {
+    const std::scoped_lock lock(mutex_);
+    const auto it = hosts_.find(real);
+    return it == hosts_.end() ? nullptr : it->second;
 }
 
 std::shared_ptr<WorkspaceHost> WorkspaceRegistry::find(const fs::path& root) const {
     std::error_code ec;
     const fs::path real = fs::canonical(root, ec);
-    const std::scoped_lock lock(mutex_);
-    const auto it = hosts_.find(ec ? root : real);
-    return it == hosts_.end() ? nullptr : it->second;
+    return hosted(ec ? root : real);
 }
 
 std::vector<std::shared_ptr<WorkspaceHost>> WorkspaceRegistry::hosts() const {

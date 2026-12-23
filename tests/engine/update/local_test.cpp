@@ -1,5 +1,6 @@
 // The update module's local pieces: install-manager detection, atomic replace
 // and rollback, and the update-notice policy. No network.
+#include "../cli/next_commands.hpp"
 #include "../core/temp_dir.hpp"
 #include "engine/update/install_location.hpp"
 #include "engine/update/notice.hpp"
@@ -34,8 +35,44 @@ TEST(EngineUpdateLocation, DetectsPackageManagersByPath) {
     EXPECT_EQ(detect_manager("C:\\Users\\u\\AppData\\Local\\Microsoft\\WinGet\\Packages\\"
                              "DeveloperzAI.ulsp\\bin\\ulsp.exe"),
               Manager::winget);
-    EXPECT_NE(ulsp::update::manager_update_command(Manager::homebrew).find("brew"),
-              std::string_view::npos);
+}
+
+// No apt, dnf or winget repository carries ulsp: the advice has to name the release's own files.
+TEST(EngineUpdateLocation, TheAdviceNamesFilesThatExist) {
+    const ulsp::update::Version release{1, 2, 3, {}};
+    const auto advice = [&](Manager manager, std::string_view target) {
+        return ulsp::update::manager_update_advice(manager, release, target);
+    };
+    const std::string page = "https://github.com/developerz-ai/universal-lsp/releases";
+    EXPECT_EQ(advice(Manager::system_package, "linux-x64"),
+              "curl -fLO " + page +
+                  "/download/v1.2.3/ulsp_1.2.3_amd64.deb && "
+                  "sudo apt install ./ulsp_1.2.3_amd64.deb (Debian, Ubuntu), or sudo dnf install " +
+                  page + "/download/v1.2.3/ulsp-1.2.3-1.x86_64.rpm (Fedora, RHEL)");
+    const std::string arm = advice(Manager::system_package, "linux-arm64");
+    EXPECT_NE(arm.find("/ulsp_1.2.3_arm64.deb "), std::string::npos) << arm;
+    EXPECT_NE(arm.find("/ulsp-1.2.3-1.aarch64.rpm "), std::string::npos) << arm;
+    EXPECT_EQ(advice(Manager::winget, "windows-x64"),
+              "winget upgrade --manifest <a directory with the three DeveloperzAI.ulsp*.yaml of " +
+                  page + "/tag/v1.2.3>");
+    EXPECT_EQ(advice(Manager::homebrew, "darwin-arm64"), "brew upgrade ulsp");
+    EXPECT_EQ(advice(Manager::none, "linux-x64"), "ulsp update");
+}
+
+TEST(EngineUpdateLocation, AManagersCommandRunsAsItIs) {
+    using ulsp::update::manager_update_command;
+    const ulsp::update::Version release{1, 2, 3, {}};
+    for (const auto manager : {Manager::none, Manager::npm, Manager::homebrew, Manager::scoop,
+                               Manager::winget, Manager::system_package}) {
+        const std::string command = manager_update_command(manager);
+        const std::string advice = ulsp::update::manager_update_advice(manager, release);
+        EXPECT_EQ(command.empty(), ulsp::update::updates_from_a_file(manager)) << command;
+        if (!command.empty()) {
+            ulsp::test::expect_runnable(command);
+        }
+        EXPECT_NE(advice, "");
+        EXPECT_TRUE(advice.starts_with(command)) << advice;
+    }
 }
 
 TEST(EngineUpdateLocation, KnowsItsOwnTargetAndExecutable) {
@@ -58,11 +95,17 @@ void spit(const fs::path& path, std::string_view bytes) {
     out << bytes;
 }
 
+/// Takes any new binary: what is tested is where the files go.
+ulsp::core::Result<std::monostate> any(const fs::path& staged) {
+    EXPECT_TRUE(fs::is_regular_file(staged));
+    return std::monostate{};
+}
+
 TEST(EngineUpdateReplace, ReplacesAtomicallyAndKeepsThePrevious) {
     const ulsp::test::TempDir dir;
     const fs::path target = dir.path() / "ulsp";
     spit(target, "old");
-    ASSERT_TRUE(ulsp::update::replace_binary(target, "new"));
+    ASSERT_TRUE(ulsp::update::replace_binary(target, "new", any));
     EXPECT_EQ(slurp(target), "new");
     EXPECT_EQ(slurp(ulsp::update::previous_path(target)), "old");
 #if !defined(_WIN32)
@@ -74,11 +117,30 @@ TEST(EngineUpdateReplace, ReplacesAtomicallyAndKeepsThePrevious) {
     EXPECT_EQ(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator{}), 2);
 }
 
+// The binary it refuses may be the second in a row: the one kept from before stays too.
+TEST(EngineUpdateReplace, ARefusedBinaryChangesNothing) {
+    const ulsp::test::TempDir dir;
+    const fs::path target = dir.path() / "ulsp";
+    spit(target, "works");
+    spit(ulsp::update::previous_path(target), "worked before");
+    const auto refused = [&](const fs::path& staged) -> ulsp::core::Result<std::monostate> {
+        EXPECT_EQ(slurp(staged), "new");
+        EXPECT_EQ(staged.parent_path(), dir.path());
+        return ulsp::core::fail(ulsp::core::IoError("test", "does not start", "none"));
+    };
+    const auto result = ulsp::update::replace_binary(target, "new", refused);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().problem(), "does not start");
+    EXPECT_EQ(slurp(target), "works");
+    EXPECT_EQ(slurp(ulsp::update::previous_path(target)), "worked before");
+    EXPECT_EQ(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator{}), 2);
+}
+
 TEST(EngineUpdateReplace, RollbackSwapsAndASecondRollbackUndoesIt) {
     const ulsp::test::TempDir dir;
     const fs::path target = dir.path() / "ulsp";
     spit(target, "v1");
-    ASSERT_TRUE(ulsp::update::replace_binary(target, "v2"));
+    ASSERT_TRUE(ulsp::update::replace_binary(target, "v2", any));
     ASSERT_TRUE(ulsp::update::rollback_binary(target));
     EXPECT_EQ(slurp(target), "v1");
     EXPECT_EQ(slurp(ulsp::update::previous_path(target)), "v2");
@@ -96,7 +158,7 @@ TEST(EngineUpdateReplace, RollbackWithoutAPreviousIsAnError) {
 }
 
 TEST(EngineUpdateReplace, AnUnwritableDirectoryLeavesTheTargetAlone) {
-    const auto result = ulsp::update::replace_binary("/nonexistent-dir/ulsp", "new");
+    const auto result = ulsp::update::replace_binary("/nonexistent-dir/ulsp", "new", any);
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code(), ulsp::core::ErrorCode::io);
 }

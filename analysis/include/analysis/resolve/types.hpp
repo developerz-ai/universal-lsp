@@ -73,8 +73,8 @@ struct ImportResolution {
     /// The imported name when the spec renames it (`Shape as BaseShape` ->
     /// `Shape`); empty when the bound name is the imported one.
     std::string original;
-    /// The name the import binds when the statement does not say (Go: the
-    /// package's last path segment).
+    /// The name the import binds when the statement does not say (Go: what the
+    /// path calls the package, the major version of its module left out).
     std::string implicit_binding;
     /// For a named Kotlin import, the resolver retains only files declaring
     /// the fully qualified import spec, including nested declarations.
@@ -107,7 +107,8 @@ struct ResolveStats {
     std::uint64_t candidate_edges = 0;
     /// No definition by that name yet: parked, retried when one appears.
     std::uint64_t parked = 0;
-    /// More than kCandidateCap candidates: recorded, not fanned out.
+    /// More than kCandidateCap candidates: recorded, not fanned out. Also the references
+    /// a file's time ran out before (Resolver::cut_short).
     std::uint64_t over_cap = 0;
     /// Bound to an import outside the workspace (std, node_modules, crates).
     std::uint64_t external = 0;

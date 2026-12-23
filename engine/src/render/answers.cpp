@@ -1,11 +1,17 @@
 #include "engine/render/answers.hpp"
 
-#include "engine/core/hash.hpp"
-#include "engine/core/mapped_file.hpp"
+#include "engine/core/count.hpp"
+#include "engine/core/one_line.hpp"
+#include "engine/render/source_block.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <map>
+#include <ranges>
+#include <set>
 #include <tuple>
 
 namespace ulsp::render {
@@ -40,47 +46,17 @@ std::string node_line(const IndexSnapshot& snap, std::uint32_t node) {
 }
 
 std::string edge_label(const indexer::QueryEdge& e) {
-    std::string label(analysis::graph::to_string(e.kind));
-    if (e.candidates != 0) {
-        label += " (1 of " + std::to_string(e.candidates) + ")";
-    } else if (e.provenance == analysis::graph::Provenance::heuristic ||
-               e.provenance == analysis::graph::Provenance::synthesized) {
-        label += " (" + std::string(analysis::graph::to_string(e.provenance)) + ")";
-    }
-    return label;
+    return std::string(analysis::graph::to_string(e.kind)) + provenance(e);
 }
 
-/// One line of a definition's text: its signature, read from disk only when
-/// the file still holds the indexed bytes.
-std::optional<std::string> signature(const IndexSnapshot& snap, const std::filesystem::path& root,
-                                     indexer::Row row) {
-    const auto& record = *snap.files()[snap.row_file(row)];
-    const auto& facts = record.extracted->facts();
-    const auto span = facts.defs.signature[snap.row_def(row)];
-    if (span.empty()) {
-        return std::nullopt;
-    }
-    auto file = core::MappedFile::open(root / record.path);
-    if (!file || core::hash128(file.value().view()) != record.content ||
-        span.end > file.value().view().size()) {
-        return std::nullopt;
-    }
-    std::string text(file.value().view().substr(span.begin, span.end - span.begin));
-    for (char& c : text) {
-        c = (c == '\n' || c == '\r' || c == '\t') ? ' ' : c;
-    }
-    constexpr std::size_t max_signature = 200;
-    if (text.size() > max_signature) {
-        text.resize(max_signature);
-        text += "...";
-    }
-    return text;
+std::ptrdiff_t as_count(std::size_t limit) {
+    return static_cast<std::ptrdiff_t>(std::min<std::size_t>(limit, PTRDIFF_MAX));
 }
 
 rpc::MutVal edges_json(rpc::MutDoc& doc, const IndexSnapshot& snap,
-                       const std::vector<indexer::Related>& related) {
+                       const std::vector<indexer::Related>& related, std::size_t limit) {
     const auto arr = doc.array();
-    for (const auto& r : related) {
+    for (const auto& r : related | std::views::take(as_count(limit))) {
         const auto item = node_json(doc, snap, r.node);
         doc.set(item, "edge", doc.string(analysis::graph::to_string(r.edge.kind)));
         doc.set(item, "provenance", doc.string(analysis::graph::to_string(r.edge.provenance)));
@@ -90,7 +66,55 @@ rpc::MutVal edges_json(rpc::MutDoc& doc, const IndexSnapshot& snap,
     return arr;
 }
 
+/// "7", or "20 of 137" when a limit cuts the list.
+std::string shown_of(std::size_t total, std::size_t limit) {
+    return total > limit ? std::to_string(limit) + " of " + std::to_string(total)
+                         : std::to_string(total);
+}
+
+void set_total(JsonOut out, std::size_t total, std::size_t limit) {
+    out.doc.set(out.data, "total", out.doc.integer(static_cast<std::int64_t>(total)));
+    out.doc.set(out.data, "truncated", out.doc.boolean(total > limit));
+}
+
 } // namespace
+
+std::string provenance(const indexer::QueryEdge& edge) {
+    using analysis::graph::Provenance;
+    if (edge.candidates != 0 || analysis::graph::is_candidate(edge.kind)) {
+        return " (candidate" +
+               (edge.candidates != 0 ? " 1 of " + std::to_string(edge.candidates) : "") + ")";
+    }
+    return edge.provenance == Provenance::resolved
+               ? ""
+               : " (" + std::string(analysis::graph::to_string(edge.provenance)) + ")";
+}
+
+std::string other_matches(const IndexSnapshot& snap, std::string_view spec,
+                          const std::vector<indexer::Row>& rows) {
+    constexpr std::size_t shown = 8;
+    if (rows.empty()) {
+        return {};
+    }
+    const auto& g = snap.graph();
+    std::set<std::uint32_t> seen{g.canonical(snap.row_node(rows.front()))};
+    std::string lines;
+    for (const auto row : rows) {
+        const auto node = snap.row_node(row);
+        if (seen.insert(g.canonical(node)).second && seen.size() <= shown + 1) {
+            const NodeView v = view(snap, node);
+            lines += "- " + v.kind + " " + v.name + " (" + location(v) + ") " +
+                     indexer::symbol_handle(snap, row) + "\n";
+        }
+    }
+    const std::size_t others = seen.size() - 1;
+    if (others == 0) {
+        return {};
+    }
+    return "\"" + std::string(spec) + "\" also names " + std::to_string(others) + " other symbol" +
+           (others == 1 ? "" : "s") + ", not answered for here:\n" + lines +
+           (others > shown ? "- +" + std::to_string(others - shown) + " more\n" : "");
+}
 
 rpc::MutVal node_json(rpc::MutDoc& doc, const IndexSnapshot& snap, std::uint32_t node) {
     const NodeView v = view(snap, node);
@@ -107,12 +131,12 @@ rpc::MutVal node_json(rpc::MutDoc& doc, const IndexSnapshot& snap, std::uint32_t
 }
 
 Rendered search(const IndexSnapshot& snap, std::string_view query,
-                const std::vector<indexer::SearchHit>& hits, JsonOut out) {
+                const std::vector<indexer::SearchHit>& hits, std::size_t limit, JsonOut out) {
     Rendered r;
-    r.summary = std::to_string(hits.size()) + " matches for \"" + std::string(query) + "\"";
+    r.summary = shown_of(hits.size(), limit) + " matches for \"" + std::string(query) + "\"";
     r.text = r.summary + "\n";
     const auto arr = out.doc.array();
-    for (const auto& hit : hits) {
+    for (const auto& hit : hits | std::views::take(as_count(limit))) {
         const auto node = snap.row_node(hit.row);
         r.text += "  " + node_line(snap, node) + "\n";
         const auto item = node_json(out.doc, snap, node);
@@ -121,19 +145,24 @@ Rendered search(const IndexSnapshot& snap, std::string_view query,
     }
     out.doc.set(out.data, "query", out.doc.string(query));
     out.doc.set(out.data, "hits", arr);
+    set_total(out, hits.size(), limit);
     return r;
 }
 
 Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
-                 std::string_view spec, const std::vector<indexer::Row>& rows, JsonOut out,
-                 const indexer::History* history) {
+                 std::string_view spec, std::vector<indexer::Row> rows, std::size_t limit,
+                 JsonOut out, const indexer::History* history) {
     Rendered r;
-    r.summary = rows.empty()
-                    ? "no symbol matches \"" + std::string(spec) + "\""
-                    : std::to_string(rows.size()) + " symbols match \"" + std::string(spec) + "\"";
+    r.summary = rows.empty() ? "no symbol matches \"" + std::string(spec) + "\""
+                             : shown_of(rows.size(), limit) + " " +
+                                   core::plural(rows.size(), "symbol matches", "symbols match") +
+                                   " \"" + std::string(spec) + "\"";
+    set_total(out, rows.size(), limit);
+    rows.resize(std::min(rows.size(), limit));
     r.text = r.summary + "\n";
     const auto arr = out.doc.array();
     const auto docs = indexer::doc_mentions(snap, rows, 5); // once for every overload
+    std::map<std::uint32_t, SourceFile> sources;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto row = rows[i];
         const auto node = snap.row_node(row);
@@ -143,12 +172,17 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
                   "-" + std::to_string(v.end_line) + "  " + indexer::symbol_handle(snap, row) +
                   "\n";
         const auto item = node_json(out.doc, snap, node);
-        if (const auto sig = signature(snap, root, row)) {
+        const auto file = snap.row_file(row);
+        const auto& record = *snap.files()[file];
+        const auto source = sources.contains(file)
+                                ? sources.find(file)
+                                : sources.emplace(file, SourceFile::read(root, record)).first;
+        if (const auto sig = signature(source->second, record, snap.row_def(row))) {
             r.text += "  " + *sig + "\n";
             out.doc.set(item, "signature", out.doc.string(*sig));
         }
         if (const auto doc = t.doc_head(row); !doc.empty()) {
-            r.text += "  doc: " + std::string(doc) + "\n";
+            r.text += "  doc: " + core::one_line(std::string(doc)) + "\n";
             out.doc.set(item, "doc", out.doc.string(doc));
         }
         const auto rel = indexer::relations(snap, node, true);
@@ -182,7 +216,8 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
     return r;
 }
 
-Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, JsonOut out) {
+Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std::size_t limit,
+                   JsonOut out) {
     Rendered r;
     const auto more = [](std::size_t uncertain) {
         return uncertain == 0 ? std::string()
@@ -200,15 +235,21 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, Jso
          {std::tuple{"incoming", &rel.incoming, rel.uncertain_incoming},
           std::tuple{"outgoing", &rel.outgoing, rel.uncertain_outgoing}}) {
         r.text +=
-            std::string(title) + " (" + std::to_string(list->size()) + more(uncertain) + ")\n";
-        for (const auto& related : *list) {
+            std::string(title) + " (" + shown_of(list->size(), limit) + more(uncertain) + ")\n";
+        for (const auto& related : *list | std::views::take(as_count(limit))) {
             r.text += "  " + pad(edge_label(related.edge), 22) + " " +
                       node_line(snap, related.node) + "\n";
         }
     }
     out.doc.set(out.data, "subject", node_json(out.doc, snap, rel.subject));
-    out.doc.set(out.data, "incoming", edges_json(out.doc, snap, rel.incoming));
-    out.doc.set(out.data, "outgoing", edges_json(out.doc, snap, rel.outgoing));
+    out.doc.set(out.data, "incoming", edges_json(out.doc, snap, rel.incoming, limit));
+    out.doc.set(out.data, "outgoing", edges_json(out.doc, snap, rel.outgoing, limit));
+    out.doc.set(out.data, "total_incoming",
+                out.doc.integer(static_cast<std::int64_t>(rel.incoming.size())));
+    out.doc.set(out.data, "total_outgoing",
+                out.doc.integer(static_cast<std::int64_t>(rel.outgoing.size())));
+    out.doc.set(out.data, "truncated",
+                out.doc.boolean(rel.incoming.size() > limit || rel.outgoing.size() > limit));
     out.doc.set(out.data, "uncertain_incoming",
                 out.doc.integer(static_cast<std::int64_t>(rel.uncertain_incoming)));
     out.doc.set(out.data, "uncertain_outgoing",
@@ -222,21 +263,23 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, Jso
             [](const indexer::Related& x) { return analysis::graph::is_call(x.edge.kind); });
         return picked;
     };
-    out.doc.set(out.data, "callers", edges_json(out.doc, snap, calls(rel.incoming)));
-    out.doc.set(out.data, "callees", edges_json(out.doc, snap, calls(rel.outgoing)));
+    out.doc.set(out.data, "callers", edges_json(out.doc, snap, calls(rel.incoming), limit));
+    out.doc.set(out.data, "callees", edges_json(out.doc, snap, calls(rel.outgoing), limit));
     return r;
 }
 
 Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint32_t depth,
-                JsonOut out) {
+                std::size_t limit, JsonOut out) {
     Rendered r;
-    r.summary = "impact of " + std::to_string(im.seeds.size()) + " changed symbols (depth " +
-                std::to_string(depth) + "): " + std::to_string(im.items.size()) +
-                " dependents in " + std::to_string(im.files.size()) + " files, " +
-                std::to_string(im.tests.size()) + " tests" + (im.truncated ? " (truncated)" : "") +
-                (im.uncertain == 0 ? ""
-                                   : ", +" + std::to_string(im.uncertain) +
-                                         " uncertain dependents (--allow-heuristic follows them)");
+    r.summary =
+        "impact of " + core::counted(im.seeds.size(), "changed symbol") + " (depth " +
+        std::to_string(depth) + "): " + core::counted(im.items.size(), "dependent") + " in " +
+        core::counted(im.files.size(), "file") + ", " + core::counted(im.tests.size(), "test") +
+        (im.deeper ? "; deeper ones exist (--depth)" : "") +
+        (im.items.size() > limit ? "; the first " + std::to_string(limit) + " listed" : "") +
+        (im.uncertain == 0 ? ""
+                           : ", +" + core::counted(im.uncertain, "uncertain dependent") +
+                                 " (--allow-heuristic follows them)");
     r.text = r.summary + "\n";
     const auto seeds = out.doc.array();
     for (const auto s : im.seeds) {
@@ -244,7 +287,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
         out.doc.push(seeds, node_json(out.doc, snap, s));
     }
     const auto items = out.doc.array();
-    for (const auto& item : im.items) {
+    for (const auto& item : im.items | std::views::take(as_count(limit))) {
         r.text += "  " + std::to_string(item.depth) + " " +
                   pad(std::string(analysis::graph::to_string(item.via)), 22) + " " +
                   node_line(snap, item.node) + (item.heuristic ? "  (uncertain)" : "") + "\n";
@@ -261,6 +304,14 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
         }
         return arr;
     };
+    const auto risk = indexer::risk(snap, im);
+    r.text += "risk: " + risk.describe() + "\n";
+    const auto risk_json = out.doc.object();
+    out.doc.set(risk_json, "level", out.doc.string(risk.level));
+    out.doc.set(risk_json, "fan_in", out.doc.integer(static_cast<std::int64_t>(risk.fan_in)));
+    out.doc.set(risk_json, "exported", out.doc.boolean(risk.exported));
+    out.doc.set(risk_json, "tests", out.doc.integer(static_cast<std::int64_t>(risk.tests)));
+    out.doc.set(out.data, "risk", risk_json);
     r.text += "files:\n";
     for (const auto& f : im.files) {
         r.text += "  " + f + "\n";
@@ -274,51 +325,34 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
     out.doc.set(out.data, "dependents", items);
     out.doc.set(out.data, "files", strings(im.files));
     out.doc.set(out.data, "tests", strings(im.tests));
-    out.doc.set(out.data, "truncated", out.doc.boolean(im.truncated));
+    set_total(out, im.items.size(), limit);
+    out.doc.set(out.data, "deeper", out.doc.boolean(im.deeper));
     out.doc.set(out.data, "uncertain", out.doc.integer(static_cast<std::int64_t>(im.uncertain)));
     return r;
 }
 
-Rendered path(const IndexSnapshot& snap, std::string_view from, std::string_view to,
-              const indexer::PathResult& result, JsonOut out) {
-    Rendered r;
-    const auto arr = out.doc.array();
-    const auto& path = result.path;
-    if (!path) {
-        r.summary = "no certain dependency path from " + std::string(from) + " to " +
-                    std::string(to) +
-                    (result.uncertain_exists
-                         ? "; one exists through heuristic edges (--allow-heuristic shows it)"
-                         : "");
-        r.text = r.summary + "\n";
-    } else {
-        r.summary = std::to_string(path->edges.size()) + " hops from " + std::string(from) +
-                    " to " + std::string(to) +
-                    (path->uncertain == 0
-                         ? ""
-                         : " (" + std::to_string(path->uncertain) + " over heuristic edges)");
-        r.text = r.summary + "\n";
-        for (std::size_t i = 0; i < path->nodes.size(); ++i) {
-            const auto node = path->nodes[i];
-            const auto item = node_json(out.doc, snap, node);
-            if (i == 0) {
-                r.text += "  " + pad("", 22) + " " + node_line(snap, node) + "\n";
-            } else {
-                const auto& e = path->edges[i - 1];
-                r.text += "  " + pad(edge_label(e), 22) + " " + node_line(snap, node) + "\n";
-                out.doc.set(item, "edge", out.doc.string(analysis::graph::to_string(e.kind)));
-                out.doc.set(item, "provenance",
-                            out.doc.string(analysis::graph::to_string(e.provenance)));
-                out.doc.set(item, "candidates", out.doc.integer(e.candidates));
-                out.doc.set(item, "certain", out.doc.boolean(indexer::certain(e)));
-            }
-            out.doc.push(arr, item);
+std::string route(const IndexSnapshot& snap, const indexer::DependencyPath& path, JsonOut out) {
+    std::string text;
+    const auto nodes = out.doc.array();
+    for (std::size_t i = 0; i < path.nodes.size(); ++i) {
+        const auto item = node_json(out.doc, snap, path.nodes[i]);
+        std::string label;
+        if (i != 0) {
+            const auto& e = path.edges[i - 1];
+            label = edge_label(e);
+            out.doc.set(item, "edge", out.doc.string(analysis::graph::to_string(e.kind)));
+            out.doc.set(item, "provenance",
+                        out.doc.string(analysis::graph::to_string(e.provenance)));
+            out.doc.set(item, "candidates", out.doc.integer(e.candidates));
+            out.doc.set(item, "certain", out.doc.boolean(indexer::certain(e)));
         }
+        text += "  " + pad(std::move(label), 22) + " " + node_line(snap, path.nodes[i]) + "\n";
+        out.doc.push(nodes, item);
     }
-    out.doc.set(out.data, "found", out.doc.boolean(path.has_value()));
-    out.doc.set(out.data, "uncertain_exists", out.doc.boolean(result.uncertain_exists));
-    out.doc.set(out.data, "path", arr);
-    return r;
+    out.doc.set(out.data, "hops", out.doc.integer(static_cast<std::int64_t>(path.edges.size())));
+    out.doc.set(out.data, "uncertain", out.doc.integer(static_cast<std::int64_t>(path.uncertain)));
+    out.doc.set(out.data, "nodes", nodes);
+    return text;
 }
 
 Rendered cycles(const std::vector<std::vector<std::string>>& cycles, JsonOut out) {
@@ -341,15 +375,17 @@ Rendered cycles(const std::vector<std::vector<std::string>>& cycles, JsonOut out
     return r;
 }
 
-Rendered path_list(std::string_view what, const std::vector<std::string>& paths, JsonOut out) {
+Rendered path_list(std::string_view what, const std::vector<std::string>& paths, std::size_t limit,
+                   JsonOut out) {
     Rendered r;
-    r.summary = std::to_string(paths.size()) + " " + std::string(what);
+    r.summary = shown_of(paths.size(), limit) + " " + std::string(what);
     const auto arr = out.doc.array();
-    for (const auto& p : paths) {
+    for (const auto& p : paths | std::views::take(as_count(limit))) {
         r.text += p + "\n";
         out.doc.push(arr, out.doc.string(p));
     }
     out.doc.set(out.data, "paths", arr);
+    set_total(out, paths.size(), limit);
     return r;
 }
 

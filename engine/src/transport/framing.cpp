@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 #include <string>
+#include <system_error>
 
 namespace ulsp::transport {
 namespace {

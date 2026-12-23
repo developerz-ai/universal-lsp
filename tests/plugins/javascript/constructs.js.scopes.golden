@@ -1,81 +1,83 @@
-import_specifier 4:27-4:40
-  bind Record @4:27
-export_specifier 8:10-8:24
-  bind help @8:20
-bind join @11:9
-bind res @11:24
-bind counter @14:5
-bind a @16:9
-bind renamed @16:15
-bind rest @16:27
-bind first @17:8
-bind third @17:17
-statement_block 24:10-26:4
-method_definition 28:3-30:4
-  bind repo @28:15
-  statement_block 28:21-30:4
-method_definition 32:3-34:4
-  statement_block 32:16-34:4
-method_definition 36:3-38:4
-  bind value @36:14
-  statement_block 36:21-38:4
-method_definition 40:3-42:4
-  statement_block 40:19-42:4
-method_definition 44:3-46:4
-  statement_block 44:13-46:4
-arrow_function 48:13-50:4
-  bind event @48:14
-  statement_block 48:24-50:4
-method_definition 52:3-54:4
-  statement_block 52:17-54:4
-method_definition 58:3-60:4
-  statement_block 58:10-60:4
-function_declaration 63:8-69:2
-  bind shapes @63:26
-  statement_block 63:34-69:2
-    function_declaration 64:3-66:4
-      bind x @64:16
-      bind y @64:19
-      statement_block 64:22-66:4
-    bind double @67:9
-    arrow_function 67:18-67:30
-      bind v @67:19
-    arrow_function 68:31-68:69
-      bind sum @68:32
-      bind s @68:37
-function_expression 71:21-74:2
-  bind id @71:42
-  statement_block 71:46-74:2
-    bind file @72:9
-generator_function_declaration 76:8-78:2
-  statement_block 76:24-78:2
-function_declaration 80:1-82:2
-  bind name @80:17
-  statement_block 80:23-82:2
-function_expression 84:26-86:2
-  statement_block 84:38-86:2
-arrow_function 88:17-88:43
-  bind name @88:18
-arrow_function 90:14-90:39
-method_definition 92:3-94:4
-  statement_block 92:12-94:4
-arrow_function 95:10-95:23
-function_expression 97:14-97:28
-  statement_block 97:26-97:28
-function_expression 101:24-101:43
-  statement_block 101:41-101:43
-arrow_function 102:17-102:42
-function_expression 104:2-106:2
-  statement_block 104:18-106:2
-for_in_statement 108:8-114:2
-  bind item @108:19
-  statement_block 108:33-114:2
-    statement_block 109:7-111:4
-    catch_clause 111:5-113:4
-      bind error @111:12
-      statement_block 111:19-113:4
-bind store @117:12
-bind skip @118:16
-bind others @118:25
-bind head @119:8
-bind tail @119:17
+program 1:1-120:1
+  import_specifier 4:27-4:40
+    bind Record @4:27
+  export_specifier 8:10-8:24
+    bind help @8:20
+  bind join @11:9 <- 102:27
+  bind res @11:24 <- 102:23
+  bind a @16:9 <- 96:17
+  bind renamed @16:15 <- 95:16
+  bind rest @16:27 <- 108:27
+  bind first @17:8 <- 77:9 119:26
+  bind third @17:17 <- 93:12 119:33
+  statement_block 24:10-26:4
+  method_definition 28:3-30:4
+    bind repo @28:15 <- 29:17
+    statement_block 28:21-30:4
+  method_definition 32:3-34:4
+    statement_block 32:16-34:4
+  method_definition 36:3-38:4
+    bind value @36:14 <- 37:20
+    statement_block 36:21-38:4
+  method_definition 40:3-42:4
+    statement_block 40:19-42:4
+  method_definition 44:3-46:4
+    statement_block 44:13-46:4
+  arrow_function 48:13-50:4
+    bind event @48:14
+    statement_block 48:24-50:4
+  method_definition 52:3-54:4
+    statement_block 52:17-54:4
+  method_definition 58:3-60:4
+    statement_block 58:10-60:4
+  function_declaration 63:8-69:2
+    bind shapes @63:26 <- 68:10
+    statement_block 63:34-69:2
+      function_declaration 64:3-66:4
+        bind x @64:16 <- 65:12
+        bind y @64:19 <- 65:16
+        statement_block 64:22-66:4
+      bind double @67:9 <- 68:52
+      arrow_function 67:18-67:30
+        bind v @67:19 <- 67:25
+      arrow_function 68:31-68:69
+        bind sum @68:32 <- 68:47
+        bind s @68:37 <- 68:59
+  function_expression 71:21-74:2
+    bind named @71:36
+    bind id @71:42 <- 72:40
+    statement_block 71:46-74:2
+      bind file @72:9 <- 73:37
+  generator_function_declaration 76:8-78:2
+    statement_block 76:24-78:2
+  function_declaration 80:1-82:2
+    bind name @80:17 <- 81:15
+    statement_block 80:23-82:2
+  function_expression 84:26-86:2
+    statement_block 84:38-86:2
+  arrow_function 88:17-88:43
+    bind name @88:18 <- 88:38
+  arrow_function 90:14-90:39
+  method_definition 92:3-94:4
+    statement_block 92:12-94:4
+  arrow_function 95:10-95:23
+  function_expression 97:14-97:28
+    statement_block 97:26-97:28
+  function_expression 101:24-101:43
+    bind extra @101:33
+    statement_block 101:41-101:43
+  arrow_function 102:17-102:42
+  function_expression 104:2-106:2
+    bind iife @104:11
+    statement_block 104:18-106:2
+  for_in_statement 108:8-114:2
+    bind item @108:19 <- 110:10
+    statement_block 108:33-114:2
+      statement_block 109:7-111:4
+      catch_clause 111:5-113:4
+        bind error @111:12 <- 112:19
+        statement_block 111:19-113:4
+  bind skip @118:16
+  bind others @118:25
+  bind head @119:8
+  bind tail @119:17

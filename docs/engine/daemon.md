@@ -26,7 +26,7 @@ with `LockFileEx` before launching the same executable detached.
 
 The daemon holds the instance lock until it stops listening, so a second one exits at once; 16
 shims started together start exactly one daemon (`engine_daemon_spawn_race_test`).
-`spawn.cpp` is the product's only spawn site, pinned in
+`spawn.cpp` starts the only process a serving ulsp ever starts, itself; it is pinned in
 `scripts/lint/no-subprocess-allowlist.ts`.
 
 On POSIX the runtime directory holds three entries per UID — `<uid>.sock`, `<uid>.lock`,
@@ -48,28 +48,69 @@ instance lock **before** replying; the shim spawns a daemon of its own version, 
 the old one serves its own sessions until they end, then exits. The editor sees an
 ordinary server start.
 
-| Lifecycle       | Behaviour                                                                                                      |
-| --------------- | -------------------------------------------------------------------------------------------------------------- |
-| SIGTERM, `stop` | Stop listening, answer what is in flight, close every session, checkpoint, exit 0.                             |
-| idle            | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT_MS` (default 30 min, `0` never): exit 0.     |
-| kill -9         | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                     |
-| cache sweep     | At start, then on a session arriving once a day has passed: unused caches go ([cache.md](cache.md#hygiene)).   |
-| logs            | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`). No file outside cache and runtime dir.    |
-| crash           | `<cache base>/crashes/crash-<time>-<pid>.txt`, then dies of its signal ([crash-reports.md](crash-reports.md)). |
+The daemon ends a session with a NUL byte and the exit code runner mode would have ended with
+(`encode_ending`), which the shim takes for its own: 1 for an LSP client that left without
+`shutdown`. JSON has no NUL in it, so the shim holds back nothing to look for one. A stream that
+ends without it is a daemon that died, or [left](#how-it-stops), under the session: the shim says
+so on stderr and exits 4. Only equal versions get past the first line, so this part of the
+protocol may change with any release.
+
+| Lifecycle        | Behaviour                                                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SIGTERM, `stop`  | Stop listening, answer what is in flight, close every session, checkpoint, exit 0: [within 18 s](#how-it-stops), whatever hangs.                                                                 |
+| idle             | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT` (default 30 min, `0` never): exit 0.                                                                                          |
+| kill -9          | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                                                                                                       |
+| cache sweep      | At start, then on a session arriving once a day has passed: unused caches go ([cache.md](cache.md#hygiene)).                                                                                     |
+| logs             | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`), and [never in the way](#a-full-disk). No file outside cache and runtime dir.                                                |
+| a failed request | Is that request's: it is logged, the client is told or its connection closed, the other sessions go on (`engine/src/daemon/event_loop.hpp`). `daemon status` answers `could not answer`, exit 4. |
+| crash            | `<cache base>/crashes/crash-<time>-<pid>.txt`, then dies of its signal ([crash-reports.md](crash-reports.md)).                                                                                   |
 
 `ulsp daemon status` prints every workspace; `ulsp daemon stats` the footprint (threads,
 anon/mapped RSS, context switches, loaded workspaces, `at_rest`); `ulsp daemon stop`
 drains.
+
+### How it stops
+
+A drain waits twice, for at most 9 s each: for the answers in flight, then for the workspaces
+to checkpoint and give their cache's `writer.lock` back. Another SIGTERM or `stop` ends the wait
+it is in; a handoff has no first wait, its sessions stay as long as they like. When the first
+wait is over, the sessions that are left are closed without their answers. When the second one
+is, the process exits with whatever still runs in it, and still 0: it did stop.
+
+A thread in a disk that no longer answers (a dead NFS or FUSE mount) does not come back, and
+neither does a client that never reads what it is sent. Without an end to the waiting, one of them
+kept a daemon that no longer listened, and the locks of every workspace it had: its successor
+could only read those caches. So each workspace is unloaded on its own thread, and one that hangs
+keeps no other's lock. That comes before the exit, not with it: a thread the kernel cannot
+interrupt keeps an exiting process, and what it had locked, until its disk answers, after
+`kill -9` as well. A checkpoint that is cut off costs its work and nothing else.
+
+9 s is over the 8 s a tool call may take, and twice that is under what a service manager waits
+before it kills (launchd 20 s, `ulsp.service` 30 s).
+
+### A full disk
+
+It costs log lines, and nothing else. A record `daemon.log` does not take goes to stderr and is
+counted (`log_records_lost` in `daemon status`, once there is one); the next record opens the
+file again, and the first that fits comes after one that says how many are missing.
 
 ## Workspaces: lazy, independent, budgeted
 
 - **Created by the first request that names a root** — MCP `projectPath` (default:
   the client's cwd), LSP `workspaceFolders` on the first request. No `init` needed.
   The realpath is the key; sessions on one root share one workspace.
-- **One host per workspace**: its own thread, its own background pool (threads at
-  background priority), its own index — all three only while loaded: a cold or evicted
+- **One host per workspace**: its own thread, its own two pools (bulk work at background
+  priority, what a request waits for at normal: [concurrency.md](concurrency.md)), its own
+  index — all only while loaded: a cold or evicted
   host has no thread. No lock is shared between workspaces; the
-  registry's mutex guards its map only.
+  registry's mutex guards its map only, never the making of a workspace, which reads the
+  disk.
+- **Live as soon as it is loaded.** The cache answers at once; what integrates an edit, the
+  graph and the resolver, is restored behind that answer, so a save does not wait for it once
+  a few seconds have passed ([what still does](performance.md#known-limits)). It takes memory
+  a workspace that is only read would not need (450k symbols: 41 MB of heap for the answers,
+  560 MB live), which the memory budget counts. A reader of another process's cache goes live
+  at its first own edit only.
 - **Demand indexing.** A request integrates the files it needs first: named paths,
   files whose name or content holds a query token, then their imports two hops deep.
   The rest integrates in priority-ordered chunks (doubling from 64 to 2048 files), each
@@ -82,11 +123,11 @@ drains.
   goes first: background work gives its slot back at its next chunk. It waits in line on
   its client's thread, never on the host's, and leaves the line when its time is up: the
   workspace keeps answering others meanwhile.
-- **Idle offload.** A workspace no client request used for `ULSP_WORKSPACE_IDLE_MS`
+- **Idle offload.** A workspace no client request used for `ULSP_WORKSPACE_IDLE`
   (default 1 h) is unloaded with its sessions still attached
   ([below](#idle-offload)).
 - **Grace and budget.** A workspace with no session is evicted after
-  `ULSP_WORKSPACE_GRACE_MS` (default 10 min). Over `ULSP_MEMORY_BUDGET` (default
+  `ULSP_WORKSPACE_GRACE` (default 10 min). Over `ULSP_MEMORY_BUDGET` (default
   `min(25 % RAM, 4 GiB)`), the least recently used — idle ones first — checkpoints
   and drops its heap; its next request reloads warm from the cache. `status` reports
   anonymous and mapped RSS apart.
@@ -107,7 +148,7 @@ changed meanwhile (more than 256 changed files: the ones the request needs first
 | Open and unsaved documents | They do not hold the workspace: buffers live in the LSP session, not in the index. They stay, unsaved text included, and win over the disk as before. Which files are open is told to the reloaded index again.                                                                                                                                                                                                                                                                                                                  |
 | A request at the deadline  | The unload runs on the host's thread, between requests, and is called off if a request began or ended after it was decided. A request already answered keeps its immutable snapshot.                                                                                                                                                                                                                                                                                                                                             |
 | LSP requests               | Only a first load is answered around (from the open documents). An evicted folder is waited for, up to the 8 s answer deadline; a reload slower than that answers from the cached state until it has caught up (MCP marks the answer `partial`). Before the cache is read and the disk walked there is no state to answer from: MCP says the workspace is still loading and to retry, LSP answers from the open documents. Opening, editing or saving a document starts the reload early. The same after an eviction for memory. |
-| Handles                    | A `#handle` is a hash of the symbol's key: the same symbol after the reload, or not found.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Handles                    | A `#handle` is a hash of the symbol's key: the same symbol after the reload, or not found ([ADR 0009](../architecture/decisions/0009-symbol-key-and-wire-identity.md)).                                                                                                                                                                                                                                                                                                                                                          |
 | Epochs                     | Never reused in a process: a reload starts at the epoch the cache holds, or past the last one published when the cache does not hold that state. `changes_since` an epoch from before answers `no change history`.                                                                                                                                                                                                                                                                                                               |
 | No session left            | Evicted after the shorter of the 10 min grace and the idle time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Memory budget              | Independent: over budget, least recent use decides, whatever the idle time.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -120,12 +161,14 @@ directory, the process holding `flock(writer.lock)` writes checkpoints; every ot
 is a reader: it never writes, integrates only what its own requests need, reloads
 when the checkpoint's identity changes (inotify on the cache dir, stat otherwise),
 and takes the lock over when the writer exits — however it exits. A draining old
-daemon beside its replacement is the same case, with one difference: its checkpoints
-are in its own version's format, which the new binary refuses. A reader whose cache was
-refused indexes on its own instead of waiting for them, does not reopen the ones that
-follow, and when the old daemon leaves writes from the index it built
-(`unreadable_writer_test.cpp`). Before, it held what its requests had pulled in, 47 of
-2,737 files in the soak, for as long as an old session lived.
+daemon beside its replacement is not this case: another version, or another cache format,
+has a cache directory and a `writer.lock` of its own ([cache.md](cache.md)).
+
+A checkpoint the reader refuses all the same (damaged, or not what its number says) is not
+waited for: the reader indexes on its own, does not reopen the ones that follow, and writes
+from the index it built when the writer leaves (`unreadable_writer_test.cpp`). Before, it
+held what its requests had pulled in, 47 of 2,737 files in the soak, for as long as an old
+session lived.
 
 ## Scheduling: FIFO, per workspace
 
@@ -147,6 +190,15 @@ worker per core), queued per workspace ([ADR 0023](../architecture/decisions/002
 - **FIFO within a workspace.** No priority classes, no per-session shares. One
   document's messages (`didChange`, then the hover that needs it) never run two at
   once and start in arrival order, on whichever worker is free.
+
+One I/O thread reads and writes for every session, so nothing a session does may hold it:
+an editor's folders are opened on a worker, after `initialize` is answered
+([lsp.md](lsp.md#workspace-folders)), and a session whose client left while a worker still
+runs for it, or the thread that publishes its diagnostics, is kept (`stats` counts it) until
+that is back, without anyone waiting but [a drain](#how-it-stops), and that not for long.
+`engine_daemon_server_test` holds all of it against a workspace whose disk does not answer. The
+cap is per workspace: editors on enough different workspaces of one such disk still take
+every worker.
 
 A request that waits for its workspace (a load, demand indexing, a reload, `settle`)
 still waits on its worker, up to the 8 s answer deadline; the cap is what keeps those
@@ -191,10 +243,10 @@ else:
   `mi_collect(true)` (mimalloc, the release allocator) and `malloc_trim(0)` (glibc).
   The release allocator runs without transparent huge pages (`cli/CMakeLists.txt`): a
   freed page inside one stays resident.
-- **Background work yields.** Background pool threads run at nice +10 relative to the
+- **Bulk work yields.** The bulk pool's threads run at nice +10 relative to the
   daemon (capped at 19) and I/O best-effort level 7, on any init system. Not
-  `SCHED_IDLE` and not the idle I/O class: demand indexing for a waiting request runs on
-  that pool, and under a build on every core those classes would starve it. On macOS they
+  `SCHED_IDLE` and not the idle I/O class: a large change a request waits for is extracted
+  on that pool, and under a build on every core those classes would starve it. On macOS they
   take the lowest place in the default QoS class, for the same reason: `PRIO_DARWIN_BG`
   and the utility class make every disk read wait (85 ms, 40 ms on a disk the kernel does
   not know for an SSD) while another program reads, and the launchd plist names neither

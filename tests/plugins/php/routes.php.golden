@@ -9,13 +9,18 @@ def route GET /welcome @9:12-9:35 name@9:13-9:23 sig="Route::view('/welcome', 'w
 def route ANY /old @10:16-10:32 name@10:17-10:23 sig="Route::redirect('/old', '/new');"
 ref import UserController @3:26-3:40 recv=App\Http\Controllers
 ref import Route @4:32-4:37 recv=Illuminate\Support\Facades
+ref type Route @6:1-6:6
 ref call get @6:8-6:11 recv=Route
 ref type UserController @6:28-6:42 in=GET /users/{id}
+ref type Route @7:1-7:6
 ref call post @7:8-7:12 recv=Route
 ref type UserController @7:24-7:38 in=POST /users
+ref type Route @8:1-8:6
 ref call match @8:8-8:13 recv=Route
 ref type UserController @8:49-8:63 in=GET|POST /users/search
+ref type Route @9:1-9:6
 ref call view @9:8-9:12 recv=Route
+ref type Route @10:1-10:6
 ref call redirect @10:8-10:16 recv=Route
 import "App\\Http\\Controllers\\UserController" @3:5-3:40 names=UserController
 import "Illuminate\\Support\\Facades\\Route" @4:5-4:37 names=Route

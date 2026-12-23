@@ -1,6 +1,8 @@
 #include "engine/workspace/workspace.hpp"
 
+#include "engine/core/beneath.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
@@ -51,6 +53,18 @@ std::string mebibytes(std::uint64_t bytes) {
     constexpr std::uint64_t mib = std::uint64_t{1} << 20;
     const std::uint64_t tenths = (bytes / mib * 10) + ((bytes % mib * 10 + mib - 1) / mib);
     return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " MiB";
+}
+
+/// What the path is now; nullopt when it is gone, also when a directory on the
+/// way became a link: an event can still name what was below it, and its layer of
+/// ignore rules is still there, but the path leads to somebody else's file.
+core::Result<std::optional<detail::PathInfo>> stat_beneath(const fs::path& root,
+                                                           const std::string& path) {
+    const fs::path relative = core::path_from_utf8(path);
+    if (!core::stays_beneath(root, relative)) {
+        return std::optional<detail::PathInfo>();
+    }
+    return detail::stat_path(root / relative);
 }
 
 void throw_if_stopped(const std::stop_token& stop) {
@@ -110,6 +124,7 @@ void Workspace::pump(std::chrono::milliseconds max_wait) {
     }
     if (const auto batch = debouncer_.take_due()) {
         commit(*batch);
+        follow_git_index();
     }
 }
 
@@ -125,6 +140,7 @@ SettleResult Workspace::settle(std::optional<Epoch> since) {
     if (const auto batch = debouncer_.flush()) {
         commit(*batch);
     }
+    follow_git_index(); // a `git add` alone is no event of the workspace's
     return log_.since(from);
 }
 
@@ -188,18 +204,28 @@ void Workspace::commit(const watch::Batch& batch) {
     } else {
         for (const std::string& dir : scan.subtrees) {
             const IgnoreLayer* parent = ignores_->layer_for_dir(prefix_ + parent_dir(dir));
-            const auto info = detail::stat_path(root_ / dir);
+            const auto info = stat_beneath(root_, dir.substr(0, dir.size() - 1));
             const bool present = parent != nullptr && info && info.value() &&
                                  info.value()->kind == detail::EntryKind::directory;
-            if (!present ||
-                config_.ignores(parent, prefix_ + dir.substr(0, dir.size() - 1), true)) {
-                forget_skipped(dir.substr(0, dir.size() - 1));
+            const std::string path = dir.substr(0, dir.size() - 1);
+            if (present) {
+                scan.gone.insert(path); // the file that was there before the directory
+            }
+            const Verdict verdict = present
+                                        ? config_.verdict(parent, tracked_, prefix_ + path, true)
+                                        : Verdict::ignored;
+            forget_left_out(path);
+            if (verdict == Verdict::left_out) {
+                note_left_out(dir);
+            }
+            if (verdict == Verdict::left_out || verdict == Verdict::ignored) {
+                forget_skipped(path);
                 for (const core::FileId id : table_.live_under(dir)) {
                     scan.gone.insert(table_.path(id));
                 }
                 continue;
             }
-            walk_into(dir, parent, scan);
+            walk_into(dir, parent, scan, verdict == Verdict::take_tracked);
         }
     }
 
@@ -235,7 +261,7 @@ void Workspace::commit(const watch::Batch& batch) {
     for (std::size_t i = 0; i < paths.size(); ++i) {
         const std::string& path = paths[i];
         if (!reads[i].content) {
-            const auto info = detail::stat_path(root_ / core::path_from_utf8(path));
+            const auto info = stat_beneath(root_, path);
             if (info && !info.value()) {
                 scan.gone.insert(path); // vanished between stat and read
             } else {
@@ -253,7 +279,7 @@ void Workspace::commit(const watch::Batch& batch) {
             drop_skip(it);
         }
         std::uint8_t flags = 0;
-        if (depth_for_size(stat.size) == IndexDepth::file_only || reads[i].content->generated) {
+        if (depth_for_size(stat.size) == IndexDepth::file_only || reads[i].content->minified) {
             flags |= file_node_only;
         }
         if (config_.deprioritized(git_path)) {
@@ -287,7 +313,7 @@ void Workspace::commit(const watch::Batch& batch) {
 }
 
 void Workspace::check_path(const std::string& path, Scan& scan) {
-    const auto info = detail::stat_path(root_ / core::path_from_utf8(path));
+    const auto info = stat_beneath(root_, path);
     if (!info) {
         report({{path, info.error().problem()}});
         return;
@@ -295,6 +321,7 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     const std::optional<detail::PathInfo>& present = info.value();
     if (!present) {
         forget_skipped(path);
+        forget_left_out(path);
         scan.gone.insert(path);
         for (const core::FileId id : table_.live_under(path + "/")) {
             scan.gone.insert(table_.path(id)); // a removed directory (backends that cannot tell)
@@ -307,9 +334,14 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     }
     const IgnoreLayer* layer = ignores_->layer_for_dir(prefix_ + parent_dir(path));
     const std::string git_path = prefix_ + path;
-    const bool ignored = layer == nullptr || present->kind != detail::EntryKind::file ||
-                         config_.ignores(layer, git_path, false) || !config_.wants_file(git_path);
-    if (ignored) {
+    const Verdict verdict = layer == nullptr || present->kind != detail::EntryKind::file
+                                ? Verdict::ignored
+                                : config_.verdict(layer, tracked_, git_path, false);
+    forget_left_out(path);
+    if (verdict == Verdict::left_out) {
+        note_left_out(path);
+    }
+    if (verdict != Verdict::take || !config_.wants_file(git_path) || core::has_control(path)) {
         forget_skipped(path);
         scan.gone.insert(path);
         return;
@@ -317,7 +349,8 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     scan.candidates.insert_or_assign(path, present->stat);
 }
 
-void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan) {
+void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan,
+                          bool tracked_only) {
     // Watch, then list: a file created in between is listed or reported, never
     // neither. The walk calls this from pool threads; the watcher has one owner.
     std::mutex watching;
@@ -328,7 +361,9 @@ void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Sca
             over_limit = std::string(listed);
         }
     };
-    WalkResult result = walk(WalkSpec{root_, prefix_, dir, parent, &config_, watch}, pool_, stop_);
+    WalkResult result =
+        walk(WalkSpec{root_, prefix_, dir, parent, &config_, &tracked_, tracked_only, watch}, pool_,
+             stop_);
     if (over_limit && !status_.watch_limit_reached) {
         status_.watch_limit_reached = true;
         next_degraded_rescan_ = clock_.now() + degraded_rescan_interval;
@@ -349,8 +384,12 @@ void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Sca
     }
     // `dir` is a directory now: a skip record at its own path is of a file
     // that was replaced, and one below it stays only if the walk listed it.
-    forget_skipped(
-        dir.empty() ? std::string_view() : std::string_view(dir).substr(0, dir.size() - 1), &scan);
+    const std::string_view path =
+        dir.empty() ? std::string_view() : std::string_view(dir).substr(0, dir.size() - 1);
+    forget_skipped(path, &scan);
+    forget_left_out(path);
+    std::ranges::for_each(result.left_out,
+                          [this](std::string& entry) { note_left_out(std::move(entry)); });
     for (const core::FileId id : table_.live_under(dir)) {
         if (!scan.candidates.contains(table_.path(id))) {
             scan.gone.insert(table_.path(id));
@@ -402,25 +441,6 @@ std::string_view Workspace::lost_events_advice() noexcept {
 void Workspace::lost_events(std::string what) {
     ++status_.overflows;
     degrade(std::move(what) + ". If it recurs: " + std::string(lost_events_advice()));
-}
-
-void Workspace::rebuild_ignores() {
-    auto tree = std::make_unique<IgnoreTree>();
-    const IgnoreLayer* top = git_ ? load_base_layers(*tree, *git_, git_env_)
-                                  : tree->adopt(std::make_unique<IgnoreLayer>());
-    // `.gitignore` files between the git root and the workspace root apply too.
-    for (std::size_t slash = 0; git_ && slash < prefix_.size(); ++slash) {
-        if (slash != 0 && prefix_[slash - 1] != '/') {
-            continue;
-        }
-        const std::string dir = prefix_.substr(0, slash);
-        if (auto text = read_text_if_exists(git_->work_root / dir / ".gitignore")) {
-            top = tree->adopt(
-                std::make_unique<IgnoreLayer>(IgnoreLayer{top, IgnoreRules::parse(*text, dir)}));
-        }
-    }
-    ignores_ = std::move(tree);
-    above_root_ = top;
 }
 
 void Workspace::degrade(std::string reason) {

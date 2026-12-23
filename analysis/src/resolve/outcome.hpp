@@ -1,0 +1,99 @@
+// What a lookup answers (Outcome), and what it may land on: the kinds a reference's
+// context accepts, and the names a file exports beyond its own.
+#ifndef ULSP_ANALYSIS_SRC_RESOLVE_OUTCOME_HPP
+#define ULSP_ANALYSIS_SRC_RESOLVE_OUTCOME_HPP
+
+#include "analysis/extract/file_facts.hpp"
+#include "analysis/graph/vocabulary.hpp"
+#include "analysis/resolve/types.hpp"
+#include "workspace.hpp"
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+
+/// A reference's Tier 3 receiver type (FileFacts `receiver_type`).
+struct TypeHint {
+    extract::TypeVia via = extract::TypeVia::none;
+    std::string_view text;
+};
+
+/// A type name as spelled in `file`, inside `enclosing`.
+struct TypeIn {
+    std::string_view type;
+    FileId file = 0;
+    std::uint32_t enclosing = extract::kNone;
+    /// Byte offset it is read at; kNone: where `enclosing` starts.
+    std::uint32_t at = extract::kNone;
+    /// The class itself: its static members, not an instance's.
+    bool itself = false;
+};
+
+struct Outcome {
+    enum class Kind : std::uint8_t { none, resolved, candidates, parked, over_cap, external };
+
+    Kind kind = Kind::none;
+    graph::Provenance provenance = graph::Provenance::resolved;
+    std::vector<SymRef> targets;
+    std::uint32_t count = 0;
+
+    static Outcome of(std::vector<SymRef> targets, graph::Provenance certain);
+
+    /// Nothing the index has, and nothing further out may answer.
+    static Outcome park() {
+        Outcome o;
+        o.kind = Kind::parked;
+        return o;
+    }
+
+    bool found() const noexcept { return kind == Kind::resolved || kind == Kind::candidates; }
+
+    bool certain() const noexcept { return kind == Kind::resolved; }
+
+    /// A certain target becomes the one candidate: the evidence is incomplete.
+    void demote();
+};
+
+/// Declared directly in a C++ namespace body.
+bool in_namespace(const extract::FileFacts& facts, std::uint32_t def);
+
+/// The definition whose body shows `def` by its bare name: its parent; the one around
+/// its type for a constructor of Haskell, OCaml or Elm. `kNone` is the whole file.
+std::uint32_t seen_in(const extract::FileFacts& facts, std::uint32_t def);
+
+/// Which definition kinds a reference context can land on.
+bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
+
+/// The same for a name C or C++ looks up in a scope. A function pointer or an
+/// object is called through; a macro is in no scope (CppLookup::macro).
+bool cpp_accepts(extract::RefContext context, extract::DefKind kind) noexcept;
+
+/// A variable, a constant or a field, which may hold a function; an enum's member does not.
+[[nodiscard]] bool may_hold_function(extract::DefKind kind) noexcept;
+/// A variable of the language may hold a function, and `f()` calls what it holds.
+[[nodiscard]] bool holds_functions(std::string_view language) noexcept;
+/// Outside its type an enum's member is named through it (`Color.red`), as C's are not.
+[[nodiscard]] bool names_constants_whole(std::string_view language) noexcept;
+
+/// C and C++, which share headers, scopes and the preprocessor.
+inline bool c_family(std::string_view language) noexcept {
+    return language == "c" || language == "cpp";
+}
+
+/// `facts`' re-export statements (spec and names), in order: a change to
+/// them is a change to the file's export surface.
+std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFacts& facts);
+
+/// Every name `facts` (the file `importer`) re-exports: the names a
+/// `export { a } from` lists, every export of an `export * from` target
+/// (transitively). A lookup of one of them through this file depends on its
+/// re-export statements; the reverse index re-resolves those lookups by name.
+void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
+                      const extract::FileFacts& facts, FlatSet<Sid>& out);
+
+} // namespace ulsp::analysis::resolve
+
+#endif // ULSP_ANALYSIS_SRC_RESOLVE_OUTCOME_HPP

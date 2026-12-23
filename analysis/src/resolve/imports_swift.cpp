@@ -183,7 +183,7 @@ Lookup::Reach Lookup::swift_sees(SymRef ref) const {
         // A protocol's requirements and an enum's cases are as visible as it is.
         if (visibility == extract::Visibility::unspecified && parent != extract::kNone &&
             (defs.kind[parent] == extract::DefKind::interface ||
-             defs.kind[def] == extract::DefKind::constant)) {
+             defs.kind[def] == extract::DefKind::enum_member)) {
             continue;
         }
         // `public extension` gives its members its own level: the facts do not say.
@@ -249,8 +249,8 @@ Outcome Lookup::swift_module(Sid name, extract::RefContext context) {
     std::vector<SymRef> found;
     for (const auto& e : entries) {
         ++ws_.candidates_examined;
-        if (e.family != self_.family || !reachable(e) || member_kind(e.kind) ||
-            !accepts(context, e.kind)) {
+        if (e.family != self_.family || !reachable(e) ||
+            is_member(rec(e.ref.file).surface(), e.ref.def) || !accepts(context, e.kind)) {
             continue;
         }
         const auto& target = rec(e.ref.file);

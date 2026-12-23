@@ -5,8 +5,9 @@
  * conventional-commit parser. A body the parser refuses (a word followed by an unclosed `(`,
  * as in "`official_language(`, …") throws, and release-please drops the WHOLE commit
  * with a debug log: no changelog entry, no version bump, nothing red. #391 shipped that
- * way and needed a BEGIN_COMMIT_OVERRIDE after the merge. So the PR-title workflow runs
- * this on the title and body the squash will use, and fails with the line to change.
+ * way and needed a BEGIN_COMMIT_OVERRIDE after the merge. Of the `BREAKING CHANGE:` footers of
+ * one commit it keeps one, as quietly. So the PR-title workflow runs this on the title and body
+ * the squash will use, and fails with the line to change.
  *
  * What it reads is release-please 17.6.0's `parseConventionalCommits` (build/src/commit.js:
  * preprocessCommitMessage, splitMessages, then @conventional-commits/parser), ported: the
@@ -14,9 +15,15 @@
  * this file; bumping it means re-reading that source.
  *
  *   PR_TITLE=… PR_BODY=… bun run scripts/release/commit-message.ts
+ *   bun run scripts/release/commit-message.ts --breaking origin/main..HEAD
+ *
+ * The second prints the breaking commits of a branch as the body has to say them: a squash
+ * leaves nothing else of them.
  */
 import { parser } from '@conventional-commits/parser';
 
+import { cli } from '../lib/cli.ts';
+import { run } from '../lib/cmd.ts';
 import { fail, ok } from '../lib/log.ts';
 
 const TYPES = 'feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert';
@@ -63,13 +70,63 @@ export function unparsed(title: string, body: string): string[] {
   return problems;
 }
 
+const BREAKING = /^BREAKING[ -]CHANGE: /;
+
+/** One problem per message with more breaking changes than release-please keeps of one: one. */
+export function lostBreaking(title: string, body: string): string[] {
+  return releaseMessages(title, body).flatMap((message) => {
+    const lines = message.split(/\r?\n/);
+    const count = lines.filter((line) => BREAKING.test(line)).length;
+    if (count < 2) return [];
+    return [
+      `the commit "${lines.find(Boolean)}" has ${count} BREAKING CHANGE footers, and the changelog keeps one of a commit.` +
+        '\n  Give each its own: a paragraph `feat(scope): what`, without a `!`, then the paragraph `BREAKING CHANGE: …`.' +
+        '\n  `bun run scripts/release/commit-message.ts --breaking origin/main..HEAD` writes them.',
+    ];
+  });
+}
+
+/**
+ * Of these commit messages the breaking ones, each as a commit in a pull request's body: its
+ * subject, without the `!` that splitMessages does not know, and what breaks.
+ */
+export function breakingCommits(messages: string[]): string[] {
+  return messages.flatMap((message) => {
+    const [subject = '', ...lines] = message.trim().split('\n');
+    const header = /^(\w+(?:\([^)]*\))?)(!?): (.+)$/.exec(subject);
+    const at = lines.findIndex((line) => BREAKING.test(line));
+    if (!header || (at < 0 && header[2] === '')) return [];
+    // To its paragraph's end, or the next footer.
+    const after = lines.slice(at + 1);
+    const end = after.findIndex((line) => line === '' || /^[\w-]+: /.test(line));
+    const said =
+      at < 0
+        ? `BREAKING CHANGE: ${header[3]}`
+        : [lines[at], ...after.slice(0, end < 0 ? undefined : end)].join('\n');
+    return [`${header[1]}: ${header[3]}\n\n${said}`];
+  });
+}
+
 if (import.meta.main) {
+  const { values } = cli({
+    usage: 'PR_TITLE=… PR_BODY=… bun run scripts/release/commit-message.ts [--breaking <range>]',
+    about: "Does release-please read a squash commit whole? Or: a branch's breaking commits.",
+    valued: ['--breaking'],
+  });
+  const range = values['--breaking'];
+  if (range !== undefined) {
+    const log = await run(['git', 'log', '--reverse', '--no-merges', '-z', '--format=%B', range]);
+    if (log.code !== 0) throw new Error(`git log ${range}: ${log.stderr.trim()}`);
+    console.log(breakingCommits(log.stdout.split('\0')).join('\n\n'));
+    process.exit(0);
+  }
   const title = process.env.PR_TITLE;
   if (!title) {
     fail('commit-message: PR_TITLE is required (PR_BODY may be empty)');
     process.exit(2);
   }
-  const problems = unparsed(title, process.env.PR_BODY ?? '');
+  const body = process.env.PR_BODY ?? '';
+  const problems = [...unparsed(title, body), ...lostBreaking(title, body)];
   for (const problem of problems) fail(problem);
   if (problems.length > 0) process.exit(1);
   ok('the squash commit parses as release-please reads it');

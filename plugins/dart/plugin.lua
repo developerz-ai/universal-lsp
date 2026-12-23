@@ -1,4 +1,4 @@
--- The official Dart plugin. Level: T1+tags (ADR 0005): highlights, folds,
+-- The official Dart plugin. Tier: syntax (ADR 0005): highlights, folds,
 -- outline, and definitions/references from queries/tags.scm (rewritten from
 -- the grammar's tags.scm). A relative import (`import 'src/x.dart'`) resolves
 -- below; `dart:` and `package:` URIs name libraries and stay unresolved.
@@ -6,7 +6,7 @@
 return {
   name = "dart",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Dart (Flutter)",
 
   languages = {
@@ -24,26 +24,15 @@ return {
   },
 
   -- A bare `helper()` in a method is `this.helper()`.
-  receivers = { implicit_self = true, unseen_names = "candidates" },
+  receivers = { constructors = { "@type" }, implicit_self = true, unseen_names = "candidates" },
 
   extraction = { name_visibility = "underscore_is_private" },
 
   imports = {
-    nodes = { "library_import", "library_export" },
     resolvers = {
       { kind = "relative", suffixes = { ".dart" } },
     },
   },
 
-  -- package:test / flutter_test.
-  test_markers = {
-    files = { "test/**/*_test.dart", "integration_test/**/*_test.dart" },
-    calls = { "group", "test", "testWidgets" },
-  },
-
   entrypoints = { files = { "lib/main.dart", "bin/*.dart" }, functions = { "main" } },
-
-  string_literals = {
-    { kind = "env_var", calls = { "Platform.environment" } },
-  },
 }

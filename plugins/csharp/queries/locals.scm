@@ -26,9 +26,13 @@
   (query_expression)
 ] @local.scope
 
-(parameter name: (identifier) @local.definition)
+; `Sum(items: all)`: callers may spell a parameter too.
+((parameter name: (identifier) @local.definition) (#set! local.labelled))
+; `record Point(int X)`: a property of the record too.
+((record_declaration (parameter_list (parameter name: (identifier) @local.definition)))
+  (#set! local.member))
 ; `params Shape[] rest`: the grammar puts its name on the list itself.
-(parameter_list name: (identifier) @local.definition)
+((parameter_list name: (identifier) @local.definition) (#set! local.labelled))
 ; `var (side, name) = square;`
 (tuple_pattern name: (identifier) @local.definition)
 (local_declaration_statement
@@ -53,3 +57,17 @@
 
 ; A name used as a value: never a member's (`user.Id`), a type's or a label's.
 (lvalue_expression) @local.reference
+(assignment_expression left: (identifier) @local.reference.write)
+(postfix_unary_expression (identifier) @local.reference.write ["++" "--"])
+(prefix_unary_expression ["++" "--"] (identifier) @local.reference.write)
+; `new Point { X = x }`, `point with { X = x }`.
+(initializer_expression (assignment_expression left: (identifier) @local.member))
+(with_initializer . (identifier) @local.member)
+; `new { total }` and `var pair = (left, right)` name a member after the variable.
+(anonymous_object_creation_expression (identifier) @local.member . "=")
+((anonymous_object_creation_expression (identifier) @local.reference . ["," "}"])
+  (#set! local.rename "{old} = {new}"))
+((variable_declarator
+  name: (identifier) (tuple_expression (argument . (identifier) @local.reference .)))
+  (#set! local.rename "{old}: {new}"))
+(argument name: (identifier) @local.label)

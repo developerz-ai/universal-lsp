@@ -13,9 +13,12 @@
 # The contract, each step refusing on failure: the tarball's sha256 must match its
 # line in SHA256SUMS; when `minisign` is on PATH, SHA256SUMS must also carry a
 # valid signature by the release key below (packaging/minisign.pub, asserted equal
-# by scripts/install/install.test.ts); the binary is copied beside the target and
-# renamed over it, so an interrupted install never leaves half a file.
+# by scripts/install/install.test.ts), for the tag asked for; the binary is copied beside the
+# target, has to print its version there, and is renamed over it, so neither an interrupted
+# install nor a machine too old for the release costs you the one that works.
 set -eu
+
+{ # One group, so a shell reads all of it before it runs any: a download cut short does nothing.
 
 MINISIGN_PUBKEY='RWTT4h6T+2/P1umIsP0FYzdNHNibCOjOfTdOhGl4h0Kx9SFWLoQavYdB'
 
@@ -27,6 +30,11 @@ die() {
   echo "install.sh: $*" >&2
   exit 1
 }
+
+# The same for two names of one file: a link, a PATH entry spelt another way. Only the number is
+# read, never the name after it.
+# shellcheck disable=SC2012
+file_id() { ls -Li "$1" | awk '{ print $1; exit }'; }
 
 need_value() {
   if [ $# -lt 2 ] || [ -z "$2" ]; then die "$1 needs a value"; fi
@@ -52,6 +60,16 @@ case "$(uname -m)" in
   aarch64 | arm64) arch=arm64 ;;
   *) die "unsupported CPU '$(uname -m)': releases exist for x86_64 and arm64" ;;
 esac
+# The release binary's own minimum (CMakePresets.json, release-static).
+macos_minimum=15
+if [ "$os" = darwin ]; then
+  macos="$(sw_vers -productVersion 2>/dev/null || echo unknown)"
+  case "${macos%%.*}" in
+    '' | *[!0-9]*) ;; # not to be known: let the binary say
+    *) [ "${macos%%.*}" -ge "$macos_minimum" ] ||
+      die "macOS $macos is too old: ulsp needs macOS $macos_minimum or later" ;;
+  esac
+fi
 # An x86_64 shell under Rosetta on Apple silicon: install the native binary.
 if [ "$os" = darwin ] && [ "$arch" = x64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
   arch=arm64
@@ -67,9 +85,21 @@ case "$version" in
 esac
 
 if command -v curl >/dev/null 2>&1; then
-  fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
+  case "$base_url" in
+    https://*) protocols='=https' ;; # redirects included
+    *) protocols='=http,https' ;;
+  esac
+  fetch() { curl -fsSL --proto "$protocols" --retry 3 -o "$2" "$1"; }
 elif command -v wget >/dev/null 2>&1; then
-  fetch() { wget -q -O "$2" "$1"; }
+  # wget cannot be told to stay on https (--https-only is for recursive downloads), but with -S it
+  # says where it went, BusyBox's too. One without -S fails here, and says so.
+  fetch() {
+    wget -q -S -O "$2" "$1" 2>"$tmp/headers" || { cat "$tmp/headers" >&2; return 1; }
+    case "$base_url" in
+      https://*) ! grep -qi '^ *location: *http:' "$tmp/headers" ||
+        { echo "install.sh: $1 redirects from https to http" >&2; return 1; } ;;
+    esac
+  }
 else
   die "neither curl nor wget is installed; install one and re-run"
 fi
@@ -92,8 +122,14 @@ fetch "$url/SHA256SUMS" "$tmp/SHA256SUMS" || die "download failed: $url/SHA256SU
 if command -v minisign >/dev/null 2>&1; then
   fetch "$url/SHA256SUMS.minisig" "$tmp/SHA256SUMS.minisig" ||
     die "download failed: $url/SHA256SUMS.minisig (minisign is installed, so the signature is required)"
-  minisign -Vq -P "$MINISIGN_PUBKEY" -m "$tmp/SHA256SUMS" -x "$tmp/SHA256SUMS.minisig" ||
+  signed="$(minisign -VQ -P "$MINISIGN_PUBKEY" -m "$tmp/SHA256SUMS" -x "$tmp/SHA256SUMS.minisig")" ||
     die "SHA256SUMS is not signed by the ulsp release key; refusing to install"
+  # One key signs every release: the signed comment says which one this is.
+  [ -z "$version" ] || [ "$signed" = "ulsp $version SHA256SUMS" ] ||
+    die "the signature of $version is for '$signed'; refusing to install"
+  echo "install.sh: signature ok ($signed)"
+else
+  echo "install.sh: minisign is not installed, so the release signature was not checked (the sha256 and TLS are)"
 fi
 
 expected="$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/SHA256SUMS")"
@@ -108,12 +144,36 @@ tar -xzf "$tmp/$asset" -C "$tmp/x" --strip-components=1 || die "could not extrac
 
 bindir="$prefix/bin"
 mkdir -p "$bindir" || die "cannot create $bindir; pass --prefix to a directory you own"
-cp "$tmp/x/bin/ulsp" "$bindir/.ulsp.new"
-chmod 755 "$bindir/.ulsp.new"
-mv -f "$bindir/.ulsp.new" "$bindir/ulsp"
+staged="$bindir/.ulsp.new"
+cp "$tmp/x/bin/ulsp" "$staged"
+chmod 755 "$staged"
+# Before the rename: a binary this machine cannot run must not replace one that works.
+code=0
+installed="$("$staged" --version)" || code=$?
+if [ "$code" -ne 0 ] || [ -z "$installed" ]; then
+  rm -f "$staged"
+  case "$code" in
+    0) why='exit 0 and printed no version' ;;
+    132) why='exit 132: this CPU lacks x86-64-v2, or another instruction the release needs' ;;
+    *) why="exit $code" ;;
+  esac
+  die "the downloaded ulsp does not run here ($why); nothing in $bindir was changed"
+fi
+mv -f "$staged" "$bindir/ulsp"
 
-echo "install.sh: installed $("$bindir/ulsp" --version) to $bindir/ulsp"
+echo "install.sh: installed $installed to $bindir/ulsp"
+ulsp="$bindir/ulsp" # what the next step is run as: by its name only if that is this one
 case ":${PATH:-}:" in
-  *":$bindir:"*) ;;
+  *":$bindir:"*)
+    first="$(command -v ulsp || true)"
+    if [ -n "$first" ] && [ "$(file_id "$first")" = "$(file_id "$ulsp")" ]; then
+      ulsp=ulsp
+    else
+      echo "install.sh: warning: 'ulsp' runs $first, which is before $ulsp on PATH; remove it, or put $bindir first" >&2
+    fi
+    ;;
   *) echo "install.sh: $bindir is not on PATH; add it: export PATH=\"$bindir:\$PATH\"" ;;
 esac
+echo "install.sh: next, tell your agent about it: $ulsp install --client claude ($ulsp install --help lists the others)"
+echo "install.sh: then, in a repository: $ulsp init"
+}

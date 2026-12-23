@@ -1,5 +1,5 @@
 status: ok
-summary: 13 symbols across 6 files; source for 1, ≈230 tokens
+summary: 13 symbols across 6 files; source for 1, ≈237 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: src/log.ts Store.get**
@@ -10,9 +10,9 @@ Found 13 symbols across 6 files.
 
 - `Store.get` (pkg/store.py:2) — 1 caller in `pkg/service.py` (1 uncertain); tests: `tests/test_service.py`  #d4ad72
 
-**Uses of `Store.get`** (1)
+**Uses of `Store.get`** (1; 1 uncertain)
 
-- pkg/service.py:6 in `serve`: `return store.get("k")`
+- pkg/service.py:6 in `serve` (uncertain): `return store.get("k")`
 
 **Source Code**
 

@@ -50,13 +50,27 @@ export function parseWorkspaces(status: string): WorkspaceRow[] {
   return rows;
 }
 
+/**
+ * Pure: when a workspace unloads and the daemon exits, in the names a release reads. 0.x took bare
+ * milliseconds; what followed takes a unit and refuses to start with an old name set.
+ */
+const limits = (idleMs: number, release: string): Record<string, string> =>
+  /^0\./.test(release)
+    ? { ULSP_WORKSPACE_IDLE_MS: String(idleMs), ULSP_DAEMON_IDLE_EXIT_MS: '600000' }
+    : { ULSP_WORKSPACE_IDLE: `${idleMs}ms`, ULSP_DAEMON_IDLE_EXIT: '10m' };
+
 export class SoakDaemon {
   readonly dir: string;
   /** Where sessions start `ulsp serve --mcp` from: an install location, replaced on upgrade. */
   readonly bin: string;
-  readonly env: Record<string, string>;
+  /** Of the installed release: read it when a process starts. */
+  env: Record<string, string>;
+  private readonly base: Record<string, string>;
 
-  constructor(dir: string, env: Record<string, string> = {}) {
+  constructor(
+    dir: string,
+    private readonly idleMs?: number,
+  ) {
     this.dir = resolve(dir);
     const runtime = join(this.dir, 'run');
     const socket = join(runtime, 'ulsp', `${process.getuid?.() ?? 0}.sock`);
@@ -69,24 +83,26 @@ export class SoakDaemon {
       mkdirSync(d, { recursive: true });
     chmodSync(runtime, 0o700);
     this.bin = join(this.dir, 'bin', 'ulsp');
-    this.env = {
+    this.base = {
       XDG_CACHE_HOME: join(this.dir, 'cache'),
       XDG_RUNTIME_DIR: runtime,
       ULSP_NO_UPDATE_CHECK: '1',
-      ...env,
     };
+    this.env = this.base;
   }
 
   /**
    * Puts `from` at the install path the way `ulsp update` does (engine/src/update/
    * replace.cpp): a complete file beside it, then one rename. A daemon running the
-   * old file keeps it; the next session starts the new one.
+   * old file keeps it; the next session starts the new one. `release` is what an older
+   * release's `--version` says; without it, `from` is this tree's build.
    */
-  install(from: string): void {
+  install(from: string, release = ''): void {
     const next = join(this.dir, 'bin', '.ulsp.new');
     copyFileSync(from, next);
     chmodSync(next, 0o755);
     renameSync(next, this.bin);
+    if (this.idleMs !== undefined) this.env = { ...this.base, ...limits(this.idleMs, release) };
   }
 
   async control(verb: 'stats' | 'status' | 'stop'): Promise<string> {

@@ -1,4 +1,4 @@
--- The official SCSS plugin. Level: T1+tags. Reference: plugins/lua/plugin.lua,
+-- The official SCSS plugin. Tier: syntax. Reference: plugins/lua/plugin.lua,
 -- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
 --
 -- tags.scm and highlights.scm are the plugin's own: the grammar ships no
@@ -8,7 +8,7 @@
 return {
   name = "scss",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "SCSS (Sass, SCSS syntax)",
 
   languages = {
@@ -33,7 +33,6 @@ return {
   -- entry says that, so a partial stays unresolved. `sass:math` is built in
   -- and names no file.
   imports = {
-    nodes = { "use_statement", "forward_statement", "import_statement" },
     resolvers = {
       { kind = "relative", suffixes = { ".scss", "/_index.scss" } },
     },

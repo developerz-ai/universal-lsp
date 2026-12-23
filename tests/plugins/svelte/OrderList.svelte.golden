@@ -18,6 +18,7 @@ ref import OrderRow @2:10-2:18
 ref import formatTotal @3:12-3:23
 ref type Order @10:22-10:27 in=orders
 ref write total @13:6-13:11
+ref read orders @13:14-13:20
 ref call reduce @13:21-13:27 recv=orders
 ref read cents @13:48-13:53 recv=o
 ref write filter @16:5-16:11 in=clearFilter

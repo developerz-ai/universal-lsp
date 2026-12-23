@@ -1,5 +1,6 @@
 ; From tree-sitter/tree-sitter-typescript (MIT, grammar-typescript in third_party/manifest.json): typescript/queries/tags.scm, javascript/queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: a class's `constructor` is a method, as every language's is.
 
 (function_signature
   name: (identifier) @name) @definition.function
@@ -30,7 +31,6 @@
   .
   (method_definition
     name: (property_identifier) @name) @definition.method
-  (#not-eq? @name "constructor")
   (#strip! @doc "^[\\s\\*/]+|^[\\s\\*/]$")
   (#select-adjacent! @doc @definition.method)
 )
@@ -96,9 +96,10 @@
   right: [(arrow_function) (function_expression)]
 ) @definition.function
 
+; `{ start: () => {} }`, as `{ start() {} }`: reached through the object, by no bare name.
 (pair
   key: (property_identifier) @name
-  value: [(arrow_function) (function_expression)]) @definition.function
+  value: [(arrow_function) (function_expression)]) @definition.method
 
 (
   (call_expression

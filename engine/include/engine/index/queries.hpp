@@ -21,16 +21,33 @@ namespace ulsp::indexer {
 
 using analysis::index::Row;
 
-/// The wire handle of a row (ADR 0009): `#` + 6 hex digits of its symbol key.
+struct NameScan; // engine/index/name_uses.hpp
+
+/// The wire handle of a row (ADR 0009, index/handles.hpp): it names no other symbol of `snap`.
 std::string symbol_handle(const IndexSnapshot& snap, Row row);
+
+/// The handle of the definition of `path` whose SymbolKey is `key` (its canonical form);
+/// "" when `snap` has none.
+std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std::string_view key);
 
 /// Rows a user-typed spec names, best first:
 ///   `#a1b2c3`              a handle (prefix match)
-///   `path/to/file.ts:A.b`  a qualified name in one file
-///   `A.b` / `A::b`         a qualified name anywhere
 ///   `name`                 an exact name anywhere (case-insensitive when no exact-case hit)
-/// Empty when nothing matches: a lookup never guesses (use `search` for that).
+///   `A.b` `A::b` `A#b`     a qualified name anywhere, as stored or with other separators
+///   `N\A::b` `A:b`         (PHP, Lua); else what ends in it (`app.A.b`); else `b` in the
+///                          module or package `A` (`store.New`, `app.Repo`)
+///   `path/to/file.ts:A.b`  any of these in one file, or in the files whose path ends so
+/// Every row of the best of those that fits, so more than one is an ambiguous spec
+/// (a C/C++ declaration and its definition are two rows of one symbol). Empty when
+/// nothing matches: a lookup never guesses (use `search` for that).
 std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec);
+
+/// The rows of `resolve_symbol` as the symbols they are, best ranked first, each with
+/// its rows best first. One symbol: the overloads of a name in one file (whatever that
+/// file declares under one qualified name), a C/C++ declaration and its definition, a
+/// type and its constructors. More than one: the spec is ambiguous. A question about one
+/// symbol then names them all and answers for none; a walk may start from every one.
+std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec);
 
 /// resolve_symbol for a bare `name`, over a symbol table alone (a scan, no
 /// name index): what `ulsp hook` answers from the cache without decoding facts.
@@ -42,6 +59,12 @@ struct SearchHit {
 };
 
 std::vector<SearchHit> search(const IndexSnapshot& snap, std::string_view query, std::size_t limit);
+
+/// Everything that matches among the rows `only` takes, best first: what a list is cut
+/// from, and what its total counts.
+std::vector<SearchHit> every_match(
+    const IndexSnapshot& snap, std::string_view query,
+    const std::function<bool(Row)>& only = [](Row /*row*/) { return true; });
 
 /// One edge of a node, seen from that node.
 struct Related {
@@ -80,37 +103,73 @@ struct Impact {
     std::vector<std::string> files;
     /// Impacted files that are tests, sorted.
     std::vector<std::string> tests;
-    /// A depth or result limit cut the walk short.
-    bool truncated = false;
+    /// More depend on it, further away than the depth asked for.
+    bool deeper = false;
     /// Dependents only an edge that is not `certain` reaches, not followed
     /// (allow_heuristic false): the `+K` an answer reports.
     std::size_t uncertain = 0;
+    /// `stop` fired first: all of the above is of what was reached until then.
+    bool cut = false;
 };
 
 /// Reverse dependency walk from `seeds`: who calls, references, imports,
-/// extends ... them, transitively, up to `depth` hops and `limit` items.
-/// Over `certain` edges only, unless `allow_heuristic` (ADR 0010): a guessed
-/// caller must not widen a blast radius by default.
+/// extends ... them, transitively, up to `depth` hops. Over `certain` edges only,
+/// unless `allow_heuristic` (ADR 0010): a guessed caller must not widen a blast radius
+/// by default. There is no limit on how many: the counts, the files and the tests are
+/// of all of them, and who prints a list cuts that list. `stop` is polled at each
+/// dependent (null never stops).
 Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
-              std::size_t limit, bool allow_heuristic);
+              bool allow_heuristic, const std::function<bool()>& stop = nullptr);
 
-/// Changed line ranges per path from a unified diff (`git diff` output):
-/// new-side 1-based inclusive ranges; a deleted file maps to {0, 0}.
-std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>
-parse_unified_diff(std::string_view diff);
+struct TestsReached {
+    std::vector<std::string> files; // sorted
+    bool cut = false;               // `stop` fired first: there may be more
+};
 
-/// Seeds for changed lines: the innermost definitions overlapping each
-/// range, or the file node when none does. Paths not indexed are skipped
+/// The test files within `depth` hops of `node`, over guessed edges too: Impact::tests of a
+/// symbol that may be the whole program's, in one walk and with no list of what is between.
+TestsReached tests_reaching(const IndexSnapshot& snap, std::uint32_t node, std::uint32_t depth,
+                            const std::function<bool()>& stop);
+
+/// How much a change may break: fan-in × public API × untested.
+struct Risk {
+    std::string_view level; // low | medium | high
+    std::size_t fan_in = 0; // direct dependents
+    bool exported = false;
+    std::size_t tests = 0;
+
+    /// `medium (fan-in 3, public API yes, tests 1)`.
+    std::string describe() const;
+};
+
+Risk risk(const IndexSnapshot& snap, const Impact& impact);
+
+/// Changed line ranges per path: new-side, 1-based, inclusive; {0, 0} is the
+/// whole file. Lines, not hunks: context lines did not change.
+using LineRanges = std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>;
+
+/// `git diff` output, any prefixes and quoting git is configured to give. A
+/// deleted, renamed or binary file maps to {0, 0}; lines taken out to the ones
+/// around the gap. Empty when `diff` holds no file: it is then no diff at all.
+LineRanges parse_unified_diff(std::string_view diff);
+
+/// Seeds for changed lines: the innermost definition around each, and the file
+/// node for a line in none (top-level code). Paths not indexed are skipped
 /// and returned in `unknown`.
-std::vector<std::uint32_t> seeds_for_changes(
-    const IndexSnapshot& snap,
-    const std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>& changes,
-    std::vector<std::string>& unknown);
+std::vector<std::uint32_t> seeds_for_changes(const IndexSnapshot& snap, const LineRanges& changes,
+                                             std::vector<std::string>& unknown);
 
 /// Seeds for whole files: the file node and every definition in it.
 std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
                                            const std::vector<std::string>& paths,
                                            std::vector<std::string>& unknown);
+
+/// `seeds` for an answer that may miss nothing (which tests to run): the
+/// definitions around each use of a seed's name that no edge explains
+/// (index/name_uses.hpp) join them, and for a seed no certain edge leads to, or
+/// whose uses were not all found, its file, whose importers may use it.
+std::vector<std::uint32_t> seeds_to_test(const IndexSnapshot& snap,
+                                         std::vector<std::uint32_t> seeds, const NameScan& scan);
 
 /// A resolved edge, or one proven by the name being unique in the workspace.
 /// Not certain: a candidate (`*_candidate`, or `candidates` > 0), a receiver
@@ -137,11 +196,23 @@ struct PathResult {
     bool uncertain_exists = false;
 };
 
+/// Where a route may start or end: one node, or each of a symbol that is several, the
+/// overloads of a name. A route from any of them to any of the others is a route, so
+/// "there is none" is said of them all.
+struct RouteEnds {
+    RouteEnds(std::uint32_t node) : nodes{node} {}
+
+    /// `rows`: of one symbol (named_symbols).
+    RouteEnds(const IndexSnapshot& snap, const std::vector<Row>& rows);
+
+    std::vector<std::uint32_t> nodes;
+};
+
 /// The dependency path from `from` to `to` following calls / references /
 /// imports / structure forward. Certain edges only, unless
 /// `allow_heuristic`: then the path with the fewest uncertain hops, and
 /// among those the shortest. A guessed edge never silently routes an answer.
-PathResult dependency_path(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
+PathResult dependency_path(const IndexSnapshot& snap, const RouteEnds& from, const RouteEnds& to,
                            bool allow_heuristic);
 
 struct PathsResult {
@@ -176,8 +247,9 @@ struct PathsResult {
 /// unbounded walk fills the `*_beyond` fields / `uncertain_exists`. `k` 1
 /// first takes dependency_path's one unbounded walk and answers with it when
 /// it fits (on certain edges also when it does not: nothing shorter exists).
+/// A route holds one node of `from`, its first, and one of `to`, its last.
 /// Every walk polls `stop` (null never stops).
-PathsResult dependency_paths(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
+PathsResult dependency_paths(const IndexSnapshot& snap, const RouteEnds& from, const RouteEnds& to,
                              bool allow_heuristic, std::size_t k, std::uint32_t max_hops,
                              const std::function<bool()>& stop);
 

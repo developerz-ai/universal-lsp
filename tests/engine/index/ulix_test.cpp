@@ -326,7 +326,7 @@ TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
     EXPECT_EQ(surface.refs.enclosing.size(), inherits);
     EXPECT_EQ(surface.refs.receiver_via.size(), inherits);
     EXPECT_EQ(surface.refs.guarded.size(), inherits);
-    EXPECT_EQ(surface.refs.singleton.size(), inherits);
+    EXPECT_EQ(surface.refs.mixin.size(), inherits);
 
     const auto full = back->full();
     EXPECT_EQ(full->refs.context, want.refs.context);
@@ -368,7 +368,7 @@ TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
     EXPECT_EQ(back->facts().refs.receiver_is_path, refs.receiver_is_path);
     EXPECT_EQ(back->facts().refs.receiver_via, refs.receiver_via);
     EXPECT_EQ(back->facts().refs.guarded, refs.guarded);
-    EXPECT_EQ(back->facts().refs.singleton, refs.singleton);
+    EXPECT_EQ(back->facts().refs.mixin, refs.mixin);
 }
 
 TEST(EngineFactsCodec, PythonKeywordMetadataSurvivesCheckpointEncoding) {

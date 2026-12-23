@@ -1,6 +1,7 @@
 // Functions and classes: parameters, returns, let-generalization, class
 // members.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -55,7 +56,7 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
     const auto x = lookup(text(name))->type;
     const auto f = function(n, r, kNoId, depth, &result);
     auto arity = last_arity_;
-    const auto around = ts_node_parent(n);
+    const auto around = parse::parent_of(n);
     const bool decorated = rules_.style == Style::python && !ts_node_is_null(around) &&
                            std::string_view(ts_node_type(around)) == "decorated_definition";
     arity.known = arity.known && !decorated;
@@ -183,6 +184,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         declare("self", {.type = self, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
     }
     const auto [list, own] = parameter_list(n, r);
+    parameters_of_ = n;
     const auto arity = parameters(list, params, depth, own);
     for (const auto c : r.parameters.empty() ? named(n) : std::vector<TSNode>{}) {
         if (const auto* cr = rule(c); cr != nullptr && cr->role == Role::declares) {
@@ -206,7 +208,8 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     // `ret` is what the body returns; an `async` function's caller gets a
     // promise of it (TypeScript's Promise<T>, Python's Coroutine[T]).
     const auto note = field(n, r.result);
-    const bool annotated = !ts_node_is_null(note);
+    const auto said = ts_node_is_null(note) ? documented(n, "return", depth) : kNoId;
+    const bool annotated = !ts_node_is_null(note) || said != kNoId;
     const auto ret =
         rules_.agreeing_writes && !annotated ? open_slot() : store_.fresh_var(solver_.level());
     bool is_async = false;
@@ -235,7 +238,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         wrap_async && rules_.promise_type == "Promise"; // `return p` waits for it
     const bool spelled_promise = adopt_promise || (wrap_async && rules_.style == Style::csharp);
     if (annotated) {
-        auto declared = annotation(note, depth + 1);
+        auto declared = said != kNoId ? said : annotation(note, depth + 1);
         if (index_.wrapping_declarators()) { // C `int (*f(void))(int)`: what `f` gives
             const auto got = this->declared(raw_field(n, r.name), declared);
             declared = got.result == kNoId ? store_.unknown() : got.result;
@@ -247,7 +250,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         } else if (spelled_promise && !adopt_promise) {
             wrap_async = false; // C# `async ValueTask<T>`: what it says
         }
-        equal(ret, declared, note, "result");
+        equal(ret, declared, said != kNoId ? n : note, "result");
     }
     fns_.push_back({.result = ret,
                     .annotated = annotated,
@@ -354,7 +357,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         }
         return;
     }
-    const auto sym = declare_nominal(name, !ts_node_is_null(field(n, r.type_parameters)));
+    const auto sym = declare_class(n, r);
     if (std::string_view(ts_node_type(n)) == "interface_declaration") {
         checks_.open_classes.insert(sym); // other files can augment an interface
     }

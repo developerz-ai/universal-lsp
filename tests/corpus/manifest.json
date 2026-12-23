@@ -186,6 +186,22 @@
       }
     },
     {
+      "name": "sidekiq",
+      "url": "https://github.com/sidekiq/sidekiq",
+      "tag": "v8.1.8",
+      "commit": "1b9e2c30c168a1733c748872fce813f0c7938d6d",
+      "sha256": "104ba89586e5bc66d2d8b441a06e2293f379e13cc123bc5f6d06596fe0af8329",
+      "languages": ["ruby"]
+    },
+    {
+      "name": "zod",
+      "url": "https://github.com/colinhacks/zod",
+      "tag": "v4.6.7",
+      "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+      "sha256": "ac25c3bcd722faabc689bb86e12f94de72ad36e70d496cafbcff09b120f60be4",
+      "languages": ["typescript"]
+    },
+    {
       "name": "javapoet",
       "url": "https://github.com/square/javapoet",
       "tag": "javapoet-1.13.0",

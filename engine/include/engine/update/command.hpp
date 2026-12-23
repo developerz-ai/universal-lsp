@@ -4,10 +4,14 @@
 #ifndef ULSP_ENGINE_UPDATE_COMMAND_HPP
 #define ULSP_ENGINE_UPDATE_COMMAND_HPP
 
+#include "engine/cli/answer.hpp"
 #include "engine/core/error.hpp"
+#include "engine/update/install_location.hpp"
 #include "engine/update/release.hpp"
+#include "engine/update/self_update.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <span>
@@ -17,7 +21,7 @@
 namespace ulsp::update {
 
 struct UpdateCommand {
-    enum class Action : std::uint8_t { update, rollback, notice_on, notice_off, help };
+    enum class Action : std::uint8_t { update, rollback, notice_on, notice_off };
 
     Action action = Action::update;
     Channel channel = Channel::stable;
@@ -26,10 +30,9 @@ struct UpdateCommand {
     bool dry_run = false;
 };
 
-/// `args` starts after `update`. Bad usage is a `ConfigError` naming the flag.
-core::Result<UpdateCommand> parse_update_command(std::span<const std::string_view> args);
-
-std::string_view update_usage() noexcept;
+/// What `parsed` (a row of the command table) asks for. Throws UsageError for
+/// options that exclude each other and for a version that is none.
+UpdateCommand update_command(const cli::Parsed& parsed);
 
 /// The last line of a successful `ulsp update` ("" for none). `replaced`: the binary
 /// changed; false: it is up to date. The caller's, since it knows more than this
@@ -47,11 +50,18 @@ struct InstallHooks {
     BeforeRollback before_rollback;
 };
 
-/// Runs `ulsp update …` when `args` (argv without argv[0]) starts with that
-/// verb, and refuses its old spelling `self-update` with exit 2; otherwise
-/// returns nothing and the caller dispatches as before.
-std::optional<int> run_update_command(std::span<const std::string_view> args,
-                                      const InstallHooks& install = {});
+/// What `self_update` did, said and as `data`.
+cli::Answer update_answer(const UpdateOutcome& done, const std::filesystem::path& self,
+                          Manager manager, cli::Output& out);
+
+/// Updates `request.target` as `command` says, or refuses what `manager` owns with the command
+/// that updates it. The caller fills in where to look and what is installed.
+cli::Answer update_binary(const UpdateCommand& command, UpdateRequest request, Manager manager,
+                          cli::Output& out, const LastLine& last_line = {});
+
+/// Runs `ulsp update …` for this binary.
+cli::Answer run_update(const cli::Parsed& parsed, cli::Output& out,
+                       const InstallHooks& install = {});
 
 /// After an interactive command: the once-a-day notice, if the user turned it
 /// on and no opt-out applies. Never throws; a failed check prints one line.

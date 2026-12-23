@@ -58,6 +58,9 @@ struct RawRoute {
     /// definition the route decorates.
     std::vector<TSNode> handlers;
     TSNode on{}; // the router it is registered on
+    /// @route.block: the route is one only when a @route.router of this node, before
+    /// it, has the name `on` has.
+    TSNode block{};
     TSNode controller{};
     TSNode action{};
     std::vector<TSNode> only;
@@ -152,6 +155,8 @@ private:
     std::string literal(TSNode node) const;
     std::vector<std::string> words(std::span<const TSNode> lists) const;
     std::vector<RawRoute> compose_all() &&;
+    /// Its block has made the router it is registered on.
+    bool on_made_router(const RawRoute& route) const;
     void merge();
     /// A prefix's path, its tokens filled.
     std::string prefix_path(const RawPrefix& p) const;
@@ -191,6 +196,8 @@ private:
     std::string_view source_;
     std::vector<RawRoute> routes_;
     std::vector<RawPrefix> prefixes_;
+    /// By block and name: where the first @route.router of that name starts.
+    std::map<std::pair<const void*, std::string_view>, std::uint32_t> made_in_;
     std::vector<Span> mounted_; // per prefix: the body of the function it mounts
 
     /// One region's prefixes: `@RequestMapping({"/a", "/b"})`, a router mounted twice.

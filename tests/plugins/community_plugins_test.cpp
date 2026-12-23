@@ -83,67 +83,68 @@ extract::FileFacts extract_sample(std::string_view sample = kSample) {
     const plugin::Plugin p = plugin::load_plugin_dir(starlark_dir, shipped());
     const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar);
     const plugin::LanguageSpec& spec = p.manifest.languages.at(0);
-    const analysis::parse::Language language({
-        .grammar = analysis::find_grammar(grammar.id),
-        .rules = extract::rules_from_plugin(p),
-        .highlights = extract::query_text(p.manifest.query(plugin::QueryKind::highlights)),
-        .origin = p.origin,
-        .extensions = spec.extensions,
-        .shared_extensions = spec.shared_extensions,
-        .content_markers = spec.content_markers,
-        .file_names = spec.filenames,
-        .interpreters = spec.shebangs,
-        .aliases = spec.aliases,
-        .imports = p.rules.imports,
-        .entrypoints = p.rules.entrypoints,
-    });
+
+    analysis::parse::LanguageSpec ls_spec;
+    ls_spec.grammar = analysis::find_grammar(grammar.id);
+    ls_spec.rules = extract::rules_from_plugin(p);
+    ls_spec.highlights = extract::query_text(p.manifest.query(plugin::QueryKind::highlights));
+    ls_spec.origin = p.origin;
+    ls_spec.extensions = spec.extensions;
+    ls_spec.shared_extensions = spec.shared_extensions;
+    ls_spec.content_markers = spec.content_markers;
+    ls_spec.file_names = spec.filenames;
+    ls_spec.interpreters = spec.shebangs;
+    ls_spec.aliases = spec.aliases;
+    ls_spec.imports = p.rules.imports;
+    ls_spec.entrypoints = p.rules.entrypoints;
+
+    const analysis::parse::Language language(std::move(ls_spec));
     EXPECT_NE(language.highlights(), nullptr) << "highlights.scm compiles against " << grammar.id;
     return extract::extract_file_facts(language, sample, {}).value();
-}
 
-TEST(CommunityPlugins, StarlarkExtractsDefinitionsImportsAndTests) {
-    const extract::FileFacts f = extract_sample();
-    EXPECT_FALSE(f.syntax_errors);
+    TEST(CommunityPlugins, StarlarkExtractsDefinitionsImportsAndTests) {
+        const extract::FileFacts f = extract_sample();
+        EXPECT_FALSE(f.syntax_errors);
 
-    std::vector<std::string> defs;
-    for (std::size_t i = 0; i < f.defs.size(); ++i) {
-        defs.push_back(std::string(extract::to_string(f.defs.kind[i])) + " " +
-                       std::string(f.str(f.defs.qualified_name[i])) + " " +
-                       std::string(extract::to_string(f.defs.visibility[i])));
+        std::vector<std::string> defs;
+        for (std::size_t i = 0; i < f.defs.size(); ++i) {
+            defs.push_back(std::string(extract::to_string(f.defs.kind[i])) + " " +
+                           std::string(f.str(f.defs.qualified_name[i])) + " " +
+                           std::string(extract::to_string(f.defs.visibility[i])));
+        }
+        // underscore_is_private marks `_impl` private and says nothing of the rest (`-`).
+        EXPECT_EQ(defs, (std::vector<std::string>{
+                            "constant DEFAULT_VISIBILITY -",
+                            "function _impl private",
+                            "function stamp -",
+                            "function util_library -",
+                            "constant util -",
+                            "constant util_test -",
+                        }));
+
+        ASSERT_EQ(f.imports.size(), 1U);
+        EXPECT_EQ(f.str(f.imports.spec[0]), "//tools:cc.bzl");
+        std::vector<std::string> bound;
+        for (std::uint32_t i = 0; i < f.imports.bound_count[0]; ++i) {
+            bound.emplace_back(f.str(f.imports.bound_names[f.imports.first_bound[0] + i]));
+        }
+        EXPECT_EQ(bound, (std::vector<std::string>{"cc_wrapper", "copts"}));
+
+        ASSERT_EQ(f.tests.size(), 1U);
+        EXPECT_EQ(f.str(f.tests.name[0]), "util_test");
     }
-    // underscore_is_private marks `_impl` private and says nothing of the rest (`-`).
-    EXPECT_EQ(defs, (std::vector<std::string>{
-                        "constant DEFAULT_VISIBILITY -",
-                        "function _impl private",
-                        "function stamp -",
-                        "function util_library -",
-                        "constant util -",
-                        "constant util_test -",
-                    }));
 
-    ASSERT_EQ(f.imports.size(), 1U);
-    EXPECT_EQ(f.str(f.imports.spec[0]), "//tools:cc.bzl");
-    std::vector<std::string> bound;
-    for (std::uint32_t i = 0; i < f.imports.bound_count[0]; ++i) {
-        bound.emplace_back(f.str(f.imports.bound_names[f.imports.first_bound[0] + i]));
-    }
-    EXPECT_EQ(bound, (std::vector<std::string>{"cc_wrapper", "copts"}));
-
-    ASSERT_EQ(f.tests.size(), 1U);
-    EXPECT_EQ(f.str(f.tests.name[0]), "util_test");
-}
-
-// MODULE.bazel: `name` names the module and its dependencies, no target.
-TEST(CommunityPlugins, StarlarkModuleDirectivesAreNoTargets) {
-    const extract::FileFacts f = extract_sample(R"(module(name = "shop", version = "1.0")
+    // MODULE.bazel: `name` names the module and its dependencies, no target.
+    TEST(CommunityPlugins, StarlarkModuleDirectivesAreNoTargets) {
+        const extract::FileFacts f = extract_sample(R"(module(name = "shop", version = "1.0")
 
 bazel_dep(name = "rules_cc", version = "0.0.9")
 
 cc_library(name = "util")
 )");
-    ASSERT_EQ(f.defs.size(), 1U);
-    EXPECT_EQ(f.str(f.defs.qualified_name[0]), "util");
-}
+        ASSERT_EQ(f.defs.size(), 1U);
+        EXPECT_EQ(f.str(f.defs.qualified_name[0]), "util");
+    }
 
 } // namespace
 } // namespace ulsp

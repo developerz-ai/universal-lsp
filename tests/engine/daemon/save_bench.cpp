@@ -11,6 +11,7 @@
 // CPU is the whole process's: it holds on a machine that runs other work,
 // where the wall time says little. What the host does behind an answer is a phase of
 // its own ("behind it: ..."), over once the process has rested for two seconds.
+#include "engine/core/thread_time.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "repo_fixture.hpp"
 
@@ -53,9 +54,9 @@ private:
     std::atomic<std::chrono::steady_clock::duration> shift_{std::chrono::steady_clock::duration{0}};
 };
 
-double cpu_ms(int whose = RUSAGE_SELF) {
+double cpu_ms() {
     rusage use{};
-    ::getrusage(whose, &use);
+    ::getrusage(RUSAGE_SELF, &use);
     const auto ms = [](const timeval& t) {
         return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_usec) / 1e3;
     };
@@ -104,7 +105,10 @@ void phase(const char* name, int times, const std::function<void(int)>& work) {
 /// on an idle machine, whose cores are slow, what it uses to ask is more than next to none.
 void rest() {
     auto since = std::chrono::steady_clock::now();
-    const auto others = [] { return cpu_ms() - cpu_ms(RUSAGE_THREAD); };
+    const auto others = [] {
+        return cpu_ms() -
+               std::chrono::duration<double, std::milli>(core::thread_cpu_time()).count();
+    };
     double used = others();
     const bool rested = test::wait_until(
         [&] {

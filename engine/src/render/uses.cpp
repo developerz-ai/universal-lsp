@@ -72,6 +72,10 @@ std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses
 }
 
 std::string cut_short(const indexer::NameUses& uses) {
+    if (uses.left) {
+        return core::counted(uses.unread, "file") + " that may use the name " +
+               core::plural(uses.unread, "was", "were") + " not read: `relations` reads all";
+    }
     return "the deadline stopped the search for the name: " + core::counted(uses.unread, "file") +
            " " + core::plural(uses.unread, "was", "were") + " not read";
 }

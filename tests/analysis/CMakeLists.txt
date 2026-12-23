@@ -167,6 +167,15 @@ ulsp_add_test(analysis_doc_comments_test
     SOURCES doc_comments_test.cpp
     LINK    ulsp::analysis)
 
+ulsp_add_test(analysis_packed_edges_test
+    SOURCES packed_edges_test.cpp
+    LINK    ulsp::analysis)
+target_include_directories(analysis_packed_edges_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
+
+ulsp_add_test(analysis_code_words_test
+    SOURCES code_words_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_search_test
     SOURCES search_test.cpp search_question_test.cpp search_evidence_test.cpp search_only_test.cpp
     LINK    ulsp::analysis)

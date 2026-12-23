@@ -16,9 +16,11 @@
 // name_syntax.hpp (the syntax), FileFacts (definitions, imports), the graph (what a scope reaches).
 //
 // `rename` (MCP, LSP), `edit_symbol`, and every answer that reports a zero
-// read this one scan. A text search is the prefilter: only a file that has the
-// word is decoded, and only one with an occurrence the facts leave open is
-// parsed.
+// read this one scan. What a file's code has as words is indexed with its facts
+// (analysis/extract/code_words.hpp): an answer opens the files that may have the name, once
+// the index is what is on disk. What writes reads every file. A text search is the next
+// filter: only a file that has the word is decoded, and only one with an occurrence the
+// facts leave open is parsed.
 #ifndef ULSP_ENGINE_INDEX_NAME_USES_HPP
 #define ULSP_ENGINE_INDEX_NAME_USES_HPP
 
@@ -28,6 +30,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -74,12 +77,15 @@ struct NameUses {
     /// look it up by. No use by themselves; at most NameScan::limit.
     std::vector<NameUse> quoted;
     /// Every file that can spell the name was read. False when the deadline
-    /// stopped the scan, or one file alone took too long to search: an empty
-    /// `unexplained` then proves nothing. In a file whose extraction failed, or
-    /// whose places took too long to judge, every place is unexplained.
+    /// stopped the scan, one file alone took too long to search, or
+    /// NameScan::most_parsed was used up: an empty `unexplained` then proves nothing.
+    /// In a file whose extraction failed, or whose places took too long to judge,
+    /// every place is unexplained.
     bool complete = true;
     /// The files not read, or not to their end: 0 when `complete`.
     std::size_t unread = 0;
+    /// All of those were left for NameScan::most_parsed: a scan without it reads them.
+    bool left = false;
 
     /// Nothing in the code uses it that the index does not know of.
     bool none() const noexcept { return unexplained.empty() && aliases.empty(); }
@@ -94,6 +100,15 @@ struct NameScan {
     /// What a file holds instead of what is on disk (an editor's buffer);
     /// nullopt: the disk. Null: always the disk.
     std::function<std::optional<std::string>(std::string_view path)> buffer{};
+    /// A file is not opened when none of the code indexed of it has the name and a stat shows
+    /// it is still that code (index/known_words.hpp). False reads them all, for what is
+    /// written on the strength of the answer.
+    bool indexed_words = false;
+    /// How many bytes of files are parsed to tell what a place means, where the index does
+    /// not. A file past it is left (NameUses::left), and smaller ones after it still read.
+    /// For an answer that is about more than the zero; the same question reads the same
+    /// files every time, which no share of a deadline does.
+    std::size_t most_parsed = std::numeric_limits<std::size_t>::max();
     /// NameUses::again is wanted, and all of it whatever `limit`: a rename writes it, and half
     /// of it breaks the code. A module opened in thousands of files has as many for each of
     /// its definitions asked about, so who does not read it does not ask.
@@ -116,6 +131,7 @@ enum class SiteMeaning : std::uint8_t {
     other,   // it cannot be the symbol
     open,    // it may be
     subject, // it can be nothing else
+    unread,  // not looked at: its file is past NameScan::most_parsed
 };
 
 /// A listed reference: where the name starts in what the file holds now, and whether
@@ -137,6 +153,11 @@ std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t 
 /// as such: a method called `filter` has thousands, each a file to parse.
 std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_t node,
                                          const NameScan& scan, bool guesses = true);
+/// The same of each of `nodes`: a file with places of several is read once, and
+/// NameScan::most_parsed is for all of them. A place in a file past it is `unread`.
+std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
+                                                      std::span<const std::uint32_t> nodes,
+                                                      const NameScan& scan, bool guesses = true);
 
 /// What renaming the symbol to `new_name` writes at each place: the name, or a pair where
 /// one word is a key and a value. `{ run }` keeps its key, `{ run: start }`; a member's

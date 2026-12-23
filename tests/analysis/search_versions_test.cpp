@@ -52,9 +52,9 @@ TEST(SearchVersions, AnswersNamesAsASearchOfEveryRowDoesAfterAnyEdits) {
     std::mt19937 random{20261222};
     const auto below = [&](std::size_t n) { return static_cast<std::uint32_t>(random() % n); };
     index::SymbolTable first;
-    first.add_file("src/still.py", file("still", 0, 30), "", {}); // enough rows for text ranking
+    first.add_file("src/still.py", file("still", 0, 30), ""); // enough rows for text ranking
     for (const auto& stem : stems) {
-        first.add_file("src/" + stem + ".py", file(stem, 0, 5), "", {});
+        first.add_file("src/" + stem + ".py", file(stem, 0, 5), "");
     }
     const std::string saved = SymbolSearch::save(first);
     const SymbolSearch built(first);
@@ -64,7 +64,7 @@ TEST(SearchVersions, AnswersNamesAsASearchOfEveryRowDoesAfterAnyEdits) {
         const auto& stem = stems[below(stems.size())];
         table.remove_file("src/" + stem + ".py");
         if (below(4) != 0) {
-            table.add_file("src/" + stem + ".py", file(stem, edit, 1 + below(5)), "", {});
+            table.add_file("src/" + stem + ".py", file(stem, edit, 1 + below(5)), "");
         }
         const SymbolSearch fresh(table);
         const SymbolSearch shared(table, built.shared());
@@ -85,10 +85,10 @@ TEST(SearchVersions, AnswersNamesAsASearchOfEveryRowDoesAfterAnyEdits) {
 // Rows alone were added: every statistic of the text ranking is the same too.
 TEST(SearchVersions, ScoresAsASearchOfEveryRowDoesWhenFilesWereAdded) {
     index::SymbolTable table;
-    table.add_file("src/alpha.py", file("alpha", 0, 5), "", {});
+    table.add_file("src/alpha.py", file("alpha", 0, 5), "");
     const SymbolSearch built(table);
     index::SymbolTable later = table;
-    later.add_file("src/beta.py", file("beta", 1, 3), "", {});
+    later.add_file("src/beta.py", file("beta", 1, 3), "");
     const SymbolSearch fresh(later);
     const SymbolSearch shared(later, built.shared());
     for (const std::string query : {"how does the beta step run a part", "beta_step1_part2",
@@ -106,13 +106,13 @@ TEST(SearchVersions, IndexesOnlyTheRowsASaveAppended) {
         index::SymbolTable table;
         for (std::uint32_t i = 0; i < files; ++i) {
             const auto stem = "file" + std::to_string(i);
-            table.add_file("src/" + stem + ".py", file(stem, 0, 5), "", {});
+            table.add_file("src/" + stem + ".py", file(stem, 0, 5), "");
         }
         const SymbolSearch built(table);
         EXPECT_EQ(built.added_rows(), 0U);
         index::SymbolTable later = table;
         later.remove_file("src/file3.py");
-        later.add_file("src/file3.py", file("file3", 1, 7), "", {});
+        later.add_file("src/file3.py", file("file3", 1, 7), "");
         const SymbolSearch shared(later, built.shared());
         EXPECT_EQ(shared.shared(), built.shared());
         EXPECT_EQ(shared.added_rows(), 7U) << "as many in a large table as in a small one";
@@ -124,12 +124,12 @@ TEST(SearchVersions, IndexesOnlyTheRowsASaveAppended) {
 
 TEST(SearchVersions, StartsOverOnceTooManyRowsWereAppended) {
     index::SymbolTable table;
-    table.add_file("src/alpha.py", file("alpha", 0, 5), "", {});
+    table.add_file("src/alpha.py", file("alpha", 0, 5), "");
     const SymbolSearch built(table);
     index::SymbolTable later = table;
     const auto many = file("beta", 1, 1024);
     for (std::uint32_t i = 0; i * 1024 <= SymbolSearch::max_added; ++i) {
-        later.add_file("src/beta" + std::to_string(i) + ".py", many, "", {});
+        later.add_file("src/beta" + std::to_string(i) + ".py", many, "");
     }
     const SymbolSearch shared(later, built.shared());
     EXPECT_NE(shared.shared(), built.shared());
@@ -139,7 +139,7 @@ TEST(SearchVersions, StartsOverOnceTooManyRowsWereAppended) {
 
 TEST(SearchVersions, RefusesATableThatTheIndexedOneIsNoPartOf) {
     index::SymbolTable table;
-    table.add_file("src/alpha.py", file("alpha", 0, 5), "", {});
+    table.add_file("src/alpha.py", file("alpha", 0, 5), "");
     const SymbolSearch built(table);
     const index::SymbolTable other;
     EXPECT_THROW(SymbolSearch(other, built.shared()), ulsp::core::InvariantError);

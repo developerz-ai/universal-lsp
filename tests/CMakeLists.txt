@@ -71,6 +71,9 @@ function(ulsp_add_test name)
         set(T_GTEST_MAIN GTest::gtest_main)
     endif()
     add_executable(${name} ${T_SOURCES})
+    if(WIN32) # narrow strings are UTF-8, as in the programs that ship (cli/, daemon/)
+        target_sources(${name} PRIVATE "${PROJECT_SOURCE_DIR}/cmake/Utf8.manifest")
+    endif()
     # ulsp_test_support: helpers every suite may use, whatever its subsystem.
     target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ulsp_test_support
         ulsp_test_cpu_record ulsp_warnings ulsp_sanitizers)

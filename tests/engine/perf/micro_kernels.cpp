@@ -173,7 +173,7 @@ struct SearchInput {
         for (std::uint32_t first = 0; first < total; first += per_file) {
             table.add_file("src/m" + std::to_string(first / 2000) + "/f" + std::to_string(first) +
                                ".ts",
-                           synthetic_file(rng, first, per_file, names), "", {});
+                           synthetic_file(rng, first, per_file, names), "");
         }
         std::uniform_int_distribution<std::size_t> pick(0, names.size() - 1);
         for (std::size_t i = 0; i < 100 / divisor; ++i) {

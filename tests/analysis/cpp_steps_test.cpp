@@ -173,6 +173,8 @@ TEST(CppSteps, NestedNamespaces) {
         extract_cpp);
 }
 
+// Which block one is in, too: each asked every `#if` around it. 500, so that such a walk is over
+// the bound whichever helpers of a library the count has in it.
 TEST(CppSteps, MembersInNestedConditions) {
     grows_with_its_input(
         [](int n) {
@@ -180,7 +182,7 @@ TEST(CppSteps, MembersInNestedConditions) {
                    repeated(n, [](int i) { return "#if X\nint f" + std::to_string(i) + "();\n"; }) +
                    repeated(n, [](int) { return "#endif\n"; }) + "};\n";
         },
-        extract_cpp);
+        extract_cpp, 500);
 }
 
 TEST(CppSteps, ClassesThatAreOpen) {

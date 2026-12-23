@@ -37,7 +37,11 @@ ULSP_THROWN(std::chrono::nonexistent_local_time);
 ULSP_THROWN(std::filesystem::filesystem_error);
 ULSP_THROWN(std::format_error);
 ULSP_THROWN(std::future_error);
+ULSP_THROWN(std::invalid_argument);
 ULSP_THROWN(std::ios_base::failure);
+ULSP_THROWN(std::length_error);
+ULSP_THROWN(std::out_of_range);
+ULSP_THROWN(std::overflow_error);
 ULSP_THROWN(std::range_error);
 ULSP_THROWN(std::system_error);
 

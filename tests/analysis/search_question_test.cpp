@@ -41,7 +41,7 @@ protected:
         for (const auto& [path, text] : files) {
             const auto id = graph_.resolver().find(path);
             if (id) {
-                table_.add_file(path, graph_.resolver().surface(*id), text, {});
+                table_.add_file(path, graph_.resolver().surface(*id), text);
             }
         }
     }
@@ -162,7 +162,7 @@ TEST(SearchQualified, ABackslashSeparatesTheNamesOfAPath) {
     test::load(graph, files);
     index::SymbolTable table;
     for (const auto& [path, text] : files) {
-        table.add_file(path, graph.resolver().surface(*graph.resolver().find(path)), text, {});
+        table.add_file(path, graph.resolver().surface(*graph.resolver().find(path)), text);
     }
     const search::SymbolSearch search(table);
     const auto hits = search.search("Shop\\Cart", {.limit = 1, .focus_path = {}});

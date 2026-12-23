@@ -31,8 +31,8 @@ public:
 };
 
 /// Leaves of `facts` what a source that keeps them encoded has to give as its surface: no
-/// literals or code spans, and of the references only the `inherit` ones, a class's bases,
-/// which another file's member lookup walks. In order, every column, so a row of theirs is
+/// literals, code spans or doc comments, and of the references only the `inherit` ones, a class's
+/// bases, which another file's member lookup walks. In order, every column, so a row of theirs is
 /// not the row it was. Parameters stay: another file's keyword label binds one.
 void reduce_to_surface(extract::FileFacts& facts);
 

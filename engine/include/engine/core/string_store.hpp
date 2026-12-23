@@ -3,9 +3,9 @@
 // were published to them. A string's bytes and its id never move, so a new
 // version appends without copying — and without racing — the old ones.
 //
-// Storage: a fixed directory of 4096-id blocks (allocated once), character
-// chunks that are never reallocated, and a writer-only map for interning,
-// built on first use (a store adopted from a cache answers reads without it).
+// Storage: the table a cache adopted, where it is mapped; for what is interned after it a
+// fixed directory of 4096-id blocks (allocated once), character chunks that are never
+// reallocated, and a writer-only map, built on first use (reads do without it).
 // Strings are never freed: a read model that sheds many strings is compacted
 // into a new store.
 #ifndef ULSP_ENGINE_CORE_STRING_STORE_HPP
@@ -51,6 +51,9 @@ public:
 
     /// Any thread, for an id issued before the caller's version was published.
     std::string_view str(Id id) const noexcept {
+        if (id < adopted_) {
+            return {blob_ + offsets_[id], offsets_[std::size_t{id} + 1] - offsets_[id]};
+        }
         return blocks_[id >> block_bits][id & (block_size - 1)];
     }
 
@@ -65,6 +68,10 @@ private:
     std::string_view copy_in(std::string_view s);
 
     std::unique_ptr<std::unique_ptr<std::string_view[]>[]> blocks_;
+    /// Ids below this are the adopted table's: read where it is, with nothing kept of them.
+    std::size_t adopted_ = 0;
+    const char* blob_ = nullptr;
+    const std::uint32_t* offsets_ = nullptr;
     std::size_t size_ = 0;
     std::vector<std::unique_ptr<char[]>> chunks_;
     /// The chunk short strings are appended to (long ones get their own).

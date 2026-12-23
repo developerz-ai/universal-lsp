@@ -232,7 +232,7 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
 #endif
     Written out;
     state.meta.sequence = next_sequence(dir, newest_sequence(dir), state.meta.sequence);
-    const auto& records = state.model->records;
+    const auto& records = state.model->records();
 
     const FactsWrite facts =
         write_facts(dir, state.meta.sequence, records, std::move(state.segments), base, fault);

@@ -179,7 +179,7 @@ private:
                      s.certain ? Site::Kind::proven : Site::Kind::candidate,
                      {}});
         }
-        auto scan = detail::name_scan(env_, scan_limit);
+        auto scan = detail::name_scan_to_write(env_, scan_limit);
         scan.again = true;
         uses_ = indexer::unexplained_uses(snap_, node_, scan);
         for (const auto& use : uses_.along) {

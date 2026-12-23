@@ -652,9 +652,11 @@ the queries; the new warm `search` is 20% Zstandard, 10% gitignore patterns and 
 
 `rename`, `edit_symbol` and every answer that says zero read the text of the indexed
 files for the name ([ADR 0028](../architecture/decisions/0028-a-zero-is-checked-against-the-text.md)).
-Nothing is stored for it: the trigrams of the search index are over symbol names, so they
-cannot say which files hold a word. Only files of the symbol's own languages are read, on
-one thread, until the request's deadline; a file is parsed only when the name is in it.
+Only files of the symbol's own languages are read, on one thread, until the request's
+deadline; a file is parsed only when the name is in it. Since the day after, an answer opens
+only the files whose code may have the name
+([below](#measured-explore-and-the-memory-of-more-edges-2026-12-23)); `rename` and
+`edit_symbol` still read them all, which is what the numbers here are of.
 
 The read alone (`mmap` and `std::string_view::find`, `-O3`, best of 5, 8 cores at load
 average 31, so an upper bound):
@@ -688,6 +690,45 @@ uses everywhere (`format`, `each`): the time goes to the files that have to be p
 `explore` lists guessed uses as "(uncertain)" and reads no file to settle them. While it
 did, `QuerySet.filter` on django (2,600 uses, all but four guessed) took 14.2 s and
 `Model.save` 9.7 s; without, 1.6 s and 1.1 s, same preset and load.
+
+## Measured: explore, and the memory of more edges (2026-12-23)
+
+The zero check above and 60,000 more certain edges on django put several gated rows over their
+limits. Latency as CI's runner reads it (`perf.yml`, before and after); size and memory with the
+same command on one development machine, which reads the base within 1% of CI.
+
+| Metric                         | before | after | Bound   |
+| ------------------------------ | -----: | ----: | ------- |
+| django `explore_p99_ms`        | 393.55 | 60.93 | ≤ 80.4  |
+| django `impact_p99_ms`         |    2.9 |  1.02 | ≤ 1.95  |
+| ripgrep `explore_p99_ms`       |    165 | 15.79 | ≤ 33    |
+| django `live_anon_mb_per_mloc` |  164.9 |   147 | ≤ 150   |
+| django `cache_mb`              |  21.09 | 19.01 | ≤ 20.87 |
+| ripgrep `cache_ratio`          |  0.587 | 0.490 | ≤ 0.5   |
+| ripgrep `answers_anon_mb`      |    1.6 |   1.5 | ≤ 1.56  |
+
+Where the time went, and what was done:
+
+- **Files opened to find that they do not have a name.** A file's facts carry a filter of the
+  words of its code, a byte a word (+1% of a cache). A file it rules out stays closed if a stat
+  shows that it is still the file that was indexed: 2.1 µs a file with the inodes in memory,
+  15 ms for django's 6,824 files.
+- **Files parsed to tell what a common word means there.** `explore` parses 64 KiB of them and
+  says how many it left; `relations` has no such bound.
+- **`impact` asked every definition of a file whether it is a class's constructor, for every
+  subclass in the file**: 74% of the slowest call. Now once a file. A set of candidates is put
+  back once a walk and not once a member.
+- **The first question of a process compiled the queries of the whole extraction**, 410 million
+  instructions, to find a file's scopes.
+
+Where the memory went (`heaptrack` of `engine_settle_bench`, stopped at the `live_anon` sample):
+the resolver's own copy of the edges (16 bytes each, now about 3 for most), two hash maps over
+node ids that are dense, a view a string of a table that is mapped anyway, and two empty vectors
+for each of nine name indexes a file.
+
+Guards: `engine_steps_test` (`WalkSteps`), `engine_name_uses_test` (`NameWords`),
+`engine_mcp_zero_test`, `analysis_packed_edges_test`, `engine_cache_test` (`DigestCodec`,
+`AFirstCheckpointStaysWithinItsSizeBudget`), and the gate itself.
 
 ## Measured: one save on a large repository (2026-12-23)
 

@@ -56,6 +56,7 @@
 #include <optional>
 #include <set>
 #include <source_location>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -321,6 +322,12 @@ private:
     void publish_since(workspace::Epoch before);
     /// The status to publish: the pending files and what the workspace says of itself.
     IndexStatus status();
+    /// Every snapshot goes out through here, with the signatures of the files it has: one that
+    /// went out without them would be answered from right, and slowly.
+    void publish_signed(const SnapshotPtr& next);
+    /// IndexStatus::signatures of `files`.
+    std::shared_ptr<const std::vector<std::uint64_t>>
+    signatures(std::span<const RecordPtr> files) const;
     /// Adds what the workspace saw change since the last call to the pending files.
     void absorb();
     FactsLookup lookup() const;

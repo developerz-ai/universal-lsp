@@ -39,13 +39,11 @@ std::shared_ptr<StringStore> StringStore::adopt(std::string_view blob,
                                  "offset " + std::to_string(i) + " descends",
                                  "pass ascending offsets");
         }
-        auto& block = store->blocks_[i >> block_bits];
-        if (!block) {
-            block = std::make_unique<std::string_view[]>(block_size);
-        }
-        block[i & (block_size - 1)] = blob.substr(offsets[i], offsets[i + 1] - offsets[i]);
     }
     store->size_ = n;
+    store->adopted_ = n;
+    store->blob_ = blob.data();
+    store->offsets_ = offsets.data();
     store->map_built_ = false;
     store->keep_ = std::move(keep);
     return store;

@@ -11,6 +11,7 @@ add_library(ulsp_analysis
     src/extract/binding_regions.cpp
     src/extract/bindings.cpp
     src/extract/code_spans.cpp
+    src/extract/code_words.cpp
     src/extract/collector.cpp
     src/extract/collector_defs.cpp
     src/extract/collector_imports.cpp
@@ -67,6 +68,7 @@ add_library(ulsp_analysis
     src/graph/vocabulary.cpp
     src/index/beside_code.cpp
     src/index/interval_index.cpp
+    src/index/doc_heads.cpp
     src/index/symbol_table.cpp
     src/parse/extraction_query.cpp
     src/parse/extractor_version.cpp
@@ -139,6 +141,7 @@ add_library(ulsp_analysis
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
     src/resolve/reexports.cpp
+    src/resolve/packed_edges.cpp
     src/resolve/resolve_file.cpp
     src/resolve/resolver.cpp
     src/resolve/resolver_configs.cpp

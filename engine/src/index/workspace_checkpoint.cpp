@@ -32,13 +32,13 @@ namespace ulsp::indexer {
 void WorkspaceIndex::queue_unfinished(const ReadModel& model) {
     const auto files = ws_ ? ws_->files().stored() : seed_.stored();
     std::set<std::string, std::less<>> gone;
-    for (const auto& record : model.records) {
+    for (const auto& record : model.records()) {
         gone.insert(record->path);
     }
     for (const auto& file : files) {
         gone.erase(file.path);
         const auto at = model.file_index(file.path);
-        if (!at || model.records[*at]->content != file.hash) {
+        if (!at || model.records()[*at]->content != file.hash) {
             pending_.insert(file.path);
         }
     }
@@ -54,7 +54,7 @@ void WorkspaceIndex::queue_redetected(const ReadModel& model) {
     std::size_t queued = 0;
     for (const auto& file : ws_ ? ws_->files().stored() : seed_.stored()) {
         const auto at = model.file_index(file.path);
-        const RecordPtr record = at ? model.records[*at] : nullptr;
+        const RecordPtr record = at ? model.records()[*at] : nullptr;
         if (record != nullptr && record->is_config()) {
             continue;
         }
@@ -142,7 +142,7 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
         committer = {.live = std::move(live), .stored_search = stored};
     });
     held_ = HeldFiles(loaded.state.model);
-    published_.publish(std::move(first));
+    publish_signed(first);
     load_.stale_files = stale.size();
     load_.invalidated_languages.assign(languages.begin(), languages.end());
     if (!languages.empty()) {
@@ -336,6 +336,7 @@ std::uint64_t WorkspaceIndex::end_checkpoint() {
     own_checkpoint_ = written.fingerprint;
     last_checkpoint_ = options_.clock->now();
     cache_complete_ = writing.complete;
+    SnapshotPtr relaid;
     auto model = committer_.run([&](Committer& committer) {
         LiveIndex& live = committer.live;
         committer.stored_search = job.model->lineage;
@@ -344,10 +345,13 @@ std::uint64_t WorkspaceIndex::end_checkpoint() {
             // The same files, without tombstones and in a newer order. Not `publish`: that
             // takes in what a writer still at work wrote since.
             const SnapshotPtr now = published_.acquire();
-            published_.publish(live.publish(now->status(), now.get()));
+            relaid = live.publish(now->status(), now.get());
         }
         return live.model();
     });
+    if (relaid) {
+        publish_signed(relaid);
+    }
     held_.relaid(std::move(model));
     if (usage_) {
         usage_->note_written(options_.clock->wall_now()); // names the root as it is now

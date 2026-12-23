@@ -92,6 +92,7 @@ TEST(EngineStringStore, InternsOnceAndAdoptsAZeroCopyTable) {
     const std::vector<std::uint32_t> offsets{0, 3, 6};
     auto adopted = StringStore::adopt(*blob, offsets, blob);
     EXPECT_EQ(adopted->str(1), "two");
+    EXPECT_EQ(adopted->memory_bytes(), StringStore().memory_bytes()) << "read where it is";
     EXPECT_EQ(adopted->find("one"), std::optional<StringStore::Id>(0));
     EXPECT_EQ(adopted->intern("three"), 2U);
     const std::vector<std::uint32_t> bad{0, 4, 3};

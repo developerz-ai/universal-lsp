@@ -46,6 +46,14 @@ bool is_test_path(std::string_view path);
 /// How far an answer over `env` looks for uses of a name (index/name_uses.hpp):
 /// the workspace on disk, until the deadline. `env` outlives the scan.
 indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit);
+/// The same for a call that writes on the strength of it: every file is read as it is on
+/// disk, whatever the index says of its words.
+indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit);
+/// NameScan::most_parsed of each question `explore` puts to the text. A word used everywhere
+/// stands in megabytes of files where only the syntax tells what it means, and it is a line
+/// or two of an answer about something else: past this they say what is not known, and
+/// `relations` reads that.
+inline constexpr std::size_t explore_parses = std::size_t{64} << 10;
 
 /// The rows a `handle | name [file]` spec names, best first; empty: not found.
 std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec);

@@ -58,9 +58,9 @@ constexpr std::size_t uses_wanted = 20;
 indexer::NameScan name_scan(const Session& s) {
     return {.root = s.root(),
             .limit = uses_wanted,
-            .expired = [deadline = mcp::Deadline(s.env().clock, mcp::default_deadline)] {
-                return deadline.passed();
-            }};
+            .expired = [deadline = mcp::Deadline(
+                            s.env().clock, mcp::default_deadline)] { return deadline.passed(); },
+            .indexed_words = true};
 }
 
 /// Paths as given (relative to cwd or absolute) made workspace-relative.

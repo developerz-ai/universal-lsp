@@ -23,6 +23,7 @@ protected:
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);
         }
+        age(repo());
         index_ = open();
         snap_ = index_->settle().snapshot;
     }
@@ -45,9 +46,18 @@ protected:
         return out;
     }
 
+    /// Asked twice: of every file, and of those the index says may have the name.
     indexer::NameUses scan(const std::string& spec, std::size_t limit = 50) const {
-        return indexer::unexplained_uses(*snap_, node(spec),
-                                         {.root = repo(), .limit = limit, .again = true});
+        indexer::NameScan scan{.root = repo(), .limit = limit, .again = true};
+        const auto all = indexer::unexplained_uses(*snap_, node(spec), scan);
+        scan.indexed_words = true;
+        const auto known = indexer::unexplained_uses(*snap_, node(spec), scan);
+        EXPECT_EQ(known.unexplained, all.unexplained) << spec;
+        EXPECT_EQ(known.along, all.along) << spec;
+        EXPECT_EQ(known.again, all.again) << spec;
+        EXPECT_EQ(known.aliases, all.aliases) << spec;
+        EXPECT_EQ(known.quoted, all.quoted) << spec;
+        return all;
     }
 
     std::set<std::string> unexplained(const std::string& spec) const {

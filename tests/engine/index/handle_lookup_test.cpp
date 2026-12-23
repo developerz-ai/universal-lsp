@@ -179,8 +179,8 @@ TEST(EngineHandles, AreTheShortestThatNoOtherRowShares) {
     constexpr int files = 24;
     constexpr int per_file = 1000;
     for (int file = 0; file < files; ++file) {
-        table.add_file("m" + std::to_string(file) + ".py", functions(file * per_file, per_file), "",
-                       {});
+        table.add_file("m" + std::to_string(file) + ".py", functions(file * per_file, per_file),
+                       "");
     }
     table.remove_file("m3.py");
     std::vector<std::string> all;

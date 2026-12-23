@@ -343,6 +343,9 @@ struct ExtractContext {
     /// Scratch for the job (normally the job's ArenaScope); must outlive the call.
     std::pmr::memory_resource* scratch = std::pmr::get_default_resource();
     SkipPolicy skip;
+    /// Where to put the words of the file's code (extract/code_words.hpp); null: nowhere.
+    /// Left as it is for a file that is not parsed.
+    std::string* words = nullptr;
 };
 
 /// Parses `bytes` and extracts. Skipped input (skip_policy) yields an

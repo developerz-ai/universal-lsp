@@ -103,7 +103,7 @@ public:
     /// The file's surface (FactsSource): `refs` and `literals` may be empty.
     /// Throws InvariantError for a dead file.
     const extract::FileFacts& surface(FileId file) const;
-    std::span<const ResolvedEdge> edges(FileId file) const;
+    std::vector<ResolvedEdge> edges(FileId file) const;
     std::span<const KeywordTarget> keyword_targets(FileId file) const;
 
 private:

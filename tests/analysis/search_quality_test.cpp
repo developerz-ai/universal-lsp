@@ -39,21 +39,23 @@ std::unique_ptr<Corpus> load_corpus() {
     auto c = std::make_unique<Corpus>();
     const auto files = test::read_tree(fs::path(ULSP_ANALYSIS_FIXTURES) / "search" / "corpus");
     test::load(c->graph, files);
+    std::vector<graph::GraphId> nodes; // by row
     for (const auto& [path, text] : files) {
         const auto id = c->graph.resolver().find(path);
         if (!id) {
             continue;
         }
         const auto& facts = c->graph.resolver().surface(*id);
-        std::vector<std::uint64_t> nodes;
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
             nodes.push_back(c->graph.materializer().node({*id, d}));
         }
-        c->table.add_file(path, facts, text, nodes);
+        c->table.add_file(path, facts, text);
     }
     rank::PageRankJob pr;
     EXPECT_TRUE(pr.update(c->graph));
-    pr.apply(c->table);
+    for (index::Row r = 0; r < c->table.size(); ++r) {
+        c->table.pr_score.set(r, pr.score(nodes.at(r)));
+    }
     return c;
 }
 
@@ -328,12 +330,13 @@ TEST(SearchQuality, Bm25ScoresTheFormulaAndKeepsTheBestK) {
     const auto corpus = load_corpus();
     const auto& table = corpus->table;
     search::Bm25Index index;
+    index::DocReader docs(table);
     std::vector<std::uint32_t> all;
     for (index::Row r = 0; r < table.size(); ++r) {
         index.add(r, {.name = table.name(r),
                       .qualified_name = table.qualified_name(r),
                       .path = table.path(r),
-                      .doc_head = table.doc_head(r)});
+                      .doc_head = docs.of(r)});
         all.push_back(r);
     }
     index.finish();

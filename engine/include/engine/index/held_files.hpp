@@ -38,7 +38,7 @@ public:
 
     bool holds(std::string_view path) const { return model_->file_index(path).has_value(); }
 
-    std::span<const RecordPtr> records() const noexcept { return model_->records; }
+    std::span<const RecordPtr> records() const noexcept { return model_->records(); }
 
     /// Facts some file held has for `key`, else null.
     std::shared_ptr<const Extracted> find(const analysis::extract::FactsKey& key) const;

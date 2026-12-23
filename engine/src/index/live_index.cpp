@@ -166,7 +166,7 @@ bool LiveIndex::restore(ApplyStats& stats, const std::stop_token& stop) {
     try {
         auto resolutions = adopted_resolutions_();
         std::size_t sources = 0;
-        for (const auto& record : model_->records) {
+        for (const auto& record : model_->records()) {
             sources += record->is_config() ? 0U : 1U;
         }
         if (resolutions.size() != sources) {
@@ -178,7 +178,7 @@ bool LiveIndex::restore(ApplyStats& stats, const std::stop_token& stop) {
         }
         code_graph_ = std::make_unique<analysis::graph::CodeGraph>(*languages_, root_);
         code_graph_->begin_restore(adopted_node_end_, sources);
-        for (const auto& record : model_->records) {
+        for (const auto& record : model_->records()) {
             if (record->is_config()) {
                 if (auto set = code_graph_->restore_config(record->path, record->config); !set) {
                     stats.problems.push_back(set.error().what());
@@ -186,7 +186,7 @@ bool LiveIndex::restore(ApplyStats& stats, const std::stop_token& stop) {
             }
         }
         FileId next = 0;
-        for (const auto& record : model_->records) {
+        for (const auto& record : model_->records()) {
             if (record->is_config()) {
                 continue;
             }
@@ -217,11 +217,11 @@ bool LiveIndex::restore(ApplyStats& stats, const std::stop_token& stop) {
         code_graph_.reset();
         return false;
     }
-    analysis::FlatMap<std::uint64_t, float> scores;
+    std::vector<float> scores(adopted_node_end_, 0.0F);
     const auto& table = model_->table;
     for (analysis::index::Row r = 0; r < table.size(); ++r) {
         if (table.live(r)) {
-            scores.emplace(table.node_id[r], table.pr_score[r]);
+            scores.at(model_->node_id(r)) = table.pr_score[r];
         }
     }
     rank_ = analysis::rank::PageRankJob{};
@@ -241,7 +241,7 @@ void LiveIndex::materialize(ApplyStats& stats) {
     rank_ = analysis::rank::PageRankJob{};
     // Configs first: they decide how every source file's imports resolve.
     for (const bool configs : {true, false}) {
-        for (const auto& record : model_->records) {
+        for (const auto& record : model_->records()) {
             if (record->is_config() == configs) {
                 feed(*record, stats);
             }
@@ -251,7 +251,7 @@ void LiveIndex::materialize(ApplyStats& stats) {
     rank_.update(*code_graph_);
     // Every node id changed: a new read model, from scratch.
     ReadModelChange change;
-    for (const auto& record : model_->records) {
+    for (const auto& record : model_->records()) {
         if (record->is_config()) {
             change.upserts.push_back({with_nodes(*record, {}), {}});
             continue;
@@ -316,7 +316,7 @@ ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord
                                        "removing '" + path + "', which is not indexed",
                                        "remove only paths a record exists for");
         }
-        const RecordPtr& old = model.records[*index];
+        const RecordPtr& old = model.records()[*index];
         if (old->is_config()) {
             code_graph_->remove_config(path);
         } else {
@@ -357,7 +357,7 @@ ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord
         }
         change.upserts.push_back(
             {with_nodes(*record,
-                        fresh.contains(id) ? resolved_tables(id) : model.records[*old]->resolved),
+                        fresh.contains(id) ? resolved_tables(id) : model.records()[*old]->resolved),
              edges_of(id)});
     }
     for (const FileId f : resolved) {
@@ -372,7 +372,7 @@ ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord
                                            "', which the read model does not hold",
                                        "keep the read model and the code graph in step");
         }
-        auto record = model.records[*index];
+        auto record = model.records()[*index];
         auto tables = resolved_tables(f);
         if (!same_nodes(code_graph_->materializer(), *record, f)) {
             // A definition whose kind settled since (an out-of-line `void a::f()`
@@ -412,7 +412,7 @@ bool LiveIndex::rerank() {
 
 bool LiveIndex::replace(const std::shared_ptr<const ReadModel>& held,
                         std::shared_ptr<const ReadModel> next) {
-    if (next == nullptr || next->records.size() != held->records.size()) {
+    if (next == nullptr || next->records().size() != held->records().size()) {
         throw core::InvariantError("indexer::LiveIndex::replace",
                                    "no read model, or one of other files",
                                    "replace a read model by the same one laid out anew");
@@ -433,7 +433,7 @@ LiveIndex::Resolutions::Resolutions(const LiveIndex& live) {
     }
     const auto& resolver = live.code_graph_->resolver();
     ordinal_.assign(resolver.file_end(), kNoFile);
-    for (const auto& record : live.model_->records) {
+    for (const auto& record : live.model_->records()) {
         if (record->is_config()) {
             continue;
         }

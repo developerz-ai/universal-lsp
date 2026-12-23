@@ -18,6 +18,11 @@ using detail::check_rows;
 using detail::read_column;
 using detail::read_optional;
 
+/// What a definition's digest leaves unsaid: hashes do not compress, and these two are half of
+/// them. Told by comparing the hashes themselves, so any digest comes back as it was.
+constexpr unsigned signature_is_body = 1U;
+constexpr unsigned no_shape = 2U;
+
 /// Everything but the key, the summary and the failure: what a lazy entry
 /// leaves encoded until a consumer reads the facts.
 void encode_body(ByteWriter& out, const FileFacts& f,
@@ -111,10 +116,17 @@ void encode_body(ByteWriter& out, const FileFacts& f,
 
     out.u32(static_cast<std::uint32_t>(digests.size()));
     for (const indexer::DefDigest& dg : digests) {
-        out.str(dg.doc_head);
+        out.u8(static_cast<std::uint8_t>((dg.signature == dg.body ? signature_is_body : 0U) |
+                                         (dg.shape == 0 ? no_shape : 0U)));
+    }
+    for (const indexer::DefDigest& dg : digests) {
         out.u64(dg.body);
-        out.u64(dg.signature);
-        out.u64(dg.shape);
+        if (dg.signature != dg.body) {
+            out.u64(dg.signature);
+        }
+        if (dg.shape != 0) {
+            out.u64(dg.shape);
+        }
     }
 }
 
@@ -253,16 +265,22 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     indexer::Extracted::Body body;
     decode_facts(in, body.facts);
     const auto defs = body.facts.defs.size();
-    const auto digests = in.count(1 + 8 + 8 + 8);
+    const auto digests = in.count(1 + 8);
     check_rows(in, defs, digests, "digests");
+    std::vector<std::uint8_t> unsaid(digests);
+    for (auto& bits : unsaid) {
+        bits = in.u8();
+        if ((bits & ~(signature_is_body | no_shape)) != 0) {
+            in.fail("a digest says something this build does not know");
+        }
+    }
     body.digests.reserve(digests);
-    for (std::uint32_t k = 0; k < digests; ++k) {
+    for (const auto bits : unsaid) {
         indexer::DefDigest dg;
-        dg.doc_head = std::string(in.str());
         dg.body = in.u64();
-        dg.signature = in.u64();
-        dg.shape = in.u64();
-        body.digests.push_back(std::move(dg));
+        dg.signature = (bits & signature_is_body) != 0 ? dg.body : in.u64();
+        dg.shape = (bits & no_shape) != 0 ? 0 : in.u64();
+        body.digests.push_back(dg);
     }
     in.expect_done();
     return body;
@@ -293,6 +311,8 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.u8(static_cast<std::uint8_t>((s.unparsed ? unparsed_bit : 0U) |
                                      (s.syntax_errors ? syntax_errors_bit : 0U)));
     out.str(ex.failure);
+    out.str(ex.beside().words); // as they are: a scan asks every file's
+    out.str(ex.beside().docs);
     if (!ex.encoded_body().empty()) {
         out.str(ex.encoded_body()); // still the bytes it was read from: no decode
         return;
@@ -317,18 +337,19 @@ decode_extracted(ByteReader& in, std::shared_ptr<const void> keep, indexer::Deco
     summary.unparsed = (bits & unparsed_bit) != 0;
     summary.syntax_errors = (bits & syntax_errors_bit) != 0;
     std::string failure(in.str());
+    const indexer::Extracted::Beside beside{.words = in.str(), .docs = in.str()};
     const std::string_view body = in.str();
     if (keep != nullptr) {
         return std::make_shared<indexer::Extracted>(key, std::move(summary), std::move(failure),
-                                                    body, std::move(keep), decode_body,
+                                                    beside, body, std::move(keep), decode_body,
                                                     decode_surface, health);
     }
     auto decoded = decode_body(body);
     if (indexer::summarize(decoded.facts) != summary) {
         in.fail("the entry's summary disagrees with its facts");
     }
-    return std::make_shared<indexer::Extracted>(key, std::move(decoded.facts),
-                                                std::move(decoded.digests), std::move(failure));
+    return std::make_shared<indexer::Extracted>(
+        key, std::move(decoded.facts), std::move(decoded.digests), std::move(failure), beside);
 }
 
 } // namespace ulsp::cache

@@ -29,6 +29,12 @@
 
 namespace ulsp::cache {
 
+/// 31: a FACTS entry has the docs of its definitions beside their words; of a definition's
+///     hashes only those that say more than the others; VIEW says neither the docs nor what
+///     follows from its other columns: a row's node id and its place in the file, the file of
+///     a node that is a row. A node's id is 4 bytes.
+/// 30: a FACTS entry has the words of its file's code (analysis/extract/code_words.hpp)
+///     before the facts.
 /// 29: SEARCH says of each term how many doc comments have it, and how many there are.
 /// 28: the first digits of every symbol's handle, a column of VIEW
 ///     (engine/index/handles.hpp). Where a file's snippets are, and
@@ -68,7 +74,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 29;
+inline constexpr std::uint32_t ulix_format = 31;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

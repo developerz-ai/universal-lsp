@@ -29,6 +29,7 @@ struct Site {
     std::uint32_t line = 0; // 1-based
     std::uint32_t source = 0;
     bool certain = true;
+    bool unread = false;
 };
 
 /// The site's line as a grep shows it: indentation dropped, long lines cut.
@@ -58,8 +59,10 @@ std::string site_line(const IndexSnapshot& snap, SourceCache& sources, const Sit
     const std::string code = code_at(sources, site.file, site.line);
     return "- " + snap.files()[site.file]->path + ":" + std::to_string(site.line) + " in `" +
            (caller.kind == "file" ? "top level" : caller.name) + "`" +
-           (site.certain ? "" : " (uncertain)") + (code.empty() ? "" : ": " + quoted_code(code)) +
-           "\n";
+           (site.unread    ? " (unchecked)"
+            : site.certain ? ""
+                           : " (uncertain)") +
+           (code.empty() ? "" : ": " + quoted_code(code)) + "\n";
 }
 
 std::string test_summary(const IndexSnapshot& snap, const std::vector<Site>& tests) {
@@ -93,15 +96,25 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
                        bool& cut) {
     const IndexSnapshot& snap = *env.snap;
     std::string out;
-    std::set<std::uint32_t> shown; // canonical nodes: a C/C++ function once
+    std::set<std::uint32_t> canonical; // a C/C++ function once
+    std::vector<Row> shown;
+    std::vector<std::uint32_t> nodes;
     for (const Row row : rows) {
+        const auto node = snap.row_node(row);
+        if (canonical.insert(snap.graph().canonical(node)).second) {
+            shown.push_back(row);
+            nodes.push_back(node);
+        }
+    }
+    auto scan = name_scan(env, 0);
+    scan.most_parsed = explore_parses;
+    auto settled = indexer::settled_sites(snap, nodes, scan, false);
+    for (std::size_t n = 0; n < shown.size(); ++n) {
+        const Row row = shown[n];
+        const auto node = nodes[n];
         if (env.deadline.passed()) {
             cut = true;
             return out + "The deadline stopped the uses of the symbols that follow.\n\n";
-        }
-        const auto node = snap.row_node(row);
-        if (!shown.insert(snap.graph().canonical(node)).second) {
-            continue;
         }
         const std::string shown_as(snap.symbols().qualified_name(row));
         const bool alone =
@@ -113,7 +126,7 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         std::map<std::uint32_t, bool> is_test;
         std::vector<Site> sites;
         std::vector<Site> tests;
-        auto uses = indexer::settled_sites(snap, node, name_scan(env, 0), false);
+        auto uses = std::move(settled[n]);
         const auto types = indexer::types_made_by(snap, node);
         if (std::ranges::none_of(rows, [&](Row other) { // else they are the type's own uses
                 return !types.empty() && snap.row_node(other) == types.front();
@@ -129,7 +142,8 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
             if (first) {
                 test->second = is_test_path(snap.files()[s.file]->path);
             }
-            (test->second ? tests : sites).push_back({s.file, s.line + 1, s.source, s.certain});
+            (test->second ? tests : sites)
+                .push_back({s.file, s.line + 1, s.source, s.certain, s.unread});
         }
         if (sites.empty() && tests.empty()) {
             continue;
@@ -137,15 +151,21 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         for (auto* found : {&sites, &tests}) { // files are in the order of their paths
             std::ranges::sort(*found, {}, [](const Site& s) { return std::pair(s.file, s.line); });
         }
-        const auto guessed =
-            static_cast<std::size_t>(std::ranges::count(sites, false, &Site::certain) +
-                                     std::ranges::count(tests, false, &Site::certain));
+        const auto counted = [&](auto is) {
+            return std::ranges::count_if(sites, is) + std::ranges::count_if(tests, is);
+        };
+        const auto unread = counted([](const Site& s) { return s.unread; });
+        const auto guessed = counted([](const Site& s) { return !s.certain && !s.unread; });
         // Two symbols of one qualified name are told apart by where they are.
         out += "**Uses of `" + shown_as + "`**" +
                (alone ? "" : " at " + indexer::view(snap, node).path) + " (" +
                std::to_string(sites.size() + tests.size()) +
                (tests.empty() ? "" : "; " + std::to_string(tests.size()) + " in tests") +
-               (guessed == 0 ? "" : "; " + std::to_string(guessed) + " uncertain") + ")\n\n";
+               (guessed == 0 ? "" : "; " + std::to_string(guessed) + " uncertain") +
+               (unread == 0 ? ""
+                            : "; " + std::to_string(unread) +
+                                  " unchecked: their files are past what `explore` reads") +
+               ")\n\n";
         for (std::size_t i = 0; i < sites.size() && i < sites_shown; ++i) {
             out += site_line(snap, sources, sites[i]);
         }

@@ -295,6 +295,7 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
         out << field.data();
     }
     ExportCounts counts;
+    analysis::index::DocReader docs(t);
     for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
         const auto& rec = *snap.files()[file];
         if (!rec.extracted) {
@@ -349,8 +350,8 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
             }
             proto::Writer info;
             info.bytes(1, scip_symbol(snap, r));
-            if (!t.doc_head(r).empty()) {
-                info.bytes(3, t.doc_head(r));
+            if (const auto said = docs.of(r); !said.empty()) {
+                info.bytes(3, said);
             }
             info.bytes(6, t.name(r));
             doc.bytes(3, info.data());

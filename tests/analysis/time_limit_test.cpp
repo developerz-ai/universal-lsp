@@ -106,9 +106,11 @@ TEST(TimeLimit, CountsTheThreadsOwnTimeAndEndsWithItself) {
     };
     ASSERT_TRUE(parses()); // the first use loads the language, on no test's time
     {
-        parse::TimeLimit limit(50ms);
+        // Far apart from nothing: a busy Linux 7.0 has charged a thread that only waited with
+        // 89 ms.
+        parse::TimeLimit limit(400ms);
         std::thread([] { // a machine busy with something else
-            while (ulsp::core::thread_cpu_time() < 60ms) {
+            while (ulsp::core::thread_cpu_time() < 450ms) {
             }
         })
             .join();

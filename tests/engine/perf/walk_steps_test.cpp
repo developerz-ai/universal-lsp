@@ -1,0 +1,98 @@
+// What a walk over the users of users costs, counted in steps (steps.hpp): every type is asked
+// once for its constructor, and every set of candidates is put back once.
+#include "../index/index_fixture.hpp"
+#include "engine/index/queries.hpp"
+#include "steps.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+/// The most growth() of work that puts its input in order: 8 * n log 8n over n log n.
+constexpr double in_order = 16;
+
+class WalkSteps : public IndexFixture {
+protected:
+    /// The index as a checkpoint has it: it alone keeps candidates as sets.
+    indexer::SnapshotPtr reopened(const std::string& cache) {
+        const auto at = options(scratch_.path() / cache);
+        {
+            const auto index = open(at);
+            index->settle();
+            index->checkpoint();
+        }
+        index_ = open(at);
+        index_->reconcile();
+        index_->load_answers();
+        return index_->snapshot();
+    }
+
+    static std::vector<std::uint32_t> nodes(const indexer::IndexSnapshot& snap,
+                                            const std::string& name) {
+        std::vector<std::uint32_t> out;
+        for (const auto row : indexer::resolve_symbol(snap, name)) {
+            out.push_back(snap.row_node(row));
+        }
+        return out;
+    }
+
+    std::unique_ptr<indexer::WorkspaceIndex> index_;
+};
+
+// A test file's thirty subclasses inherit one constructor: each was looked for among every
+// definition of the file, for every one of them again.
+TEST_F(WalkSteps, SubclassesOfOneFileAreAskedOnceForTheirConstructors) {
+    const auto cost = [&](int classes) {
+        fs::remove_all(repo());
+        std::string text = "class Base:\n    def __init__(self):\n        self.a = 1\n";
+        for (int i = 0; i < classes; ++i) {
+            const auto n = std::to_string(i);
+            text += "\n\nclass Of" + n + "(Base):\n    a = 1\n\n\ndef make" + n +
+                    "():\n    return Of" + n + "()\n";
+        }
+        spit(repo() / "shop.py", text);
+        const auto snap = reopened("classes" + std::to_string(classes));
+        const auto seeds = nodes(*snap, "Base.__init__");
+        indexer::Impact reached;
+        const auto taken = steps_of([&] { reached = indexer::impact(*snap, seeds, 1, false, {}); });
+        EXPECT_GE(reached.items.size(), static_cast<std::size_t>(classes));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 40), in_order);
+}
+
+// `x.go()` that may mean any of 24 methods is an edge to each: a walk that comes by all of
+// them has met its callers at the first.
+TEST_F(WalkSteps, CallersOfManyCandidatesArePutBackOnce) {
+    constexpr int callers = 400;
+    const auto cost = [&](int methods) {
+        fs::remove_all(repo());
+        for (int i = 0; i < methods; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / ("kinds/k" + n + ".py"),
+                 "class K" + n + ":\n    def go(self):\n        return " + n + "\n");
+        }
+        std::string text;
+        for (int i = 0; i < callers; ++i) {
+            text += "def c" + std::to_string(i) + "(x):\n    return x.go()\n\n\n";
+        }
+        spit(repo() / "use.py", text);
+        const auto snap = reopened("methods" + std::to_string(methods));
+        const auto seeds = nodes(*snap, "go");
+        EXPECT_EQ(seeds.size(), static_cast<std::size_t>(methods));
+        indexer::Impact reached;
+        const auto taken = steps_of([&] { reached = indexer::impact(*snap, seeds, 2, false, {}); });
+        EXPECT_EQ(reached.uncertain, static_cast<std::size_t>(callers));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 3), 2) << "the callers are the work, and there are as many";
+}
+
+} // namespace
+} // namespace ulsp::test

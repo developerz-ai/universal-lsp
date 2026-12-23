@@ -168,8 +168,7 @@ bool PageRankJob::update(const graph::CodeGraph& g) {
     std::vector<graph::GraphId> ids;
     const auto csr = build(g, ids);
     const auto rank = pagerank(csr, {});
-    scores_.clear();
-    scores_.reserve(ids.size());
+    scores_.assign(ids.empty() ? 0 : std::ranges::max(ids) + 1, 0.0F);
     for (std::size_t i = 0; i < ids.size(); ++i) {
         scores_[ids[i]] = static_cast<float>(rank[i]);
     }
@@ -183,21 +182,14 @@ bool PageRankJob::update_after(const graph::CodeGraph& g, std::uint64_t before) 
     return (!ran_ || enough(changes(g) - before, g)) && update(g);
 }
 
-void PageRankJob::restore(FlatMap<graph::GraphId, float> scores, const graph::CodeGraph& g) {
+void PageRankJob::restore(std::vector<float> scores, const graph::CodeGraph& g) {
     scores_ = std::move(scores);
     changes_at_last_run_ = changes(g);
     ran_ = true;
 }
 
 float PageRankJob::score(graph::GraphId node) const noexcept {
-    const auto it = scores_.find(node);
-    return it == scores_.end() ? 0.0F : it->second;
-}
-
-void PageRankJob::apply(index::SymbolTable& table) const {
-    for (index::Row r = 0; r < table.size(); ++r) {
-        table.pr_score.set(r, score(table.node_id[r]));
-    }
+    return node < scores_.size() ? scores_[node] : 0.0F;
 }
 
 FlatMap<graph::GraphId, float>

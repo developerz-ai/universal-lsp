@@ -1,7 +1,7 @@
 #include "engine/index/extract_job.hpp"
 
 #include "analysis/extract/symbol_key.hpp"
-#include "analysis/index/symbol_table.hpp"
+#include "analysis/index/doc_heads.hpp"
 #include "analysis/resolve/resolver.hpp"
 #include "engine/core/arena.hpp"
 #include "engine/core/hash.hpp"
@@ -39,23 +39,19 @@ analysis::extract::SkipPolicy skip_policy_for(const analysis::parse::Language& l
     return policy;
 }
 
-/// What a definition's text says: its doc head as add_file reads it from a
-/// one-file table, the hashes of its whole range and of its signature, and its
-/// shape (the range without its own name).
-std::vector<DefDigest> digest(const std::string& path, const FileFacts& facts,
-                              std::string_view text) {
-    analysis::index::SymbolTable table;
-    table.add_file(path, facts, text, {});
+/// What a definition's text hashes to: its whole range, its signature, and its shape (the
+/// range without its own name).
+std::vector<DefDigest> digest(const FileFacts& facts, std::string_view text) {
     const auto hash = [text](analysis::extract::Span s) {
         return core::hash64(s.empty() || s.end > text.size()
                                 ? std::string_view{}
                                 : text.substr(s.begin, s.end - s.begin));
     };
     std::vector<DefDigest> out;
-    out.reserve(table.size());
-    for (analysis::index::Row r = 0; r < table.size(); ++r) {
-        out.push_back({std::string(table.doc_head(r)), hash(facts.defs.range[r].bytes),
-                       hash(facts.defs.signature[r]), def_shape(facts, r, text)});
+    out.reserve(facts.defs.size());
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        out.push_back({hash(facts.defs.range[d].bytes), hash(facts.defs.signature[d]),
+                       def_shape(facts, d, text)});
     }
     return out;
 }
@@ -72,18 +68,18 @@ ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
     return {ExtractOutcome::Kind::config, std::move(record), false, {}};
 }
 
-/// Parses and extracts `bytes`. Throws whatever extraction throws; the caller
-/// is the seam that turns it into a failed file.
-core::Result<FileFacts> parse_and_extract(const ExtractRequest& req,
-                                          const analysis::parse::Language& language,
-                                          const analysis::parse::LanguageRegistry& registry,
-                                          std::string_view bytes,
-                                          std::pmr::memory_resource* scratch, RecentTrees* trees,
-                                          ExtractCounters& counters, const ExtractFault& fault) {
+/// Parses and extracts `bytes`, and puts the words of its code in `words`. Throws whatever
+/// extraction throws; the caller is the seam that turns it into a failed file.
+core::Result<FileFacts>
+parse_and_extract(const ExtractRequest& req, const analysis::parse::Language& language,
+                  const analysis::parse::LanguageRegistry& registry, std::string_view bytes,
+                  std::pmr::memory_resource* scratch, RecentTrees* trees, ExtractCounters& counters,
+                  const ExtractFault& fault, std::string& words) {
     const analysis::extract::ExtractContext context{.registry = &registry,
                                                     .stop = req.stop,
                                                     .scratch = scratch,
-                                                    .skip = skip_policy_for(language)};
+                                                    .skip = skip_policy_for(language),
+                                                    .words = &words};
     analysis::parse::TimeLimit limit(req.max_time);
     const auto extract = [&]() -> core::Result<FileFacts> {
         if (fault) {
@@ -168,6 +164,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
 
     FileFacts facts;
     std::vector<DefDigest> digests;
+    std::string words;
+    std::string docs;
     if (req.node_only) {
         facts.language = std::string(language->id());
         facts.unparsed = true;
@@ -186,7 +184,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         record->content = key.content;
         try {
             auto parsed = parse_and_extract(req, *language, registry, bytes, scope.resource(),
-                                            trees, counters, fault);
+                                            trees, counters, fault, words);
             if (!parsed) {
                 if (parsed.error().code() == core::ErrorCode::cancelled) {
                     return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
@@ -198,7 +196,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
             if (facts.language.empty()) {
                 facts.language = std::string(language->id());
             }
-            digests = digest(req.path, facts, bytes);
+            digests = digest(facts, bytes);
+            docs = encode_docs(analysis::index::doc_heads_of(facts, bytes));
         } catch (const core::Cancelled&) {
             return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
         } catch (const std::bad_alloc&) {
@@ -218,7 +217,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
             return {ExtractOutcome::Kind::source, std::move(record), false, std::move(problem)};
         }
     }
-    record->extracted = std::make_shared<Extracted>(key, std::move(facts), std::move(digests));
+    record->extracted = std::make_shared<Extracted>(key, std::move(facts), std::move(digests),
+                                                    std::string{}, Extracted::Beside{words, docs});
     counters.parsed.fetch_add(1, std::memory_order_relaxed);
     return {ExtractOutcome::Kind::source, std::move(record), false, {}};
 }

@@ -32,6 +32,8 @@ struct ReferenceSite {
     bool write = false;
     /// What stands there instead of the symbol's name (callers.hpp); "" for the name.
     std::string as{};
+    /// Not `certain` for want of a look alone (settled_sites): nothing speaks against its edge.
+    bool unread = false;
 };
 
 /// The identifier `name` inside `span` of `text` (a reference's range may cover

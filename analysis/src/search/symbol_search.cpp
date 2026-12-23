@@ -114,6 +114,7 @@ SymbolSearch::Shared SymbolSearch::build(const index::SymbolTable& table, index:
     auto part = std::make_shared<Part>();
     part->first = first;
     part->end = static_cast<index::Row>(table.size());
+    index::DocReader docs(table);
     for (index::Row r = first; r < part->end; ++r) {
         if (!table.live(r)) {
             continue;
@@ -124,7 +125,7 @@ SymbolSearch::Shared SymbolSearch::build(const index::SymbolTable& table, index:
         part->bm25.add(r - first, {.name = table.name(r),
                                    .qualified_name = table.qualified_name(r),
                                    .path = table.path(r),
-                                   .doc_head = table.doc_head(r)});
+                                   .doc_head = docs.of(r)});
     }
     part->trigrams.finish();
     part->prefix.finish();
@@ -298,7 +299,7 @@ void SymbolSearch::question_candidates(const ParsedQuery& q, Question& question,
         if (only && !only(row)) {
             continue;
         }
-        const auto answer = question.answer(table_, row);
+        const auto answer = question.answer(row);
         if (close == 0.0F && beside_topic(q, answer)) {
             continue;
         }
@@ -318,7 +319,7 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     const auto texts = std::span<const Bm25Index::Part>(parts).first(used);
     std::optional<Question> question;
     if (q.question && !q.terms.empty()) {
-        question.emplace(q.terms, texts);
+        question.emplace(q.terms, texts, table_);
     }
     for (const auto& token : q.names) {
         // In a question a plain word is one of the things asked for, below.
@@ -430,7 +431,7 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     }
     for (const auto& hit : bm.best) {
         if (table_.live(hit.row) && !names.contains(hit.row)) {
-            const auto answer = question ? question->answer(table_, hit.row) : Question::Answer{};
+            const auto answer = question ? question->answer(hit.row) : Question::Answer{};
             score_row(beside_topic(q, answer) ? stray : code, hit.row,
                       answer.covered * answer.covered, hit.score);
         }

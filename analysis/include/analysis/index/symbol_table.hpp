@@ -16,6 +16,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/extract/symbol_key.hpp"
 #include "analysis/graph/vocabulary.hpp"
+#include "analysis/index/doc_heads.hpp"
 #include "analysis/support/strings.hpp"
 #include "engine/core/cow_array.hpp"
 #include "engine/core/string_store.hpp"
@@ -48,20 +49,23 @@ class SymbolTable {
 public:
     SymbolTable();
 
-    /// Appends `facts`' definitions. `text` (may be empty) feeds the doc
-    /// head; `nodes` (may be empty) is the graph
-    /// node of each definition, in defs order. Replaces an earlier add of
-    /// the same path.
-    void add_file(std::string_view path, const extract::FileFacts& facts, std::string_view text,
-                  std::span<const std::uint64_t> nodes);
+    /// Appends `facts`' definitions. Replaces an earlier add of the same path. A definition's
+    /// graph node, its doc and the hashes of its text are not columns: the graph and the
+    /// file's record have them already.
+    void add_file(std::string_view path, const extract::FileFacts& facts);
+    /// The same for a table of its own, whose docs are those `text` has: `facts` were
+    /// extracted from it.
+    void add_file(std::string_view path, const extract::FileFacts& facts, std::string_view text);
+
+    /// `more` files are about to be added that the table does not have. A version is a copy, so
+    /// its first new file would else double the room for every file there is.
+    void expect_files(std::size_t more) { by_file_.reserve(by_file_.size() + more); }
+
     void remove_file(std::string_view path);
 
-    /// Sets the column add_file derives from the file's text (the doc head)
-    /// for a row added without it: the engine cache restores a table from
-    /// FileFacts and this, never re-reading sources. A definition's body and
-    /// signature hashes are not columns: the one reader (the symbol diff)
-    /// takes them from the file's digests, where the cache already has them.
-    void set_text_digest(Row r, std::string_view doc_head);
+    /// Who is asked for the docs of every file: one for the table, so that a version costs
+    /// no copy of them.
+    void set_docs(std::shared_ptr<const DocHeads> docs) noexcept { docs_ = std::move(docs); }
 
     std::size_t size() const noexcept { return name_sid.size(); }
 
@@ -75,8 +79,6 @@ public:
     std::string_view qualified_name(Row r) const { return strings_->str(qname_sid[r]); }
 
     std::string_view path(Row r) const { return strings_->str(file[r]); }
-
-    std::string_view doc_head(Row r) const { return strings_->str(doc_sid[r]); }
 
     std::string_view language(Row r) const { return languages_.at(lang[r]); }
 
@@ -121,8 +123,6 @@ public:
     core::CowArray<std::uint32_t> end_line;
     /// The enclosing definition's row, or kNoRow.
     core::CowArray<Row> parent;
-    core::CowArray<std::uint64_t> node_id;
-    core::CowArray<Sid> doc_sid;
     core::CowArray<float> pr_score;
     core::CowArray<std::uint8_t> flags;
     /// The first 8 digits of the row's handle (extract::SymbolKey): finds a symbol by its
@@ -132,6 +132,8 @@ public:
     static constexpr Row kNoRow = ~Row{0};
 
 private:
+    friend class DocReader;
+
     struct Span {
         Row first = 0;
         Row count = 0;
@@ -141,7 +143,25 @@ private:
     std::vector<std::string> languages_;
     /// Keys view the store's bytes, which never move.
     ankerl::unordered_dense::map<std::string_view, Span, XxHash, std::equal_to<>> by_file_;
+    std::shared_ptr<const DocHeads> docs_; // null: no file has any
     std::size_t live_ = 0;
+};
+
+/// What rows are documented to do. The only way to ask: a file is read once for all its rows
+/// asked in a row, so keep one reader for a loop.
+class DocReader {
+public:
+    /// `table` must outlive it and stay as it is.
+    explicit DocReader(const SymbolTable& table) : table_(table) {}
+
+    /// "" for a row without a doc, or of a file that is gone. Until the next call.
+    std::string_view of(Row r);
+
+private:
+    const SymbolTable& table_;
+    std::string_view path_; // the file `docs_` is of
+    Row first_ = 0;
+    std::vector<std::string> docs_;
 };
 
 /// Flags a path earns from its spelling alone (test, vendored).

@@ -1,5 +1,6 @@
 #include "analysis/extract/file_facts.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -189,6 +190,15 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     }
     if (facts.language == "rust") {
         detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
+    }
+    if (context.words != nullptr) {
+        std::vector<Span> guests;
+        guests.reserve(snippets.size());
+        for (const auto& [span, guest] : snippets) {
+            guests.push_back(span);
+        }
+        std::ranges::sort(guests, {}, &Span::begin);
+        *context.words = code_words(facts, root, bytes, guests);
     }
     if (facts.language == "markdown") {
         snippets_into(facts, std::move(snippets));

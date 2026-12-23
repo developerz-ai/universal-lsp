@@ -250,9 +250,10 @@ TEST_F(DependencyPath, AStoppedImpactSaysSo) {
         indexer::impact(*snap_, {node("Gamma.load")}, 2, true, [&] { return left-- <= 0; });
     EXPECT_TRUE(some.cut);
     EXPECT_LE(some.items.size(), whole.items.size());
-    const auto tests = indexer::tests_reaching(*snap_, node("Gamma.load"), 2, [] { return false; });
-    EXPECT_EQ(tests.files, whole.tests);
-    EXPECT_FALSE(tests.cut);
+    const std::vector asked{node("Gamma.load")};
+    const auto tests = indexer::tests_reaching(*snap_, asked, 2, [] { return false; });
+    EXPECT_EQ(tests.front().files, whole.tests);
+    EXPECT_FALSE(tests.front().cut);
 }
 
 TEST_F(DependencyPath, RelationsCountGuessedEdgesWithoutListingThem) {

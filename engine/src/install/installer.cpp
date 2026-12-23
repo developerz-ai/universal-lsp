@@ -46,8 +46,7 @@ std::error_code create_dirs(RecordEntry& entry) {
 /// `plan` with its `if_recorded` edit when the record in `dir` holds that file. Read
 /// under the install lock: an install that records the hook meanwhile is seen.
 core::Result<ClientPlan> as_recorded(const ClientPlan& plan, const fs::path& dir) {
-    ClientPlan out = plan;
-    out.if_recorded.reset();
+    ClientPlan out{plan.client, plan.edits, plan.next_steps, {}};
     if (!plan.if_recorded) {
         return out;
     }

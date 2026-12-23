@@ -33,10 +33,15 @@ constexpr int files_per_package = 4;
 
 /// What one more file may add to the bytes a save allocates: its pointer in the
 /// record list and its entries in the per-file columns, copied with each version.
-/// Measured 41 to 113, 167 for a file removed and 220 for one added: each file that waits
+/// Measured 29 to 102, 162 for a file removed and 196 for one added: each file that waits
 /// for a name in its path (`src`, in every package) is asked whether an import moved.
-/// Resolving a file again takes kilobytes.
-constexpr std::uint64_t bytes_per_file = 250;
+/// Resolving a file again takes kilobytes. On Windows the debug library's containers take
+/// more: 332 for a file added, when it was 220 here.
+#if defined(_MSVC_STL_VERSION)
+constexpr std::uint64_t bytes_per_file = 360;
+#else
+constexpr std::uint64_t bytes_per_file = 215;
+#endif
 
 std::string package(int i) {
     return "packages/p" + std::to_string(i);

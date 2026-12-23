@@ -161,12 +161,17 @@ NodeKind node_kind(extract::DefKind kind) noexcept {
 }
 
 std::optional<extract::DefKind> def_kind(NodeKind kind) noexcept {
-    for (std::size_t i = 0; i < plugin::definition_kind_names.size(); ++i) {
-        if (const auto d = static_cast<extract::DefKind>(i); node_kind(d) == kind) {
-            return d;
+    // node_kind() read backwards, once: a walk over the graph asks for every node it meets.
+    static const auto of = [] {
+        std::array<std::optional<extract::DefKind>, kNodeKinds> all{};
+        for (std::size_t i = 0; i < plugin::definition_kind_names.size(); ++i) {
+            const auto d = static_cast<extract::DefKind>(i);
+            all[static_cast<std::size_t>(node_kind(d))] = d;
         }
-    }
-    return std::nullopt;
+        return all;
+    }();
+    const auto at = static_cast<std::size_t>(kind);
+    return at < of.size() ? of[at] : std::nullopt;
 }
 
 bool names_type(NodeKind kind) noexcept {

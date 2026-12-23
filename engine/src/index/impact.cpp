@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <deque>
 #include <set>
+#include <span>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -31,6 +33,7 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
     std::vector<std::uint32_t> seen(g.size(), kNoIndex);
     std::deque<std::uint32_t> queue;
     std::set<std::uint32_t> guessed;
+    UsesWalk uses(snap);
     // A C/C++ function's nodes are one: reached together.
     const auto mark = [&](std::uint32_t node, std::uint32_t at) {
         for (const auto twin : g.entity(node)) {
@@ -48,7 +51,7 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
         }
         const std::uint32_t n = queue.front();
         queue.pop_front();
-        for (const QueryEdge& e : uses_of(snap, n)) {
+        for (const QueryEdge& e : uses.uses_of(n)) {
             if (!is_dependency(e.kind) || seen[e.node] != kNoIndex) {
                 continue;
             }
@@ -76,6 +79,90 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
     out.uncertain = unseen.size();
 }
 
+/// tests_reaching() for a few symbols: breadth first, with every node knowing which of them it
+/// was reached from. It is gone through again when a longer way brings another of them.
+class TestWalk {
+public:
+    /// How many symbols there are bits for.
+    static constexpr std::size_t most = 64;
+
+    explicit TestWalk(const IndexSnapshot& snap)
+        : snap_(snap), uses_(snap), seen_(snap.graph().size(), 0), fresh_(snap.graph().size(), 0),
+          files_(snap.files().size(), 0) {}
+
+    void run(std::span<const std::uint32_t> nodes, std::uint32_t depth,
+             const std::function<bool()>& stop, std::span<TestsReached> out) {
+        const QueryGraph& g = snap_.graph();
+        std::vector<std::uint32_t> level;
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            const auto by = Origins{1} << i;
+            reach(nodes[i], by, level);
+            for (const auto twin : g.entity(nodes[i])) {
+                files_[g.ref(twin).file] |= by;
+            }
+        }
+        bool cut = false;
+        for (std::uint32_t hop = 0; hop < depth && !level.empty() && !cut; ++hop) {
+            std::vector<std::uint32_t> next;
+            std::vector<Origins> from; // of `level`: the next one has the same nodes in it
+            from.reserve(level.size());
+            for (const auto node : level) {
+                from.push_back(std::exchange(fresh_[node], 0));
+            }
+            for (std::size_t i = 0; i < level.size() && !cut; ++i) {
+                cut = stop && stop();
+                if (cut) {
+                    break;
+                }
+                for (const QueryEdge& e : uses_.uses_of(level[i], from[i])) {
+                    if (is_dependency(e.kind)) {
+                        reach(e.node, from[i], next);
+                    }
+                }
+            }
+            level = std::move(next);
+        }
+        for (std::uint32_t file = 0; file < files_.size(); ++file) { // in the order of paths
+            const std::string& path = snap_.files()[file]->path;
+            if (files_[file] == 0 || !is_test_path(path)) {
+                continue;
+            }
+            for (std::size_t i = 0; i < nodes.size(); ++i) {
+                if ((files_[file] >> i & 1U) != 0) {
+                    out[i].files.push_back(path);
+                }
+            }
+        }
+        for (auto& each : out) {
+            each.cut = cut;
+        }
+    }
+
+private:
+    using Origins = std::uint64_t; // a bit for each symbol asked about
+
+    void reach(std::uint32_t node, Origins by, std::vector<std::uint32_t>& level) {
+        const Origins added = by & ~seen_[node];
+        if (added == 0) {
+            return;
+        }
+        for (const auto twin : snap_.graph().entity(node)) { // a C/C++ function's are one
+            seen_[twin] |= added;
+        }
+        files_[snap_.graph().ref(node).file] |= added;
+        if (fresh_[node] == 0) {
+            level.push_back(node);
+        }
+        fresh_[node] |= added;
+    }
+
+    const IndexSnapshot& snap_;
+    UsesWalk uses_;
+    std::vector<Origins> seen_;  // by node
+    std::vector<Origins> fresh_; // of those, what the next hop goes on from
+    std::vector<Origins> files_; // by file
+};
+
 /// The files of the seeds and the items, once each, in the snapshot's order: by path.
 std::vector<std::uint32_t> files_of(const QueryGraph& g, const Impact& reached) {
     std::vector<std::uint32_t> files;
@@ -94,16 +181,14 @@ std::vector<std::uint32_t> files_of(const QueryGraph& g, const Impact& reached) 
 
 } // namespace
 
-TestsReached tests_reaching(const IndexSnapshot& snap, std::uint32_t node, std::uint32_t depth,
-                            const std::function<bool()>& stop) {
-    Impact reached;
-    reached.seeds = {node};
-    reverse_walk(snap, reached.seeds, depth, false, stop, reached);
-    TestsReached out{{}, reached.cut};
-    for (const auto file : files_of(snap.graph(), reached)) {
-        if (const std::string& path = snap.files()[file]->path; is_test_path(path)) {
-            out.files.push_back(path);
-        }
+std::vector<TestsReached> tests_reaching(const IndexSnapshot& snap,
+                                         std::span<const std::uint32_t> nodes, std::uint32_t depth,
+                                         const std::function<bool()>& stop) {
+    std::vector<TestsReached> out(nodes.size());
+    for (std::size_t first = 0; first < nodes.size(); first += TestWalk::most) {
+        const auto count = std::min(TestWalk::most, nodes.size() - first);
+        TestWalk(snap).run(nodes.subspan(first, count), depth, stop,
+                           std::span(out).subspan(first, count));
     }
     return out;
 }

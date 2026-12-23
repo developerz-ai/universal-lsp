@@ -91,13 +91,29 @@ if command -v curl >/dev/null 2>&1; then
   esac
   fetch() { curl -fsSL --proto "$protocols" --retry 3 -o "$2" "$1"; }
 elif command -v wget >/dev/null 2>&1; then
-  # wget cannot be told to stay on https (--https-only is for recursive downloads), but with -S it
-  # says where it went, BusyBox's too. One without -S fails here, and says so.
+  # GNU wget cannot be told to stay on https (--https-only is for recursive downloads), but with -S
+  # it says where it went, BusyBox's too. wget2, which Fedora calls wget, can be told: it then skips
+  # the redirect, writes no file and exits 0. With -q it says nothing at all, not even a 404.
+  quiet='-q'
+  https_only=''
+  case "$(wget --version 2>&1)" in
+    *Wget2*)
+      quiet=''
+      case "$base_url" in https://*) https_only='--https-only' ;; esac
+      ;;
+  esac
   fetch() {
-    wget -q -S -O "$2" "$1" 2>"$tmp/headers" || { cat "$tmp/headers" >&2; return 1; }
+    wget ${quiet:+-q} -S ${https_only:+--https-only} -O "$2" "$1" >"$tmp/headers" 2>&1 ||
+      { cat "$tmp/headers" >&2; return 1; }
     case "$base_url" in
-      https://*) ! grep -qi '^ *location: *http:' "$tmp/headers" ||
-        { echo "install.sh: $1 redirects from https to http" >&2; return 1; } ;;
+      https://*)
+        if [ ! -e "$2" ] || grep -qi '^ *location: *http:' "$tmp/headers"; then
+          echo "install.sh: $1 redirects from https to http" >&2
+          return 1
+        fi
+        grep -q 'HTTP/' "$tmp/headers" ||
+          { echo "install.sh: this wget does not say where a download came from; install curl" >&2; return 1; }
+        ;;
     esac
   }
 else

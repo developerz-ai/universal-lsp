@@ -18,7 +18,7 @@ protected:
     }
 
     static std::string root_line(const fs::path& root) {
-        return "\nroot: " + ulsp::core::path_to_utf8(fs::canonical(root)) + "\n";
+        return "\nroot: " + ulsp::core::path_text(fs::canonical(root)) + "\n";
     }
 };
 

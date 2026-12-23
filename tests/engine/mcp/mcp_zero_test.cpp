@@ -9,11 +9,21 @@
 
 namespace {
 
+using ulsp::test::age;
 using ulsp::test::spit;
 using ulsp::test::ToolCall;
 
 bool has(const ToolCall& r, std::string_view text) {
     return r.text.find(text) != std::string::npos;
+}
+
+/// `kib` KiB of a file that say nothing.
+std::string comments(std::size_t kib) {
+    std::string out;
+    while (out.size() < kib << 10) {
+        out += "# nothing is said here\n";
+    }
+    return out;
 }
 
 class EngineMcpZero : public ulsp::test::McpFixture {
@@ -47,6 +57,7 @@ protected:
         spit(repo() / "web/desk.js", "module.exports = function openDesk(n) {\n  return n;\n};\n");
         spit(repo() / "web/shop.js", "const desk = require('./desk');\n"
                                      "function _shop() {\n  return desk(1);\n}\n");
+        age(repo());
         start();
     }
 };
@@ -82,6 +93,57 @@ TEST_F(EngineMcpZero, SymbolExploreAndImpactSayTheSame) {
     const auto impact = call("impact", R"({"handles":["pkg/tools.py:_spare","_idle"]})");
     EXPECT_TRUE(has(impact, "uses of 1 changed names no edge explains")) << impact.text;
     EXPECT_TRUE(has(impact, "1 use of the name: pkg/late.py:2")) << impact.text;
+}
+
+// A file was saved and the watcher has said nothing: the index is complete by its own
+// account. "none found" would be wrong in every answer.
+TEST_F(EngineMcpZero, ASaveTheWatcherHasNotToldOfIsNoZeroInAnyAnswer) {
+    spit(repo() / "pkg/names.py", "def later(plugin):\n    return plugin._idle()\n");
+    for (const auto& [tool, arguments] : {std::pair{"relations", R"({"handle":"_idle"})"},
+                                          std::pair{"symbol", R"({"handle":"_idle"})"},
+                                          std::pair{"explore", R"({"query":"_idle"})"},
+                                          std::pair{"impact", R"({"handles":["_idle"]})"}}) {
+        const auto r = call(tool, arguments);
+        EXPECT_TRUE(has(r, "pending 0 files")) << r.text;
+        EXPECT_TRUE(has(r, "1 use of the name: pkg/names.py:2")) << tool << "\n" << r.text;
+    }
+    const auto map = call("map", R"({"mode":"unreferenced","focus":["pkg/tools.py"]})");
+    EXPECT_FALSE(has(map, "function _idle (")) << map.text;
+}
+
+// `explore` is about more than the zero: it parses a few files for it and says what it left,
+// where `relations`, asked about nothing else, reads them all.
+TEST_F(EngineMcpZero, ExploreSaysWhichFilesItLeftToRelations) {
+    const std::string padding = comments(40);
+    for (const std::string n : {"1", "2", "3"}) {
+        write_file("shelf/late" + n + ".py",
+                   "def late" + n + "(plugin):\n    return plugin._shelf()\n" + padding);
+    }
+    for (int i = 0; i < 40; ++i) { // past the 32 candidates a reference may have
+        write_file("many/m" + std::to_string(i) + ".py", "def _shelf():\n    return 1\n");
+    }
+    const auto open = call("explore", R"({"query":"many/m0.py:_shelf"})");
+    EXPECT_TRUE(has(open, "unexplained: at least 1 use of the name: shelf/late1.py:2; 2 files "
+                          "that may use the name were not read: `relations` reads all"))
+        << open.text;
+    const auto callers = call("relations", R"({"handle":"many/m0.py:_shelf"})");
+    EXPECT_TRUE(has(callers, "unexplained: 3 uses of the name: ")) << callers.text;
+}
+
+// `json.load` beside `load`: the edge speaks for the function, and which of the two is
+// meant is read in the text. Not to have read it is no doubt about the edge.
+TEST_F(EngineMcpZero, AUseNotLookedAtIsNotCalledUncertain) {
+    const std::string both = "import json\nfrom pkg.io import load\n\n\n"
+                             "def read(f):\n    return json.load(f), load(f)\n";
+    write_file("pkg/io.py", "def load(f):\n    return f\n");
+    write_file("pkg/reader.py", both + comments(80));
+    const auto left = call("explore", R"({"query":"pkg/io.py:load"})");
+    EXPECT_TRUE(has(left, "1 unchecked: their files are past what `explore` reads")) << left.text;
+    EXPECT_TRUE(has(left, "pkg/reader.py:6 in `read` (unchecked)")) << left.text;
+    EXPECT_FALSE(has(left, "uncertain")) << left.text;
+    write_file("pkg/reader.py", both);
+    const auto looked = call("explore", R"({"query":"pkg/io.py:load"})");
+    EXPECT_TRUE(has(looked, "pkg/reader.py:6 in `read`: ")) << looked.text;
 }
 
 TEST_F(EngineMcpZero, UnreferencedListsOnlyWhatNothingNames) {

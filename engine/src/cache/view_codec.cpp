@@ -29,15 +29,13 @@ enum Section : std::uint8_t {
     start_line,
     end_line,
     parent,
-    node_id,
-    // 47 and 48 were the body and signature hash columns until ulix format 19:
-    // a FACTS entry's digests hold them, and the symbol diff reads those.
-    doc_sid = 49,
-    pr_score,
+    // 46 to 49 and 53 were columns until ulix formats 19 and 31: a row's graph node is its
+    // dense node's id, its body, signature and doc are in its file's FACTS entry, and which
+    // definition it is follows from the first row of its file.
+    pr_score = 50,
     flags,
     row_file,
-    row_def,
-    row_node,
+    row_node = 54,
     file_node,
     graph_ids,
     graph_refs,
@@ -136,13 +134,10 @@ void add_view(PackWriter& out, const indexer::ReadModel& model) {
     add_column(out, start_line, t.start_line);
     add_column(out, end_line, t.end_line);
     add_column(out, parent, t.parent);
-    add_column(out, node_id, t.node_id);
-    add_column(out, doc_sid, t.doc_sid);
     add_column(out, pr_score, t.pr_score);
     add_column(out, flags, t.flags);
     add_column(out, key_prefix, t.key_prefix);
-    add_column(out, row_file, model.row_file);
-    add_column(out, row_def, model.row_def);
+    add_column(out, row_file, model.graph.row_file());
     add_column(out, row_node, model.row_node);
     out.add(file_node, bytes_of(model.file_node));
     std::vector<std::uint32_t> names(model.graph.size()); // a file is nobody's candidate
@@ -153,7 +148,7 @@ void add_view(PackWriter& out, const indexer::ReadModel& model) {
     }
     const auto edges = model.graph.packed(names); // whole: a topology change re-lays them out
     add_column(out, graph_ids, model.graph.ids());
-    add_column(out, graph_refs, model.graph.refs());
+    add_column(out, graph_refs, model.graph.stands_for());
     out.add(graph_out, bytes_of(edges.offsets[indexer::out_side]));
     out.add(graph_in, bytes_of(edges.offsets[indexer::in_side]));
     out.add(graph_out_edges, edges.records[indexer::out_side]);
@@ -188,15 +183,13 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
         t.start_line = column<std::uint32_t>(f, start_line, "VIEW start_line", keep);
         t.end_line = column<std::uint32_t>(f, end_line, "VIEW end_line", keep);
         t.parent = column<analysis::index::Row>(f, parent, "VIEW parent", keep);
-        t.node_id = column<std::uint64_t>(f, node_id, "VIEW node_id", keep);
-        t.doc_sid = column<analysis::Sid>(f, doc_sid, "VIEW doc", keep);
         t.pr_score = column<float>(f, pr_score, "VIEW pagerank", keep);
         t.flags = column<std::uint8_t>(f, flags, "VIEW flags", keep);
         t.key_prefix = column<std::uint32_t>(f, key_prefix, "VIEW key prefix", keep);
         const auto files = array_of<SymbolTable::FileRows>(f, file_rows, "VIEW file rows");
         const auto n_strings = offsets.size() - 1;
         for (std::size_t r = 0; r < t.size(); ++r) {
-            const auto max_sid = std::max({t.name_sid[r], t.qname_sid[r], t.file[r], t.doc_sid[r]});
+            const auto max_sid = std::max({t.name_sid[r], t.qname_sid[r], t.file[r]});
             if (max_sid >= n_strings || t.lang[r] >= langs.size()) {
                 throw CacheRejected("cache::adopt_symbols", "row " + std::to_string(r) +
                                                                 " names a string or language "
@@ -213,7 +206,7 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
 void verify_symbols(const CheckpointFile& checkpoint) {
     checkpoint.verify_sections({strings_offsets, strings_blob, languages, file_rows, name_sid,
                                 qname_sid, kind, lang, file, start_byte, end_byte, start_line,
-                                end_line, parent, node_id, doc_sid, pr_score, flags, key_prefix});
+                                end_line, parent, pr_score, flags, key_prefix});
 }
 
 std::shared_ptr<const indexer::ReadModel>
@@ -224,14 +217,13 @@ adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
     auto model = std::make_shared<indexer::ReadModel>();
     try {
         model->strings = adopt_symbols(mapping, model->table);
-        model->row_file = column<std::uint32_t>(f, row_file, "VIEW row_file", keep);
-        model->row_def = column<std::uint32_t>(f, row_def, "VIEW row_def", keep);
         model->row_node = column<std::uint32_t>(f, row_node, "VIEW row_node", keep);
         const auto fn = array_of<std::uint32_t>(f, file_node, "VIEW file_node");
         model->file_node.assign(fn.begin(), fn.end());
         model->graph = QueryGraph::adopt(
-            {.ids = column<std::uint64_t>(f, graph_ids, "VIEW graph ids", keep),
-             .refs = column<indexer::NodeRef>(f, graph_refs, "VIEW graph refs", keep),
+            {.ids = column<std::uint32_t>(f, graph_ids, "VIEW graph ids", keep),
+             .stands_for = column<std::uint32_t>(f, graph_refs, "VIEW graph refs", keep),
+             .row_file = column<std::uint32_t>(f, row_file, "VIEW row_file", keep),
              .out = array_of<std::uint32_t>(f, graph_out, "VIEW graph out offsets"),
              .in = array_of<std::uint32_t>(f, graph_in, "VIEW graph in offsets"),
              .records = {EdgeRecords::adopt(f.require(graph_out_edges, "VIEW out edges")),
@@ -241,7 +233,7 @@ adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
                           {EdgeRecords::adopt(f.require(graph_set_targets, "VIEW set targets")),
                            EdgeRecords::adopt(f.require(graph_set_sources, "VIEW set sources"))}}},
             keep);
-        model->records = std::move(records);
+        model->adopt_records(std::move(records));
         model->saved_search = search;
         model->saved_keep = search.empty() ? nullptr : keep;
         model->check();

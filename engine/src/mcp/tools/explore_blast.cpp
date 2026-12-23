@@ -15,7 +15,7 @@ constexpr std::size_t caller_files_shown = 3;
 constexpr std::size_t tests_shown = 3;
 constexpr std::uint32_t test_hops = 3;
 /// Unexplained uses looked for beside a "0 callers".
-constexpr std::size_t unexplained_wanted = 20;
+constexpr std::size_t unexplained_wanted = 4;
 
 std::string backticked(const std::vector<std::string>& items, std::size_t shown) {
     std::string out;
@@ -64,9 +64,8 @@ Callers callers_of(const IndexSnapshot& snap, std::uint32_t node) {
 }
 
 /// `uses`: what was found of the name when nothing calls it.
-std::string blast_line(const ToolEnv& env, Row row, const Callers& callers,
-                       const indexer::NameUses& uses, bool& cut) {
-    const IndexSnapshot& snap = *env.snap;
+std::string blast_line(const IndexSnapshot& snap, Row row, const Callers& callers,
+                       const indexer::NameUses& uses, const indexer::TestsReached& tests) {
     const auto node = snap.row_node(row);
     const indexer::NodeView v = indexer::view(snap, node);
     std::string out = "- `" + v.name + "` (" + v.path + ":" + std::to_string(v.line) + ") — ";
@@ -81,10 +80,6 @@ std::string blast_line(const ToolEnv& env, Row row, const Callers& callers,
             out += " (" + std::to_string(callers.uncertain) + " uncertain)";
         }
     }
-    // Test discovery: a test that maybe calls this still names one to run.
-    const auto tests =
-        indexer::tests_reaching(snap, node, test_hops, [&] { return env.deadline.passed(); });
-    cut = cut || tests.cut;
     out += tests.files.empty() ? "; no tests found within 3 caller hops"
                                : "; tests: " + backticked(tests.files, tests_shown);
     out += tests.cut ? " (the deadline stopped the search)" : "";
@@ -97,19 +92,27 @@ std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool&
     const IndexSnapshot& snap = *env.snap;
     std::vector<Callers> callers;
     std::vector<std::uint32_t> uncalled;
+    std::vector<std::uint32_t> nodes;
     for (const Row r : rows) {
+        nodes.push_back(snap.row_node(r));
         callers.push_back(callers_of(snap, snap.row_node(r)));
         if (callers.back().nodes.empty()) {
             uncalled.push_back(snap.row_node(r));
         }
     }
-    const auto uses = indexer::unexplained_uses(snap, uncalled, name_scan(env, unexplained_wanted));
+    auto scan = name_scan(env, unexplained_wanted);
+    scan.most_parsed = explore_parses;
+    const auto uses = indexer::unexplained_uses(snap, uncalled, scan);
+    // A test that maybe calls one of them still names one to run.
+    const auto tests =
+        indexer::tests_reaching(snap, nodes, test_hops, [&] { return env.deadline.passed(); });
     std::string out = "**Blast radius — what depends on these (update/verify before editing)**\n\n";
     const indexer::NameUses none;
     std::size_t zero = 0;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const bool called = !callers[i].nodes.empty();
-        out += blast_line(env, rows[i], callers[i], called ? none : uses[zero], cut);
+        out += blast_line(snap, rows[i], callers[i], called ? none : uses[zero], tests[i]);
+        cut = cut || tests[i].cut;
         zero += called ? 0U : 1U;
     }
     return out;

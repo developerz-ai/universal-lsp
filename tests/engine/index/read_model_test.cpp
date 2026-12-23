@@ -263,7 +263,7 @@ TEST_F(ReadModelTest, AnEditRewritesTheColumnsTouchedSegmentsNotTheColumns) {
                                         [](const cache::ChunkRef& c) { return c.pack == 0; });
         EXPECT_GE(kept, 1) << "section " << section.id << " was rewritten whole";
     }
-    EXPECT_GE(chunked, 19U); // every symbol-table and row column
+    EXPECT_EQ(chunked, 17U); // every symbol-table, row and node column (cache/view_codec.cpp)
     index.reset();
 
     auto warm = open();

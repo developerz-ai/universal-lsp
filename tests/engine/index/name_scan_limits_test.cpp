@@ -70,6 +70,21 @@ TEST_F(NameUses, TwoCopiesOfAHeaderAreReadOnceForAllTheirTypes) {
     EXPECT_EQ(read, (std::map<std::string, int>{{"a/shop.h", 2}, {"b/shop.h", 2}}));
 }
 
+// A process that answers from its cache has compiled no query. Those an extraction runs took
+// 200 ms of its first answer, which reads the scopes of a few files.
+TEST_F(NameUses, APlaceIsReadWithoutTheQueriesOfAnExtraction) {
+    load({{"app/conf.py", "def run():\n    return 1\n"},
+          {"app/use.py", "def f(run):\n    # run\n    return run\n\n\nHOOK = 'run'\n"},
+          {"app/load.py", "def g(plugin):\n    return plugin.run\n"}});
+    const auto* python = snap_->languages().find("python");
+    ASSERT_NE(python, nullptr);
+    python->drop_queries();
+
+    const auto uses = scan("app/conf.py:run");
+    EXPECT_EQ(uses.quoted.size(), 1U) << "app/use.py was not read as syntax";
+    EXPECT_FALSE(python->queries_compiled());
+}
+
 // Changed since it was indexed, to a text that does not parse in a minute.
 TEST_F(NameUses, AFileThatTakesTooLongToReadHasUnexplainedUses) {
     load({{"src/run.cpp", "int run() { return 1; }\n"}, {"src/deep.cpp", "int a;\n"}});

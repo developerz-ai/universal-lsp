@@ -5,12 +5,12 @@ language-server processes), plus **graph-lite** — the embeddable graph library
 runs on. Built for a terminal-first, agent-driven world; standard LSP for editors,
 MCP for agents.
 
-**Status:** graph-lite model on main (first release: 0.2.0): the typed node/edge store behind
-the C ABI — stable, never-reused ids, both adjacency directions materialized, typed
-properties and native traversal. Persistence v1 ships behind the C ABI with a pinned,
-checked on-disk format ([persistence.md](docs/graph-lite/persistence.md)) and atomic
-replacement; the engine itself is still pre-implementation. Scope:
-[`docs/spec.md`](docs/spec.md).
+**Status:** both products ship from `main`, each under its own version
+([`.release-please-manifest.json`](.release-please-manifest.json)): `ulsp`, the engine with its
+plugins, LSP, MCP and batch CLI ([README](README.md)), and graph-lite, the typed node/edge store
+behind the C ABI: stable, never-reused ids, both adjacency directions materialized, typed
+properties, native traversal, and a pinned, checked on-disk format with atomic replacement
+([persistence.md](docs/graph-lite/persistence.md)). Scope: [`docs/spec.md`](docs/spec.md).
 
 **This repo is AI-first.** Agents write the code; humans review at the PR. Every
 rule below exists to make that loop fast and safe.

@@ -5,7 +5,7 @@
 namespace ulsp::indexer {
 
 HeldFiles::HeldFiles(std::shared_ptr<const ReadModel> model) : model_(std::move(model)) {
-    for (const auto& record : model_->records) {
+    for (const auto& record : model_->records()) {
         track(*record);
     }
 }
@@ -35,10 +35,10 @@ void HeldFiles::track(const FileRecord& record) {
 
 void HeldFiles::untrack(std::string_view path) {
     const auto index = model_->file_index(path);
-    if (!index || model_->records[*index]->is_config()) {
+    if (!index || model_->records()[*index]->is_config()) {
         return;
     }
-    const auto it = by_key_.find(model_->records[*index]->extracted->key);
+    const auto it = by_key_.find(model_->records()[*index]->extracted->key);
     if (it != by_key_.end() && --it->second.users == 0) {
         by_key_.erase(it);
     }

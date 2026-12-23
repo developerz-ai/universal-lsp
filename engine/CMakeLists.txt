@@ -310,6 +310,7 @@ add_library(ulsp_index
     src/index/extract_job.cpp
     src/index/file_record.cpp
     src/index/files_ahead.cpp
+    src/index/known_words.cpp
     src/index/history.cpp
     src/index/history_parse.cpp
     src/index/callers.cpp

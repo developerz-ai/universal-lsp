@@ -14,6 +14,7 @@
 #include "analysis/support/strings.hpp"
 #include "cpp_names.hpp"
 #include "imports.hpp"
+#include "packed_edges.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -39,33 +40,35 @@ inline std::string php_folded(std::string_view name) {
 
 /// Name -> rows, as two parallel arrays sorted by name (rows ascending within
 /// a name): 8 bytes a row. A hash map of vectors paid a bucket, a vector and
-/// its allocation per name, in every file — the resolver's largest table.
+/// its allocation per name, in every file — the resolver's largest table. Every
+/// file has nine of these and most are empty: 24 bytes then, where vectors are 48.
 template <class Row>
 class RowsOf {
 public:
     RowsOf() = default;
 
     /// From (name, row) pairs in ascending row order.
-    explicit RowsOf(std::vector<std::pair<Sid, Row>> pairs) {
-        std::ranges::stable_sort(pairs, {}, &std::pair<Sid, Row>::first);
-        keys_.reserve(pairs.size());
-        rows_.reserve(pairs.size());
-        for (const auto& [key, row] : pairs) {
-            keys_.push_back(key);
-            rows_.push_back(row);
+    explicit RowsOf(std::vector<std::pair<Sid, Row>> pairs) : size_(pairs.size()) {
+        if (pairs.empty()) {
+            return;
         }
+        std::ranges::stable_sort(pairs, {}, &std::pair<Sid, Row>::first);
+        keys_ = std::make_unique<Sid[]>(size_);
+        rows_ = std::make_unique<Row[]>(size_);
+        std::ranges::transform(pairs, keys_.get(), &std::pair<Sid, Row>::first);
+        std::ranges::transform(pairs, rows_.get(), &std::pair<Sid, Row>::second);
     }
 
     /// The rows of `key`, ascending; empty when it has none.
     std::span<const Row> find(Sid key) const {
-        const auto [first, last] = std::ranges::equal_range(keys_, key);
-        return {rows_.data() + (first - keys_.begin()), static_cast<std::size_t>(last - first)};
+        const auto [first, last] = std::ranges::equal_range(keys(), key);
+        return {rows_.get() + (first - keys().begin()), static_cast<std::size_t>(last - first)};
     }
 
     /// Calls `fn(name)` once per distinct name.
     template <class Fn>
     void for_each_name(Fn&& fn) const {
-        for (std::size_t i = 0; i < keys_.size(); ++i) {
+        for (std::size_t i = 0; i < size_; ++i) {
             if (i == 0 || keys_[i] != keys_[i - 1]) {
                 fn(keys_[i]);
             }
@@ -73,11 +76,15 @@ public:
     }
 
 private:
-    std::vector<Sid> keys_;
-    std::vector<Row> rows_;
+    std::span<const Sid> keys() const { return {keys_.get(), size_}; }
+
+    std::unique_ptr<Sid[]> keys_;
+    std::unique_ptr<Row[]> rows_;
+    std::size_t size_ = 0;
 };
 
 using Index = RowsOf<std::uint32_t>;
+static_assert(sizeof(Index) == 24);
 
 /// An inheritance reference of a file, by its row in the *surface* (FileRecord::base). The
 /// facts being resolved number it otherwise, where the surface came out of the cache: a type
@@ -104,7 +111,7 @@ struct Resolved {
     std::vector<std::string> import_stems;
     /// Names the last resolution consulted, sorted: the reverse index's input.
     std::vector<Sid> consulted;
-    std::vector<ResolvedEdge> edges;
+    PackedEdges edges;
     std::vector<KeywordTarget> keyword_targets;
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;

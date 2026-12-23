@@ -98,6 +98,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     constexpr std::size_t uses_wanted = 20;
     const auto zeroes =
         indexer::unproven_zeroes(snap, nodes, true, detail::name_scan(env, uses_wanted));
+    analysis::index::DocReader doc_heads(snap.symbols());
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto row = rows[i];
         const auto node = snap.row_node(row);
@@ -105,7 +106,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         f.body += "## " + v.kind + " " + v.name + " (" + v.path + ":" + std::to_string(v.line) +
                   "-" + std::to_string(v.end_line) + ") " + indexer::symbol_handle(snap, row) +
                   "\n";
-        if (const auto doc = t.doc_head(row); !doc.empty()) {
+        if (const auto doc = doc_heads.of(row); !doc.empty()) {
             f.body += "doc: " + core::one_line(std::string(doc)) + "\n";
         }
         const auto rel = indexer::relations(snap, node, true);

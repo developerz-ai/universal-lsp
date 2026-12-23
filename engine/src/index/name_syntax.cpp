@@ -6,17 +6,13 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <utility>
 
 namespace ulsp::indexer {
 
+using analysis::extract::is_prose;
+using analysis::extract::names_it;
 using analysis::parse::node_text;
-
-bool name_byte(char c) noexcept {
-    const auto u = static_cast<unsigned char>(c);
-    return std::isalnum(u) != 0 || c == '_' || u >= 0x80U;
-}
 
 bool whole_word(std::string_view text, std::size_t begin, std::size_t end) noexcept {
     const bool before = begin > 0 && name_byte(text[begin]) && name_byte(text[begin - 1]);
@@ -35,35 +31,9 @@ bool contains_any(std::string_view type, std::initializer_list<std::string_view>
         parts, [&](std::string_view part) { return type.find(part) != std::string_view::npos; });
 }
 
-/// The node types grammars give comments, strings and prose.
-bool prose(std::string_view type) {
-    return type == "text" || type == "inline" || type == "content" || type == "attribute_value" ||
-           contains_any(type, {"comment", "string", "str_text", "heredoc", "nowdoc", "quoted",
-                               "regex", "char_", "character", "jsx_text"});
-}
-
 /// Code a grammar keeps as one token: a macro's body, an unread script.
 bool opaque(std::string_view type) {
     return contains_any(type, {"preproc", "raw_text"});
-}
-
-/// `"run"`, `"app.tasks.run"`, `"Tasks::run"`: a string that spells the name
-/// where a framework looks it up, not a sentence that has the word in it.
-bool names_it(std::string_view text, std::uint32_t at, std::size_t length) {
-    if (at > 0 && text[at - 1] == '/') {
-        return false; // `'./run'` is a file
-    }
-    std::size_t first = at;
-    while (first > 0 &&
-           (name_byte(text[first - 1]) ||
-            std::string_view(".:/#\\-").find(text[first - 1]) != std::string_view::npos)) {
-        --first;
-    }
-    const auto end = at + length;
-    const auto quote = [&](std::size_t i) {
-        return i < text.size() && std::string_view("\"'`").find(text[i]) != std::string_view::npos;
-    };
-    return first > 0 && quote(first - 1) && quote(end);
 }
 
 /// A name in a node of type `above` is a label: `done:`, `goto done;`, `break outer;`, Lua's
@@ -210,9 +180,12 @@ NameSyntax::NameSyntax(const analysis::parse::Language& language,
 void NameSyntax::embed() {
     embedded_ = true;
     const Tree& own = trees_.front();
-    const analysis::parse::Queries queries = own.language->queries();
-    const auto* injections = queries.injections();
-    if (injections == nullptr || !own.tree) {
+    if (!own.tree) {
+        return;
+    }
+    const auto queries = own.language->scope_queries();
+    const auto& injections = queries->injections;
+    if (!injections) {
         return;
     }
     auto scan = analysis::parse::find_injections(
@@ -252,11 +225,11 @@ NameSyntax::Tree* NameSyntax::covering(std::uint32_t offset) {
 const analysis::parse::LocalsIndex* NameSyntax::locals(Tree& tree) {
     if (!tree.asked) {
         tree.asked = true;
-        const analysis::parse::Queries queries = tree.language->queries();
-        if (const auto* query = queries.scope_query()) {
+        const auto queries = tree.language->scope_queries();
+        if (const auto& found = queries->locals) {
             analysis::parse::RunResult result;
             tree.locals.emplace(analysis::parse::LocalsIndex::build(
-                *query, ts_tree_root_node(tree.tree.get()), text_,
+                *found, ts_tree_root_node(tree.tree.get()), text_,
                 {.match_limit = tree.language->rules().match_limit,
                  .stop = stop_,
                  .locals = nullptr},
@@ -371,7 +344,7 @@ NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
     }
     const std::string_view type = ts_node_type(node);
     const bool exact = ts_node_start_byte(node) == begin && ts_node_end_byte(node) == end;
-    if (prose(type)) {
+    if (is_prose(type)) {
         return {names_it(text_, begin, name.size()) ? Kind::quoted : Kind::text, {}, false};
     }
     std::string_view above;
@@ -424,7 +397,7 @@ NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
         const auto from = static_cast<std::uint32_t>(accessor.begin);
         const TSNode at =
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), from, from + 1);
-        return ts_node_is_null(at) || !prose(ts_node_type(at));
+        return ts_node_is_null(at) || !is_prose(ts_node_type(at));
     };
     if (accessor.kind != Accessor::Kind::none && !returned && written()) {
         auto receiver = receiver_before(text_, accessor.begin, rules);

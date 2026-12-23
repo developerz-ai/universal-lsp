@@ -332,7 +332,9 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
             neighbours.clear();
             if (!container(entry.first)) {
                 collect(g.out(entry.first));
-                collect(g.in(entry.first));
+                if (neighbours.size() < max_spread_edges) {
+                    collect(g.in(entry.first));
+                }
             }
             double total_weight = 0;
             for (const auto& [other, w] : neighbours) {

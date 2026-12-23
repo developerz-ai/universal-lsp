@@ -60,14 +60,25 @@ std::uint64_t ReadModel::next_lineage() noexcept {
     return counter.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
-std::optional<std::uint32_t> ReadModel::file_index(std::string_view path) const {
+std::optional<std::uint32_t> RecordList::find(std::string_view path) const {
     const auto it = std::lower_bound(
-        records.begin(), records.end(), path,
+        records_.begin(), records_.end(), path,
         [](const RecordPtr& r, std::string_view p) { return std::string_view(r->path) < p; });
-    if (it == records.end() || (*it)->path != path) {
+    if (it == records_.end() || (*it)->path != path) {
         return std::nullopt;
     }
-    return static_cast<std::uint32_t>(it - records.begin());
+    return static_cast<std::uint32_t>(it - records_.begin());
+}
+
+std::vector<std::string> RecordList::doc_heads(std::string_view path) const {
+    const auto at = find(path);
+    return !at || records_[*at]->is_config() ? std::vector<std::string>{}
+                                             : records_[*at]->extracted->doc_heads();
+}
+
+void ReadModel::set_records(std::vector<RecordPtr> records) {
+    records_ = std::make_shared<const RecordList>(std::move(records));
+    table.set_docs(records_);
 }
 
 std::vector<GraphEdge> ReadModel::out_edges(const FileRecord& record) const {
@@ -94,7 +105,7 @@ void ReadModel::apply(const ReadModelChange& change) {
     }
     analysis::FlatSet<std::string_view> removed(change.removals.begin(), change.removals.end());
     std::vector<RecordPtr> next;
-    next.reserve(records.size() + updates.size());
+    next.reserve(this->records().size() + updates.size());
     std::vector<RecordPtr> gone_records;
     std::map<std::string_view, RecordPtr> before; // changed path -> previous record
     bool shifted = false;
@@ -106,7 +117,7 @@ void ReadModel::apply(const ReadModelChange& change) {
             shifted = true;
         }
     };
-    for (const auto& r : records) {
+    for (const auto& r : this->records()) {
         add_new_before(r->path);
         const bool upserted = pending != updates.end() && pending->first == r->path;
         if (removed.erase(r->path) != 0) {
@@ -133,7 +144,8 @@ void ReadModel::apply(const ReadModelChange& change) {
     if (!removed.empty()) {
         throw disagree("removing '" + std::string(*removed.begin()) + "', which is not indexed");
     }
-    records = std::move(next);
+    set_records(std::move(next));
+    const auto& records = this->records();
 
     // ---- 2. nodes whose out-edges change (sources), the targets of those
     // edges, old and new (affected), nodes that die (gone). Most of a saved
@@ -172,6 +184,9 @@ void ReadModel::apply(const ReadModelChange& change) {
     }
 
     // ---- 3. rows and nodes of every changed record
+    table.expect_files(static_cast<std::size_t>(std::ranges::count_if(updates, [&](const auto& u) {
+        return !before.contains(u.first) && !u.second->record->is_config();
+    })));
     for (const auto& [path, update] : updates) {
         const RecordPtr& now = update->record;
         const auto old = before.find(path);
@@ -197,22 +212,23 @@ void ReadModel::apply(const ReadModelChange& change) {
         }
         graph.place(now->file_node, {index, kNoIndex});
         const auto first = static_cast<Row>(table.size());
-        table.add_file(now->path, ex.facts(), {}, now->def_nodes);
+        table.add_file(now->path, ex.facts());
         for (std::uint32_t d = 0; d < defs; ++d) {
             const Row row = first + d;
-            const DefDigest& dg = ex.digests()[d];
-            table.set_text_digest(row, dg.doc_head);
             table.pr_score.set(row, change.pagerank ? change.pagerank(now->def_nodes[d]) : 0.0F);
             const auto node = graph.place(now->def_nodes[d], {index, row});
-            row_file.push_back(index);
-            row_def.push_back(d);
             row_node.push_back(node);
         }
     }
 
     // ---- 4. file indices moved: re-point every row and node at its record
+    const auto first_row = [&](std::string_view path) {
+        const auto rows = table.rows_of(path);
+        return rows.empty() ? kNoIndex : rows.front();
+    };
     if (shifted) {
         file_node.assign(records.size(), kNoIndex);
+        file_row.assign(records.size(), kNoIndex);
         for (std::uint32_t i = 0; i < records.size(); ++i) {
             const FileRecord& r = *records[i];
             if (r.is_config()) {
@@ -223,11 +239,9 @@ void ReadModel::apply(const ReadModelChange& change) {
                 throw disagree("'" + r.path + "' has no file node in the read model");
             }
             file_node[i] = *node;
+            file_row[i] = first_row(r.path);
             graph.set_ref(*node, {i, kNoIndex});
             for (const Row row : table.rows_of(r.path)) {
-                if (row_file[row] != i) {
-                    row_file.set(row, i);
-                }
                 graph.set_ref(row_node[row], {i, row});
             }
         }
@@ -236,6 +250,7 @@ void ReadModel::apply(const ReadModelChange& change) {
             const auto i = *file_index(path);
             file_node[i] =
                 update->record->is_config() ? kNoIndex : *graph.dense(update->record->file_node);
+            file_row[i] = first_row(path);
         }
     }
 
@@ -286,7 +301,7 @@ void ReadModel::apply(const ReadModelChange& change) {
                                             .kind = e.kind,
                                             .provenance = e.provenance});
             }
-            graph.set_out(from, out_block.add(out_id, list));
+            graph.set_out(from, out_block.add(out_id, list), list);
         }
         if (at != edges.size()) {
             throw disagree("an edge of '" + now.path + "' starts at node " +
@@ -337,7 +352,7 @@ void ReadModel::apply(const ReadModelChange& change) {
         merged.clear();
         std::merge(kept.begin(), kept.end(), added.begin(), added.end(), std::back_inserter(merged),
                    by_source);
-        graph.set_in(t, in_block.add(in_id, merged));
+        graph.set_in(t, in_block.add(in_id, merged), merged);
     }
     for (const auto node : gone) {
         graph.remove(node);
@@ -355,7 +370,19 @@ void ReadModel::apply(const ReadModelChange& change) {
 void ReadModel::rescore(const std::function<float(std::uint64_t)>& score) {
     for (Row r = 0; r < table.size(); ++r) {
         if (table.live(r)) {
-            table.pr_score.set(r, score(table.node_id[r]));
+            table.pr_score.set(r, score(node_id(r)));
+        }
+    }
+}
+
+void ReadModel::adopt_records(std::vector<RecordPtr> all) {
+    set_records(std::move(all));
+    const auto& records = this->records();
+    file_row.assign(records.size(), kNoIndex);
+    for (std::uint32_t i = 0; i < records.size(); ++i) {
+        const auto rows = table.rows_of(records[i]->path);
+        if (!rows.empty()) {
+            file_row[i] = rows.front();
         }
     }
 }
@@ -365,12 +392,13 @@ void ReadModel::check() const {
         throw core::InvariantError("indexer::ReadModel::check", problem,
                                    "rebuild the index (ulsp index --rebuild)");
     };
+    const auto& records = this->records();
     const auto rows = table.size();
-    if (row_file.size() != rows || row_def.size() != rows || row_node.size() != rows ||
-        file_node.size() != records.size()) {
-        fail("row maps of " + std::to_string(row_file.size()) + " for " + std::to_string(rows) +
-             " rows, " + std::to_string(file_node.size()) + " file nodes for " +
-             std::to_string(records.size()) + " records");
+    if (graph.row_file().size() != rows || row_node.size() != rows ||
+        file_node.size() != records.size() || file_row.size() != records.size()) {
+        fail("row maps of " + std::to_string(graph.row_file().size()) + " for " +
+             std::to_string(rows) + " rows, " + std::to_string(file_node.size()) +
+             " file nodes for " + std::to_string(records.size()) + " records");
     }
     for (std::uint32_t i = 0; i < records.size(); ++i) {
         const FileRecord& r = *records[i];
@@ -386,15 +414,15 @@ void ReadModel::check() const {
             fail("'" + r.path + "' disagrees with the graph or the table");
         }
         for (const Row row : rows_of) {
-            if (row_file[row] != i || row_node[row] >= graph.size() ||
-                graph.id(row_node[row]) != r.def_nodes.at(row_def[row])) {
+            if (row_file(row) != i || row_node[row] >= graph.size() ||
+                graph.id(row_node[row]) != r.def_nodes.at(row_def(row))) {
                 fail("row " + std::to_string(row) + " of '" + r.path +
                      "' disagrees with its record");
             }
         }
     }
     for (std::uint32_t n = 0; n < graph.size(); ++n) {
-        const NodeRef& ref = graph.ref(n);
+        const NodeRef ref = graph.ref(n);
         if (graph.live(n) &&
             (ref.file >= records.size() || (ref.row != kNoIndex && ref.row >= rows))) {
             fail("node " + std::to_string(n) + " points outside the records or the table");
@@ -405,13 +433,13 @@ void ReadModel::check() const {
 ReadModel ReadModel::compacted() const {
     analysis::FlatMap<std::uint64_t, float> scores;
     ReadModelChange change;
-    change.upserts.reserve(records.size());
-    for (const auto& r : records) {
+    change.upserts.reserve(records().size());
+    for (const auto& r : records()) {
         change.upserts.push_back({r, r->is_config() ? std::vector<GraphEdge>{} : out_edges(*r)});
     }
     for (Row r = 0; r < table.size(); ++r) {
         if (table.live(r)) {
-            scores.emplace(table.node_id[r], table.pr_score[r]);
+            scores.emplace(node_id(r), table.pr_score[r]);
         }
     }
     change.pagerank = [&scores](std::uint64_t id) {

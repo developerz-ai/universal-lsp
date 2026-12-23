@@ -67,7 +67,17 @@ public:
 
     bool live(std::uint32_t node) const { return ids_.at(node) != 0; }
 
-    const NodeRef& ref(std::uint32_t node) const { return refs_.at(node); }
+    NodeRef ref(std::uint32_t node) const {
+        const std::uint32_t what = stands_for_.at(node);
+        if (what == kNoIndex) {
+            return {};
+        }
+        return (what & file_bit) != 0 ? NodeRef{.file = what & ~file_bit}
+                                      : NodeRef{.file = row_file_.at(what), .row = what};
+    }
+
+    /// The file of each symbol row.
+    const core::CowArray<std::uint32_t>& row_file() const noexcept { return row_file_; }
 
     QueryEdges out(std::uint32_t node) const { return edges(out_adj(node), out_side); }
 
@@ -85,6 +95,24 @@ public:
     /// edge, the surest, where the other end has several of a kind.
     std::vector<QueryEdge> entity_in(std::uint32_t node) const;
     std::vector<QueryEdge> entity_out(std::uint32_t node) const;
+    /// entity_in() for a walk, which comes by one candidate set from many nodes: what the
+    /// sets stand for is left out, and `sets` gains them. Their edges cost their size each
+    /// time they are put back, so a walk puts back each once (index/callers.hpp).
+    std::vector<QueryEdge> entity_in(std::uint32_t node, std::vector<std::uint32_t>& sets) const;
+
+    /// The candidate sets that entity_in() can name are [0, that).
+    std::size_t set_count() const noexcept { return sets_.size(); }
+
+    /// The kind of every edge of `set`.
+    analysis::graph::EdgeKind set_kind(std::uint32_t set) const {
+        return sets_.members[in_side][sets_.rows[set].first[in_side]].kind;
+    }
+
+    /// Adds the in-edges `set` stands for to `edges`: the same at each node that names it.
+    void put_back_in(std::uint32_t set, std::vector<QueryEdge>& edges) const {
+        sets_.append(set, in_side, edges);
+    }
+
     /// out(), and from a declaration on to its definition: what a path follows.
     std::vector<QueryEdge> steps(std::uint32_t node) const;
 
@@ -93,7 +121,7 @@ public:
     /// The dense index of node `id`, appending a slot when it has none.
     std::uint32_t place(std::uint64_t id, NodeRef ref);
 
-    void set_ref(std::uint32_t node, NodeRef ref) { refs_.set(node, ref); }
+    void set_ref(std::uint32_t node, NodeRef ref);
 
     /// Tombstones a node; its edges must have been rewired away already.
     void remove(std::uint32_t node);
@@ -105,8 +133,9 @@ public:
         blocks_.at(index) = std::move(block);
     }
 
-    void set_out(std::uint32_t node, Adj adj);
-    void set_in(std::uint32_t node, Adj adj);
+    /// `edges`: those at `adj`, whose block may still be on its way.
+    void set_out(std::uint32_t node, Adj adj, std::span<const QueryEdge> edges);
+    void set_in(std::uint32_t node, Adj adj, std::span<const QueryEdge> edges);
 
     Adj out_adj(std::uint32_t node) const { return adjacency(out_.at(node), base_out_, node, 0); }
 
@@ -119,8 +148,9 @@ public:
 
     struct Columns {
         /// Adopted already (a cache stores them per copy-on-write segment).
-        core::CowArray<std::uint64_t> ids;
-        core::CowArray<NodeRef> refs;
+        core::CowArray<std::uint32_t> ids;
+        core::CowArray<std::uint32_t> stands_for;
+        core::CowArray<std::uint32_t> row_file;
         std::span<const std::uint32_t> out;
         std::span<const std::uint32_t> in;
         /// By side: block 0 and block 1. A node's edges without candidates in the
@@ -133,7 +163,7 @@ public:
     /// InvariantError when an adjacency points outside its block.
     static QueryGraph adopt(const Columns& columns, const std::shared_ptr<const void>& keep);
 
-    /// The edges as a cache writes them, beside ids() and refs(): by side, each
+    /// The edges as a cache writes them, beside ids(), stands_for() and row_file(): by side, each
     /// node's end among the records, and the records. What adopt() reads back.
     /// `names`: CandidateSetWriter's, one a node.
     struct Packed {
@@ -144,9 +174,14 @@ public:
 
     Packed packed(std::span<const std::uint32_t> names) const;
 
-    const core::CowArray<std::uint64_t>& ids() const noexcept { return ids_; }
+    const core::CowArray<std::uint32_t>& ids() const noexcept { return ids_; }
 
-    const core::CowArray<NodeRef>& refs() const noexcept { return refs_; }
+    /// What stands_for() has of a node that is a file.
+    static constexpr std::uint32_t file_bit = std::uint32_t{1} << 31U;
+
+    /// ref() by node, a number each: a symbol row, or a file and `file_bit`. A row's file is
+    /// said once, by row_file().
+    const core::CowArray<std::uint32_t>& stands_for() const noexcept { return stands_for_; }
 
 private:
     EdgeRecords records(const Adj& a) const {
@@ -173,8 +208,16 @@ private:
 
     void account(std::size_t before, std::size_t after, bool out);
 
-    core::CowArray<std::uint64_t> ids_;
-    core::CowArray<NodeRef> refs_;
+    /// Whether `node` has a `defines` edge, or once had.
+    bool joined(std::uint32_t node) const { return joined_.at(node); }
+
+    void join(std::uint32_t node, std::span<const QueryEdge> edges);
+
+    /// Graph-lite ids: small (dense_of_), so half of what graph-lite gives them; place()
+    /// refuses one that does not fit.
+    core::CowArray<std::uint32_t> ids_;
+    core::CowArray<std::uint32_t> stands_for_; // kNoIndex: a tombstone
+    core::CowArray<std::uint32_t> row_file_;
     /// Graph-lite id -> dense index (kNoIndex): ids are small and never reused.
     core::CowArray<std::uint32_t> dense_of_;
     core::CowArray<Adj> out_;
@@ -186,6 +229,9 @@ private:
     /// Of the records in blocks_[0] and blocks_[1], and kept alive by them.
     CandidateSets sets_;
     std::vector<std::shared_ptr<const EdgeBlock>> blocks_;
+    /// Nodes with a `defines` edge, C and C++ alone: entity() of any other is the node, and
+    /// every step of every walk asks for one.
+    std::vector<bool> joined_;
     std::size_t live_ = 0;
     std::size_t edges_ = 0;
     std::size_t garbage_ = 0;

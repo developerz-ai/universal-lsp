@@ -124,12 +124,14 @@ FileFacts sample_facts() {
 
 cache::CheckpointState sample_state() {
     const core::Hash128 content{11, 12};
+    const std::string docs = indexer::encode_docs({"doc head", ""});
     auto record = std::make_shared<indexer::FileRecord>();
     record->path = "src/run.cpp";
     record->content = content;
     record->extracted = std::make_shared<const indexer::Extracted>(
         FactsKey{content, 13}, sample_facts(),
-        std::vector<indexer::DefDigest>{{"doc head", 14, 15, 24}, {"", 22, 23, 0}});
+        std::vector<indexer::DefDigest>{{14, 15, 24}, {22, 22, 0}}, std::string{},
+        indexer::Extracted::Beside{.words = "words", .docs = docs});
     record->file_node = 1;
     record->def_nodes = {2, 3};
     record->resolved.keyword_targets = {{1, 2, 0}};
@@ -204,6 +206,8 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         // 24 to 28 are layouts between two releases that no build of this tree writes:
         // branches met there (engine/cache/ulix.hpp says what each changed).
         {29, 5868701427210795995ULL},
+        {30, 4270511940259873762ULL},
+        {31, 17408821249886682668ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

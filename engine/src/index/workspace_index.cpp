@@ -347,13 +347,33 @@ IndexStatus WorkspaceIndex::status() {
 void WorkspaceIndex::publish(bool rebuilt) {
     absorb();
     const IndexStatus now = status();
+    const SnapshotPtr last = published_.acquire();
     if (!rebuilt) {
-        published_.publish(IndexSnapshot::restatus(*published_.acquire(), now));
+        publish_signed(IndexSnapshot::restatus(*last, now));
         return;
     }
-    committer_.run([&](Committer& committer) {
-        published_.publish(committer.live.publish(now, published_.acquire().get()));
-    });
+    publish_signed(committer_.run(
+        [&](Committer& committer) { return committer.live.publish(now, last.get()); }));
+}
+
+void WorkspaceIndex::publish_signed(const SnapshotPtr& next) {
+    IndexStatus status = next->status();
+    status.signatures =
+        status.reconciled && status.pending == 0 ? signatures(next->files()) : nullptr;
+    published_.publish(IndexSnapshot::restatus(*next, std::move(status)));
+}
+
+std::shared_ptr<const std::vector<std::uint64_t>>
+WorkspaceIndex::signatures(std::span<const RecordPtr> files) const {
+    std::vector<std::uint64_t> out;
+    out.reserve(files.size());
+    const auto& table = ws_->files();
+    for (const RecordPtr& record : files) {
+        const auto id = table.find(record->path);
+        // Of other bytes than were parsed, the stat says nothing of these.
+        out.push_back(id && table.hash(*id) == record->content ? table.signature(*id) : 0);
+    }
+    return std::make_shared<const std::vector<std::uint64_t>>(std::move(out));
 }
 
 bool WorkspaceIndex::complete() const noexcept {

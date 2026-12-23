@@ -27,9 +27,12 @@ std::uint64_t steps_of(Run&& run) {
 
 /// How many times the steps of `cost(n)` those of `cost(8 * n)` are: 8 when the work is linear, 64
 /// when each thing is compared with every other. Infinite when nothing was counted, so that a
-/// source missing from ulsp_count_steps() is no pass.
+/// source missing from ulsp_count_steps() is no pass. `cost(n)` runs once before it counts: what
+/// a process does the first time, as loading a grammar, is no part of either, and would hide the
+/// growth of a test that runs alone.
 template <class Cost>
 double growth(const Cost& cost, int n) {
+    (void)cost(n);
     const std::uint64_t few = cost(n);
     const std::uint64_t many = cost(8 * n);
     return few == 0 ? std::numeric_limits<double>::infinity()

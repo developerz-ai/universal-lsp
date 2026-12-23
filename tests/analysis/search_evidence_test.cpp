@@ -68,8 +68,7 @@ protected:
     SearchEvidence() {
         test::load(graph_, kBakery);
         for (const auto& [path, text] : kBakery) {
-            table_.add_file(path, graph_.resolver().surface(*graph_.resolver().find(path)), text,
-                            {});
+            table_.add_file(path, graph_.resolver().surface(*graph_.resolver().find(path)), text);
         }
     }
 
@@ -99,8 +98,9 @@ protected:
 
 TEST_F(SearchEvidence, TheFirstSentenceOfADocCommentFindsWhatItIsOn) {
     std::size_t asked = 0;
+    index::DocReader docs(table_);
     for (index::Row r = 0; r < table_.size(); ++r) {
-        const std::string doc(table_.doc_head(r));
+        const std::string doc(docs.of(r));
         if (doc.empty()) {
             continue;
         }

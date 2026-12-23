@@ -5,6 +5,7 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <set>
 #include <tuple>
@@ -94,14 +95,6 @@ Row type_called(const IndexSnapshot& snap, std::string_view qualified, std::stri
     return found.size() == 1 ? found.front() : SymbolTable::kNoRow;
 }
 
-/// Type `node` declares a constructor: what makes one runs that, not an inherited one.
-bool has_constructor(const IndexSnapshot& snap, std::uint32_t node) {
-    const NodeRef& ref = snap.graph().ref(node);
-    return ref.row != kNoIndex && std::ranges::any_of(snap.rows_of_file(ref.file), [&](Row r) {
-               return constructed(snap, r) == ref.row;
-           });
-}
-
 /// What an import whose text is `spec` binds to `bound`, where the path says it: `open` of
 /// Kotlin's `till.open` and of Rust's `till::{open as start, shut}`.
 std::string_view taken_from(std::string_view spec, std::string_view bound) {
@@ -129,11 +122,7 @@ public:
         if (name == name_ || facts.refs.receiver[ref].length != 0) {
             return false; // `shop.start()` is a member's name, which no import gives
         }
-        const auto [it, fresh] = known_.try_emplace({file, name}, false);
-        if (fresh) {
-            it->second = binds(file, name, most_hops);
-        }
-        return it->second;
+        return binds(file, name, most_hops);
     }
 
 private:
@@ -142,10 +131,19 @@ private:
 
     /// Whether an import of `file` binds `name` to the symbol. That it reaches the symbol
     /// from there an edge has said; this says by which name.
-    bool binds(std::uint32_t file, std::string_view name, int hops) const {
+    bool binds(std::uint32_t file, std::string_view name, int hops) {
         if (hops == 0 || snap_.files()[file]->is_config()) {
             return false;
         }
+        // Once: a package that hands on what a hundred files import is asked by each of them.
+        const auto [known, fresh] = known_.try_emplace({file, hops, name}, false);
+        if (fresh) {
+            known->second = binds_anew(file, name, hops);
+        }
+        return known->second;
+    }
+
+    bool binds_anew(std::uint32_t file, std::string_view name, int hops) {
         const auto& facts = snap_.files()[file]->extracted->surface();
         const auto& imports = facts.imports;
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
@@ -172,7 +170,7 @@ private:
     }
 
     /// Whether a file that `file` imports binds `name` to the symbol.
-    bool handed_on(std::uint32_t file, std::string_view name, int hops) const {
+    bool handed_on(std::uint32_t file, std::string_view name, int hops) {
         const auto out = snap_.graph().out(snap_.file_node(file));
         return std::ranges::any_of(out, [&](const QueryEdge& e) {
             const NodeRef& to = snap_.graph().ref(e.node);
@@ -183,7 +181,7 @@ private:
 
     const IndexSnapshot& snap_;
     std::string_view name_;
-    std::map<std::pair<std::uint32_t, std::string_view>, bool> known_;
+    std::map<std::tuple<std::uint32_t, int, std::string_view>, bool> known_;
 };
 
 /// The references `wanted(file, facts, ref)` takes in the code `edges` come from, a call's
@@ -278,7 +276,30 @@ Row name_owner(const IndexSnapshot& snap, Row row) {
                                                                                               : row;
 }
 
+/// Type `node` declares a constructor: what makes one runs that, not an inherited one.
+bool Constructors::declared_by(std::uint32_t node) {
+    const NodeRef& ref = snap_.graph().ref(node);
+    if (ref.row == kNoIndex) {
+        return false;
+    }
+    const auto [types, fresh] = types_.try_emplace(ref.file);
+    if (fresh) { // of the file once: a test's thirty subclasses are all in it
+        for (const Row row : snap_.rows_of_file(ref.file)) {
+            if (const Row type = constructed(snap_, row); type != SymbolTable::kNoRow) {
+                types->second.insert(type);
+            }
+        }
+    }
+    return types->second.contains(ref.row);
+}
+
 std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_t node) {
+    Constructors constructors(snap);
+    return types_made_by(snap, node, constructors);
+}
+
+std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_t node,
+                                         Constructors& constructors) {
     const auto& g = snap.graph();
     std::vector<std::uint32_t> types;
     if (const auto type = constructed_type(snap, node); type != kNoIndex) {
@@ -289,7 +310,7 @@ std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_
         const std::uint32_t type = types[i];
         for (const QueryEdge& e : g.in(type)) {
             if (e.kind == EdgeKind::extends && certain(e) && seen.insert(e.node).second &&
-                !has_constructor(snap, e.node)) {
+                !constructors.declared_by(e.node)) {
                 types.push_back(e.node);
             }
         }
@@ -297,10 +318,14 @@ std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_
     return types;
 }
 
-std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node) {
-    const auto& g = snap.graph();
-    std::vector<QueryEdge> out = g.entity_in(node);
-    const auto types = types_made_by(snap, node);
+namespace {
+
+/// The uses of `node`: `edges_to(n)` gives the edges to it, and to the types it makes.
+template <class EdgesTo>
+std::vector<QueryEdge> gathered(const IndexSnapshot& snap, std::uint32_t node,
+                                Constructors& constructors, EdgesTo&& edges_to) {
+    std::vector<QueryEdge> out = edges_to(node);
+    const auto types = types_made_by(snap, node, constructors);
     if (types.empty()) {
         return out;
     }
@@ -309,7 +334,7 @@ std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node) {
         at.emplace(std::pair{out[i].node, out[i].kind}, i);
     }
     for (const std::uint32_t type : types) {
-        for (const QueryEdge& e : g.entity_in(type)) {
+        for (const QueryEdge& e : edges_to(type)) {
             if (!is_call(e.kind)) { // `Till(3)` is a call where no `new` is written
                 continue;
             }
@@ -319,6 +344,31 @@ std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node) {
             } else if (!certain(out[entry->second]) && certain(e)) {
                 out[entry->second] = e;
             }
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node) {
+    Constructors constructors(snap);
+    return gathered(snap, node, constructors,
+                    [&](std::uint32_t n) { return snap.graph().entity_in(n); });
+}
+
+std::vector<QueryEdge> UsesWalk::uses_of(std::uint32_t node, std::uint64_t walks) {
+    const auto& g = snap_.graph();
+    std::vector<std::uint32_t> sets;
+    std::vector<std::uint32_t> made; // of the types it makes: only their calls use it
+    auto out = gathered(snap_, node, constructors_,
+                        [&](std::uint32_t n) { return g.entity_in(n, n == node ? sets : made); });
+    std::ranges::copy_if(made, std::back_inserter(sets),
+                         [&](std::uint32_t set) { return is_call(g.set_kind(set)); });
+    for (const auto set : sets) {
+        if ((walks & ~given_[set]) != 0) {
+            given_[set] |= walks;
+            g.put_back_in(set, out);
         }
     }
     return out;

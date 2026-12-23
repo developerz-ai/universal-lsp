@@ -126,10 +126,13 @@ struct TestsReached {
     bool cut = false;               // `stop` fired first: there may be more
 };
 
-/// The test files within `depth` hops of `node`, over guessed edges too: Impact::tests of a
-/// symbol that may be the whole program's, in one walk and with no list of what is between.
-TestsReached tests_reaching(const IndexSnapshot& snap, std::uint32_t node, std::uint32_t depth,
-                            const std::function<bool()>& stop);
+/// The test files within `depth` hops of each of `nodes`, over guessed edges too:
+/// Impact::tests of symbols that may be the whole program's, with no list of what is
+/// between. One walk for all: what the symbols of an answer have in common, which a few hops
+/// away is most of a program, is walked once.
+std::vector<TestsReached> tests_reaching(const IndexSnapshot& snap,
+                                         std::span<const std::uint32_t> nodes, std::uint32_t depth,
+                                         const std::function<bool()>& stop);
 
 /// How much a change may break: fan-in × public API × untested.
 struct Risk {

@@ -48,6 +48,10 @@ struct IndexStatus {
     /// The source this index leaves out by ulsp's own judgement: a "nothing calls it" is
     /// not about those files. Null before the disk was walked.
     std::shared_ptr<const workspace::LeftOutReport> left_out = nullptr;
+    /// By file: the signature (workspace::FileTable) of the bytes it was indexed from, 0
+    /// where no stat can show that it still has them. Null while files are pending, or before
+    /// the disk was walked.
+    std::shared_ptr<const std::vector<std::uint64_t>> signatures = nullptr;
 };
 
 class IndexSnapshot {
@@ -88,7 +92,7 @@ public:
 
     const std::shared_ptr<const ReadModel>& shared_model() const noexcept { return body_->model; }
 
-    std::span<const RecordPtr> files() const noexcept { return model().records; }
+    std::span<const RecordPtr> files() const noexcept { return model().records(); }
 
     std::optional<std::uint32_t> file_index(std::string_view path) const {
         return model().file_index(path);
@@ -97,9 +101,9 @@ public:
     const analysis::index::SymbolTable& symbols() const noexcept { return model().table; }
 
     /// The file (index into files()) and definition index of a live symbol row.
-    std::uint32_t row_file(analysis::index::Row row) const { return model().row_file.at(row); }
+    std::uint32_t row_file(analysis::index::Row row) const { return model().row_file(row); }
 
-    std::uint32_t row_def(analysis::index::Row row) const { return model().row_def.at(row); }
+    std::uint32_t row_def(analysis::index::Row row) const { return model().row_def(row); }
 
     /// Symbol rows of one file, in definition order.
     analysis::index::RowRange rows_of_file(std::uint32_t file) const;

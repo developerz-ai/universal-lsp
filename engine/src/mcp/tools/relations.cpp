@@ -100,6 +100,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
     mark(start);
     std::deque<std::pair<std::uint32_t, std::uint32_t>> queue{{start, 0}};
     const bool in = incoming(direction);
+    indexer::UsesWalk uses(snap);
     while (!queue.empty()) {
         const auto [n, d] = queue.front();
         queue.pop_front();
@@ -107,7 +108,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
             continue;
         }
         const bool both = direction == "overrides";
-        auto edges = in || both ? indexer::uses_of(snap, n) : g.entity_out(n);
+        auto edges = in || both ? uses.uses_of(n) : g.entity_out(n);
         if (both) {
             const auto outgoing = g.entity_out(n);
             edges.insert(edges.end(), outgoing.begin(), outgoing.end());

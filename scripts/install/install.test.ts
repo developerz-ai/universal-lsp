@@ -294,9 +294,9 @@ describe('install.sh', () => {
         },
       });
       const here = `https://127.0.0.1:${secure.port}`;
-      const PATH = onlyWget(`exec ${Bun.which('wget')} "$@"`);
-      const from = () =>
-        install(dir, ['--base-url', here], undefined, { PATH, SSL_CERT_FILE: cert });
+      // Not SSL_CERT_FILE: a wget with GnuTLS (Ubuntu 26.04) does not read it.
+      const PATH = onlyWget(`exec ${Bun.which('wget')} --ca-certificate=${cert} "$@"`);
+      const from = () => install(dir, ['--base-url', here], undefined, { PATH });
       try {
         to = here;
         expect(await from()).toMatchObject({ code: 0, stderr: '' });
@@ -311,6 +311,25 @@ describe('install.sh', () => {
       }
     },
   );
+
+  // What Wget2 2.3.0 does: nothing on stderr, a redirect it may not follow is no failure.
+  it('has wget2 stay on https, and takes no wget that hides where it went', async () => {
+    const wget2 = onlyWget(
+      `case "$1" in --version) echo 'GNU Wget2 2.3.0 - multithreaded downloader'; exit ;; esac
+      echo "$@" >> "$DIR/args"
+      echo "URL 'http://elsewhere.test/x' not followed (https-only requested)"`,
+    );
+    const secure = ['--base-url', 'https://example.test/releases'];
+    const res = await install(work, secure, undefined, { PATH: wget2 });
+    expect(await Bun.file(join(wget2, 'args')).text()).toMatch(/^-S --https-only -O \S+ https:/);
+    expect(res.code).toBe(1);
+    expect(res.stderr).toContain(`${asset} redirects from https to http`);
+
+    const silent = onlyWget('while [ $# -gt 1 ]; do [ "$1" = -O ] && echo x > "$2"; shift; done');
+    const hidden = await install(work, secure, undefined, { PATH: silent });
+    expect(hidden.code).toBe(1);
+    expect(hidden.stderr).toContain('does not say where a download came from; install curl');
+  });
 
   // `curl | sh` runs what has arrived. Cut anywhere, it must do nothing at all, and say so.
   it('does nothing when its own download was cut short', async () => {

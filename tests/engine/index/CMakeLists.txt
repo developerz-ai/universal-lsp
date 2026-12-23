@@ -24,12 +24,12 @@ target_compile_definitions(engine_live_index_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 ulsp_add_test(engine_cache_test
-    SOURCES cache_test.cpp cache_layout_test.cpp facts_codec_test.cpp
+    SOURCES cache_test.cpp cache_layout_test.cpp digest_codec_test.cpp facts_codec_test.cpp
             facts_using_scope_test.cpp
     LINK    ulsp::index
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
-    ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")
+    ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}" ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 target_include_directories(engine_cache_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # A cache that passes its checksums and does not decode (docs/engine/cache.md).
@@ -63,8 +63,8 @@ ulsp_add_test(engine_pack_store_test
     LINK    ulsp::index)
 
 ulsp_add_test(engine_ulix_test
-    SOURCES ulix_test.cpp atomic_writer_test.cpp marker_test.cpp marker_directory_test.cpp
-            marker_made_directory_test.cpp
+    SOURCES ulix_test.cpp ulix_container_test.cpp atomic_writer_test.cpp marker_test.cpp
+            marker_directory_test.cpp marker_made_directory_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_ulix_test PRIVATE "${PROJECT_SOURCE_DIR}/engine/src")
 
@@ -76,7 +76,7 @@ add_executable(engine_settle_bench settle_bench.cpp)
 target_link_libraries(engine_settle_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
 
 ulsp_add_test(engine_path_test
-    SOURCES path_test.cpp path_ends_test.cpp
+    SOURCES path_test.cpp path_ends_test.cpp tests_reaching_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_path_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
@@ -154,10 +154,11 @@ target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTU
 ulsp_add_test(engine_name_uses_test
     LISTED_CASES
     SOURCES name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
-        name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp
+        name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
-target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
+    ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 
 # Exports (JSONL, GraphML, SCIP) and piped-in history (co-change, blame, profiles).
 ulsp_add_test(engine_exports_history_test

@@ -149,6 +149,28 @@ TEST(EngineFileTable, RacyCleanEntryIsRehashedEvenWithAnIdenticalStat) {
     EXPECT_TRUE(table.unchanged(id, table.stat(id)));
 }
 
+// A signature stands for `unchanged` where there is no table: it equals that of the same
+// stat and of no other, and is 0 wherever a stat proves nothing.
+TEST(EngineFileTable, ASignatureSaysWhatUnchangedSays) {
+    FileTable table;
+    static_cast<void>(table.apply(one(seen("a.c", "one", 10 * second, 4)), {}, 100 * second));
+    const FileId a = *table.find("a.c");
+    EXPECT_EQ(table.signature(a), signature_of(FileStat{3, 10 * second, 4}));
+    for (const FileStat& other :
+         {FileStat{4, 10 * second, 4}, FileStat{3, 11 * second, 4}, FileStat{3, 10 * second, 5}}) {
+        EXPECT_FALSE(table.unchanged(a, other));
+        EXPECT_NE(table.signature(a), signature_of(other));
+    }
+
+    static_cast<void>(table.apply(one(seen("racy.c", "two", 99 * second)), {}, 100 * second));
+    EXPECT_EQ(table.signature(*table.find("racy.c")), 0U);
+    table.read_as(a, hash128("other"));
+    EXPECT_EQ(table.signature(a), 0U) << "that stat is of other bytes";
+    const std::vector<std::string> gone = {"a.c"};
+    static_cast<void>(table.apply({}, gone, 100 * second));
+    EXPECT_EQ(table.signature(a), 0U) << "a tombstone";
+}
+
 TEST(EngineFileTable, LiveUnderAndLanguageAndFlags) {
     FileTable table;
     std::vector<ObservedFile> files;

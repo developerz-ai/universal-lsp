@@ -7,9 +7,12 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -60,25 +63,39 @@ private:
     std::optional<FileNames> names_;
 };
 
-/// `visit(subject, names, i)` for every place in a file that is there, file by file;
-/// `skip(i)` for those in the files `scan.expired` leaves unread.
+/// The places of one symbol.
+struct Asked {
+    std::uint32_t node = 0;
+    std::span<const SitePlace> places;
+};
+
+/// `visit(subject, names, a, i)` for every place `i` of `asked[a]` in a file that is there,
+/// file by file: one that several symbols are asked about in is read once. `skip(a, i)` for
+/// those in the files `scan.expired` leaves unread.
 template <class Visit, class Skip>
-void each_file(const IndexSnapshot& snap, std::uint32_t node, std::span<const SitePlace> places,
-               const NameScan& scan, Visit visit, Skip skip) {
-    if (snap.graph().ref(node).row == kNoIndex || places.empty()) {
-        return;
-    }
+void each_file(const IndexSnapshot& snap, std::span<const Asked> asked, const NameScan& scan,
+               Visit visit, Skip skip) {
     NamesakeLists lists;
     SymbolParts parts(snap, scan);
-    const NameSubject subject(snap, node, lists, parts);
-    std::map<std::uint32_t, std::vector<std::size_t>> by_file;
-    for (std::size_t i = 0; i < places.size(); ++i) {
-        by_file[places[i].file].push_back(i);
+    std::vector<std::optional<NameSubject>> subjects(asked.size());
+    std::map<std::uint32_t, std::vector<std::pair<std::size_t, std::size_t>>> by_file;
+    std::map<std::string_view, WorkspaceWords> words; // of the languages that go together
+    for (std::size_t a = 0; a < asked.size(); ++a) {
+        if (snap.graph().ref(asked[a].node).row == kNoIndex || asked[a].places.empty()) {
+            continue;
+        }
+        subjects[a].emplace(snap, asked[a].node, lists, parts);
+        const auto group = speech(subjects[a]->language);
+        words.try_emplace(group, snap, scan.root, group);
+        for (std::size_t i = 0; i < asked[a].places.size(); ++i) {
+            by_file[asked[a].places[i].file].emplace_back(a, i);
+        }
     }
-    WorkspaceWords workspace(snap, scan.root, speech(subject.language));
     for (const auto& [file, members] : by_file) {
         if (scan.expired && scan.expired()) {
-            std::ranges::for_each(members, skip);
+            for (const auto& [a, i] : members) {
+                skip(a, i);
+            }
             continue;
         }
         const FileText text(scan, snap.files()[file]->path);
@@ -86,9 +103,10 @@ void each_file(const IndexSnapshot& snap, std::uint32_t node, std::span<const Si
             continue;
         }
         analysis::parse::TimeLimit limit(kNamesTime);
-        Names names(snap, file, text.view(), workspace, scan);
-        for (const auto i : members) {
-            visit(subject, names, i);
+        auto& own = words.at(speech(subjects[members.front().first]->language));
+        Names names(snap, file, text.view(), own, scan);
+        for (const auto& [a, i] : members) {
+            visit(*subjects[a], names, a, i);
         }
     }
 }
@@ -126,19 +144,34 @@ bool brought_from_outside(const IndexSnapshot& snap, std::uint32_t file, std::st
 
 } // namespace
 
-std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t node,
-                                       std::span<const SitePlace> places, const NameScan& scan) {
-    std::vector<SiteMeaning> out(places.size(), SiteMeaning::listed);
+namespace {
+
+std::vector<std::vector<SiteMeaning>>
+meanings_of(const IndexSnapshot& snap, std::span<const Asked> asked, const NameScan& scan) {
+    std::vector<std::vector<SiteMeaning>> out;
+    for (const Asked& each : asked) {
+        out.emplace_back(each.places.size(), SiteMeaning::listed);
+    }
+    ParseBudget budget(scan.most_parsed);
     each_file(
-        snap, node, places, scan,
-        [&](const NameSubject& subject, Names& names, auto i) {
+        snap, asked, scan,
+        [&](const NameSubject& subject, Names& names, auto a, auto i) {
             auto& file = names.file();
-            out[i] = file.in_time(SiteMeaning::open, [&] {
-                return file.meaning(subject, places[i].begin, places[i].certain);
+            const SitePlace& place = asked[a].places[i];
+            out[a][i] = file.in_time(SiteMeaning::open, [&] {
+                return file.meaning(subject, place.begin, place.certain, budget)
+                    .value_or(SiteMeaning::unread);
             });
         },
-        [&](auto i) { out[i] = SiteMeaning::open; });
+        [&](auto a, auto i) { out[a][i] = SiteMeaning::open; });
     return out;
+}
+
+} // namespace
+
+std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t node,
+                                       std::span<const SitePlace> places, const NameScan& scan) {
+    return std::move(meanings_of(snap, std::array{Asked{node, places}}, scan).front());
 }
 
 std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
@@ -155,8 +188,8 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
                                    "(keep) and rename there by hand");
     };
     each_file(
-        snap, node, places, scan,
-        [&](const NameSubject& subject, Names& names, auto i) {
+        snap, std::array{Asked{node, places}}, scan,
+        [&](const NameSubject& subject, Names& names, auto /*a*/, auto i) {
             if (!may_be_shorthand(names.text(), places[i].begin, subject.name.size())) {
                 return;
             }
@@ -167,28 +200,34 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
                 unread(i);
             }
         },
-        unread);
+        [&](auto /*a*/, auto i) { unread(i); });
     return out;
 }
 
-std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_t node,
-                                         const NameScan& scan, bool guesses) {
-    std::vector<ReferenceSite> sites = reference_sites(snap, node);
+namespace {
+
+/// The sites of a symbol whose edge does not say what they mean.
+struct InDoubt {
+    std::vector<SitePlace> places;
+    std::vector<std::size_t> at; // each one's index among the sites
+};
+
+InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
+                 const std::vector<ReferenceSite>& sites, const NameScan& scan, bool guesses) {
+    InDoubt out;
     const auto row = snap.graph().ref(node).row;
     if (row == kNoIndex) {
-        return sites;
+        return out;
     }
     const std::string name(snap.symbols().name(row));
     WorkspaceWords words(snap, scan.root, snap.symbols().language(row));
-    std::vector<SitePlace> places;
-    std::vector<std::size_t> placed; // index into `sites`
     for (std::size_t i = 0; i < sites.size();) {
         const std::uint32_t file = sites[i].file;
         std::optional<FileText> text; // read for the first site in doubt
         const bool shadowed = brought_from_outside(snap, file, name, words);
         const auto apart = written_apart(snap.files()[file]->extracted->facts(), name);
         for (; i < sites.size() && sites[i].file == file; ++i) {
-            ReferenceSite& site = sites[i];
+            const ReferenceSite& site = sites[i];
             if ((site.import && !shadowed) || (!site.certain && !guesses)) {
                 continue;
             }
@@ -205,24 +244,53 @@ std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_
                 continue;
             }
             const auto at = identifier_in(text->view(), {site.begin, site.end}, name);
-            places.push_back({file, at.begin, site.certain});
-            placed.push_back(i);
+            out.places.push_back({file, at.begin, site.certain});
+            out.at.push_back(i);
         }
-    }
-    const auto meanings = site_meanings(snap, node, places, scan);
-    std::vector<ReferenceSite> out;
-    for (std::size_t i = 0, k = 0; i < sites.size(); ++i) {
-        const auto meaning =
-            k < placed.size() && placed[k] == i ? meanings[k++] : SiteMeaning::listed;
-        if (meaning == SiteMeaning::other) {
-            continue;
-        }
-        if (meaning != SiteMeaning::listed) {
-            sites[i].certain = meaning == SiteMeaning::subject;
-        }
-        out.push_back(sites[i]);
     }
     return out;
+}
+
+} // namespace
+
+std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
+                                                      std::span<const std::uint32_t> nodes,
+                                                      const NameScan& scan, bool guesses) {
+    std::vector<std::vector<ReferenceSite>> out;
+    std::vector<InDoubt> doubts;
+    std::vector<Asked> asked;
+    for (const auto node : nodes) {
+        out.push_back(reference_sites(snap, node));
+        doubts.push_back(in_doubt(snap, node, out.back(), scan, guesses));
+    }
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        asked.push_back({nodes[n], doubts[n].places});
+    }
+    const auto meanings = meanings_of(snap, asked, scan);
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        std::vector<ReferenceSite> kept;
+        std::size_t k = 0;
+        for (std::size_t i = 0; i < out[n].size(); ++i) {
+            const auto meaning = k < doubts[n].at.size() && doubts[n].at[k] == i
+                                     ? meanings[n][k++]
+                                     : SiteMeaning::listed;
+            if (meaning == SiteMeaning::other) {
+                continue;
+            }
+            kept.push_back(std::move(out[n][i]));
+            if (meaning != SiteMeaning::listed) {
+                kept.back().certain = meaning == SiteMeaning::subject;
+                kept.back().unread = meaning == SiteMeaning::unread;
+            }
+        }
+        out[n] = std::move(kept);
+    }
+    return out;
+}
+
+std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                         const NameScan& scan, bool guesses) {
+    return std::move(settled_sites(snap, std::array{node}, scan, guesses).front());
 }
 
 } // namespace ulsp::indexer

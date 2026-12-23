@@ -27,7 +27,15 @@
   (`engine/include/engine/render/uses.hpp`).
 - `rename` (MCP and LSP) and an `edit_symbol` that takes a name away refuse to write while
   one is left. The caller says what each is: `keep`, or `allow_heuristic`.
-- It runs when asked, over the files on disk. Nothing of it is stored.
+- It runs when asked, over the files on disk. What is stored is a filter per file, one byte
+  for each word its code has (`analysis/include/analysis/extract/code_words.hpp`, in the
+  FACTS entry): an answer leaves a file closed whose filter has none of the names, **and**
+  whose size, mtime and inode are still those it was indexed with. That the index calls
+  itself complete is not enough: the watcher may not have told of a save yet. A file changed
+  within two seconds of being indexed is always read, as git does it.
+- What is written on the strength of the scan (`rename`, `edit_symbol`) reads every file.
+- `explore` is about more than the zero. It parses 64 KiB of files for it, says how many it
+  did not read, and never calls that a zero; `relations` has no such bound.
 
 ## Consequences
 
@@ -60,9 +68,8 @@
 - **A candidate edge per unexplained occurrence, at index time.** Every common word would
   fan out to every definition of it (ADR 0010 caps that at 32 for a reason), in memory and
   in the cache, for a question few symbols are ever asked.
-- **A stored text index.** The scan is a substring search over mapped files the page cache
-  already holds; an index of their text would outweigh the graph and have to be kept
-  fresh.
+- **A stored text index**, of which word stands where. It would outweigh the graph. Which
+  files to open is all the scan needs to know, and that is a byte a word.
 - **Only warn, and write.** An agent acts on `applied`; a warning under it is read after
   the damage, if at all.
 - **Match against the search index's trigrams.** They are of symbol names, not of text.

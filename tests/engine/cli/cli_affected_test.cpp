@@ -107,6 +107,32 @@ TEST_F(CliAffected, AZeroNamesTheUsesNoEdgeExplains) {
     EXPECT_NE(json.out.find("\"risk\":{\"level\":"), std::string::npos) << json.out;
 }
 
+// What the index says of a file's words lets a scan leave it closed: not once it was written.
+TEST_F(CliAffected, AUseWrittenSinceTheLastCommandIsNoZero) {
+    fs::remove_all(repo());
+    spit(repo() / "pkg/all.py", "def _idle():\n    return 1\n");
+    spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin.other\n");
+    age(repo());
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::string_view verb : {"symbol", "relations", "impact"}) {
+        const auto r = run({verb, "_idle"});
+        EXPECT_NE(r.out.find("unexplained: none found in the indexed files"), std::string::npos)
+            << verb << "\n"
+            << r.out;
+    }
+    // As long as before, and past the candidates a reference may have: no edge records it.
+    for (int i = 0; i < 40; ++i) {
+        spit(repo() / ("many/m" + std::to_string(i) + ".py"), "def _idle():\n    return 1\n");
+    }
+    spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin._idle\n");
+    for (const std::string_view verb : {"symbol", "relations", "impact"}) {
+        const auto r = run({verb, "pkg/all.py:_idle"});
+        EXPECT_NE(r.out.find("unexplained: 1 use of the name: pkg/late.py:2"), std::string::npos)
+            << verb << "\n"
+            << r.out;
+    }
+}
+
 /// A minute goes by between two looks at it: every deadline is over once it is asked about.
 class HurriedClock final : public core::Clock {
 public:

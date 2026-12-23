@@ -99,12 +99,21 @@ std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
     return innermost;
 }
 
-std::optional<std::uint32_t> FileNames::reference(const NameSubject& subject,
-                                                  std::uint32_t begin) const {
+const std::vector<std::uint32_t>& FileNames::references(const std::string& name) {
+    const auto [it, fresh] = references_.try_emplace(name);
+    for (std::uint32_t i = 0; fresh && i < facts_->refs.size(); ++i) {
+        if (facts_->str(facts_->refs.name[i]) == name) {
+            it->second.push_back(i);
+        }
+    }
+    return it->second;
+}
+
+std::optional<std::uint32_t> FileNames::reference(const NameSubject& subject, std::uint32_t begin) {
     const auto& refs = facts_->refs;
-    for (std::uint32_t i = 0; i < refs.size(); ++i) {
+    for (const auto i : references(subject.name)) {
         if (const auto span = refs.range[i].bytes;
-            span.begin <= begin && begin < span.end && facts_->str(refs.name[i]) == subject.name &&
+            span.begin <= begin && begin < span.end &&
             identifier_in(text_, span, subject.name).begin == begin) {
             return i;
         }
@@ -146,9 +155,9 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
     out.others = others.size();
     std::set<std::string_view> receivers;
     const auto& refs = facts_->refs;
-    for (std::uint32_t i = 0; i < refs.size(); ++i) {
+    for (const auto i : references(subject.name)) {
         if (refs.enclosing[i] == scope && refs.keyword_owner(i) == nullptr &&
-            refs.context[i] != RefContext::import && facts_->str(refs.name[i]) == subject.name) {
+            refs.context[i] != RefContext::import) {
             receivers.insert(facts_->str(refs.receiver[i]));
         }
     }
@@ -302,21 +311,22 @@ bool FileNames::out_of_reach(const NameSubject& subject, const Place& place,
            !unchecked(place.receiver);
 }
 
-NameVerdict FileNames::of(const NameSubject& subject, std::uint32_t begin, std::uint32_t end) {
+std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::uint32_t begin) {
     if (out_of_scope(subject, begin)) {
         return NameVerdict::explained;
     }
     if (const auto verdict = by_head(subject, begin)) {
-        return *verdict;
+        return verdict;
     }
     if (const auto verdict = by_definition(subject, begin)) {
-        return *verdict;
+        return verdict;
     }
-    if (const auto ref = reference(subject, begin)) {
-        if (const auto verdict = by_reference(subject, *ref)) {
-            return *verdict;
-        }
-    }
+    const auto ref = reference(subject, begin);
+    return ref ? by_reference(subject, *ref) : std::nullopt;
+}
+
+NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin,
+                                 std::uint32_t end) {
     const auto place = syntax().at(begin, end);
     if (out_of_reach(subject, place, begin)) {
         return NameVerdict::explained;
@@ -359,7 +369,8 @@ std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_
     });
 }
 
-SiteMeaning FileNames::meaning(const NameSubject& subject, std::uint32_t begin, bool certain) {
+std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::uint32_t begin,
+                                              bool certain, ParseBudget& budget) {
     const auto& refs = facts_->refs;
     const auto ref = reference(subject, begin);
     if (ref) {
@@ -379,6 +390,9 @@ SiteMeaning FileNames::meaning(const NameSubject& subject, std::uint32_t begin, 
                    : excludes(type, subject)        ? SiteMeaning::other
                                                     : SiteMeaning::open;
         }
+    }
+    if (!parsed() && !budget.take(text_.size())) {
+        return std::nullopt;
     }
     const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
     const auto place = syntax().at(begin, end);

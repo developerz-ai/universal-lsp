@@ -56,7 +56,8 @@ QueryGraph graph_of(std::uint32_t nodes, std::vector<std::tuple<std::uint32_t, Q
         block->records = indexer::EdgeRecords(block->owned);
         g.add_block(block);
         for (const auto& [node, adj] : rows) {
-            side == out_side ? g.set_out(node, adj) : g.set_in(node, adj);
+            const auto& edges_of = lists[side].at(node);
+            side == out_side ? g.set_out(node, adj, edges_of) : g.set_in(node, adj, edges_of);
         }
     }
     return g;
@@ -90,7 +91,8 @@ QueryGraph sample() {
 /// What packed() wrote, as adopt() reads it. The packed value owns the bytes.
 QueryGraph::Columns columns_of(const QueryGraph& g, const QueryGraph::Packed& p) {
     return {.ids = g.ids(),
-            .refs = g.refs(),
+            .stands_for = g.stands_for(),
+            .row_file = g.row_file(),
             .out = p.offsets[out_side],
             .in = p.offsets[in_side],
             .records = {indexer::EdgeRecords::adopt(p.records[out_side]),
@@ -134,6 +136,40 @@ TEST(EngineCandidateSets, ASetIsStoredOnceHoweverManyUseIt) {
                  core::InvariantError);
 }
 
+// The two columns ref() reads. A cache whose numbers point past them is refused when it is
+// opened: read, it would be another file's symbol.
+TEST(EngineCandidateSets, ANodeStandsForAFileOrARow) {
+    QueryGraph g;
+    const auto file = g.place(1, {.file = 7});
+    const auto symbol = g.place(2, {.file = 7, .row = 0});
+    EXPECT_EQ(g.ref(file).file, 7U);
+    EXPECT_EQ(g.ref(file).row, indexer::kNoIndex);
+    EXPECT_EQ(g.ref(symbol).file, 7U);
+    EXPECT_EQ(g.ref(symbol).row, 0U);
+    g.set_ref(symbol, {.file = 9, .row = 0});
+    EXPECT_EQ(g.ref(symbol).file, 9U);
+    EXPECT_EQ(g.ref(file).file, 7U);
+    EXPECT_THROW(g.set_ref(symbol, {}), core::InvariantError) << "a live node is something";
+    EXPECT_THROW(g.set_ref(symbol, {.file = 1, .row = std::uint32_t{1} << 31U}),
+                 core::InvariantError);
+    const auto packed = g.packed(std::vector<std::uint32_t>(2));
+    auto columns = columns_of(g, packed);
+    EXPECT_EQ(QueryGraph::adopt(columns, {}).ref(symbol).file, 9U);
+    columns.row_file = {};
+    EXPECT_THROW((void)QueryGraph::adopt(columns, {}), core::InvariantError);
+    g.remove(symbol);
+    EXPECT_EQ(g.ref(symbol).file, indexer::kNoIndex);
+}
+
+// An id takes four bytes in the cache. One that needs more would name another node there.
+TEST(EngineCandidateSets, ANodeIdThatDoesNotFitIsRefused) {
+    QueryGraph g;
+    constexpr std::uint64_t past = std::uint64_t{std::numeric_limits<std::uint32_t>::max()} + 1;
+    EXPECT_THROW((void)g.place(past, {0, 0}), core::InvariantError);
+    EXPECT_THROW((void)g.place(past + 7, {0, 0}), core::InvariantError) << "not node 7";
+    EXPECT_EQ(g.size(), 0U);
+}
+
 // An edit takes a mapped node's edges away and gives it others: the count of edges and
 // what compaction would reclaim are of edges, not of the records that named their sets.
 TEST(EngineCandidateSets, AMappedGraphCountsTheEdgesAnEditReplaces) {
@@ -143,7 +179,7 @@ TEST(EngineCandidateSets, AMappedGraphCountsTheEdgesAnEditReplaces) {
     const auto before = read.edge_count();
     const auto had = read.out(3).size();
     ASSERT_EQ(had, 9U);
-    read.set_out(3, {});
+    read.set_out(3, {}, {});
     EXPECT_EQ(read.edge_count(), before - had);
     EXPECT_EQ(read.garbage_edges(), had);
     EXPECT_TRUE(read.out(3).empty());

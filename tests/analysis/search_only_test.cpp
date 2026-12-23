@@ -16,7 +16,7 @@ namespace {
 using namespace ulsp::analysis;
 
 void add(index::SymbolTable& table, const std::string& path, const std::string& text) {
-    table.add_file(path, test::extract("python", text), text, {});
+    table.add_file(path, test::extract("python", text), text);
 }
 
 std::vector<std::string> names(const index::SymbolTable& table,

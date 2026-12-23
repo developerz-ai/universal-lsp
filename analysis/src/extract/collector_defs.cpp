@@ -172,18 +172,33 @@ static Span rust_item_block(TSNode item, TSNode owner) {
     return {};
 }
 
+/// By owner, c_item_block() of what stands in each node asked through: of nested `#if`s, once each.
+using ItemBlocks = std::unordered_map<const void*, std::unordered_map<const void*, Span>>;
+
 /// The innermost block of a C or C++ body around `item`, below the body of `owner`, its
 /// parent definition's node: all that sees it. Empty for an item in none.
-static Span c_item_block(TSNode item, TSNode owner) {
+static Span c_item_block(TSNode item, TSNode owner, ItemBlocks& known) {
+    auto& blocks = known[owner.id];
+    std::vector<const void*> passed;
+    Span block{};
     for (auto up = parse::parent_of(item); !ts_node_is_null(up) && !ts_node_eq(up, owner);
          up = parse::parent_of(up)) {
+        if (const auto found = blocks.find(up.id); found != blocks.end()) {
+            block = found->second;
+            break;
+        }
+        passed.push_back(up.id);
         if (std::string_view(ts_node_type(up)) == "compound_statement") {
-            return ts_node_eq(parse::parent_of(up), owner)
-                       ? Span{}
-                       : Span{ts_node_start_byte(up), ts_node_end_byte(up)};
+            if (!ts_node_eq(parse::parent_of(up), owner)) {
+                block = {ts_node_start_byte(up), ts_node_end_byte(up)};
+            }
+            break;
         }
     }
-    return {};
+    for (const void* node : passed) {
+        blocks.emplace(node, block);
+    }
+    return block;
 }
 
 /// C++: a function its class declares is a method, body or none; a friend is not the
@@ -245,6 +260,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
     std::pmr::unordered_set<std::uint32_t> module_functions(scratch_); // Ruby: where each starts
     CppAccess access(source_);
+    ItemBlocks item_blocks;
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
     const DocContext doc_context{
@@ -447,9 +463,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                         ? StrRef{}
                                         : intern(parse::node_text(d.receiver, source_)));
             const auto outer = parent == kNone ? TSNode{} : rows.def_nodes[parent];
-            defs.block.push_back(f.language == "rust"          ? rust_item_block(d.node, outer)
-                                 : c_family && parent != kNone ? c_item_block(d.node, outer)
-                                                               : Span{});
+            defs.block.push_back(f.language == "rust" ? rust_item_block(d.node, outer)
+                                 : c_family && parent != kNone
+                                     ? c_item_block(d.node, outer, item_blocks)
+                                     : Span{});
             if (f.language == "java") {
                 defs.static_parameters.push_back(
                     d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0

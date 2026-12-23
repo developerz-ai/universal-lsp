@@ -105,7 +105,7 @@ std::shared_ptr<const IndexSnapshot> IndexSnapshot::restatus(const IndexSnapshot
 }
 
 analysis::index::RowRange IndexSnapshot::rows_of_file(std::uint32_t file) const {
-    return model().table.rows_of(model().records.at(file)->path);
+    return model().table.rows_of(model().records().at(file)->path);
 }
 
 const analysis::search::SymbolSearch& IndexSnapshot::search() const {
@@ -195,8 +195,8 @@ std::vector<analysis::index::Row> IndexSnapshot::exact_jvm_type(std::string_view
             !analysis::graph::names_type(table.kind[row])) {
             return std::string{};
         }
-        const auto& record = model.records[model.row_file[row]];
-        return qualified_jvm_type(record->extracted->surface(), model.row_def[row]);
+        const auto& record = model.records()[model.row_file(row)];
+        return qualified_jvm_type(record->extracted->surface(), model.row_def(row));
     };
     const auto index = shared_index(body_->jvm_types_mutex, body_->jvm_types, rows, [&](Row upto) {
         auto initial = std::make_shared<NameIndex>();

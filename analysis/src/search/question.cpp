@@ -64,7 +64,9 @@ float same_word(std::string_view asked, std::string_view word) noexcept {
     return 0.5F + 0.4F * static_cast<float>(shorter.size()) / static_cast<float>(longer.size());
 }
 
-Question::Question(const std::vector<std::string>& terms, std::span<const Bm25Index::Part> index) {
+Question::Question(const std::vector<std::string>& terms, std::span<const Bm25Index::Part> index,
+                   const index::SymbolTable& table)
+    : table_(table), docs_(table) {
     float total = 0;
     for (const auto& term : terms) {
         std::string r = root(term);
@@ -84,14 +86,14 @@ float Question::share(std::string_view asked) const noexcept {
     return at == roots_.end() ? 0.0F : weights_[static_cast<std::size_t>(at - roots_.begin())];
 }
 
-Question::Answer Question::answer(const index::SymbolTable& table, index::Row row) {
-    const auto name = words(table.name(row));
-    const auto qualified = table.qualified_name(row);
-    const auto holder = words(
-        qualified.substr(0, qualified.size() - std::min(qualified.size(), table.name(row).size())));
-    const auto doc = words(table.doc_head(row));
-    if (path_ != table.path(row)) {
-        path_ = table.path(row);
+Question::Answer Question::answer(index::Row row) {
+    const auto name = words(table_.name(row));
+    const auto qualified = table_.qualified_name(row);
+    const auto holder = words(qualified.substr(
+        0, qualified.size() - std::min(qualified.size(), table_.name(row).size())));
+    const auto doc = words(docs_.of(row));
+    if (path_ != table_.path(row)) {
+        path_ = table_.path(row);
         path_words_ = words(without_extension(path_));
     }
     // The part of the question its doc comment has, when that is more than one word.

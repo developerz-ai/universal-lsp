@@ -197,27 +197,14 @@ core::Result<plugin::Value> PluginCallbacks::call(plugin::CallbackRef callback,
     return registry_->call(*plugin_, callback, args);
 }
 
-Queries Language::queries() const {
-    const std::lock_guard lock(mutex_);
-    if (compiled_ == nullptr) {
+std::shared_ptr<const ScopeQueries> Language::scopes_locked() const {
+    if (scopes_ == nullptr) {
         const TimeLimit::Pause pause;
         const auto id = std::string(this->id());
-        const auto* lang = ts_language();
-        auto c =
-            compile_extraction(lang, std::string(sources_.tags), std::string(sources_.facts), id);
-        bool local_uses = c->extraction.capture_id("reference.local") != kNoCapture;
-        c->locals_used = c->extraction.uses_locals();
-        if (const std::optional<CompiledQuery>& rooted = c->rooted; rooted.has_value()) {
-            local_uses = local_uses || rooted->capture_id("reference.local") != kNoCapture;
-            c->locals_used = c->locals_used || rooted->uses_locals();
-        }
-        if (sources_.locals.empty() && local_uses) {
-            throw core::ConfigError("parse::Language",
-                                    id + " facts query: @reference.local without a locals query",
-                                    "set queries.locals: it says what a local is");
-        }
+        auto scopes = std::make_shared<ScopeQueries>();
         if (!sources_.locals.empty()) {
-            auto& locals = c->locals.emplace(lang, sources_.locals, id + " locals query");
+            auto& locals =
+                scopes->locals.emplace(ts_language(), sources_.locals, id + " locals query");
             check_locals_captures(locals, id + " locals query");
             if (locals.capture_id("local.pattern") == kNoCapture) { // it binds what is used in it
                 constexpr std::array<std::string_view, 13> uses{"local.reference",
@@ -237,8 +224,39 @@ Queries Language::queries() const {
             }
         }
         if (!sources_.injections.empty()) {
-            c->injections.emplace(lang, sources_.injections, id + " injections query");
+            scopes->injections.emplace(ts_language(), sources_.injections,
+                                       id + " injections query");
         }
+        scopes_ = std::move(scopes);
+    }
+    return scopes_;
+}
+
+std::shared_ptr<const ScopeQueries> Language::scope_queries() const {
+    const std::lock_guard lock(mutex_);
+    return scopes_locked();
+}
+
+Queries Language::queries() const {
+    const std::lock_guard lock(mutex_);
+    if (compiled_ == nullptr) {
+        const TimeLimit::Pause pause;
+        const auto id = std::string(this->id());
+        const auto* lang = ts_language();
+        auto c =
+            compile_extraction(lang, std::string(sources_.tags), std::string(sources_.facts), id);
+        bool local_uses = c->extraction.capture_id("reference.local") != kNoCapture;
+        c->locals_used = c->extraction.uses_locals();
+        if (const std::optional<CompiledQuery>& rooted = c->rooted; rooted.has_value()) {
+            local_uses = local_uses || rooted->capture_id("reference.local") != kNoCapture;
+            c->locals_used = c->locals_used || rooted->uses_locals();
+        }
+        if (sources_.locals.empty() && local_uses) {
+            throw core::ConfigError("parse::Language",
+                                    id + " facts query: @reference.local without a locals query",
+                                    "set queries.locals: it says what a local is");
+        }
+        c->scopes = scopes_locked();
         compiled_ = std::move(c);
     }
     return Queries(compiled_);
@@ -274,10 +292,12 @@ std::shared_ptr<const CompiledQuery> Language::names_query() const {
 
 void Language::drop_queries() const noexcept {
     std::shared_ptr<const Queries::Compiled> dropped;
+    std::shared_ptr<const ScopeQueries> dropped_scopes;
     std::shared_ptr<const CompiledQuery> dropped_highlights;
     std::shared_ptr<const CompiledQuery> dropped_names;
     const std::lock_guard lock(mutex_);
     dropped.swap(compiled_); // freed after the lock, unless a handle still holds it
+    dropped_scopes.swap(scopes_);
     dropped_highlights.swap(highlights_);
     dropped_names.swap(names_);
 }

@@ -1,8 +1,8 @@
 #include "analysis/extract/doc_text.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
+#include <iterator>
 
 namespace ulsp::analysis::extract {
 namespace {
@@ -21,9 +21,9 @@ struct Block {
 };
 
 /// The longest that opens first: `/**` before `/*`.
-constexpr std::array kBlocks{
-    Block{"\"\"\"", "\"\"\""}, Block{"'''", "'''"},  Block{"/*", "*/"},   Block{"(*", "*)"},
-    Block{"{-", "-}"},         Block{"<!--", "-->"}, Block{"--[[", "]]"}, Block{"\"", "\""},
+constexpr Block kBlocks[]{
+    {"\"\"\"", "\"\"\""}, {"'''", "'''"},  {"/*", "*/"},   {"(*", "*)"},
+    {"{-", "-}"},         {"<!--", "-->"}, {"--[[", "]]"}, {"\"", "\""},
 };
 
 /// `///` of `/// Says so.`, `--` of `-- | Says so.`: the first line's punctuation.
@@ -44,7 +44,7 @@ std::string doc_text(std::string_view raw) {
     }
     const auto* const block =
         std::ranges::find_if(kBlocks, [&](const Block& b) { return raw.starts_with(b.open); });
-    const bool is_block = block != kBlocks.end();
+    const bool is_block = block != std::end(kBlocks);
     if (is_block) {
         raw.remove_prefix(block->open.size());
         while (raw.ends_with('\n') || raw.ends_with(' ')) {

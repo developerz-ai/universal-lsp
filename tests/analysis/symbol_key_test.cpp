@@ -112,8 +112,8 @@ TEST(SymbolKey, TheSymbolTableDerivesEveryKeyTheFactsDo) {
     const auto f = test::extract("cpp", "namespace a {\nint f(int);\nint f(double);\n"
                                         "struct S { int f(); };\n}\nint g();\n");
     index::SymbolTable table;
-    table.add_file("src/other.cpp", test::extract("cpp", "int f();\n"), "", {});
-    table.add_file("src/a.cpp", f, "", {});
+    table.add_file("src/other.cpp", test::extract("cpp", "int f();\n"), "");
+    table.add_file("src/a.cpp", f, "");
     const auto keys = extract::symbol_keys("src/a.cpp", f);
     const auto rows = table.rows_of("src/a.cpp");
     ASSERT_EQ(rows.size(), keys.size());

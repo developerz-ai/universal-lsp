@@ -40,20 +40,28 @@ EntryKind kind_of_mode(mode_t mode) {
     return S_ISLNK(mode) ? EntryKind::symlink : EntryKind::other;
 }
 
-} // namespace
-
-core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path) {
+core::Result<std::optional<PathInfo>> stat_at(int directory, const char* path) {
     struct stat st {};
 
-    if (::lstat(path.c_str(), &st) != 0) {
+    if (::fstatat(directory, path, &st, AT_SYMLINK_NOFOLLOW) != 0) {
         if (errno == ENOENT || errno == ENOTDIR) {
             return std::optional<PathInfo>();
         }
-        return core::fail(io_error("cannot stat", path.string(), errno));
+        return core::fail(io_error("cannot stat", path, errno));
     }
     return std::optional<PathInfo>(PathInfo{
         kind_of_mode(st.st_mode), FileStat{static_cast<std::uint64_t>(st.st_size), mtime_ns(st),
                                            static_cast<std::uint64_t>(st.st_ino)}});
+}
+
+} // namespace
+
+core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path) {
+    return stat_at(AT_FDCWD, path.c_str());
+}
+
+core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel) {
+    return stat_at(root.fd.get(), rel.c_str());
 }
 
 struct DirReader::State {

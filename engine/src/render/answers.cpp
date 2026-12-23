@@ -162,6 +162,7 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
     r.text = r.summary + "\n";
     const auto arr = out.doc.array();
     const auto docs = indexer::doc_mentions(snap, rows, 5); // once for every overload
+    analysis::index::DocReader doc_heads(snap.symbols());
     std::map<std::uint32_t, SourceFile> sources;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto row = rows[i];
@@ -181,7 +182,7 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
             r.text += "  " + *sig + "\n";
             out.doc.set(item, "signature", out.doc.string(*sig));
         }
-        if (const auto doc = t.doc_head(row); !doc.empty()) {
+        if (const auto doc = doc_heads.of(row); !doc.empty()) {
             r.text += "  doc: " + core::one_line(std::string(doc)) + "\n";
             out.doc.set(item, "doc", out.doc.string(doc));
         }

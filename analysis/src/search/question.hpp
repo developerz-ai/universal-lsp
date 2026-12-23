@@ -30,8 +30,9 @@ float same_word(std::string_view asked, std::string_view word) noexcept;
 
 class Question {
 public:
-    /// `terms`: ParsedQuery::terms. `index`: of the rows searched.
-    Question(const std::vector<std::string>& terms, std::span<const Bm25Index::Part> index);
+    /// `terms`: ParsedQuery::terms. `index`: of the rows searched, which are `table`'s.
+    Question(const std::vector<std::string>& terms, std::span<const Bm25Index::Part> index,
+             const index::SymbolTable& table);
 
     /// The roots asked for, each once: what a candidate's name may contain.
     const std::vector<std::string>& roots() const noexcept { return roots_; }
@@ -48,9 +49,11 @@ public:
         bool named = false; // one of them is in its own name
     };
 
-    Answer answer(const index::SymbolTable& table, index::Row row);
+    Answer answer(index::Row row);
 
 private:
+    const index::SymbolTable& table_;
+    index::DocReader docs_;
     std::vector<std::string> roots_;
     std::vector<float> weights_; // of roots_, summing to 1
     std::vector<float> in_doc_;  // of roots_: how well the row asked about says each

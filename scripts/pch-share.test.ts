@@ -154,9 +154,8 @@ describe.each(['g++', 'clang++'])('two checkouts that share a cache, with %s', (
   const works = ['-DCMAKE_CXX_COMPILER_WORKS=ON', '-DCMAKE_CXX_ABI_COMPILED=ON'];
   let known = works;
 
-  /** Builds it, and how many of its compiles the cache answered and did not. */
-  async function build(at: string, tree = 'build') {
-    const env = { ...environment(), CCACHE_DIR: join(at, '../ccache') };
+  /** What makes a build tree: a tree that is there already is built without it, as after any edit. */
+  async function configure(at: string, tree: string, env: Record<string, string | undefined>) {
     const cxx = [`-DCMAKE_CXX_COMPILER=${compiler}`, '-DCMAKE_BUILD_TYPE=Debug', ...known];
     const configured = await run(
       ['cmake', '-G', 'Ninja', '-S', at, '-B', join(at, tree), ...cxx],
@@ -167,10 +166,18 @@ describe.each(['g++', 'clang++'])('two checkouts that share a cache, with %s', (
     const cache = readFileSync(join(at, tree, 'CMakeCache.txt'), 'utf8');
     const probed = cache.matchAll(/^(ULSP_HAS_\w+):INTERNAL=(.*)$/gm);
     known = [...works, ...Array.from(probed, ([, name, value]) => `-D${name}=${value}`)];
-    await run(['ccache', '--zero-stats'], undefined, env);
+  }
+
+  /** Builds it, and how many of its compiles the cache answered and did not. */
+  async function build(at: string, tree = 'build') {
+    // What each compile was, a line a count: asking ccache for its sums costs a build's half.
+    const log = join(at, 'ccache.log');
+    const env = { ...environment(), CCACHE_DIR: join(at, '../ccache'), CCACHE_STATSLOG: log };
+    if (!existsSync(join(at, tree, 'CMakeCache.txt'))) await configure(at, tree, env);
+    rmSync(log, { force: true });
     const { code, stdout } = await run(['cmake', '--build', join(at, tree)], undefined, env);
-    const counted = (await run(['ccache', '--print-stats'], undefined, env)).stdout;
-    const count = (name: string) => Number(new RegExp(`^${name}\\t(\\d+)`, 'm').exec(counted)?.[1]);
+    const counts = existsSync(log) ? readFileSync(log, 'utf8').split('\n') : [];
+    const count = (name: string) => counts.filter((line) => line === name).length;
     return { code, stdout, hits: count('direct_cache_hit'), misses: count('cache_miss') };
   }
 

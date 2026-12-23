@@ -15,7 +15,7 @@ ulsp_add_test(engine_micro_kernels_test
 
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(engine_steps_test
-        SOURCES steps_test.cpp explore_steps_test.cpp name_steps_test.cpp
+        SOURCES steps_test.cpp explore_steps_test.cpp name_steps_test.cpp walk_steps_test.cpp
         LINK    ulsp::index)
     target_compile_definitions(engine_steps_test PRIVATE
         ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")

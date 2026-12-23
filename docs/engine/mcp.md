@@ -283,6 +283,14 @@ unexplained: unknown, the deadline stopped the search for the name: 312 files we
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
 ```
 
+`explore` is about more than a zero. It stops at four uses (`at least 4 uses`), and parses
+64 KiB of files to tell what a place means. What is past that it names, and calls no zero:
+
+```text
+unexplained: unknown, 12 files that may use the name were not read: `relations` reads all
+unexplained: at least 1 use of the name: app/a.py:3; 12 files that may use the name were not read: `relations` reads all
+```
+
 In a file whose extraction failed, or that takes over 2 s of processor time to judge, every
 place that spells the name is unexplained.
 
@@ -294,7 +302,8 @@ An import can give a definition a name of its own: `import make from './store'` 
 spells the old one, and the search finds it.
 
 A string is no use, but a framework may look the name up by it. "None found" is
-the strongest: each place that spells the name was read and is something else. Where
+the strongest: each place that spells the name was read and is something else, and no file
+left closed has it (a stat shows that it is still the one whose words were indexed). Where
 source that git tracks is left out of the index, a "none" ends with it:
 `; 1 source file git tracks is not indexed: vendor/`. `map` with
 `mode: unreferenced` lists only definitions that earn it, and none of a document: an
@@ -409,6 +418,11 @@ Callers exclude test files: those are the `tests:` segment, behind the `;`. A sy
 tests call reads `0 callers proven outside tests, unexplained: …`. What the deadline cuts
 makes the answer `partial` and is named where it is missing: `(the deadline stopped the
 search)` after the tests, and a line in place of the uses that were not read.
+
+A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` has a
+certain edge, from a scope that writes the name in more than one way, and stands in a file
+past the 64 KiB: nothing speaks against it, and `explore` did not look. The heading counts
+both.
 
 **Uses of** is one section per symbol, never per name: two methods `drain` are two, and
 two symbols of one qualified name have their file beside them. A use the resolver only

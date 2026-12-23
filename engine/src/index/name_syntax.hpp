@@ -5,6 +5,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_NAME_SYNTAX_HPP
 #define ULSP_ENGINE_SRC_INDEX_NAME_SYNTAX_HPP
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/locals.hpp"
@@ -21,8 +22,7 @@
 
 namespace ulsp::indexer {
 
-/// A byte of an identifier in most languages; every multi-byte character is one.
-bool name_byte(char c) noexcept;
+using analysis::extract::name_byte;
 
 /// Whether text[begin, end) is a word by itself, no part of a longer name.
 bool whole_word(std::string_view text, std::size_t begin, std::size_t end) noexcept;

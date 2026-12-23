@@ -97,6 +97,9 @@ struct TableDelta {
     }
 };
 
+/// A stat as one number, never 0: equal for equal stats.
+std::uint64_t signature_of(const FileStat& stat);
+
 class FileTable {
 public:
     /// Files modified this close to their verification are "racily clean": the
@@ -114,6 +117,10 @@ public:
     /// The stat fast path: true only when `stat` equals the recorded triple AND
     /// the entry was verified comfortably after its mtime.
     bool unchanged(core::FileId file, const FileStat& stat) const;
+
+    /// What signature_of() a later stat has to equal for `unchanged` to hold of it; 0 when no
+    /// stat can show that. For who has a snapshot and not this table.
+    std::uint64_t signature(core::FileId file) const;
 
     /// Commits one batch. `present`: files seen with their content; `gone`:
     /// paths seen missing. A gone path and a new path with equal content in the

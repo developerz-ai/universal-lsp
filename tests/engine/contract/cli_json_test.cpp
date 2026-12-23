@@ -279,10 +279,16 @@ TEST_F(CliJson, EveryAnswerIsTheTableOfItsCommand) {
     for (const auto& field : page_.unseen()) {
         // An extraction that throws, and a rewrite a file stops half way: no fixture makes
         // either happen (workspace_index_test and cli_rewrite_test inject them). The client
-        // adds the daemon's `crash` (daemon_process_test).
+        // adds the daemon's `crash` (daemon_process_test). Two fields are Linux's alone.
         const bool injected = field.ends_with("failures[]") || field == "sg: not_written" ||
                               field == "daemon status: crash";
-        if (!injected && !shown_elsewhere.contains(field.substr(0, field.find(':')))) {
+#if defined(__linux__)
+        const bool of_linux = false;
+#else
+        const bool of_linux =
+            field == "daemon status: anon_rss" || field == "daemon status: mapped_rss";
+#endif
+        if (!injected && !of_linux && !shown_elsewhere.contains(field.substr(0, field.find(':')))) {
             unseen.push_back(field);
         }
     }

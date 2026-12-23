@@ -70,14 +70,12 @@ public:
     /// Edges `graph` added and removed since it was made.
     static std::uint64_t changes(const graph::CodeGraph& graph) noexcept;
 
-    /// Warm start: the scores of a run a cache saved, over the graph the
+    /// Warm start: the scores of a run a cache saved, by node id, over the graph the
     /// CodeGraph was restored into. The next update() counts changes from here.
-    void restore(FlatMap<graph::GraphId, float> scores, const graph::CodeGraph& graph);
+    void restore(std::vector<float> scores, const graph::CodeGraph& graph);
 
     /// Raw score of a node (0 for one unknown at the last run).
     float score(graph::GraphId node) const noexcept;
-    /// Writes scores into the table's pr_score column by node_id.
-    void apply(index::SymbolTable& table) const;
     /// Personalized scores seeded from `seeds`, by node; not cached.
     FlatMap<graph::GraphId, float> personalized(const graph::CodeGraph& graph,
                                                 std::span<const graph::GraphId> seeds) const;
@@ -87,7 +85,8 @@ public:
 private:
     Csr build(const graph::CodeGraph& graph, std::vector<graph::GraphId>& ids) const;
 
-    FlatMap<graph::GraphId, float> scores_;
+    /// By node id: ids are small and never reused (Materializer::owner_).
+    std::vector<float> scores_;
     std::uint64_t changes_at_last_run_ = 0;
     std::uint64_t runs_ = 0;
     bool ran_ = false;

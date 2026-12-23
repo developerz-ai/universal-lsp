@@ -118,7 +118,7 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSourc
     const auto dup = std::ranges::unique(rec.consulted);
     rec.consulted.erase(dup.begin(), dup.end());
     ws.reverse.update(id, {}, rec.consulted);
-    rec.edges = std::move(resolution.edges);
+    rec.edges = PackedEdges(resolution.edges);
     rec.parked = resolution.parked;
     rec.over_cap = resolution.over_cap;
     rec.external = resolution.external;
@@ -132,7 +132,7 @@ FileResolution Resolver::resolution(FileId file) const {
     const auto& rec = ws_->records[file];
     FileResolution out;
     out.imports = rec.imports;
-    out.edges = rec.edges;
+    out.edges = rec.edges.edges();
     out.consulted.reserve(rec.consulted.size());
     for (const auto sid : rec.consulted) {
         out.consulted.emplace_back(ws_->strings.str(sid));
@@ -199,9 +199,11 @@ void Resolver::move_rows(FileId file, const MovedRows& moved) {
     for (const auto reader : moved.readers) {
         auto& rec = ws_->records.at(reader);
         // A definition that is gone was cut from the graph: the reader is dirty.
-        std::erase_if(rec.edges, [&](ResolvedEdge& e) { return !follow(e.to); });
+        auto edges = rec.edges.edges();
+        std::erase_if(edges, [&](ResolvedEdge& e) { return !follow(e.to); });
         std::erase_if(rec.keyword_targets, [&](KeywordTarget& k) { return !follow(k.callee); });
-        std::ranges::sort(rec.edges, {}, edge_order);
+        std::ranges::sort(edges, {}, edge_order);
+        rec.edges = PackedEdges(edges);
     }
 }
 
@@ -243,7 +245,7 @@ void Resolver::resolve(const EdgeSink& sink, std::chrono::milliseconds per_file)
             const bool spent = std::ranges::binary_search(half_read, files[i]);
             resolve_file(files[i], std::move(stems[i]),
                          spent ? std::chrono::milliseconds{0} : per_file);
-            sink(files[i], ws_->records[files[i]].edges);
+            sink(files[i], ws_->records[files[i]].edges.edges());
         }
     }
     ws_->rust.clear(); // nothing asks between two batches
@@ -296,7 +298,7 @@ ResolveStats Resolver::stats() const {
         s.parked += r.parked;
         s.over_cap += r.over_cap;
         s.external += r.external;
-        for (const auto& e : r.edges) {
+        for (const auto& e : r.edges.edges()) {
             (graph::is_candidate(e.kind) ? s.candidate_edges : s.certain_edges) += 1;
         }
     }
@@ -326,11 +328,11 @@ const extract::FileFacts& Resolver::surface(FileId file) const {
     return ws_->records[file].surface();
 }
 
-std::span<const ResolvedEdge> Resolver::edges(FileId file) const {
+std::vector<ResolvedEdge> Resolver::edges(FileId file) const {
     if (!live(file)) {
         throw not_live("resolve::Resolver::edges", file);
     }
-    return ws_->records[file].edges;
+    return ws_->records[file].edges.edges();
 }
 
 std::span<const KeywordTarget> Resolver::keyword_targets(FileId file) const {

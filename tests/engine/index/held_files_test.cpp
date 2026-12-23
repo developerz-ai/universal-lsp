@@ -15,7 +15,7 @@ using HeldFilesTest = IndexFixture;
 std::shared_ptr<indexer::FileRecord> record_of(const indexer::ReadModel& model,
                                                const std::string& path) {
     const auto index = model.file_index(path);
-    return index ? std::make_shared<indexer::FileRecord>(*model.records[*index]) : nullptr;
+    return index ? std::make_shared<indexer::FileRecord>(*model.records()[*index]) : nullptr;
 }
 
 TEST_F(HeldFilesTest, FactsAreHeldAsLongAsOneFileHasThem) {
@@ -31,7 +31,7 @@ TEST_F(HeldFilesTest, FactsAreHeldAsLongAsOneFileHasThem) {
     indexer::HeldFiles held(both);
     EXPECT_TRUE(held.holds("twin/a.py"));
     EXPECT_FALSE(held.holds("twin/c.py"));
-    EXPECT_EQ(held.records().size(), both->records.size());
+    EXPECT_EQ(held.records().size(), both->records().size());
     EXPECT_NE(held.find(key), nullptr);
 
     fs::remove(repo() / "twin/a.py");

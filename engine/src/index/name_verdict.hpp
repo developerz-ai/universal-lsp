@@ -52,6 +52,24 @@ bool type_parameter(std::string_view text, std::string_view name);
 /// parsed again for them. An ordinary file takes milliseconds.
 inline constexpr std::chrono::milliseconds kNamesTime = std::chrono::seconds{2};
 
+/// What is left of NameScan::most_parsed.
+class ParseBudget {
+public:
+    explicit ParseBudget(std::size_t bytes) : left_(bytes) {}
+
+    /// Whether `bytes` more may be parsed, and takes them.
+    bool take(std::size_t bytes) {
+        if (bytes > left_) {
+            return false;
+        }
+        left_ -= bytes;
+        return true;
+    }
+
+private:
+    std::size_t left_;
+};
+
 class FileNames {
 public:
     /// `text`: what the file holds now. When it is not what was indexed the
@@ -75,10 +93,23 @@ public:
 
     bool unread() const noexcept { return unread_ || analysis::parse::TimeLimit::reached(); }
 
-    NameVerdict of(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+    /// What the place at bytes [begin, end) means, whatever has to be read to tell.
+    NameVerdict of(const NameSubject& subject, std::uint32_t begin, std::uint32_t end) {
+        const auto told = by_facts(subject, begin);
+        return told ? *told : by_syntax(subject, begin, end);
+    }
 
-    /// What the listed reference spelled at `begin` means; `certain`: by its edge.
-    SiteMeaning meaning(const NameSubject& subject, std::uint32_t begin, bool certain);
+    /// The same by what is indexed of the file; nothing where only its syntax tells.
+    std::optional<NameVerdict> by_facts(const NameSubject& subject, std::uint32_t begin);
+    /// The same for a place by_facts() says nothing of. Parses the file, once.
+    NameVerdict by_syntax(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+
+    bool parsed() const noexcept { return syntax_ != nullptr; }
+
+    /// What the listed reference spelled at `begin` means; `certain`: by its edge. Nothing
+    /// where the syntax has to tell and `budget` has not enough left to parse the file.
+    std::optional<SiteMeaning> meaning(const NameSubject& subject, std::uint32_t begin,
+                                       bool certain, ParseBudget& budget);
 
     /// What a rename writes for the name at `begin`.
     std::string renamed(const NameSubject& subject, std::uint32_t begin,
@@ -110,7 +141,9 @@ private:
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;
     const Reach& reach(const NameSubject& subject, std::uint32_t scope);
-    std::optional<std::uint32_t> reference(const NameSubject& subject, std::uint32_t begin) const;
+    /// The references that spell `name`, by row.
+    const std::vector<std::uint32_t>& references(const std::string& name);
+    std::optional<std::uint32_t> reference(const NameSubject& subject, std::uint32_t begin);
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin) const;
     /// The name of a constructor or destructor, and the types before that of a member
     /// defined outside them: `ns::Gate::Gate(int n)`.
@@ -170,6 +203,7 @@ private:
     bool unread_ = false;
     /// The parse, made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
+    std::map<std::string, std::vector<std::uint32_t>> references_;
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
 };

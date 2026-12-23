@@ -119,7 +119,8 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin
     for (const auto& s : indexer::settled_sites(snap, node, detail::name_scan(env, scan_limit))) {
         add(s.file, s.begin, s.line + 1, s.certain ? "" : "  (uncertain)");
     }
-    const auto uses = indexer::unexplained_uses(snap, node, detail::name_scan(env, scan_limit));
+    const auto uses =
+        indexer::unexplained_uses(snap, node, detail::name_scan_to_write(env, scan_limit));
     for (const auto& use : uses.along) {
         add(use.file, use.begin, use.line + 1, "  (has its name)");
     }

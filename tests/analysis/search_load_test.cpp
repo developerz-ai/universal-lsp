@@ -397,7 +397,7 @@ TEST(SearchLoad, SavedNamesMustCoverEveryLiveRow) {
     EXPECT_EQ(search::SymbolSearch::saved_names(empty, nothing).names.size(), 0U);
 
     index::SymbolTable table;
-    table.add_file("a.py", test::extract("python", "def f():\n    pass\n"), "", {});
+    table.add_file("a.py", test::extract("python", "def f():\n    pass\n"), "");
     ASSERT_EQ(table.live_count(), 1U);
     BytesOut size;
     size.pod(static_cast<std::uint64_t>(table.size()));

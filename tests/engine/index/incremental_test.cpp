@@ -224,7 +224,7 @@ TEST_F(IncrementalTest, ARestoredGraphNeverReusesANodeId) {
     const auto node_of = [](const indexer::IndexSnapshot& snap, std::string_view name) {
         const auto rows = indexer::resolve_symbol(snap, name);
         EXPECT_EQ(rows.size(), 1U) << name;
-        return rows.empty() ? 0U : snap.symbols().node_id[rows.front()];
+        return rows.empty() ? 0U : snap.model().node_id(rows.front());
     };
     std::uint64_t extra = 0;
     for (const auto* body : {"\ndef extra():\n    pass\n", ""}) {
@@ -298,10 +298,10 @@ TEST_F(IncrementalTest, ANodeWhoseKindASaveChangesIsRestoredWithItsNewNode) {
             if (!t.live(r)) {
                 continue;
             }
-            held = held || t.node_id[r] == old;
+            held = held || snap.model().node_id(r) == old;
             if (t.path(r) == "native/impl.cpp" && t.qualified_name(r) == "outer::client::notify") {
                 EXPECT_EQ(node, 0U) << "one definition";
-                node = t.node_id[r];
+                node = snap.model().node_id(r);
             }
         }
         EXPECT_NE(node, 0U);

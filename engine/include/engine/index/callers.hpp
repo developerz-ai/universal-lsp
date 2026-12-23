@@ -12,6 +12,8 @@
 #include "engine/index/reference_sites.hpp"
 
 #include <cstdint>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -25,15 +27,52 @@ analysis::index::Row member_of(const IndexSnapshot& snap, analysis::index::Row r
 /// called what its type is; `row` itself for any other. Neither is renamed alone.
 analysis::index::Row name_owner(const IndexSnapshot& snap, analysis::index::Row row);
 
+/// Which types declare a constructor of their own, read a file at a time.
+class Constructors {
+public:
+    /// `snap` must outlive it.
+    explicit Constructors(const IndexSnapshot& snap) : snap_(snap) {}
+
+    bool declared_by(std::uint32_t node);
+
+private:
+    const IndexSnapshot& snap_;
+    std::unordered_map<std::uint32_t, std::unordered_set<analysis::index::Row>> types_; // by file
+};
+
 /// The types whose construction runs `node`: the one it is a constructor of, first, and
 /// each that inherits it, a proven subclass with no constructor of its own. Empty: `node`
 /// is no constructor.
 std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_t node);
+/// The same for who asks of many: what `constructors` has read is not read again.
+std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_t node,
+                                         Constructors& constructors);
 
 /// The edges to `node` (QueryGraph::entity_in), and for a constructor those that make an
 /// instance of the types above, whichever of its overloads each of them runs. One edge a
 /// user and kind, the surest.
 std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node);
+
+/// uses_of() for a walk over the users of users. One reference that can mean thirty
+/// definitions is an edge to each: who comes by all thirty has seen its other end with the
+/// first. So the uncertain edges a candidate set stands for (candidate_sets.hpp) are given
+/// once, with the first node that has them, after that node's others.
+///
+/// Several walks can go together, a bit each: a set is given again to one that has not had it.
+class UsesWalk {
+public:
+    /// `snap` must outlive it.
+    explicit UsesWalk(const IndexSnapshot& snap)
+        : snap_(snap), constructors_(snap), given_(snap.graph().set_count(), 0) {}
+
+    /// `walks`: the bits of those that ask.
+    std::vector<QueryEdge> uses_of(std::uint32_t node, std::uint64_t walks = 1);
+
+private:
+    const IndexSnapshot& snap_;
+    Constructors constructors_;
+    std::vector<std::uint64_t> given_; // by set, to which walks
+};
 
 /// Where code makes an instance of the types above: the uses of a constructor that do not
 /// spell its name. Sorted by file then offset. What reference_sites leaves out, as a

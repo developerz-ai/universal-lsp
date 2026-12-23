@@ -14,10 +14,10 @@ std::string WorkspaceRoot::note() const {
     case By::itself:
         return {};
     case By::index:
-        return "the workspace is " + core::path_to_utf8(root) +
+        return "the workspace is " + core::path_text(root) +
                ", the nearest directory above with an index";
     case By::repository:
-        return "the workspace is " + core::path_to_utf8(root) + ", the top of this repository";
+        return "the workspace is " + core::path_text(root) + ", the top of this repository";
     }
     return {};
 }

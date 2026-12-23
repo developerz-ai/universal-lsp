@@ -237,7 +237,7 @@ int main(int argc, char** argv) {
         const auto facts = synthetic_file(rng, first, std::min(kPerFile, total - first), names);
         table.add_file("src/m" + std::to_string(first / 10000) + "/f" + std::to_string(first) +
                            ".ts",
-                       facts, "", {});
+                       facts, "");
     }
     const auto t1 = Clock::now();
     const auto heap0 = heap_in_use();

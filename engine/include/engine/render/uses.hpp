@@ -13,6 +13,12 @@
 //   unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the
 //     name: 312 files were not read
 //
+// An answer about more than the zero (`explore`) parses a few files for it and leaves the rest:
+//
+//   unexplained: unknown, 12 files that may use the name were not read: `relations` reads all
+//   unexplained: at least 1 use of the name: app/a.py:3; 12 files that may use the name were not
+//     read: `relations` reads all
+//
 // A "none" also names the source git tracks that is not indexed (render/left_out.hpp):
 //
 //   unexplained: none found in the indexed files; 1 source file git tracks is not indexed: vendor/
@@ -36,7 +42,7 @@ std::string unexplained(const indexer::IndexSnapshot& snap, const indexer::NameU
                         std::size_t shown = uses_shown);
 
 /// Of a search that is not `complete`: "the deadline stopped the search for the name: 312 files
-/// were not read".
+/// were not read", or that they were left for `relations` (indexer::NameUses::left).
 std::string cut_short(const indexer::NameUses& uses);
 
 /// `- path:line  code` per use, at most `shown`, then `- +K more`.

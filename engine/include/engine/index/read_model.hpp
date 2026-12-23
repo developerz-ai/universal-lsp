@@ -56,6 +56,23 @@ struct ReadModelChange {
     bool rescored = false;
 };
 
+/// The records of a version, sorted by path, unique. The read model and its symbol table,
+/// which asks for the docs, hold one list, and a copy of the model shares it.
+class RecordList final : public analysis::index::DocHeads {
+public:
+    explicit RecordList(std::vector<RecordPtr> records) : records_(std::move(records)) {}
+
+    const std::vector<RecordPtr>& all() const noexcept { return records_; }
+
+    /// Its index; nullopt when no record has `path`.
+    std::optional<std::uint32_t> find(std::string_view path) const;
+
+    std::vector<std::string> doc_heads(std::string_view path) const override;
+
+private:
+    std::vector<RecordPtr> records_;
+};
+
 class ReadModel {
 public:
     static std::uint64_t next_lineage() noexcept;
@@ -75,7 +92,25 @@ public:
     /// slices, in [0, 1).
     double garbage() const noexcept;
 
-    std::optional<std::uint32_t> file_index(std::string_view path) const;
+    const std::vector<RecordPtr>& records() const noexcept { return records_->all(); }
+
+    std::optional<std::uint32_t> file_index(std::string_view path) const {
+        return records_->find(path);
+    }
+
+    /// The file (index into records) of row `row`.
+    std::uint32_t row_file(analysis::index::Row row) const { return graph.row_file().at(row); }
+
+    /// Which definition of its file live row `row` is.
+    std::uint32_t row_def(analysis::index::Row row) const {
+        return row - file_row.at(row_file(row));
+    }
+
+    /// The graph-lite id of the node live row `row` is.
+    std::uint64_t node_id(analysis::index::Row row) const { return graph.id(row_node.at(row)); }
+
+    /// The records of a cache, for the table it set.
+    void adopt_records(std::vector<RecordPtr> records);
 
     /// Throws InvariantError when the parts disagree (sizes, a record whose
     /// node or rows the graph and table do not hold): run on a model read
@@ -89,15 +124,14 @@ public:
     /// Changes when rows are renumbered (a fresh build, a compaction): an
     /// index over rows of another lineage cannot be reused.
     std::uint64_t lineage = next_lineage();
-    /// Sorted by path, unique.
-    std::vector<RecordPtr> records;
     analysis::index::SymbolTable table;
-    /// Per row: the file (index into records), its definition index and dense node.
-    core::CowArray<std::uint32_t> row_file;
-    core::CowArray<std::uint32_t> row_def;
+    /// Per row: its dense node (its file: the graph's row_file()).
     core::CowArray<std::uint32_t> row_node;
     /// Per record: the dense node of the file (kNoIndex for a config).
     std::vector<std::uint32_t> file_node;
+    /// Per record: its first row (kNoIndex for one without rows); the others follow in the
+    /// order of its definitions.
+    std::vector<std::uint32_t> file_row;
     QueryGraph graph;
     /// Strings of the table's store this version uses (ids below it).
     std::size_t strings = 0;
@@ -105,6 +139,13 @@ public:
     /// alive by `saved_keep`: still good after a change, for the rows it covers.
     std::string_view saved_search;
     std::shared_ptr<const void> saved_keep;
+
+private:
+    /// The one place records_ changes: the table asks the same list.
+    void set_records(std::vector<RecordPtr> records);
+
+    std::shared_ptr<const RecordList> records_ =
+        std::make_shared<const RecordList>(std::vector<RecordPtr>{});
 };
 
 } // namespace ulsp::indexer

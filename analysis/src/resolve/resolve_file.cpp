@@ -171,7 +171,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     // Stems of this file's imports and of the re-exports its lookups followed.
     ws.reverse.update_stems(file, rec.import_stems, stems);
     rec.import_stems = std::move(stems);
-    rec.edges = std::move(edges);
+    rec.edges = PackedEdges(edges);
 }
 
 } // namespace ulsp::analysis::resolve

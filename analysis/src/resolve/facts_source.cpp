@@ -62,6 +62,7 @@ void reduce_to_surface(extract::FileFacts& f) {
         cpp.arity.passed = {};
         cpp.given = {};
     }
+    f.defs.doc = {}; // text to show, no part of any lookup (shifted_facts.cpp)
     f.literals = {};
     f.code_spans = {};
 }

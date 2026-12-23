@@ -260,8 +260,10 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
         // An answer, even an error, says the daemon lived when the call was sent.
         if (r.answered) session.since = sent;
         const retry = retryAfter(r.text);
-        // Too late to be a sample, whatever it says: the run it would speak of is over.
-        if (performance.now() >= s.deadline) {
+        // Too late to be a sample, whatever it says: the run it would speak of is over. A timer
+        // may fire a little early, so a call that had only the rest of the run needs no clock.
+        const ranOut = !r.answered && left <= AGENT.callTimeoutMs;
+        if (ranOut || performance.now() >= s.deadline) {
           cut(retry?.why ?? 'unanswered', asked, `${tool} ${query}`);
           break turns;
         }

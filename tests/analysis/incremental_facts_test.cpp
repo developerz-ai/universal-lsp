@@ -185,14 +185,14 @@ TEST_P(IncrementalFacts, RawPathDivergesOnlyBetweenTwoErrorRecoveries) {
 
 TEST_P(IncrementalFacts, EveryEditExtractsWhatAFreshParseDoes) {
     const auto& language = test::language(GetParam());
+    const auto& source = sample(GetParam()).source;
+    const auto of_source = facts_of(language, parse_text(language, source, nullptr).get(), source);
     std::uint32_t incremental = 0;
     for (std::uint32_t seed = 1; seed <= 3; ++seed) {
         SCOPED_TRACE("seed " + std::to_string(seed));
         std::mt19937 rng(seed);
         // A cadence longer than the script: no periodic full reparse helps.
-        auto doc = parse::InteractiveTree::open(language.ts_language(), sample(GetParam()).source,
-                                                {}, 1000)
-                       .value();
+        auto doc = parse::InteractiveTree::open(language.ts_language(), source, {}, 1000).value();
         for (int step = 0; step < 40; ++step) {
             // One edit in three breaks the text as it likes, the next puts
             // the sample back, the third adds a blank line to it: both the
@@ -201,8 +201,7 @@ TEST_P(IncrementalFacts, EveryEditExtractsWhatAFreshParseDoes) {
             if (step % 3 == 0) {
                 edit = random_edit(rng, doc.text());
             } else if (step % 3 == 1) {
-                edit = {0, static_cast<std::uint32_t>(doc.text().size()),
-                        sample(GetParam()).source};
+                edit = {0, static_cast<std::uint32_t>(doc.text().size()), source};
             } else {
                 const auto from =
                     std::uniform_int_distribution<std::size_t>(0, doc.text().size())(rng);
@@ -216,10 +215,17 @@ TEST_P(IncrementalFacts, EveryEditExtractsWhatAFreshParseDoes) {
             ASSERT_TRUE(kind.has_value());
             incremental += kind.value() == parse::ReparseKind::incremental ? 1U : 0U;
             const auto fresh = parse_text(language, doc.text(), nullptr);
-            ASSERT_EQ(facts_of(language, doc.tree(), doc.text()),
-                      facts_of(language, fresh.get(), doc.text()))
-                << "step " << step << " of:\n"
-                << doc.text();
+            // A full reparse is a fresh parse itself, so its facts are asked for one step in
+            // four; what came off the incremental path is asked for every time.
+            if (kind.value() == parse::ReparseKind::incremental || step % 4 == 0 ||
+                !parse::trees_equal(ts_tree_root_node(doc.tree()),
+                                    ts_tree_root_node(fresh.get()))) {
+                ASSERT_EQ(facts_of(language, doc.tree(), doc.text()),
+                          doc.text() == source ? of_source
+                                               : facts_of(language, fresh.get(), doc.text()))
+                    << "step " << step << " of:\n"
+                    << doc.text();
+            }
         }
         EXPECT_EQ(doc.divergences(), 0U); // debug builds: the cross-check never stepped in
     }

@@ -21,17 +21,46 @@ inline const parse::Language* detect(const std::string& path, const std::string&
     return parse::LanguageRegistry::builtin().detect(path, text);
 }
 
+/// The facts of files, extracted again only for another text: for a suite that builds a graph
+/// of the same files over and over, whose subject is what is made of the facts.
+class ExtractedFiles {
+public:
+    std::shared_ptr<const extract::FileFacts> of(const std::string& path, const std::string& text,
+                                                 const parse::Language& language) {
+        auto& kept = files_[path];
+        if (!kept.facts || kept.text != text || kept.language != &language) {
+            kept = {text, &language,
+                    std::make_shared<const extract::FileFacts>(extract(language.id(), text))};
+        }
+        return kept.facts;
+    }
+
+private:
+    struct Kept {
+        std::string text;
+        const parse::Language* language = nullptr;
+        std::shared_ptr<const extract::FileFacts> facts;
+    };
+
+    std::map<std::string, Kept> files_; // the last text of each
+};
+
 /// Feeds one file: a build file goes to the resolver's config, a source file
 /// is extracted and upserted. Anything else is ignored.
-inline void feed(graph::CodeGraph& g, const std::string& path, const std::string& text) {
+inline void feed(graph::CodeGraph& g, const std::string& path, const std::string& text,
+                 ExtractedFiles& extracted) {
     if (resolve::Resolver::is_config(path)) {
         (void)g.set_config(path, text).value();
         return;
     }
     if (const auto* lang = detect(path, text)) {
-        g.upsert(path, resolve::in_memory(
-                           std::make_shared<const extract::FileFacts>(extract(lang->id(), text))));
+        g.upsert(path, resolve::in_memory(extracted.of(path, text, *lang)));
     }
+}
+
+inline void feed(graph::CodeGraph& g, const std::string& path, const std::string& text) {
+    ExtractedFiles once;
+    feed(g, path, text, once);
 }
 
 /// path -> content, in path order (deterministic FileIds).
@@ -47,18 +76,24 @@ inline std::map<std::string, std::string> read_tree(const std::filesystem::path&
     return files;
 }
 
-inline void load(graph::CodeGraph& g, const std::map<std::string, std::string>& files) {
+inline void load(graph::CodeGraph& g, const std::map<std::string, std::string>& files,
+                 ExtractedFiles& extracted) {
     for (const auto& [path, text] : files) {
         if (resolve::Resolver::is_config(path)) {
-            feed(g, path, text);
+            feed(g, path, text, extracted);
         }
     }
     for (const auto& [path, text] : files) {
         if (!resolve::Resolver::is_config(path)) {
-            feed(g, path, text);
+            feed(g, path, text, extracted);
         }
     }
     g.settle();
+}
+
+inline void load(graph::CodeGraph& g, const std::map<std::string, std::string>& files) {
+    ExtractedFiles once;
+    load(g, files, once);
 }
 
 /// Edges minus `contains` (structure is pinned by the FileFacts goldens).

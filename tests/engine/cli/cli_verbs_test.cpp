@@ -57,8 +57,10 @@ TEST_F(CliVerbs, ImpactFromADiffNamesTheAffectedTests) {
     EXPECT_EQ(impact.exit, Exit::ok);
     expect_golden("impact_diff.txt", impact.out);
 
+    // Exit 1: the change reaches `main`, and tests/test_service.py, which is not listed, might
+    // start it (CliAffectedWhole).
     const auto affected = run({"affected", "--diff", "-"}, diff);
-    EXPECT_EQ(affected.exit, Exit::ok);
+    EXPECT_EQ(affected.exit, Exit::verdict_false);
     EXPECT_EQ(affected.out, "test/config.test.ts\n");
 
     const auto by_file = run({"affected", "pkg/store.py"});
@@ -315,7 +317,8 @@ TEST_F(CliVerbs, ExitCodeTable) {
         {{"search", "x", "--bogus"}, Exit::usage},
         {{"index"}, Exit::usage},
         {{"impact"}, Exit::usage},
-        {{"affected", "src/config.ts"}, Exit::ok},
+        {{"affected", "pkg/store.py"}, Exit::ok},
+        {{"affected", "src/config.ts"}, Exit::verdict_false}, // it reaches `main`
         {{"affected", "no/such/file.ts"}, Exit::verdict_false},
         {{"init", "/definitely/not/a/dir"}, Exit::usage},
         {{"index", "--rebuild"}, Exit::ok},

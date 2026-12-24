@@ -17,7 +17,8 @@ protected:
 };
 
 // A changed line in no definition, or in one nothing proven calls, is still what
-// the file's importers run: the diff and the path name the same tests.
+// the file's importers run: the diff and the path name the same tests, and doubt the same
+// `main`, whose file loads this one.
 TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
     for (const std::string line : {"1", "5", "11"}) {
         const auto by_diff =

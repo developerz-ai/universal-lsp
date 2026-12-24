@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <deque>
 #include <map>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -221,7 +222,9 @@ private:
         for (std::size_t i = 0; i < asked.size(); ++i) {
             const NodeKind kind = t_.kind[g_.ref(asked[i]).row];
             if (uses[i].more || !uses[i].complete) {
-                doubts_.push_back({asked[i], DoubtKind::unread_uses});
+                if (unread_.insert(g_.ref(asked[i]).file).second) {
+                    doubts_.push_back({asked[i], DoubtKind::unread_uses}); // one says it
+                }
                 hold(snap_.file_node(g_.ref(asked[i]).file), seen_[asked[i]]);
             }
             for (const auto* places : {&uses[i].unexplained, &uses[i].along, &uses[i].aliases}) {
@@ -346,25 +349,35 @@ private:
         }
     }
 
+    /// A route, or the `main` of a program.
+    bool starts(Row row) {
+        const NodeKind kind = t_.kind[row];
+        return kind == NodeKind::route ||
+               (analysis::graph::callable(kind) && !analysis::index::beside_code(t_, row) &&
+                entrypoints_.function(t_.language(row), t_.name(row)));
+    }
+
     /// Whether what starts `node`, which was reached, may be nothing here.
     bool started_outside(std::uint32_t node) {
         const NodeRef ref = g_.ref(node);
         const auto& record = *snap_.files()[ref.file];
         if (ref.row == kNoIndex) {
-            return !record.is_config() && !is_loaded(ref.file) &&
-                   calls_at_its_top(*record.extracted->full());
+            if (record.is_config() || analysis::index::is_document(record.language())) {
+                return false; // the code in a README is a sample
+            }
+            // Loaded with the program too, and what the file runs at its top with it.
+            return (std::ranges::any_of(snap_.rows_of_file(ref.file),
+                                        [&](Row row) { return starts(row); }) ||
+                    (!is_loaded(ref.file) && calls_at_its_top(*record.extracted->full())));
         }
         const NodeKind kind = t_.kind[ref.row];
-        if (kind == NodeKind::route) {
-            return true;
+        if (starts(ref.row)) {
+            return true; // a test may run the program, whoever else calls its `main`
         }
         const Row owner = owner_of(ref.row);
         const std::string_view language = t_.language(ref.row);
         if (analysis::index::beside_code(t_, ref.row)) {
             return false;
-        }
-        if (analysis::graph::callable(kind) && entrypoints_.function(language, t_.name(ref.row))) {
-            return true; // a test may run the program, whoever else calls its `main`
         }
         const bool type = analysis::graph::names_type(kind);
         if (used_[node] || is_loaded(ref.file) || kind == NodeKind::module ||
@@ -434,6 +447,7 @@ private:
     std::size_t read_ = 0;               // of those, whose name was looked for
     /// What each place found is in: one use of many.
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> around_;
+    std::set<std::uint32_t> unread_; // the files with a name whose places were not all read
     std::vector<Doubt> doubts_;
     bool deeper_ = false;
 };

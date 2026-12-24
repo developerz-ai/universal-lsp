@@ -213,7 +213,8 @@ TEST_F(CliAffectedWhole, AChangedFileNothingUsesIsADoubtAndADocumentIsNot) {
     Files files = python("pkg/one.py", "def one():\n    return leaf()\n");
     files.emplace_back("config/app.yml", "name: x\n");
     files.emplace_back("tests/fixtures/users.yml", "one: 1\n");
-    files.emplace_back("README.md", "# Shop\n");
+    files.emplace_back("README.md", "# Shop\n\n```python\nfrom pkg.one import one\n\n"
+                                    "def main():\n    one()\n\nmain()\n```\n");
     expect_doubt(affected(files, "config/app.yml"), "  file (config/app.yml): nothing indexed "
                                                     "uses it");
     expect_doubt(run({"affected", "tests/fixtures/users.yml"}),

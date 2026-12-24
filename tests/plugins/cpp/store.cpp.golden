@@ -21,11 +21,15 @@ def function TEST @28:1-31:2 name@28:1-28:5 sig="TEST(StoreTest, OpensEmpty)"
 ref inherit Base @8:22-8:26 in=app::Store
 ref type Store @11:12-11:17 in=app::Store
 ref type string @11:34-11:40 in=app::Store::open recv=std
+ref type Store @17:5-17:10 in=app::Store::size
 ref read count_ @18:12-18:18 in=app::Store::size
 ref type Store @21:1-21:6 in=app::Store::open
+ref type Store @21:7-21:12 in=app::Store::open
 ref type string @21:30-21:36 in=app::Store::open recv=std
 ref call getenv @22:28-22:34 in=app::Store::open recv=std
 ref type Store @23:12-23:17 in=app::Store::open
+ref type app @29:14-29:17 in=TEST
+ref type Store @29:19-29:24 in=TEST recv=app
 ref call open @29:26-29:30 in=TEST recv=app::Store
 ref call EXPECT_EQ @30:5-30:14 in=TEST
 ref call size @30:17-30:21 in=TEST recv=s rpath=app::Store::open()
@@ -40,8 +44,10 @@ literal env_var "STORE_DIR" @22:35-22:46
 ## edges
 store.cpp:TEST -calls[resolved]-> store.cpp:app::Store::open
 store.cpp:TEST -calls[resolved]-> store.cpp:app::Store::size
+store.cpp:TEST -references[resolved]-> store.cpp:app::Store
 store.cpp:app::Store -references[resolved]-> store.cpp:app::Store
 store.cpp:app::Store::open -defines[resolved]-> store.cpp:app::Store::open
 store.cpp:app::Store::open -references[resolved]-> store.cpp:app::Store
 store.cpp:app::Store::size -defines[resolved]-> store.cpp:app::Store::size
 store.cpp:app::Store::size -reads[resolved]-> store.cpp:app::Store::count_
+store.cpp:app::Store::size -references[resolved]-> store.cpp:app::Store

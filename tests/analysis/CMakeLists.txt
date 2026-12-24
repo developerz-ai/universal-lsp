@@ -132,7 +132,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_constants_test.cpp
-            resolve_inherited_test.cpp resolve_deep_bases_test.cpp
+            resolve_inherited_test.cpp
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp
             resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
@@ -263,6 +263,7 @@ ulsp_add_test(analysis_hostile_text_test
 ulsp_add_test(analysis_robustness_test
     LISTED_CASES
     SOURCES robustness_test.cpp scope_walks_test.cpp time_limit_test.cpp project_config_test.cpp
+            resolve_deep_bases_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;
 # a leading run of siblings is read off the tree, not matched: same matches;

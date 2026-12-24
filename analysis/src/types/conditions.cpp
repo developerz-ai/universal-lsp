@@ -2,8 +2,8 @@
 // let a = x else { ... }`, `while let a = it.next()`. Each name has what
 // follows its `=`, never null; `if let a` alone is the `a` around it. A name
 // is in force from the condition after it, through the body; never in `else`,
-// and after a `guard`, in the scope around. And C's preprocessor
-// conditionals with one branch.
+// and after a `guard`, in the scope around. The names of loops, patterns and `catch`
+// (declares), and C's preprocessor conditionals with one branch.
 #include "generator.hpp"
 
 #include <algorithm>
@@ -119,6 +119,110 @@ bool Generator::preprocessed(TSNode n, const NodeRule& r, int depth) {
         }
     }
     return true;
+}
+
+TSNode Generator::element_name(TSNode target) {
+    const auto is_name = [&](TSNode n) {
+        const auto* r = rule(n);
+        return r != nullptr && r->role == Role::identifier;
+    };
+    if (is_name(target)) {
+        return target;
+    }
+    const auto names = named(target);
+    if (std::string_view(ts_node_type(target)) == "expression_list") { // Go: `index, value`
+        return names.size() == 2 && is_name(names[1]) ? names[1] : TSNode{};
+    }
+    const auto* r = rule(target); // Swift's `pattern` around one name
+    const bool one = r != nullptr && r->role == Role::declares && names.size() == 1;
+    return one && is_name(names.front()) ? names.front() : TSNode{};
+}
+
+void Generator::declares(TSNode n, const NodeRule& r, int depth) {
+    if (preprocessed(n, r, depth)) {
+        return;
+    }
+    if (!r.present.empty()) {
+        condition_bindings(n, r, depth);
+        return;
+    }
+    const auto target = field(n, r.name);
+    const auto note = field(n, r.annotation);
+    const auto value = field(n, r.value);
+    const auto body = field(n, r.body);
+    // `for _, item := range items`: what the names are given one of; not `for (key in object)`.
+    const bool each = r.operators.empty() ||
+                      std::ranges::find(r.operators, text(field(n, r.field))) != r.operators.end();
+    const auto whole = each && !r.assign ? field(n, r.object) : TSNode{};
+    // `if let a = x, let b = y` (Swift): the field may hold more names.
+    const auto more = fields(n, r.name);
+    const auto listed = [&](TSNode c) {
+        return std::string_view(ts_node_type(c)) == r.names ||
+               (!ts_node_eq(c, target) &&
+                std::ranges::any_of(more, [&](TSNode m) { return ts_node_eq(c, m); }));
+    };
+    const auto part = [&](TSNode c) {
+        return ts_node_eq(c, target) || ts_node_eq(c, note) || ts_node_eq(c, value) ||
+               ts_node_eq(c, whole);
+    };
+    // `value` (a loop's iterable, a pattern's subject) is read before the
+    // names exist: `for (Store item : item)` reads the outer `item`.
+    if (!ts_node_is_null(value)) {
+        visit(value, depth + 1);
+    }
+    const auto element = ts_node_is_null(whole) ? kNoId : element_of(expr(whole, depth + 1), n);
+    // With `body`, the names are in force there only, in a scope of its own;
+    // whatever else the node holds is read outside it. An empty body may be no
+    // node at all (Kotlin `catch (e: E) { }`): the names still end here.
+    const bool scoped = !r.body.empty();
+    if (scoped) {
+        for (const auto c : named(n)) {
+            if (!part(c) && !listed(c) && !ts_node_eq(c, body)) {
+                visit(c, depth + 1);
+            }
+        }
+        push_scope({});
+    }
+    if (r.assign) {
+        // `for x in all`, `rescue => e`: names of the scope around, written to.
+        if (ts_node_is_null(target)) {
+            overwrite_unknown(n, depth);
+            return;
+        }
+        overwrite_unknown(target, depth);
+        for (const auto c : named(n)) {
+            if (!part(c)) {
+                visit(c, depth + 1);
+            }
+        }
+        return;
+    }
+    const auto* tr = rule(target);
+    TSNode given{};
+    if (!ts_node_is_null(note) && tr != nullptr && tr->role == Role::identifier) {
+        // `for (Store each : all)`: the name has the type it is declared with.
+        (void)bind_target(target, kNoId, annotation(note, depth + 1), true, false, depth + 1);
+    } else if (!ts_node_is_null(target)) {
+        declare_unknown(target);
+        given = element == kNoId ? TSNode{} : element_name(target);
+        if (!ts_node_is_null(given)) {
+            declare(text(given),
+                    {.type = element, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
+            site(given, SiteKind::name, element);
+        }
+    }
+    for (const auto c : named(n)) {
+        if (listed(c)) {
+            declare_unknown(c);
+        } else if (scoped ? ts_node_eq(c, body) : !part(c)) {
+            visit(c, depth + 1);
+        }
+    }
+    if (scoped) {
+        pop_scope();
+    } else if (!ts_node_is_null(given) && !ts_node_is_null(field(n, "body"))) {
+        declare_unknown(given); // past the loop the name may be an outer one's
+    }
 }
 
 } // namespace ulsp::analysis::types::detail

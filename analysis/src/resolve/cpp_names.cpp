@@ -336,9 +336,10 @@ std::uint64_t include_signature(const StringPool& strings, const FileRecord& rec
     }
     const auto& aliases = facts.namespace_aliases;
     for (std::size_t i = 0; i < aliases.size(); ++i) {
-        add(aliases.statement[i].begin, true, "alias", facts.str(aliases.name[i]),
-            facts.str(aliases.target[i]), kind(aliases.scope_kind[i]),
-            strings.str(owners.aliases[i]));
+        const auto name = facts.str(aliases.name[i]);
+        const bool ordered = !name.starts_with('<'); // a template's default is where it is
+        add(aliases.statement[i].begin, ordered, "alias", name, facts.str(aliases.target[i]),
+            kind(aliases.scope_kind[i]), strings.str(owners.aliases[i]));
     }
     const auto& usings = facts.cpp->usings;
     for (std::size_t i = 0; i < usings.size(); ++i) {

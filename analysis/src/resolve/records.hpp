@@ -27,7 +27,8 @@ const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view l
 
 // What a file's definitions look like to every other file's resolution:
 // their Tier 3 type too, which a typed receiver elsewhere may have read,
-// whether their file is a script, what a C++ function takes or whether a tag names a C
+// whether their file is a script, what a C++ function takes, what a Go interface asks for
+// or whether a tag names a C
 // type, the receiver an extension is called on (whether it is one, and the name that
 // spells it), its place among the definitions of its name and kind (an edge finds it by
 // that: two of one name may trade theirs), and the kind and visibility of every
@@ -89,6 +90,10 @@ using extract::definition_at;
 using BaseEntry = std::tuple<std::string, std::string, std::string, std::string, std::uint32_t,
                              bool, std::uint8_t>;
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts);
+
+/// The last name of what Ruby's base `row` is of (FileRecord::mixed_into); empty where nothing
+/// says it.
+std::string_view ruby_holder(const extract::FileFacts& facts, std::uint32_t row);
 
 /// Owner's qualified name, parameter name and its FileFacts::params row: a
 /// keyword label stores the row, so a moved row re-resolves it too.

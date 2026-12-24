@@ -107,6 +107,7 @@ literal env_var "SHOP_REGION" @19:43-19:56
 ## edges
 Orders.kt:FlatPricer -extends[resolved]-> Orders.kt:Pricer
 Orders.kt:FlatPricer.price -calls[resolved]-> Orders.kt:Regions.current
+Orders.kt:FlatPricer.price -overrides[resolved]-> Orders.kt:Pricer.price
 Orders.kt:FlatPricer.price -references[resolved]-> Orders.kt:Order
 Orders.kt:FlatPricer.price -references[resolved]-> Orders.kt:Regions
 Orders.kt:Lines -references[resolved]-> Orders.kt:Line

@@ -115,16 +115,6 @@ TEST(KnownLimits, ADefaultValueTemplateArgumentAssociatesNoNamespace) {
     }
 }
 
-// Pinned, docs/analysis/known-limits.md: `Box<>` is `Box<N::T>`, whose `N` is not
-// asked, so a `g` in view that takes one argument is the only one seen.
-TEST(KnownLimits, PinnedADefaultTypeTemplateArgumentAssociatesNoNamespace) {
-    EXPECT_EQ(test::targets_in("namespace N { struct T {}; }\n"
-                               "template <class V = N::T> struct Box {};\n"
-                               "namespace N { void g(Box<>); }\nvoid g(int);\n"
-                               "void run() { Box<> b; g(b); }\n"),
-              (test::Targets{"main.cpp:2", "main.cpp:4"}));
-}
-
 // #256: a module the class includes stands before its superclass, so what is
 // unknown among the superclass's ancestors puts no doubt on the module's answer.
 TEST(KnownLimits, AModulesAnswerIsNotDoubtedForTheSuperclasses) {
@@ -221,40 +211,16 @@ void expect_no(const std::string& found, const std::string& part) {
     EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
 }
 
-Files java_enums(std::string use) {
-    return {{"a/Color.java", "package a;\npublic enum Color { ON, OFF }\n"},
-            {"a/Mode.java", "package a;\npublic enum Mode { ON, OFF }\n"},
-            {"a/Lamp.java", "package a;\npublic class Lamp {\n  public enum State { ON, OFF }\n"
-                            "  public State state() { return State.OFF; }\n}\n"},
-            {"a/Use.java", std::move(use)}};
-}
-
-TEST(KnownLimits, PinnedJavaLabelsOverANestedEnumAMethodReturnsAreCandidates) {
-    // Known limit: Tier 3 does not carry a nested type's name (`State state()`,
-    // in another file or this one), so a switch over what such a method returns
-    // keeps its labels candidates; never a certain edge to the wrong enum.
+TEST(KnownLimits, PinnedAPythonAttributeBesideAnUnseenBaseIsNoDefinition) {
+    // `lib.Base` may declare `store`: whether this one is another is not told by the file.
     const auto found =
-        edges(java_enums("package a;\nclass Use {\n"
-                         "  enum Level { LOW, ON }\n  Level level() { return null; }\n"
-                         "  int via(Lamp lamp) { return switch (lamp.state()) { "
-                         "case ON -> 1; default -> 0; }; }\n"
-                         "  int own() { return switch (level()) { case LOW -> 1; "
-                         "default -> 0; }; }\n}\n"));
-    expect(found,
-           "a/Use.java:Use.via -reads_candidate[heuristic of 4]-> a/Lamp.java:Lamp.State.ON");
-    expect(found, "a/Use.java:Use.own -reads_candidate[heuristic of 1]-> a/Use.java:Use.Level.LOW");
-    expect_no(found, "Use.via -reads[");
-    expect_no(found, "Use.own -reads[");
-}
-
-TEST(KnownLimits, PinnedAPythonAttributeOnlyAssignedIsNoDefinition) {
-    const auto found = edges({{"shop.py", "class Store:\n    def put(self): pass\n\n"
-                                          "class Repo:\n    limit = 1\n"
-                                          "    def __init__(self):\n"
-                                          "        self.store = Store()\n\n"
-                                          "    def run(self):\n"
-                                          "        self.store.put()\n"
-                                          "        return self.limit\n"}});
+        edges({{"shop.py", "import lib\n\n\nclass Store:\n    def put(self): pass\n\n"
+                           "class Repo(lib.Base):\n    limit = 1\n"
+                           "    def __init__(self):\n"
+                           "        self.store = Store()\n\n"
+                           "    def run(self):\n"
+                           "        self.store.put()\n"
+                           "        return self.limit\n"}});
     EXPECT_EQ(found.find("shop.py:Repo.store"), std::string::npos) << found;
     // What the class body declares is one, and the attribute's type is known.
     expect(found, "shop.py:Repo.run -reads[resolved]-> shop.py:Repo.limit");

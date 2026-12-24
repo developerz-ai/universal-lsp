@@ -209,7 +209,7 @@ The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: tru
 preview and apply print the same diff; every call writes one `audit` line to the
 cache directory's log (`tool=… target=… apply=… result=…`).
 
-A C or C++ function declared in a header and defined once is one symbol to
+A C or C++ function, or a C++ class, declared in a header and defined once is one symbol to
 `relations`, `impact`, `explore`, `path`, `trace_to_symbols` and `rename`
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
 either handle lists every caller, each once. `path` shows the step from the
@@ -264,6 +264,14 @@ names. A constructor (`__init__`, `initialize`, `constructor`, `Till.Till`: the 
 says which, `receivers.constructors`) therefore has the callers of its class, whichever of
 its overloads each of them runs, and those of every subclass that declares none of its own.
 
+A method that overrides or implements another (an `overrides` edge, [analysis](../analysis/README.md#what-overrides-what))
+has the callers of that one too, as guesses: `port.step()` names the interface's method and may
+run any that implements it. They are uncertain: listed where nothing is proven, with that as the
+reason, else counted, and followed with `allow_heuristic`.
+The other way round the edge is certain: `impact` of `Port.step` reaches `Fake.step` and who
+calls that, and `impact` of `Fake.step` says `overrides Port.step (…): a call of that may run
+this one`. `relations` with `overrides` lists both, `overrides` and `overridden_by`.
+
 ### What a zero says
 
 An edge is a use the index recorded and resolved. "0 callers" is therefore a claim about
@@ -281,7 +289,22 @@ unexplained: none found in the indexed files
 unexplained: none, but 1 string spells the name: app/conf.py:1
 unexplained: unknown, the deadline stopped the search for the name: 312 files were not read
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
+unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
+unexplained: it overrides a method that is not indexed, and may be called through that
 ```
+
+Asked again in the session, the search goes on where the deadline stopped it: the files judged
+are not judged again. A `rename` whose time went into the search is `refused` and says so; the
+same call again goes on.
+
+One caller proven says as little of a second. Beside proven users the line is there when the code
+has uses that no edge explains, or files that were not read, and is left out when it has none:
+
+- `relations` reads every file, for one hop. Deeper it says `unexplained: not looked for past one
+  hop`.
+- `symbol`, `trace_to_symbols` and `explore` parse 64 KiB of files for it, as told below.
+- `impact` does not look, for it answers in the time of a few reads of the index:
+  ``unexplained: not looked for, for 3 changed names: `relations` lists the uses no edge explains``.
 
 `explore` is about more than a zero. It stops at four uses (`at least 4 uses`), and parses
 64 KiB of files to tell what a place means. What is past that it names, and calls no zero:
@@ -290,6 +313,25 @@ unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the se
 unexplained: unknown, 12 files that may use the name were not read: `relations` reads all
 unexplained: at least 1 use of the name: app/a.py:3; 12 files that may use the name were not read: `relations` reads all
 ```
+
+What only may use it stands under the zero, marked, twenty in an answer
+([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md#amendment-2026-12-24)):
+
+```text
+uncertain (1, none proven):
+- calls_candidate function guess (pkg/a.py:12) #1f0c2a (candidate 1 of 2)
+unexplained: 1 use of the name: app/b.py:9
+```
+
+The last line is about what is not listed: when it finds nothing it says `unexplained: no other
+use found in the indexed files`. `relations` pages the guesses as its list, one hop away, unless
+`allow_heuristic` asks for more. Beside a proven caller they are a number. A guess that is no call
+(`on(x.fetch)`) is no caller either: `relations` and `explore` say `+1 uncertain other use`, and
+`references` lists it.
+
+Every answer has one order: what is proven, what may be, what no edge explains; and each place
+once: one with a guessed edge is not unexplained. A list ends early enough to leave room for the
+lines after it. `impact` has the dependents last, for that list is what the size cap cuts.
 
 In a file whose extraction failed, or that takes over 2 s of processor time to judge, every
 place that spells the name is unexplained.
@@ -390,6 +432,7 @@ Found N symbols across M files.
 **Blast radius — what depends on these (update/verify before editing)**
 
 - `Name` (path/file.ext:LINE) — N callers in `pathA`, `pathB` +K more; tests: `pathT`  #handle
+- `More` (path/y.ext:LINE) — 1 caller in `pathA`; unexplained: <the uses no edge explains>; tests: `pathT`  #handle
 - `Other` (path/x.ext:LINE) — 0 callers proven, unexplained: <what a zero says>; no tests found within 3 caller hops  #handle
 
 **Uses of `Name`** (N; M in tests)

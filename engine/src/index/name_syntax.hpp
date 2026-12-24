@@ -30,6 +30,15 @@ bool whole_word(std::string_view text, std::size_t begin, std::size_t end) noexc
 /// Whether `text` has `name = await import(...)` or `name = require(...)`.
 bool holds_module(std::string_view text, std::string_view name);
 
+/// What is called where `name` is the label of an argument, `Till` of `Till(run = 1)`;
+/// "new" where it goes unsaid. Nothing for any other place. Kotlin, C#, PHP: the names of
+/// Swift's and Ruby's labels are nodes of their own, and Python's are references.
+std::optional<std::string_view> labelled_call(std::string_view text, TSNode name);
+
+/// The calls whose labels are the fields of an object they are given, or ask for:
+/// `replace(till, run=3)`, `till.copy(run = 3)`, `rows.filter(run=3)`.
+bool sets_fields(std::string_view called);
+
 struct NamePlace {
     enum class Kind : std::uint8_t {
         /// In a comment, in the prose of a string, or the language's own keyword.
@@ -46,6 +55,9 @@ struct NamePlace {
         path,
         /// `{ run: 1 }`, `.run = 1`, `<run>`: a member with no receiver to read.
         key,
+        /// `f(run = 1)`: names a parameter of the call, or a member of what it makes;
+        /// `receiver` is what is called.
+        label,
         /// Any other code, and code no tree describes (a macro's body).
         plain,
     };
@@ -93,6 +105,25 @@ public:
         return place;
     }
 
+    /// What the grammar calls the innermost node around a place and the one above it, and the
+    /// language that is; empty where no tree describes the place.
+    struct Node {
+        std::string_view type;
+        std::string_view above;
+        std::string_view language;
+    };
+
+    Node node(std::uint32_t begin, std::uint32_t end);
+
+    /// The attribute of a page's markup that `at` is in: its name as written (`@click`), and
+    /// whether the place is in its value. "" for none.
+    struct Attribute {
+        std::string_view name;
+        bool value = false;
+    };
+
+    Attribute attribute(std::uint32_t at);
+
     /// Some scope of the file, the file's own included, has a variable `name`.
     bool declares(std::string_view name);
 
@@ -121,6 +152,10 @@ private:
 
     void embed();
     NamePlace read(Tree& tree, std::uint32_t begin, std::uint32_t end);
+    /// What `name` is in a string that the language reads it from: `println!("{LIMIT}")`,
+    /// `__all__ = ["run"]`. Nothing for any other.
+    std::optional<NamePlace> read_by_a_string(Tree& tree, TSNode node, std::uint32_t begin,
+                                              std::string_view name);
     bool beside_import(const Tree& tree, std::uint32_t begin, std::uint32_t end) const;
     Tree* covering(std::uint32_t offset);
     const analysis::parse::LocalsIndex* locals(Tree& tree);

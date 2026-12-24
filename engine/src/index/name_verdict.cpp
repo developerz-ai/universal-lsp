@@ -153,16 +153,26 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
         }
     }
     out.others = others.size();
-    std::set<std::string_view> receivers;
+    std::set<WrittenWay> ways;
     const auto& refs = facts_->refs;
     for (const auto i : references(subject.name)) {
         if (refs.enclosing[i] == scope && refs.keyword_owner(i) == nullptr &&
             refs.context[i] != RefContext::import) {
-            receivers.insert(facts_->str(refs.receiver[i]));
+            ways.insert(written_way(*facts_, i, out.guessed || subject.crowded));
         }
     }
-    out.receivers = receivers.size();
+    out.ways = ways.size();
     return out;
+}
+
+/// `export const { run } = till;` defines `run` and reads the member: only the syntax tells
+/// it from `run` after a comma of another kind.
+bool FileNames::may_take_a_member(const NameSubject& subject, std::uint32_t begin) const {
+    if (!subject.member || speech(language_->id()) != speech("javascript")) {
+        return false;
+    }
+    const auto before = text_.substr(0, begin).find_last_not_of(" \t\r\n");
+    return before != std::string_view::npos && (text_[before] == '{' || text_[before] == ',');
 }
 
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
@@ -188,6 +198,13 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         if (same_template(facts_->str(facts_->defs.qualified_name[d]), subject)) {
             return NameVerdict::open;
         }
+        // Ruby's `def total=(v)`: who writes `till.total = 1` calls it beside `total`.
+        if (const auto types = types_around(begin);
+            language_->id() == "ruby" && subject.member && !types.empty() &&
+            types.front() == subject.owner &&
+            facts_->str(facts_->defs.name[d]) == subject.name + "=") {
+            return NameVerdict::open;
+        }
         // An override answers for the method it overrides, and the other way round; not
         // every language's are edges.
         const auto overrides = [&](std::uint32_t from, auto&& to) {
@@ -204,6 +221,9 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             std::ranges::any_of(subject.nodes, [&](std::uint32_t from) {
                 return overrides(from, [&](std::uint32_t to) { return to == node; });
             });
+        if (!linked && may_take_a_member(subject, begin)) {
+            return std::nullopt;
+        }
         return linked ? NameVerdict::open : NameVerdict::explained;
     }
     return std::ranges::any_of(facts_->params.span, inside) ? std::optional(NameVerdict::explained)
@@ -238,8 +258,8 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
             }
             return false;
         };
-        const bool ours =
-            *call == kNone || related(facts_->str(refs.name[*call]), subject) || through_ours();
+        const bool ours = *call == kNone || related(facts_->str(refs.name[*call]), subject) ||
+                          through_ours() || sets_fields(facts_->str(refs.name[*call]));
         return parameter || !ours ? NameVerdict::explained : NameVerdict::open;
     }
     if (refs.context[ref] == RefContext::import) {
@@ -256,14 +276,13 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
         return NameVerdict::known;
     }
     if ((scope.along || scope.again) && scope.others == 0 &&
-        (refs.receiver[ref].length == 0 || scope.receivers <= 1)) {
+        (refs.receiver[ref].length == 0 || scope.ways <= 1)) {
         return scope.again ? NameVerdict::again : NameVerdict::along;
     }
-    if (scope.others != 0 && scope.others >= scope.receivers) {
+    // A guess explains nothing: neither the one a type hint made, nor all of those a call may
+    // mean by its kind (JavaScript's field may hold the function).
+    if (scope.others != 0 && scope.others >= scope.ways) {
         return NameVerdict::explained;
-    }
-    if (scope.guessed && refs.receiver[ref].length != 0) {
-        return NameVerdict::explained; // the guesses are every member it may mean
     }
     if (excludes(receiver_type(ref), subject)) {
         return NameVerdict::explained;
@@ -315,6 +334,9 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
     if (out_of_scope(subject, begin)) {
         return NameVerdict::explained;
     }
+    if (apart(subject)) {
+        return std::nullopt;
+    }
     if (const auto verdict = by_head(subject, begin)) {
         return verdict;
     }
@@ -327,7 +349,13 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
 
 NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin,
                                  std::uint32_t end) {
+    if (apart(subject)) {
+        return by_page(subject, begin, end);
+    }
     const auto place = syntax().at(begin, end);
+    if (const auto verdict = in_markup(subject, place, begin, end)) {
+        return *verdict;
+    }
     if (out_of_reach(subject, place, begin)) {
         return NameVerdict::explained;
     }
@@ -382,7 +410,7 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
                 return SiteMeaning::other;
             }
         }
-        if (import || (certain && reach(subject, refs.enclosing[*ref]).receivers <= 1)) {
+        if (import || (certain && reach(subject, refs.enclosing[*ref]).ways <= 1)) {
             return SiteMeaning::listed;
         }
         if (const auto type = receiver_type(*ref); !type.empty() && subject.member) {

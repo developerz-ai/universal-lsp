@@ -169,8 +169,10 @@ void Resolver::remove(std::string_view path) {
     if (!rec.surface().package.empty()) {
         ws.reverse.dependents_of_name(rec.package, dirty);
     }
-    for (const auto& [name, ref] : rec.mixins) {
-        ws.reverse.dependents_of_name(name, dirty);
+    for (const auto* names : {&rec.mixins, &rec.mixed_into}) {
+        for (const auto& [name, ref] : *names) {
+            ws.reverse.dependents_of_name(name, dirty);
+        }
     }
     dependents_of_includes(ws, *id, dirty);
     dependents_of_project_usings(ws, rec.surface(), dirty);

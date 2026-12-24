@@ -5,6 +5,7 @@
 #include "analysis/parse/query_runner.hpp"
 #include "collector_nodes.hpp"
 #include "cpp_declarators.hpp"
+#include "cpp_macro_use.hpp"
 #include "cpp_types.hpp"
 #include "refs_rows.hpp"
 #include "text_scan.hpp"
@@ -284,6 +285,12 @@ MacroBody CppUses::define(TSNode node) {
 
 void CppUses::prefixes(std::span<const parse::MacroSpan> macros) {
     for (const auto at : macros) {
+        if (at.kind == parse::MacroSpan::Kind::call) {
+            defines_.push_back({kNone, cpp_called(source_, at)});
+        }
+        if (at.kind != parse::MacroSpan::Kind::word) {
+            continue;
+        }
         // `type`: a macro if one is called that, else the type it was taken from.
         defines_.push_back({kNone, {{.at = {at.begin, at.end}, .context = RefContext::type}}});
     }

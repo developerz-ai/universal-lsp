@@ -251,6 +251,50 @@ bool NameSyntax::declares(std::string_view name) {
     });
 }
 
+NameSyntax::Node NameSyntax::node(std::uint32_t begin, std::uint32_t end) {
+    const Tree* tree = covering(begin);
+    if (tree == nullptr || !tree->tree) {
+        return {};
+    }
+    const TSNode node =
+        ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
+    if (ts_node_is_null(node)) {
+        return {};
+    }
+    const TSNode parent = analysis::parse::parent_of(node);
+    return {.type = ts_node_type(node),
+            .above = ts_node_is_null(parent) ? std::string_view{} : ts_node_type(parent),
+            .language = tree->language->id()};
+}
+
+NameSyntax::Attribute NameSyntax::attribute(std::uint32_t at) {
+    if (!embedded_) {
+        embed();
+    }
+    const auto in = [&](const TSRange& r) { return r.start_byte <= at && at < r.end_byte; };
+    for (const Tree& tree : trees_) { // a directive's value is a script's, its name the page's
+        if (!tree.tree || tree.language->id() == "php" || // `#[Route]` is another attribute
+            !analysis::extract::is_page(tree.language->id()) ||
+            (!tree.ranges.empty() && std::ranges::none_of(tree.ranges, in))) {
+            continue;
+        }
+        TSNode node =
+            ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), at, at + 1);
+        for (int up = 0; up < 5 && !ts_node_is_null(node); ++up) {
+            const std::string_view type = ts_node_type(node);
+            if (type == "attribute" || type == "directive_attribute" ||
+                type == "special_attribute") {
+                const auto text = node_text(node, text_);
+                const auto equals = std::min(text.find('='), text.size());
+                const auto name = text.substr(0, before_space(text, equals));
+                return {.name = name, .value = at >= ts_node_start_byte(node) + equals};
+            }
+            node = analysis::parse::parent_of(node);
+        }
+    }
+    return {};
+}
+
 std::optional<NameSyntax::Scope> NameSyntax::scope_of(std::uint32_t begin, std::uint32_t end) {
     Tree* tree = covering(begin);
     if (tree == nullptr || !tree->tree) {
@@ -296,43 +340,6 @@ std::optional<std::uint32_t> NameSyntax::local(Tree& tree, TSNode node) {
     return static_cast<std::uint32_t>(definition->position);
 }
 
-bool holds_module(std::string_view text, std::string_view name) {
-    const auto after = [&](std::size_t at) {
-        return text.substr(std::min(text.find_first_not_of(" \t\r\n", at), text.size()));
-    };
-    for (auto at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
-        if (at > 0 && name_byte(text[at - 1])) {
-            continue;
-        }
-        auto rest = after(at + name.size());
-        if (!rest.starts_with('=')) {
-            continue;
-        }
-        rest = after(static_cast<std::size_t>(rest.data() - text.data()) + 1);
-        if (rest.starts_with("await")) {
-            rest = after(static_cast<std::size_t>(rest.data() - text.data()) + 5);
-        }
-        if (rest.starts_with("import(") || rest.starts_with("require(")) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool NameSyntax::beside_import(const Tree& tree, std::uint32_t begin, std::uint32_t end) const {
-    TSNode node = ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), begin, end);
-    while (!ts_node_is_null(node)) {
-        const std::string_view type = ts_node_type(node);
-        if (type.ends_with("_statement") || type.ends_with("_declaration")) {
-            const auto code = node_text(node, text_);
-            return code.find("import(") != std::string_view::npos ||
-                   code.find("require(") != std::string_view::npos;
-        }
-        node = analysis::parse::parent_of(node);
-    }
-    return false;
-}
-
 NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
     using Kind = NamePlace::Kind;
     const std::string_view name = text_.substr(begin, end - begin);
@@ -345,6 +352,9 @@ NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
     const std::string_view type = ts_node_type(node);
     const bool exact = ts_node_start_byte(node) == begin && ts_node_end_byte(node) == end;
     if (is_prose(type)) {
+        if (const auto read = read_by_a_string(tree, node, begin, name)) {
+            return *read;
+        }
         return {names_it(text_, begin, name.size()) ? Kind::quoted : Kind::text, {}, false};
     }
     std::string_view above;
@@ -356,6 +366,13 @@ NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
         above = ts_node_is_null(parent) ? std::string_view{} : ts_node_type(parent);
         if (names_a_label(above, tree.language->id())) {
             return {Kind::other_name, {}, false};
+        }
+        if (const auto called = labelled_call(text_, node)) {
+            return {Kind::label, *called, false};
+        }
+        // Python's `case Till(run=1):`; what stands behind the `=` is a pattern.
+        if (above == "keyword_pattern" && ts_node_start_byte(parent) == begin) {
+            return {Kind::key, {}, false};
         }
         // Lua's `{ run = 1 }`; `{ [run] = 1 }` and `{ run }` read the variable.
         if (above == "field" && tree.language->id() == "lua" &&
@@ -399,13 +416,18 @@ NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), from, from + 1);
         return ts_node_is_null(at) || !is_prose(ts_node_type(at));
     };
-    if (accessor.kind != Accessor::Kind::none && !returned && written()) {
+    // SCSS's `tokens.$gap` is `$gap`, whatever the file calls the module it is from.
+    const bool sheet = tree.language->id() == "scss" || tree.language->id() == "css";
+    if (accessor.kind != Accessor::Kind::none && !returned && !sheet && written()) {
         auto receiver = receiver_before(text_, accessor.begin, rules);
         if (receiver.starts_with('@') && tree.language->id() != "ruby") {
             receiver.remove_prefix(1); // a decorator: `@module.run`
         }
         if (accessor.kind == Accessor::Kind::path) {
             return {Kind::path, receiver, false};
+        }
+        if (above == "component_name") {
+            return {Kind::plain, {}, false}; // HEEx's `<.card>`, `<Layouts.app>`
         }
         return {receiver.empty() ? Kind::key : Kind::member, receiver, false};
     }

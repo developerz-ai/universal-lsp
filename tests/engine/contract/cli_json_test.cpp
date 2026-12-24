@@ -120,6 +120,7 @@ void CliJson::question_commands() {
         answers(command, {command, "many/m1.py:_spare"});
         answers(command, {command, "_asked"});
         answers(command, {command, "createStore"});
+        answers(command, {command, "Store.get"}); // `guesses`
     }
     answers("relations", {"relations", "native/put.cpp:put"}); // `overloads`
     const std::string diff = "diff --git a/src/config.ts b/src/config.ts\n"

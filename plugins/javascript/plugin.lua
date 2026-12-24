@@ -159,7 +159,8 @@ return {
       { node = "this", role = "self" },
       { node = "statement_block", role = "scope" },
       { node = "for_statement", role = "scope" },
-      { node = "for_in_statement", role = "declares", name = "left" },
+      -- `for (const item of items)`: an element of them; `for (const key in items)`: no.
+      { node = "for_in_statement", role = "declares", name = "left", object = "right", field = "operator", operators = { "of" } },
       { node = "catch_clause", role = "declares", name = "parameter" },
     },
   },

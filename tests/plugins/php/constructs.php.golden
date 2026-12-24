@@ -234,8 +234,12 @@ constructs.php:Example\Shop\Describes::described -reads_candidate[heuristic of 2
 constructs.php:Example\Shop\Describes::described -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop\Describes::described
 constructs.php:Example\Shop\Square -extends[resolved]-> constructs.php:Example\Shop\Base
 constructs.php:Example\Shop\Square::__construct -calls[resolved]-> constructs.php:Example\Shop\Base::__construct
+constructs.php:Example\Shop\Square::area -overrides[resolved]-> constructs.php:Example\Shop\Describes::area
+constructs.php:Example\Shop\Square::area -overrides[resolved]-> constructs.php:Example\Shop\Shape::area
 constructs.php:Example\Shop\Square::area -reads[resolved]-> constructs.php:Example\Shop\Square::side
+constructs.php:Example\Shop\Square::make -overrides[resolved]-> constructs.php:Example\Shop\Base::make
 constructs.php:Example\Shop\Square::make -reads[resolved]-> constructs.php:Example\Shop\Base::repo
+constructs.php:Example\Shop\Square::unit -overrides[resolved]-> constructs.php:Example\Shop\Shape::unit
 constructs.php:Example\Shop\total -calls[resolved]-> constructs.php:Example\Shop\Shape::area
 constructs.php:Example\Shop\total -decorates[resolved]-> constructs.php:Example\Shop\Audited
 constructs.php:Example\Shop\total -reads[resolved]-> constructs.php:Example\Shop\Base::LIMIT

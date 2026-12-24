@@ -171,63 +171,6 @@ bool FileNames::declares(std::string_view name) {
            syntax().declares(name);
 }
 
-/// `self.run`: the object's own, which its type or a base of it declares.
-NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, std::uint32_t begin) {
-    const auto types = types_around(begin);
-    if (types.empty() || !subject.member) {
-        return subject.member || subject.nested ? NameVerdict::open : NameVerdict::explained;
-    }
-    const auto type = types.front();
-    if (type == subject.owner) {
-        return NameVerdict::open;
-    }
-    if (std::ranges::any_of(subject.namesakes(), [&](const auto& n) { return n.second == type; })) {
-        return NameVerdict::explained;
-    }
-    if (subject.owner.empty() || related(type, subject)) {
-        return NameVerdict::open; // no owner: a module's method, of whatever includes it
-    }
-    // `self.run = run` in a method declares it, and a base this workspace does
-    // not have may: either way it is another type's.
-    const auto& defs = facts_->defs;
-    std::uint32_t def = enclosing(begin);
-    while (def != kNone && (!names_type(defs.kind[def]) || facts_->str(defs.name[def]) != type)) {
-        def = defs.parent[def];
-    }
-    if (def == kNone) {
-        return NameVerdict::open;
-    }
-    const auto span = defs.range[def].bytes;
-    const auto body = text_.substr(span.begin, span.end - span.begin);
-    const auto from = static_cast<std::size_t>(self.data() - text_.data());
-    const auto spelled = text_.substr(from, begin - from + subject.name.size());
-    for (auto at = body.find(spelled); at != std::string_view::npos;
-         at = body.find(spelled, at + 1)) {
-        const auto rest = body.substr(at + spelled.size());
-        const auto next = rest.find_first_not_of(" \t");
-        if (next != std::string_view::npos && !name_byte(rest.front()) &&
-            (rest[next] == ':' || (rest[next] == '=' && !rest.substr(next).starts_with("==")))) {
-            return NameVerdict::explained;
-        }
-    }
-    const auto& refs = facts_->refs;
-    for (std::uint32_t i = 0; i < refs.size(); ++i) {
-        if (refs.context[i] == RefContext::inherit && refs.enclosing[i] == def) {
-            const auto base = facts_->str(refs.name[i]);
-            const auto rows = binding(base, begin);
-            const bool known = std::ranges::any_of(snap_.exact(base), [&](Row r) {
-                return snap_.symbols().name(r) == base && names_type(snap_.symbols().kind[r]);
-            });
-            if (!known || (!rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
-                    return outside(facts_->str(facts_->imports.spec[row]));
-                }))) {
-                return NameVerdict::explained;
-            }
-        }
-    }
-    return NameVerdict::open;
-}
-
 /// `x.run`, `x::run`, whatever `x` is.
 NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
                                std::uint32_t begin) {
@@ -241,6 +184,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     }
     const auto root = first_part(place.receiver);
     const auto last = last_part(place.receiver);
+    if (language_->id() == "elixir" && last == owner_part(subject.qualified)) {
+        return NameVerdict::open; // `Layouts.app()`: a `use` may bring the alias
+    }
     if (path && language_->id() == "rust" &&
         (root == "self" || root == "super" || root == "crate")) {
         return NameVerdict::open; // a module of this crate, no object
@@ -333,10 +279,12 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
             return NameVerdict::open;
         }
         if (types.empty()) {
-            // Ruby evaluates a block for another object (`configure { run 1 }`), and Scala
-            // imports an object's members (`import shop.Till.{run => go}`).
-            return spoken.id() == "ruby" || spoken.id() == "scala" ? NameVerdict::open
-                                                                   : NameVerdict::explained;
+            // Ruby evaluates a block for another object (`configure { run 1 }`), as Kotlin does
+            // (`till.apply { run(1) }`, `fun Till.more() = run(1)`), and Scala imports an
+            // object's members (`import shop.Till.{run => go}`).
+            return spoken.id() == "ruby" || spoken.id() == "kotlin" || spoken.id() == "scala"
+                       ? NameVerdict::open
+                       : NameVerdict::explained;
         }
         const bool own_name = std::ranges::any_of(subject.namesakes(), [&](const auto& n) {
             return !n.second.empty() && std::ranges::find(types, n.second) != types.end();
@@ -426,11 +374,19 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         }
         return !subject.lexical && (place.loaded || any) ? NameVerdict::open
                                                          : NameVerdict::explained;
+    case Place::Kind::label:
+        return subject.member && (self_word(place.receiver) || place.receiver == "new" ||
+                                  sets_fields(place.receiver) || related(place.receiver, subject))
+                   ? NameVerdict::open // Kotlin's `Till(val run: Int)` is both
+                   : NameVerdict::explained;
     case Place::Kind::member:
     case Place::Kind::path:
         return place.receiver.empty() ? plain(subject, place, begin)
                                       : through(subject, place, begin);
     case Place::Kind::plain:
+        if (subject.member && place.shorthand) {
+            return NameVerdict::open; // `const { run } = till`, outside every function
+        }
         break;
     }
     const auto& imports = facts_->imports;

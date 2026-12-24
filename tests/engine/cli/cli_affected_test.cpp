@@ -23,7 +23,7 @@ TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
         const auto by_diff =
             run({"affected", "--diff", "-"}, "--- a/src/config.ts\n+++ b/src/config.ts\n@@ -" +
                                                  line + " +" + line + " @@\n-x\n+y\n");
-        EXPECT_EQ(by_diff.exit, Exit::ok) << by_diff.err;
+        EXPECT_EQ(by_diff.exit, Exit::verdict_false) << "it reaches `main`: " << by_diff.err;
         EXPECT_EQ(by_diff.out, run({"affected", "src/config.ts"}).out) << "line " << line;
         EXPECT_NE(by_diff.out, "") << "line " << line;
     }
@@ -74,15 +74,47 @@ TEST_F(CliAffected, WhatALimitOrTheDepthLeavesOutIsSaid) {
 
     // One dependent more than one: the walk itself is never cut.
     const auto cut = run({"affected", "pkg/base.py", "--limit", "1"});
-    EXPECT_EQ(cut.exit, Exit::ok);
+    EXPECT_EQ(cut.exit, Exit::verdict_false);
     EXPECT_EQ(cut.out, "tests/test_one.py\n");
     EXPECT_NE(cut.err.find("1 of 2 test files are listed"), std::string::npos) << cut.err;
     expect(run({"affected", "pkg/base.py", "--limit", "1", "--json"}), 2, true, false);
 
     const auto near = run({"affected", "pkg/base.py", "--depth", "1"});
+    EXPECT_EQ(near.exit, Exit::verdict_false);
     EXPECT_EQ(near.out, "");
     EXPECT_NE(near.err.find("beyond --depth 1"), std::string::npos) << near.err;
     expect(run({"affected", "pkg/base.py", "--depth", "1", "--json"}), 0, false, true);
+}
+
+// `drive` calls the interface's method, and the test calls `drive`: neither names Fake, whose
+// `step` is what both of them run.
+TEST_F(CliAffected, AChangedOverrideIsReachedThroughWhatItOverrides) {
+    spit(repo() / "src/port.ts", "export interface Port {\n  step(): void;\n}\n");
+    spit(repo() / "src/fake.ts", "import { Port } from './port';\n"
+                                 "export class Fake implements Port {\n  step() {}\n"
+                                 "  alone() {}\n}\n");
+    spit(repo() / "src/drive.ts", "import { Port } from './port';\n"
+                                  "export function drive(p: Port) {\n  p.step();\n}\n");
+    spit(repo() / "test/drive.test.ts", "import { drive } from '../src/drive';\n"
+                                        "test('drives', () => {\n  drive(null);\n});\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto changed = [](const std::string& line) {
+        return "--- a/src/fake.ts\n+++ b/src/fake.ts\n@@ -" + line + " +" + line + " @@\n-x\n+y\n";
+    };
+    EXPECT_EQ(run({"affected", "--diff", "-"}, changed("3")).out, "test/drive.test.ts\n");
+    EXPECT_EQ(run({"affected", "--diff", "-"}, changed("4")).out, "") << "nothing runs that one";
+    const auto impact = run({"impact", "Fake.step"});
+    EXPECT_NE(impact.out.find("  overrides Port.step (src/port.ts:2): a call of that may run this "
+                              "one\n"),
+              std::string::npos)
+        << impact.out;
+    EXPECT_NE(impact.out.find("unexplained: "), std::string::npos) << impact.out;
+    EXPECT_EQ(impact.out.find("none found"), std::string::npos) << impact.out;
+    const auto json = run({"impact", "Fake.step", "--json"});
+    const auto doc = json.json();
+    const auto zero = doc.root().require("data").require("unexplained_uses").elements();
+    ASSERT_EQ(zero.size(), 1U) << json.out;
+    EXPECT_EQ(zero[0].require("through_overridden").as_int(), 1) << json.out;
 }
 
 TEST_F(CliAffected, AZeroNamesTheUsesNoEdgeExplains) {
@@ -105,6 +137,28 @@ TEST_F(CliAffected, AZeroNamesTheUsesNoEdgeExplains) {
     ASSERT_EQ(places.size(), 1U) << json.out;
     EXPECT_EQ(places[0].require("line").as_int(), 2);
     EXPECT_NE(json.out.find("\"risk\":{\"level\":"), std::string::npos) << json.out;
+}
+
+TEST_F(CliAffected, OneCallerProvenHidesNoOtherUse) {
+    for (int i = 0; i < 40; ++i) { // past the 32 candidates a reference may have
+        const std::string n = std::to_string(i);
+        spit(repo() / ("many/m" + n + ".py"),
+             "class M" + n + ":\n    def aid(self):\n        return 1\n");
+    }
+    spit(repo() / "pkg/crew.py", "class Crew:\n    def aid(self):\n        return 1\n\n"
+                                 "    def near(self):\n        return self.aid()\n");
+    spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin.aid()\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::string_view verb : {"symbol", "relations"}) {
+        const auto r = run({verb, "Crew.aid"});
+        EXPECT_NE(r.out.find("unexplained: 1 use of the name: pkg/late.py:2\n"), std::string::npos)
+            << r.out;
+    }
+    const auto impact = run({"impact", "Crew.aid"});
+    EXPECT_NE(impact.out.find("unexplained: not looked for, for 1 changed name"), std::string::npos)
+        << impact.out;
+    const auto json = run({"impact", "Crew.aid", "--json"}).json();
+    EXPECT_EQ(json.root().require("data").require("names_not_checked").as_int(), 1);
 }
 
 // What the index says of a file's words lets a scan leave it closed: not once it was written.
@@ -209,7 +263,7 @@ TEST_F(CliAffected, AffectedKeepsTheChangedPathWhenItNowNamesASymlink) {
     ASSERT_FALSE(error) << error.message();
     const auto expect_config_test = [&](const auto& path, const auto& cwd) {
         const auto result = run({"affected", path}, {}, cwd);
-        EXPECT_EQ(result.exit, Exit::ok) << result.err;
+        EXPECT_EQ(result.err.find("not indexed"), std::string::npos) << result.err;
         EXPECT_TRUE(result.out.starts_with("test/config.test.ts\n")) << result.out;
     };
     expect_config_test("src/config.ts", repo());
@@ -255,7 +309,7 @@ TEST_F(CliAffected, StdinIsReadFromTheRootAsADiffIs) {
     ASSERT_NE(named.out, "");
 
     const auto listed = run({"affected", "--stdin"}, "src/config.ts\n", api);
-    EXPECT_EQ(listed.exit, Exit::ok) << listed.err;
+    EXPECT_EQ(listed.err.find("not indexed"), std::string::npos) << listed.err;
     EXPECT_EQ(listed.out, named.out);
     // It may have been meant from here, and both are files: said, with both.
     EXPECT_NE(listed.err.find("src/config.ts is read as src/config.ts, not as "
@@ -273,13 +327,15 @@ TEST_F(CliAffected, StdinIsReadFromTheRootAsADiffIs) {
     EXPECT_NE(relative.err.find("unknown: src/late.ts\n"), std::string::npos) << relative.err;
     EXPECT_NE(relative.err.find("drop --relative"), std::string::npos) << relative.err;
     // An operand stays one from here.
-    EXPECT_EQ(run({"affected", "src/late.ts"}, {}, api).exit, Exit::ok);
-    EXPECT_EQ(run({"affected", "--stdin"}, "src/config.ts\n").err, "");
+    for (const auto& known : {run({"affected", "src/late.ts"}, {}, api),
+                              run({"affected", "--stdin"}, "src/config.ts\n")}) {
+        EXPECT_EQ(known.err.find("not indexed"), std::string::npos) << known.err;
+        EXPECT_EQ(known.err.find("is read as"), std::string::npos) << known.err;
+    }
 }
 
 TEST_F(CliAffected, AffectedReadsAListWithWindowsLineEnds) {
     const auto result = run({"affected", "--json", "--stdin"}, "\r\nsrc/config.ts\r\n");
-    EXPECT_EQ(result.exit, Exit::ok) << result.err;
     EXPECT_NE(result.out.find("\"not_indexed\":[]"), std::string::npos) << result.out;
     EXPECT_NE(result.out.find("test/config.test.ts"), std::string::npos) << result.out;
 }

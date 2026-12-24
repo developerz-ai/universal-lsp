@@ -105,15 +105,17 @@ TermId Generator::expr(TSNode n, int depth) {
                 (void)expr(c, depth + 1);
             }
         }
+        if (r->role == Role::index) {
+            return element_of(subject, n);
+        }
         const auto out = store_.fresh_var(solver_.level());
-        solver_.add(
-            {.kind = r->role == Role::index ? ConstraintKind::element : ConstraintKind::await_,
-             .a = subject,
-             .b = out,
-             .member = 0,
-             .first = 0,
-             .count = 0,
-             .why = why(n, r->role == Role::index ? "index" : "await")});
+        solver_.add({.kind = ConstraintKind::await_,
+                     .a = subject,
+                     .b = out,
+                     .member = 0,
+                     .first = 0,
+                     .count = 0,
+                     .why = why(n, "await")});
         return out;
     }
     case Role::array: {
@@ -158,6 +160,18 @@ TermId Generator::expr(TSNode n, int depth) {
         return store_.unknown();
     }
     return store_.unknown();
+}
+
+TermId Generator::element_of(TermId subject, TSNode n) {
+    const auto out = store_.fresh_var(solver_.level());
+    solver_.add({.kind = ConstraintKind::element,
+                 .a = subject,
+                 .b = out,
+                 .member = 0,
+                 .first = 0,
+                 .count = 0,
+                 .why = why(n, "index")});
+    return out;
 }
 
 TermId Generator::identifier(TSNode n, const NodeRule& r) {

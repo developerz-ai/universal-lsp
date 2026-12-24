@@ -19,6 +19,9 @@
 - One scan (`engine/include/engine/index/name_uses.hpp`) reads the indexed files of the
   symbol's languages for whole-word occurrences of its name and drops each one that it can
   show means something else. What is left is an **unexplained use**.
+- A file of another language is read too when it can use the name: a page a script's
+  function, any code a style sheet's class (`engine/src/index/name_pages.hpp`). Where such a
+  name can stand is all that is known there, so what stands there is reported.
 - A rule that drops an occurrence has to say what it means instead: a comment, another
   definition, a reference bound to another symbol, a local variable, an import from
   outside the workspace, a place the language cannot name the symbol by. "This file does
@@ -36,6 +39,11 @@
 - What is written on the strength of the scan (`rename`, `edit_symbol`) reads every file.
 - `explore` is about more than the zero. It parses 64 KiB of files for it, says how many it
   did not read, and never calls that a zero; `relations` has no such bound.
+- **2026-12-24:** the same holds beside a proven caller. Of 60 called methods each of two Rails
+  repositories, 31 and 26 had a use no edge explains, and the first proven caller hid it.
+  `relations`, `symbol`, `explore` and `trace_to_symbols` tell of them, in the same words, and say nothing
+  when there are none. `impact` says that it did not look: its limit is 2 ms on a repository
+  where asking the disk of each file takes 15.
 
 ## Consequences
 

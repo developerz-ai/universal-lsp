@@ -344,6 +344,12 @@ private:
     /// Takes the files to integrate (`only`, as above) out of the pending ones.
     std::set<std::string, std::less<>> take_pending(const std::set<std::string, std::less<>>* only);
     SettleReport integrate_files(const std::set<std::string, std::less<>>& paths);
+    /// Extracts a batch large enough for `bulk_pool`, storing its facts as it goes
+    /// (cache/facts_parts.hpp).
+    std::vector<ExtractOutcome> extract_bulk(const std::vector<ExtractRequest>& requests);
+    /// Takes up the facts an index that was killed before its checkpoint left in this
+    /// cache. Once, and only for a batch worth it: a warm start does not look.
+    void take_up_parts();
     /// Nothing the opened cache said is used from here on: back to an empty index
     /// with every file pending. The overlay base goes too unless `keep_base`.
     void discard_cache(const std::string& why, bool keep_base = false);
@@ -394,8 +400,10 @@ private:
     /// The checkpoint on disk this index was opened from or wrote last.
     std::optional<core::Hash128> own_checkpoint_;
     bool dirty_ = false;
-    /// Facts of a checkpoint whose view could not be used, for reuse by content.
+    /// Facts of a checkpoint whose view could not be used, or of an index that never got
+    /// one, for reuse by content while files are pending.
     cache::FactsMap reuse_;
+    bool parts_taken_up_ = false;
     /// The own checkpoint's facts segments and packs, which the next
     /// checkpoint extends or keeps.
     std::vector<cache::FactsSegment> segments_;

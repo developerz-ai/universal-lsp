@@ -72,6 +72,10 @@
 (new_expression
   (type_identifier) @name) @reference.instantiate
 
+; `: super(1)`, `: this(1)`: a constructor of the base, or of the class itself.
+(initializer_list_entry (super) @name . (arguments)) @reference.call
+(redirection (this) @name . (arguments)) @reference.call
+
 ; f(x) and a.f(x): the callee is the identifier right before the arguments.
 ((identifier) @name @reference.call
   .

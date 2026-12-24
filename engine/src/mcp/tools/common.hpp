@@ -44,16 +44,12 @@ std::string location(const indexer::IndexSnapshot& snap, std::uint32_t node);
 bool is_test_path(std::string_view path);
 
 /// How far an answer over `env` looks for uses of a name (index/name_uses.hpp):
-/// the workspace on disk, until the deadline. `env` outlives the scan.
+/// the workspace on disk, until the deadline; asked again in the session, it goes on from
+/// there. `env` outlives the scan.
 indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit);
 /// The same for a call that writes on the strength of it: every file is read as it is on
 /// disk, whatever the index says of its words.
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit);
-/// NameScan::most_parsed of each question `explore` puts to the text. A word used everywhere
-/// stands in megabytes of files where only the syntax tells what it means, and it is a line
-/// or two of an answer about something else: past this they say what is not known, and
-/// `relations` reads that.
-inline constexpr std::size_t explore_parses = std::size_t{64} << 10;
 
 /// The rows a `handle | name [file]` spec names, best first; empty: not found.
 std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec);
@@ -119,7 +115,7 @@ private:
 };
 
 /// Whether the size cap leaves room for `text` at the end of `frame`'s body.
-bool fits(const render::Frame& frame, std::string_view text);
+bool fits(const render::Frame& frame, std::string_view text, std::size_t after = 0);
 
 /// Paging: items [offset, offset + limit), or as many of them as the answer has room for,
 /// and the `next` cursor when more remain.
@@ -127,9 +123,11 @@ struct Page {
     std::size_t begin = 0;
     std::size_t end = 0;
     std::optional<std::string> next_cursor;
+    /// The bytes the answer has to say after its list.
+    std::size_t after = 0;
 
-    /// Whether the line of item `at` still fits `frame`. If not, the page ends before it:
-    /// one that the size cap cut would be on no page.
+    /// Whether the line of item `at` still fits `frame`, with what comes `after`. If not, the
+    /// page ends before it: one that the size cap cut would be on no page.
     bool takes(std::size_t at, const render::Frame& frame, std::string_view line);
 };
 

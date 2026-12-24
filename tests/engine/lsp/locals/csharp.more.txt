@@ -13,6 +13,9 @@ class C(int ‹p›p) {
     var ‹an›an = new { ‹x›x, y = ‹y›y };
     var ‹qq›qq = from ‹it›it in ‹b›a where ‹it›it > ‹c›b let ‹l2›l2 = ‹it›it join ‹q2›q2 in ys on ‹it›it equals ‹q2›q2 into ‹g3›g3 select ‹it›it + ‹l2›l2 + ‹g3›g3;
     ‹x›x += ‹d›d; ‹x›x++; --‹x›x; nameof(‹x›x);
+    const int ‹red›red = 1; switch (‹b›a) { case ‹red›red: break; case 2: goto case ‹red›red; }
+    if (‹b›a is ‹red›red or 3) Use(1); if (‹b›a is not ‹red›red) Use(2);
+    if (o is { X: ‹red›red, red: 4 }) Use(o.red); Use(‹b›a switch { ‹red›red => 2, > ‹red›red => 3, _ => ‹red›red });
     try {} catch (E ‹ex›ex) when (‹ex›ex.Fatal) {}
     var ‹tup›tup = (x: 1, ‹y›y); Use(‹tup›tup.x); ‹x›x = ‹x›x ?? ‹y›y; var ‹ln›ln = ‹x›x with { y = ‹y›y };
   }

@@ -115,6 +115,9 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                     found.push_back(e.ref);
                 }
             }
+            if (self_.language == "ruby") {
+                ruby().keep_asked(found);
+            }
             prefer_file(found, file_);
         }
         const bool seen = self_.language != "swift" || prefer_swift_module(found);
@@ -191,6 +194,18 @@ Outcome Lookup::members(Outcome o) const {
                namespace_function(r);
     });
     return Outcome::of(std::move(o.targets), o.provenance);
+}
+
+Outcome Lookup::global_past(SymRef owner, Sid name, RefContext context, std::uint32_t enclosing) {
+    auto o = global(name, context, true, false, enclosing);
+    if (o.found()) {
+        std::erase_if(o.targets, [&](SymRef r) {
+            return r.file == owner.file && rec(r.file).surface().defs.parent[r.def] == owner.def;
+        });
+        o = Outcome::of(std::move(o.targets), Provenance::heuristic);
+        o.demote();
+    }
+    return o.kind == Outcome::Kind::none ? Outcome::park() : o;
 }
 
 Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
@@ -307,6 +322,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                 }
                 return o;
             }
+            if (receiver == "super") {
+                return global_past(*owner, name_sid, context, enclosing);
+            }
         }
         return global(name_sid, context, true, false, enclosing);
     }
@@ -321,7 +339,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         }
         if (auto o = members(qualified(receiver.substr(cut + 1), name, context, extract::kNone));
             o.kind != Outcome::Kind::none) {
-            if (o.certain() && unimported(o)) {
+            // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
+            if (o.certain() &&
+                (unimported(o) ||
+                 held_in_function(receiver.substr(0, receiver.find_first_of(".-?!&")),
+                                  enclosing))) {
                 o.demote();
             }
             return o;
@@ -353,16 +375,16 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
             return kotlin_qualified_member(type, name, context, enclosing);
         }
-        if (self_.language == "java") {
-            // `Lamp.State s`: the nested type of a class this file resolves. Else the
-            // receiver heuristics use the simple class name.
+        if (self_.language == "java" || self_.language == "csharp") {
+            // `Lamp.State s`: the nested type of a class this file resolves. Else, in Java,
+            // the receiver heuristics use the simple class name.
             if (type.find('.') != std::string_view::npos) {
                 if (auto o = nested_type_member(type, name, context, enclosing);
                     o.kind != Outcome::Kind::none) {
                     return o;
                 }
             }
-            type = type.substr(type.rfind('.') + 1);
+            type = self_.language == "java" ? type.substr(type.rfind('.') + 1) : type;
         }
         const auto here = at_;
         at_ = facts_.bindings.at.empty() ? at_ : facts_.bindings.at[*b];

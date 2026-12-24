@@ -360,13 +360,18 @@ Constructs.swift:Shape.label -reads[resolved]-> Constructs.swift:Shape.sides
 Constructs.swift:Square -extends[resolved]-> Constructs.swift:Base
 Constructs.swift:Square -extends[resolved]-> Constructs.swift:Shape
 Constructs.swift:Square -references[resolved]-> Constructs.swift:Square
+Constructs.swift:Square.area -overrides[resolved]-> Constructs.swift:Shape.area
 Constructs.swift:Square.area -reads[resolved]-> Constructs.swift:Square.side
 Constructs.swift:Square.compute -calls[resolved]-> Constructs.swift:Square.area
+Constructs.swift:Square.compute -overrides[resolved]-> Constructs.swift:Base.compute
 Constructs.swift:Square.description -reads[resolved]-> Constructs.swift:Square.name
 Constructs.swift:Square.init -calls_candidate[heuristic of 2]-> Constructs.swift:Base.init
 Constructs.swift:Square.init -calls_candidate[heuristic of 2]-> Constructs.swift:Base.init
 Constructs.swift:Square.init -writes[resolved]-> Constructs.swift:Square.name
 Constructs.swift:Square.init -writes[resolved]-> Constructs.swift:Square.side
+Constructs.swift:Square.name -overrides[resolved]-> Constructs.swift:Shape.name
+Constructs.swift:Square.scale -overrides[resolved]-> Constructs.swift:Shape.scale
+Constructs.swift:Square.sides -overrides[resolved]-> Constructs.swift:Shape.sides
 Constructs.swift:load -references[resolved]-> Constructs.swift:Id
 Constructs.swift:total -calls_candidate[heuristic of 1]-> Constructs.swift:Shape.doubled
 Constructs.swift:total -calls_candidate[heuristic of 2]-> Constructs.swift:Shape.area

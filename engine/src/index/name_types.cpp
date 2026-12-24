@@ -402,4 +402,61 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
     return it->second;
 }
 
+/// `self.run`: the object's own, which its type or a base of it declares.
+NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, std::uint32_t begin) {
+    const auto types = types_around(begin);
+    if (types.empty() || !subject.member) {
+        return subject.member || subject.nested ? NameVerdict::open : NameVerdict::explained;
+    }
+    const auto type = types.front();
+    if (type == subject.owner) {
+        return NameVerdict::open;
+    }
+    if (std::ranges::any_of(subject.namesakes(), [&](const auto& n) { return n.second == type; })) {
+        return NameVerdict::explained;
+    }
+    if (subject.owner.empty() || related(type, subject)) {
+        return NameVerdict::open; // no owner: a module's method, of whatever includes it
+    }
+    // `self.run = run` in a method declares it, and a base this workspace does
+    // not have may: either way it is another type's.
+    const auto& defs = facts_->defs;
+    std::uint32_t def = enclosing(begin);
+    while (def != kNone && (!names_type(defs.kind[def]) || facts_->str(defs.name[def]) != type)) {
+        def = defs.parent[def];
+    }
+    if (def == kNone) {
+        return NameVerdict::open;
+    }
+    const auto span = defs.range[def].bytes;
+    const auto body = text_.substr(span.begin, span.end - span.begin);
+    const auto from = static_cast<std::size_t>(self.data() - text_.data());
+    const auto spelled = text_.substr(from, begin - from + subject.name.size());
+    for (auto at = body.find(spelled); at != std::string_view::npos;
+         at = body.find(spelled, at + 1)) {
+        const auto rest = body.substr(at + spelled.size());
+        const auto next = rest.find_first_not_of(" \t");
+        if (next != std::string_view::npos && !name_byte(rest.front()) &&
+            (rest[next] == ':' || (rest[next] == '=' && !rest.substr(next).starts_with("==")))) {
+            return NameVerdict::explained;
+        }
+    }
+    const auto& refs = facts_->refs;
+    for (std::uint32_t i = 0; i < refs.size(); ++i) {
+        if (refs.context[i] == RefContext::inherit && refs.enclosing[i] == def) {
+            const auto base = facts_->str(refs.name[i]);
+            const auto rows = binding(base, begin);
+            const bool known = std::ranges::any_of(snap_.exact(base), [&](Row r) {
+                return snap_.symbols().name(r) == base && names_type(snap_.symbols().kind[r]);
+            });
+            if (!known || (!rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
+                    return outside(facts_->str(facts_->imports.spec[row]));
+                }))) {
+                return NameVerdict::explained;
+            }
+        }
+    }
+    return NameVerdict::open;
+}
+
 } // namespace ulsp::indexer

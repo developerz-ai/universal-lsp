@@ -1,0 +1,5 @@
+<Layouts.app flash={@flash}>
+  <section id="orders" class="order-list">
+    <.card :for={order <- @orders} total={format_total(order)} />
+  </section>
+</Layouts.app>

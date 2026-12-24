@@ -11,9 +11,11 @@
 //   - another definition of the name, or a reference proven to mean one,
 //   - in a comment or a string, a local variable, a name from outside the
 //     workspace, or a place the language cannot mean the symbol by
-// is an unexplained use. Those of a type that its constructors, its destructor and its
-// members outside it spell are listed apart (NameUses::along). What tells them apart:
-// name_syntax.hpp (the syntax), FileFacts (definitions, imports), the graph (what a scope reaches).
+// is an unexplained use. In a page, a string and an attribute may use a name of another
+// language, and are read for it (index/name_pages.hpp). Those of a type that its constructors, its
+// destructor and its members outside it spell are listed apart (NameUses::along). What tells them
+// apart: name_syntax.hpp (the syntax), FileFacts (definitions, imports), the graph (what a scope
+// reaches).
 //
 // `rename` (MCP, LSP), `edit_symbol`, and every answer that reports a zero
 // read this one scan. What a file's code has as words is indexed with its facts
@@ -39,6 +41,8 @@
 #include <vector>
 
 namespace ulsp::indexer {
+
+class ScanProgress;
 
 struct NameUse {
     std::uint32_t file = 0; // index into IndexSnapshot::files()
@@ -76,6 +80,16 @@ struct NameUses {
     /// Strings that spell the name (`"app.tasks.run"`), which a framework may
     /// look it up by. No use by themselves; at most NameScan::limit.
     std::vector<NameUse> quoted;
+    /// The methods it overrides (overridden_by, callers.hpp), as dense nodes, and how many
+    /// definitions and files use those: each may run this one, and none says so.
+    std::vector<std::uint32_t> overridden;
+    std::size_t through = 0;
+    /// Of what is told of the name, what the answer has among its guesses (drop_guessed): there
+    /// are some, and how many of `through`.
+    bool guessed = false;
+    std::size_t through_guessed = 0;
+    /// It is said to override one, and none is here: a library's, which calls it.
+    bool overrides_unseen = false;
     /// Every file that can spell the name was read. False when the deadline
     /// stopped the scan, one file alone took too long to search, or
     /// NameScan::most_parsed was used up: an empty `unexplained` then proves nothing.
@@ -87,9 +101,18 @@ struct NameUses {
     /// All of those were left for NameScan::most_parsed: a scan without it reads them.
     bool left = false;
 
-    /// Nothing in the code uses it that the index does not know of.
-    bool none() const noexcept { return unexplained.empty() && aliases.empty(); }
+    /// Nothing in the code spells it that the index does not know of.
+    bool unnamed() const noexcept { return unexplained.empty() && aliases.empty(); }
+
+    /// Nor may anything run it through a method it overrides, that no guess tells of.
+    bool none() const noexcept {
+        return unnamed() && through == through_guessed && !overrides_unseen;
+    }
 };
+
+/// Fills in what may run `node` by the name of a method it overrides: NameUses::overridden,
+/// through and overrides_unseen.
+void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out);
 
 struct NameScan {
     std::filesystem::path root;
@@ -113,6 +136,9 @@ struct NameScan {
     /// of it breaks the code. A module opened in thousands of files has as many for each of
     /// its definitions asked about, so who does not read it does not ask.
     bool again = false;
+    /// What earlier scans judged, and where this one adds what it does (scan_progress.hpp).
+    /// Asked for one symbol, without `most_parsed`. Null: nobody asks again.
+    ScanProgress* progress = nullptr;
 };
 
 /// The unexplained uses of the symbols `nodes` (dense; a C/C++ function's
@@ -177,16 +203,48 @@ struct ProvenUses {
 
 ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node);
 
+/// What may use a symbol that no certain call reaches: its uncertain edges, by place. The
+/// calls alone where something else is certain. Empty where a certain call reaches it.
+std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, std::uint32_t node);
+
 /// The unexplained uses of each symbol of `nodes` that a zero would be claimed
 /// of: no certain call reaches it (`calls_only`), or no certain dependency.
 struct Unproven {
     std::uint32_t node = 0;
     NameUses uses;
+    /// guessed_uses(): a zero beside them is shown with them, never with their number
+    /// alone (ADR 0010).
+    std::vector<QueryEdge> guesses{};
 };
 
 std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
                                       std::span<const std::uint32_t> nodes, bool calls_only,
                                       const NameScan& scan);
+
+/// Leaves out of `node`'s `uses` each place of a guess that the answer lists or counts, so that
+/// none is told twice, and says so (NameUses::guessed, through_guessed). Of a guess it does not
+/// tell the place stays. For an answer alone: who writes on the strength of it asks
+/// unexplained_uses.
+void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses);
+
+/// Leaves out of `node`'s NameUses::aliases what is no other name: `import createStore from
+/// './store'` gives what is exported as `default` the name it has, and where an edge comes from
+/// that file the import is what it goes by. One beside it, by another name, stays.
+void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases);
+
+/// How many of `nodes` are symbols, and so have a name to look for: a file has none.
+std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
+
+/// NameScan::most_parsed of an answer that is about more than who uses a name. A word used
+/// everywhere stands in megabytes of files where only the syntax tells what it means: past
+/// this the answer says what is not known, and `relations` reads that.
+inline constexpr std::size_t beside_parses = std::size_t{64} << 10;
+
+/// Those zeroes, and each other symbol of `nodes` that the code may use where no edge says so,
+/// or whose files were not all read: that one caller is proven says nothing of the others. For
+/// these at most `proven_parses` are parsed. In the order of `nodes`.
+std::vector<Unproven> open_uses(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                                bool calls_only, const NameScan& scan, std::size_t proven_parses);
 
 } // namespace ulsp::indexer
 

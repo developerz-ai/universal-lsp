@@ -1,5 +1,5 @@
-// What the attributes of a Rust item say about whether it is built, and where a
-// macro may write items nobody sees.
+// What the attributes of a Rust item say about whether it is built, what sees it, what a type
+// alias stands for, and where a macro may write items nobody sees.
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_RUST_ATTRIBUTES_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_RUST_ATTRIBUTES_HPP
 
@@ -34,6 +34,14 @@ std::optional<std::string> rust_relocated(TSNode item, std::string_view source);
 /// `pub(in crate::a)`, `crate` for `pub(crate)`. Empty for `pub`, or with none. Read
 /// from the syntax, comments left out.
 std::string rust_restriction(TSNode item, std::string_view source);
+
+/// The innermost `block` around a Rust item, below `owner` (its parent definition's
+/// node; null at the top): all that sees it. Empty for an item in no block.
+Span rust_item_block(TSNode item, TSNode owner);
+
+/// The path `type K = a::Kind<u8>;` gives another name to, without its arguments: `a::Kind`.
+/// Empty for any other item, and where the right side is no path (`type P = &Kind`).
+std::string_view rust_aliased(TSNode item, std::string_view source);
 
 /// FileFacts::macro_blocks and macro_names: each block that calls a macro where an
 /// item may stand, as a statement, with the name when that may write no item: a known

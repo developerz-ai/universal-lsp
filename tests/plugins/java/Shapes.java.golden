@@ -188,6 +188,7 @@ Shapes.java:Circle -extends[resolved]-> Shapes.java:Shape
 Shapes.java:Circle.Circle -references[resolved]-> Shapes.java:Point
 Shapes.java:Circle.Circle -references[resolved]-> Shapes.java:Store
 Shapes.java:Circle.Circle -writes[resolved]-> Shapes.java:Circle.store
+Shapes.java:Circle.area -overrides[resolved]-> Shapes.java:Shape.area
 Shapes.java:Circle.compareTo -references[resolved]-> Shapes.java:Shape
 Shapes.java:Circle.store -references[resolved]-> Shapes.java:Point
 Shapes.java:Circle.store -references[resolved]-> Shapes.java:Store
@@ -209,4 +210,5 @@ Shapes.java:Shape -references[resolved]-> Shapes.java:Square
 Shapes.java:Square -extends[resolved]-> Shapes.java:Shape
 Shapes.java:Square -extends[resolved]-> Shapes.java:Store
 Shapes.java:Square -references[resolved]-> Shapes.java:Shape
+Shapes.java:Square.area -overrides[resolved]-> Shapes.java:Shape.area
 Shapes.java:Square.compareTo -references[resolved]-> Shapes.java:Shape

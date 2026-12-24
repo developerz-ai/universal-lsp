@@ -96,8 +96,8 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         nodes.push_back(snap.row_node(row));
     }
     constexpr std::size_t uses_wanted = 20;
-    const auto zeroes =
-        indexer::unproven_zeroes(snap, nodes, true, detail::name_scan(env, uses_wanted));
+    const auto open = indexer::open_uses(snap, nodes, true, detail::name_scan(env, uses_wanted),
+                                         indexer::beside_parses);
     analysis::index::DocReader doc_heads(snap.symbols());
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto row = rows[i];
@@ -131,9 +131,12 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             uncertain(n_callees, all_callees) + ", other relations: " +
             std::to_string(rel.incoming.size() + rel.outgoing.size() - all_callers - all_callees) +
             "\n";
-        if (const auto zero = std::ranges::find(zeroes, node, &indexer::Unproven::node);
-            zero != zeroes.end()) {
-            f.body += "unexplained: " + render::unexplained(snap, zero->uses) + "\n";
+        if (const auto uses = std::ranges::find(open, node, &indexer::Unproven::node);
+            uses != open.end()) {
+            const auto lines =
+                render::open_lines(snap, *uses, {.guesses = render::guesses_shown(open)});
+            f.body += lines;
+            remaining -= std::min(remaining, lines.size()); // the source is what gives way
         }
         f.body += history.describe(indexer::symbol_handle(snap, row), v.path, "");
         f.body += indexer::describe_mentions(docs.rows[i], "");

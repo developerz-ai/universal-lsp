@@ -101,6 +101,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
         }
         if (structured) {
             const auto note = field(c, r->annotation);
+            bool typed_by_default = false;
             TermId annotated = kNoId;
             if (!ts_node_is_null(note)) {
                 annotated = annotation(note, depth + 1);
@@ -130,7 +131,11 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
                     flows(v, p, value, "default");
                 } else {
                     equal(p, v, value, "default");
+                    typed_by_default = rules_.closed_classes; // TypeScript `r = new Repo()`
                 }
+            }
+            if (annotated == kNoId && !typed_by_default) {
+                solver_.open_parameter(p);
             }
             const bool optional = r->optional || !ts_node_is_null(field(c, r->value));
             for (std::size_t i = 0; i < names.size(); ++i) {
@@ -165,6 +170,8 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
             const auto said = documented(function, "param", depth, text(c));
             if (said != kNoId) {
                 equal(p, said, c, "parameter");
+            } else {
+                solver_.open_parameter(p);
             }
             declare(
                 text(c),

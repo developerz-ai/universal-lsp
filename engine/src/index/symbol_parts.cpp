@@ -336,6 +336,13 @@ bool SymbolParts::as_last(Row row) {
            (!traits(row).declarable() || says_part(row) == says_part(last_));
 }
 
+const analysis::extract::FileFacts& SymbolParts::facts(std::uint32_t file) {
+    if (facts_.second == nullptr || facts_.first != file) {
+        facts_ = {file, snap_.files()[file]->extracted->full()};
+    }
+    return *facts_.second;
+}
+
 const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& called) {
     if (as_last(row)) {
         return family_;

@@ -6,9 +6,11 @@
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/scan_progress.hpp"
 #include "index/file_text.hpp"
 #include "index/files_ahead.hpp"
 #include "index/known_words.hpp"
+#include "index/name_pages.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -139,10 +141,24 @@ bool may_hand_out_otherwise(std::string_view text, std::string_view group) {
                [&](std::string_view word) { return text.find(word) != std::string_view::npos; });
 }
 
+/// The languages whose files are read for a name: a style sheet's for a class or an id, even
+/// one of a page's own `<style>`.
+std::string_view group_of(const NameSubject& subject) {
+    return speech(subject.page_name == PageName::none ? std::string_view(subject.language) : "css");
+}
+
 /// Whether `file` can spell a name of the languages `group`.
 bool can_spell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
     const auto& record = *snap.files()[file];
-    return !record.is_config() && speech(record.language()) == group;
+    return !record.is_config() &&
+           (speech(record.language()) == group || uses_names_of(record.language(), group));
+}
+
+/// Whether the code words of `file` say that it has no name of `group`: what stands in a
+/// string of a program is not among them.
+bool words_tell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
+    const auto language = snap.files()[file]->language();
+    return speech(language) == group || words_are_whole(language);
 }
 
 /// The files a scan did not read, or not to their end.
@@ -228,6 +244,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     std::set<const void*> families;
     const auto files = static_cast<std::uint32_t>(snap.files().size());
     ParseBudget budget(scan.most_parsed);
+    ResumedScan resumed(snap, nodes, scan);
     std::map<std::string_view, std::size_t> all; // the files of a group
     const auto files_of = [&](std::string_view group) {
         const auto [it, fresh] = all.try_emplace(group, 0);
@@ -241,6 +258,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         if (row == kNoIndex) {
             continue;
         }
+        through_bases(snap, nodes[i], out[i]);
         if (scan.expired && scan.expired()) {
             out[i].complete = false; // nothing was looked for
             out[i].unread = files_of(speech(snap.symbols().language(row)));
@@ -248,7 +266,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         }
         subjects[i].emplace(snap, nodes[i], lists, parts);
         first[i] = families.insert(&subjects[i]->parts()).second;
-        groups[speech(subjects[i]->language)].push_back(i);
+        groups[group_of(*subjects[i])].push_back(i);
     }
     for (const auto& [group, members] : groups) {
         std::vector<Wanted> wanted;
@@ -264,8 +282,11 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::vector<std::string_view> spelled;
         std::ranges::transform(wanted, std::back_inserter(spelled), &Wanted::name);
         KnownWords known(snap, scan, std::move(spelled));
+        const auto may_have_one = [&](std::uint32_t file) {
+            return !words_tell(snap, file, group) || known.may_have_one(file);
+        };
         const auto reads = [&](std::uint32_t file) {
-            return can_spell(snap, file, group) && known.may_have_one(file);
+            return can_spell(snap, file, group) && may_have_one(file);
         };
         std::size_t active = members.size();
         bool stopped = false;
@@ -287,7 +308,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 late(file);
                 continue; // the last round
             }
-            if (!known.may_have_one(file)) {
+            if (!may_have_one(file)) {
                 continue;
             }
             ahead.before(file, snap, reads);
@@ -296,6 +317,10 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 continue; // it names nothing any more
             }
             const std::string_view text = held.view();
+            if (resumed.knows(file, text, out.front())) {
+                continue;
+            }
+            resumed.enter(out.front());
             analysis::parse::TimeLimit limit(kNamesTime);
             Lines lines(text);
             std::optional<FileNames> names; // read only when a word is found
@@ -343,6 +368,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             };
             if (!occurrences(text, wanted, words, found) || stopped) {
                 late(file);
+            } else if (names && active != 0 && !analysis::parse::TimeLimit::reached()) {
+                resumed.leave(file, text, out.front());
             }
         }
         for (; stopped && file < files; ++file) {
@@ -397,38 +424,6 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
 
 NameUses unexplained_uses(const IndexSnapshot& snap, std::uint32_t node, const NameScan& scan) {
     return std::move(unexplained_uses(snap, std::span(&node, 1), scan).front());
-}
-
-ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node) {
-    ProvenUses out;
-    for (const QueryEdge& e : uses_of(snap, node)) {
-        if (is_dependency(e.kind) && certain(e) && e.node != node) {
-            ++(analysis::graph::is_call(e.kind) ? out.calls : out.others);
-        }
-    }
-    return out;
-}
-
-std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
-                                      std::span<const std::uint32_t> nodes, bool calls_only,
-                                      const NameScan& scan) {
-    std::vector<std::uint32_t> zero;
-    for (const auto node : nodes) {
-        if (snap.graph().ref(node).row == kNoIndex) {
-            continue; // a file is imported, not named
-        }
-        const ProvenUses proven = proven_uses(snap, node);
-        if (calls_only ? proven.calls == 0 : proven.none()) {
-            zero.push_back(node);
-        }
-    }
-    auto uses = unexplained_uses(snap, zero, scan);
-    std::vector<Unproven> out;
-    out.reserve(zero.size());
-    for (std::size_t i = 0; i < zero.size(); ++i) {
-        out.push_back({zero[i], std::move(uses[i])});
-    }
-    return out;
 }
 
 } // namespace ulsp::indexer

@@ -6,7 +6,12 @@
 
 #include "analysis/index/symbol_table.hpp"
 
+#include <string_view>
+
 namespace ulsp::analysis::index {
+
+/// A language to be read, not run: Markdown.
+bool is_document(std::string_view language) noexcept;
 
 /// A definition of a document: a Markdown heading, or code in one of its fences.
 bool in_document(const SymbolTable& table, Row row) noexcept;

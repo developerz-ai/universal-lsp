@@ -21,8 +21,8 @@ enum class Start : std::uint8_t { extracted, restored };
 /// Facts as the engine's cache gives them (indexer::Extracted).
 class CachedFacts final : public resolve::FactsSource {
 public:
-    explicit CachedFacts(extract::FileFacts facts)
-        : full_(std::make_shared<const extract::FileFacts>(std::move(facts))), surface_(*full_) {
+    explicit CachedFacts(std::shared_ptr<const extract::FileFacts> facts)
+        : full_(std::move(facts)), surface_(*full_) {
         resolve::reduce_to_surface(surface_);
     }
 
@@ -38,7 +38,8 @@ private:
 /// `g`, settled from `files`, saved and restored as the engine does it (LiveIndex::restore):
 /// build files first, then sources in path order, their ids rewritten to that order.
 inline std::unique_ptr<graph::CodeGraph> restored(const graph::CodeGraph& g,
-                                                  const std::map<std::string, std::string>& files) {
+                                                  const std::map<std::string, std::string>& files,
+                                                  ExtractedFiles& extracted) {
     const auto& resolver = g.resolver();
     auto out = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
     std::map<resolve::FileId, resolve::FileId> ids;
@@ -71,9 +72,10 @@ inline std::unique_ptr<graph::CodeGraph> restored(const graph::CodeGraph& g,
         for (std::uint32_t d = 0; d < resolver.surface(*file).defs.size(); ++d) {
             defs.push_back(g.materializer().node({*file, d}));
         }
-        out->restore(path,
-                     std::make_shared<const CachedFacts>(extract(detect(path, text)->id(), text)),
-                     std::move(resolution), g.materializer().node({*file, extract::kNone}), defs);
+        out->restore(
+            path,
+            std::make_shared<const CachedFacts>(extracted.of(path, text, *detect(path, text))),
+            std::move(resolution), g.materializer().node({*file, extract::kNone}), defs);
     }
     for (const auto& [file, id] : ids) {
         out->restore_edges(id);

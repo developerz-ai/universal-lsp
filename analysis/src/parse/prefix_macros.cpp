@@ -1,6 +1,7 @@
 #include "analysis/parse/prefix_macros.hpp"
 
 #include "analysis/grammars.hpp"
+#include "c_tokens.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,8 +11,6 @@
 
 namespace ulsp::analysis::parse {
 namespace {
-
-using Text = std::string_view;
 
 /// No type comes before one of these: a word that does is a macro.
 constexpr auto kStarts = std::to_array<Text>(
@@ -27,140 +26,15 @@ constexpr auto kPrefixes = std::to_array<Text>({"consteval", "constexpr", "const
                                                 "extern", "friend", "inline", "static", "virtual"});
 static_assert(std::ranges::is_sorted(kPrefixes), "searched by halves");
 
+/// What the declaration of a function goes on with behind its parameters.
+constexpr auto kSuffixes = std::to_array<Text>(
+    {"const", "final", "noexcept", "override", "requires", "throw", "try", "volatile"});
+static_assert(std::ranges::is_sorted(kSuffixes), "searched by halves");
+
 template <std::size_t N>
 bool among(const std::array<Text, N>& words, Text word) {
     return std::ranges::binary_search(words, word);
 }
-
-bool word_char(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
-           static_cast<unsigned char>(c) >= 0x80;
-}
-
-struct Token {
-    MacroSpan at;
-    Text text; // empty: the end of the text
-    bool word = false;
-    bool first = false; // after a directive: nothing before it is its line's
-};
-
-/// `FMT_API`: three characters or more, capitals, digits and `_`, a capital first.
-bool capitals(const Token& t) {
-    return t.word && t.text.size() >= 3 && t.text[0] >= 'A' && t.text[0] <= 'Z' &&
-           std::ranges::all_of(t.text, [](char c) {
-               return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-           });
-}
-
-/// The tokens of C-family text: comments, directives and literals' insides left out.
-class Tokens {
-public:
-    explicit Tokens(Text source) : source_(source) {}
-
-    Token next() {
-        bool directive = skip();
-        const auto begin = at_;
-        if (at_ >= source_.size()) {
-            return {.at = {begin, begin}, .text = {}, .word = false, .first = directive};
-        }
-        const char c = source_[at_];
-        const bool number = c >= '0' && c <= '9';
-        if (number) {
-            digits();
-        } else if (word_char(c)) {
-            while (at_ < source_.size() && word_char(source_[at_])) {
-                ++at_;
-            }
-            if (at_ < source_.size() && source_[at_] == '"' && source_[at_ - 1] == 'R') {
-                raw_string();
-                return {.at = {begin, at_}, .text = "\"", .word = false, .first = directive};
-            }
-        } else if (c == '"' || c == '\'') {
-            literal(c);
-            return {.at = {begin, at_}, .text = "\"", .word = false, .first = directive};
-        } else {
-            at_ += source_.substr(at_).starts_with("::") ? 2U : 1U;
-        }
-        return {.at = {begin, at_},
-                .text = source_.substr(begin, at_ - begin),
-                .word = !number && word_char(c),
-                .first = directive};
-    }
-
-private:
-    /// To the next token; true when a directive was passed, or this is the start.
-    bool skip() {
-        bool directive = at_ == 0;
-        while (at_ < source_.size()) {
-            const auto rest = source_.substr(at_);
-            if (rest[0] == '\n') {
-                line_ = true;
-                ++at_;
-            } else if (rest[0] == ' ' || rest[0] == '\t' || rest[0] == '\r' || rest[0] == '\\') {
-                ++at_;
-            } else if (rest.starts_with("//")) {
-                to_line_end();
-            } else if (rest.starts_with("/*")) {
-                const auto end = rest.find("*/", 2);
-                at_ = end == Text::npos ? size() : at_ + static_cast<std::uint32_t>(end) + 2;
-            } else if (rest[0] == '#' && line_) {
-                to_line_end();
-                directive = true;
-            } else {
-                break;
-            }
-        }
-        line_ = false;
-        return directive;
-    }
-
-    /// A number, `1'000` and `0x1.8p3` too.
-    void digits() {
-        while (at_ < source_.size() && (word_char(source_[at_]) || source_[at_] == '.' ||
-                                        (source_[at_] == '\'' && at_ + 1 < source_.size() &&
-                                         word_char(source_[at_ + 1])))) {
-            ++at_;
-        }
-    }
-
-    void to_line_end() {
-        while (at_ < source_.size() && source_[at_] != '\n') {
-            const auto rest = source_.substr(at_);
-            if (rest.starts_with("/*")) { // a comment carries a directive on
-                const auto end = rest.find("*/", 2);
-                at_ = end == Text::npos ? size() : at_ + static_cast<std::uint32_t>(end) + 2;
-                continue;
-            }
-            at_ += rest.starts_with("\\\n") ? 2U : rest.starts_with("\\\r\n") ? 3U : 1U;
-        }
-        at_ = std::min(at_, size());
-    }
-
-    void literal(char quote) {
-        ++at_;
-        while (at_ < source_.size() && source_[at_] != quote && source_[at_] != '\n') {
-            at_ += source_[at_] == '\\' ? 2U : 1U;
-        }
-        at_ = std::min(at_ + 1, size());
-    }
-
-    void raw_string() {
-        const auto open = source_.find('(', at_);
-        if (open == Text::npos || open - at_ > 17) {
-            literal('"');
-            return;
-        }
-        const auto close = ")" + std::string(source_.substr(at_ + 1, open - at_ - 1)) + "\"";
-        const auto end = source_.find(close, open);
-        at_ = end == Text::npos ? size() : static_cast<std::uint32_t>(end + close.size());
-    }
-
-    std::uint32_t size() const { return static_cast<std::uint32_t>(source_.size()); }
-
-    Text source_;
-    std::uint32_t at_ = 0;
-    bool line_ = true;
-};
 
 /// What a `{` opens.
 enum class Block : std::uint8_t {
@@ -180,8 +54,21 @@ public:
     std::vector<MacroSpan> run() {
         for (; !ahead(0).text.empty(); step()) {
             const auto t = ahead(0);
+            if (t.at.begin < passed_) {
+                continue; // of a call the parser is not shown
+            }
             if (t.first && block() != Block::value && parentheses_ == 0) {
                 start(); // a directive ends whatever a macro before it was
+            }
+            if (at_start_ && parentheses_ == 0 && capitals(t) && ahead(1).text == "(") {
+                if (in_class() && !around(t.text) && stands_alone(t, ahead(1).at.begin)) {
+                    passed_ = call(ahead(1).at.begin).end;
+                    out_.push_back({t.at.begin, passed_, MacroSpan::Kind::call});
+                    continue; // the declaration still starts
+                }
+                if (quoted_head()) {
+                    texts(ahead(1).at.begin);
+                }
             }
             if (typed_by_capitals()) {
                 see(t);
@@ -201,10 +88,20 @@ public:
 private:
     struct Open {
         Block block;
-        Text name; // of a class
+        Text name; // of a class, or a namespace
+        bool type; // a class
+    };
+
+    /// `( ... )`, and the two tokens behind it.
+    struct Call {
+        std::uint32_t end = 0; // 0: it does not close, or no arguments are in it
+        Token after;
+        Token then;
     };
 
     Block block() const { return open_.empty() ? Block::declarations : open_.back().block; }
+
+    bool in_class() const { return !open_.empty() && open_.back().type; }
 
     /// The token `i` after the one looked at.
     const Token& ahead(std::size_t i) const { return read_[(at_ + i) % read_.size()]; }
@@ -223,7 +120,7 @@ private:
     }
 
     /// Whether the name in capitals at ahead(0) is no part of the declaration's grammar.
-    bool is_macro() const {
+    bool is_macro() {
         const auto& next = ahead(1);
         if (!key_.empty() && !called_ && !based_) { // `class API X {`, `struct API X : Y {`
             const auto after = ahead(2).text;
@@ -247,8 +144,98 @@ private:
         if (!next.word) {
             return false;
         }
+        if (in_class() && capitals(next) && ahead(2).text == "(" && !around(next.text) &&
+            stands_alone(next, ahead(2).at.begin)) {
+            return true; // `Q_OBJECT` above `Q_PROPERTY(...)`
+        }
         return among(kStarts, next.text) ||
                declares(next.text == "const" || next.text == "volatile" ? 2 : 1);
+    }
+
+    /// The one that opens at `at`.
+    Call call(std::uint32_t at) const {
+        auto rest = tokens_.from(at);
+        int depth = 0;
+        for (auto t = rest.next(); !t.text.empty(); t = rest.next()) {
+            if (t.text == "{" || t.text == "}" || t.text == ";") {
+                break; // so no text is read twice: what is asked about starts behind one
+            }
+            depth += t.text == "(" ? 1 : t.text == ")" ? -1 : 0;
+            if (depth == 0) {
+                Call out{.end = t.at.end, .after = rest.next(), .then = {}};
+                out.then = rest.next();
+                return out;
+            }
+        }
+        return {};
+    }
+
+    /// `name(...)` in a class, its `(` at `open`, is no declaration and has no `;`:
+    /// `Q_PROPERTY(int size READ size)`, `DEPRECATED("use g") void f();`. Of several in a
+    /// row, what is behind the last says it of all.
+    bool stands_alone(const Token& name, std::uint32_t open) {
+        if (name.at.begin < row_end_) {
+            return row_alone_;
+        }
+        row_end_ = name.at.begin + 1;
+        auto c = call(open);
+        while (c.end != 0 && capitals(c.after) && c.then.text == "(" && !around(c.after.text)) {
+            row_end_ = c.after.at.begin + 1;
+            c = call(c.then.at.begin);
+        }
+        const auto& after = c.after;
+        const bool ends = after.text.empty() || after.first || after.text == "}" ||
+                          after.text == "~" || around(after.text);
+        const bool declares = after.word && !among(kSuffixes, after.text) &&
+                              (among(kStarts, after.text) || c.then.word || c.then.text == "*" ||
+                               c.then.text == "&" || c.then.text == "<" || c.then.text == "::");
+        row_alone_ = c.end != 0 && (ends || declares);
+        return row_alone_;
+    }
+
+    /// `TEST_CASE("reads a frame") {`, `SECTION("empty") {`, `TEST_CASE_FIXTURE(Fix, "x") {`:
+    /// the head of a function, but for a text among its parameters.
+    bool quoted_head() const {
+        std::size_t i = 2;
+        while (i + 2 < read_.size() && ahead(i).word && ahead(i + 1).text == "::") {
+            i += 2;
+        }
+        const bool second = i + 2 < read_.size() && ahead(i).word && ahead(i + 1).text == ",";
+        return ahead(second ? i + 2 : i).text == "\"" && call(ahead(1).at.begin).after.text == "{";
+    }
+
+    /// Of the arguments that open at `at`, those that name no type, each with a comma beside
+    /// it: a list of the others is left.
+    void texts(std::uint32_t at) {
+        auto rest = tokens_.from(at);
+        auto separator = rest.next(); // the `(`, then each `,`
+        bool comma = false;           // in front of the item, where the parser still sees it
+        for (int depth = 1; depth > 0;) {
+            const auto before = separator.at.begin;
+            MacroSpan item{separator.at.end, separator.at.end, MacroSpan::Kind::text};
+            bool type = true;
+            int angles = 0;
+            for (separator = rest.next(); !separator.text.empty(); separator = rest.next()) {
+                const auto word = separator.text;
+                depth += word == "(" ? 1 : word == ")" ? -1 : 0;
+                if (depth == 0 || (word == "," && depth == 1 && angles <= 0)) {
+                    break;
+                }
+                angles += word == "<" ? 1 : word == ">" ? -1 : 0;
+                type = type && (separator.word || angles > 0 || word == ">" || word == "::" ||
+                                word == "*" || word == "&");
+                item.end = separator.at.end;
+            }
+            const bool more = depth > 0;
+            if (type) {
+                comma = more;
+                continue;
+            }
+            item.begin = comma ? before : item.begin;
+            item.end = more && !comma ? separator.at.end : item.end;
+            out_.push_back(item);
+            comma = comma && more;
+        }
     }
 
     /// `LONG WINAPI f(int)`: a type, and how the function is called after it. Before a
@@ -382,7 +369,8 @@ private:
             block = previous_ == "=" || previous_ == "," || previous_ == "return" ? Block::value
                                                                                   : Block::body;
         }
-        open_.push_back({.block = block, .name = name});
+        open_.push_back(
+            {.block = block, .name = name, .type = !name.empty() && key_ != "namespace"});
         if (!name.empty()) {
             ++classes_[name];
         }
@@ -402,6 +390,10 @@ private:
     std::vector<Open> open_;
     std::unordered_map<Text, std::uint32_t> classes_; // how many of a name are open
     std::vector<int> held_;                           // the open parentheses around each block
+    std::uint32_t passed_ = 0;                        // the end of the call last left out
+    // What stands_alone() last said, and of the calls up to where.
+    std::uint32_t row_end_ = 0;
+    bool row_alone_ = false;
     Text previous_;
     Text key_;  // `class`, `struct`, ... of the declaration
     Text name_; // the last word after it

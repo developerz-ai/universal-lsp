@@ -164,6 +164,33 @@ bool rust_exported(TSNode item, std::string_view source) {
     });
 }
 
+Span rust_item_block(TSNode item, TSNode owner) {
+    for (auto up = parse::parent_of(item); !ts_node_is_null(up) && !ts_node_eq(up, owner);
+         up = parse::parent_of(up)) {
+        if (std::string_view(ts_node_type(up)) == "block") {
+            return {ts_node_start_byte(up), ts_node_end_byte(up)};
+        }
+    }
+    return {};
+}
+
+std::string_view rust_aliased(TSNode item, std::string_view source) {
+    if (type_of(item) != "type_item") {
+        return {};
+    }
+    auto target = ts_node_child_by_field_name(item, "type", 4);
+    if (!ts_node_is_null(target) && type_of(target) == "generic_type") {
+        target = ts_node_child_by_field_name(target, "type", 4);
+    }
+    if (ts_node_is_null(target) ||
+        (type_of(target) != "type_identifier" && type_of(target) != "scoped_type_identifier")) {
+        return {};
+    }
+    const auto path = parse::node_text(target, source);
+    // `<T as Trait>::Item` and `a::<u8>::B` are more than names.
+    return path.find_first_of("<> \t\r\n/") == std::string_view::npos ? path : std::string_view{};
+}
+
 bool rust_conditional(TSNode item, std::string_view source) {
     if (any_attribute(item,
                       [&](TSNode attribute_item) { return removes(attribute_item, source); })) {

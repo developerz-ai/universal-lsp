@@ -184,21 +184,23 @@ error-free tree fails it (rule 1 would no longer be enough).
 
 ### Hostile input
 
-`robustness_test` runs every compiled-in language over empty and one-byte files, bytes that
-are not UTF-8, astral-plane characters anywhere, CRLF and CR, 20 000-deep nesting, 200 KB
-lines, unterminated tokens, truncations and seeded byte mutations of the fixtures. Each
-case must come back within its budget plus a grace, with well-formed facts — every range
-inside the text, every string inside the table and valid UTF-8 when the text is, every row
-index backwards or absent, facts no larger than a multiple of the file — or cancelled.
+`hostile_text_test` runs every compiled-in language over empty and one-byte files, bytes that
+are not UTF-8, astral-plane characters anywhere, CRLF and CR, a 64 KB word in the middle of
+code, truncations and seeded byte mutations of the fixtures. `robustness_test` runs them over
+what nests or repeats without end, on a stack of 320 KiB (448 under ASan): brackets 3 000 deep,
+definitions 500 deep, member chains, unterminated tokens, 50 KB lines. Each case has to end, in
+the processor time a file may take (`parse::kMaxFileTime`, 10 s), with well-formed facts: every
+range inside the text, every string inside the table and valid UTF-8 when the text is, every row
+index backwards or absent, facts no larger than a multiple of the file.
 
-Cancelled is a legitimate answer: tree-sitter's error recovery is superlinear on some
-inputs (20 000 unclosed `def f():` blocks, 200 KB, run for more than a minute in C++,
-JavaScript, TypeScript, Go, Rust, Java, C#, Bash and Lua in a debug build). Nothing in this
-layer can make such a parse finish; the stop token is checked inside the parse and the query
-cursor and both return when asked. The extractor's own passes after them are not
-cancellable, which is why the suite also bounds how long after the stop request a case may
-return. **Nothing gives a file a time budget by itself**: the caller's stop token is the only
-limit (see Gaps). `fuzz_extract` is the open-ended version (`bin/check --deep`, ASan + UBSan).
+So a case is as small as every grammar gets to the end of. tree-sitter's error recovery is
+superlinear on some inputs (20 000 unclosed `def f():` blocks, 200 KB, run for more than a
+minute in C++, JavaScript, TypeScript, Go, Rust, Java, C#, Bash and Lua in a debug build), and
+where a parse was cut short nothing is known of the facts. What matters about the size is kept
+by other means: a small stack for depth, long names for facts that grow with the square of the
+nesting. That a parse nothing can finish stops when it is asked to is a test of its own, and how
+soon it does is counted in `stop_steps_test`. `fuzz_extract` is the open-ended version
+(`bin/check --deep`, ASan + UBSan).
 
 ### Gaps
 
@@ -206,13 +208,8 @@ limit (see Gaps). `fuzz_extract` is the open-ended version (`bin/check --deep`, 
   neither is in this layer's reach today. The locals query is a walk of its own (a fifth of
   a TypeScript extraction) and Tier 3 another. `csharp` with rules is 2.5 times its
   tags-only cost, the widest gap in the table; not looked into.
-- **No time budget per file.** A file tree-sitter cannot recover from in reasonable time
-  occupies its worker until the job's stop token fires. The skip policy catches what is
-  long-lined; 200 KB of unclosed blocks on short lines it does not.
 - **`Collector::finalize` is not cancellable.** It is linear now (the suite bounds it), but a
   stop requested during it is noticed only after.
-- The sanitizer lanes have not run the three new suites yet (no `asan` tree on the box that
-  wrote them).
 - What name resolution still gets wrong, or less certain than it could: [known-limits.md](known-limits.md).
 
 ## Resolution (slice 10)
@@ -370,6 +367,23 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   macro of the name that an `#if` may define, a statement inside `#if`, an include closure past
   `TranslationUnit::kMaxInclusions` — gives candidates, as does a bare name no
   included file shows.
+- **The type a C++ path leads through** is a use of it: `Store` of `Store::open()`, `Store::kMax`
+  and `int Store::size() {`, an enum's and an alias's too. A namespace is none, and where a class
+  and a namespace have the name, the class is certain only when the path leads to it
+  (`CppLookup::leads_to`).
+- **A path through a type alias** (`resolve/cpp_aliases.cpp`): `K::Fire` with `using K = Kind;`
+  is `Kind::Fire`, looked up where the alias is written; one in a function counts to the end of
+  its block. An alias of a template with a specialization gives a candidate.
+- **Argument-dependent lookup** (`resolve/cpp_associated.cpp`): the namespaces of the arguments'
+  types, their bases, what an alias stands for, the arguments a template is given and those its
+  parameters default to (`Box<>` with `template <class V = N::T> struct Box`). An argument whose
+  type is not told may be of any namespace: the function in view is certain only when no other
+  namespace shows one that takes the call. Of two that take it, both are candidates.
+- **Namespaces a macro opens** (`resolve/cpp_opened.cpp`): a file is read without what its macros
+  stand for ([ADR 0029](../architecture/decisions/0029-macros-before-a-declaration-are-blanked.md)),
+  so what stands between `LIB_BEGIN` and `LIB_END` is filed as if in no namespace, and its
+  qualified name lacks `lib::`. The `#define` says which namespaces the macro opens
+  (`NamespaceAliases`), so `lib::f` finds the `f` behind a use of it, and no other `f`.
 - **C++ overloads** (`resolve/cpp_overloads.cpp`): of several functions, those
   that take as many arguments as the call passes stay, defaults and variadics
   counted (`CppArity`); one left is certain. Types are not compared: two that
@@ -378,6 +392,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
   a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+- **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
+  `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
+  what another scope defines, where no ordinary lookup finds it. A friend with a body is defined
+  there. `rename` lists a friend declaration as a place it cannot prove.
 - **C++ receivers** (`extract/cpp_types.hpp`, `resolve/cpp_receivers.cpp`):
   `s_.parts().front().f()` is kept as that expression, a local variable replaced
   by what it was declared or initialized with. The resolver follows it step by
@@ -396,13 +414,14 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `std::forward<S>(v)`, `std::move<S&>(v)`, `std::as_const<S>(v)` are an `S`.
   `std` is the standard library's only where no nearer namespace or alias is
   called that; a member of such a value is the library's and gets no candidates.
-  `class X;` is indexed too: a member is looked for in the one definition with a
-  body.
+  `class X;` is indexed too, and is the one definition with a body (below).
 - **C/C++ declaration and definition** (`resolve/cpp_entities.cpp`,
   [ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
   functions that share the qualified name, the linkage and the parameter types as
   spelled are one entity when exactly one has a body, and so are `extern int x;` and
-  `int x = 0;`. Parameter names, defaults,
+  `int x = 0;`, `class X;` and `class X {`. A use of a class lands on the one that is
+  written out, wherever that is; of two (two programs, two platforms) each is a candidate.
+  Parameter names, defaults,
   attributes and export macros do not count; a member's `const` and `&` do. The
   call is certain and lands on what its file has: its own definition, else the
   declaration. The definition's file owns a `defines` edge to each declaration,
@@ -416,13 +435,31 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   unless one that is not here or that may not have run (`include M if x`) stands before it.
   `super` is a call of the method it is written in, answered by the ancestors after that class;
   in a module, by those after it in what includes it. `extend` orders a class's own methods the
-  same way.
+  same way. A class is opened again anywhere (`FileRecord::mixed_into`): all its bodies in one file
+  are one; what another file mixes in, or `C.prepend(M)` does, may not be loaded with it, so its
+  method and the class's are candidates.
 - **Ruby calls on self** (`resolve/ruby_methods.cpp`): the class around the call and its ancestors
   answer, never the class that one is nested in. In a module, every class that includes it is asked:
   one common method is certain, several or a missing one give candidates, and so does a method the
-  module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
-  for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
-  calls `level=`.
+  module has itself when an includer overrides it. Where a class has a `def self.call` and a
+  `def call`, the receiver says which is meant (`RubyLookup::ask`): `Rec.call` and a bare call in a
+  `def self.f` the first, `Rec.new.call` and one in a `def f` the second. `Request.load` is certain
+  for `def self.load` and for what `module_function` or `extend self` exposes, not for an instance
+  method. `x.level = v` calls `level=`.
+- <a id="what-overrides-what"></a>**What overrides what** (`resolve/overrides.cpp`, an `overrides`
+  edge from a method to the nearest one of its name on each way up its class's bases, 64 deep at
+  most). In Python, Ruby, PHP, Dart, GDScript and JavaScript a class has one method of a name, so a
+  proven base is proof. In Java, C#, Kotlin, Swift and C++ the parameters have to be the same types,
+  each as its own file names it (`Defs::parameters`, C++'s `CppArity`): other types are no
+  override, a type parameter or an alias leaves a `heuristic` edge, unless `override` is written,
+  every base is known and one method can be meant. A Rust method overrides the item of the trait its
+  `impl` is of. A Go type overrides an interface's methods where it has all of them, embedded ones
+  too, with the same types by package (`resolve/go_interfaces.cpp`). Private, `final` and static
+  methods and constructors override nothing where the language says so. Of any other language the
+  edge is `heuristic`, but where the word `override` proves it.
+- **Python's `super().f()`** (`resolve/python_super.cpp`) is the first class behind the one it is
+  written in that has `f`, in Python's order (C3), of that class and of every class built on it with
+  several bases: one method from all of them is certain, two are candidates.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
   around a reference does not hold is looked for in the ancestors of the class around it (included
   modules before the superclass, as `RubyLookup::member` orders them), then at the top level, for a bare
@@ -661,6 +698,7 @@ has the design; the files:
 | `types/extensions` · `receiver_methods`            | What a member read gives when the type has no such member; methods declared outside it  |
 | `types/hoist`                                      | The names a block declares, known before it is read                                     |
 | `types/solver` · `members` · `calls` · `wakeup`    | Worklist unification, occurs check, budget; waiting constraints, each woken on a change |
+| `types/doubts`                                     | What rests on a value nothing typed has no type: marks, after the solver is done        |
 | `types/rules`                                      | One row per node type, from each plugin's `types`                                       |
 | `types/parts`                                      | What a row's `name`, `value`, ... select: a field, or a path of child types and tokens  |
 | `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables, generics      |

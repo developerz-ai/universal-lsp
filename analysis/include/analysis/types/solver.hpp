@@ -23,6 +23,7 @@
 #define ULSP_ANALYSIS_TYPES_SOLVER_HPP
 
 #include "analysis/types/constraint.hpp"
+#include "analysis/types/doubts.hpp"
 #include "analysis/types/term.hpp"
 #include "analysis/types/wakeup.hpp"
 
@@ -196,6 +197,16 @@ public:
     /// nothing else moves, so the member's type they copy is complete.
     void finish();
 
+    Doubts& doubts() noexcept { return doubts_; }
+
+    void open_parameter(TermId parameter); // Doubts::open
+    void declare_member(TermId slot);      // Doubts::declared
+
+    /// After finish(): marks every variable whose type rests on a value nothing typed
+    /// (doubts.cpp). zonk() gives none for it, but a primitive, which has no member here.
+    void find_doubts();
+    bool doubtful(TermId t) const;
+
     // Let-generalization.
     std::uint32_t level() const noexcept { return level_; }
 
@@ -347,6 +358,14 @@ private:
     /// What only the end of the file decides: every waiting constraint again.
     void wake_parked();
     void drop_queues();
+    // doubts.cpp
+    /// `a` and `b` are one parameter of two functions that are one value.
+    void same_parameter(TermId a, TermId b);
+    bool spread_doubt(std::uint32_t index); // true when it marked a variable
+    bool doubt(TermId t);
+    bool gives_doubt(const Constraint& c); // in the called function's own body
+    /// `value`, written to a member that holds `slot`, says nothing else of it.
+    bool agrees(TermId value, TermId slot);
     // members.cpp
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
@@ -425,6 +444,7 @@ private:
     std::vector<std::uint32_t> equalities_;
 
     Wakeup wakeup_;
+    Doubts doubts_;
     /// Poisoned roots: one term per shape the class met, sorted by before(). A class
     /// may meet thousands (a parameter of thousands of overloads).
     FlatMap<VarId, std::vector<TermId>> shapes_;

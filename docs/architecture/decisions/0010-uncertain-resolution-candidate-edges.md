@@ -25,7 +25,8 @@
 - Every node/edge carries provenance: `resolved` · `name_unique` · `heuristic` ·
   `synthesized`.
 - Queries (MCP, CLI, LSP) **default to certain edges** and report the uncertain
-  count alongside (`+K candidates`). Candidates are included only on request.
+  count alongside (`+K candidates`). Candidates are followed only on request, and listed
+  without one where nothing is certain ([amendment](#amendment-2026-12-24)).
 - Write tools refuse on candidates: `rename` with candidates > 0 refuses unless
   `allow_heuristic` is set, or `keep` lists them
   ([0028](0028-a-zero-is-checked-against-the-text.md)).
@@ -50,3 +51,13 @@
   query differs, and goldens cannot pin a float. A separate kind is a clean filter.
 - **Uncapped candidates.** 100 classes each with `run()` give 10⁴ edges per call
   site; that is the quadratic blow-up being replaced.
+
+## Amendment, 2026-12-24
+
+"0 callers, +3 uncertain (--allow-heuristic lists them)" was read as "nobody calls it": 5 of the
+11 imperfect answers when ulsp was compared with codegraph. A symbol that no certain edge
+reaches has its candidates listed under the zero, each marked with what it is short of proven
+by, twenty in an answer (`indexer::guessed_uses`, `render::open_lines`). In every answer that
+reports such a zero: `relations`, `impact`, `symbol`, `trace`. The zero stays a zero: the counts,
+`callers`, the walk and the exit code are of certain edges, `allow_heuristic` still decides
+whether a guess is followed, and beside one proven caller the guesses are a count.

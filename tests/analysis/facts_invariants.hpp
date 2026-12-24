@@ -81,7 +81,7 @@ struct FactsChecker {
         // A column only some languages fill is absent or has a cell per row: the
         // cache refuses anything between.
         for (const auto rows :
-             {f.defs.block.size(), f.defs.static_parameters.size(), f.defs.receiver.size()}) {
+             {f.defs.block.size(), f.defs.parameters.size(), f.defs.receiver.size()}) {
             EXPECT_TRUE(rows == 0 || rows == f.defs.size()) << rows << " of " << f.defs.size();
         }
         for (std::uint32_t d = 0; d < f.defs.size(); ++d) {

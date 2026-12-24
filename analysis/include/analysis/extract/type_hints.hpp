@@ -33,6 +33,17 @@ inline constexpr std::string_view kCaseLabel = "?case";
 /// The receiver of a Python `self.side` in a class that assigns it and has a base: the
 /// `side` a base here declares, or the instance's own, and no other class's.
 inline constexpr std::string_view kOwnAttribute = "?own";
+/// The receiver of a keyword that runs a constructor from another one: `super(1)`, C#'s
+/// `: base(1)`; `: this(1)`. How many arguments it gives follows, `?super/1`, unless a
+/// spread one hides it.
+inline constexpr std::string_view kBaseConstructor = "?super";
+inline constexpr std::string_view kOwnConstructor = "?this";
+
+/// Whether `receiver` is one of those two.
+constexpr bool runs_constructor(std::string_view receiver) noexcept {
+    return receiver.starts_with(kBaseConstructor) || receiver.starts_with(kOwnConstructor);
+}
+
 /// The receiver type of a member whose owner the type does not decide: a C++ `#if`
 /// gives the value two, a Kotlin `T?` may take an extension instead.
 inline constexpr std::string_view kUndecided = "?";
@@ -42,8 +53,9 @@ inline constexpr std::string_view kSelfType = "self";
 /// the enum of that tag, the three being one name space. `node` alone is the typedef.
 inline constexpr std::string_view kTag = "struct:";
 
-/// In front of a type a C function declares: `local:run.node` is the `struct node` that is
-/// written in `run`, by its qualified name. Tier 3 alone tells it from the file's.
+/// In front of a type declared in a class, a function or a namespace: `local:run.node` is C's
+/// `struct node` that is written in `run`, `local:A.Store` Java's `Store` in the body of `A`,
+/// by its qualified name. Tier 3 alone tells it from the file's.
 inline constexpr std::string_view kLocalType = "local:";
 /// In front of a type of the file, where a function of it declares one of that name too:
 /// `file:struct:node`. With neither mark it is what the name means where it stands.

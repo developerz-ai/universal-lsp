@@ -147,7 +147,7 @@ return {
       { node = "directly_assignable_expression", role = "transparent" },
       { node = "parameter", role = "parameter", name = "name", annotation = ":", value = "default_value" },
       { node = "lambda_parameter", role = "parameter", name = "name", annotation = ":" },
-      { node = "for_statement", role = "declares", name = "item", value = "collection", body = "statements" },
+      { node = "for_statement", role = "declares", name = "item", object = "collection", body = "statements" },
       -- `if let a = x, let b = y { }`: each what follows its `=`, never nil, in
       -- force in the block; `guard`'s after it.
       { node = "if_statement", role = "declares", name = "bound_identifier", present = "condition", body = "statements" },

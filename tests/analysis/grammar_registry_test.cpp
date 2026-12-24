@@ -83,6 +83,7 @@ const std::map<std::string_view, std::string_view>& snippets() {
         {"haskell",
          "module Greeter where\n\ngreet :: String -> String\ngreet name = \"hi \" ++ name\n"},
         {"hcl", "variable \"region\" {\n  default = \"eu-west-1\"\n}\n"},
+        {"heex", "<Layouts.app flash={@flash}><p id=\"total\">{@total}</p></Layouts.app>\n"},
         {"html", "<main id=\"orders\"><p class=\"total\">0</p></main>\n"},
         {"julia", "function greet(name)\n    return \"hi \" * name\nend\n"},
         {"kotlin", "class Greeter {\n    fun greet(name: String): String = \"hi $name\"\n}\n"},

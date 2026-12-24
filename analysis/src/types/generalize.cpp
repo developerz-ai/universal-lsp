@@ -100,7 +100,9 @@ TermId Solver::instantiate(const Scheme& scheme) {
     for (const auto q : scheme.quantified) {
         fresh.emplace(q, store_.fresh_var(level_));
     }
-    return instantiate_at(scheme.body, fresh, 0);
+    const auto made = instantiate_at(scheme.body, fresh, 0);
+    doubts_.generalized.emplace(made, scheme.body);
+    return made;
 }
 
 TermId Solver::method(std::span<const TermId> params, TermId result,
@@ -137,7 +139,11 @@ TermId Solver::zonk_at(TermId t, int depth) {
     if (exhausted_ || depth > kMaxDepth) {
         return store_.unknown();
     }
+    const bool guessed = doubtful(t);
     t = store_.shallow(t);
+    if (guessed && store_.term(t).kind != TermKind::prim) {
+        return store_.unknown();
+    }
     if (const auto it = zonked_.find(t); it != zonked_.end()) {
         return it->second;
     }

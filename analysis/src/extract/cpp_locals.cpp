@@ -107,6 +107,10 @@ void CppLocals::bind_arguments(FileFacts& facts, Interner& intern) const {
                     type = doubtful(names_[n], arguments_[a].at, cpp) ? "?" : names_[n].type;
                     return true;
                 });
+                around(type, arguments_[a].at, [&](std::uint32_t n) {
+                    type = names_[n].value == "=" ? "?" : type; // `T t` in a template of `T`
+                    return true;
+                });
             }
             unknown = unknown || type == "?";
             if (known_call && !type.empty() && type != "?") {

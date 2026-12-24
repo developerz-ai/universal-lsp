@@ -15,6 +15,7 @@ add_library(ulsp_analysis
     src/extract/collector.cpp
     src/extract/collector_defs.cpp
     src/extract/collector_imports.cpp
+    src/extract/collector_attributes.cpp
     src/extract/collector_locals.cpp
     src/extract/collector_refs.cpp
     src/extract/cpp_access.cpp
@@ -23,6 +24,8 @@ add_library(ulsp_analysis
     src/extract/cpp_given.cpp
     src/extract/cpp_locals.cpp
     src/extract/cpp_macro_bodies.cpp
+    src/extract/cpp_macro_use.cpp
+    src/extract/cpp_type_defaults.cpp
     src/extract/cpp_preprocessor.cpp
     src/extract/cpp_regions.cpp
     src/extract/cpp_receivers.cpp
@@ -36,6 +39,7 @@ add_library(ulsp_analysis
     src/extract/route_routers.cpp
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
+    src/extract/constructors.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
     src/extract/doc_comments.cpp
@@ -55,6 +59,7 @@ add_library(ulsp_analysis
     src/extract/rust_macro_names.cpp
     src/extract/rust_path_refs.cpp
     src/extract/rust_tokens.cpp
+    src/extract/signatures.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
@@ -72,6 +77,7 @@ add_library(ulsp_analysis
     src/index/symbol_table.cpp
     src/parse/extraction_query.cpp
     src/parse/extractor_version.cpp
+    src/parse/format_names.cpp
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp
@@ -93,6 +99,7 @@ add_library(ulsp_analysis
     src/parse/time_limit.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
+    src/resolve/constructors.cpp
     src/resolve/cpp_declarations.cpp
     src/resolve/cpp_directives.cpp
     src/resolve/cpp_answers.cpp
@@ -105,12 +112,16 @@ add_library(ulsp_analysis
     src/resolve/cpp_macros.cpp
     src/resolve/c_scopes.cpp
     src/resolve/cpp_names.cpp
+    src/resolve/cpp_opened.cpp
+    src/resolve/cpp_aliases.cpp
+    src/resolve/cpp_associated.cpp
     src/resolve/cpp_overloads.cpp
     src/resolve/cpp_bases.cpp
     src/resolve/cpp_receivers.cpp
     src/resolve/cpp_standard.cpp
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
+    src/resolve/go_interfaces.cpp
     src/resolve/imported_names.cpp
     src/resolve/imports.cpp
     src/resolve/imports_csharp.cpp
@@ -137,7 +148,10 @@ add_library(ulsp_analysis
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp
     src/resolve/module_names.cpp
+    src/resolve/override_rules.cpp
+    src/resolve/overrides.cpp
     src/resolve/proven_bases.cpp
+    src/resolve/python_super.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
     src/resolve/reexports.cpp
@@ -185,6 +199,7 @@ add_library(ulsp_analysis
     src/types/declarators.cpp
     src/types/diagnostics.cpp
     src/types/doc_types.cpp
+    src/types/doubts.cpp
     src/types/expressions.cpp
     src/types/extensions.cpp
     src/types/generalize.cpp

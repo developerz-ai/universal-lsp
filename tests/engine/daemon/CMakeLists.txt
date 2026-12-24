@@ -2,7 +2,8 @@
 # in-process, then the `ulsp` binary as processes — daemon, shims, runners.
 ulsp_add_test(engine_daemon_local_stream_test
     SOURCES local_stream_test.cpp stream_connection_test.cpp
-    LINK    ulsp::daemon vendor::asio)
+    LINK    ulsp::daemon vendor::asio
+    ISOLATED "its tests set XDG_RUNTIME_DIR and the descriptor limit")
 target_include_directories(engine_daemon_local_stream_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_daemon_handler_failure_test
@@ -20,7 +21,8 @@ target_include_directories(engine_daemon_cache_sweeper_test PRIVATE ${PROJECT_SO
 ulsp_add_test(engine_daemon_server_test
     SOURCES server_test.cpp
     LINK    ulsp::daemon vendor::asio
-    LABELS  integration concurrency)
+    LABELS  integration concurrency
+    ISOLATED "its tests raise SIGTERM and set the thread limit")
 target_include_directories(engine_daemon_server_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_daemon_units_test
@@ -31,7 +33,8 @@ ulsp_add_test(engine_daemon_units_test
 if(NOT WIN32)
     ulsp_add_test(engine_daemon_service_test
         SOURCES service_test.cpp
-        LINK    ulsp::daemon vendor::asio)
+        LINK    ulsp::daemon vendor::asio
+        ISOLATED "its tests set the environment")
     target_compile_definitions(engine_daemon_service_test PRIVATE ULSP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     target_include_directories(engine_daemon_service_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 endif()

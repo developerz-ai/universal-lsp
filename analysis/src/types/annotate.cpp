@@ -3,6 +3,9 @@
 #include "analysis/parse/ts_handles.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::types {
@@ -199,36 +202,74 @@ void reference_subscripts(const FileTypes& types, extract::FileFacts& facts, Com
     }
 }
 
-/// C: the types functions declare.
-struct LocalTypes {
-    /// By where their names stand; none of a function that declares two of one name, which
-    /// kLocalType cannot tell apart.
-    FlatMap<std::uint32_t, std::uint32_t> at;
-    /// As a hint names them (kFileType).
-    StringMap<bool> names;
-};
-
-LocalTypes local_types(const extract::FileFacts& facts) {
-    LocalTypes out;
-    const auto& defs = facts.defs;
-    StringMap<std::uint32_t> named;
-    for (std::uint32_t d = 0; facts.language == "c" && d < defs.size(); ++d) {
-        if (defs.parent[d] == extract::kNone || !extract::names_type(defs.kind[d])) {
-            continue;
-        }
-        const std::string name(facts.str(defs.name[d]));
-        out.names.emplace(name, true);
-        out.names.emplace(std::string(extract::kTag) + name, true);
-        const auto [same, first] =
-            named.try_emplace(std::string(facts.str(defs.qualified_name[d])), d);
-        if (first) {
-            out.at.emplace(defs.name_range[d].bytes.begin, d);
-        } else {
-            out.at.erase(defs.name_range[same->second].bytes.begin);
+/// The types declared in a class, a function or a namespace.
+class LocalTypes {
+public:
+    LocalTypes(const TypeRules& rules, const extract::FileFacts& facts) : facts_(facts) {
+        const bool c = facts.language == "c";
+        const auto& defs = facts.defs;
+        StringMap<std::uint32_t> named;
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            if (defs.parent[d] == extract::kNone || !extract::names_type(defs.kind[d])) {
+                continue;
+            }
+            const std::string name(facts.str(defs.name[d]));
+            // Ruby's names say their module. A class of a C# or PHP namespace is the file's.
+            const auto parent = defs.parent[d];
+            if (c ||
+                (rules.nested_types.empty() && defs.kind[parent] != extract::DefKind::module)) {
+                const auto around = c ? kEverywhere : defs.range[parent].bytes;
+                hide(name, around);
+                hide(std::string(extract::kTag) + name, around);
+            }
+            const auto [same, first] =
+                named.try_emplace(std::string(facts.str(defs.qualified_name[d])), d);
+            if (first) {
+                at_.emplace(defs.name_range[d].bytes.begin, d);
+            } else {
+                at_.erase(defs.name_range[same->second].bytes.begin);
+            }
         }
     }
-    return out;
-}
+
+    /// The hint for a type that one of these is; empty for any other, and where a
+    /// definition declares two of one name, which kLocalType cannot tell apart.
+    std::string hint(const FileTypes& types, TermId type) const {
+        const auto local = at_.find(types.declared_at(type));
+        return local == at_.end()
+                   ? std::string{}
+                   : std::string(extract::kLocalType) +
+                         std::string(facts_.str(facts_.defs.qualified_name[local->second]));
+    }
+
+    /// `hint`, whose first name is that of a type no scope declares, for a lookup from byte
+    /// `at`: the file's (kFileType) where one of these has the name.
+    std::string seen_from(std::uint32_t at, std::string hint) const {
+        const auto hides = hides_.find(std::string_view(hint).substr(0, hint.find(' ')));
+        bool hidden = false;
+        if (hides != hides_.end()) {
+            const auto after =
+                std::ranges::upper_bound(hides->second, at, {}, &extract::Span::begin);
+            hidden = after != hides->second.begin() && at < std::prev(after)->end;
+        }
+        return hidden ? std::string(extract::kFileType) + hint : hint;
+    }
+
+private:
+    static constexpr extract::Span kEverywhere{.begin = 0, .end = extract::kNone};
+
+    /// Definitions come in document order, one inside another or after it: the outermost stay.
+    void hide(const std::string& name, extract::Span around) {
+        auto& spans = hides_[name];
+        if (spans.empty() || around.begin >= spans.back().end) {
+            spans.push_back(around);
+        }
+    }
+
+    const extract::FileFacts& facts_;
+    FlatMap<std::uint32_t, std::uint32_t> at_; // by where their names stand
+    StringMap<std::vector<extract::Span>> hides_;
+};
 
 } // namespace
 
@@ -261,15 +302,11 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         return ref;
     };
     auto& refs = facts.refs;
-    const auto locals = local_types(facts);
-    // `hint` starts with the name of a type of the file.
-    const auto of_file = [&](const std::string& hint) {
-        return locals.names.contains(std::string_view(hint).substr(0, hint.find(' ')))
-                   ? std::string(extract::kFileType) + hint
-                   : hint;
-    };
+    const LocalTypes locals(types.rules(), facts);
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.receiver[r].length == 0 || refs.receiver_is_path[r] != 0) {
+        if (refs.receiver[r].length == 0 || refs.receiver_is_path[r] != 0 ||
+            (refs.context[r] == extract::RefContext::inherit &&
+             refs.receiver_type[r].length != 0)) { // what Ruby's `C.include(Web::M)` is made into
             continue;
         }
         const auto it = receivers.find(key(refs.range[r].bytes));
@@ -281,23 +318,24 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         if (it == receivers.end() || types.null_answers(it->second->type)) {
             continue;
         }
-        if (const auto name = types.nominal_name(it->second->type); !name.empty()) {
-            refs.receiver_type[r] = add(of_file(name));
-            refs.receiver_via[r] = extract::TypeVia::type;
-        } else if (const auto local = locals.at.find(types.declared_at(it->second->type));
-                   local != locals.at.end()) {
-            const auto whole = facts.str(facts.defs.qualified_name[local->second]);
-            refs.receiver_type[r] = add(std::string(extract::kLocalType) + std::string(whole));
-            refs.receiver_via[r] = extract::TypeVia::type;
-        } else if (const auto callee = types.external_callee(it->second->type); !callee.empty()) {
-            refs.receiver_type[r] = add(callee);
-            refs.receiver_via[r] = extract::TypeVia::call_result;
-        } else if (const auto path = types.foreign_path(it->second->type); !path.empty()) {
-            refs.receiver_type[r] = add(of_file(path));
-            refs.receiver_via[r] = extract::TypeVia::member_path;
+        const auto at = refs.range[r].bytes.begin;
+        const auto say = [&](const std::string& hint, extract::TypeVia via) {
+            refs.receiver_type[r] = add(hint);
+            refs.receiver_via[r] = via;
+        };
+        const auto type = it->second->type;
+        if (auto name = types.nominal_name(type); !name.empty()) {
+            say(locals.seen_from(at, std::move(name)), extract::TypeVia::type);
+        } else if (const auto local = locals.hint(types, type); !local.empty()) {
+            say(local, extract::TypeVia::type);
+        } else if (const auto callee = types.external_callee(type); !callee.empty()) {
+            say(std::string(callee), extract::TypeVia::call_result);
+        } else if (auto path = types.foreign_path(type); !path.empty()) {
+            say(locals.seen_from(at, std::move(path)), extract::TypeVia::member_path);
         }
     }
     auto& d = facts.defs;
+    const bool c = facts.language == "c";
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
         if (it == defs.end() || types.null_answers(it->second->type)) {
@@ -306,12 +344,21 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         // A constant is made once, by the class whose body writes it, as an enum's member is.
         const bool once =
             d.kind[i] == extract::DefKind::constant || d.kind[i] == extract::DefKind::enum_member;
-        if (types.is_self(it->second->type) && !once) {
+        const auto type = it->second->type;
+        // C's column says a typedef's struct as it is spelled.
+        const auto seen = [&](std::string hint) {
+            return c ? hint : locals.seen_from(d.name_range[i].bytes.begin, std::move(hint));
+        };
+        if (types.is_self(type) && !once) {
             d.type[i] = add(extract::kSelfType);
-        } else if (const auto name = types.nominal_name(it->second->type); !name.empty()) {
-            d.type[i] = add(name);
-        } else if (const auto path = types.foreign_path(it->second->type); !path.empty()) {
-            d.type[i] = add(path); // another file's members: the resolver walks them
+        } else if (auto name = types.nominal_name(type); !name.empty()) {
+            d.type[i] = add(seen(std::move(name)));
+        } else if (const auto local = c ? std::string{} : locals.hint(types, type);
+                   !local.empty()) {
+            d.type[i] = add(local);
+        } else if (auto path = types.foreign_path(type); !path.empty()) {
+            // Another file's members: the resolver walks them.
+            d.type[i] = add(seen(std::move(path)));
         }
     }
     const auto shadowed = shadowed_values(types.rules(), facts);

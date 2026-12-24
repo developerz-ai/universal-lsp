@@ -23,7 +23,8 @@ if(ULSP_COUNT_STEPS)
     ulsp_count_steps(engine_steps_test ulsp_index src/index/symbol_diff.cpp src/lsp/highlight.cpp
         src/index/callers.cpp src/index/impact.cpp src/index/name_places.cpp
         src/index/name_subject.cpp src/index/name_types.cpp src/index/name_uses.cpp
-        src/index/name_verdict.cpp src/index/query_graph.cpp src/index/reference_sites.cpp
+        src/index/name_verdict.cpp src/index/open_uses.cpp src/index/override_uses.cpp
+        src/index/query_graph.cpp src/index/reference_sites.cpp
         src/index/site_meanings.cpp src/index/symbol_parts.cpp
         src/mcp/tools/explore_blast.cpp src/mcp/tools/explore_sites.cpp)
     ulsp_count_steps(engine_steps_test ulsp_analysis

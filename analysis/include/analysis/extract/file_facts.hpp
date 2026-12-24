@@ -49,15 +49,21 @@ struct Defs {
     /// nominal name the file spells, a path through other files' members
     /// (TypeVia::member_path's), or kSelfType; empty when unknown.
     std::vector<StrRef> type;
-    /// Erased Java static method parameters. Absent for other languages.
-    std::vector<StrRef> static_parameters;
+    /// What tells a definition from another of its name by how it is called. A method's
+    /// parameter types as spelled, `(int,String)`: Java (erased), C#, Kotlin, Swift with its
+    /// labels, Go with its results behind them. Of a Rust method how it takes `self`, `(&self)`.
+    /// In Java, C# and Kotlin, of a constructor how many arguments it takes (`1-2`, `1-` with no
+    /// most), of a type the same of the one its head declares, of a Java enum's constant how
+    /// many it passes. Empty when that is not plainly said; absent when it is for all.
+    std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
     /// in no block but the function's body; absent when every one is.
     std::vector<Span> block;
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
     /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's
-    /// `#[path]` names (modifier::relocated). Else empty; absent when all are.
+    /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
+    /// of `impl Load for Store`. Else empty; absent when all are.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }
@@ -72,9 +78,14 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
 }
 
 /// How a Ruby class has a base: as its superclass (and any other language's base), or a
-/// module by one of the calls that add one.
-enum class Mixin : std::uint8_t { none, included, prepended, extended };
+/// module by one of the calls that add one. The last two are its singleton class's: `extend
+/// M`, and `prepend M` in `class << self`, which is asked before the class's own methods.
+enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_first };
 inline constexpr std::uint8_t kMixinListed = 1U << 7U;
+
+constexpr bool of_singleton_class(Mixin mixin) noexcept {
+    return mixin == Mixin::extended || mixin == Mixin::extended_first;
+}
 
 struct Refs {
     std::vector<RefContext> context;
@@ -96,7 +107,8 @@ struct Refs {
     /// "any type with an m".
     std::vector<std::uint8_t> receiver_is_path;
     /// Tier 3: the receiver's type when the type engine proved it, read as
-    /// `receiver_via` says; empty / none otherwise.
+    /// `receiver_via` says; empty / none otherwise. On a base with no enclosing definition:
+    /// the Ruby constant `C.prepend(M)` gives it to, via none.
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
     /// 1 for a base the class may not have: an `include` its body runs under a
@@ -304,9 +316,21 @@ struct FileFacts {
         return defs.receiver.empty() ? std::string_view{} : str(defs.receiver[def]);
     }
 
-    std::string_view static_parameters(std::uint32_t def) const {
-        return defs.static_parameters.empty() ? std::string_view{}
-                                              : str(defs.static_parameters[def]);
+    /// Defs::parameters of `def`, whichever it says; empty when it is not told.
+    std::string_view called_with(std::uint32_t def) const {
+        return defs.parameters.empty() ? std::string_view{} : str(defs.parameters[def]);
+    }
+
+    /// The types of a method's parameters, in brackets.
+    std::string_view parameters_of(std::uint32_t def) const {
+        const auto said = called_with(def);
+        return said.starts_with('(') ? said : std::string_view{};
+    }
+
+    /// How many arguments a constructor takes, or an enum's constant passes.
+    std::string_view arguments_of(std::uint32_t def) const {
+        const auto said = called_with(def);
+        return said.starts_with('(') ? std::string_view{} : said;
     }
 
     /// The language of what is at byte `at`: its snippet's, or the file's own.

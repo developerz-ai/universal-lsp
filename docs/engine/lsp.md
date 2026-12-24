@@ -120,7 +120,7 @@ one that no other client uses is unloaded after the grace period.
 | L5   | `documentLink`                                              | each import whose target file the index resolved                                                                                                                                                                                                                                               |
 | L5   | `codeLens`                                                  | `N references` on functions, methods, classes, interfaces and types                                                                                                                                                                                                                            |
 
-A C or C++ function declared in a header and defined once is one symbol
+A C or C++ function, or a C++ class, declared in a header and defined once is one symbol
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
 `definition` gives both places, `references`, `callHierarchy` and `codeLens` answer
 the same from either, and `rename` edits both.

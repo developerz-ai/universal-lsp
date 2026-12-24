@@ -34,7 +34,8 @@ analysis::extract::Span identifier_in(std::string_view text, analysis::extract::
 }
 
 bool is_dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
+    return kind != EdgeKind::contains && kind != EdgeKind::co_changes &&
+           kind != EdgeKind::defines && kind != EdgeKind::overrides;
 }
 
 std::optional<ParameterRef> keyword_parameter(const IndexSnapshot& snap, std::uint32_t file,

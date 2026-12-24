@@ -199,8 +199,11 @@ void Generator::parameter_properties(TSNode m, const NodeRule& r, Sym klass, Ter
         }
         const auto* nr = rule(name);
         if (modified && nr != nullptr && nr->role == Role::identifier) {
-            equal(slot(solver_, klass, store_.intern(text(name)), false), params[i], name,
-                  "class.parameter");
+            const auto s = slot(solver_, klass, store_.intern(text(name)), false);
+            equal(s, params[i], name, "class.parameter");
+            if (!ts_node_is_null(field(list[i], pr->annotation))) {
+                solver_.declare_member(s);
+            }
         }
     }
 }
@@ -212,6 +215,10 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
         const auto declared = said != kNoId ? said : annotation(note, depth + 1);
         equal(slot, absent && !rules_.nullish.empty() ? or_null(declared) : declared, note,
               "class.field");
+    }
+    // `store = new Store()` declares a `Store` where a class lists its members.
+    if (annotated || (rules_.closed_classes && !ts_node_is_null(value))) {
+        solver_.declare_member(slot);
     }
     if (!ts_node_is_null(value)) {
         const auto v = expr(value, depth + 1);

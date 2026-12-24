@@ -278,7 +278,9 @@ void Generator::visit(TSNode n, int depth) {
     }
     switch (r->role) {
     case Role::binding:
-        (void)binding(n, *r, depth);
+        if (!required_module(n, *r)) {
+            (void)binding(n, *r, depth);
+        }
         return;
     case Role::sequence:
     case Role::branch:

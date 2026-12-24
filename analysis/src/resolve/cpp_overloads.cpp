@@ -2,6 +2,7 @@
 // takes as many arguments as the call passes.
 #include "cpp_lookup.hpp"
 #include "lookup.hpp"
+#include "overrides.hpp"
 
 #include <algorithm>
 #include <map>
@@ -35,6 +36,21 @@ bool fits(Takes t, std::uint8_t passed) {
 }
 
 } // namespace
+
+Tri cpp_same_parameters(const extract::FileFacts& own, std::uint32_t def,
+                        const extract::FileFacts& base, std::uint32_t overridden) {
+    const auto mine = takes(own, def);
+    const auto its = takes(base, overridden);
+    if (!mine || !its || mine->parameters == extract::kUnknownParameters ||
+        its->parameters == extract::kUnknownParameters) {
+        return Tri::maybe;
+    }
+    if (mine->parameters == its->parameters) {
+        return Tri::yes;
+    }
+    // `const std::string&` may be `Name const&`; with no parameters only a `const` differs.
+    return mine->most != its->most || mine->most == 0 ? Tri::no : Tri::maybe;
+}
 
 bool Lookup::takes_arguments(SymRef target) {
     if (!passed_) {
@@ -103,17 +119,20 @@ std::vector<SymRef> Lookup::cpp_independent(SymRef cls, std::string_view name,
 
 bool Lookup::base_may_have(SymRef cls, Sid name, bool bare) {
     Asked<bool> asked;
-    return base_may_have(cls, name, bare, 0, asked);
+    return base_may_have(cls, name, bare, asked);
 }
 
-bool Lookup::base_may_have(SymRef cls, Sid name, bool bare, int depth, Asked<bool>& asked) {
-    constexpr int max_bases = 4;
+bool Lookup::base_may_have(SymRef cls, Sid name, bool bare, Asked<bool>& asked) {
     const auto& record = rec(cls.file);
     const auto bases = record.bases.find(cls.def);
-    if (bases.empty() || depth > max_bases) {
+    if (bases.empty()) {
         return false;
     }
-    return once(asked, cls, depth, [&] {
+    return once(asked, cls, false, [&] {
+        const OpenClass open(ws_.classes_open);
+        if (open.too_deep()) {
+            return true; // not asked: it may
+        }
         Lookup there(ws_, cls.file, record.surface(), consulted_, stems_);
         return std::ranges::any_of(bases, [&](BaseRow ref) {
             ws_.candidates_examined.step();
@@ -122,7 +141,7 @@ bool Lookup::base_may_have(SymRef cls, Sid name, bool bare, int depth, Asked<boo
                 return false;
             }
             if (const auto base = there.proven_base(ref)) {
-                return *base != cls && base_may_have(*base, name, false, depth + 1, asked);
+                return *base != cls && base_may_have(*base, name, false, asked);
             }
             const auto spelled = written.name;
             consult(spelled);
@@ -176,24 +195,6 @@ void CppLookup::add_definitions(CppFound& found) const {
 /// that name and those parameters than this file has shows overloads (by
 /// their template's head): they stay. With no parameter there is nothing to
 /// overload, only to declare again.
-std::vector<SymRef> CppLookup::in_some_namespace(std::string_view name, const From& at) const {
-    std::vector<SymRef> out;
-    const auto all = ws_.names.by_name(ws_.strings.intern(name));
-    if (all.size() > std::size_t{4} * kCandidateCap) {
-        return out;
-    }
-    for (const auto& e : all) {
-        ++ws_.candidates_examined;
-        const auto& facts = rec(e.ref.file).surface();
-        if (e.family == rec(root_).family && extract::callable(e.kind) &&
-            resolve::in_namespace(facts, e.ref.def) && lookup_.takes_arguments(e.ref) &&
-            shown(e.ref.file, facts.defs.name_range[e.ref.def].bytes.end, at)) {
-            out.push_back(e.ref);
-        }
-    }
-    return out;
-}
-
 void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
     const auto own = [&](SymRef t) { return t.file == root_; };
     if (targets.size() < 2 || std::ranges::none_of(targets, own)) {

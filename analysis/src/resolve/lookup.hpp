@@ -43,6 +43,7 @@ namespace ulsp::analysis::resolve {
 
 class CppLookup;
 class RubyLookup;
+class PythonSuper;
 
 class Lookup {
 public:
@@ -90,13 +91,14 @@ private:
     /// (cpp_lookup.hpp); there, what the name alone suggests.
     Outcome chain(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
     // cpp_answers.cpp
-    /// No file here defines, imports by using or hides `name` (`push_back`,
-    /// `EXPECT_EQ`): no C++ scope can have it.
+    /// No file here defines, imports by using or hides `name`: no C++ scope can have it.
     bool cpp_unheard(Sid name) const;
+    Workspace::CppCalled cpp_called(Sid name) const;
+    /// `io` of `io::f()` is the class `target`, no nearer namespace.
+    bool cpp_leads(std::uint32_t ref, SymRef target);
     bool cpp_plain(std::uint32_t function);
     bool cpp_undeclared_in(std::uint32_t function, Sid name) const;
-    /// A name, the function around the use, and what it is used as.
-    /// and the arguments a call passes (kAnyArity: unknown).
+    /// A name, the function around, what it is used as, what a call passes (kAnyArity: unknown).
     using CppQuestion = std::tuple<Sid, std::uint32_t, extract::RefContext, std::uint8_t, bool>;
     Outcome cpp_bare(std::string_view text, extract::RefContext context, std::uint32_t enclosing,
                      std::uint32_t call);
@@ -127,11 +129,11 @@ private:
     std::optional<extract::MacroArgument>
     cpp_hands(const extract::FileFacts& facts, std::uint32_t row, std::uint32_t index, int depth);
     // cpp_bare.cpp
-    /// Reference `ref`, in the body of a `#define`: it is looked up where the macro is
-    /// used, of which only what no scope there changes is known.
+    /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
     Outcome cpp_macro_body(std::uint32_t ref);
     CppLookup& cpp();
     RubyLookup& ruby();
+    PythonSuper& python_super();
     // cpp_overloads.cpp
     /// The C++ call being resolved can mean `target`, by the number of its
     /// arguments; true when either count is unknown or `target` is no function.
@@ -147,7 +149,7 @@ private:
     /// has a member `name`: a bare `name` in `cls` may be that one.
     /// `bare`: not the bases a template's parameter decides (Refs::guarded).
     bool base_may_have(SymRef cls, Sid name, bool bare);
-    bool base_may_have(SymRef cls, Sid name, bool bare, int depth, Asked<bool>& asked);
+    bool base_may_have(SymRef cls, Sid name, bool bare, Asked<bool>& asked);
     /// `found`, what a bare `name` in class template `cls` is by its bases, without what
     /// only a base that a parameter decides has.
     std::vector<SymRef> cpp_independent(SymRef cls, std::string_view name,
@@ -158,10 +160,10 @@ private:
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
     bool java_static_import_visible(SymRef member) const;
-    /// variable_receivers.cpp, Java and Kotlin: a variable named `text` may be in scope at
-    /// `enclosing` beside this file's own bindings (an inherited field, a Java static
-    /// import): the name is read as it, never as a class of that name.
+    /// variable_receivers.cpp, Java and Kotlin: a variable `text` may be in scope at `enclosing`
+    /// beside this file's own bindings (an inherited field, a Java static import): not a class.
     bool variable_named(std::string_view text, std::uint32_t enclosing);
+    bool held_in_function(std::string_view name, std::uint32_t enclosing); // as a value there
     std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
                                             std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
@@ -186,6 +188,9 @@ private:
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false,
                    std::uint32_t enclosing = extract::kNone);
+    /// The members of the name, but for those of `owner`: `super.f()` is none of its own.
+    Outcome global_past(SymRef owner, Sid name, extract::RefContext context,
+                        std::uint32_t enclosing);
     // imports_elixir.cpp
     /// `text` is how Elixir spells a module.
     bool elixir_module_name(std::string_view text) const;
@@ -204,8 +209,7 @@ private:
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
                       std::uint32_t depth, std::vector<std::pair<FileId, Sid>>& visited,
                       Workspace::ExportWalk& out);
-    /// This file's answer depends on the files a statement (file << 32 | import)
-    /// of another names.
+    /// This file's answer depends on the files statement (file << 32 | import) names.
     void follow(std::uint64_t statement);
 
     FlatMap<CppQuestion, Outcome> cpp_answers_;
@@ -290,19 +294,9 @@ private:
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth, bool static_only = false);
 
+    /// What `base`, one of `parent_count`, gives is what Python finds first.
     bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
-                               std::span<const SymRef> inherited) const {
-        if (language == "python" && parent_count > 1) {
-            // A later direct base can precede a grandparent in Python's C3 order.
-            for (const auto member : inherited) {
-                if (member.file != base.file ||
-                    rec(member.file).surface().defs.parent[member.def] != base.def) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
+                               std::span<const SymRef> inherited) const;
 
     /// nullopt means an unresolved base could supply the member.
     std::optional<std::vector<SymRef>> find_member(SymRef owner, std::string_view name,
@@ -315,7 +309,7 @@ private:
                                        extract::RefContext context, bool static_only);
     void remove_shadowed_java_imports(std::span<const SymRef> named,
                                       std::vector<SymRef>& on_demand);
-    bool same_java_parameters(SymRef derived, SymRef inherited);
+    Tri same_java_parameters(SymRef derived, SymRef inherited);
     /// The class a `self`/`this` inside `enclosing` means: a class-like
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).
@@ -325,15 +319,13 @@ private:
     /// receiver (`receivers.implicit_self`), and in Ruby only in the innermost
     /// class. TypeScript's `name` in a method is never its class's `name`.
     bool bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing);
-    /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do:
-    /// inside each class-like scope enclosing `enclosing`, innermost first,
-    /// then at the top level (`cache::f` in `ulsp::cli` finds `ulsp::cache::f`).
+    /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do: in each class-like
+    /// scope around `enclosing`, then at the top (`cache::f` in `ulsp::cli`: `ulsp::cache::f`).
     /// PHP `Shop\Store`: a class (`Shop\Store::m`), else a namespace (`Shop\Store\f`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
 
-    /// `o` without free functions where a value's member is never one
-    /// (FileRecord::members_only).
+    /// `o` without free functions where members_only says a value's member is never one.
     Outcome members(Outcome o) const;
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
@@ -364,6 +356,8 @@ private:
     /// Member `name` of `item`, which import `row` takes from its module.
     Outcome item_member(std::uint32_t row, std::string_view item, std::string_view name,
                         extract::RefContext context);
+    /// Member `name` of what `value`, a variable of another module, holds; none: not proven.
+    Outcome held_member(const Outcome& value, std::string_view name, extract::RefContext context);
     /// The imports binding `name` that `enclosing` sees: those of the innermost
     /// scope that has one, kept in `held`.
     std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,
@@ -372,14 +366,13 @@ private:
     std::uint32_t place(std::uint32_t enclosing) const;
     // cpp_receivers.cpp, cpp_bases.cpp
     struct CppValue;
-    /// Member `name` of what `expression` (extract/cpp_types.hpp) gives; kind
-    /// `none` when its class is not proven.
+    /// Member `name` of what `expression` (extract/cpp_types.hpp) gives; none: class unproven.
     Outcome cpp_typed(std::string_view expression, std::string_view name,
                       extract::RefContext context, std::uint32_t enclosing);
     std::optional<CppValue> cpp_base(std::string_view base, std::uint32_t enclosing);
     std::optional<CppValue> cpp_step(const CppValue& on, std::string_view step);
     std::optional<CppValue> cpp_field(SymRef cls, std::string_view name);
-    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name, int depth,
+    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name,
                                       Asked<std::optional<CppValue>>& asked);
     std::optional<CppValue> cpp_value_of(std::span<const SymRef> targets, bool call);
     std::vector<SymRef> cpp_members(SymRef cls, std::string_view name, extract::RefContext context,
@@ -395,17 +388,17 @@ private:
     struct CppSupplyAsked;
     using CppSupplied = std::shared_ptr<const CppMembers>;
     CppSupplied cpp_supplied(SymRef cls, std::string_view name, extract::RefContext context,
-                             int depth, CppSupplyAsked& asked);
+                             CppSupplyAsked& asked);
     bool cpp_free_address();
     bool cpp_plain_address(SymRef cls);
-    bool cpp_plain_address(SymRef cls, int depth, Asked<bool>& asked);
+    bool cpp_plain_address(SymRef cls, Asked<bool>& asked);
     bool cpp_standard(const CppValue& value);
     /// `std`, named at `at` in `file`, is the standard library's namespace.
     bool cpp_std_at(FileId file, std::uint32_t at, std::uint32_t enclosing);
     bool cpp_specialized(std::string_view whole);
     bool cpp_hidden_head(std::string_view path);
     CppValue cpp_unaliased(CppValue value);
-    bool cpp_alias(SymRef def) const;
+    std::optional<CppName> cpp_alias(SymRef def) const; // its row of CppFacts::hidden
     /// The alias hidden name `e` is, is a definition too, found as one.
     bool cpp_alias_row(const CppName& e) const;
     SymRef cpp_definition(SymRef cls) const;
@@ -433,11 +426,15 @@ private:
     Outcome rust_path(std::string_view path, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
     Outcome rust_outcome(RustFound found) const;
+    /// What `type K = Kind;` stands for; `type` itself when it is no alias of the workspace's.
+    SymRef rust_unaliased(SymRef type);
     /// The members `name` of every type a candidate `types` may be: candidates.
     Outcome rust_members_of_any(const Outcome& types, std::string_view name,
                                 extract::RefContext context);
     /// `member` is of an `impl` for `type`, not for one called the same.
     bool rust_impl_of(SymRef member, SymRef type);
+    /// Of one type's methods of a name, its own and not a trait's, where rustc takes that.
+    void prefer_inherent(std::vector<SymRef>& found) const;
     /// The type the `impl` around definition `def` of this file is for, whose qualified
     /// name is `name`.
     std::optional<SymRef> rust_impl_type(std::uint32_t def, std::string_view name);
@@ -460,13 +457,15 @@ private:
 
     Sid consult(std::string_view text);
 
-    /// A read or write of `text` inside a function declaring a parameter of
-    /// that name: a local binding, never a reference to anything indexed.
+    /// A read or write of `text` in a function with a parameter of that name: no reference.
     bool parameter_bound(std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) const;
 
     friend class CppLookup;
     friend class RubyLookup;
+    friend class PythonSuper;
+    friend class Overrides;
+    friend class Constructors;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -475,12 +474,12 @@ private:
     FileId file_;
     const FileRecord& self_;
     const extract::FileFacts& facts_;
-    /// Byte offset lookups are made from; kNone: the end of the file.
-    std::uint32_t at_ = extract::kNone;
+    std::uint32_t at_ = extract::kNone; // offset looked up from; kNone: the file's end
     /// What the C++ call being resolved passes; empty: no call, or unknown.
     std::optional<std::uint8_t> passed_;
     std::unique_ptr<CppLookup> cpp_;
     std::unique_ptr<RubyLookup> ruby_;
+    std::unique_ptr<PythonSuper> python_super_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.
@@ -489,7 +488,9 @@ private:
     /// The member asked for is a value's: `x.len` is the field, `x.len()` the method.
     bool rust_value_ = false;
     std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
-    /// Definitions whose type is a path, walked one inside another (type_of).
+    /// Definitions whose type leads through others, one inside another (type_of,
+    /// held_member): a few deep, then unknown, never a cycle.
+    static constexpr std::uint8_t kMaxWalks = 4;
     std::uint8_t walks_ = 0;
 };
 

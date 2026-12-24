@@ -1,6 +1,7 @@
 // What one scan for a name may cost, whatever the files hold: an answer waits for it.
 // Without a limit the first two do not end within the time ctest gives them; what the
 // second one finds says that the file was cut short.
+#include "engine/index/scan_progress.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <algorithm>
@@ -83,6 +84,47 @@ TEST_F(NameUses, APlaceIsReadWithoutTheQueriesOfAnExtraction) {
     const auto uses = scan("app/conf.py:run");
     EXPECT_EQ(uses.quoted.size(), 1U) << "app/use.py was not read as syntax";
     EXPECT_FALSE(python->queries_compiled());
+}
+
+// A name that is a common word takes more than one answer to look for.
+TEST_F(NameUses, AScanAskedAgainGoesOnWhereItStopped) {
+    Files files{{"app/box.py", "class Box:\n    def error(self):\n        return 1\n"}};
+    for (int i = 0; i < 20; ++i) {
+        files.emplace_back("app/f" + std::to_string(i) + ".py",
+                           "def f(x):\n    error = 1\n    return error\n\n\n"
+                           "def g(x):\n    return x.error\n\n\nHOOK = 'error'\n");
+    }
+    load(files);
+    const auto box = node("Box.error");
+    const auto all = indexer::unexplained_uses(*snap_, box, {.root = repo()});
+
+    indexer::ScanProgress progress;
+    indexer::NameUses uses;
+    int calls = 0;
+    do {
+        const auto had = progress.files();
+        uses = indexer::unexplained_uses(
+            *snap_, box,
+            {.root = repo(),
+             .expired = [&] { return progress.files() >= had + 3; }, // the time of three files
+             .progress = &progress});
+        ASSERT_TRUE(uses.complete || progress.files() > had) << "after " << calls << " calls";
+    } while (!uses.complete && ++calls < 50);
+    EXPECT_GT(calls, 1);
+    EXPECT_EQ(uses.unexplained, all.unexplained);
+    EXPECT_EQ(uses.quoted, all.quoted);
+
+    // Another question is not answered from this one's files, nor a file that changed.
+    const auto stop_at_once = [] { return true; };
+    EXPECT_FALSE(
+        indexer::unexplained_uses(*snap_, node("app/f1.py:g"),
+                                  {.root = repo(), .expired = stop_at_once, .progress = &progress})
+            .complete);
+    spit(repo() / "app/f3.py", "def f(box):\n    pass\n\n\nprint(Box().error)\n");
+    const auto changed =
+        indexer::unexplained_uses(*snap_, box, {.root = repo(), .progress = &progress});
+    const auto file = snap_->file_index("app/f3.py").value();
+    EXPECT_EQ(std::ranges::count(changed.unexplained, file, &indexer::NameUse::file), 1);
 }
 
 // Changed since it was indexed, to a text that does not parse in a minute.

@@ -247,6 +247,9 @@ public:
     /// made (`receivers.constructors`). Loads no plugin.
     bool constructs(std::string_view name, std::string_view type) const;
 
+    /// What those methods are called; `@type`: as their type is. Loads no plugin.
+    std::span<const std::string> constructors() const noexcept { return constructors_; }
+
     const plugin::CompletionRules& completion() const { return spec().completion; }
 
     const PluginCallbacks& callbacks() const { return spec().callbacks; }

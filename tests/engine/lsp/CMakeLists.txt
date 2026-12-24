@@ -22,7 +22,8 @@ foreach(suite contract header_language locals navigation syntax positions increm
         ULSP_LSP_LOCALS="${CMAKE_CURRENT_SOURCE_DIR}/locals")
 endforeach()
 target_sources(engine_lsp_locals_test PRIVATE
-    lsp_local_rename_test.cpp lsp_type_constant_rename_test.cpp lsp_type_rename_test.cpp)
+    lsp_label_rename_test.cpp lsp_local_rename_test.cpp lsp_type_constant_rename_test.cpp
+    lsp_type_rename_test.cpp)
 target_sources(engine_lsp_navigation_test PRIVATE
     lsp_completion_scope_test.cpp lsp_constructor_test.cpp lsp_hover_docs_test.cpp
     lsp_member_completion_test.cpp lsp_pattern_definition_test.cpp

@@ -2,7 +2,8 @@
 // grouped by file, every uncertain edge tagged with its provenance. Heuristic
 // edges (anything not certain) are counted, walked only with allow_heuristic
 // (ADR 0010); a node no certain route reaches is uncertain, whatever edge
-// reached it.
+// reached it. With nothing certain to list, what is one uncertain edge away is the
+// answer: a count of it beside a zero reads as a zero.
 #include "engine/index/callers.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
@@ -27,6 +28,8 @@ struct Reached {
     indexer::QueryEdge edge;
     /// No route of certain edges reaches it within the depth.
     bool uncertain = false;
+    /// `overrides` goes both ways: this one is overridden, by the one it is reached from.
+    bool base = false;
 };
 
 bool wanted(std::string_view direction, EdgeKind kind) {
@@ -57,15 +60,20 @@ bool claims_unused(std::string_view direction) {
     return direction == "callers" || direction == "references" || direction == "tests";
 }
 
-/// `; 4 other uses (3 reads, 1 references)`: what `callers` leaves out.
+/// `; 4 other uses (3 reads, 1 references); +1 uncertain other use`: what `callers` leaves out.
 std::string other_uses(const indexer::IndexSnapshot& snap, std::uint32_t node) {
     std::map<EdgeKind, std::size_t> kinds;
     std::size_t total = 0;
+    std::size_t guessed = 0;
     for (const auto& e : indexer::uses_of(snap, node)) {
-        if (indexer::is_dependency(e.kind) && !analysis::graph::is_call(e.kind) &&
-            indexer::certain(e)) {
+        if (!indexer::is_dependency(e.kind) || analysis::graph::is_call(e.kind)) {
+            continue;
+        }
+        if (indexer::certain(e)) {
             ++kinds[e.kind];
             ++total;
+        } else {
+            ++guessed;
         }
     }
     std::string out;
@@ -73,9 +81,11 @@ std::string other_uses(const indexer::IndexSnapshot& snap, std::uint32_t node) {
         out += (out.empty() ? "" : ", ") + std::to_string(count) + " " +
                std::string(analysis::graph::to_string(kind));
     }
-    return total == 0 ? out
-                      : "; " + std::to_string(total) +
-                            (total == 1 ? " other use (" : " other uses (") + out + ")";
+    if (total != 0) {
+        out = "; " + std::to_string(total) + (total == 1 ? " other use (" : " other uses (") + out +
+              ")";
+    }
+    return out + (guessed == 0 ? "" : "; " + render::uncertain_others(guessed));
 }
 
 /// Breadth-first over the wanted edges; each node once, at its first depth.
@@ -99,6 +109,17 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
     };
     mark(start);
     std::deque<std::pair<std::uint32_t, std::uint32_t>> queue{{start, 0}};
+    if (direction == "tests") { // one of what overrides a method is of what that promises
+        for (const auto& e : indexer::overriders_of(snap, start)) {
+            if (certain_only && !indexer::certain(e)) {
+                guessed.insert(e.node);
+                continue;
+            }
+            mark(e.node);
+            out.push_back({e.node, 1, e, false});
+            queue.emplace_back(e.node, 1);
+        }
+    }
     const bool in = incoming(direction);
     indexer::UsesWalk uses(snap);
     while (!queue.empty()) {
@@ -109,11 +130,13 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         }
         const bool both = direction == "overrides";
         auto edges = in || both ? uses.uses_of(n) : g.entity_out(n);
+        const std::size_t ins = edges.size();
         if (both) {
             const auto outgoing = g.entity_out(n);
             edges.insert(edges.end(), outgoing.begin(), outgoing.end());
         }
-        for (const auto& e : edges) {
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            const auto& e = edges[i];
             if (!wanted(direction, e.kind) || seen[e.node]) {
                 continue;
             }
@@ -122,7 +145,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
                 continue;
             }
             mark(e.node);
-            out.push_back({e.node, d + 1, e, false});
+            out.push_back({e.node, d + 1, e, false, both && i >= ins});
             queue.emplace_back(e.node, d + 1);
         }
     }
@@ -133,6 +156,55 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         }
     }
     return {std::move(out), unseen.size()};
+}
+
+/// What the line of `r` says it is to the one it is reached from.
+std::string relation(std::string_view direction, const Reached& r) {
+    return direction == "overrides" && !r.base
+               ? "overridden_by"
+               : std::string(analysis::graph::to_string(r.edge.kind));
+}
+
+/// The line `unexplained: …` of `start`, and `summary` with its counts. Empty where the code
+/// has nothing the edges do not say, but beside a `zero`, which is a claim to be checked. Before
+/// it, why the guesses listed under a zero are some.
+std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::string_view direction,
+                             bool zero, std::string& summary) {
+    const auto& snap = *env.snap;
+    const auto scan = detail::name_scan(env, scan_limit);
+    indexer::NameUses uses;
+    if (zero) {
+        uses = indexer::unexplained_uses(snap, start, scan);
+        if (direction != "tests") { // which lists no guess outside them
+            indexer::drop_guessed(snap, start, uses);
+        }
+    } else if (auto open = indexer::open_uses(snap, std::span(&start, 1), direction == "callers",
+                                              scan, scan.most_parsed);
+               !open.empty()) {
+        uses = std::move(open.front().uses);
+    }
+    if (direction == "tests") {
+        const auto elsewhere = [&](const indexer::NameUse& use) {
+            return !detail::is_test_path(snap.files()[use.file]->path);
+        };
+        std::erase_if(uses.unexplained, elsewhere);
+        std::erase_if(uses.aliases, elsewhere);
+        std::erase_if(uses.quoted, elsewhere);
+    }
+    if (!zero && uses.none() && uses.complete) {
+        return {};
+    }
+    const std::size_t n = uses.unexplained.size();
+    summary += n == 0 ? ""
+                      : "; " + std::to_string(n) + (uses.more ? "+" : "") + " unexplained use" +
+                            (n == 1 ? "" : "s") + " of the name";
+    const std::size_t renamed = uses.aliases.size();
+    summary += renamed == 0 ? ""
+                            : "; " + std::to_string(renamed) + " import" +
+                                  (renamed == 1 ? "" : "s") + " under another name";
+    const auto why = zero ? render::guessed_through(snap, uses) : "";
+    return why + (why.empty() ? "" : "\n") + "unexplained: " + render::unexplained(snap, uses) +
+           "\n";
 }
 
 struct RelationsParams {
@@ -158,24 +230,31 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     // Certain first: a node a certain route reaches keeps that route's depth
     // and edge; with allow_heuristic the wider walk adds the rest, uncertain.
     auto [reached, heuristic] = walk(snap, start, p.direction, p.depth, true);
-    if (p.allow_heuristic) {
-        std::set<std::uint32_t> proven;
-        for (const auto& r : reached) {
-            proven.insert(r.node);
+    const auto keep_tests = [&] {
+        if (p.direction == "tests") {
+            std::erase_if(reached, [&](const Reached& r) {
+                return !detail::is_test_path(indexer::view(snap, r.node).path);
+            });
         }
-        for (auto r : walk(snap, start, p.direction, p.depth, false).reached) {
+    };
+    std::set<std::uint32_t> proven;
+    for (const auto& r : reached) {
+        proven.insert(r.node);
+    }
+    keep_tests();
+    const bool guessing = !p.allow_heuristic && reached.empty() && heuristic != 0;
+    // One hop is what the zero is about; a test is at the end of several.
+    const bool far = p.depth == 1 || p.direction == "tests";
+    if (p.allow_heuristic || guessing) {
+        const auto depth = p.allow_heuristic || far ? p.depth : 1;
+        for (auto r : walk(snap, start, p.direction, depth, false).reached) {
             if (!proven.contains(r.node)) {
                 r.uncertain = true;
                 reached.push_back(r);
             }
         }
         heuristic = 0;
-    }
-    if (p.direction == "tests") {
-        std::erase_if(reached, [&](const Reached& r) {
-            const auto v = indexer::view(snap, r.node);
-            return !detail::is_test_path(v.path);
-        });
+        keep_tests();
     }
 
     // Certain edges first, then by file and line: what to trust leads. Keys
@@ -209,6 +288,18 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     reached = std::move(ordered);
     auto pg = detail::page(reached.size(), p.offset, p.limit);
     f.body = "subject: " + detail::node_line(snap, start) + "\n";
+    // A zero is what the index proved, never that nothing uses the symbol, and one proven user
+    // says nothing of the others. After the list, on its first page, which leaves room for it.
+    const bool zero = reached.empty() || guessing;
+    std::string also;
+    std::string unexplained;
+    if (claims_unused(p.direction) && (p.offset == 0 || reached.empty())) {
+        unexplained = zero || p.depth == 1
+                          ? unexplained_line(env, start, p.direction, zero, also)
+                          : "unexplained: not looked for past one hop: depth 1 lists the uses of "
+                            "the name no edge explains\n";
+    }
+    pg.after = unexplained.size();
     std::string current;
     std::size_t uncertain = 0;
     for (const auto& r : reached) {
@@ -219,8 +310,8 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         const auto v = indexer::view(snap, r.node);
         const std::string line =
             (v.path == current ? "" : "\n" + v.path + "\n") + "  " + std::to_string(r.depth) + " " +
-            std::string(analysis::graph::to_string(r.edge.kind)) + "  " +
-            detail::node_line(snap, r.node) + render::provenance(r.edge) +
+            relation(p.direction, r) + "  " + detail::node_line(snap, r.node) +
+            render::provenance(r.edge) +
             (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") + "\n";
         if (!pg.takes(i, f, line)) {
             break;
@@ -228,41 +319,26 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         current = v.path;
         f.body += line;
     }
+    f.body += (unexplained.empty() || reached.empty() ? "" : "\n") + unexplained;
     const std::string hops =
         " within " + std::to_string(p.depth) + (p.depth == 1 ? " hop" : " hops");
     const std::string not_followed =
         heuristic == 0 ? "" : "+" + std::to_string(heuristic) + " uncertain not followed";
-    if (reached.empty() && claims_unused(p.direction)) {
-        // A zero is what the index proved, never that nothing uses the symbol.
+    if (zero && claims_unused(p.direction)) {
+        const std::string listed =
+            reached.empty() ? "" : "+" + std::to_string(reached.size()) + " uncertain";
         f.summary = "0 " + p.direction + " proven" + hops +
-                    (heuristic == 0 ? "" : " (" + not_followed + ")") +
-                    (p.direction == "callers" ? other_uses(snap, start) : "");
-        auto uses = indexer::unexplained_uses(snap, start, detail::name_scan(env, scan_limit));
-        if (p.direction == "tests") {
-            const auto elsewhere = [&](const indexer::NameUse& use) {
-                return !detail::is_test_path(snap.files()[use.file]->path);
-            };
-            std::erase_if(uses.unexplained, elsewhere);
-            std::erase_if(uses.aliases, elsewhere);
-            std::erase_if(uses.quoted, elsewhere);
-        }
-        const std::size_t n = uses.unexplained.size();
-        f.summary += n == 0 ? ""
-                            : "; " + std::to_string(n) + (uses.more ? "+" : "") +
-                                  " unexplained use" + (n == 1 ? "" : "s") + " of the name";
-        const std::size_t renamed = uses.aliases.size();
-        f.summary += renamed == 0 ? ""
-                                  : "; " + std::to_string(renamed) + " import" +
-                                        (renamed == 1 ? "" : "s") + " under another name";
-        f.body += "unexplained: " + render::unexplained(snap, uses) + "\n";
+                    (heuristic == 0 && listed.empty() ? "" : " (" + listed + not_followed + ")") +
+                    (p.direction == "callers" ? other_uses(snap, start) : "") + also;
     } else {
         f.summary = std::to_string(reached.size()) + " " + p.direction + hops + " (" +
                     std::to_string(reached.size() - uncertain) + " certain, " +
                     std::to_string(uncertain) + " uncertain" +
                     (heuristic == 0 ? "" : "; " + not_followed) + ")";
+        f.summary += also;
     }
     f.body += render::other_matches(snap, p.spec, detail::lookup(snap, p.spec));
-    if (heuristic != 0) {
+    if (heuristic != 0 || (guessing && !far)) {
         f.next.push_back(env.call.without("cursor").with("allow_heuristic", "true"));
     }
     if (const auto& cursor = pg.next_cursor) {
@@ -279,8 +355,9 @@ ToolSpec relations_tool(const ToolContext& ctx) {
         .name = "relations",
         .description = "One symbol's callers, references (every use: calls, reads, writes, types), "
                        "callees, implementations, overrides, tests, imports or importers, up to 5 "
-                       "hops away, by file. Guessed edges are counted; allow_heuristic follows "
-                       "them. A zero lists the uses of the name no edge explains.",
+                       "hops away, by file. Guessed edges are counted, and listed where nothing "
+                       "is proven; allow_heuristic follows them. A zero lists the uses of the name "
+                       "no edge explains.",
         .arguments = {detail::handle_argument(),
                       arg::choice("direction",
                                   {"callers", "references", "callees", "implementations",

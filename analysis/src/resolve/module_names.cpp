@@ -166,9 +166,43 @@ Outcome Lookup::through_path(std::string_view path, std::string_view name, RefCo
                    self_.by_name.find(*first).empty() && self_.wildcard_imports.empty())) {
         return {};
     }
-    const auto owner = type_at(path, enclosing);
-    return owner ? Outcome::of(member_of(*owner, name, context, 0), Provenance::resolved)
-                 : Outcome{};
+    if (const auto owner = type_at(path, enclosing)) {
+        return Outcome::of(member_of(*owner, name, context, 0), Provenance::resolved);
+    }
+    // `api.shared.get()`: a variable of the module.
+    return held_member(
+        module_member(path.substr(0, dot), path.substr(dot + 1), RefContext::read, enclosing), name,
+        context);
+}
+
+Outcome Lookup::held_member(const Outcome& value, std::string_view name, RefContext context) {
+    if (!sees_by_import() || !value.certain() || value.provenance != Provenance::resolved ||
+        !(context == RefContext::call || context == RefContext::read ||
+          context == RefContext::write) ||
+        walks_ >= kMaxWalks) {
+        return {};
+    }
+    const auto target = value.targets.front();
+    if (target.def == extract::kNone) {
+        return {};
+    }
+    const auto& there = rec(target.file);
+    const auto kind = there.surface().defs.kind[target.def];
+    // A function's type is what a call of it gives. JavaScript's `let` holds what it was given
+    // last, not what it is declared with.
+    if (!may_hold_function(kind) ||
+        (there.language == "javascript" && kind == extract::DefKind::variable)) {
+        return {};
+    }
+    const auto held = type_of(target);
+    if (!held || held->type == extract::kSelfType) {
+        return {};
+    }
+    Lookup in(ws_, held->file, rec(held->file).surface(), consulted_, stems_);
+    in.at_ = held->at;
+    in.walks_ = static_cast<std::uint8_t>(walks_ + 1);
+    auto o = in.member_of_type(held->type, name, context, held->enclosing);
+    return o.certain() && o.provenance == Provenance::resolved ? o : Outcome{};
 }
 
 } // namespace ulsp::analysis::resolve

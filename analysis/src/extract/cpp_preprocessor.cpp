@@ -5,6 +5,9 @@
 #include "text_scan.hpp"
 
 #include <algorithm>
+#include <numeric>
+#include <string>
+#include <type_traits>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
@@ -59,6 +62,9 @@ void CppPreprocessor::define(TSNode node) {
                               ? (object ? MacroForm::default_object : MacroForm::default_function)
                               : (object ? MacroForm::object : MacroForm::function);
         macro(name, form, ts_node_end_byte(node), body);
+        if (object && f_.language == "cpp") {
+            opened(text(name), body, {ts_node_start_byte(node), ts_node_end_byte(node)});
+        }
     }
     regions_.define(text(name)); // a second `#ifndef` of it is no guard
 }
@@ -121,7 +127,82 @@ void CppPreprocessor::add(StrRef name, MacroForm form, std::uint32_t end, const 
     macro_names_.push_back(at);
 }
 
-void CppPreprocessor::finish() {
+void CppPreprocessor::space(std::string_view name, std::string_view target, Span statement) {
+    auto& out = f_.namespace_aliases;
+    out.name.push_back(intern_(name));
+    out.target.push_back(target.empty() ? StrRef{} : intern_(target));
+    out.statement.push_back(statement);
+    out.scope.push_back({0, static_cast<std::uint32_t>(source_.size())});
+    out.scope_kind.push_back(CppScope::file);
+    spaces_ = true;
+}
+
+void CppPreprocessor::opened(std::string_view macro, const MacroBody& body, Span statement) {
+    if (body.closes) {
+        space("}" + std::string(macro), {}, statement);
+    }
+    // The library's own names are asked by one spelling, whoever writes them.
+    if (body.opens.empty() || body.opens.front() == "std") {
+        return;
+    }
+    space("{" + std::string(macro), {}, statement);
+    for (const auto name : body.opens) {
+        space(name, "#" + std::string(macro), statement);
+    }
+}
+
+/// The macros with a line of their own and nothing around them.
+void CppPreprocessor::alone(std::span<const parse::MacroSpan> macros) {
+    for (const auto at : macros) {
+        const auto line = source_.rfind('\n', at.begin);
+        const auto begin = line == std::string_view::npos ? 0 : line + 1;
+        const auto before = source_.substr(begin, at.begin - begin);
+        const auto after = source_.substr(at.end, source_.find('\n', at.end) - at.end);
+        const auto next = after.find_first_not_of(" \t\r");
+        const bool ends = next == std::string_view::npos || after.substr(next).starts_with("//") ||
+                          after.substr(next).starts_with("/*");
+        if (at.kind == parse::MacroSpan::Kind::word && ends &&
+            before.find_first_not_of(" \t") == std::string_view::npos &&
+            definition_at(f_, at.begin) == kNone) {
+            space("#" + std::string(source_.substr(at.begin, at.end - at.begin)), {},
+                  {at.begin, at.end});
+        }
+    }
+}
+
+namespace {
+
+/// Every reader takes the statements of a file in their order.
+void sort_aliases(NamespaceAliases& aliases) {
+    std::vector<std::uint32_t> order(aliases.size());
+    std::iota(order.begin(), order.end(), std::uint32_t{0});
+    std::ranges::stable_sort(order, {},
+                             [&](std::uint32_t i) { return aliases.statement[i].begin; });
+    const auto sorted = [&](auto& column) {
+        std::remove_reference_t<decltype(column)> out;
+        out.reserve(order.size());
+        for (const auto i : order) {
+            out.push_back(column[i]);
+        }
+        column = std::move(out);
+    };
+    auto& [name, target, statement, scope, scope_kind] = aliases;
+    sorted(name);
+    sorted(target);
+    sorted(scope);
+    sorted(scope_kind);
+    sorted(statement);
+}
+
+} // namespace
+
+void CppPreprocessor::finish(std::span<const parse::MacroSpan> macros) {
+    if (f_.language == "cpp") {
+        alone(macros);
+    }
+    if (spaces_) {
+        sort_aliases(f_.namespace_aliases);
+    }
     regions_.finish(cpp_, static_cast<std::uint32_t>(source_.size()));
     std::vector<std::pair<std::uint32_t, std::uint32_t>> rows; // name start -> row
     for (std::uint32_t d = 0; d < f_.defs.size(); ++d) {

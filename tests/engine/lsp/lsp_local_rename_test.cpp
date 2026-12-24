@@ -34,6 +34,16 @@ const std::vector<Refusal>& refusals() {
         {"GoShortVariable", "shop/r7.go", "go",
          "package shop\n\nfunc F(|a int) int {\n\tb := 1\n\treturn a + b\n}\n", "b",
          "already means"},
+        // Over an enum the label is its member, over an `int` the constant.
+        {"JavaCaseLabel", "src/R9.java", "java",
+         "class R9 {\n  int f(int n) {\n    final int |red = 1;\n"
+         "    switch (n) { case red: return 1; }\n    return red;\n  }\n}\n",
+         "blue", "R9.java:4"},
+        // `switch` stands in a method whose type has a member of the name.
+        {"JavaCaseLabelInAMethodOfItsType", "src/R10.java", "java",
+         "class R10 {\n  int red;\n  R10 f(int n) {\n    final int |red = 1;\n"
+         "    switch (n) { case red: return this; }\n    return null;\n  }\n}\n",
+         "blue", "R10.java:5"},
         {"RustLet", "src/r8.rs", "rust", "fn f(|a: u32) -> u32 { let b = 1; a + b }\n", "b",
          "already means"},
     };

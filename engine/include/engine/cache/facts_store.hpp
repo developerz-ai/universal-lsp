@@ -15,7 +15,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -43,6 +45,30 @@ struct FactsWrite {
     std::uint64_t written = 0;
     bool compacted = false;
 };
+
+/// facts-<seq>.ulf, and no path.
+bool is_segment_name(std::string_view name) noexcept;
+
+/// A segment file's bytes, and the keys of its entries in their order.
+struct EncodedSegment {
+    std::vector<analysis::extract::FactsKey> keys;
+    std::string bytes;
+};
+
+EncodedSegment encode_segment(std::span<const indexer::Extracted* const> facts);
+
+/// Writes `encoded` as facts-<sequence>.ulf (atomic write, `fault` as in write_atomic).
+/// Caller holds the writer lock.
+FactsSegment store_segment(const std::filesystem::path& dir, std::uint64_t sequence,
+                           EncodedSegment encoded, const FaultHook& fault = {});
+
+using EachEntry = std::function<void(std::shared_ptr<const indexer::Extracted>)>;
+
+/// Gives `each` the entries of one segment, in their order. Throws CacheRejected for one
+/// that is missing or corrupt. `health`: as in read_facts. Returns the file's size.
+std::uint64_t read_segment(const std::filesystem::path& dir, const std::string& file,
+                           const std::shared_ptr<indexer::DecodeHealth>& health,
+                           const EachEntry& each);
 
 /// Stores the facts of `records` that neither a listed segment still on disk
 /// nor `base` holds, in a new segment `facts-<sequence>.ulf` (atomic write).

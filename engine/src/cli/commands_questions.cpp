@@ -114,13 +114,16 @@ std::vector<Command> question_commands() {
              {{.name = "--stdin",
                .help = "read changed files, one per line, relative to the repository's root"},
               diff_flag(),
-              depth_flag("8"),
+              {.name = "--depth",
+               .help = "at most this many hops away (default: all of them)",
+               .type = Value::count,
+               .value = "<n>",
+               .max = 100},
               limit_flag("10000", "at most this many test files; the total is always said"),
               git_range_flag("it would run git, and ulsp starts no process: "
                              "pipe the diff, `git diff A..B | ulsp affected "
                              "--diff -`")}),
-         .verdict = "a changed file is not indexed (named on stderr); the tests of the others "
-                    "are printed",
+         .verdict = "a test may be missing from the list, stderr says why: run them all",
          .examples = {"git diff main... | ulsp affected --diff -",
                       "git diff --name-only main... | ulsp affected --stdin"}},
         {.verb = "path",

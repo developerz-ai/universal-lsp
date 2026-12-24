@@ -221,11 +221,9 @@ TEST(AgreeingWrites, AnUntypedWriteLeavesTheNameUntyped) {
     EXPECT_NE(found.find("P::go -calls[resolved]-> a.php:Cache::get"), std::string::npos) << found;
 }
 
-// Known bad, and certain: Tier 3 of Python and Lua types a name from the writes
-// it can read and passes over the one it cannot. `agreeing_writes` would say
-// "unknown" here, and takes a path their `self.x = ...` and `f = lambda` have no
-// rules for yet.
-TEST(AgreeingWrites, PythonAndLuaStillTypeANameWithAnUntypedWrite) {
+// Python and Lua have no `agreeing_writes`: there the doubt of the one write that says
+// nothing reaches the name (types/doubts.hpp, doubts_test.cpp).
+TEST(AgreeingWrites, PythonAndLuaLeaveANameWithAnUntypedWriteOpen) {
     graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.py", "class Store:\n    def get(self): ...\nclass Cache:\n"
                             "    def get(self): ...\ndef f(any):\n    s = Cache()\n"
@@ -236,8 +234,8 @@ TEST(AgreeingWrites, PythonAndLuaStillTypeANameWithAnUntypedWrite) {
                              "local function f(any)\n  local s = Cache.new()\n  s = any\n"
                              "  s:get()\nend\n"}});
     const auto found = test::reference_edges(g);
-    EXPECT_NE(found.find("a.py:f -calls[resolved]-> a.py:Cache.get"), std::string::npos) << found;
-    EXPECT_NE(found.find("b.lua:f -calls[resolved]-> b.lua:Cache.get"), std::string::npos) << found;
+    EXPECT_EQ(found.find("f -calls[resolved]-> a.py"), std::string::npos) << found;
+    EXPECT_EQ(found.find("f -calls[resolved]-> b.lua:Cache.get"), std::string::npos) << found;
 }
 
 TEST(PhpReceivers, ATypedPropertyTypesThisArrow) {

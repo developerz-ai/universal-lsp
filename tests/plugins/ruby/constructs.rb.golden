@@ -228,10 +228,12 @@ constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:
 constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Square::area
 constructs.rb:Shop::Shape::[] -reads[resolved]-> constructs.rb:Shop::Shape::@tags
 constructs.rb:Shop::Shape::area -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::side
+constructs.rb:Shop::Shape::area -overrides[resolved]-> constructs.rb:Shop::Area::area
 constructs.rb:Shop::Shape::secret -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::name
 constructs.rb:Shop::Shape::secret -reads[resolved]-> constructs.rb:Shop::Shape::@@registry
 constructs.rb:Shop::Square -extends[resolved]-> constructs.rb:Shop::Shape
 constructs.rb:Shop::Square::area -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::area
+constructs.rb:Shop::Square::area -overrides[resolved]-> constructs.rb:Shop::Shape::area
 constructs.rb:Shop::helper_fn -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::parse
 constructs.rb:Shop::total -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Area::area
 constructs.rb:Shop::total -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Shape::area

@@ -97,6 +97,8 @@
 (method_definition name: (private_property_identifier) @name) @definition.method
 (call_expression function: (member_expression
   property: (private_property_identifier) @name)) @reference.call
+; `super(1)`: a constructor of the base.
+(call_expression function: (super) @name) @reference.call
 
 (decorator (identifier) @name) @reference.decorate
 (decorator (call_expression function: (identifier) @name)) @reference.decorate

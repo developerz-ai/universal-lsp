@@ -182,6 +182,45 @@ const test::Project kRoutes{
     {"src/users.ts", "export function show() {}\nexport function list() {}\n"},
     {"src/auth.ts", "export function auth() {}\n"}};
 
+// What a method overrides is the business of its base's file, and of all between: classes
+// that come between, overloads, a Go interface that asks for more, a mixin that puts another
+// class behind a `super()`.
+const test::Project kOverrides{
+    {"go.mod", "module m\n"},
+    {"p/port.go", "package p\n\ntype Port interface {\n\tStep(n int) error\n\tStop()\n}\n\n"
+                  "type Wide interface {\n\tPort\n\tName() string\n}\n"},
+    {"p/fake.go", "package p\n\ntype Fake struct{}\n\nfunc (f *Fake) Step(n int) error {\n"
+                  "\treturn nil\n}\n\nfunc (f *Fake) Stop() {}\n"},
+    {"p/more.go", "package p\n\nfunc (f *Fake) Name() string {\n\tf.Stop()\n\treturn \"\"\n}\n"},
+    {"q/Port.java", "package q;\ninterface Port { void step(int n); void step(Item i); }\n"},
+    {"q/Item.java", "package q;\nclass Item {}\n"},
+    {"q/Base.java", "package q;\nclass Base implements Port {\n  public void step(int n) {}\n"
+                    "  public void step(Item i) {}\n  void own() { step(1); }\n}\n"},
+    {"q/Fake.java",
+     "package q;\nclass Fake extends Base {\n  @Override public void step(int n) {}\n"
+     "  void own() { super.own(); }\n}\n"},
+    {"r/port.py", "class Port:\n    def step(self): ...\n    def stop(self): ...\n"},
+    {"r/fake.py", "from r.port import Port\nclass Fake(Port):\n    def step(self):\n"
+                  "        super().step()\n        super().stop()\n"},
+    {"r/both.py", "from r.port import Port\nfrom r.fake import Fake as F\nclass Side(Port):\n"
+                  "    def step(self): ...\nclass Both(F, Side):\n    pass\n"},
+    {"r/port.rb", "class Port\n  def step; end\n  def self.make; end\nend\nmodule Loud\n"
+                  "  def step; end\nend\n"},
+    {"r/fake.rb", "class Fake < Port\n  include Loud if ENV['x']\n  def step; super; end\n"
+                  "  def self.make; new.step; end\nend\n"},
+    {"r/more.rb", "class Fake\n  include Loud\n  def step; end\nend\nPort.prepend(Loud)\n"},
+    {"s/port.hpp",
+     "struct Port {\n  virtual void step(int n);\n  virtual void stop() const;\n};\n"},
+    {"s/fake.cpp", "#include \"port.hpp\"\nstruct Fake : Port {\n  void step(int n) override;\n"
+                   "  void stop() const;\n};\nvoid Fake::step(int n) { stop(); }\n"},
+    {"t/IPort.cs", "interface IPort { void Step(); }\npartial class Fake : IPort { }\n"},
+    {"t/Fake.cs", "partial class Fake { public void Step() { Stop(); } void Stop() {} }\n"},
+    {"src/lib.rs",
+     "pub mod port;\nuse port::Port;\npub struct Fake;\n"
+     "impl Fake { pub fn stop(&self) {} }\n"
+     "impl Port for Fake {\n    fn step(&self) { self.stop(); }\n    fn stop(&self) {}\n}\n"},
+    {"src/port.rs", "pub trait Port {\n    fn step(&self);\n    fn stop(&self);\n}\n"}};
+
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
@@ -208,6 +247,7 @@ const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes"
                                                             {"crates", &kRustCrates},
                                                             {"headers", &kHeaders},
                                                             {"macros", &kMacros},
+                                                            {"overrides", &kOverrides},
                                                             {"php_scopes", &kScopedPhp},
                                                             {"python_scopes", &kScopedPython},
                                                             {"routes", &kRoutes}};
@@ -235,6 +275,12 @@ INSTANTIATE_TEST_SUITE_P(Scopes, RandomSavesOfProjects,
 
 INSTANTIATE_TEST_SUITE_P(Crates, RandomSavesOfProjects,
                          testing::Combine(testing::Values("crates"), testing::Values(1U, 3U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+INSTANTIATE_TEST_SUITE_P(Overrides, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("overrides"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
@@ -270,8 +316,8 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomBatches,
 // By their names, which scripts/lib/test-targets.ts reads: those of kProjects.
 INSTANTIATE_TEST_SUITE_P(Projects, RandomBatches,
                          testing::Combine(testing::Values("a_crate_of_scopes", "crates", "headers",
-                                                          "macros", "php_scopes", "python_scopes",
-                                                          "routes"),
+                                                          "macros", "overrides", "php_scopes",
+                                                          "python_scopes", "routes"),
                                           testing::Values(1U, 2U, 3U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);

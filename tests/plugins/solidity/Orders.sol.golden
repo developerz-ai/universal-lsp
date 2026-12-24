@@ -69,5 +69,6 @@ Orders.sol:Orders.add -references[resolved]-> Orders.sol:Orders.LineAdded
 Orders.sol:Orders.nonEmpty -references[resolved]-> Orders.sol:Orders.Empty
 Orders.sol:Orders.price -calls[resolved]-> Orders.sol:Rates.flat
 Orders.sol:Orders.price -calls[resolved]-> Orders.sol:double
+Orders.sol:Orders.price -overrides[heuristic]-> Orders.sol:IPricer.price
 Orders.sol:OrdersTest -extends[resolved]-> Orders.sol:Orders
 Orders.sol:OrdersTest.testPriceDoubles -calls[resolved]-> Orders.sol:Orders.price

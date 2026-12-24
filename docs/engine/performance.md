@@ -836,8 +836,48 @@ The limit set for 1.0.0 was 1.5 times the CPU of 0.7.0.
 - **4 to 5% of it is the filter for names** and what the cache of format 31 works out before it
   writes: the price of an `explore` that leaves files closed, and of a smaller cache.
 - **System time is left out.** It says more about the machine: one binary on one small
-  repository took between 0.2 and 17 s of it.
+  repository took between 0.2 and 17 s of it. The next section says of what.
 - **Some of it is more work done.** The graph of django has 49% more edges, and this repository's
   index has 20% more symbols.
 - **Compiling the languages' queries is a fixed cost**, about 8 of 39 s of CPU on this
   repository, which has many languages, and nearly the same before.
+
+## Measured: large repositories (2026-12-24)
+
+`ulsp init` with an empty cache, the release build of PR #406 with the purge delay set by
+`MIMALLOC_PURGE_DELAY`, on a virtual machine of 8 cores that other builds kept at a load of 25 to
+38: compare processor time. "Commit" is what runs on one thread after extraction: resolving, the
+graph, the read model; "checkpoint" the encoding and writing after it. Shares are of samples taken
+every 10 ms of processor time, at a delay of 100 ms.
+
+| Repository        | Files  | Symbols | User CPU | a file  | Extraction | Commit | Checkpoint | Peak memory |
+| ----------------- | ------ | ------- | -------- | ------- | ---------- | ------ | ---------- | ----------- |
+| TypeScript, large | 13,263 | 209,295 | 138 s    | 10.4 ms | 89%        | 7.3%   | 2.2%       | 653 MB      |
+| TypeScript, 1.7 × | 23,008 | 359,957 | 259 s    | 11.3 ms | 87%        | 8.3%   | 2.6%       | 1,215 MB    |
+
+- **No phase outgrows the repository.** From the first row to the second there are 1.7 times the
+  files and symbols, 1.8 times the samples in extraction, 2.1 in the commit and 2.2 in the
+  checkpoint. Only following `export *` through barrel files went from next to nothing to 0.3%.
+  Wall time is that processor time over the cores one gets.
+- **Extraction is tree-sitter:** 26 to 27% of all samples parse and 34 to 35% walk queries, 9% for
+  the injections query alone, which in TypeScript only a tagged template can match.
+- **A quarter of the processor time was the allocator giving pages back.** mimalloc returns freed
+  pages to the kernel after 10 ms; extraction asks for them again with the next file. Dropping a
+  mapping interrupts every core the process runs on, and on a virtual machine an interrupted
+  core may not be running: under strace a call took 0.5 ms at the median and 457 at most, 1,700
+  of them for 2,800 files. `cli/allocator.cpp` makes it 100 ms.
+
+| `ulsp init`, by purge delay               | 10 ms (before) | **100 ms**     | 1,000 ms   |
+| ----------------------------------------- | -------------- | -------------- | ---------- |
+| 2,798 files, medians of 5: system CPU     | 17.3 s         | **3.9 s**      | 1.8 s      |
+| ... user CPU                              | 24.8 s         | **24.7 s**     | 25.4 s     |
+| ... page faults                           | 80,917         | **58,188**     | 51,158     |
+| ... peak memory                           | 163 MB         | **163 MB**     | 166 MB     |
+| 23,008 files, one run each: user + system | 279 + 108 s    | **259 + 22 s** | 263 + 15 s |
+| ... peak memory                           | 1,182 MB       | **1,215 MB**   | 1,233 MB   |
+
+- **What the memory is.** At the end of extraction the larger one holds 480 MB, when nothing of
+  that size exists but the decoded facts of every file; the commit adds the resolver, the graph
+  and the read model, the checkpoint its sections, to 1,113 MB. The facts are on disk by then
+  ([cache.md](cache.md#before-the-first-checkpoint)), and a record could read them from there as
+  after a warm start. Not done: `ReadModel::apply` decodes them for good.

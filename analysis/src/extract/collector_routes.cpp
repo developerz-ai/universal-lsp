@@ -2,6 +2,7 @@
 // serves each when no reference says so.
 #include "collector.hpp"
 #include "collector_nodes.hpp"
+#include "constructors.hpp"
 #include "def_attributes.hpp"
 #include "engine/core/one_line.hpp"
 #include "interner.hpp"
@@ -108,9 +109,7 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
         defs.ordinal.push_back(rows.ordinals[definition_key(name, DefKind::route)]++);
         defs.type.emplace_back();
         defs.receiver.emplace_back();
-        if (f.language == "java") {
-            defs.static_parameters.emplace_back();
-        }
+        defs.parameters.emplace_back();
         defs.block.emplace_back(); // what sees a route is no question asked
         if (!one.controller.empty()) {
             f.routes.def.push_back(static_cast<std::uint32_t>(defs.size() - 1));

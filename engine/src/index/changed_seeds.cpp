@@ -1,12 +1,9 @@
 // Where a change starts: "these lines changed" (a unified diff), or whole
 // files, as graph nodes for impact.cpp to walk from.
-#include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
-#include "engine/index/trace.hpp"
 
 #include <algorithm>
 #include <charconv>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -317,36 +314,6 @@ std::vector<std::uint32_t> seeds_for_changes(const IndexSnapshot& snap, const Li
     }
     seeds.erase(kNoIndex);
     return {seeds.begin(), seeds.end()};
-}
-
-std::vector<std::uint32_t> seeds_to_test(const IndexSnapshot& snap,
-                                         std::vector<std::uint32_t> seeds, const NameScan& scan) {
-    std::vector<std::uint32_t> symbols;
-    std::ranges::copy_if(seeds, std::back_inserter(symbols), [&](std::uint32_t node) {
-        return snap.graph().ref(node).row != kNoIndex;
-    });
-    const auto uses = unexplained_uses(snap, symbols, scan);
-    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> around; // one use of many
-    for (std::size_t i = 0; i < symbols.size(); ++i) {
-        const bool all_known = uses[i].complete && !uses[i].more;
-        if (proven_uses(snap, symbols[i]).none() || !all_known) {
-            seeds.push_back(snap.file_node(snap.graph().ref(symbols[i]).file));
-        }
-        for (const auto* found : {&uses[i].unexplained, &uses[i].along, &uses[i].aliases}) {
-            for (const auto& use : *found) {
-                const auto [it, fresh] = around.try_emplace({use.file, use.begin}, kNoIndex);
-                if (fresh) {
-                    const auto row = enclosing_definition(snap, use.file, use.line, use.begin);
-                    it->second = row ? snap.row_node(*row) : snap.file_node(use.file);
-                }
-                seeds.push_back(it->second);
-            }
-        }
-    }
-    std::erase(seeds, kNoIndex);
-    std::ranges::sort(seeds);
-    seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
-    return seeds;
 }
 
 } // namespace ulsp::indexer

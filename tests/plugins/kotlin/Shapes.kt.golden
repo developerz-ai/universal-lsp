@@ -73,6 +73,7 @@ ref type Shape @26:33-26:38 in=Cached.inner
 ref inherit Shape @26:42-26:47 in=Cached
 ref read inner @26:51-26:56 in=Cached
 ref inherit Table @28:17-28:22 in=Orders
+ref call super @28:22-28:32 in=Orders recv=?super/1
 ref decorate Audited @30:2-30:9 in=Circle
 ref decorate Table @31:2-31:7 in=Circle
 ref type Unit @32:22-32:26 in=Circle
@@ -82,6 +83,7 @@ ref type Circle @32:48-32:54 in=Circle
 ref type Int @34:25-34:28 in=Circle.sides
 ref type Int @37:24-37:27 in=Circle.constructor
 ref type Int @37:37-37:40 in=Circle.constructor
+ref call this @37:44-37:48 in=Circle.constructor recv=?this/1
 ref call Unit @37:49-37:53 in=Circle.constructor
 ref call check @38:9-38:14 in=Circle.constructor
 ref type Double @41:26-41:32 in=Circle.area
@@ -113,7 +115,7 @@ ref call map @69:18-69:21 in=Canvas.draw recv=? rcall=shapes
 ref read area @69:29-69:33 in=Canvas.draw recv=Shape
 ref call shapes @70:9-70:15 in=Canvas.draw
 ref call forEach @70:18-70:25 in=Canvas.draw recv=? rcall=shapes
-ref read show @70:28-70:32 in=Canvas.draw recv=?
+ref read show @70:28-70:32 in=Canvas.draw
 ref type Int @73:26-73:29 in=Canvas.paint
 ref type Int @73:34-73:37 in=Canvas.paint
 ref decorate GetMapping @75:6-75:16 in=GET /a
@@ -154,16 +156,18 @@ Shapes.kt:Canvas.draw -calls[resolved]-> Shapes.kt:Store.put
 Shapes.kt:Canvas.draw -calls_candidate[heuristic of 2]-> Shapes.kt:Circle.area
 Shapes.kt:Canvas.draw -calls_candidate[heuristic of 2]-> Shapes.kt:Shape.area
 Shapes.kt:Canvas.draw -reads[resolved]-> Shapes.kt:Shape.area
-Shapes.kt:Canvas.draw -reads_candidate[heuristic of 1]-> Shapes.kt:show
+Shapes.kt:Canvas.draw -reads[resolved]-> Shapes.kt:show
 Shapes.kt:Canvas.draw -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Canvas.draw -references[resolved]-> Shapes.kt:Shape
 Shapes.kt:Circle -decorates[resolved]-> Shapes.kt:Audited
 Shapes.kt:Circle -extends[resolved]-> Shapes.kt:Shape
 Shapes.kt:Circle -references[resolved]-> Shapes.kt:Circle
+Shapes.kt:Circle.area -overrides[resolved]-> Shapes.kt:Shape.area
 Shapes.kt:Circle.compareTo -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.relabel -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.relabel -writes[heuristic]-> Shapes.kt:Circle.label
 Shapes.kt:Circle.relabel -writes[resolved]-> Shapes.kt:Circle.label
+Shapes.kt:Circle.sides -overrides[resolved]-> Shapes.kt:Shape.sides
 Shapes.kt:Color.hex -reads[resolved]-> Shapes.kt:Color.rgb
 Shapes.kt:Color.next -reads[resolved]-> Shapes.kt:Color.RED
 Shapes.kt:Color.next -references[resolved]-> Shapes.kt:Color

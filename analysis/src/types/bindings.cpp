@@ -298,7 +298,7 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
                          .a = object,
                          .b = written,
                          .member = name,
-                         .first = 0,
+                         .first = annotated != kNoId ? 1U : 0U,
                          .count = 0,
                          .why = why(target, "member.write")});
         }
@@ -419,78 +419,6 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
     pop_scope();
     for (const auto c : after) {
         visit(c, depth + 1);
-    }
-}
-
-void Generator::declares(TSNode n, const NodeRule& r, int depth) {
-    if (preprocessed(n, r, depth)) {
-        return;
-    }
-    if (!r.present.empty()) {
-        condition_bindings(n, r, depth);
-        return;
-    }
-    const auto target = field(n, r.name);
-    const auto note = field(n, r.annotation);
-    const auto value = field(n, r.value);
-    const auto body = field(n, r.body);
-    // `if let a = x, let b = y` (Swift): the field may hold more names.
-    const auto more = fields(n, r.name);
-    const auto listed = [&](TSNode c) {
-        return std::string_view(ts_node_type(c)) == r.names ||
-               (!ts_node_eq(c, target) &&
-                std::ranges::any_of(more, [&](TSNode m) { return ts_node_eq(c, m); }));
-    };
-    const auto part = [&](TSNode c) {
-        return ts_node_eq(c, target) || ts_node_eq(c, note) || ts_node_eq(c, value);
-    };
-    // `value` (a loop's iterable, a pattern's subject) is read before the
-    // names exist: `for (Store item : item)` reads the outer `item`.
-    if (!ts_node_is_null(value)) {
-        visit(value, depth + 1);
-    }
-    // With `body`, the names are in force there only, in a scope of its own;
-    // whatever else the node holds is read outside it. An empty body may be no
-    // node at all (Kotlin `catch (e: E) { }`): the names still end here.
-    const bool scoped = !r.body.empty();
-    if (scoped) {
-        for (const auto c : named(n)) {
-            if (!part(c) && !listed(c) && !ts_node_eq(c, body)) {
-                visit(c, depth + 1);
-            }
-        }
-        push_scope({});
-    }
-    if (r.assign) {
-        // `for x in all`, `rescue => e`: names of the scope around, written to.
-        if (ts_node_is_null(target)) {
-            overwrite_unknown(n, depth);
-            return;
-        }
-        overwrite_unknown(target, depth);
-        for (const auto c : named(n)) {
-            if (!part(c)) {
-                visit(c, depth + 1);
-            }
-        }
-        return;
-    }
-    const auto* tr = rule(target);
-    if (!ts_node_is_null(note) && tr != nullptr && tr->role == Role::identifier) {
-        // `for (Store each : all)`: the name has the type it is declared with.
-        (void)bind_target(target, kNoId, annotation(note, depth + 1), true, false, depth + 1);
-    } else if (!ts_node_is_null(target)) {
-        declare_unknown(target);
-    }
-    for (const auto c : named(n)) {
-        if (listed(c)) {
-            declare_unknown(c);
-        } else if (scoped ? ts_node_eq(c, body) : !part(c)) {
-            visit(c, depth + 1);
-        }
-    }
-    if (scoped) {
-        pop_scope();
     }
 }
 

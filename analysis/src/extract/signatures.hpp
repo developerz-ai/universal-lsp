@@ -1,0 +1,32 @@
+// What tells a method from another of its name, and says what it overrides: its parameters
+// as they are spelled (Defs::parameters), C++'s words around its name, and the trait a Rust
+// `impl` is of. Read off the syntax of one file; whether two of them are one is the
+// resolver's to say (resolve/override_rules.cpp).
+#ifndef ULSP_ANALYSIS_SRC_EXTRACT_SIGNATURES_HPP
+#define ULSP_ANALYSIS_SRC_EXTRACT_SIGNATURES_HPP
+
+#include <tree_sitter/api.h>
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+namespace ulsp::analysis::extract::detail {
+
+/// Defs::parameters of `method`. Empty in a language where a class has one method of a name,
+/// and where they are not plainly said.
+std::string parameters_of(std::string_view language, TSNode method, std::string_view source);
+
+/// modifier::virtual_, override_ and final_ of a C++ member function: they stand before and
+/// behind its declarator, and `method` may be that declarator alone.
+std::uint16_t cpp_virtual(TSNode method, std::string_view source);
+
+/// Defs::receiver of `item`: `named`, what a rule captured as @receiver, else the trait of the
+/// `impl` a Rust item is written in without its arguments, `Load` of `impl<T> Load<T> for
+/// Store`. Empty for anything else.
+std::string receiver_of(std::string_view language, TSNode item, TSNode named,
+                        std::string_view source);
+
+} // namespace ulsp::analysis::extract::detail
+
+#endif // ULSP_ANALYSIS_SRC_EXTRACT_SIGNATURES_HPP

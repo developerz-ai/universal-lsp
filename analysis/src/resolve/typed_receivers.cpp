@@ -63,7 +63,8 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
         }
         if (name.starts_with(extract::kLocalType)) {
             const auto whole = extract::untagged(name);
-            for (const auto row : self_.by_name.find(consult(whole.substr(whole.rfind('.') + 1)))) {
+            const auto last = whole.substr(whole.find_last_of(".:\\") + 1); // npos + 1 is 0
+            for (const auto row : self_.by_name.find(consult(last))) {
                 if (extract::names_type(facts_.defs.kind[row]) &&
                     facts_.str(facts_.defs.qualified_name[row]) == whole) {
                     return Outcome::of({{file_, row}}, Provenance::resolved);
@@ -147,6 +148,8 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
     if (auto cls = type_named(type, enclosing, p)) {
         if (self_.language == "c") {
             cls = c_typedef_target(*cls, p);
+        } else if (self_.language == "rust") {
+            cls = rust_unaliased(*cls);
         }
         return cls ? Outcome::of(member_of(*cls, name, context, 0), p) : Outcome{};
     }
@@ -235,9 +238,7 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
         return in;
     }
     // `Shop::Cache . new()~.`: what another file's members give, walked from
-    // where the definition is. A path may lead through definitions whose
-    // types are paths again: a few deep, then unknown, never a cycle.
-    constexpr std::uint8_t kMaxWalks = 4;
+    // where the definition is.
     if (walks_ >= kMaxWalks || type.substr(0, type.find(' ')).ends_with("()")) {
         return std::nullopt; // a callee's result: looked up only where it is called
     }
@@ -283,7 +284,11 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const auto name = called ? member.substr(0, member.size() - 2) : member;
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
     there.at_ = in.at;
+    there.walks_ = walks_;
     there.rust_value_ = !in.itself && there.self_.language == "rust";
+    if (there.self_.language == "ruby") {
+        there.ruby().ask_of(in.itself);
+    }
     const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
                                         in.enclosing);
     // Kotlin: its own, an extension of that name the value may take, or the
@@ -367,6 +372,9 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         return o;
     };
     if (hint.via == extract::TypeVia::type) {
+        if (self_.language == "ruby") {
+            ruby().ask_of(false);
+        }
         return or_extensions(*this, hint.text, enclosing);
     }
     // `repo = makeRepo(); repo.find()`: the callee, proven, and its declared
@@ -386,7 +394,8 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
             return {};
         }
         at = type_of(callee.targets.front());
-    } else if (path.starts_with(extract::kClassItself) && variable_named(base, enclosing)) {
+    } else if (path.starts_with(extract::kClassItself) &&
+               variable_named(extract::untagged(base), enclosing)) {
         return {}; // `Repo.create()` where a variable is called Repo: not the class
     } else {
         at = TypeIn{.type = base, .file = file_, .enclosing = enclosing, .at = at_};
@@ -400,6 +409,9 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
     there.at_ = at->at;
     there.rust_value_ = rust_value_;
+    if (there.self_.language == "ruby") {
+        there.ruby().ask_of(at->itself);
+    }
     return or_extensions(there, at->type, at->enclosing);
 }
 

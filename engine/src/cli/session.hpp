@@ -92,6 +92,10 @@ public:
     /// errors, unparsed and failed files (index_stats.hpp).
     void attach_index(const indexer::IndexSnapshot& snap, bool counts = true, bool stats = false);
 
+    /// What an answer from the snapshot attached last does not know of, a sentence each:
+    /// files changed since, source left out. None when the index has everything.
+    std::vector<std::string> unseen(bool left_out = true) const;
+
     /// Prints `answer` (text, or the envelope) and returns its exit code.
     Exit emit(const Answer& answer);
 

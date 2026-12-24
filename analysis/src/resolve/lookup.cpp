@@ -1,10 +1,12 @@
 #include "lookup.hpp"
 
+#include "constructors.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
 #include "python_scopes.hpp"
+#include "python_super.hpp"
 #include "records.hpp"
 #include "ruby_lookup.hpp"
 
@@ -39,6 +41,13 @@ RubyLookup& Lookup::ruby() {
     return *ruby_;
 }
 
+PythonSuper& Lookup::python_super() {
+    if (python_super_ == nullptr) {
+        python_super_ = std::make_unique<PythonSuper>(*this);
+    }
+    return *python_super_;
+}
+
 Sid Lookup::consult(std::string_view text) {
     const auto sid = ws_.strings.intern(text);
     consulted_.insert(sid);
@@ -68,6 +77,10 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (o.certain() && !takes_arguments(o.targets.front())) {
         o.demote(); // some overload this lookup did not see
     }
+    if (self_.language == "cpp" && facts_.refs.context[ref] == RefContext::type && o.certain() &&
+        at_ != extract::kNone && !cpp_leads(ref, o.targets.front())) {
+        o.demote();
+    }
     if (self_.language == "rust" && facts_.refs.guarded[ref] != 0) {
         o.demote(); // a macro decides what becomes of the name
     }
@@ -92,8 +105,15 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     at_ = refs.range[ref].bytes.begin;
     const bool c = c_family(self_.language);
+    if (self_.language == "ruby") {
+        ruby().ask(ref);
+    }
     if (c && cpp_unheard(consult(text))) {
         return Outcome::park(); // whatever the scopes and receivers say
+    }
+    if (self_.language == "cpp" && context == RefContext::type &&
+        !cpp_called(consult(text)).other) {
+        return Outcome::park(); // `detail` of `detail::f()`: a namespace, which is no use
     }
     if (c && refs.enclosing[ref] != extract::kNone &&
         facts_.defs.kind[refs.enclosing[ref]] == DefKind::macro) {
@@ -108,6 +128,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
             return cpp().c_tag(text, site); // `struct node`
         }
     }
+    if (extract::runs_constructor(receiver)) {
+        return Constructors(*this).call(receiver, refs.enclosing[ref]);
+    }
     if (!receiver.empty()) {
         // `x.level = v` is the call `x.level=(v)`, never the getter.
         const bool setter = self_.calls_setter(facts_, ref);
@@ -119,12 +142,20 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
                        ? ruby().super_call(*owner, text, rec(file_).is_static(refs.enclosing[ref]))
                        : Outcome{};
         }
+        if (self_.language == "python" && receiver == "super") {
+            if (const auto owner = owner_of(refs.enclosing[ref])) {
+                if (auto o = python_super().next(*owner, text, context); o.found()) {
+                    return o;
+                }
+            }
+        }
         auto o =
             member(receiver, refs.receiver_is_path[ref] != 0, called,
                    setter ? RefContext::call : context, refs.enclosing[ref],
                    {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
         if (self_.language == "ruby") {
             ruby().class_call(receiver, o);
+            ruby().instance_call(o); // `self.f`
         }
         return o;
     }
@@ -141,10 +172,12 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     if (self_.language == "ruby" && context == RefContext::call) {
         if (const auto owner = owner_of(refs.enclosing[ref])) {
             const bool on_class = rec(file_).is_static(refs.enclosing[ref]);
-            if (auto o = ruby().self_call(*owner, text, context, on_class);
-                o.kind != Outcome::Kind::none) {
-                return o;
+            auto o = ruby().self_call(*owner, text, context, on_class);
+            if (o.kind == Outcome::Kind::none) {
+                o = by_name(text, context, refs.enclosing[ref]);
+                ruby().instance_call(o);
             }
+            return o;
         }
     }
     if (c) {

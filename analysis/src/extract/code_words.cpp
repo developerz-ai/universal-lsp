@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::extract {
@@ -74,11 +75,20 @@ bool in_a_spelled_name(std::string_view text, std::size_t begin, std::size_t end
     return begin > 0 && end < text.size() && quote(begin - 1) && quote(end);
 }
 
+/// `{LIMIT}`, `{total:>width$}`: a Rust string that a macro formats reads the name.
+bool may_be_formatted(std::string_view text, std::size_t begin, std::size_t end) {
+    while (begin > 0 && text[begin - 1] == ' ') {
+        --begin;
+    }
+    return (begin > 0 && text[begin - 1] == '{') || (end < text.size() && text[end] == '$');
+}
+
 /// The stretches of `root`'s text whose innermost node is prose, in order: `"a ${run} b"` is
 /// two of them.
 class Prose {
 public:
-    explicit Prose(TSNode root) {
+    /// `markup`: text is a page's, which names things, and no prose.
+    Prose(TSNode root, bool markup) : markup_(markup) {
         parse::TreeCursor cursor(root);
         std::vector<TSNode> above;
         std::uint32_t at = ts_node_start_byte(root);
@@ -105,7 +115,7 @@ public:
         }
     }
 
-    const std::vector<Span>& spans() const noexcept { return spans_; }
+    std::vector<Span> take() noexcept { return std::move(spans_); }
 
 private:
     void add(TSNode node, std::uint32_t begin, std::uint32_t end) {
@@ -121,12 +131,14 @@ private:
             known_.resize(symbol + 1, unknown);
         }
         if (known_[symbol] == unknown) {
-            known_[symbol] = is_prose(ts_node_type(node)) ? 1 : 0;
+            const std::string_view type = ts_node_type(node);
+            known_[symbol] = is_prose(type) && !(markup_ && type == "text") ? 1 : 0;
         }
         return known_[symbol] == 1;
     }
 
     static constexpr std::uint8_t unknown = 2;
+    bool markup_;
     std::vector<std::uint8_t> known_; // by grammar symbol
     std::vector<Span> spans_;
 };
@@ -141,6 +153,12 @@ bool is_prose(std::string_view type) {
            std::ranges::any_of(parts, [&](std::string_view part) {
                return type.find(part) != std::string_view::npos;
            });
+}
+
+bool is_page(std::string_view language) {
+    constexpr std::array<std::string_view, 7> pages{"html", "vue",  "svelte", "astro",
+                                                    "erb",  "heex", "php"};
+    return std::ranges::find(pages, language) != pages.end();
 }
 
 bool names_it(std::string_view text, std::size_t at, std::size_t length) {
@@ -164,19 +182,24 @@ std::string code_words(const FileFacts& facts, TSNode root, std::string_view tex
                        std::span<const Span> guests) {
     ankerl::unordered_dense::set<std::uint64_t> words;
     const auto add = [&](std::string_view word) { words.insert(core::hash64(word)); };
-    const Prose prose(root);
-    auto said = prose.spans().begin();
+    // Nothing of a page is prose alone, so its tree is not asked. PHP is a program too.
+    const bool page = is_page(facts.language);
+    const auto prose =
+        page && facts.language != "php" ? std::vector<Span>{} : Prose(root, page).take();
+    auto said = prose.begin();
     auto guest = guests.begin();
+    const bool formats = facts.language == "rust";
     each_word(text, [&](std::size_t begin, std::size_t end) {
-        while (said != prose.spans().end() && said->end < end) {
+        while (said != prose.end() && said->end < end) {
             ++said;
         }
         while (guest != guests.end() && guest->end <= begin) {
             ++guest;
         }
-        const bool is_said = said != prose.spans().end() && said->begin <= begin;
+        const bool is_said = said != prose.end() && said->begin <= begin;
         const bool in_guest = guest != guests.end() && guest->begin < end;
-        if (!is_said || in_guest || in_a_spelled_name(text, begin, end)) {
+        if (!is_said || in_guest || in_a_spelled_name(text, begin, end) ||
+            (formats && may_be_formatted(text, begin, end))) {
             add(text.substr(begin, end - begin));
         }
         return true;

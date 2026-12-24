@@ -963,9 +963,10 @@ holds it: a sample of one allocation in 8 KiB at the `live_anon` reading, good t
 - **The two tables of names held a vector for each**, most of them with one file in it: 24 bytes and
   an allocation. The first rows now stand in the table's own 16 bytes (`ShortList`).
 
-What is written to the cache is byte for byte the same, 800 answers about 200 symbols too. A cold
-index takes the processor time it took (12.56 s before, 12.63 s now, the median of five in turn), and
-so does a save.
+The facts and the packs in the cache are byte for byte the same (`index.ulix` is not even between two
+runs of one binary, so it says nothing), and so are 800 answers about 200 symbols. A cold index takes
+the processor time it took (12.56 s before, 12.63 s now, the median of five in turn), and so does a
+save.
 
 A command of its own, `ulsp relations Searcher` on ripgrep, took 15 ms before an answer told what
 else may use a name that has proven callers, then 79 ms, now 47. The import of a name in a file whose

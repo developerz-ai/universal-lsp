@@ -40,6 +40,13 @@ struct MacroBody {
 
     /// CppFacts::handed.
     std::vector<Handed> handed;
+
+    /// The namespaces it opens and leaves open: `lib` and `v1` of
+    /// `namespace lib { inline namespace v1 {`. None when the first is inline, which
+    /// nobody has to name.
+    std::vector<std::string_view> opens = {};
+    /// It closes a block it does not open: `} }`.
+    bool closes = false;
 };
 
 /// The end of the directive around `at`: of its last line, a backslash and a

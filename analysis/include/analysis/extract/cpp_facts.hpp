@@ -39,6 +39,10 @@ struct NamespaceDirectives {
 
 /// A C++ namespace alias as written (`namespace fs = lib;`). The target is the
 /// spelled path, resolved where the alias is declared, never where it is used.
+/// C++, also the namespaces a macro opens, which no file that uses the macro shows: of
+/// `#define LIB_BEGIN namespace lib {`, the names `lib`, with the target `#LIB_BEGIN`, and
+/// `{LIB_BEGIN`; `}LIB_END` of `#define LIB_END }`; and `#LIB_BEGIN` and `#LIB_END` where
+/// each stands alone on a line outside everything. These have no target.
 /// TypeScript and JavaScript: a name an export clause without a source gives another
 /// (`export { make as open };`: `open`, whose target is `make`) or the same.
 struct NamespaceAliases {

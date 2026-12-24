@@ -166,6 +166,9 @@ private:
     struct Scope {
         std::string space;
         std::vector<SymRef> type;
+        /// `#LIB_BEGIN` for a namespace a macro opens: what is in it is filed as if in none,
+        /// so of `space` only what stands behind that macro is meant (cpp_opened.cpp).
+        std::optional<Sid> opener;
 
         friend bool operator==(const Scope&, const Scope&) = default;
     };
@@ -179,6 +182,8 @@ private:
 
         void add(Scope scope);
         void add(Scopes other);
+        /// Two scopes a name may mean; one namespace, written out and by a macro, is not two.
+        bool several() const;
     };
 
     /// A namespace to search.
@@ -253,6 +258,21 @@ private:
     std::optional<From> read_from(const CppName& entry, const From& at) const;
     extract::CppScope scope_kind(const CppName& entry) const;
     void add_target(CppFound& found, SymRef target, const From& at) const;
+
+    // cpp_opened.cpp
+    /// `name` in `scope`, a namespace or a class.
+    CppFound in_scope(const Scope& scope, std::string_view name, extract::RefContext context,
+                      const From& at);
+    /// Of `scopes`, what stands behind `opener`.
+    Scopes behind(Scopes scopes, Sid opener) const;
+    bool behind(SymRef def, Sid opener) const;
+
+    /// What another file says is asked of the unit's alone: whoever includes one is resolved
+    /// again when it changes.
+    bool in_unit(FileId file) const { return unit_->tu.first(file, 0).has_value(); }
+
+    /// A `#define` of the macro `use` (`#X`) opens a namespace (`does`: `{`) or ends one (`}`).
+    bool macro_does(std::string_view use, char does) const;
 
     // cpp_blocks.cpp
     /// A definition in a function's body, and where the scope it is seen in opens.

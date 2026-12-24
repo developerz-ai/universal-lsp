@@ -39,6 +39,11 @@ Parse errors, before and after, by the scratch harness of this change:
   macro has no highlight, and a structural pattern cannot match one.
 - A signature no longer shows the macro; the definition's source does.
 - An edit to such a file costs a whole parse, as one to a file with a syntax error does.
+- What a macro opens is not opened: definitions between `LIB_BEGIN` (`namespace lib {`) and
+  `LIB_END` have no `lib::` in their names. A file does not say what the macros of another stand
+  for, and a definition's name is part of its id
+  ([0009](0009-symbol-key-and-wire-identity.md)). A path into `lib` finds them all the same: the
+  resolver sees both files (`resolve/cpp_opened.cpp`, 2026-12-24).
 - A macro in lower case, one with arguments (`DEPRECATED("x") void f();`) or one after a
   declarator is read as before.
 

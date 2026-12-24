@@ -412,11 +412,11 @@ CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefC
             merge(out, class_level(scope.type.front(), name, context, at));
             continue;
         }
-        auto found = in_namespace(scope.space, name, context, at);
+        auto found = in_scope(scope, name, context, at);
         prefer_own(found.targets);
         add_definitions(found);
         merge(out, std::move(found));
-        if (canonical != nullptr && scopes.found.size() == 1) {
+        if (canonical != nullptr && !scope.opener && scopes.found.size() == 1) {
             *canonical = scope.space;
         }
     }

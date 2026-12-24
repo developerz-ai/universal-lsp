@@ -461,7 +461,7 @@ void Walk::match_inline_namespaces() {
 
 void Walk::finish(std::span<const parse::MacroSpan> macros) {
     mark_scopes(statics_, Visibility::file, f_.defs);
-    preprocessor_.finish();
+    preprocessor_.finish(macros);
     uses_.prefixes(macros);
     uses_.insert(f_, intern_); // rows come and go here: the tables below hold their numbers
     uses_.finish(f_, intern_, preprocessor_.guard());

@@ -194,6 +194,24 @@ std::vector<QueryEdge> QueryGraph::entity_out(std::uint32_t node) const {
     return merged(lists);
 }
 
+std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node, EdgeKind kind) const {
+    std::vector<QueryEdge> out;
+    for (const auto n : entity(node)) {
+        std::ranges::copy_if(records(in_adj(n)), std::back_inserter(out),
+                             [&](const QueryEdge& e) { return e.kind == kind; });
+    }
+    return out;
+}
+
+std::vector<QueryEdge> QueryGraph::entity_out(std::uint32_t node, EdgeKind kind) const {
+    std::vector<QueryEdge> out;
+    for (const auto n : entity(node)) {
+        std::ranges::copy_if(records(out_adj(n)), std::back_inserter(out),
+                             [&](const QueryEdge& e) { return e.kind == kind; });
+    }
+    return out;
+}
+
 std::vector<QueryEdge> QueryGraph::steps(std::uint32_t node) const {
     const auto own = out(node);
     std::vector<QueryEdge> all(own.begin(), own.end());

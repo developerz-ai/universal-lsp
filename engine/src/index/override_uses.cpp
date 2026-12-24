@@ -35,11 +35,9 @@ std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_
     }
     std::set<std::uint32_t> seen{g.canonical(node)};
     const auto above = [&](std::uint32_t from) {
-        for (const auto twin : g.entity(from)) {
-            for (const QueryEdge& e : g.out(twin)) {
-                if (e.kind == EdgeKind::overrides && seen.insert(g.canonical(e.node)).second) {
-                    out.push_back(e.node);
-                }
+        for (const QueryEdge& e : g.entity_out(from, EdgeKind::overrides)) {
+            if (seen.insert(g.canonical(e.node)).second) {
+                out.push_back(e.node);
             }
         }
     };
@@ -58,12 +56,10 @@ std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t no
     }
     std::set<std::uint32_t> seen{g.canonical(node)};
     const auto below = [&](std::uint32_t of, bool sure) {
-        for (const auto twin : g.entity(of)) {
-            for (QueryEdge e : g.in(twin)) {
-                if (e.kind == EdgeKind::overrides && seen.insert(g.canonical(e.node)).second) {
-                    e.provenance = sure ? e.provenance : analysis::graph::Provenance::heuristic;
-                    out.push_back(e);
-                }
+        for (QueryEdge e : g.entity_in(of, EdgeKind::overrides)) {
+            if (seen.insert(g.canonical(e.node)).second) {
+                e.provenance = sure ? e.provenance : analysis::graph::Provenance::heuristic;
+                out.push_back(e);
             }
         }
     };

@@ -15,16 +15,22 @@ using analysis::extract::FileFacts;
 
 namespace {
 
+/// An empty column is one zero byte: a file without a table allocates nothing for it.
+constexpr std::size_t directive_count = 4;
+constexpr std::size_t alias_count = 5;
+
 /// Calls `table(column)` for the size column of each C++ table, then `column(column, name)` for
 /// those parallel to it: the one place their order is written. The tables of FileFacts itself:
-template <class Facts, class Table, class Column>
-void namespace_columns(Facts& f, Table&& table, Column&& column) {
-    auto& directives = f.namespace_directives;
+template <class Directives, class Table, class Column>
+void directive_columns(Directives& directives, Table&& table, Column&& column) {
     table(directives.name);
     column(directives.statement, "namespace_directives.statement");
     column(directives.scope, "namespace_directives.scope");
     column(directives.scope_kind, "namespace_directives.scope_kind");
-    auto& aliases = f.namespace_aliases;
+}
+
+template <class Aliases, class Table, class Column>
+void alias_columns(Aliases& aliases, Table&& table, Column&& column) {
     table(aliases.name);
     column(aliases.target, "namespace_aliases.target");
     column(aliases.statement, "namespace_aliases.statement");
@@ -84,7 +90,8 @@ std::size_t cpp_column_count() {
 void encode_cpp(ByteWriter& out, const FileFacts& f) {
     const auto table = [&](const auto& column) { columns::put_column(out, column); };
     const auto column = [&](const auto& c, const char*) { columns::put_column(out, c); };
-    namespace_columns(f, table, column);
+    directive_columns(*f.namespace_directives, table, column);
+    alias_columns(*f.namespace_aliases, table, column);
     cpp_columns(*f.cpp, table, column);
 }
 
@@ -109,11 +116,15 @@ void decode_cpp(ByteReader& in, FileFacts& f, bool include_once) {
             }
         }
     };
-    namespace_columns(f, table, column);
+    if (!in.skip_zeros(directive_count)) {
+        directive_columns(f.namespace_directives.edit(), table, column);
+    }
+    if (!in.skip_zeros(alias_count)) {
+        alias_columns(f.namespace_aliases.edit(), table, column);
+    }
     if (include_once) {
         f.cpp.edit().include_once = true;
     }
-    // An empty column is one zero byte: another language's file allocates nothing.
     static const std::size_t count = cpp_column_count();
     if (in.skip_zeros(count)) {
         return;

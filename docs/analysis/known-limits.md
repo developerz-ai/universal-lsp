@@ -365,6 +365,16 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 - **An index killed while it resolves names starts resolving again.** What it had extracted is
   kept ([cache.md](../engine/cache.md#before-the-first-checkpoint)); resolving and the first
   checkpoint are a tenth of a cold index, on one thread, and have to fit into one run.
+- **A command of its own parses each file that writes the name in a comment.** The facts of a file
+  are about its code; that a word stands in a comment only a parse tells. The daemon parses such a
+  file once and keeps what it learned, `ulsp relations` starts anew each time: for `Searcher` of
+  ripgrep 47 ms, 32 of them the parses of seven files, against 15 ms before it looked beside proven
+  callers. To know it without a parse the facts would need where a file's comments are, which is
+  another cache format.
+- **Rust: `use {a::{B}};` binds no name in the facts** (`plugins/rust/queries/facts.scm` has the
+  braces after a path, not those before one). Where a certain edge from the file reaches `B`, the
+  import is told by that; else it is an unexplained use, and other places of `B` in that file which
+  no edge explains may be taken for another's.
 - **A file indexed within two seconds of its save is opened by every scan for a name from then
   on**, as an agent's edits mostly are. Another write in those seconds could leave the same size
   and mtime, so its stat proves nothing, and nothing checks it later. The answer is right, it

@@ -254,7 +254,12 @@ TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
     EXPECT_FALSE(back->decoded()) << "a surface is not the facts";
     EXPECT_EQ(&back->surface(), &surface) << "decoded once";
     EXPECT_EQ(surface.language, want.language);
-    EXPECT_EQ(surface.strings, want.strings);
+    // Its text is what its columns name (FactsCodec.ASurfaceKeepsTheTextItNamesAndNoOther).
+    for (std::size_t d = 0; d < defs; ++d) {
+        EXPECT_EQ(surface.str(surface.defs.name[d]), want.str(want.defs.name[d]));
+        EXPECT_EQ(surface.str(surface.defs.qualified_name[d]),
+                  want.str(want.defs.qualified_name[d]));
+    }
     EXPECT_EQ(surface.defs.kind, want.defs.kind);
     EXPECT_EQ(surface.defs.parent, want.defs.parent);
     EXPECT_EQ(surface.defs.range.size(), defs);
@@ -274,6 +279,7 @@ TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
     EXPECT_EQ(surface.refs.mixin.size(), inherits);
 
     const auto full = back->full();
+    EXPECT_EQ(full->strings, want.strings);
     EXPECT_EQ(full->refs.context, want.refs.context);
     EXPECT_EQ(full->refs.enclosing, want.refs.enclosing);
     EXPECT_EQ(full->literals.label.size(), want.literals.label.size());

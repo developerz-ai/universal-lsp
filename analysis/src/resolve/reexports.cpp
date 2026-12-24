@@ -62,7 +62,7 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
     if (c_family(facts.language)) {
         return out;
     }
-    const auto& aliases = facts.namespace_aliases;
+    const auto& aliases = *facts.namespace_aliases;
     std::vector<std::pair<std::string_view, std::uint32_t>> bound; // what it imports, by name
     for (std::uint32_t k = 0; aliases.size() != 0 && k < im.bound_names.size(); ++k) {
         if (im.exported_names[k].length != 0) {
@@ -203,7 +203,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
         };
         if (const auto given = r.exported_as.find(sid); !given.empty()) {
             const auto called =
-                r.surface().str(r.surface().namespace_aliases.target[given.front()]);
+                r.surface().str(r.surface().namespace_aliases->target[given.front()]);
             const auto own = ws_.strings.intern(called);
             if (own != sid) {
                 out.names.push_back(own);
@@ -265,7 +265,7 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
     }
     constexpr std::uint32_t max_reexport_depth = 8;
     if (!c_family(language)) {
-        for (const auto name : facts.namespace_aliases.name) {
+        for (const auto name : facts.namespace_aliases->name) {
             out.insert(ws.strings.intern(facts.str(name)));
         }
     }

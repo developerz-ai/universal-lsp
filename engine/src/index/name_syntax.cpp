@@ -443,12 +443,19 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
     const bool method =
         (spoken == "ruby" || spoken == "java" || spoken == "kotlin" || spoken == "elixir") &&
         end < text_.size() && text_[end] == '(';
-    const auto* index = exact ? locals(tree) : nullptr;
+    // Rust: a name in a `use` is no variable, nor is a type's but for the `N` of `Grid<N>`. To
+    // know the variables of the file takes 14 ms when the first is asked for.
+    const bool no_variable =
+        spoken == "rust" && ((type == "type_identifier" && above != "type_arguments") ||
+                             std::ranges::any_of(facts_.imports.range, [&](const auto& range) {
+                                 return range.bytes.begin <= begin && end <= range.bytes.end;
+                             }));
+    const auto* index = exact && !no_variable ? locals(tree) : nullptr;
     const auto* itself = index == nullptr ? nullptr : index->inner_definition(node, text_);
     if (itself != nullptr && !itself->member_of.empty()) {
         return {Kind::key, {}, false}; // a JSX tag
     }
-    const auto declared = exact && !method ? local(tree, node) : std::nullopt;
+    const auto declared = index != nullptr && !method ? local(tree, node) : std::nullopt;
     NamePlace place{declared ? Kind::local : Kind::plain, {}, shorthand};
     place.declared = declared.value_or(0);
     place.pattern = contains_any(type, {"pattern"}) || contains_any(above, {"pattern"});

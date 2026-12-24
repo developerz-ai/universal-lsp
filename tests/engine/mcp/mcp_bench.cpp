@@ -9,13 +9,15 @@
 // took relations from 0.06 to 1.69 ms on one commit (#348). A slower query is
 // slower in every pass, so the minimum keeps a real regression and drops that
 // noise; the passes are seconds apart, so one stall cannot reach all of them.
+// The slowest call is printed: which symbol it is says whether a change is the query's.
 // That gated p99 is best-of-5 replay latency. The first pass's p99 is printed
 // beside it, not gated: a cold first call is what warm_search_ms gates, and a
 // single pass's p99 is exactly the noise above.
 //
-//   ulsp init <root> && engine_mcp_bench <root> [samples]
+//   ulsp init <root> && engine_mcp_bench <root> [samples]     five times as many for the walks
 #include "analysis/parse/language_registry.hpp"
 #include "engine/cache/location.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -29,6 +31,8 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -71,6 +75,23 @@ void pass(Tool& tool) {
     }
 }
 
+/// By the hash of path, qualified name, kind and ordinal: the first of them are a sample that an
+/// index with more symbols hardly changes. Picked by row, 900 more symbols on django gave 200
+/// others, two of them hubs, and the p99 of `impact` went from 0.94 to 2.26 ms; the same symbols
+/// asked of both builds took the same time.
+void in_order_of_their_keys(const ulsp::indexer::IndexSnapshot& snap,
+                            std::vector<ulsp::indexer::Row>& rows) {
+    std::vector<std::pair<ulsp::core::Hash128, ulsp::indexer::Row>> keyed;
+    keyed.reserve(rows.size());
+    for (const auto row : rows) {
+        keyed.emplace_back(snap.symbols().key(row).hash(), row);
+    }
+    std::ranges::sort(keyed, {}, [](const auto& each) {
+        return std::tuple(each.first.high, each.first.low, each.second);
+    });
+    std::ranges::transform(keyed, rows.begin(), [](const auto& each) { return each.second; });
+}
+
 /// Quantile `q` of `t`, sorted.
 double at(const std::vector<double>& t, double q) {
     return t[std::min(t.size() - 1, static_cast<std::size_t>(q * static_cast<double>(t.size())))];
@@ -78,13 +99,15 @@ double at(const std::vector<double>& t, double q) {
 
 /// The tool's best-of-5 p99, after printing its line.
 double report(const std::string& name, Tool& tool) {
+    const auto slowest = std::ranges::max_element(tool.times) - tool.times.begin();
+    const std::string call = tool.calls[static_cast<std::size_t>(slowest)];
     auto& t = tool.times;
     std::sort(t.begin(), t.end());
     std::sort(tool.first.begin(), tool.first.end());
     std::printf("%-22s n=%zu best-of-%d p50=%.2f ms p99=%.2f ms max=%.2f ms; first pass p99=%.2f "
-                "ms; errors=%zu\n",
+                "ms; errors=%zu; slowest %s\n",
                 name.c_str(), t.size(), kPasses, at(t, 0.5), at(t, 0.99), t.back(),
-                at(tool.first, 0.99), tool.errors);
+                at(tool.first, 0.99), tool.errors, call.c_str());
     return at(t, 0.99);
 }
 
@@ -115,8 +138,8 @@ int main(int argc, char** argv) {
     }
     const auto registry = mcp::code_tools(session, clock);
 
-    // Symbols with proven callers, spread evenly over the table. The others are asked
-    // apart: a zero is checked against the text of every file (index/name_uses.hpp).
+    // Symbols with proven callers. The others are asked apart: a zero is checked against the
+    // text of every file (index/name_uses.hpp).
     std::vector<ulsp::indexer::Row> rows;
     std::vector<ulsp::indexer::Row> uncalled;
     for (ulsp::indexer::Row r = 0; r < snap->symbols().size(); ++r) {
@@ -134,29 +157,35 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::printf("index: %zu files, %zu symbols, %zu edges; sampling %zu symbols\n",
-                snap->files().size(), snap->symbol_count(), snap->graph().edge_count(),
-                std::min(samples, rows.size()));
+    in_order_of_their_keys(*snap, rows);
+    in_order_of_their_keys(*snap, uncalled);
+    // The two walks take a hundredth of explore's time.
+    const std::size_t taken = std::min(samples, rows.size());
+    const std::size_t walked = std::min(samples * 5, rows.size());
+
+    std::printf("index: %zu files, %zu symbols, %zu edges; sampling %zu of %zu called symbols, "
+                "%zu for the walks\n",
+                snap->files().size(), snap->symbol_count(), snap->graph().edge_count(), taken,
+                rows.size(), walked);
 
     Tool relations{registry.find("relations"), {}, {}, {}, 0};
     Tool impact{registry.find("impact"), {}, {}, {}, 0};
     Tool explore{registry.find("explore"), {}, {}, {}, 0};
     Tool zero{registry.find("relations"), {}, {}, {}, 0};
-    // Evenly spread over every eligible row, the last ones included.
-    const std::size_t taken = std::min(samples, rows.size());
-    for (std::size_t n = 0; n < taken; ++n) {
-        const std::size_t i = n * rows.size() / taken;
-        const auto handle = ulsp::indexer::symbol_handle(*snap, rows[i]);
-        const std::string name(snap->symbols().name(rows[i]));
+    for (std::size_t n = 0; n < walked; ++n) {
+        const auto handle = ulsp::indexer::symbol_handle(*snap, rows[n]);
         relations.calls.push_back(R"({"handle":")" + handle +
                                   R"(","direction":"callers","depth":5})");
         impact.calls.push_back(R"({"handles":[")" + handle + R"("],"depth":5})");
-        const std::string other(snap->symbols().name(rows[(i + rows.size() / 2) % rows.size()]));
+    }
+    for (std::size_t n = 0; n < taken; ++n) {
+        const std::string name(snap->symbols().name(rows[n]));
+        const std::string other(snap->symbols().name(rows[(n + taken) % rows.size()]));
         explore.calls.push_back(R"({"query":)" + ulsp::render::quote(name + " " + other) + "}");
     }
     for (std::size_t n = 0; n < std::min(samples, uncalled.size()); ++n) {
-        const auto row = uncalled[n * uncalled.size() / std::min(samples, uncalled.size())];
-        zero.calls.push_back(R"({"handle":")" + ulsp::indexer::symbol_handle(*snap, row) + R"("})");
+        zero.calls.push_back(R"({"handle":")" + ulsp::indexer::symbol_handle(*snap, uncalled[n]) +
+                             R"("})");
     }
     for (int n = 0; n < kPasses; ++n) {
         pass(relations);

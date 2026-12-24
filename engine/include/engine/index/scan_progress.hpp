@@ -29,6 +29,7 @@ public:
         std::uint32_t node = 0;
         std::size_t limit = 0;
         bool again = false;
+        bool imports_told = false;
 
         friend bool operator==(const Question&, const Question&) = default;
     };

@@ -86,8 +86,8 @@ FileFacts sample_facts() {
     f.imports.exported_names = {label};
     f.imports.project_wide = {1};
 
-    f.namespace_directives = {{name}, {span}, {scope}, {CppScope::space}};
-    f.namespace_aliases = {{name}, {label}, {span}, {scope}, {CppScope::type}};
+    f.namespace_directives.edit() = {{name}, {span}, {scope}, {CppScope::space}};
+    f.namespace_aliases.edit() = {{name}, {label}, {span}, {scope}, {CppScope::type}};
     auto& cpp = f.cpp.edit();
     cpp.usings = {{qualified}, {span}, {scope}, {CppScope::block}, {1}};
     cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}, {label}};
@@ -109,9 +109,9 @@ FileFacts sample_facts() {
 
     f.literals = {{label}, {{15, 5}}, {range}};
     f.tests = {{static_cast<TestKind>(1)}, {name}, {range}, {0}};
-    f.routes = {{1, 1}, {0, kNone}, {{}, qualified}, {{}, name}, {1, 0}};
+    f.routes.edit() = {{1, 1}, {0, kNone}, {{}, qualified}, {{}, name}, {1, 0}};
     f.bindings = {{name}, {label}, {0}, {35}, {span}};
-    f.code_spans = {{label}, {6}, {name}};
+    f.code_spans.edit() = {{label}, {6}, {name}};
     f.macro_blocks = {scope};
     f.macro_names = {name};
     f.snippets = {scope};

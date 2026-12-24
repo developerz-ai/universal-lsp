@@ -94,11 +94,11 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.tests.range);
     columns::put_column(out, f.tests.def);
 
-    columns::put_column(out, f.routes.def);
-    columns::put_column(out, f.routes.handler);
-    columns::put_column(out, f.routes.controller);
-    columns::put_column(out, f.routes.action);
-    columns::put_column(out, f.routes.exact);
+    columns::put_column(out, f.routes->def);
+    columns::put_column(out, f.routes->handler);
+    columns::put_column(out, f.routes->controller);
+    columns::put_column(out, f.routes->action);
+    columns::put_column(out, f.routes->exact);
 
     columns::put_column(out, f.bindings.name);
     columns::put_column(out, f.bindings.type);
@@ -106,9 +106,9 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.bindings.at);
     columns::put_column(out, f.bindings.region);
 
-    columns::put_column(out, f.code_spans.text);
-    columns::put_column(out, f.code_spans.line);
-    columns::put_column(out, f.code_spans.section);
+    columns::put_column(out, f.code_spans->text);
+    columns::put_column(out, f.code_spans->line);
+    columns::put_column(out, f.code_spans->section);
     columns::put_column(out, f.macro_blocks);
     columns::put_column(out, f.macro_names);
     columns::put_column(out, f.snippets);
@@ -231,14 +231,17 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, f.tests.def, tests, "tests.def");
     detail::check_definitions(in, f.tests.def, defs, "a test's");
 
-    columns::get_column(in, f.routes.def);
-    const auto routes = f.routes.def.size();
-    read_column(in, f.routes.handler, routes, "routes.handler");
-    read_column(in, f.routes.controller, routes, "routes.controller");
-    read_column(in, f.routes.action, routes, "routes.action");
-    read_column(in, f.routes.exact, routes, "routes.exact");
-    detail::check_routes(in, f);
-    detail::check_definitions(in, f.routes.handler, defs, "a route's handler's");
+    if (!in.skip_zeros(5)) { // five empty columns: most files have no route
+        auto& routes = f.routes.edit();
+        columns::get_column(in, routes.def);
+        const auto rows = routes.def.size();
+        read_column(in, routes.handler, rows, "routes.handler");
+        read_column(in, routes.controller, rows, "routes.controller");
+        read_column(in, routes.action, rows, "routes.action");
+        read_column(in, routes.exact, rows, "routes.exact");
+        detail::check_routes(in, f);
+        detail::check_definitions(in, routes.handler, defs, "a route's handler's");
+    }
 
     columns::get_column(in, f.bindings.name);
     const auto bindings = f.bindings.name.size();
@@ -248,10 +251,13 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, f.bindings.at, f.language == "cpp" ? bindings : 0, "bindings.at");
     read_optional(in, f.bindings.region, bindings, "bindings.region");
 
-    columns::get_column(in, f.code_spans.text);
-    const auto spans = f.code_spans.text.size();
-    read_column(in, f.code_spans.line, spans, "code_spans.line");
-    read_column(in, f.code_spans.section, spans, "code_spans.section");
+    if (!in.skip_zeros(3)) { // nor code in its prose
+        auto& spans = f.code_spans.edit();
+        columns::get_column(in, spans.text);
+        const auto rows = spans.text.size();
+        read_column(in, spans.line, rows, "code_spans.line");
+        read_column(in, spans.section, rows, "code_spans.section");
+    }
     columns::get_column(in, f.macro_blocks);
     read_column(in, f.macro_names, f.macro_blocks.size(), "macro_names");
     columns::get_column(in, f.snippets);
@@ -294,6 +300,7 @@ std::unique_ptr<const FileFacts> decode_surface(std::string_view encoded) {
     auto f = std::make_unique<FileFacts>();
     decode_facts(in, *f);
     analysis::resolve::reduce_to_surface(*f);
+    detail::drop_unused_strings(*f);
     return f;
 }
 

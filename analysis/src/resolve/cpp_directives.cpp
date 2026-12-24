@@ -55,7 +55,7 @@ const std::vector<CppDirective>& CppLookup::directives() {
 
     std::vector<Row> rows;
     for (const auto file : unit_->tu.files()) {
-        const auto& table = rec(file).surface().namespace_directives;
+        const auto& table = *rec(file).surface().namespace_directives;
         for (std::uint32_t i = 0; i < table.size(); ++i) {
             // In a class body it is ill-formed; in another file's block it
             // ends there.
@@ -77,7 +77,7 @@ const std::vector<CppDirective>& CppLookup::directives() {
         ws_.candidates_examined.step();
         const auto& record = rec(row.file);
         const auto& facts = record.surface();
-        const auto& table = facts.namespace_directives;
+        const auto& table = *facts.namespace_directives;
         const From from{.file = row.file,
                         .offset = table.statement[row.row].begin,
                         .point = row.begin,

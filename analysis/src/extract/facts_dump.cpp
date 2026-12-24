@@ -175,12 +175,12 @@ std::string dump(const FileFacts& f, std::string_view source) {
         out += (usings.enumerators[i] != 0 ? "using enum " : "using ") +
                std::string(f.str(usings.path[i])) + span(usings.statement[i]);
     }
-    const auto& directives = f.namespace_directives;
+    const auto& directives = *f.namespace_directives;
     for (std::size_t i = 0; i < directives.size(); ++i) {
         out += "using namespace " + std::string(f.str(directives.name[i])) +
                span(directives.statement[i]);
     }
-    const auto& aliases = f.namespace_aliases;
+    const auto& aliases = *f.namespace_aliases;
     for (std::size_t i = 0; i < aliases.size(); ++i) {
         out += (f.language == "cpp" ? "namespace " : "export ") +
                std::string(f.str(aliases.name[i])) + " = " + std::string(f.str(aliases.target[i])) +

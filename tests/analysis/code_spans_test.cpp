@@ -23,7 +23,7 @@ using Spans = std::vector<std::string>;
 /// `<1-based line>:<text>@<section>`, in file order.
 Spans spans(std::string_view markdown) {
     const auto f = test::extract("markdown", markdown);
-    const auto& s = f.code_spans;
+    const auto& s = *f.code_spans;
     Spans out;
     for (std::size_t i = 0; i < s.size(); ++i) {
         out.push_back(std::to_string(s.line[i] + 1) + ":" + std::string(f.str(s.text[i])) + "@" +
@@ -155,17 +155,17 @@ TEST(CodeSpans, AStoppedCallReportsIt) {
     extract::FileFacts facts;
     EXPECT_TRUE(extract::detail::code_spans_into(facts, root, source, {},
                                                  std::pmr::get_default_resource()));
-    EXPECT_EQ(facts.code_spans.size(), 2U);
+    EXPECT_EQ(facts.code_spans->size(), 2U);
     std::stop_source stop;
     stop.request_stop();
     extract::FileFacts stopped;
     EXPECT_FALSE(extract::detail::code_spans_into(stopped, root, source, stop.get_token(),
                                                   std::pmr::get_default_resource()));
-    EXPECT_EQ(stopped.code_spans.size(), 0U);
+    EXPECT_EQ(stopped.code_spans->size(), 0U);
 }
 
 TEST(CodeSpans, OtherLanguagesHaveNone) {
-    EXPECT_EQ(test::extract("python", "# `a`\nx = 1\n").code_spans.size(), 0U);
+    EXPECT_FALSE(test::extract("python", "# `a`\nx = 1\n").code_spans.allocated());
 }
 
 } // namespace

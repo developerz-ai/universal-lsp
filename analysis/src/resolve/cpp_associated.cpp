@@ -131,7 +131,7 @@ void CppLookup::associate_defaults(SymRef cls, std::uint32_t given, const From& 
             continue;
         }
         const auto& said = rec(e.file).surface();
-        const auto target = said.str(said.namespace_aliases.target[e.row]);
+        const auto target = said.str(said.namespace_aliases->target[e.row]);
         std::uint32_t index = 0;
         const auto* const end = target.data() + target.size();
         const auto number = std::from_chars(target.data(), end, index);

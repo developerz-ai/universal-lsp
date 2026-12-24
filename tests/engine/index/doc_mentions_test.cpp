@@ -85,12 +85,12 @@ std::vector<std::string> from_all(const std::map<std::string, FileFacts>& docs,
             break;
         }
         const auto& facts = docs.at(record->path);
-        for (std::size_t i = 0; i < facts.code_spans.size(); ++i) {
-            const std::string s = reference(std::string(facts.str(facts.code_spans.text[i])));
+        for (std::size_t i = 0; i < facts.code_spans->size(); ++i) {
+            const std::string s = reference(std::string(facts.str(facts.code_spans->text[i])));
             if (out.size() < limit &&
                 (s == name || s == qualified || s.ends_with("." + qualified))) {
-                out.push_back({record->path, facts.code_spans.line[i] + 1,
-                               std::string(facts.str(facts.code_spans.section[i]))});
+                out.push_back({record->path, facts.code_spans->line[i] + 1,
+                               std::string(facts.str(facts.code_spans->section[i]))});
             }
         }
     }

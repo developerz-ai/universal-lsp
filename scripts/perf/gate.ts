@@ -159,6 +159,35 @@ export function markdown(corpus: string, rows: Row[]): string {
   return out.join('\n');
 }
 
+/** The rows a slower machine moves: wall clock. Sizes and counts read the same on each. */
+const wallClock = (r: Row) => /_ms(_|$)/.test(r.metric) && r.delta !== null;
+
+/**
+ * What a reader needs beside the table: how far the wall clock as a whole is from the
+ * baseline's, and each regressed row against that. Hosted runners differ by up to 2.7 in speed.
+ * It judges nothing: a change that slows every row down reads the same as a slow runner. The
+ * verdicts are not scaled by a benchmark whose code did not change either: over four runs of
+ * v0.8's branch the spread of the rows was 25% as measured, 31% as a share of
+ * `search_fuzzy_p99_ms` and 16% as a share of their median.
+ */
+export function pace(rows: Row[]): string {
+  const deltas = rows
+    .filter(wallClock)
+    .map((r) => r.delta as number)
+    .sort((a, b) => a - b);
+  if (deltas.length < 5) return ''; // a few rows say nothing of the machine
+  const middle = deltas[Math.floor(deltas.length / 2)] as number;
+  const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(0)}%`;
+  const own = rows
+    .filter((r) => wallClock(r) && (r.verdict === 'regressed' || r.verdict === 'off target'))
+    .map((r) => `${r.metric} ${pct((1 + (r.delta as number)) / (1 + middle) - 1)}`);
+  return (
+    `The median of ${deltas.length} wall-clock rows is ${pct(middle)} against the baseline: a slower ` +
+    'or faster runner moves them all, a change to one path moves its own.' +
+    (own.length === 0 ? '' : ` Red rows against that median: ${own.join(', ')}.`)
+  );
+}
+
 async function main(argv: string[]): Promise<number> {
   if (argv.length !== 2) {
     console.error('usage: scripts/perf/gate.ts <result.json> <baseline.json>');
@@ -168,7 +197,7 @@ async function main(argv: string[]): Promise<number> {
   const result = (await Bun.file(resultFile).json()) as Result;
   const baseline = parseBaseline(await Bun.file(baselineFile).json(), baselineFile);
   const rows = compare(result, baseline);
-  const table = markdown(result.corpus, rows);
+  const table = [markdown(result.corpus, rows), pace(rows)].filter(Boolean).join('\n\n');
   console.log(table);
   if (process.env.GITHUB_STEP_SUMMARY) {
     await Bun.write(

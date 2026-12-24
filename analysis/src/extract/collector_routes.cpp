@@ -112,11 +112,11 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
         defs.parameters.emplace_back();
         defs.block.emplace_back(); // what sees a route is no question asked
         if (!one.controller.empty()) {
-            f.routes.def.push_back(static_cast<std::uint32_t>(defs.size() - 1));
-            f.routes.handler.push_back(kNone);
-            f.routes.controller.push_back(intern(one.controller));
-            f.routes.action.push_back(intern(one.action));
-            f.routes.exact.push_back(one.exact ? 1 : 0);
+            f.routes.edit().def.push_back(static_cast<std::uint32_t>(defs.size() - 1));
+            f.routes.edit().handler.push_back(kNone);
+            f.routes.edit().controller.push_back(intern(one.controller));
+            f.routes.edit().action.push_back(intern(one.action));
+            f.routes.edit().exact.push_back(one.exact ? 1 : 0);
         }
     }
     rows.emitted.push_back(first);
@@ -146,11 +146,11 @@ void Collector::link_routes(FileFacts& f, const Rows& rows) {
             if (handler < def) { // an annotation is written in its method: beside it, not in it
                 f.defs.parent[def] = f.defs.parent[handler];
             }
-            f.routes.def.push_back(def);
-            f.routes.handler.push_back(handler);
-            f.routes.controller.emplace_back();
-            f.routes.action.emplace_back();
-            f.routes.exact.push_back(1);
+            f.routes.edit().def.push_back(def);
+            f.routes.edit().handler.push_back(handler);
+            f.routes.edit().controller.emplace_back();
+            f.routes.edit().action.emplace_back();
+            f.routes.edit().exact.push_back(1);
         }
     }
 }

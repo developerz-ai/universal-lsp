@@ -8,11 +8,11 @@
 
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
+#include "short_list.hpp"
 
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -30,8 +30,8 @@ public:
 private:
     // Sorted file lists, not hash sets: most names are consulted by a handful
     // of files, and a set's buckets cost more than the ids (≈ 45 MB at 4.7M LOC).
-    FlatMap<Sid, std::vector<FileId>> names_;
-    StringMap<std::vector<FileId>> stems_;
+    FlatMap<Sid, ShortList<FileId>> names_;
+    StringMap<ShortList<FileId>> stems_;
 };
 
 } // namespace ulsp::analysis::resolve

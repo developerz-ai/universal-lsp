@@ -1,6 +1,6 @@
 {
   "corpus": "django",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; footprint and settle p50 re-pinned from perf.yml runs 49022837405, 49023561605, 49028739890 and 49029612565 on perf/django-param-memory, 2026-12-12; cold_init_ms_per_mloc target raised to 10000 from runner spread (5418-9099 across perf.yml runs 49019987899, 49033824198, 49039033368, 49043307619); binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; warm_search_rss_mb re-pinned 77.4 -> 61.8 from perf.yml run 50600004457 on PR 353 (on main at 4abd16f3), 2026-12-20: first reading after #336, which merged with no perf run of its own, plus PR 353; binary_mb re-pinned 88.32 -> 93.13 from perf.yml run 50602269731 on PR 353: the same binary as ripgrep's, grown by #336",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; footprint and settle p50 re-pinned from perf.yml runs 49022837405, 49023561605, 49028739890 and 49029612565 on perf/django-param-memory, 2026-12-12; cold_init_ms_per_mloc target raised to 10000 from runner spread (5418-9099 across perf.yml runs 49019987899, 49033824198, 49039033368, 49043307619); binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; warm_search_rss_mb re-pinned 77.4 -> 61.8 from perf.yml run 50600004457 on PR 353 (on main at 4abd16f3), 2026-12-20: first reading after #336, which merged with no perf run of its own, plus PR 353; binary_mb re-pinned 88.32 -> 93.13 from perf.yml run 50602269731 on PR 353: the same binary as ripgrep's, grown by #336; binary_mb re-pinned 93.13 -> 98.79 from perf.yml run 51629345905 on PR 418, 2026-12-24: engine code since 0.7.0, plus HEEx at 30 KB",
   "metrics": {
     "cache_mb": {
       "value": 19.88,
@@ -79,7 +79,7 @@
       "target": 30
     },
     "binary_mb": {
-      "value": 93.13,
+      "value": 98.79,
       "tolerance": 0.05,
       "better": "lower"
     },

@@ -197,8 +197,8 @@ bool CppLocals::rebound(std::string_view base, std::uint32_t from, std::uint32_t
     };
     if (between(facts.defs.range, [](const Range& r) { return r.bytes.begin; }) ||
         between(facts.cpp->usings.statement, [](Span s) { return s.begin; }) ||
-        between(facts.namespace_aliases.statement, [](Span s) { return s.begin; }) ||
-        between(facts.namespace_directives.statement, [](Span s) { return s.begin; })) {
+        between(facts.namespace_aliases->statement, [](Span s) { return s.begin; }) ||
+        between(facts.namespace_directives->statement, [](Span s) { return s.begin; })) {
         return true;
     }
     bool out = false; // a variable, an alias or a template parameter in the block

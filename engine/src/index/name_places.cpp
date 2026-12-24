@@ -149,6 +149,39 @@ bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
     });
 }
 
+std::optional<std::uint32_t> FileNames::import_at(std::uint32_t begin, std::uint32_t end) const {
+    const auto& range = facts_->imports.range;
+    const auto at = std::ranges::find_if(range, [&](const auto& each) {
+        return each.bytes.begin <= begin && end <= each.bytes.end;
+    });
+    return at == range.end() ? std::nullopt
+                             : std::optional(static_cast<std::uint32_t>(at - range.begin()));
+}
+
+NameVerdict FileNames::by_import(const NameSubject& subject, std::uint32_t import) {
+    const bool script_like =
+        language_->id() == "python" || speech(language_->id()) == script_speech;
+    const auto rows = binding(subject.name);
+    if (script_like && std::ranges::find(rows, import) == rows.end()) {
+        return NameVerdict::explained; // the module's name, not one it brings
+    }
+    return !subject.member && brings(subject, import) ? NameVerdict::open : NameVerdict::explained;
+}
+
+bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end) {
+    if (subject.member || apart(subject) || !subject.used_in(snap_, file_)) {
+        return false;
+    }
+    const auto import = import_at(begin, end);
+    if (!import || by_import(subject, *import) != NameVerdict::open) {
+        return false;
+    }
+    // `use crate::Till::{open, shut}` uses it, to import something else.
+    const auto next = text_.find_first_not_of(" \t\r\n", end);
+    return next == std::string_view::npos ||
+           (text_[next] != '.' && !text_.substr(next).starts_with("::"));
+}
+
 std::vector<std::string_view> FileNames::types_around(std::uint32_t offset) const {
     std::vector<std::string_view> out;
     const auto& defs = facts_->defs;
@@ -393,19 +426,8 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         }
         break;
     }
-    const auto& imports = facts_->imports;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        const auto span = imports.range[i].bytes;
-        if (begin < span.begin || end > span.end) {
-            continue;
-        }
-        const bool script_like =
-            language_->id() == "python" || speech(language_->id()) == script_speech;
-        const auto rows = binding(subject.name);
-        if (script_like && std::ranges::find(rows, i) == rows.end()) {
-            return NameVerdict::explained; // the module's name, not one it brings
-        }
-        return !subject.member && brings(subject, i) ? NameVerdict::open : NameVerdict::explained;
+    if (const auto import = import_at(begin, end)) {
+        return by_import(subject, *import);
     }
     return plain(subject, place, begin);
 }

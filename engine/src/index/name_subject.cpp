@@ -183,6 +183,21 @@ bool NameSubject::in_file(std::uint32_t file) const {
     return std::ranges::find(files, file) != files.end();
 }
 
+bool NameSubject::used_in(const IndexSnapshot& snap, std::uint32_t file) const {
+    if (!used_in_) {
+        used_in_.emplace();
+        for (const QueryEdge& e : snap.graph().entity_in(nodes.front())) {
+            if (is_dependency(e.kind) && certain(e)) {
+                used_in_->push_back(snap.graph().ref(e.node).file);
+            }
+        }
+        std::ranges::sort(*used_in_);
+        const auto again = std::ranges::unique(*used_in_);
+        used_in_->erase(again.begin(), again.end());
+    }
+    return std::ranges::binary_search(*used_in_, file);
+}
+
 std::optional<bool> NameSubject::part(Row row) const {
     const auto found = std::ranges::lower_bound(parts(), row, {}, &SymbolPart::row);
     return found == parts().end() || found->row != row ? std::nullopt

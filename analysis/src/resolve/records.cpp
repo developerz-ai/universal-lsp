@@ -150,7 +150,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.unseen_names = rules.receivers.unseen_names;
     r.script = r.unseen_names == extract::UnseenNames::es_module &&
                facts->surface().imports.size() == 0 &&
-               facts->surface().namespace_aliases.size() == 0 &&
+               facts->surface().namespace_aliases->size() == 0 &&
                std::ranges::none_of(facts->surface().defs.modifiers, [](std::uint16_t m) {
                    return (m & extract::modifier::exported) != 0;
                });
@@ -244,7 +244,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     if (r.language == "cpp" || r.language == "c") {
         r.cpp_owners.edit() = cpp_owners(ws.strings, r.surface());
     } else {
-        const auto& aliases = r.surface().namespace_aliases;
+        const auto& aliases = *r.surface().namespace_aliases;
         std::vector<std::pair<Sid, std::uint32_t>> given;
         for (std::uint32_t i = 0; i < aliases.size(); ++i) {
             const auto name = r.surface().str(aliases.name[i]);

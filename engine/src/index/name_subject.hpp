@@ -125,6 +125,8 @@ struct NameSubject {
 
     bool has_node(std::uint32_t node) const;
     bool in_file(std::uint32_t file) const;
+    /// Whether a certain edge says that `file` uses it.
+    bool used_in(const IndexSnapshot& snap, std::uint32_t file) const;
 
     /// Whether definition `row` is proven to be another of this symbol; nothing when it is
     /// of a different one.
@@ -160,6 +162,9 @@ struct NameSubject {
 private:
     std::vector<analysis::index::Row> rows_; // of `nodes`, sorted
     SymbolParts::Family family_;
+    /// The files of used_in(), sorted: read when it is first asked, for a name can be imported
+    /// by as many files as use it.
+    mutable std::optional<std::vector<std::uint32_t>> used_in_;
 };
 
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.

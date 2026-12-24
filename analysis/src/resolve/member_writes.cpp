@@ -79,21 +79,21 @@ void sort_once(std::vector<T>& rows) {
 }
 
 template <class Row>
-void drop(FlatMap<Sid, std::vector<Row>>& table, Sid key, FileId file) {
+void drop(FlatMap<Sid, ShortList<Row>>& table, Sid key, FileId file) {
     const auto it = table.find(key);
     if (it == table.end()) {
         return; // its last row went with another of the file's
     }
-    std::erase_if(it->second, [file](const Row& row) { return row.file == file; });
+    it->second.erase_if([file](const Row& row) { return row.file == file; });
     if (it->second.empty()) {
         table.erase(it);
     }
 }
 
 template <class Row>
-std::span<const Row> rows_of(const FlatMap<Sid, std::vector<Row>>& table, Sid key) {
+std::span<const Row> rows_of(const FlatMap<Sid, ShortList<Row>>& table, Sid key) {
     const auto it = table.find(key);
-    return it == table.end() ? std::span<const Row>{} : std::span<const Row>(it->second);
+    return it == table.end() ? std::span<const Row>{} : it->second.rows();
 }
 
 /// The classes that may have an instance in common with one, by name.
@@ -197,7 +197,7 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
         return relations->share(on);
     };
     for (const auto& w : ws.member_writes.writers(name)) {
-        if (w.family == spoken &&
+        if (ws.records[w.file].speech == spoken &&
             (w.on == MemberWrite::any ? w.file != home : may_be(w.file, w.on))) {
             return true;
         }
@@ -295,7 +295,7 @@ std::vector<ClassBase> class_bases(StringPool& strings, const FileRecord& record
 
 void MemberWrites::add(FileId file, const FileRecord& record) {
     for (const auto& w : record.member_writes) {
-        writers_[w.member].push_back({.file = file, .family = record.speech, .on = w.on});
+        writers_[w.member].push_back({.file = file, .on = w.on});
     }
     for (const auto& b : record.class_bases) {
         bases_[b.klass].push_back({.file = file, .name = b.base});

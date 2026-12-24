@@ -6,10 +6,11 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-void insert(std::vector<FileId>& files, FileId file) {
-    const auto at = std::ranges::lower_bound(files, file);
-    if (at == files.end() || *at != file) {
-        files.insert(at, file);
+void insert(ShortList<FileId>& files, FileId file) {
+    const auto rows = files.rows();
+    const auto at = std::ranges::lower_bound(rows, file);
+    if (at == rows.end() || *at != file) {
+        files.insert(static_cast<std::size_t>(at - rows.begin()), file);
     }
 }
 
@@ -17,9 +18,10 @@ void insert(std::vector<FileId>& files, FileId file) {
 template <class Map, class Key>
 void erase(Map& map, const Key& key, FileId file) {
     if (const auto it = map.find(key); it != map.end()) {
-        const auto at = std::ranges::lower_bound(it->second, file);
-        if (at != it->second.end() && *at == file) {
-            it->second.erase(at);
+        const auto rows = it->second.rows();
+        const auto at = std::ranges::lower_bound(rows, file);
+        if (at != rows.end() && *at == file) {
+            it->second.erase(static_cast<std::size_t>(at - rows.begin()));
         }
         if (it->second.empty()) {
             map.erase(it);
@@ -65,20 +67,22 @@ void ReverseNames::update_stems(FileId file, std::span<const std::string> before
         if (const auto it = stems_.find(stem); it != stems_.end()) {
             insert(it->second, file);
         } else {
-            stems_.emplace(std::string(stem), std::vector<FileId>{file});
+            insert(stems_[std::string(stem)], file);
         }
     }
 }
 
 void ReverseNames::dependents_of_name(Sid name, FlatSet<FileId>& out) const {
     if (const auto it = names_.find(name); it != names_.end()) {
-        out.insert(it->second.begin(), it->second.end());
+        const auto files = it->second.rows();
+        out.insert(files.begin(), files.end());
     }
 }
 
 void ReverseNames::dependents_of_stem(std::string_view stem, FlatSet<FileId>& out) const {
     if (const auto it = stems_.find(stem); it != stems_.end()) {
-        out.insert(it->second.begin(), it->second.end());
+        const auto files = it->second.rows();
+        out.insert(files.begin(), files.end());
     }
 }
 

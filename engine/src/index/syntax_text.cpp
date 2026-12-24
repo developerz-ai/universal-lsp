@@ -25,9 +25,8 @@ SyntaxText::SyntaxText(const analysis::parse::Language& language,
 void SyntaxText::embed(const analysis::parse::LanguageRegistry& languages,
                        const std::stop_token& stop) {
     const Tree& own = trees_.front();
-    const auto queries = own.language->scope_queries();
-    const auto& injections = queries->injections;
-    if (!injections) {
+    const auto injections = own.language->injections_query();
+    if (injections == nullptr) {
         whole_ = true;
         return;
     }
@@ -56,9 +55,8 @@ const analysis::parse::LocalsIndex* SyntaxText::locals(const Tree& tree,
                                                        const std::stop_token& stop) const {
     try {
         tree.asked.call([&] {
-            const auto queries = tree.language->scope_queries();
-            const auto& found = queries->locals;
-            if (!found) {
+            const auto found = tree.language->scope_query();
+            if (found == nullptr) {
                 return;
             }
             analysis::parse::RunResult result;

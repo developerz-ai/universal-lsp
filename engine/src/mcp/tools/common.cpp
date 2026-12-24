@@ -219,13 +219,13 @@ std::optional<std::string> SourceCache::signature(indexer::Row row) {
     return render::signature(get(file), *snap_.files()[file], snap_.row_def(row));
 }
 
-bool fits(const render::Frame& frame, std::string_view text) {
+bool fits(const render::Frame& frame, std::string_view text, std::size_t after) {
     constexpr std::size_t reserve = 3000; // for the frame's own lines and what ends the body
-    return frame.body.size() + text.size() + reserve <= frame.cap;
+    return frame.body.size() + text.size() + after + reserve <= frame.cap;
 }
 
 bool Page::takes(std::size_t at, const render::Frame& frame, std::string_view line) {
-    if (at > begin && !fits(frame, line)) {
+    if (at > begin && !fits(frame, line, after)) {
         end = at;
         next_cursor = make_cursor(at);
         return false;

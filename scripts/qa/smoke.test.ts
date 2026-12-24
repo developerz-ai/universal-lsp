@@ -26,7 +26,12 @@ const good = (): SmokeMeasure => ({
   init: {
     ...samplesOf([{ ms: 500, cpuMs: 900 }]),
     rssKib: 32 * 1024,
-    data: { index: { files: 10, symbols: 80 }, changed: 10, parsed: 10, checkpoint_bytes: 100_000 },
+    data: {
+      index: { files: 10, symbols: 80, unparsed: 0, failed: 0 },
+      changed: 10,
+      parsed: 10,
+      checkpoint_bytes: 100_000,
+    },
     problem: null,
   },
   status: { data: { index: { edges: 5, languages: {}, parse_errors: 0 } }, problem: null },
@@ -52,6 +57,25 @@ describe('smoke checks', () => {
     const m = good();
     m.sampleProblems = ['symbol #a: crashed: SIG11'];
     expect(verdicts(m)['no crash, exit codes match']).toBe('fail');
+  });
+
+  it('takes the share of unparsed files from the engine, not from what has no grammar', () => {
+    const m = good();
+    const share = () => evaluate(m).find((c) => c.name.startsWith('unparsed share'));
+    // Four manifests are read as text: indexed, never parsed, and nothing is wrong.
+    m.init.data = { index: { files: 10, symbols: 80, unparsed: 0, failed: 0 }, parsed: 6 };
+    expect(share()?.verdict).toBe('pass');
+    for (const lost of [
+      { unparsed: 1, failed: 0 },
+      { unparsed: 0, failed: 1 },
+    ]) {
+      m.init.data = { index: { files: 10, symbols: 80, ...lost }, parsed: 10 };
+      expect(share()?.verdict).toBe('fail');
+      expect(share()?.detail).toBe('1 of 10 (10.0%)');
+    }
+    m.init.data = { index: { files: 10, symbols: 80 }, parsed: 10 };
+    expect(share()?.verdict).toBe('fail');
+    expect(share()?.detail).toContain('not reported');
   });
 
   it('scales the index budget by LOC with a floor', () => {

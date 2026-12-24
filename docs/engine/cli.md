@@ -68,17 +68,40 @@ the first and names the others.
 tests=$(git diff origin/main... | ulsp affected --diff -) || tests=$(ls tests/*_test.py)
 ```
 
-`affected` runs too many tests rather than too few: it follows guessed edges, and where no edge
-says who depends on a changed definition it takes the file's importers and every place that names
-it ([mcp.md](mcp.md#what-a-zero-says)). So `--diff` and the changed path itself select the same
-tests unless the index can prove the change reaches fewer.
+Exit 0 says that the list is whole: no other test here can reach the change. A test that only may
+is listed. From the change, and from everything that depends on it, `affected` follows
+(`engine/include/engine/index/affected.hpp`)
 
-What it knows nothing of is an error, never silence. A changed path the index does not hold
-(deleted, excluded, of a language without a plugin) is named on stderr and in `data.not_indexed`,
-and the exit code is 1, with the tests of the other paths still on stdout; `impact --diff` does the
-same. Input that is no diff is exit 2. No change at all is exit 0 with nothing printed. A list that
-`--limit` cut, or a walk that `--depth` stopped, is exit 0 and says so on stderr and in
-`data.truncated` and `data.deeper`.
+- every edge, a guessed one too;
+- every place that spells the name and that no edge explains ([mcp.md](mcp.md#what-a-zero-says));
+- from a method to who has its class: `SyncJob.perform_later` runs `perform`, and a
+  `Port` runs the `step` of what implements it, without writing the name;
+- from what nothing proven uses to who loads its file;
+- the test file called after a file.
+
+A test file is one by its path, or one with a test in it that is reached: Rust's `mod tests`.
+
+**Exit 1 says that a test may be missing**, with those that were found still on stdout. stderr says
+why, and so does `--json`:
+
+| Why                                                                                              | `--json`                       |
+| ------------------------------------------------------------------------------------------------ | ------------------------------ |
+| a changed path is not in the index: deleted, excluded, of a language without a plugin            | `not_indexed`                  |
+| files changed on disk since the last `ulsp sync`: one may be a test                              | `index.pending_files`          |
+| `--limit` cut the list, `--depth` stopped the walk                                               | `truncated`, `deeper`          |
+| the change reaches what is started from outside the code: a route, `main`, a class nothing names | `doubts[].why`: `entry_point`  |
+| it reaches a fixture or a factory, which a test framework hands to tests that do not name it     | `doubts[].why`: `test_support` |
+| nothing indexed uses a changed file: a configuration, a template                                 | `doubts[].why`: `unused_file`  |
+| over 200 places spell a name and may mean it, or a file took too long to read                    | `doubts[].why`: `unread_uses`  |
+
+There is no doubt left when every test file is on the list. A program reaches its `main` from most
+of its code, so a pipeline for one often gets exit 1. A test that sends a request or starts the
+process names nothing of what it runs: where a repository keeps those apart and always runs them,
+`--json` tells that `entry_point` was the only reason. A changed Markdown file is no reason: that a
+test reads a document is not seen.
+
+`impact --diff` has exit 1 for a path that is not indexed alone. Input that is no diff is exit 2. No
+change at all is exit 0 with nothing printed.
 
 `--diff` and `--stdin` read a path from the root of the index, wherever you run them: so does git
 write it, in a diff and with `--name-only`. Absolute paths are taken too. `--relative` is for the
@@ -98,9 +121,11 @@ A list a `--limit` cuts says out of how many, in text and as `total` and `trunca
 Certain edges answer by default. An edge that is only a guess is counted, listed as `uncertain`
 where nothing certain is, and followed with
 `--allow-heuristic` ([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md)).
-`relations`, `symbol` and `impact` print an `unexplained:` line for a symbol no proven call (for
-`impact`, dependency) reaches: a zero is checked against the text
-([ADR 0028](../architecture/decisions/0028-a-zero-is-checked-against-the-text.md)).
+Under them `relations`, `symbol` and `impact` print an `unexplained:` line for a symbol no proven
+call (for `impact`, dependency) reaches: a zero is checked against the text
+([ADR 0028](../architecture/decisions/0028-a-zero-is-checked-against-the-text.md)). For one that has
+proven callers, `relations` and `symbol` print it when the code has more than those; `impact` says of
+how many it did not look.
 That reads the files of the language for 8 s at most; past them the line says how many were not
 read. `affected` reads them all, however long it takes: a test left out is a red build nobody saw.
 `map --mode unreferenced` lists definitions nothing in the indexed files uses, by edge or by name,
@@ -164,7 +189,9 @@ lines below it exactly (`# exit N`: a non-zero exit code).
 $ ulsp search parseConfig --limit 2
 1 matches for "parseConfig"
   function   parseConfig                  src/config.ts:2  #ca17fc
-$ ulsp affected src/config.ts
+$ ulsp affected pkg/store.py
+tests/test_service.py
+$ ulsp affected src/config.ts  # exit 1
 test/config.test.ts
 $ ulsp cycles  # exit 1
 1 import cycles
@@ -331,12 +358,12 @@ Follows unproven edges too: a test that may depend on the change is listed.
 
   --stdin        read changed files, one per line, relative to the repository's root
   --diff <file>  the change: `git diff` output in a file, or - for stdin
-  --depth <n>    at most this many hops away (default: 8)
+  --depth <n>    at most this many hops away (default: all of them)
   --limit <n>    at most this many test files; the total is always said (default: 10000)
   --root <dir>   the repository (default: the one this directory is in)
   --json         print the {status, summary, data, next} envelope
 
-exit 1: a changed file is not indexed (named on stderr); the tests of the others are printed
+exit 1: a test may be missing from the list, stderr says why: run them all
 
 examples:
   git diff main... | ulsp affected --diff -

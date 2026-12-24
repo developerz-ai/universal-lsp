@@ -57,7 +57,7 @@
 "0 callers, +3 uncertain (--allow-heuristic lists them)" was read as "nobody calls it": 5 of the
 11 imperfect answers when ulsp was compared with codegraph. A symbol that no certain edge
 reaches has its candidates listed under the zero, each marked with what it is short of proven
-by, twenty in an answer (`indexer::guessed_uses`, `render::guesses`). In every answer that
+by, twenty in an answer (`indexer::guessed_uses`, `render::open_lines`). In every answer that
 reports such a zero: `relations`, `impact`, `symbol`, `trace`. The zero stays a zero: the counts,
 `callers`, the walk and the exit code are of certain edges, `allow_heuristic` still decides
 whether a guess is followed, and beside one proven caller the guesses are a count.

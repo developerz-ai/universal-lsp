@@ -33,7 +33,8 @@ target_link_libraries(update_release_stub PRIVATE ulsp_warnings)
 ulsp_add_test(engine_update_flow_test
     SOURCES self_update_test.cpp
     LINK    ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf vendor::asio
-    LABELS  concurrency)
+    LABELS  concurrency
+    ISOLATED "its tests set the environment and replace stdin")
 target_compile_definitions(engine_update_flow_test PRIVATE
     ULSP_RELEASE_STUB="$<TARGET_FILE:update_release_stub>")
 add_dependencies(engine_update_flow_test update_release_stub)

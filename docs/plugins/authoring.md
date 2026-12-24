@@ -133,6 +133,9 @@ the Zed/Helix conventions, so existing query files port as they are.
 | `injections` | embedded languages                                                               | `@injection.content`, `@injection.language`                                                                |
 | `facts`      | FileFacts beyond `tags`                                                          | `@import`, `@test`, `@definition.route`, `@literal.<kind>`, `@qualifier`, `@name.path`, `@name.declarator` |
 
+An `injections` query whose every pattern has a `#set! injection.text "~H|~L"` is run only on a
+file with one of the texts: a language that seldom holds another says so.
+
 As of 2026-12 the LSP builds `documentSymbol` from the extracted definitions and
 `foldingRange` from the syntax tree (`engine/src/lsp/syntax.cpp`), not from
 `outline` or `folds`. Leave them out of a new plugin: nothing reads them.
@@ -265,7 +268,8 @@ These captures say what a shape alone does not:
   `Class.new { include M }`, `base.extend(M)`, an `include` in a script. No definition gets the
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A
   plain `@reference.inherit` on the same name wins, so a broad `unnamed` pattern can follow the
-  precise ones.
+  precise ones. Where the call is on a constant, as in Ruby's `C.prepend(M)`, `C.extend(M)` and
+  `C.send(:include, M)`, `C` may have it: its methods are candidates beside the ones of `M`.
 - `@scope.other_self`: a block whose `self` is not the class around it: a class with no name
   (Ruby's `Class.new { ... }`, `Struct.new(:a) do`) or a block run on another object
   (`x.instance_eval { ... }`). A guarded base taken anywhere in it belongs to no enclosing class.

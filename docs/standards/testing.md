@@ -31,6 +31,34 @@ The name prefix matters: `scripts/lib/affected.ts` maps a subsystem to a CTest
 regex by prefix, so `graph_lite_*` and `engine_*` are how the scoped tier finds
 your test.
 
+## A process for many tests
+
+A suite's start costs more than most of its tests: it links, loads and compiles the queries of
+the languages it needs. `bin/dev test`, `bin/check` and CI run what CTest lists through
+`scripts/ctest.ts`, which puts neighbours of one suite in one process, about five seconds of
+work in each (`scripts/lib/test-batches.ts`). CTest's list stays one entry a test, so names,
+labels and `-R` select as they always did, and a plain `ctest` still gives each test a process.
+
+- Each test keeps its own verdict and its own cost, which the suite records as it goes
+  (`tests/support/test_record.cpp`). A crash or a hang (ten minutes without a test that begins or
+  ends) is the failure of the test it happened in; those after it run in another process. A
+  process that fails as it exits, as with a leak, has each of its tests run alone to find the one.
+- A suite that passes is one line. A test that fails is named with what it printed, and one that
+  passes in more than five seconds with what it took.
+- `bin/dev test --rerun-failed` (`asan` and `tsan` too) builds and runs what failed last time, by
+  name. A plain `ctest --rerun-failed` knows its own runs only, and runs all after one of these.
+- **Leave the process as you found it.** What a test sets, it puts back in a destructor. A test
+  that fails beside others is run again alone; `PASSES ALONE` in its message says that a
+  neighbour left something behind, or that the test fails now and then.
+- A suite that sets what the whole process has (environment, umask, directory, limits, signals),
+  or tests a fresh process, takes `ISOLATED "<why>"` in `ulsp_add_test`: a process for each test.
+  So does one that asks for the most memory its process has held, which a neighbour raises: that
+  test would pass whatever its own work took (guard: `scripts/lint/peak-memory.ts`).
+- `bun run scripts/ctest.ts --preset dev --shuffle 3` proves the others: every suite whole in one
+  process, in three other orders. `bin/check --deep` runs it before a release.
+- What a suite sets up for its tests (`SetUpTestSuite`, a function's static) is made once per
+  process and counts for the first test that needs it.
+
 ## Sanitizers are part of the suite, not a special occasion
 
 `bin/dev asan` (and the `asan` CI job) run everything under ASan + UBSan. This is
@@ -45,7 +73,7 @@ GCC still builds and tests every PR's `release` tree and the `dev` matrix on mai
 In CI a suite is split by test binary (`scripts/lib/suite-shards.ts`): the ASan suite
 across the jobs `ASan + UBSan (I/N)`, and, on a pull request with much to compile, the dev
 suite and the macOS and Windows cells too. A shard builds the suites it owns and runs their
-tests (`ctest --preset asan -R '^(<suites>)(\.|_NOT_BUILT$)'`). Shard 1 also builds
+tests (`scripts/ctest.ts --preset asan -R '^(<suites>)(\.|_NOT_BUILT$)'`). Shard 1 also builds
 everything no suite owns, and runs every test no other shard owns, by exclusion, so a
 test the plan does not know (a bare `add_test`, a new suite) still runs; that is also why a
 bare `add_test` may not run the binary of a gtest suite. Before its tests a shard lists them
@@ -82,7 +110,11 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
   190. What a time stood for can be counted, and is then the same on every run:
   - _how it grows_: `growth()`, the steps the code takes for eight times the input, against
     `linear` (`tests/support/steps.hpp`; the suite names the sources it counts to
-    `ulsp_count_steps()`, `tests/CMakeLists.txt`);
+    `ulsp_count_steps()`, `tests/CMakeLists.txt`). The count is of one build: a small inline
+    function (`std::string_view::size`) is in it when the linker takes the copy of a counted
+    source, and link order decides that. So take a size whose growth is well away from the bound
+    both with the fault and without it. Members in nested `#if`s, asked for one by one, grew 11.6
+    or 12.6 at 250, by the build, against a bound of 12; at 500 they grew 14.4;
   - _how soon it stops_: `AtStep` asks for the stop at any step of the work, and the steps
     after it are what still ran (`tests/analysis/stop_steps_test.cpp`);
   - _whether it waited_: `thread_waits()` (`tests/support/waits.hpp`), or hold the work it must
@@ -91,12 +123,10 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
   How fast it is belongs to the benches ([performance](../engine/performance.md)). Break the
   code once to see the count fail. Guard: `scripts/lint/no-clock-budget.ts`, which pins the
   files that may read a clock, to give up on a hang or to print.
-- **No test over 10 s of CPU in the dev build.** ctest runs one process per test on
-  every core, so the slowest test bounds the suite's wall time. `bin/check` and
-  CI's build job run the suite through `scripts/ctest.ts`, then
-  `scripts/test-budget.ts` over that run: the CPU each
-  test burned in it (user + system, every thread and reaped child), which every
-  suite records as it ends (`tests/support/cpu_record.cpp`) — wall time bounds no
+- **No test over 10 s of CPU in the dev build.** The slowest test bounds the
+  suite's wall time: nothing splits it. `bin/check` and CI's build job run
+  `scripts/test-budget.ts` over the run they just made: the CPU each
+  test burned in it (user + system, every thread and reaped child) — wall time bounds no
   CPU, as a test on four threads burns four times it. A test over budget there
   is run again alone, up to three times, and judged by the least CPU it burns
   (another gate on the machine inflates a sample, never every one), with wall

@@ -2,6 +2,7 @@
 // language's spelling, the end of one, or one led by the module it stands in; and
 // which of the rows it names are one symbol.
 #include "analysis/extract/symbol_key.hpp"
+#include "analysis/index/beside_code.hpp"
 #include "analysis/search/query_parse.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/queries.hpp"
@@ -250,10 +251,17 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     const auto here = [&](Row r) {
         return file.empty() || (whole_path ? t.path(r) == file : in_file(t.path(r), file));
     };
+    // An example in a document is no definition of the program: it is meant where nothing
+    // else has the name, and by the document's path.
+    const auto example = [&](Row r) {
+        return analysis::index::in_document(t, r) &&
+               t.kind[r] != analysis::graph::NodeKind::section;
+    };
     // What `written` names as a whole, whatever separators that holds.
     const auto as_stored = [&](bool prose) {
         for (const Row r : snap.exact(written)) {
-            if (here(r) && (t.kind[r] == analysis::graph::NodeKind::section) == prose &&
+            if (here(r) && !example(r) &&
+                (t.kind[r] == analysis::graph::NodeKind::section) == prose &&
                 (t.qualified_name(r) == written || (!globally_qualified && t.name(r) == written))) {
                 rows.push_back(r);
             }
@@ -265,12 +273,19 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     if (rows.empty()) {
         // The best fit any definition has, and every definition that has it; for a bare
         // name, a case-insensitive match when there is no other.
-        Fit best = Fit::none;
-        std::vector<Row> loose;
+        struct Found {
+            Fit best = Fit::none;
+            std::vector<Row> rows;
+            std::vector<Row> loose;
+        };
+
+        Found program;
+        Found documents;
         for (const Row r : snap.exact(name)) {
             if (!here(r)) {
                 continue;
             }
+            auto& [best, named, loose] = analysis::index::in_document(t, r) ? documents : program;
             if (is_qualified) {
                 const auto stored = t.qualified_name(r);
                 const Fit f = stored == exact
@@ -280,19 +295,21 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
                     continue;
                 }
                 if (f > best) {
-                    rows.clear();
+                    named.clear();
                     best = f;
                 }
-                rows.push_back(r);
+                named.push_back(r);
             } else if (t.name(r) == name || t.qualified_name(r) == name) {
-                rows.push_back(r);
+                named.push_back(r);
             } else if (analysis::search::normalize(t.name(r)) ==
                        analysis::search::normalize(name)) {
                 loose.push_back(r);
             }
         }
-        if (rows.empty()) {
-            rows = std::move(loose);
+        for (auto* found : {&program.rows, &documents.rows, &program.loose, &documents.loose}) {
+            if (rows.empty()) {
+                rows = std::move(*found);
+            }
         }
     }
     if (rows.empty() && is_qualified) {

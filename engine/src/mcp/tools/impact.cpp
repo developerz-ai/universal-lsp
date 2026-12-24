@@ -50,27 +50,38 @@ void parse_range(const ToolArgs& args, std::string_view spec, indexer::LineRange
     out[std::string(spec.substr(0, colon))].emplace_back(first, last);
 }
 
-/// `unexplained <name>: …` per changed symbol no certain edge leads to, and what may lead
-/// to it, unless the dependents have that. How many of them the code still names.
-std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::string& body) {
+/// `unexplained <name>: …` per changed symbol no certain edge leads to, after what may lead to
+/// it, unless the dependents have that; and that the others were not looked at. How many of the
+/// first the code still names.
+std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::size_t cap,
+                            std::string& body) {
     constexpr std::size_t symbols = 50; // a change larger than that is read by its tests
     constexpr std::size_t wanted = 20;
     const auto seeds = std::span(im.seeds).first(std::min(im.seeds.size(), symbols));
     std::size_t named = 0;
     std::string out;
-    const auto zeroes =
-        indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted));
-    const bool followed = std::ranges::any_of(im.items, &indexer::ImpactItem::heuristic);
-    const std::size_t shown = followed ? 0 : render::guesses_shown(zeroes.size());
+    auto zeroes = indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted));
+    if (std::ranges::any_of(im.items, &indexer::ImpactItem::heuristic)) {
+        for (auto& zero : zeroes) {
+            zero.guesses.clear(); // among the dependents, marked
+        }
+    }
+    const std::size_t shown = render::guesses_shown(zeroes);
     for (const auto& zero : zeroes) {
         named += zero.uses.none() ? 0U : 1U;
-        out += "- " + detail::node_line(*env.snap, zero.node) + ": " +
-               render::unexplained(*env.snap, zero.uses) + "\n" +
-               render::guesses(*env.snap, zero.guesses, "  ", shown);
+        const std::string symbol = "- " + detail::node_line(*env.snap, zero.node);
+        const bool room = out.size() < cap / 4; // the tests and the files come after
+        out += zero.guesses.empty()
+                   ? symbol + ": " + render::unexplained(*env.snap, zero.uses) + "\n"
+                   : symbol + "\n" +
+                         render::open_lines(*env.snap, zero,
+                                            {.indent = "  ", .guesses = room ? shown : 0});
     }
     if (!out.empty()) {
         body += "\nunexplained (changed symbols with no proven dependents):\n" + out;
     }
+    body += render::not_looked_for(indexer::symbols_among(*env.snap, im.seeds) - zeroes.size(),
+                                   !zeroes.empty());
     return named;
 }
 
@@ -100,14 +111,15 @@ std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& 
 /// What the change comes to, before what depends on it: the changed symbols, the risk,
 /// `unproven` of them still named by code no edge explains, the tests and the files.
 std::string verdict(const ToolEnv& env, const indexer::Impact& im, const std::string& several,
-                    const std::vector<std::string>& unknown, std::size_t& unproven) {
+                    const std::vector<std::string>& unknown, std::size_t cap,
+                    std::size_t& unproven) {
     std::string out = "changed (" + std::to_string(im.seeds.size()) + "):\n";
     for (const auto s : im.seeds) {
         out += "- " + detail::node_line(*env.snap, s) + "\n";
     }
     out += several;
     out += "\nrisk: " + indexer::risk(*env.snap, im).describe() + "\n";
-    unproven = add_unexplained(env, im, out);
+    unproven = add_unexplained(env, im, cap, out);
     out += "\ntests (" + std::to_string(im.tests.size()) + "):\n";
     for (const auto& t : im.tests) {
         out += "- " + t + "\n";
@@ -183,7 +195,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::size_t unproven = 0;
     if (!p.offset) {
         // Dependents last: a long list is what the size cap cuts, never the verdict.
-        f.body = verdict(env, im, several, unknown, unproven);
+        f.body = verdict(env, im, several, unknown, f.cap, unproven);
     }
     // A verdict that fills the answer leaves the dependents to the next page.
     const bool crowded = f.body.size() > f.cap / 2;

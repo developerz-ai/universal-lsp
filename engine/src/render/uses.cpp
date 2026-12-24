@@ -71,6 +71,13 @@ std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses
     return imports == 0 ? of_the_indexed(snap, "none found in the indexed files") : aliases;
 }
 
+std::string not_looked_for(std::size_t names, bool other) {
+    return names == 0 ? std::string()
+                      : "unexplained: not looked for, for " + std::to_string(names) +
+                            (other ? " other" : "") + " changed " + core::plural(names, "name") +
+                            ": `relations` lists the uses no edge explains\n";
+}
+
 std::string cut_short(const indexer::NameUses& uses) {
     if (uses.left) {
         return core::counted(uses.unread, "file") + " that may use the name " +
@@ -90,59 +97,67 @@ std::string use_lines(const IndexSnapshot& snap, const std::vector<NameUse>& use
                                : out;
 }
 
-std::size_t guesses_shown(std::size_t symbols) noexcept {
+std::string uncertain_others(std::size_t count) {
+    return "+" + std::to_string(count) + " uncertain other use" + (count == 1 ? "" : "s");
+}
+
+std::size_t guesses_shown(const std::vector<indexer::Unproven>& open) noexcept {
     constexpr std::size_t in_all = 20;
+    const auto symbols = static_cast<std::size_t>(std::ranges::count_if(
+        open, [](const indexer::Unproven& each) { return !each.guesses.empty(); }));
     return std::max<std::size_t>(1, in_all / std::max<std::size_t>(1, symbols));
 }
 
-std::string guesses(const IndexSnapshot& snap, const std::vector<indexer::QueryEdge>& may,
-                    std::string_view indent, std::size_t shown) {
-    if (may.empty() || shown == 0) {
-        return {};
+std::string open_lines(const IndexSnapshot& snap, const indexer::Unproven& open,
+                       const OpenStyle& style) {
+    std::string out;
+    const auto& may = open.guesses;
+    if (!may.empty()) {
+        out.append(style.indent).append("uncertain").append(style.of);
+        out += " (" + std::to_string(may.size()) + ", none proven):\n";
+        for (std::size_t i = 0; i < may.size() && i < style.guesses; ++i) {
+            const auto v = indexer::view(snap, may[i].node);
+            out.append(style.indent).append("- ").append(analysis::graph::to_string(may[i].kind));
+            out += " " + v.kind + " " +
+                   (v.row ? v.name + " (" + v.path + ":" + std::to_string(v.line) + ") " +
+                                indexer::symbol_handle(snap, *v.row)
+                          : v.path) +
+                   provenance(may[i]) + "\n";
+        }
+        if (may.size() > style.guesses) {
+            out.append(style.indent)
+                .append("- +" + std::to_string(may.size() - style.guesses) + " more\n");
+        }
     }
-    std::string out(indent);
-    out += "uncertain (" + std::to_string(may.size()) + ", none proven):\n";
-    for (std::size_t i = 0; i < may.size() && i < shown; ++i) {
-        const auto v = indexer::view(snap, may[i].node);
-        out.append(indent).append("- ").append(analysis::graph::to_string(may[i].kind));
-        out += " " + v.kind + " " +
-               (v.row ? v.name + " (" + v.path + ":" + std::to_string(v.line) + ") " +
-                            indexer::symbol_handle(snap, *v.row)
-                      : v.path) +
-               provenance(may[i]) + "\n";
-    }
-    if (may.size() > shown) {
-        out.append(indent).append("- +" + std::to_string(may.size() - shown) + " more\n");
-    }
-    return out;
+    out.append(style.indent).append("unexplained").append(style.of);
+    return out + ": " + unexplained(snap, open.uses, style.places) + "\n";
 }
 
 void add_unexplained(Rendered& answer, const IndexSnapshot& snap,
-                     const std::vector<indexer::Unproven>& zeroes, JsonOut out) {
+                     const std::vector<indexer::Unproven>& open, JsonOut out) {
     auto& doc = out.doc;
     const auto all = doc.array();
-    const std::size_t shown = guesses_shown(zeroes.size());
-    for (const auto& zero : zeroes) {
-        const auto view = indexer::view(snap, zero.node);
-        const std::string of = zeroes.size() == 1 ? ""
-                                                  : " " + view.name + " (" + view.path + ":" +
-                                                        std::to_string(view.line) + ")";
-        answer.text += "unexplained" + of + ": " + unexplained(snap, zero.uses) + "\n" +
-                       guesses(snap, zero.guesses, "", shown);
+    const std::size_t shown = guesses_shown(open);
+    for (const auto& each : open) {
+        const auto view = indexer::view(snap, each.node);
+        const std::string of = open.size() == 1 ? ""
+                                                : " " + view.name + " (" + view.path + ":" +
+                                                      std::to_string(view.line) + ")";
+        answer.text += open_lines(snap, each, {.of = of, .guesses = shown});
         const auto item = doc.object();
-        doc.set(item, "symbol", node_json(doc, snap, zero.node));
-        doc.set(item, "uses", list(doc, snap, zero.uses.unexplained));
-        doc.set(item, "aliases", list(doc, snap, zero.uses.aliases));
-        doc.set(item, "strings", list(doc, snap, zero.uses.quoted));
-        doc.set(item, "more", doc.boolean(zero.uses.more));
-        doc.set(item, "complete", doc.boolean(zero.uses.complete));
-        doc.set(item, "unread_files", doc.integer(static_cast<std::int64_t>(zero.uses.unread)));
+        doc.set(item, "symbol", node_json(doc, snap, each.node));
+        doc.set(item, "uses", list(doc, snap, each.uses.unexplained));
+        doc.set(item, "aliases", list(doc, snap, each.uses.aliases));
+        doc.set(item, "strings", list(doc, snap, each.uses.quoted));
+        doc.set(item, "more", doc.boolean(each.uses.more));
+        doc.set(item, "complete", doc.boolean(each.uses.complete));
+        doc.set(item, "unread_files", doc.integer(static_cast<std::int64_t>(each.uses.unread)));
         const auto may = doc.array();
-        for (std::size_t i = 0; i < zero.guesses.size() && i < shown; ++i) {
-            doc.push(may, edge_json(doc, snap, zero.guesses[i].node, zero.guesses[i]));
+        for (std::size_t i = 0; i < each.guesses.size() && i < shown; ++i) {
+            doc.push(may, edge_json(doc, snap, each.guesses[i].node, each.guesses[i]));
         }
         doc.set(item, "guesses", may);
-        doc.set(item, "total_guesses", doc.integer(static_cast<std::int64_t>(zero.guesses.size())));
+        doc.set(item, "total_guesses", doc.integer(static_cast<std::int64_t>(each.guesses.size())));
         doc.push(all, item);
     }
     doc.set(out.data, "unexplained_uses", all);

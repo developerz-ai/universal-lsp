@@ -93,6 +93,25 @@ public:
         return place;
     }
 
+    /// What the grammar calls the innermost node around a place and the one above it, and the
+    /// language that is; empty where no tree describes the place.
+    struct Node {
+        std::string_view type;
+        std::string_view above;
+        std::string_view language;
+    };
+
+    Node node(std::uint32_t begin, std::uint32_t end);
+
+    /// The attribute of a page's markup that `at` is in: its name as written (`@click`), and
+    /// whether the place is in its value. "" for none.
+    struct Attribute {
+        std::string_view name;
+        bool value = false;
+    };
+
+    Attribute attribute(std::uint32_t at);
+
     /// Some scope of the file, the file's own included, has a variable `name`.
     bool declares(std::string_view name);
 

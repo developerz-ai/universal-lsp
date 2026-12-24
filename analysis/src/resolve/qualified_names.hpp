@@ -82,6 +82,8 @@ public:
     const Extensions* extensions(Sid name) const;
     /// Those of something called `name`.
     std::span<const Inclusion> included(Sid name) const;
+    /// The bases of what is called `name`, in all its bodies (FileRecord::mixed_into).
+    std::span<const Inclusion> mixed_into(Sid name) const;
     /// `qname` names a namespace and no class.
     bool is_namespace(Sid qname) const;
     /// The files of `family` with a project-wide import of `spec` (C# `global using`),
@@ -95,6 +97,7 @@ private:
     FlatMap<std::uint64_t, std::vector<SymRef>> constants_; // family << 32 | name
     FlatMap<Sid, Extensions> extensions_;
     FlatMap<Sid, std::vector<Inclusion>> included_;
+    FlatMap<Sid, std::vector<Inclusion>> mixed_into_;
     FlatMap<std::uint64_t, std::vector<FileId>> project_usings_; // family << 32 | spec
 };
 

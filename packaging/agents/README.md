@@ -55,7 +55,9 @@ while it is still exactly what install wrote. Codex: `ulsp install --client code
 By hand instead:
 
 ```sh
-ulsp init                                   # optional: index now, not at the first question
+# The MCP server indexes at its first question. A shell command does not: without an index it
+# exits 3. `ulsp init` builds one now, for both.
+ulsp init
 # Claude Code: merge claude-code/mcp.json into .mcp.json, claude-code/hooks.json into
 #   .claude/settings.json, append claude-code/CLAUDE.md to CLAUDE.md
 # Codex: append codex/config.toml to ~/.codex/config.toml, codex/AGENTS.md to AGENTS.md

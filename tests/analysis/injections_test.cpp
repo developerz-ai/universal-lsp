@@ -40,6 +40,41 @@ TEST(Injections, FindsFencedCodeRegionsWithTheirLanguage) {
     EXPECT_EQ(scan.regions[1].language_name, "nosuchlang");
 }
 
+// Most Elixir files hold no template, and pay for no search.
+TEST(Injections, AQueryThatSaysItsTextRunsOnlyWhereItIs) {
+    const auto& elixir = test::language("elixir");
+    const parse::CompiledQuery query(elixir.ts_language(),
+                                     "((string (quoted_content) @injection.content)"
+                                     " (#set! injection.text \"one|two\")"
+                                     " (#set! injection.language \"heex\"))",
+                                     "injections.scm");
+    const auto regions = [&](std::string_view text) {
+        const auto tree = parse::parse({.language = elixir.ts_language(),
+                                        .bytes = text,
+                                        .old_tree = nullptr,
+                                        .included_ranges = {}},
+                                       {});
+        return parse::find_injections(query, ts_tree_root_node(tree.value().get()), text, {})
+            .regions.size();
+    };
+    EXPECT_EQ(regions("x = \"a\"\n"), 0U);
+    EXPECT_EQ(regions("one = \"a\"\n"), 1U);
+    EXPECT_EQ(regions("x = \"two\"\n"), 1U);
+}
+
+TEST(Injections, ATemplateInASigilIsFound) {
+    const auto facts = test::extract("elixir", "defmodule A do\n  def a(x), do: ~H\"<.b />\"\n"
+                                               "  def c(x), do: ~s\"<.d />\"\nend\n");
+    std::string called;
+    for (std::size_t i = 0; i < facts.refs.size(); ++i) {
+        if (facts.refs.context[i] == extract::RefContext::call) {
+            called += std::string(facts.str(facts.refs.name[i])) + "(" +
+                      std::string(facts.str(facts.refs.receiver[i])) + ") ";
+        }
+    }
+    EXPECT_EQ(called, "b() ") << "a `~s` is a string";
+}
+
 TEST(Injections, GuestDefinitionsCarryHostOffsets) {
     const auto f = test::extract("markdown", kMarkdown);
     const auto hello = test::find_def(f, "hello");

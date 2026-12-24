@@ -20,6 +20,7 @@
  * shard of one commit computes the same one.
  */
 import { targetOf } from './build-graph.ts';
+import type { ListedTest } from './ctest-list.ts';
 import { GATE_STEPS } from './gate.ts';
 
 export class SuiteShardError extends Error {}
@@ -95,7 +96,16 @@ export function discoveredTargets(testfiles: string[]): string[] {
   return [...targets].sort();
 }
 
-/** One lane's `costs`, as read from scripts/lib/suite-costs.json: target → positive seconds. */
+/** What each suite costs, lane by lane (scripts/suite-costs.ts writes it). */
+export const COSTS = 'scripts/lib/suite-costs.json';
+
+/** Whose measured times stand for `tree` on `platform`: a suite's differ by tree and by OS. */
+export const costLane = (tree: string, platform: NodeJS.Platform) =>
+  tree === 'asan' || tree === 'tsan'
+    ? 'asan'
+    : ({ darwin: 'macos', win32: 'windows' }[platform as string] ?? 'dev');
+
+/** One lane's `costs`, as read from COSTS: target → positive seconds. */
 export function parseCosts(json: unknown, source: string): Record<string, number> {
   const entries = typeof json === 'object' && json !== null ? Object.entries(json) : [];
   if (entries.length === 0 || Array.isArray(json)) {
@@ -259,16 +269,6 @@ export function shardArgv(
   };
 }
 
-/** A test as `ctest --show-only=json-v1` lists it. */
-export interface ListedTest {
-  name: string;
-  command?: string[];
-  properties?: Array<{ name: string; value: unknown }>;
-}
-
-export const listedTests = (json: string): ListedTest[] =>
-  (JSON.parse(json) as { tests: ListedTest[] }).tests;
-
 /**
  * What is wrong with the tests ctest lists for a shard after its build, as messages; none when
  * every suite it owns registered a test. A suite that built nothing lists as
@@ -295,24 +295,20 @@ export function listingProblems(listed: readonly ListedTest[], owns: readonly st
 }
 
 /**
- * target → seconds, from the logs of one lane in one or more runs (every shard of
- * each): a test's cost is its mean across the runs, a suite's the sum of its tests.
+ * target → seconds, from the logs of one lane in one or more runs (every shard of each), by the
+ * line scripts/ctest.ts prints for a suite whose tests all passed: its mean across the runs.
  */
-export function parseCtestLog(log: string): Record<string, number> {
-  const tests = new Map<string, number[]>();
+export function parseTestLog(log: string): Record<string, number> {
+  const suites = new Map<string, number[]>();
   for (const [, name = '', secs] of log.matchAll(
-    /Test\s+#\d+: (\S+)(?: {2}# GetParam\(\) = .*?)? \.*\s*(?:Passed|\*\*\*\w+)\s+([\d.]+) sec/g,
-  )) {
-    tests.set(name, [...(tests.get(name) ?? []), Number(secs)]);
-  }
-  const costs: Record<string, number> = {};
-  for (const [name, times] of tests) {
-    const target = name.split('.')[0] as string;
-    const mean = times.reduce((sum, t) => sum + t, 0) / times.length;
-    costs[target] = (costs[target] ?? 0) + mean;
-  }
-  // A suite of instant tests still links and starts: never a zero, which reads as "free".
+    /✔ {2}(\w+): \d+ tests?, ([\d.]+) s in \d+ process/g,
+  ))
+    suites.set(name, [...(suites.get(name) ?? []), Number(secs)]);
   return Object.fromEntries(
-    Object.entries(costs).map(([target, cost]) => [target, Math.max(0.1, Number(cost.toFixed(1)))]),
+    [...suites].map(([name, times]) => {
+      const mean = times.reduce((sum, t) => sum + t, 0) / times.length;
+      // A suite of instant tests still links and starts: never a zero, which reads as "free".
+      return [name, Math.max(0.1, Number(mean.toFixed(1)))];
+    }),
   );
 }

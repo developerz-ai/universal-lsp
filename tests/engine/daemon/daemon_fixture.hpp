@@ -69,14 +69,7 @@ class DaemonWorld : public testing::Test {
 protected:
     using ProcessId = decltype(std::declval<Process>().pid());
 
-    DaemonWorld() {
-#if !defined(_WIN32)
-        // A child that died makes a write fail (EPIPE) instead of killing the
-        // test before it can report and print the log.
-        ::signal(SIGPIPE, SIG_IGN);
-#endif
-        std::filesystem::create_directories(home());
-    }
+    DaemonWorld() { std::filesystem::create_directories(home()); }
 
     ~DaemonWorld() override {
         if (HasFailure()) {
@@ -84,6 +77,9 @@ protected:
             std::cerr << "--- daemon.log ---\n" << daemon_log() << "--- end daemon.log ---\n";
         }
         stop_daemon();
+#if !defined(_WIN32)
+        ::signal(SIGPIPE, sigpipe_);
+#endif
     }
 
     DaemonWorld(const DaemonWorld&) = delete;
@@ -236,6 +232,13 @@ protected:
     TempDir scratch_;
     EndpointDir endpoint_;
     const std::filesystem::path& runtime_ = endpoint_.path();
+#if !defined(_WIN32)
+
+private:
+    // A child that died makes a write fail (EPIPE) instead of killing the test before it can
+    // report and print the log. Put back after it: other tests share the process.
+    void (*const sigpipe_)(int) = ::signal(SIGPIPE, SIG_IGN);
+#endif
 };
 
 } // namespace ulsp::test

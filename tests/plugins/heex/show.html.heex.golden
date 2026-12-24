@@ -1,0 +1,14 @@
+## outline
+L1 Layouts.app
+L2 section orders
+
+## facts
+language heex
+ref call app @1:10-1:13 recv=Layouts
+ref read flash @1:22-1:27
+def section orders @2:3-2:43 name@2:16-2:22 sig="<section id=\"orders\" class=\"order-list\">"
+ref call card @3:7-3:11
+ref read orders @3:28-3:34
+ref call format_total @3:43-3:55
+
+## edges

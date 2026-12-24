@@ -57,6 +57,34 @@ the behaviour changes, so that change updates it and this page.
   partial class, two local classes of one method) are told apart by nothing. Pinned:
   `NestedTypes`.
 
+- **Ruby: a method that another file defines again is the one of its own file.** With `def status`
+  in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
+  though Ruby runs the one loaded last: two programs of one repository have a class of one name as
+  often as one patches the other. Pinned in `resolve_ruby_mixins_test.cpp`. A _module_ that another
+  file mixes in (`class C; prepend P; end`, `C.prepend(P)`, `C.extend(P)`) makes both candidates.
+- **Ruby: `::Rec.call`, with the leading `::`, stays a candidate** where `Rec` has a `def self.call`
+  and a `def call`; `Rec.call` is certain.
+
+## What has no edge
+
+`relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
+`affected` follows them. `impact` counts edges alone and says that it did not look.
+
+- **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
+  `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
+  alone it would hide the use it is.
+- **Ruby: `SyncJob.perform_later` is no call of `SyncJob#perform`**, nor `perform_now` or
+  `perform_async`. A plugin has no way yet to say that one method of a class runs another.
+
+## `affected`
+
+- **A test that starts the program or sends a request is not tied to what runs.** A change that
+  reaches a route or `main` gives exit 1 (`entry_point`) and not that test: no plugin says yet which
+  words of a language do so.
+- **A test that reads a Markdown file is not found when that file changes**, and nothing says so.
+- **`impact` and `explore` call a file a test by its path alone**; `affected` also when a test in it
+  is reached (Rust's `mod tests`, gtest's `size_unittest.cc`).
+
 ## What plain words miss
 
 A question in words (`search`, `explore`) is answered from names, holders, doc comments
@@ -77,6 +105,36 @@ and paths. What it cannot find, seen on tokio in 2026-12:
   the signature.
 - **Another word for the same thing finds nothing** (`start` for `spawn`), unless a comment
   has both. There is no list of synonyms.
+
+## Templates and markup
+
+What a page uses of another language is mostly no edge. `relations`, `impact` and `rename` list it
+as an unexplained use: a class or an id in an attribute or a string, a script's function in
+`onclick="go()"`, a method in `{{ user.name }}`. What they cannot see:
+
+- **A class name put together at run time**: `"btn-" + size`, `btn-{{ size }}`.
+- **A CSS module's class by its camel-case name**: `styles.cardTitle` for `.card-title`.
+- **HEEx: where a `<.card>` comes from.** One of the same module, and `<Layouts.app>` through an
+  `alias` in view, are certain edges. What `use ShopWeb, :html` imports or aliases is a macro's:
+  such a component is a candidate, or an unexplained use. So is a call in the braces of a `~H`
+  (`{fmt(@x)}`), whose Elixir is not read a second time; in a `.heex` file it is.
+- **What a view's helper or local is.** `Invoice.total_all` in ERB is a certain edge, as in Ruby.
+  `price_label(product)` is an unexplained use: which helpers a view has is Rails' setting, and
+  a bare word may be a local its partial is given.
+- **A component by its other spelling**: Vue's `<my-widget>` for `MyWidget` (its import is listed),
+  Angular's `<app-cart>` for the class whose selector that is.
+- **SCSS: a media range with a call in it** (`@media (width < map.get($m, md))`) and a list as an
+  argument (`@include fade((opacity, color))`) are parse errors: the names beside them are read.
+  Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
+  before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
+- **SCSS: `@use 'tokens'` for `_tokens.scss`** names no file, a partial's `_` being no suffix a
+  plugin can declare: what is used through it is a candidate or an unexplained use.
+- **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
+  in the index, so "none found in the indexed files" is not about it.
+- **A name in a data file**: `handler: src/index.run` in YAML names a function. It is not looked for.
+- **A script's function in a string of a program**: `onclick: "go()"` is found in ERB, HEEx, Elixir
+  and PHP, not in a `.rb` or `.py` file, and nor is markup in a script's string (Angular's
+  `template: "..."`).
 
 ## Reads
 
@@ -215,18 +273,17 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 
 ## Speed
 
-- **A range request runs the locals and injection queries over the whole
-  file** (`engine/src/lsp/highlight.cpp`). The highlight query itself is run
-  over the range. A name in the range may be declared anywhere in a scope
-  around it, and a combined injection gathers its ranges from the whole file,
-  so neither can be cut to the range without giving a different answer. The
-  cost is linear in the file, once per request. Measured on a debug build under
-  load, a 200-byte range of a Ruby file of 1 000 / 2 000 / 4 000 / 8 000
-  methods: 45 / 92 / 189 / 414 ms (the whole file: 0.4–1.9 s); Python, whose
-  highlights use no locals, 0.4 ms at every size. Answers are right
-  (`ARangeAnswersWhatTheWholeFileDoes`); a range far into a long file is
-  checked against the whole file's answer and bounded in time by
-  `Highlight.ARangeOfALongFileCostsOneReadOfTheFile`.
+- **The first highlight of a document version reads the whole file**
+  (`engine/src/lsp/highlight.cpp`): the locals and injection queries, and one parse of each
+  embedded text the range touches (a `<script>`, a fenced block, all the Ruby of an ERB file). A
+  name in the range may be declared anywhere in a scope around it, a combined injection gathers
+  its ranges from the whole file, and an embedded text is parsed from its start, so none can be
+  cut to the range without giving a different answer. They are kept with the version: the next
+  range costs what it shows (`EngineSteps.ASecondRangeCostsNothingOfTheEmbeddedTextAroundIt`).
+  A change makes a new version, which reads again; an embedded text is not parsed incrementally.
+- **An index killed while it resolves names starts resolving again.** What it had extracted is
+  kept ([cache.md](../engine/cache.md#before-the-first-checkpoint)); resolving and the first
+  checkpoint are a tenth of a cold index, on one thread, and have to fit into one run.
 
 ## Files that are not in the index
 

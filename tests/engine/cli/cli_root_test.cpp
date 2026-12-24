@@ -48,7 +48,7 @@ TEST_F(CliRoot, ASubdirectoryAsksTheIndexAboveIt) {
 TEST_F(CliRoot, AFileIsStillNamedFromWhereTheCommandRuns) {
     ASSERT_EQ(run({"init"}).exit, Exit::ok);
     const auto named = run({"affected", "src/config.ts"});
-    ASSERT_EQ(named.exit, Exit::ok) << named.err;
+    ASSERT_NE(named.out, "") << named.err;
     EXPECT_EQ(run({"affected", "config.ts"}, {}, sub()).out, named.out);
 }
 

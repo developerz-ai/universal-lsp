@@ -58,15 +58,20 @@ bool claims_unused(std::string_view direction) {
     return direction == "callers" || direction == "references" || direction == "tests";
 }
 
-/// `; 4 other uses (3 reads, 1 references)`: what `callers` leaves out.
+/// `; 4 other uses (3 reads, 1 references); +1 uncertain other use`: what `callers` leaves out.
 std::string other_uses(const indexer::IndexSnapshot& snap, std::uint32_t node) {
     std::map<EdgeKind, std::size_t> kinds;
     std::size_t total = 0;
+    std::size_t guessed = 0;
     for (const auto& e : indexer::uses_of(snap, node)) {
-        if (indexer::is_dependency(e.kind) && !analysis::graph::is_call(e.kind) &&
-            indexer::certain(e)) {
+        if (!indexer::is_dependency(e.kind) || analysis::graph::is_call(e.kind)) {
+            continue;
+        }
+        if (indexer::certain(e)) {
             ++kinds[e.kind];
             ++total;
+        } else {
+            ++guessed;
         }
     }
     std::string out;
@@ -74,9 +79,11 @@ std::string other_uses(const indexer::IndexSnapshot& snap, std::uint32_t node) {
         out += (out.empty() ? "" : ", ") + std::to_string(count) + " " +
                std::string(analysis::graph::to_string(kind));
     }
-    return total == 0 ? out
-                      : "; " + std::to_string(total) +
-                            (total == 1 ? " other use (" : " other uses (") + out + ")";
+    if (total != 0) {
+        out = "; " + std::to_string(total) + (total == 1 ? " other use (" : " other uses (") + out +
+              ")";
+    }
+    return out + (guessed == 0 ? "" : "; " + render::uncertain_others(guessed));
 }
 
 /// Breadth-first over the wanted edges; each node once, at its first depth.
@@ -134,6 +141,43 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         }
     }
     return {std::move(out), unseen.size()};
+}
+
+/// The line `unexplained: …` of `start`, and `summary` with its counts. Empty where the code
+/// has nothing the edges do not say, but beside a `zero`, which is a claim to be checked.
+std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::string_view direction,
+                             bool zero, std::string& summary) {
+    const auto& snap = *env.snap;
+    const auto scan = detail::name_scan(env, scan_limit);
+    indexer::NameUses uses;
+    if (zero) {
+        uses = indexer::unexplained_uses(snap, start, scan);
+        indexer::drop_guessed(snap, start, uses);
+    } else if (auto open = indexer::open_uses(snap, std::span(&start, 1), direction == "callers",
+                                              scan, scan.most_parsed);
+               !open.empty()) {
+        uses = std::move(open.front().uses);
+    }
+    if (direction == "tests") {
+        const auto elsewhere = [&](const indexer::NameUse& use) {
+            return !detail::is_test_path(snap.files()[use.file]->path);
+        };
+        std::erase_if(uses.unexplained, elsewhere);
+        std::erase_if(uses.aliases, elsewhere);
+        std::erase_if(uses.quoted, elsewhere);
+    }
+    if (!zero && uses.none() && uses.complete) {
+        return {};
+    }
+    const std::size_t n = uses.unexplained.size();
+    summary += n == 0 ? ""
+                      : "; " + std::to_string(n) + (uses.more ? "+" : "") + " unexplained use" +
+                            (n == 1 ? "" : "s") + " of the name";
+    const std::size_t renamed = uses.aliases.size();
+    summary += renamed == 0 ? ""
+                            : "; " + std::to_string(renamed) + " import" +
+                                  (renamed == 1 ? "" : "s") + " under another name";
+    return "unexplained: " + render::unexplained(snap, uses) + "\n";
 }
 
 struct RelationsParams {
@@ -217,6 +261,18 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     reached = std::move(ordered);
     auto pg = detail::page(reached.size(), p.offset, p.limit);
     f.body = "subject: " + detail::node_line(snap, start) + "\n";
+    // A zero is what the index proved, never that nothing uses the symbol, and one proven user
+    // says nothing of the others. After the list, on its first page, which leaves room for it.
+    const bool zero = reached.empty() || guessing;
+    std::string also;
+    std::string unexplained;
+    if (claims_unused(p.direction) && (p.offset == 0 || reached.empty())) {
+        unexplained = zero || p.depth == 1
+                          ? unexplained_line(env, start, p.direction, zero, also)
+                          : "unexplained: not looked for past one hop: depth 1 lists the uses of "
+                            "the name no edge explains\n";
+    }
+    pg.after = unexplained.size();
     std::string current;
     std::size_t uncertain = 0;
     for (const auto& r : reached) {
@@ -236,40 +292,23 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         current = v.path;
         f.body += line;
     }
+    f.body += (unexplained.empty() || reached.empty() ? "" : "\n") + unexplained;
     const std::string hops =
         " within " + std::to_string(p.depth) + (p.depth == 1 ? " hop" : " hops");
     const std::string not_followed =
         heuristic == 0 ? "" : "+" + std::to_string(heuristic) + " uncertain not followed";
-    if ((reached.empty() || guessing) && claims_unused(p.direction)) {
-        // A zero is what the index proved, never that nothing uses the symbol.
+    if (zero && claims_unused(p.direction)) {
         const std::string listed =
             reached.empty() ? "" : "+" + std::to_string(reached.size()) + " uncertain";
         f.summary = "0 " + p.direction + " proven" + hops +
                     (heuristic == 0 && listed.empty() ? "" : " (" + listed + not_followed + ")") +
-                    (p.direction == "callers" ? other_uses(snap, start) : "");
-        auto uses = indexer::unexplained_uses(snap, start, detail::name_scan(env, scan_limit));
-        if (p.direction == "tests") {
-            const auto elsewhere = [&](const indexer::NameUse& use) {
-                return !detail::is_test_path(snap.files()[use.file]->path);
-            };
-            std::erase_if(uses.unexplained, elsewhere);
-            std::erase_if(uses.aliases, elsewhere);
-            std::erase_if(uses.quoted, elsewhere);
-        }
-        const std::size_t n = uses.unexplained.size();
-        f.summary += n == 0 ? ""
-                            : "; " + std::to_string(n) + (uses.more ? "+" : "") +
-                                  " unexplained use" + (n == 1 ? "" : "s") + " of the name";
-        const std::size_t renamed = uses.aliases.size();
-        f.summary += renamed == 0 ? ""
-                                  : "; " + std::to_string(renamed) + " import" +
-                                        (renamed == 1 ? "" : "s") + " under another name";
-        f.body += "unexplained: " + render::unexplained(snap, uses) + "\n";
+                    (p.direction == "callers" ? other_uses(snap, start) : "") + also;
     } else {
         f.summary = std::to_string(reached.size()) + " " + p.direction + hops + " (" +
                     std::to_string(reached.size() - uncertain) + " certain, " +
                     std::to_string(uncertain) + " uncertain" +
                     (heuristic == 0 ? "" : "; " + not_followed) + ")";
+        f.summary += also;
     }
     f.body += render::other_matches(snap, p.spec, detail::lookup(snap, p.spec));
     if (heuristic != 0 || (guessing && !far)) {

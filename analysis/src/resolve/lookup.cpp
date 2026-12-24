@@ -92,6 +92,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     at_ = refs.range[ref].bytes.begin;
     const bool c = c_family(self_.language);
+    if (self_.language == "ruby") {
+        ruby().ask(ref);
+    }
     if (c && cpp_unheard(consult(text))) {
         return Outcome::park(); // whatever the scopes and receivers say
     }
@@ -128,6 +131,7 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
                    {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
         if (self_.language == "ruby") {
             ruby().class_call(receiver, o);
+            ruby().instance_call(o); // `self.f`
         }
         return o;
     }
@@ -144,10 +148,12 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     if (self_.language == "ruby" && context == RefContext::call) {
         if (const auto owner = owner_of(refs.enclosing[ref])) {
             const bool on_class = rec(file_).is_static(refs.enclosing[ref]);
-            if (auto o = ruby().self_call(*owner, text, context, on_class);
-                o.kind != Outcome::Kind::none) {
-                return o;
+            auto o = ruby().self_call(*owner, text, context, on_class);
+            if (o.kind == Outcome::Kind::none) {
+                o = by_name(text, context, refs.enclosing[ref]);
+                ruby().instance_call(o);
             }
+            return o;
         }
     }
     if (c) {

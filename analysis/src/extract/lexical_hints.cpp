@@ -230,6 +230,9 @@ Receiver receiver_before(std::string_view source, TSNode of, MemberSyntax syntax
         return {.text = source.substr(i, 2), .path = true};
     }
     const auto access = i;
+    if (i > 0 && source[i - 1] == '<') {
+        return {}; // HEEx's `<.card>` calls a function in scope
+    }
     i = skip_back_lines(source, i);
     if (comment_between(source, i, access)) {
         return {.text = "?", .path = path};

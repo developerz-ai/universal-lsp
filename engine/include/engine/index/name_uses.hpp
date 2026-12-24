@@ -11,9 +11,11 @@
 //   - another definition of the name, or a reference proven to mean one,
 //   - in a comment or a string, a local variable, a name from outside the
 //     workspace, or a place the language cannot mean the symbol by
-// is an unexplained use. Those of a type that its constructors, its destructor and its
-// members outside it spell are listed apart (NameUses::along). What tells them apart:
-// name_syntax.hpp (the syntax), FileFacts (definitions, imports), the graph (what a scope reaches).
+// is an unexplained use. In a page, a string and an attribute may use a name of another
+// language, and are read for it (index/name_pages.hpp). Those of a type that its constructors, its
+// destructor and its members outside it spell are listed apart (NameUses::along). What tells them
+// apart: name_syntax.hpp (the syntax), FileFacts (definitions, imports), the graph (what a scope
+// reaches).
 //
 // `rename` (MCP, LSP), `edit_symbol`, and every answer that reports a zero
 // read this one scan. What a file's code has as words is indexed with its facts
@@ -194,6 +196,30 @@ struct Unproven {
 std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
                                       std::span<const std::uint32_t> nodes, bool calls_only,
                                       const NameScan& scan);
+
+/// Leaves out of `node`'s `uses` each place of a guess that the answer lists or counts, so that
+/// none is told twice. Of a guess it does not tell the place stays. For an answer alone: who
+/// writes on the strength of it asks unexplained_uses.
+void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses);
+
+/// Leaves out of `node`'s NameUses::aliases what is no other name: `import createStore from
+/// './store'` gives what is exported as `default` the name it has, and where an edge comes from
+/// that file the import is what it goes by. One beside it, by another name, stays.
+void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases);
+
+/// How many of `nodes` are symbols, and so have a name to look for: a file has none.
+std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
+
+/// NameScan::most_parsed of an answer that is about more than who uses a name. A word used
+/// everywhere stands in megabytes of files where only the syntax tells what it means: past
+/// this the answer says what is not known, and `relations` reads that.
+inline constexpr std::size_t beside_parses = std::size_t{64} << 10;
+
+/// Those zeroes, and each other symbol of `nodes` that the code may use where no edge says so,
+/// or whose files were not all read: that one caller is proven says nothing of the others. For
+/// these at most `proven_parses` are parsed. In the order of `nodes`.
+std::vector<Unproven> open_uses(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                                bool calls_only, const NameScan& scan, std::size_t proven_parses);
 
 } // namespace ulsp::indexer
 

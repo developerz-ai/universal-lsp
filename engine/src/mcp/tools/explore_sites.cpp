@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace ulsp::mcp::detail {
@@ -107,7 +108,7 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         }
     }
     auto scan = name_scan(env, 0);
-    scan.most_parsed = explore_parses;
+    scan.most_parsed = indexer::beside_parses;
     auto settled = indexer::settled_sites(snap, nodes, scan, false);
     for (std::size_t n = 0; n < shown.size(); ++n) {
         const Row row = shown[n];
@@ -148,9 +149,10 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         if (sites.empty() && tests.empty()) {
             continue;
         }
-        for (auto* found : {&sites, &tests}) { // files are in the order of their paths
-            std::ranges::sort(*found, {}, [](const Site& s) { return std::pair(s.file, s.line); });
-        }
+        // Files are in the order of their paths; no guess takes a proven use's room.
+        std::ranges::sort(sites, {},
+                          [](const Site& s) { return std::tuple(!s.certain, s.file, s.line); });
+        std::ranges::sort(tests, {}, [](const Site& s) { return std::pair(s.file, s.line); });
         const auto counted = [&](auto is) {
             return std::ranges::count_if(sites, is) + std::ranges::count_if(tests, is);
         };

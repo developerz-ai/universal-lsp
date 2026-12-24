@@ -20,7 +20,8 @@ describe('the files of a change a macOS or Windows cell can see', () => {
 
   it('leaves out a CMake file that only lists another source or suite', () => {
     expect(seen(LISTS, lists, lists.replace('a.cpp', 'a.cpp new.cpp'))).toEqual([]);
-    expect(seen(LISTS, lists, `${lists}ulsp_add_test(n_test SOURCES n_test.cpp)\n`)).toEqual([]);
+    const suite = 'ulsp_add_test(n_test SOURCES n_test.cpp ISOLATED "its tests set the umask")';
+    expect(seen(LISTS, lists, `${lists}${suite}\n`)).toEqual([]);
   });
 
   it('tells a new suite from new flags under tests/analysis, whose suites the cells run too', () => {

@@ -95,6 +95,51 @@ TEST_F(EngineMcpZero, SymbolExploreAndImpactSayTheSame) {
     EXPECT_TRUE(has(impact, "1 use of the name: pkg/late.py:2")) << impact.text;
 }
 
+// A method and its one proven caller, and a use no edge explains: each answer that lists the
+// first tells of the second, or that it did not look.
+TEST_F(EngineMcpZero, OneCallerProvenHidesNoOtherUse) {
+    for (int i = 0; i < 40; ++i) { // past the 32 candidates a reference may have
+        const std::string n = std::to_string(i);
+        write_file("many/m" + n + ".py",
+                   "class M" + n + ":\n    def _aid(self):\n        return 1\n");
+    }
+    write_file("pkg/crew.py", "class Crew:\n    def _aid(self):\n        return 1\n\n"
+                              "    def near(self):\n        return self._aid()\n");
+    write_file("pkg/late.py", "def late(plugin):\n    return plugin._aid()\n");
+
+    const auto relations = call("relations", R"({"handle":"Crew._aid"})");
+    EXPECT_TRUE(has(relations, "summary: 1 callers within 1 hop (1 certain, 0 uncertain); "
+                               "1 unexplained use of the name\n"))
+        << relations.text;
+    EXPECT_TRUE(has(relations, used)) << relations.text;
+    EXPECT_LT(relations.text.find("near (pkg/crew.py"), relations.text.find(used))
+        << "proven first: " << relations.text;
+    const auto symbol = call("symbol", R"({"handle":"Crew._aid"})");
+    EXPECT_TRUE(has(symbol, "callers: 1, ")) << symbol.text;
+    EXPECT_TRUE(has(symbol, used)) << symbol.text;
+    const auto trace =
+        call("trace_to_symbols", R"({"trace":"  File \"pkg/crew.py\", line 3, in _aid\n"})");
+    EXPECT_TRUE(has(trace, "    caller: ")) << trace.text;
+    EXPECT_TRUE(has(trace, used)) << trace.text;
+
+    const auto open = call("explore", R"({"query":"Crew._aid"})");
+    EXPECT_TRUE(has(open, " — 1 caller in `pkg/crew.py`; " + std::string(used))) << open.text;
+
+    const auto deep = call("relations", R"({"handle":"Crew._aid","depth":2})");
+    EXPECT_TRUE(has(deep, "unexplained: not looked for past one hop: ")) << deep.text;
+    const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
+    EXPECT_TRUE(has(impact, "unexplained: not looked for, for 1 changed name: `relations` "))
+        << impact.text;
+
+    // Counter-example: nothing to tell, and no line that says so.
+    for (const auto& tool : {"relations", "symbol"}) {
+        const auto drain = call(tool, R"({"handle":"Store.drain"})");
+        EXPECT_FALSE(has(drain, "unexplained")) << drain.text;
+    }
+    const auto drain = call("explore", R"({"query":"Store.drain"})");
+    EXPECT_TRUE(has(drain, " — 1 caller in `pkg/pools.py`; no tests found")) << drain.text;
+}
+
 // A file was saved and the watcher has said nothing: the index is complete by its own
 // account. "none found" would be wrong in every answer.
 TEST_F(EngineMcpZero, ASaveTheWatcherHasNotToldOfIsNoZeroInAnyAnswer) {

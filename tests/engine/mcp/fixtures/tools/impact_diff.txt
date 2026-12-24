@@ -6,6 +6,7 @@ changed (1):
 - function defaults (src/config.ts:6) #4db975
 
 risk: medium (fan-in 1, public API yes, tests 1)
+unexplained: not looked for, for 1 changed name: `relations` lists the uses no edge explains
 
 tests (1):
 - test/config.test.ts

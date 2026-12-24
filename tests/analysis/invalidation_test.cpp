@@ -1,7 +1,8 @@
 // One save each that once left the graph saying what the files no longer do: the
 // updated graph against a fresh one. random_saves_test found them; a row is what is
 // left of a random project when everything not needed is taken out.
-#include "random_saves.hpp"
+#include "fresh_graph.hpp"
+#include "restored.hpp"
 
 #include <gtest/gtest.h>
 
@@ -74,11 +75,12 @@ class Invalidation : public testing::TestWithParam<Save> {};
 
 void leaves_what_a_fresh_graph_says(const Save& save, test::Start start) {
     auto files = save.before;
+    test::ExtractedFiles extracted;
     auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
-    test::load(*graph, files);
+    test::load(*graph, files, extracted);
     std::set<std::string> unlabelled;
     if (start == test::Start::restored) {
-        graph = test::restored(*graph, files);
+        graph = test::restored(*graph, files, extracted);
         std::ranges::copy(files | std::views::keys, std::inserter(unlabelled, unlabelled.end()));
     }
     auto& updated = *graph;
@@ -96,13 +98,13 @@ void leaves_what_a_fresh_graph_says(const Save& save, test::Start start) {
             files.erase(path);
         } else {
             files[path] = text;
-            test::feed(updated, path, text);
+            test::feed(updated, path, text, extracted);
         }
     }
     for (const auto file : updated.settle()) {
         unlabelled.erase(std::string(updated.resolver().path(file)));
     }
-    EXPECT_EQ(test::differs(updated, files, unlabelled), "");
+    EXPECT_EQ(test::differs(updated, files, unlabelled, extracted), "");
     EXPECT_NE(told(), before) << "the save changes nothing for the other files: this row can "
                                  "find no stale answer";
 }

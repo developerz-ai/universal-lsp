@@ -152,6 +152,32 @@ TEST_F(SymbolSpec, ANameThatHoldsASeparatorIsAskedForAsItIs) {
     EXPECT_EQ(named("Repo.find"), Places{"app/repo.py:2"}) << "the method, not what is said of it";
 }
 
+// A plan that shows the class before it is written, and a guide that quotes it after.
+TEST_F(SymbolSpec, AnExampleInADocumentIsNoRivalOfTheProgram) {
+    spit(repo() / "docs/plan.md", "# Plan\n\n```python\nclass Repo:\n    def find(self):\n"
+                                  "        return 2\n\n\ndef only_here():\n    return 1\n```\n\n"
+                                  "```ruby\nmodule Shop\n  class Cart\n    def total\n    end\n"
+                                  "  end\nend\n```\n");
+    reopen();
+    EXPECT_EQ(named("Repo"), Places{"app/repo.py:1"});
+    EXPECT_EQ(named("repo"), Places{"app/repo.py:1"}) << "in another case";
+    EXPECT_EQ(named("Repo.find"), Places{"app/repo.py:2"});
+    EXPECT_EQ(named("Shop::Cart"), Places{"lib/shop.rb:2"});
+    EXPECT_EQ(named("Cart#total"), Places{"lib/shop.rb:3"});
+    EXPECT_EQ(symbols("Repo"), Symbols{{"app/repo.py:1"}}) << "nothing to choose from";
+    EXPECT_EQ(named("docs/plan.md:Repo"), Places{"docs/plan.md:4"}) << "asked for by its path";
+    EXPECT_EQ(named("only_here"), Places{"docs/plan.md:9"}) << "the one there is";
+}
+
+// Two documents: neither is the program, and nothing says which is meant.
+TEST_F(SymbolSpec, TwoExamplesOfOneNameAreTwoSymbols) {
+    const std::string example = "```python\ndef sample():\n    return 1\n```\n";
+    spit(repo() / "docs/a.md", example);
+    spit(repo() / "docs/b.md", example);
+    reopen();
+    EXPECT_EQ(symbols("sample"), (Symbols{{"docs/a.md:2"}, {"docs/b.md:2"}}));
+}
+
 // An answer about one of two symbols is an answer to another question than the one
 // asked, so whoever asks for one must know that there are two.
 TEST_F(SymbolSpec, OneNameInTwoFilesIsTwoSymbols) {

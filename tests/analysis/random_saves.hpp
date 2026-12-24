@@ -6,6 +6,7 @@
 #ifndef ULSP_TESTS_ANALYSIS_RANDOM_SAVES_HPP
 #define ULSP_TESTS_ANALYSIS_RANDOM_SAVES_HPP
 
+#include "fresh_graph.hpp"
 #include "restored.hpp"
 
 #include <algorithm>
@@ -20,122 +21,18 @@
 #include <random>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace ulsp::analysis::test {
-
-using Project = std::map<std::string, std::string>; // path -> text
-
-/// What `g` answers, one line per edge and per file, ids replaced by paths and lines. Not
-/// what the keyword labels of the files `unlabelled` name.
-inline std::vector<std::string> answers(const graph::CodeGraph& g, const Project& files,
-                                        const std::set<std::string>& unlabelled) {
-    const auto& resolver = g.resolver();
-    const auto place = [&](resolve::SymRef at) {
-        std::string out(resolver.path(at.file));
-        if (at.def != extract::kNone) {
-            const auto& facts = resolver.surface(at.file);
-            out += ":" + std::string(facts.str(facts.defs.qualified_name[at.def])) + "@" +
-                   std::to_string(facts.defs.range[at.def].start_line) + "+" +
-                   std::to_string(facts.defs.name_range[at.def].bytes.begin);
-        }
-        return out;
-    };
-    std::vector<std::string> out = g.dump_edges();
-    for (const auto& [path, text] : files) {
-        const auto file = resolver.find(path);
-        if (!file) {
-            continue; // a build file
-        }
-        for (const auto& e : resolver.edges(*file)) {
-            out.push_back(place({*file, e.from_def}) + " -" +
-                          std::string(graph::to_string(e.kind)) + "/" +
-                          std::to_string(static_cast<int>(e.provenance)) + "/" +
-                          std::to_string(e.candidates) + "-> " + place(e.to));
-        }
-        for (const auto& k : resolver.keyword_targets(*file)) {
-            if (unlabelled.contains(path)) {
-                break;
-            }
-            out.push_back(path + " label " + std::to_string(k.reference) + " -> " +
-                          place(k.callee) + " " + std::to_string(k.parameter));
-        }
-        const auto kept = resolver.resolution(*file);
-        std::string line = path + " parked=" + std::to_string(kept.parked) +
-                           " over_cap=" + std::to_string(kept.over_cap) +
-                           " external=" + std::to_string(kept.external);
-        for (const auto& import : kept.imports) {
-            std::vector<std::string> targets;
-            for (const auto t : import.targets) {
-                targets.emplace_back(resolver.path(t));
-            }
-            std::ranges::sort(targets);
-            line += " | import '" + import.original + "' as '" + import.implicit_binding + "'" +
-                    (import.external ? " external" : "") + (import.wildcard ? " wildcard" : "") +
-                    (import.declaring_only ? " declaring_only" : "");
-            for (const auto& t : targets) {
-                line += " " + t;
-            }
-        }
-        out.push_back(std::move(line));
-    }
-    std::ranges::sort(out);
-    return out;
-}
-
-/// What each file of `g` resolves again for, sorted: a name some file gains or loses, and
-/// a stem a file that comes or goes has (no edge shows one that is missing).
-inline std::vector<std::string> waits(const graph::CodeGraph& g, const Project& files) {
-    std::vector<std::string> out;
-    for (const auto& [path, text] : files) {
-        if (const auto file = g.resolver().find(path)) {
-            const auto kept = g.resolver().resolution(*file);
-            for (const auto& name : kept.consulted) {
-                out.push_back(path + " waits for the name " + name);
-            }
-            for (const auto& stem : kept.import_stems) {
-                out.push_back(path + " waits for a file " + stem);
-            }
-        }
-    }
-    std::ranges::sort(out);
-    const auto again = std::ranges::unique(out);
-    out.erase(again.begin(), again.end());
-    return out;
-}
-
-/// How `updated` falls short of a graph built afresh from `files`: empty when it does not.
-/// `unlabelled`: its files restored and not resolved since, whose labels the engine's own
-/// records keep (indexer::ResolvedTables).
-inline std::string differs(const graph::CodeGraph& updated, const Project& files,
-                           const std::set<std::string>& unlabelled = {}) {
-    graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
-    load(fresh, files);
-    const auto mine = answers(updated, files, unlabelled);
-    const auto theirs = answers(fresh, files, unlabelled);
-    std::vector<std::string> stale;
-    std::vector<std::string> missing;
-    std::ranges::set_difference(mine, theirs, std::back_inserter(stale));
-    std::ranges::set_difference(theirs, mine, std::back_inserter(missing));
-    std::ranges::set_difference(waits(fresh, files), waits(updated, files),
-                                std::back_inserter(missing));
-    std::string out;
-    for (std::size_t i = 0; i < std::min<std::size_t>(stale.size(), 3); ++i) {
-        out += "  stale   " + stale[i].substr(0, 300) + "\n";
-    }
-    for (std::size_t i = 0; i < std::min<std::size_t>(missing.size(), 3); ++i) {
-        out += "  missing " + missing[i].substr(0, 300) + "\n";
-    }
-    return out;
-}
 
 class RandomSaves {
 public:
     /// `start`: how the graph comes to be, before the first save and again and again.
     RandomSaves(Project files, std::uint32_t seed, Start start)
         : files_(std::move(files)), random_(seed), start_(start) {
-        load(*graph_, files_);
+        load(*graph_, files_, extracted_);
         for (const auto& [path, text] : files_) {
             if (graph_->resolver().find(path)) {
                 paths_.push_back(path);
@@ -156,7 +53,7 @@ public:
         for (const auto file : graph_->settle()) {
             unlabelled_.erase(std::string(graph_->resolver().path(file)));
         }
-        const auto wrong = differs(*graph_, files_, unlabelled_);
+        const auto wrong = differs(*graph_, files_, unlabelled_, extracted_);
         // Every init of the CLI starts so; a daemon goes on for some saves.
         if (++steps_ % 5 == 0 || edits > 1) {
             start_again();
@@ -178,7 +75,7 @@ private:
 
     void start_again() {
         if (start_ == Start::restored) {
-            graph_ = restored(*graph_, files_);
+            graph_ = restored(*graph_, files_, extracted_);
             unlabelled_ = {paths_.begin(), paths_.end()};
         }
     }
@@ -389,7 +286,7 @@ private:
             const std::string added = path_to_add(path);
             files_[added] = files_[path];
             paths_.push_back(added);
-            feed(*graph_, added, files_[added]);
+            feed(*graph_, added, files_[added], extracted_);
             return "a file added " + added;
         }
         case 11: { // and one gone, or back
@@ -397,7 +294,7 @@ private:
                 const auto [back, text] = *std::exchange(gone_, std::nullopt);
                 files_[back] = text;
                 paths_.push_back(back);
-                feed(*graph_, back, text);
+                feed(*graph_, back, text, extracted_);
                 return "a file back " + back;
             }
             if (gone_ || paths_.size() < 3) {
@@ -456,11 +353,12 @@ private:
         }
         }
         files_[path] = join(lines);
-        feed(*graph_, path, files_[path]);
+        feed(*graph_, path, files_[path], extracted_);
         return what + " in " + path;
     }
 
     Project files_;
+    ExtractedFiles extracted_;
     std::mt19937 random_;
     Start start_;
     std::unique_ptr<graph::CodeGraph> graph_ =

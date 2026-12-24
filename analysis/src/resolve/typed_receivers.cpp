@@ -286,6 +286,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     there.at_ = in.at;
     there.walks_ = walks_;
     there.rust_value_ = !in.itself && there.self_.language == "rust";
+    if (there.self_.language == "ruby") {
+        there.ruby().ask_of(in.itself);
+    }
     const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
                                         in.enclosing);
     // Kotlin: its own, an extension of that name the value may take, or the
@@ -369,6 +372,9 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         return o;
     };
     if (hint.via == extract::TypeVia::type) {
+        if (self_.language == "ruby") {
+            ruby().ask_of(false);
+        }
         return or_extensions(*this, hint.text, enclosing);
     }
     // `repo = makeRepo(); repo.find()`: the callee, proven, and its declared
@@ -403,6 +409,9 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
     there.at_ = at->at;
     there.rust_value_ = rust_value_;
+    if (there.self_.language == "ruby") {
+        there.ruby().ask_of(at->itself);
+    }
     return or_extensions(there, at->type, at->enclosing);
 }
 

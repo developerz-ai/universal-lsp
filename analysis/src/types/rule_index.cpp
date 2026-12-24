@@ -20,6 +20,20 @@ std::atomic<std::uint64_t>& constructions() noexcept {
     return count;
 }
 
+RuleIndex::Binds binds_named(std::string_view type) {
+    using Binds = RuleIndex::Binds;
+    if (type == "global_statement" || type == "nonlocal_statement") {
+        return Binds::scope;
+    }
+    if (type.starts_with("import")) {
+        return Binds::imports;
+    }
+    if (type == "case_pattern" || type == "union_pattern" || type == "keyword_pattern") {
+        return Binds::alone;
+    }
+    return type == "splat_pattern" || type == "as_pattern" ? Binds::last : Binds::none;
+}
+
 } // namespace
 
 RuleIndex::RuleIndex(TypeRules rules, const TSLanguage* language)
@@ -40,8 +54,11 @@ RuleIndex::RuleIndex(TypeRules rules, const TSLanguage* language)
     const auto symbols = ts_language_symbol_count(language_);
     by_symbol_.reserve(symbols);
     for (std::uint32_t s = 0; s < symbols; ++s) {
-        by_symbol_.push_back(
-            rows_named(ts_language_symbol_name(language_, static_cast<TSSymbol>(s))));
+        const auto* type = ts_language_symbol_name(language_, static_cast<TSSymbol>(s));
+        by_symbol_.push_back(rows_named(type));
+        if (rules_.style == Style::python) {
+            binds_.push_back(binds_named(type));
+        }
     }
     const auto fields = ts_language_field_count(language_);
     for (std::uint32_t f = 1; f <= fields; ++f) { // field ids start at 1
@@ -79,6 +96,14 @@ RuleIndex::Rows RuleIndex::rows(TSNode n) const {
     const auto symbol = ts_node_symbol(n);
     // An ERROR node's symbol is no index into the grammar's.
     return symbol < by_symbol_.size() ? by_symbol_[symbol] : rows_named(ts_node_type(n));
+}
+
+RuleIndex::Binds RuleIndex::binds(TSNode n) const {
+    if (binds_.empty() || ts_node_is_null(n)) {
+        return Binds::none;
+    }
+    const auto symbol = ts_node_symbol(n);
+    return symbol < binds_.size() ? binds_[symbol] : Binds::none; // an ERROR node's is past them
 }
 
 } // namespace ulsp::analysis::types

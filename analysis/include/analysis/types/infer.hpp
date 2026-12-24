@@ -167,9 +167,6 @@ private:
     Solver solver_;
     std::vector<Site> sites_;
     std::vector<TypeDiagnostic> diagnostics_;
-    /// Doubts::members and Doubts::rests, once solved.
-    std::vector<OpenMember> open_members_;
-    std::vector<std::uint64_t> rests_;
     bool cancelled_ = false;
 };
 

@@ -187,7 +187,7 @@ TermId Generator::identifier(TSNode n, const NodeRule& r, bool handed) {
         return store_.unknown(); // imported or global: the resolver's business
     }
     if (handed) {
-        hand_on(b->type);
+        hand_on(*b);
     }
     site(n, SiteKind::name, b->type);
     return b->scheme ? solver_.instantiate(*b->scheme) : b->type;
@@ -249,7 +249,7 @@ TermId Generator::receiver(TSNode n, int depth) {
     if (name.empty() || name.starts_with('$')) { // PHP `$x` names no class
         return expr(n, depth);
     }
-    const auto* bound = lookup(name);
+    auto* bound = lookup(name);
     if (bound == nullptr) {
         if (holds_anything()) {
             unbound_.insert(name);
@@ -259,7 +259,7 @@ TermId Generator::receiver(TSNode n, int depth) {
     if (r->constant || bound->scheme || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
         return expr(n, depth);
     }
-    hand_on(bound->type); // what identifier() does with it: `xs.append(x)`
+    hand_on(*bound); // what identifier() does with it: `xs.append(x)`
     site(n, SiteKind::name, bound->type);
     return bound->type;
 }

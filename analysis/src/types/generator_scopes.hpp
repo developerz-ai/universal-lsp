@@ -22,6 +22,8 @@ struct Binding {
     /// Called, it may be something else of the same name: a function
     /// beside the class (Kotlin), its companion's `invoke`.
     bool overloaded = false;
+    /// Read, so in Doubts::handed.
+    bool handed = false;
 };
 
 struct Scope {
@@ -43,8 +45,8 @@ struct Scope {
     FlatSet<std::string_view> elsewhere;
     /// Python: the names it says are of a scope around it (`global`, `nonlocal`).
     FlatSet<std::string_view> outer;
-    /// Python: its variables, any of which `from lib import *` may bind again.
-    std::vector<TermId> variables;
+    /// Where its own begin in Generator::variables_.
+    std::size_t variables = 0;
     /// The local names around it are not seen from inside.
     bool isolated = false;
     /// A function's, with its parameters: its body is the next one.

@@ -11,7 +11,8 @@ namespace ulsp::analysis::types::detail {
 Generator::Generator(const RuleIndex& index, std::string_view source, Solver& solver,
                      std::vector<Site>& sites, Checks& checks, const std::stop_token& stop)
     : index_(index), rules_(index.rules()), source_(source), solver_(solver),
-      store_(solver.store()), sites_(sites), checks_(checks), stop_(stop) {}
+      store_(solver.store()), sites_(sites), checks_(checks), stop_(stop),
+      holds_anything_(solver.doubts().dynamic && !rules_.closed_classes) {}
 
 bool Generator::run(TSNode root) {
     stack_base_ = stack_mark();
@@ -173,7 +174,7 @@ void Generator::declare(std::string_view name, Binding b) {
 }
 
 std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const TermId> canonical) {
-    scopes_.emplace_back();
+    scopes_.emplace_back().variables = variables_.size();
     std::vector<TermId> out;
     const auto parameters = named(type_params);
     for (const auto p : parameters) {
@@ -272,9 +273,11 @@ void Generator::visit(TSNode n, int depth) {
         return;
     }
     const auto* r = rule(n);
-    if (rules_.style == Style::python && (r == nullptr || r->role == Role::declares) &&
-        rebinds(n, depth)) {
-        return;
+    if (r == nullptr || r->role == Role::declares) {
+        const auto binds = index_.binds(n);
+        if (binds != RuleIndex::Binds::none && rebinds(n, binds, depth)) {
+            return;
+        }
     }
     if (r == nullptr) {
         children(n, depth);

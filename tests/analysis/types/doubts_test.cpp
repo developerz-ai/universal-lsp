@@ -119,6 +119,8 @@ const std::vector<Program> doubtful{
      "def use():\n    api.run()\n"},
     {"PythonStarImport", "a.py",
      "def use():\n    api.run()\n\n\napi = Second()\nfrom lib import *\napi.run()\n"},
+    {"PythonStarImportInAFunction", "a.py", // Python 2
+     "def use():\n    api = Second()\n    from lib import *\n    api.run()\n"},
     {"PythonLoopVariable", "a.py",
      "def use(xs):\n    api = Second()\n    while xs:\n        api.run()\n"
      "        for api in xs:\n            pass\n"},
@@ -145,6 +147,13 @@ const std::vector<Program> doubtful{
     {"JavaScriptFieldOrAssignment", "a.js",
      "class Box {\n  constructor() { this.api = new Second(); }\n"
      "  put() { this.api ?\?= make(); }\n  use() { this.api.run(); }\n}\n"},
+    {"JavaScriptPrivateFieldOfAnotherObject", "a.js",
+     "class Box {\n  #api = new Second();\n  put(o) { o.#api = new First(); }\n"
+     "  use() { this.#api.run(); }\n}\n"},
+    {"PythonPrivateFieldOfAnotherObject", "a.py",
+     "class Box:\n    def __init__(self):\n        self.__api = Second()\n\n"
+     "    def put(self, other):\n        other.__api = First()\n\n"
+     "    def use(self):\n        self.__api.run()\n"},
     {"JavaScriptDestructuring", "a.js",
      "export function use(xs) {\n  let api = new Second();\n"
      "  while (xs) { api.run(); [api] = xs; }\n}\n"},
@@ -248,6 +257,14 @@ const std::vector<Proof> proven{
      "use"},
     {"PythonImportOfAnotherName", "a.py",
      "def use():\n    api = Second()\n    from lib import api as other\n    api.run()\n", "use"},
+    {"PythonStarImportInAnotherFunction", "a.py",
+     "def use():\n    api = Second()\n    api.run()\n\n\n"
+     "def other():\n    from lib import *\n",
+     "use"},
+    {"PythonStarImportInAFunctionBesideTheFilesOwn", "a.py",
+     "api = Second()\n\n\ndef other():\n    from lib import *\n\n\n"
+     "def use():\n    api.run()\n",
+     "use"},
     {"PythonComprehensionVariable", "a.py",
      "def use(xs):\n    api = Second()\n    all = [api for api in xs]\n    api.run()\n", "use"},
     {"PythonAnotherFunctionsLoop", "a.py",

@@ -96,12 +96,7 @@ std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::strin
     detail::Generator generator(index, source, out->solver_, out->sites_, checks, options.stop);
     out->cancelled_ = !generator.run(root);
     if (!out->exhausted()) {
-        out->solver_.find_doubts();
-    }
-    if (!out->exhausted() && doubts.open_members) {
-        find_rests(out->solver_, rules.style);
-        out->open_members_ = std::move(doubts.members);
-        out->rests_ = std::move(doubts.rests);
+        out->solver_.find_doubts(rules.style);
     }
     if (!out->exhausted() && !ts_node_has_error(root)) {
         detail::check(checks, out->solver_, rules, out->diagnostics_);

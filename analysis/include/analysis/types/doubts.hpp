@@ -15,8 +15,7 @@
 
 namespace ulsp::analysis::types {
 
-class Solver;
-enum class Style : std::uint8_t;
+enum class Style : std::uint8_t; // rules.hpp
 
 /// A member that no declaration types: any code that has the object may write it.
 struct OpenMember {
@@ -48,30 +47,33 @@ struct Doubts {
     /// `xs.append(x)`, `fill(xs)`.
     FlatSet<VarId> elements;
     std::vector<TermId> handed;
+    static constexpr std::uint8_t kDoubtful = 1;
+    static constexpr std::uint8_t kRead = 2; // the walk that marks them has asked for it
     /// By VarId, once Solver::find_doubts() ran: empty before, no doubt is known.
-    std::vector<bool> found;
+    std::vector<std::uint8_t> found;
 
     /// `members` is kept: such a language, but for TypeScript, which checks what is written;
     /// and Ruby, whose `@api` the class opened again in another file writes too.
     bool open_members = false;
     std::vector<OpenMember> members;
-    FlatMap<Sym, std::vector<TermId>> slots; // of `members`, by name
-    /// By VarId, once find_rests() ran: the bit `i % 64` for the member `i` its type rests on.
+    /// The constraints that read a member of a table written out: `{ api: new Api() }`.
+    std::vector<std::uint32_t> entries;
+    /// By VarId, as `found`: the bit `i % 64` for the member `i` its type rests on.
     std::vector<std::uint64_t> rests;
+
+    bool doubtful(const Term& t) const {
+        return t.kind == TermKind::var && t.name < found.size() && (found[t.name] & kDoubtful) != 0;
+    }
 
     void open_member(TermId slot, Sym klass, Sym name) {
         if (open_members && opened_.insert(slot).second) {
             members.push_back({.slot = slot, .klass = klass, .name = name});
-            slots[name].push_back(slot);
         }
     }
 
 private:
     FlatSet<TermId> opened_;
 };
-
-/// After find_doubts(): marks every variable whose type rests on an open member (rests.cpp).
-void find_rests(Solver& solver, Style style);
 
 } // namespace ulsp::analysis::types
 

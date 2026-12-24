@@ -199,13 +199,16 @@ public:
 
     Doubts& doubts() noexcept { return doubts_; }
 
+    const Doubts& doubts() const noexcept { return doubts_; }
+
     void open_parameter(TermId parameter); // Doubts::open
     void declare_member(TermId slot);      // Doubts::declared
 
-    /// After finish(): marks every variable whose type rests on a value nothing typed
-    /// (doubts.cpp). zonk() gives none for it, but a primitive, which has no member here.
-    void find_doubts();
-    bool doubtful(TermId t) const;
+    /// After finish(): marks every variable whose type rests on a value nothing typed, or on
+    /// an open member (doubts.cpp). zonk() gives none for the first, but a primitive.
+    void find_doubts(Style style);
+
+    bool doubtful(TermId t) const { return doubts_.doubtful(store_.term(t)); }
 
     // Let-generalization.
     std::uint32_t level() const noexcept { return level_; }
@@ -361,11 +364,7 @@ private:
     // doubts.cpp
     /// `a` and `b` are one parameter of two functions that are one value.
     void same_parameter(TermId a, TermId b);
-    bool spread_doubt(std::uint32_t index); // true when it marked a variable
-    bool doubt(TermId t);
-    bool gives_doubt(const Constraint& c); // in the called function's own body
-    /// `value`, written to a member that holds `slot`, says nothing else of it.
-    bool agrees(TermId value, TermId slot);
+    class DoubtWalk;
     // members.cpp
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);

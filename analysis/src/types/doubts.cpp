@@ -4,10 +4,17 @@
 //
 // The solver is left as it is: a doubt marks variables, and zonk() answers for them. So what
 // a doubtful value was equated with keeps its own type (`repo = Repo(); f(repo)`).
+//
+// The same walk finds which open members a type rests on (Doubts::members). `self.api.run()`
+// is `Second.run` for as long as nobody else writes `api`: this file's own writes are compared
+// here, and who writes it in another one only the resolver can tell. So a type goes to it with
+// the names of those members in front (FileTypes::rests_on, extract::kHeld).
+#include "analysis/types/rules.hpp"
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
 #include <span>
+#include <utility>
 
 namespace ulsp::analysis::types {
 
@@ -34,141 +41,285 @@ void Solver::same_parameter(TermId a, TermId b) {
     }
 }
 
-bool Solver::doubtful(TermId t) const {
-    const Term& term = store_.term(t);
-    return term.kind == TermKind::var && term.name < doubts_.found.size() &&
-           doubts_.found[term.name];
-}
+/// Marks go from a value to what holds it or is read of it, never back.
+class Solver::DoubtWalk {
+public:
+    DoubtWalk(Solver& solver, Style style)
+        : solver_(solver), store_(solver.store_), doubts_(solver.doubts_), style_(style) {}
 
-bool Solver::doubt(TermId t) {
-    const Term& term = store_.term(t);
-    if (term.kind != TermKind::var || doubts_.found[term.name]) {
-        return false;
+    void run() {
+        doubts_.found.assign(store_.var_count(), 0);
+        doubts_.rests.assign(doubts_.open_members ? store_.var_count() : 0, 0);
+        doubt_parameters();
+        doubt_lists();
+        if (doubts_.open_members) {
+            rest_on_members();
+        }
+        // The log is in the order of the text, so what a value is worth is mostly known before
+        // what holds it is reached: one pass, and no other. A chain the other way round takes
+        // one for each link: those are paid for.
+        constexpr int kFree = 2;
+        late_ = true;
+        for (int pass = 0; late_; ++pass) {
+            late_ = false;
+            for (std::uint32_t i = 0; i < solver_.log_.size(); ++i) {
+                if (pass >= kFree && !solver_.step()) {
+                    return; // exhausted: every type is unknown
+                }
+                spread(i);
+            }
+        }
     }
-    doubts_.found[term.name] = true;
-    return true;
-}
 
-bool Solver::agrees(TermId value, TermId slot) {
-    const auto v = store_.shallow(value);
-    if (null_like(v)) {
-        return true; // `self.repo = None` when it is closed
-    }
-    if (doubtful(value)) {
-        return false;
-    }
-    const auto s = store_.shallow(slot);
-    const Term& a = store_.term(v);
-    const Term& b = store_.term(s);
-    return v == s || (a.kind == TermKind::nominal && b.kind == a.kind && a.name == b.name);
-}
+private:
+    struct Worth {
+        bool doubtful = false;
+        std::uint64_t rests = 0;
 
-bool Solver::gives_doubt(const Constraint& c) {
-    const auto it = doubts_.generalized.find(store_.shallow(c.a));
-    if (it == doubts_.generalized.end()) {
-        return false; // what it gave is its own result (Doubts::told)
-    }
-    const auto function = store_.shallow(it->second);
-    if (store_.term(function).kind != TermKind::function) {
-        return false;
-    }
-    const auto result = store_.args(function).back();
-    if (doubtful(result)) {
-        return true;
-    }
-    const auto held = store_.shallow(result); // an async one: `Promise<...>` of it
-    return store_.term(held).kind == TermKind::nominal &&
-           store_.term(held).name == builtins_.promise &&
-           std::ranges::any_of(store_.args(held), [this](TermId t) { return doubtful(t); });
-}
+        void add(Worth other) {
+            doubtful = doubtful || other.doubtful;
+            rests |= other.rests;
+        }
+    };
 
-bool Solver::spread_doubt(std::uint32_t index) {
-    const Constraint& c = log_[index];
-    const auto told = doubts_.told[index];
-    switch (c.kind) {
-    case ConstraintKind::equal: // a holds b (every Generator::equal is written so)
-        return doubtful(c.b) && doubt(c.a);
-    case ConstraintKind::flows:
-        return false; // into what is declared, or a parameter: that says its type itself
-    case ConstraintKind::member_write: {
-        const auto wrote = [&](TermId slot) {
-            return !doubtful(slot) && !doubts_.declared.contains(store_.term(slot).name) &&
-                   !agrees(c.b, slot) && doubt(slot);
+    static std::uint64_t bit(std::size_t member) { return std::uint64_t{1} << (member % 64U); }
+
+    Worth of(TermId t) {
+        const Term& term = store_.term(t);
+        if (term.kind != TermKind::var) {
+            return {};
+        }
+        auto& found = doubts_.found[term.name];
+        found |= Doubts::kRead;
+        return {.doubtful = (found & Doubts::kDoubtful) != 0,
+                .rests = doubts_.rests.empty() ? 0 : doubts_.rests[term.name]};
+    }
+
+    void give(TermId holder, Worth worth) {
+        const Term& term = store_.term(holder);
+        if (term.kind != TermKind::var || (!worth.doubtful && worth.rests == 0)) {
+            return;
+        }
+        auto& found = doubts_.found[term.name];
+        bool more = worth.doubtful && (found & Doubts::kDoubtful) == 0;
+        if (more) {
+            found |= Doubts::kDoubtful;
+        }
+        if (worth.rests != 0) {
+            auto& rests = doubts_.rests[term.name];
+            more = more || (worth.rests & ~rests) != 0;
+            rests |= worth.rests;
+        }
+        // Whoever read it before this has to read it again.
+        late_ = late_ || (more && (found & Doubts::kRead) != 0);
+    }
+
+    void doubt_parameters() {
+        if (doubts_.wanted.empty()) {
+            for (const auto parameter : doubts_.open) {
+                doubts_.found[parameter] = Doubts::kDoubtful;
+            }
+            return;
+        }
+        const FlatSet<VarId> open(doubts_.open.begin(), doubts_.open.end());
+        for (const auto parameter : doubts_.open) {
+            // A function handed to where its parameters are declared is given those.
+            const auto met = doubts_.wanted.find(parameter);
+            if (met == doubts_.wanted.end() || open.contains(met->second)) {
+                doubts_.found[parameter] = Doubts::kDoubtful;
+            }
+        }
+    }
+
+    void doubt_lists() {
+        for (auto list : doubts_.elements.empty() ? std::vector<TermId>{} : doubts_.handed) {
+            list = store_.shallow(list);
+            while (store_.term(list).kind == TermKind::nominal &&
+                   store_.term(list).name == solver_.builtins_.array &&
+                   !store_.args(list).empty()) {
+                const auto element = store_.args(list).front();
+                const Term& held = store_.term(element);
+                if (held.kind == TermKind::var && doubts_.elements.contains(held.name)) {
+                    if (solver_.doubtful(element)) {
+                        break; // seen, with all that is in it
+                    }
+                    doubts_.found[held.name] = Doubts::kDoubtful;
+                }
+                list = store_.shallow(element);
+            }
+        }
+    }
+
+    void rest_on_members() {
+        std::erase_if(doubts_.members, [&](const OpenMember& m) {
+            if (!in_reach(m)) {
+                closed_.push_back(m);
+                return true;
+            }
+            return doubts_.declared.contains(store_.term(m.slot).name);
+        });
+        for (std::size_t i = 0; i < doubts_.members.size(); ++i) {
+            give(doubts_.members[i].slot, {.doubtful = false, .rests = bit(i)});
+        }
+        // `box.api` of `const box = { api: new Api() }`: no slot, and a member all the same.
+        std::ranges::sort(doubts_.entries);
+        const auto again = std::ranges::unique(doubts_.entries);
+        doubts_.entries.erase(again.begin(), again.end());
+        FlatMap<Sym, std::size_t> entries;
+        for (const auto i : doubts_.entries) {
+            const Constraint& c = solver_.log_[i];
+            if (store_.term(solver_.subject(c.a)).kind != TermKind::record) {
+                continue;
+            }
+            const auto [it, fresh] = entries.try_emplace(c.member, doubts_.members.size());
+            if (fresh) {
+                doubts_.members.push_back({.slot = kNoId, .klass = kNoId, .name = c.member});
+            }
+            give(c.b, {.doubtful = false, .rests = bit(it->second)});
+        }
+    }
+
+    /// Another file may write it: not JavaScript's `#api`, nor Python's `__api` of a class.
+    /// A method is not taken to change: Ruby's other members, a Lua table's function.
+    bool in_reach(const OpenMember& m) const {
+        const auto name = store_.name(m.name);
+        switch (style_) {
+        case Style::python:
+            return m.klass == kNoId || !name.starts_with("__") || name.ends_with("__");
+        case Style::ruby:
+            return name.starts_with('@');
+        case Style::lua:
+            return store_.term(store_.shallow(m.slot)).kind != TermKind::function;
+        default:
+            return !name.starts_with('#');
+        }
+    }
+
+    /// The members of this file called `name`, whoever's they are. Few files ask.
+    auto slots(Sym name) {
+        if (by_name_.empty()) {
+            for (const auto& list : {std::span(doubts_.members), std::span(closed_)}) {
+                for (const auto& m : list) {
+                    if (m.slot != kNoId) {
+                        by_name_.emplace_back(m.name, m.slot);
+                    }
+                }
+            }
+            std::ranges::sort(by_name_);
+        }
+        return std::ranges::equal_range(by_name_, name, {}, &std::pair<Sym, TermId>::first);
+    }
+
+    /// `value`, written to a member that holds `slot`, says nothing else of it.
+    bool agrees(TermId value, bool doubtful, TermId slot) {
+        const auto v = store_.shallow(value);
+        if (solver_.null_like(v)) {
+            return true; // `self.repo = None` when it is closed
+        }
+        if (doubtful) {
+            return false;
+        }
+        const auto s = store_.shallow(slot);
+        const Term& a = store_.term(v);
+        const Term& b = store_.term(s);
+        return v == s || (a.kind == TermKind::nominal && b.kind == a.kind && a.name == b.name);
+    }
+
+    void write(const Constraint& c, TermId told) {
+        const auto worth = of(c.b);
+        const auto wrote = [&](TermId slot, std::uint64_t rests) {
+            if (!doubts_.declared.contains(store_.term(slot).name)) {
+                give(slot, {.doubtful = doubts_.dynamic && !solver_.doubtful(slot) &&
+                                        !agrees(c.b, worth.doubtful, slot),
+                            .rests = rests});
+            }
         };
-        if (!doubts_.dynamic || told != kNoId) {
-            return doubts_.dynamic && wrote(told);
+        if (told != kNoId) {
+            wrote(told, worth.rests);
+            return;
         }
         // `def put(box): box.api = First()`: an object of any class here that has an `api`.
-        const auto slots = doubts_.slots.find(c.member);
-        const auto on = store_.term(subject(c.a)).kind;
-        bool more = false;
-        if (slots != doubts_.slots.end() && on != TermKind::nominal && on != TermKind::statics) {
-            for (const auto slot : slots->second) {
-                more = wrote(slot) || more;
+        if (const auto on = store_.term(solver_.subject(c.a)).kind;
+            doubts_.dynamic && on != TermKind::nominal && on != TermKind::statics) {
+            for (const auto& [name, slot] : slots(c.member)) {
+                wrote(slot, 0);
             }
         }
-        return more;
     }
-    case ConstraintKind::agree:
-    case ConstraintKind::narrow:
-    case ConstraintKind::member_read:
-    case ConstraintKind::call:
-    case ConstraintKind::construct:
-    case ConstraintKind::await_:
-    case ConstraintKind::element:
-        break;
-    }
-    if (doubtful(c.b)) {
-        return false;
-    }
-    const bool chosen = c.kind == ConstraintKind::agree || c.kind == ConstraintKind::narrow;
-    // Only these two have a list there: `first` of another kind may lie behind all of them.
-    const auto values = chosen ? std::span<const TermId>(call_args_).subspan(c.first, c.count)
-                               : std::span<const TermId>{};
-    const bool in_doubt = told == kNoId || doubtful(told) ||
-                          (c.kind != ConstraintKind::agree && doubtful(c.a)) ||
-                          std::ranges::any_of(values, [this](TermId t) { return doubtful(t); }) ||
-                          (c.kind == ConstraintKind::call && gives_doubt(c));
-    return in_doubt && doubt(c.b);
-}
 
-void Solver::find_doubts() {
+    /// What the result of the call `c` is worth in the called function's own body.
+    Worth given(const Constraint& c) {
+        const auto it = doubts_.generalized.find(store_.shallow(c.a));
+        if (it == doubts_.generalized.end()) {
+            return {}; // what it gave is its own result (Doubts::told)
+        }
+        const auto function = store_.shallow(it->second);
+        if (store_.term(function).kind != TermKind::function) {
+            return {};
+        }
+        const auto result = store_.args(function).back();
+        auto worth = of(result);
+        const auto held = store_.shallow(result); // an async one: `Promise<...>` of it
+        if (store_.term(held).kind == TermKind::nominal &&
+            store_.term(held).name == solver_.builtins_.promise) {
+            for (const auto t : store_.args(held)) {
+                worth.doubtful = of(t).doubtful || worth.doubtful;
+            }
+        }
+        return worth;
+    }
+
+    void spread(std::uint32_t index) {
+        const Constraint& c = solver_.log_[index];
+        switch (c.kind) {
+        case ConstraintKind::equal: // a holds b (every Generator::equal is written so)
+            give(c.a, of(c.b));
+            return;
+        case ConstraintKind::flows:
+            return; // into what is declared, or a parameter: that says its type itself
+        case ConstraintKind::member_write:
+            write(c, doubts_.told[index]);
+            return;
+        case ConstraintKind::agree:
+        case ConstraintKind::narrow:
+        case ConstraintKind::member_read:
+        case ConstraintKind::call:
+        case ConstraintKind::construct:
+        case ConstraintKind::await_:
+        case ConstraintKind::element:
+            break;
+        }
+        const auto told = doubts_.told[index];
+        auto worth = told == kNoId ? Worth{.doubtful = true} : of(told);
+        if (c.kind != ConstraintKind::agree) {
+            worth.add(of(c.a));
+        }
+        // Only these two have a list there: `first` of another kind may lie behind all of them.
+        if (c.kind == ConstraintKind::agree || c.kind == ConstraintKind::narrow) {
+            for (const auto value :
+                 std::span<const TermId>(solver_.call_args_).subspan(c.first, c.count)) {
+                worth.add(of(value));
+            }
+        } else if (c.kind == ConstraintKind::call) {
+            worth.add(given(c));
+        }
+        give(c.b, worth);
+    }
+
+    Solver& solver_;
+    TypeStore& store_;
+    Doubts& doubts_;
+    Style style_;
+    /// Members that no other file can write (in_reach).
+    std::vector<OpenMember> closed_;
+    std::vector<std::pair<Sym, TermId>> by_name_;
+    /// A variable was marked after it had been read.
+    bool late_ = false;
+};
+
+void Solver::find_doubts(Style style) {
     zonked_.clear();
-    doubts_.found.assign(store_.var_count(), false);
-    const FlatSet<VarId> open(doubts_.open.begin(), doubts_.open.end());
-    for (const auto parameter : doubts_.open) {
-        // A function handed to where its parameters are declared is given those.
-        const auto met = doubts_.wanted.find(parameter);
-        if (met == doubts_.wanted.end() || open.contains(met->second)) {
-            doubts_.found[parameter] = true;
-        }
-    }
-    for (auto list : doubts_.elements.empty() ? std::vector<TermId>{} : doubts_.handed) {
-        list = store_.shallow(list);
-        while (store_.term(list).kind == TermKind::nominal &&
-               store_.term(list).name == builtins_.array && !store_.args(list).empty()) {
-            const auto element = store_.args(list).front();
-            const Term& held = store_.term(element);
-            if (held.kind == TermKind::var && doubts_.elements.contains(held.name) &&
-                !doubt(element)) {
-                break; // seen, with all that is in it
-            }
-            list = store_.shallow(element);
-        }
-    }
-    // The log is in the order of the text, so a doubt is mostly found before what holds it.
-    // A chain the other way round takes a pass for each link: those are paid for.
-    constexpr int kFree = 2;
-    bool more = true;
-    for (int pass = 0; more && !exhausted_; ++pass) {
-        more = false;
-        for (std::uint32_t i = 0; i < log_.size(); ++i) {
-            if (pass >= kFree && !step()) {
-                return; // exhausted: every type is unknown
-            }
-            more = spread_doubt(i) || more;
-        }
-    }
+    DoubtWalk(*this, style).run();
 }
 
 } // namespace ulsp::analysis::types

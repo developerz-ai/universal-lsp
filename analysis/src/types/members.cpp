@@ -105,6 +105,9 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     case TermKind::var:
         return false;
     case TermKind::record: {
+        if (doubts_.open_members) {
+            doubts_.entries.push_back(index);
+        }
         const auto labels = store_.labels(obj);
         for (std::size_t i = 0; i < labels.size(); ++i) {
             if (labels[i] == c.member) {

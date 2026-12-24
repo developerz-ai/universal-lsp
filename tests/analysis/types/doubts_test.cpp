@@ -145,6 +145,13 @@ const std::vector<Program> doubtful{
     {"JavaScriptFieldOrAssignment", "a.js",
      "class Box {\n  constructor() { this.api = new Second(); }\n"
      "  put() { this.api ?\?= make(); }\n  use() { this.api.run(); }\n}\n"},
+    {"JavaScriptPrivateFieldOfAnotherObject", "a.js",
+     "class Box {\n  #api = new Second();\n  put(o) { o.#api = new First(); }\n"
+     "  use() { this.#api.run(); }\n}\n"},
+    {"PythonPrivateFieldOfAnotherObject", "a.py",
+     "class Box:\n    def __init__(self):\n        self.__api = Second()\n\n"
+     "    def put(self, other):\n        other.__api = First()\n\n"
+     "    def use(self):\n        self.__api.run()\n"},
     {"JavaScriptDestructuring", "a.js",
      "export function use(xs) {\n  let api = new Second();\n"
      "  while (xs) { api.run(); [api] = xs; }\n}\n"},

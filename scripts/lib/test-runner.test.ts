@@ -179,6 +179,13 @@ describe('a batch of tests in one process', () => {
       'failed',
       'printed something else',
     ]);
+    // What it printed is no excuse for how it ended. Windows has a crash as an exit code.
+    for (const died of ['SIGSEGV', 'exit 3221225477'])
+      expect(await one({ passes }, { ...refusal, died })).toEqual(['failed', died]);
+    expect(await one({ passes }, { ...refusal, died: 'SIGKILL', hung: true })).toEqual([
+      'failed',
+      'stopped: silent for 1 s',
+    ]);
   });
 });
 

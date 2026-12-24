@@ -11,10 +11,10 @@
 #include "doc_comments.hpp"
 #include "engine/core/one_line.hpp"
 #include "interner.hpp"
-#include "java_parameters.hpp"
 #include "ruby_functions.hpp"
 #include "rust_attributes.hpp"
 #include "rust_macro_items.hpp"
+#include "signatures.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -369,6 +369,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         auto head = head_attributes(d.node, d.name, source_, *d.rules);
         if (f.language == "cpp" && parent != kNone && owns_members(defs.kind[parent])) {
             head.visibility = access.of(d.node);
+            if (kind == DefKind::method) {
+                head.modifiers |= cpp_virtual(d.node, source_);
+            }
         }
         if (f.language == "ruby") {
             if (d.kind == DefKind::module) {
@@ -458,21 +461,17 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::receiver);
             }
-            defs.receiver.push_back(moved ? intern(*moved)
-                                    : ts_node_is_null(d.receiver)
-                                        ? StrRef{}
-                                        : intern(parse::node_text(d.receiver, source_)));
+            defs.receiver.push_back(
+                moved ? intern(*moved)
+                      : intern(receiver_of(f.language, d.node, d.receiver, source_)));
             const auto outer = parent == kNone ? TSNode{} : rows.def_nodes[parent];
             defs.block.push_back(f.language == "rust" ? rust_item_block(d.node, outer)
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : Span{});
-            if (f.language == "java") {
-                defs.static_parameters.push_back(
-                    d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0
-                        ? intern(java_static_parameters(d.node, source_))
-                        : StrRef{});
-            }
+            defs.parameters.push_back(kind == DefKind::method
+                                          ? intern(parameters_of(f.language, d.node, source_))
+                                          : StrRef{});
         };
         const auto first = static_cast<std::uint32_t>(defs.size());
         if (unnamed[i]) {

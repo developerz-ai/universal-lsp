@@ -371,8 +371,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     if (std::ranges::all_of(f.defs.block, [](Span s) { return s.empty(); })) {
         f.defs.block.clear(); // absent: no item is in a block
     }
-    if (std::ranges::all_of(f.defs.receiver, [](StrRef s) { return s.length == 0; })) {
-        f.defs.receiver.clear(); // absent: no extension names its receiver
+    for (auto* names : {&f.defs.receiver, &f.defs.parameters}) {
+        if (std::ranges::all_of(*names, [](StrRef s) { return s.length == 0; })) {
+            names->clear(); // absent: no definition has one
+        }
     }
     link_routes(f, rows);
     mark_scopes(file_scopes_, Visibility::file, f.defs);

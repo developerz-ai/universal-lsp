@@ -33,6 +33,7 @@ return {
       { token = "static", modifiers = { "static" } },
       { token = "abstract", modifiers = { "abstract" } },
       { token = "final", modifiers = { "final" } },
+      { token = "Override", modifiers = { "override" } }, -- of `@Override`
     },
   },
 

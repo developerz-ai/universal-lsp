@@ -131,8 +131,8 @@ void Lookup::remove_shadowed_java_imports(std::span<const SymRef> named,
 
 bool Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     ws_.candidates_examined.step(); // asked of every two
-    auto left = rec(derived.file).surface().static_parameters(derived.def);
-    auto right = rec(inherited.file).surface().static_parameters(inherited.def);
+    auto left = rec(derived.file).surface().parameters_of(derived.def);
+    auto right = rec(inherited.file).surface().parameters_of(inherited.def);
     if (!left.starts_with('(') || !left.ends_with(')') || !right.starts_with('(') ||
         !right.ends_with(')')) {
         return false;

@@ -78,7 +78,7 @@ inline auto string_columns(const analysis::extract::FileFacts& f) {
     return std::array{&f.defs.name,
                       &f.defs.qualified_name,
                       &f.defs.type,
-                      &f.defs.static_parameters,
+                      &f.defs.parameters,
                       &f.defs.receiver,
                       &f.params.name,
                       &f.refs.name,

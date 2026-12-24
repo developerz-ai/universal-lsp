@@ -55,6 +55,7 @@ add_library(ulsp_analysis
     src/extract/rust_macro_names.cpp
     src/extract/rust_path_refs.cpp
     src/extract/rust_tokens.cpp
+    src/extract/signatures.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp

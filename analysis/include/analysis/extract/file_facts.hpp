@@ -49,15 +49,19 @@ struct Defs {
     /// nominal name the file spells, a path through other files' members
     /// (TypeVia::member_path's), or kSelfType; empty when unknown.
     std::vector<StrRef> type;
-    /// Erased Java static method parameters. Absent for other languages.
-    std::vector<StrRef> static_parameters;
+    /// A method's parameter types as spelled, `(int,String)`, where they tell it from another
+    /// of its name: Java (erased), C#, Kotlin, Swift with its labels, Go with its results
+    /// behind them. Of a Rust method how it takes `self`, `(&self)`. Empty when that is not
+    /// plainly said; absent when it is for all.
+    std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
     /// in no block but the function's body; absent when every one is.
     std::vector<Span> block;
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
     /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's
-    /// `#[path]` names (modifier::relocated). Else empty; absent when all are.
+    /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
+    /// of `impl Load for Store`. Else empty; absent when all are.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }
@@ -304,9 +308,9 @@ struct FileFacts {
         return defs.receiver.empty() ? std::string_view{} : str(defs.receiver[def]);
     }
 
-    std::string_view static_parameters(std::uint32_t def) const {
-        return defs.static_parameters.empty() ? std::string_view{}
-                                              : str(defs.static_parameters[def]);
+    /// Defs::parameters of `def`: empty when they are not told.
+    std::string_view parameters_of(std::uint32_t def) const {
+        return defs.parameters.empty() ? std::string_view{} : str(defs.parameters[def]);
     }
 
     /// The language of what is at byte `at`: its snippet's, or the file's own.

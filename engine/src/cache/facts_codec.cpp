@@ -48,7 +48,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, d.parent);
     columns::put_column(out, d.ordinal);
     columns::put_column(out, d.type);
-    columns::put_column(out, d.static_parameters);
+    columns::put_column(out, d.parameters);
     columns::put_column(out, d.block);
     columns::put_column(out, d.receiver);
 
@@ -158,7 +158,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     detail::check_parents(in, d.parent);
     read_column(in, d.ordinal, defs, "defs.ordinal");
     read_column(in, d.type, defs, "defs.type");
-    read_optional(in, d.static_parameters, defs, "defs.static_parameters");
+    read_optional(in, d.parameters, defs, "defs.parameters");
     read_optional(in, d.block, defs, "defs.block");
     read_optional(in, d.receiver, defs, "defs.receiver");
 

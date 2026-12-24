@@ -362,8 +362,8 @@ std::size_t FileFacts::memory_bytes() const noexcept {
     return language.capacity() + package.capacity() + strings.capacity() + v(defs.kind) +
            v(defs.name) + v(defs.qualified_name) + v(defs.range) + v(defs.name_range) +
            v(defs.signature) + v(defs.doc) + v(defs.visibility) + v(defs.modifiers) +
-           v(defs.parent) + v(defs.ordinal) + v(defs.type) + v(defs.static_parameters) +
-           v(defs.block) + v(defs.receiver) + v(params.owner) + v(params.name) + v(params.span) +
+           v(defs.parent) + v(defs.ordinal) + v(defs.type) + v(defs.parameters) + v(defs.block) +
+           v(defs.receiver) + v(params.owner) + v(params.name) + v(params.span) +
            v(params.keyword) + v(refs.context) + v(refs.name) + v(refs.range) + v(refs.enclosing) +
            v(refs.keyword_calls) + v(refs.keyword_labels) + v(refs.receiver) +
            v(refs.receiver_is_path) + v(refs.receiver_type) + v(refs.receiver_via) +

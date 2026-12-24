@@ -20,7 +20,8 @@ const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view l
 /// and whether a Rust module is a file.
 static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     namespace m = extract::modifier;
-    constexpr std::uint32_t read = m::static_ | m::final_ | m::handed | m::inert;
+    constexpr std::uint32_t read =
+        m::static_ | m::final_ | m::handed | m::inert | m::virtual_ | m::abstract_ | m::override_;
     constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported;
     constexpr std::uint32_t out_of_line = 1U << 16U; // past every modifier
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
@@ -72,7 +73,7 @@ std::vector<Entry> entries(const FileRecord& r) {
         const bool block = cpp && defs.kind[d] == extract::DefKind::module;
         out.emplace_back(name, qname, defs.kind[d], r.def_type[d], read_elsewhere(r, d),
                          defs.visibility[d] == extract::Visibility::file,
-                         r.surface().static_parameters(d), defs.visibility[d], r.script, takes[d],
+                         r.surface().parameters_of(d), defs.visibility[d], r.script, takes[d],
                          (defs.modifiers[d] & extract::modifier::receiver) != 0,
                          r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d));
     };

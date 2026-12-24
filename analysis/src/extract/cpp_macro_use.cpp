@@ -3,7 +3,9 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "text_scan.hpp"
 
+#include <algorithm>
 #include <cstdint>
 
 namespace ulsp::analysis::extract::detail {
@@ -47,6 +49,34 @@ bool cpp_befriended(TSNode name) {
         up = parse::parent_of(up);
     }
     return !ts_node_is_null(up) && type(parse::parent_of(up)) == "friend_declaration";
+}
+
+std::vector<MacroUse> cpp_called(std::string_view source, parse::MacroSpan macro) {
+    const auto word_at = [&](std::uint32_t at) {
+        for (; at < macro.end && !ident(source[at]); ++at) {
+            if (source[at] == '"' || source[at] == '\'') { // a text: to its end
+                const auto close = source.find(source[at], at + 1);
+                at = close < macro.end ? static_cast<std::uint32_t>(close) : macro.end - 1;
+            }
+        }
+        return Span{at, skip_fwd(source, at, ident)};
+    };
+    const auto capitals = [](std::string_view word) {
+        return std::ranges::none_of(word, [](char c) { return c >= 'a' && c <= 'z'; });
+    };
+    auto word = word_at(macro.begin);
+    std::vector<MacroUse> uses{{.at = word, .context = RefContext::call}};
+    std::string_view before;
+    for (word = word_at(word.end); word.begin < macro.end; word = word_at(word.end)) {
+        const auto name = source.substr(word.begin, word.end - word.begin);
+        if (before.empty() && !capitals(name)) {
+            uses.push_back({.at = word, .context = RefContext::type});
+        } else if (!before.empty() && capitals(before) && !capitals(name)) {
+            uses.push_back({.at = word, .context = RefContext::read});
+        }
+        before = name;
+    }
+    return uses;
 }
 
 } // namespace ulsp::analysis::extract::detail

@@ -36,13 +36,6 @@ the behaviour changes, so that change updates it and this page.
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is
   the name in the macro itself, which declares the other one: a wrong edge of its own (`:143`).
   Pinned: `PinnedAMemberAMacroMakesIsNotSeen`, `resolve_cpp_overloads_test.cpp`.
-- **C++: a macro in a class body whose arguments are no C++ can close the namespace early.**
-  After `FMT_PRAGMA_CLANG(diagnostic ignored "-Wundefined-inline")` in `fmt`'s `base.h` the
-  parser ends `detail` with the class the line is in, 25 lines before its end, with or
-  without a `;` behind the macro. What is declared there is filed outside, so two calls of
-  `detail::vformat_to` (`format-inl.h:1444`, `format.h:4127`) go to the template in
-  `format.h`, not to the function in `base.h:2389`. It takes the whole file: in a small one
-  the same lines read well, so no test pins it.
 - **C++: a member with a `const` twin is a candidate.** Of `Row& row();` and
   `const Row& row() const;` the object's own `const` decides, and a type here is kept without
   it (`extract/cpp_types.hpp`). It is the most frequent reason for a guess in application code:

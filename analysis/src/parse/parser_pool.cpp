@@ -79,7 +79,9 @@ core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_toke
         if (const auto macros = prefix_macros(text); !macros.empty()) {
             blanked = text;
             for (const auto at : macros) {
-                std::fill(blanked.begin() + at.begin, blanked.begin() + at.end, ' ');
+                std::replace_if(
+                    blanked.begin() + at.begin, blanked.begin() + at.end,
+                    [](char c) { return c != '\n'; }, ' '); // a call may take several lines
             }
             text = blanked;
         }

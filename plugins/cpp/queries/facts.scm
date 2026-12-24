@@ -166,7 +166,8 @@
 ; GoogleTest: TEST(Suite, Name) parses as a function definition named TEST.
 (function_definition
   declarator: (function_declarator
-    declarator: (identifier) @_m (#any-of? @_m "TEST" "TEST_F" "TEST_P")
+    declarator: (identifier) @_m (#any-of? @_m "TEST" "TEST_F" "TEST_P"
+      "TEST_CASE" "TEST_CASE_FIXTURE" "TEST_CASE_METHOD" "TEST_CASE_TEMPLATE" "TEMPLATE_TEST_CASE" "SCENARIO")
     parameters: (parameter_list) @name)) @test
 ; What the head names parses as parameter types. A fixture is one, a suite's
 ; and a test's name is not.

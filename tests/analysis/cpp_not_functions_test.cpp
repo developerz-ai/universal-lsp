@@ -48,6 +48,28 @@ TEST(CppNotFunctions, AConstructorIsAMethodAndNoUseOfItsClass) {
     EXPECT_EQ(targets_in("class Store {\n  Store();\n};\n", "main.cpp:Store"), Targets{});
 }
 
+// --- `Q_PROPERTY(...)`
+
+const std::string kWidget = "class Row {\n};\nclass Widget : public QObject {\n  Q_OBJECT\n"
+                            "  Q_PROPERTY(Row row READ row\n             WRITE setRow)\n"
+                            "  Q_PROPERTY(int size READ size)\npublic:\n  Row row() const;\n"
+                            "  void setRow(Row r);\n  int size() const;\n};\n";
+
+TEST(CppNotFunctions, AMacroWithoutASemicolonIsNoMethod) {
+    EXPECT_EQ(definitions(kWidget), (std::vector<std::string>{"Row", "Widget", "Widget::row",
+                                                              "Widget::setRow", "Widget::size"}));
+}
+
+/// What `READ` and `WRITE` name is used by the class; the property's own name is no use.
+TEST(CppNotFunctions, APropertyUsesItsTypeAndItsMethods) {
+    EXPECT_EQ(targets_in(kWidget, "main.cpp:Widget"),
+              (Targets{"main.cpp:1", "main.cpp:10", "main.cpp:11", "main.cpp:9"}));
+    EXPECT_EQ(targets_in("class Widget {\n  Q_PROPERTY(int size MEMBER other)\n  int size();\n"
+                         "};\n",
+                         "main.cpp:Widget"),
+              Targets{});
+}
+
 // --- `friend int scale(const Dec& d);`
 
 TEST(CppNotFunctions, AFriendIsDeclaredElsewhere) {
@@ -72,6 +94,25 @@ TEST(CppNotFunctions, ACallMeansTheFunctionAndNotTheFriend) {
                          "int run(const Dec& d) { return scale(2, d); }\n}\n",
                          "main.cpp:s::run"),
               (Targets{"main.cpp:2", "main.cpp:5"}));
+}
+
+// --- `TEST_CASE("reads a frame") {`
+
+/// doctest's and Catch2's tests are functions, as GoogleTest's `TEST(Suite, Name) {` is.
+TEST(CppNotFunctions, ATestNamedByATextIsATest) {
+    const std::string source = "struct Fix {\n};\nint run(int n);\n"
+                               "TEST_CASE(\"reads a frame\") {\n  int n = 1;\n"
+                               "  SECTION(\"empty\") {\n    run(n);\n  }\n}\n"
+                               "TEST_CASE_FIXTURE(Fix, \"fixed\") {\n  run(2);\n}\n";
+    const auto f = test::extract("cpp", source);
+    EXPECT_FALSE(f.syntax_errors);
+    EXPECT_EQ(definitions(source),
+              (std::vector<std::string>{"Fix", "run", "TEST_CASE", "TEST_CASE_FIXTURE"}));
+    ASSERT_EQ(f.tests.size(), 2U);
+    EXPECT_EQ(f.str(f.tests.name[0]), "(\"reads a frame\")");
+    EXPECT_EQ(targets_in(source, "main.cpp:TEST_CASE"), Targets{"main.cpp:3"});
+    EXPECT_EQ(targets_in(source, "main.cpp:TEST_CASE_FIXTURE"),
+              (Targets{"main.cpp:1", "main.cpp:3"}));
 }
 
 } // namespace

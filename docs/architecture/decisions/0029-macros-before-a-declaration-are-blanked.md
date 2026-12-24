@@ -3,6 +3,14 @@
 **Status:** Accepted
 **Date:** 2026-12-22
 
+> **Amended 2026-12-24**: two more things are blanked, for the same reason and told the same way.
+> In a class, a name in capitals with its arguments and no `;` behind them: `Q_PROPERTY(int size
+> READ size)` was a method of that name, and took the declaration after it apart. The macro, the
+> type it is given first and what a word in capitals names (`READ size`) are uses. And the texts
+> in the head of a function: `TEST_CASE("reads a frame", "[net]") {`, `SECTION("empty") {`. The
+> grammar has names there; without the text it is a function, as GoogleTest's `TEST(A, B) {` is.
+> Such a text has no highlight.
+
 ## Context
 
 - tree-sitter runs no preprocessor. `API void f();` reads as a declaration of type
@@ -44,8 +52,8 @@ Parse errors, before and after, by the scratch harness of this change:
   for, and a definition's name is part of its id
   ([0009](0009-symbol-key-and-wire-identity.md)). A path into `lib` finds them all the same: the
   resolver sees both files (`resolve/cpp_opened.cpp`, 2026-12-24).
-- A macro in lower case, one with arguments (`DEPRECATED("x") void f();`) or one after a
-  declarator is read as before.
+- A macro in lower case, one with arguments outside a class (`DEPRECATED("x") void f();`) or
+  one after a declarator is read as before. So is `TYPE(int) f();`, whose macro is a type.
 
 ## Alternatives rejected
 

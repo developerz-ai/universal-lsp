@@ -161,7 +161,8 @@ void CppPreprocessor::alone(std::span<const parse::MacroSpan> macros) {
         const auto next = after.find_first_not_of(" \t\r");
         const bool ends = next == std::string_view::npos || after.substr(next).starts_with("//") ||
                           after.substr(next).starts_with("/*");
-        if (ends && before.find_first_not_of(" \t") == std::string_view::npos &&
+        if (at.kind == parse::MacroSpan::Kind::word && ends &&
+            before.find_first_not_of(" \t") == std::string_view::npos &&
             definition_at(f_, at.begin) == kNone) {
             space("#" + std::string(source_.substr(at.begin, at.end - at.begin)), {},
                   {at.begin, at.end});

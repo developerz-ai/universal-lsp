@@ -149,7 +149,7 @@ static void with_macros(Range& at, std::span<const parse::MacroSpan> macros,
             return; // nearly always, at once: the macro may be the whole file away
         }
         const auto lines = std::ranges::count(between, '\n');
-        if (lines > 1) {
+        if (lines > (macro.kind == parse::MacroSpan::Kind::word ? 1 : 0)) {
             return;
         }
         const auto line = source.substr(0, macro.begin).rfind('\n');

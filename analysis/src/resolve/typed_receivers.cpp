@@ -63,7 +63,8 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
         }
         if (name.starts_with(extract::kLocalType)) {
             const auto whole = extract::untagged(name);
-            for (const auto row : self_.by_name.find(consult(whole.substr(whole.rfind('.') + 1)))) {
+            const auto last = whole.substr(whole.find_last_of(".:\\") + 1); // npos + 1 is 0
+            for (const auto row : self_.by_name.find(consult(last))) {
                 if (extract::names_type(facts_.defs.kind[row]) &&
                     facts_.str(facts_.defs.qualified_name[row]) == whole) {
                     return Outcome::of({{file_, row}}, Provenance::resolved);
@@ -385,7 +386,8 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
             return {};
         }
         at = type_of(callee.targets.front());
-    } else if (path.starts_with(extract::kClassItself) && variable_named(base, enclosing)) {
+    } else if (path.starts_with(extract::kClassItself) &&
+               variable_named(extract::untagged(base), enclosing)) {
         return {}; // `Repo.create()` where a variable is called Repo: not the class
     } else {
         at = TypeIn{.type = base, .file = file_, .enclosing = enclosing, .at = at_};

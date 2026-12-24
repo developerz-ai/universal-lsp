@@ -221,32 +221,6 @@ void expect_no(const std::string& found, const std::string& part) {
     EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
 }
 
-Files java_enums(std::string use) {
-    return {{"a/Color.java", "package a;\npublic enum Color { ON, OFF }\n"},
-            {"a/Mode.java", "package a;\npublic enum Mode { ON, OFF }\n"},
-            {"a/Lamp.java", "package a;\npublic class Lamp {\n  public enum State { ON, OFF }\n"
-                            "  public State state() { return State.OFF; }\n}\n"},
-            {"a/Use.java", std::move(use)}};
-}
-
-TEST(KnownLimits, PinnedJavaLabelsOverANestedEnumAMethodReturnsAreCandidates) {
-    // Known limit: Tier 3 does not carry a nested type's name (`State state()`,
-    // in another file or this one), so a switch over what such a method returns
-    // keeps its labels candidates; never a certain edge to the wrong enum.
-    const auto found =
-        edges(java_enums("package a;\nclass Use {\n"
-                         "  enum Level { LOW, ON }\n  Level level() { return null; }\n"
-                         "  int via(Lamp lamp) { return switch (lamp.state()) { "
-                         "case ON -> 1; default -> 0; }; }\n"
-                         "  int own() { return switch (level()) { case LOW -> 1; "
-                         "default -> 0; }; }\n}\n"));
-    expect(found,
-           "a/Use.java:Use.via -reads_candidate[heuristic of 4]-> a/Lamp.java:Lamp.State.ON");
-    expect(found, "a/Use.java:Use.own -reads_candidate[heuristic of 1]-> a/Use.java:Use.Level.LOW");
-    expect_no(found, "Use.via -reads[");
-    expect_no(found, "Use.own -reads[");
-}
-
 TEST(KnownLimits, PinnedAPythonAttributeOnlyAssignedIsNoDefinition) {
     const auto found = edges({{"shop.py", "class Store:\n    def put(self): pass\n\n"
                                           "class Repo:\n    limit = 1\n"

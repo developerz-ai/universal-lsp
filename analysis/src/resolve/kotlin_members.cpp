@@ -88,7 +88,8 @@ bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
     // The value's own hierarchy, by name (as spelled, and as the classes are called):
     // a library type's is its name alone. A base not proven may be any receiver.
     constexpr std::size_t kMost = 16; // a hierarchy, not a cycle in broken source
-    std::vector<std::string_view> hierarchy{type.substr(type.rfind('.') + 1), "Any"};
+    const auto spelled = extract::untagged(type);
+    std::vector<std::string_view> hierarchy{spelled.substr(spelled.rfind('.') + 1), "Any"};
     bool open = false;
     auto p = Provenance::resolved;
     if (const auto cls = type_named(type, enclosing, p); cls && p == Provenance::resolved) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
+import { UNKNOWN_BASE } from './affected.ts';
 import type { DonorRun } from './donor-runs.ts';
 import { judgedTree } from './judged-tree.ts';
 
@@ -13,7 +14,7 @@ const proof = (id: number, base = BASE) => `verified-tree-tree-of-sha${id}-${bas
 async function ask(
   runs: readonly DonorRun[],
   held: Record<number, string[]>,
-  { base = BASE, merge = merged } = {},
+  { base = BASE, merge = merged, since = async (_: string) => ['engine/src/a.cpp'] } = {},
 ) {
   const asked: number[] = [];
   const api = async (path: string) => {
@@ -25,7 +26,7 @@ async function ask(
       artifacts: (held[Number(id)] ?? []).filter((n) => n === name).map((n) => ({ name: n })),
     };
   };
-  return { judged: await judgedTree(api, 'o/r', base, runs, merge), asked };
+  return { judged: await judgedTree(api, 'o/r', base, runs, merge, since), asked };
 }
 
 describe('what an earlier push of a pull request proved', () => {
@@ -34,7 +35,7 @@ describe('what an earlier push of a pull request proved', () => {
       44: [proof(44)],
       43: [proof(43)],
     });
-    expect(judged).toEqual({ run: 44, tree: 'tree-of-sha44' });
+    expect(judged).toEqual({ run: 44, tree: 'tree-of-sha44', since: ['engine/src/a.cpp'] });
     expect(asked).toEqual([44]);
   });
 
@@ -43,8 +44,28 @@ describe('what an earlier push of a pull request proved', () => {
       45: [proof(45)],
       43: [proof(43)],
     });
-    expect(judged).toEqual({ run: 43, tree: 'tree-of-sha43' });
+    expect(judged).toMatchObject({ run: 43, tree: 'tree-of-sha43' });
     expect(asked).toEqual([44, 43]);
+  });
+
+  it('is not what another planner let pass: it may have left out a lane that this one runs', async () => {
+    const given = { 44: [proof(44)], 43: [proof(43)] };
+    for (const file of [
+      '.github/workflows/ci.yml',
+      'bunfig.toml',
+      'scripts/changed.ts',
+      'scripts/lib/affected.ts',
+      UNKNOWN_BASE,
+    ]) {
+      const since = async () => ['docs/spec.md', file];
+      const { judged } = await ask([donor(44), donor(43)], given, { since });
+      expect({ file, judged }).toEqual({ file, judged: undefined });
+    }
+    // The planner was changed and changed back: what it let pass before that stands.
+    const since = async (tree: string) =>
+      tree === 'tree-of-sha44' ? ['scripts/lib/affected.ts'] : ['docs/spec.md'];
+    const { judged } = await ask([donor(44), donor(43)], given, { since });
+    expect(judged).toEqual({ run: 43, tree: 'tree-of-sha43', since: ['docs/spec.md'] });
   });
 
   it('is nothing once main moved on: the run was over another base', async () => {

@@ -299,7 +299,8 @@ if (cache !== undefined) {
 }
 const stale = new Set((await cache?.staleHits(treeMoved)) ?? []);
 if (stale.size > 0) {
-  step(`${stale.size} replayed file(s) changed during the run: linting them again`);
+  const moved = treeMoved ? "the tree's files or links" : cache?.moved.slice(0, 3).join(', ');
+  step(`${stale.size} replayed file(s) linted again: ${moved} changed during the run`);
   const again = await runPool([...stale], jobs, (file) => lint(file, false));
   for (const redo of again) results[results.findIndex((r) => r.file === redo.file)] = redo;
 }

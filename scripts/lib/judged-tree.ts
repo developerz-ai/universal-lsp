@@ -13,20 +13,29 @@
  * It holds from push to push: a run that judged only what was new stood on a green run itself,
  * over the same base. Once main moves on, the base is another one and the whole change counts.
  *
+ * BY THE SAME PLANNER: a green run says that the lanes its own planner chose passed. When what is
+ * new changes the planner, ci.yml or a script of a lane (decidesLanes), that tree is no evidence:
+ * a pull request that teaches the planner a file of macOS's, after a push that was green without
+ * macOS, would never run macOS.
+ *
  * FAIL-SAFE like verified-tree.ts: no such run, tree or answer is "nothing judged".
  */
+import { decidesLanes } from './affected.ts';
 import type { DonorRun } from './donor-runs.ts';
 import { type Api, VERIFIED_PREFIX } from './verified-tree.ts';
 
 export interface Judged {
   run: number;
   tree: string;
+  /** The files that differ from that tree now. */
+  since: string[];
 }
 
 /**
  * The newest of `runs` (donor-runs.ts: this pull request's own, of commits its head still holds)
- * that passed over `base`. `merged` is the tree of a commit merged into the base, undefined when
- * the merge has conflicts.
+ * that passed over `base`, with the lanes planned as they are now. `merged` is the tree of a commit
+ * merged into the base, undefined when the merge has conflicts; `since` lists what differs from a
+ * tree now.
  */
 export async function judgedTree(
   api: Api,
@@ -34,6 +43,7 @@ export async function judgedTree(
   base: string,
   runs: readonly DonorRun[],
   merged: (sha: string) => Promise<string | undefined>,
+  since: (tree: string) => Promise<string[]>,
 ): Promise<Judged | undefined> {
   if (!/^[0-9a-f]{40}$/.test(base)) return undefined;
   for (const { id, sha, green } of runs) {
@@ -44,7 +54,9 @@ export async function judgedTree(
     const { artifacts } = (await api(
       `repos/${repo}/actions/runs/${id}/artifacts?name=${name}&per_page=100`,
     )) as { artifacts: Array<{ name: string }> };
-    if (artifacts.some((artifact) => artifact.name === name)) return { run: id, tree };
+    if (!artifacts.some((artifact) => artifact.name === name)) continue;
+    const files = await since(tree);
+    if (!files.some(decidesLanes)) return { run: id, tree, since: files };
   }
   return undefined;
 }

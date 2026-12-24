@@ -98,6 +98,7 @@ export async function buildNpmPackages(input: NpmInput): Promise<string[]> {
       name: platformPackage(target),
       version: input.version,
       description: `The ulsp binary for ${os}-${cpu}. Install ${META}, not this.`,
+      author: meta.author,
       license: meta.license,
       repository: REPOSITORY,
       os: [os],

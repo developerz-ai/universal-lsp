@@ -17,12 +17,12 @@ arch: ${ULSP_ARCH}
 platform: linux
 section: devel
 priority: optional
-maintainer: developerz-ai (https://github.com/developerz-ai/universal-lsp/issues)
+maintainer: developerz.ai (https://www.developerz.ai)
 description: |-
   Code intelligence for agents and editors.
   MCP for agents, LSP over stdio for editors, a command line for CI.
   A single static binary with no runtime dependencies.
-vendor: developerz-ai
+vendor: developerz.ai
 homepage: https://github.com/developerz-ai/universal-lsp
 license: Apache-2.0
 contents:

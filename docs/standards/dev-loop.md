@@ -260,9 +260,15 @@ Where the shortcuts come from, and what holds them:
   script fixed after a green run builds nothing, and an engine source changed after a run that
   had macOS and Windows does not bring them again. The tree is made here again and must have the
   hash that run wrote down. A newer `main` merged in, a force push over that commit, or any
-  doubt: the whole pull request counts. A change of what plans or runs the lanes runs them all. The
+  doubt: the whole pull request counts. So it does when what plans or runs the lanes changed since:
+  that green run says only that the lanes its own planner chose had passed. The
   pull request that brought this took 43 minutes and 8.2 of waiting for its first push, with
-  macOS and Windows, and 27 and 5.4 for its next one, which changed one test of the engine.
+  macOS and Windows, and 27 and 5.4 for its next one, which broke one test of the engine.
+- **What that costs: a later push can break macOS or Windows and stay green.** An engine source or
+  a new test brings no cell of its own, also where the pull request had one before. Replayed over
+  the pull requests of 2026-12-14 to 24: of 121 later pushes 82 had fewer lanes, and 2 of those a red
+  Windows cell among the ones left out, once for a new test that failed on Windows alone. The push to
+  `main` runs Windows whole, and macOS where the pull request named it, and is red there instead.
 - **A branch that went into two bases proves and hands on nothing.** GitHub names a run by its
   head, not by its pull request, and one into another base ran the same commit with that base's
   code and `ci.yml`. So every pull request there was from the branch, open or closed, must have
@@ -443,7 +449,8 @@ cli; an `engine/` change never re-verifies graph-lite. A change to the build its
 (`CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `third_party/`, `ci.yml`, a script
 a build lane runs) widens to everything. Any other script, `bin/` or workflow change
 builds nothing: the always-steps check it whole. The docs and packaging files a suite
-reads or the binary embeds belong to that suite's subsystem.
+reads or the binary embeds belong to that suite's subsystem, and `bindings/` to graph-lite: the
+release lane runs their tests against it.
 
 Locally it counts uncommitted **and untracked** files — an agent works uncommitted
 by definition, and a detector that only sees commits reports "nothing changed" for

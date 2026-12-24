@@ -34,8 +34,8 @@ describe('computeAffected', () => {
     // These are judged by the guards or the deep checks; what a build reads of them is owned
     // file by file.
     const elsewhere =
-      '.claude .devcontainer .dz .github .vscode bench bin docker docs evals packages packaging ' +
-      'scripts tests/corpus tests/qa';
+      '.claude .devcontainer .dz .github .vscode assets bench bin docker docs evals packages ' +
+      'packaging scripts tests/corpus tests/qa';
     const unbuilt = (await trackedFiles())
       .filter((file) => file.includes('/') && !computeAffected([file]).buildNeeded)
       .map((file) => /^(?:tests\/)?[^/]+/.exec(file)?.[0]);
@@ -119,6 +119,22 @@ describe('computeAffected', () => {
       .filter((p) => /^(?:docs|packaging|tests|third_party|cmake|plugins|bench|evals)\b/.test(p))
       .filter((p) => !computeAffected([isDir(p) ? `${p}/x` : p]).buildNeeded);
     expect(skipped).toEqual([]);
+  });
+
+  it('builds for every file outside a subsystem that a build lane reads', async () => {
+    // A later push of a pull request is planned from what it adds (judged-tree.ts). A binding
+    // corrected after the C ABI it follows then built nothing, and no run tested it.
+    const named = new Set<string>();
+    for (const file of [...BUILD_LANE_SCRIPTS, 'tests/graph-lite/bindings/run.sh']) {
+      const text = await Bun.file(`${REPO_ROOT}/${file}`).text();
+      for (const [, path = ''] of text.matchAll(/(?:'|\$repo\/)((?:bindings|docs)\/[\w./-]+)/g))
+        named.add(path);
+    }
+    const isDir = (p: string) => !/\.\w+$/.test(p);
+    const read = [...named].map((p) => (isDir(p) ? `${p}/x` : p)).sort();
+    expect(read).toContain('bindings/ruby/x');
+    expect(read).toContain('docs/engine/dz-cutover.md');
+    expect(read.filter((p) => !computeAffected([p]).buildNeeded)).toEqual([]);
   });
 
   it('skips the build for a docs-only change but still reports it', () => {

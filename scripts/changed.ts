@@ -40,7 +40,7 @@ if (GITHUB_OUTPUT) {
   const proof = event === 'push' ? await proven(tree, baseRef) : undefined;
   const earlier = await donors(event);
   const judged = event === 'pull_request' ? await judgedBy(base, earlier) : undefined;
-  const changed = judged === undefined ? files : await filesBetween(judged.tree, 'HEAD');
+  const changed = judged?.since ?? files;
   const facts = {
     event,
     changed,
@@ -112,7 +112,8 @@ async function proven(tree: string, before: string): Promise<Proof | undefined> 
 async function judgedBy(base: string, earlier: DonorRun[]): Promise<Judged | undefined> {
   try {
     const merged = (sha: string) => mergedTree(base, sha);
-    return await judgedTree(api, GITHUB_REPOSITORY ?? '', base, earlier, merged);
+    const since = (tree: string) => filesBetween(tree, 'HEAD');
+    return await judgedTree(api, GITHUB_REPOSITORY ?? '', base, earlier, merged, since);
   } catch (error) {
     console.log(`::warning::cannot ask what an earlier push proved, so all is planned: ${error}`);
     return undefined;

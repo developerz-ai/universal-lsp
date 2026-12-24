@@ -42,7 +42,7 @@ private:
     SiblingIndex siblings_;
 };
 
-/// ts_node_parent(node), through the thread's ParentCache when there is one.
+/// ts_node_parent(node), through the thread's ParentCache when there is one. Null of null.
 TSNode parent_of(TSNode node);
 
 /// The named siblings of `node` (SiblingIndex) through the thread's ParentCache; without

@@ -170,11 +170,9 @@ void Generator::overwrite_with(TSNode target, TermId value, bool declares, int d
         (void)bind_target(target, value, kNoId, false, false, depth + 1);
         return;
     }
-    const auto x = store_.fresh_var(solver_.level());
-    equal(x, value, target, "assignment");
-    declare(name, {.type = x, .annotated = false, .scheme = std::nullopt, .arity = kNoId});
-    new_variable(target, x, python || declares, false);
-    site(target, SiteKind::name, x);
+    declare(name, {.type = value, .annotated = false, .scheme = std::nullopt, .arity = kNoId});
+    new_variable(target, value, python || declares, false);
+    site(target, SiteKind::name, value);
 }
 
 void Generator::overwrite_unknown(TSNode pattern, int depth) {

@@ -238,7 +238,8 @@ private:
     /// The names in an assigned pattern hold something, not known what.
     void overwrite_unknown(TSNode pattern, int depth);
     void overwrite_name(TSNode n, std::string_view name);
-    /// `for x in all`: the name holds `value` from there on; `declares`: it may be a new one.
+    /// `for x in all`: the name holds `value`, a variable that nothing else holds, from there
+    /// on; `declares`: it may be a new one.
     void overwrite_with(TSNode target, TermId value, bool declares, int depth);
     /// Python: the names an import or a pattern of `case` binds, `n` alone, not what it holds.
     std::vector<TSNode> bound_names(TSNode n);

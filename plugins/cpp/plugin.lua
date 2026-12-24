@@ -18,17 +18,17 @@ return {
       -- `class x;`, `class x : public;` (a bit-field), `struct namespace {`,
       -- `template < n`, `template < typename * n`, `enum class x : 4;`,
       -- `class x : N < M;` (a bit-field that compares) and `asm(std :: "m"(x))`,
-      -- so none of those is a marker: a templated base is one when a `{` or
-      -- another base follows, which no width can.
+      -- so none of those is a marker. No C struct has a `:` between its name and its `{`,
+      -- whatever stands around the name (`struct API alignas(8) D final : private B<4> {`):
+      -- what a conditional or a `case` has there is another statement's, or in brackets.
       shared_extensions = { ".h" },
       content_markers = {
         "std :: *", "namespace * {", "namespace * ::", "using namespace *",
         "class * {", "class * * {", "class * : public *", "class * * : public *", "struct * : public *",
         "class * : public ::", "struct * : public ::",
-        "class * : * {", "class * : * * {", "class * : * ::",
-        "struct * : * {", "struct * : * * {", "struct * : * ::",
-        "class * : * < ... > {", "struct * : * < ... > {",
-        "class * : * < ... > ,", "struct * : * < ... > ,",
+        "class * : * ::", "struct * : * ::",
+        "class * ... : ... * {", "class * ... : ... > {",
+        "struct * ... : ... * {", "struct * ... : ... > {",
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
       },

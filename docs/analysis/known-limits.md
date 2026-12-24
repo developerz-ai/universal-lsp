@@ -24,25 +24,21 @@ the behaviour changes, so that change updates it and this page.
   `ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase`,
   `resolve_csharp_records_test.cpp`.
 
-- **C++: a type a template's parameter defaults to brings in no namespace.** With
-  `template <class V = N::T> struct Box`, a bare `g(b)` on a `Box<> b` looks `g` up in
-  `N` too; here only the arguments a use spells are asked, so a `g` in view that takes
-  the call is taken for the one meant. A value parameter's default brings in none, and
-  that is right. Reading defaults needs the template's own facts at every such call,
-  for a call with a namesake in both places. Pinned:
-  `PinnedADefaultTypeTemplateArgumentAssociatesNoNamespace`.
+- **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
+  view and one in the namespace of `b`'s type has two candidates. So has a call that is given what
+  nobody tells the type of (`g(x.y)`), where another namespace has a `g` that takes as many.
 - **C++: a member that a macro makes is not seen.** Beside gmock's
   `MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize))`, a call of `xsputn`
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is
   the name in the macro itself, which declares the other one: a wrong edge of its own (`:143`).
   Pinned: `PinnedAMemberAMacroMakesIsNotSeen`, `resolve_cpp_overloads_test.cpp`.
-- **C++: a macro in a class body whose arguments are no C++ can close the namespace early.**
-  After `FMT_PRAGMA_CLANG(diagnostic ignored "-Wundefined-inline")` in `fmt`'s `base.h` the
-  parser ends `detail` with the class the line is in, 25 lines before its end, with or
-  without a `;` behind the macro. What is declared there is filed outside, so two calls of
-  `detail::vformat_to` (`format-inl.h:1444`, `format.h:4127`) go to the template in
-  `format.h`, not to the function in `base.h:2389`. It takes the whole file: in a small one
-  the same lines read well, so no test pins it.
+- **C++: a member with a `const` twin is a candidate.** Of `Row& row();` and
+  `const Row& row() const;` the object's own `const` decides, and a type here is kept without
+  it (`extract/cpp_types.hpp`). It is the most frequent reason for a guess in application code:
+  1 802 of 88 286 references of one repository of 90 000 lines, 41 of `fmt`'s 24 004.
+- **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
+  answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
+  namespace.
 - **Java, Kotlin: a field an unindexed base may declare is not seen.**
   `Repo.create()` names the class `Repo` only where no variable `Repo` is in scope.
   Locals, fields, indexed bases and Java static imports are checked

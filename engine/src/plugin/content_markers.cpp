@@ -12,8 +12,8 @@ namespace {
 constexpr std::string_view any_word = "*";
 constexpr std::string_view any_tokens = "...";
 
-/// The most tokens `...` takes: a text of nothing but the start of a marker is
-/// still read in linear time.
+/// The most tokens looked at behind the start of a marker, however many `...` it has: a
+/// text of nothing but such starts is still read in linear time.
 constexpr int max_tokens = 256;
 
 bool digit(char c) {
@@ -176,22 +176,23 @@ bool matches(std::string_view pattern, std::string_view token) {
                : pattern == token;
 }
 
-/// `rest` starts with `pattern`.
-bool starts(std::span<const std::string> pattern, Tokens rest) {
+/// `rest` starts with `pattern`. `left`: how many tokens may still be looked at.
+bool starts(std::span<const std::string> pattern, Tokens rest, int& left) {
     for (; !pattern.empty(); pattern = pattern.subspan(1)) {
         if (pattern[0] == any_tokens) {
-            for (int taken = 0; taken <= max_tokens; ++taken) {
-                if (starts(pattern.subspan(1), rest)) {
+            for (int open = 0; left > 0; --left) {
+                if (open == 0 && starts(pattern.subspan(1), rest, left)) {
                     return true;
                 }
                 const auto token = rest.next();
-                if (token.empty() || token == ";" || token == "{" || token == "}") {
+                open += token == "(" || token == "[" ? 1 : token == ")" || token == "]" ? -1 : 0;
+                if (token.empty() || token == ";" || token == "{" || token == "}" || open < 0) {
                     return false;
                 }
             }
             return false;
         }
-        if (!matches(pattern[0], rest.next())) {
+        if (--left < 0 || !matches(pattern[0], rest.next())) {
             return false;
         }
     }
@@ -253,7 +254,8 @@ bool ContentMarkers::found_in(std::string_view text) const {
     Tokens tokens(text);
     for (auto token = tokens.next(); !token.empty(); token = tokens.next()) {
         for (const auto& marker : markers_) {
-            if (token == marker[0] && starts(std::span(marker).subspan(1), tokens)) {
+            int left = max_tokens;
+            if (token == marker[0] && starts(std::span(marker).subspan(1), tokens, left)) {
                 return true;
             }
         }

@@ -102,7 +102,7 @@ CppFound CppLookup::block_level(std::string_view name, RefContext context, const
         const auto declared_at = facts.cpp->hidden.at[e.row];
         const auto scope = facts.cpp->hidden.scope[e.row];
         if (scope_kind(e) == CppScope::block && declared_at <= at.offset && inside(scope) &&
-            !excluded(root_, declared_at, at)) {
+            !excluded(root_, declared_at, at) && !lookup_.cpp_alias_row(e)) {
             bindings.push_back({scope.begin, e, extract::kNone});
         }
     }

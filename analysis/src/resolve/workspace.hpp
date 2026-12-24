@@ -78,6 +78,15 @@ struct Workspace {
     /// Nothing but the global namespace is called `std`, for the same batch;
     /// empty until asked.
     std::optional<bool> cpp_one_std;
+
+    /// Whether C++ has a namespace called so, and whether anything else.
+    struct CppCalled {
+        bool space = false;
+        bool other = false;
+    };
+
+    /// For the same batch.
+    FlatMap<Sid, CppCalled> cpp_called;
     /// Base references being resolved (file << 32 | reference), one inside
     /// another: naming a base can search a class scope, and searching a class
     /// scope names its bases. Meeting one again is a cycle, with no answer
@@ -112,6 +121,7 @@ struct Workspace {
         cpp_units.clear();
         cpp_functions.clear();
         cpp_one_std.reset();
+        cpp_called.clear();
         bases_proven.clear();
         csharp_answers = {};
     }

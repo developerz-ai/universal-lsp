@@ -195,24 +195,6 @@ void CppLookup::add_definitions(CppFound& found) const {
 /// that name and those parameters than this file has shows overloads (by
 /// their template's head): they stay. With no parameter there is nothing to
 /// overload, only to declare again.
-std::vector<SymRef> CppLookup::in_some_namespace(std::string_view name, const From& at) const {
-    std::vector<SymRef> out;
-    const auto all = ws_.names.by_name(ws_.strings.intern(name));
-    if (all.size() > std::size_t{4} * kCandidateCap) {
-        return out;
-    }
-    for (const auto& e : all) {
-        ++ws_.candidates_examined;
-        const auto& facts = rec(e.ref.file).surface();
-        if (e.family == rec(root_).family && extract::callable(e.kind) &&
-            resolve::in_namespace(facts, e.ref.def) && lookup_.takes_arguments(e.ref) &&
-            shown(e.ref.file, facts.defs.name_range[e.ref.def].bytes.end, at)) {
-            out.push_back(e.ref);
-        }
-    }
-    return out;
-}
-
 void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
     const auto own = [&](SymRef t) { return t.file == root_; };
     if (targets.size() < 2 || std::ranges::none_of(targets, own)) {

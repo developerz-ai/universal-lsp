@@ -91,9 +91,11 @@ private:
     /// (cpp_lookup.hpp); there, what the name alone suggests.
     Outcome chain(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
     // cpp_answers.cpp
-    /// No file here defines, imports by using or hides `name` (`push_back`,
-    /// `EXPECT_EQ`): no C++ scope can have it.
+    /// No file here defines, imports by using or hides `name`: no C++ scope can have it.
     bool cpp_unheard(Sid name) const;
+    Workspace::CppCalled cpp_called(Sid name) const;
+    /// `io` of `io::f()` is the class `target`, no nearer namespace.
+    bool cpp_leads(std::uint32_t ref, SymRef target);
     bool cpp_plain(std::uint32_t function);
     bool cpp_undeclared_in(std::uint32_t function, Sid name) const;
     /// A name, the function around the use, and what it is used as.
@@ -401,7 +403,7 @@ private:
     bool cpp_specialized(std::string_view whole);
     bool cpp_hidden_head(std::string_view path);
     CppValue cpp_unaliased(CppValue value);
-    bool cpp_alias(SymRef def) const;
+    std::optional<CppName> cpp_alias(SymRef def) const; // its row of CppFacts::hidden
     /// The alias hidden name `e` is, is a definition too, found as one.
     bool cpp_alias_row(const CppName& e) const;
     SymRef cpp_definition(SymRef cls) const;
@@ -475,8 +477,7 @@ private:
     FileId file_;
     const FileRecord& self_;
     const extract::FileFacts& facts_;
-    /// Byte offset lookups are made from; kNone: the end of the file.
-    std::uint32_t at_ = extract::kNone;
+    std::uint32_t at_ = extract::kNone; // offset looked up from; kNone: the file's end
     /// What the C++ call being resolved passes; empty: no call, or unknown.
     std::optional<std::uint8_t> passed_;
     std::unique_ptr<CppLookup> cpp_;

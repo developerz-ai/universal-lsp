@@ -63,7 +63,7 @@ target_compile_definitions(analysis_python_comment_run_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 ulsp_add_test(analysis_bindings_test
-    SOURCES bindings_test.cpp cpp_access_test.cpp
+    SOURCES bindings_test.cpp cpp_access_test.cpp cpp_not_functions_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test
@@ -119,7 +119,9 @@ ulsp_add_test(analysis_resolve_test
     SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
             resolve_cpp_using_test.cpp resolve_cpp_using_extra_test.cpp resolve_cpp_lookup_test.cpp
             resolve_cpp_overloads_test.cpp resolve_cpp_entity_test.cpp
-            resolve_cpp_class_names_test.cpp
+            resolve_cpp_class_names_test.cpp resolve_cpp_classes_test.cpp
+            resolve_cpp_opened_test.cpp resolve_cpp_heads_test.cpp
+            resolve_cpp_aliases_test.cpp resolve_cpp_associated_test.cpp
             resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
             resolve_cpp_includes_test.cpp resolve_cpp_scopes_test.cpp resolve_inheritance_test.cpp
             resolve_c_uses_test.cpp resolve_c_receivers_test.cpp resolve_c_doubt_test.cpp

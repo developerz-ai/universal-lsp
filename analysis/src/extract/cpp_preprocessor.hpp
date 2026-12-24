@@ -4,6 +4,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_CPP_PREPROCESSOR_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/prefix_macros.hpp"
 #include "cpp_acts.hpp"
 #include "cpp_regions.hpp"
 #include "cpp_uses.hpp"
@@ -12,6 +13,7 @@
 #include <tree_sitter/api.h>
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -25,7 +27,8 @@ public:
 
     /// The node of a directive, or of one of its tokens. `in_body`: in a function's.
     void read(TSNode node, Act act, bool in_body);
-    void finish();
+    /// `macros`: those the parser was not shown (parse/prefix_macros.hpp).
+    void finish(std::span<const parse::MacroSpan> macros);
 
     /// The macro of the file's include guard.
     std::string_view guard() const { return guard_; }
@@ -41,6 +44,11 @@ private:
     void add(StrRef name, MacroForm form, std::uint32_t end, const MacroBody& body,
              std::uint32_t at);
 
+    /// What NamespaceAliases has of macros that open and close namespaces.
+    void space(std::string_view name, std::string_view target, Span statement);
+    void opened(std::string_view macro, const MacroBody& body, Span statement);
+    void alone(std::span<const parse::MacroSpan> macros);
+
     std::string_view text(TSNode node) const;
 
     FileFacts& f_;
@@ -52,6 +60,8 @@ private:
     CppRegions regions_;
     /// Per row of CppFacts::macro, where its name starts.
     std::vector<std::uint32_t> macro_names_;
+    /// Rows of NamespaceAliases are out of order.
+    bool spaces_ = false;
 };
 
 } // namespace ulsp::analysis::extract::detail

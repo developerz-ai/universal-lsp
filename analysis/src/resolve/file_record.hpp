@@ -140,6 +140,8 @@ struct FileRecord : Resolved {
     bool directory_package = false;
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
+    /// A constructor has its class's name (Java, C#, C++, Dart).
+    bool constructors_as_type = false;
     /// What a bare name nothing here shows can mean elsewhere.
     extract::UnseenNames unseen_names = extract::UnseenNames::candidates;
     /// ECMAScript with no import and no export: its names are everyone's.

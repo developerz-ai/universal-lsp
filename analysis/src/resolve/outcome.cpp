@@ -87,6 +87,27 @@ bool may_hold_function(DefKind kind) noexcept {
     return extract::holds_value(kind) && kind != DefKind::enum_member;
 }
 
+bool constructor_unmeant(const FileRecord& r, std::uint32_t def, RefContext context) {
+    if (!r.constructors_as_type ||
+        (context != RefContext::read && !(context == RefContext::call && r.language == "csharp"))) {
+        return false;
+    }
+    const auto& facts = r.surface();
+    const auto& defs = facts.defs;
+    if (defs.kind[def] != DefKind::method) {
+        return false;
+    }
+    const auto around = defs.parent[def];
+    if (around != extract::kNone && extract::names_type(defs.kind[around])) {
+        return r.def_name[def] == r.def_name[around];
+    }
+    // C++ `file::file(int a) {}`, outside the class: its qualified name has that.
+    std::string twice(facts.str(defs.name[def]));
+    twice += std::string(r.sep) + twice;
+    const auto whole = facts.str(defs.qualified_name[def]);
+    return whole == twice || whole.ends_with(std::string(r.sep) + twice);
+}
+
 bool cpp_accepts(RefContext context, DefKind kind) noexcept {
     return kind != DefKind::macro &&
            (accepts(context, kind) || (context == RefContext::call && may_hold_function(kind)));

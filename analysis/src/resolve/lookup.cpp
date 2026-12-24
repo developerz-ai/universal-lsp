@@ -337,7 +337,8 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         ws_.candidates_examined.step(); // each as deep as the file nests
         const auto kind = defs.kind[d];
         const auto parent = defs.parent[d];
-        if (!accepts(context, kind) || !same_language(SymRef{file_, d})) {
+        if (!accepts(context, kind) || constructor_unmeant(self_, d, context) ||
+            !same_language(SymRef{file_, d})) {
             continue;
         }
         if (is_member(facts_, d) &&
@@ -422,6 +423,9 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
                           visible_from(facts_.defs.parent[e.ref.def], enclosing);
         if (e.family != self_.family || !(e.global || here) || !reachable(e) ||
             !(pointer ? e.kind == DefKind::field : accepts(context, e.kind)) || !same_language(e)) {
+            continue;
+        }
+        if (constructor_unmeant(rec(e.ref.file), e.ref.def, context)) {
             continue;
         }
         if (is_member(rec(e.ref.file).surface(), e.ref.def) != member &&

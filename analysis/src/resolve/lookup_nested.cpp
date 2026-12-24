@@ -47,7 +47,8 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
         for (const auto& e : ws_.names.by_qname(*qsid)) {
             ++ws_.candidates_examined;
             if (e.family == self_.family && reachable(e) && accepts(context, e.kind) &&
-                same_language(e) && (own || !is_member(rec(e.ref.file).surface(), e.ref.def))) {
+                !constructor_unmeant(rec(e.ref.file), e.ref.def, context) && same_language(e) &&
+                (own || !is_member(rec(e.ref.file).surface(), e.ref.def))) {
                 found.push_back(e.ref);
             }
         }

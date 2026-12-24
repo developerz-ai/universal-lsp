@@ -208,7 +208,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         for (const auto row : o.by_name.find(consult(name))) {
             ++ws_.candidates_examined;
             if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
-                (!static_only || o.is_static(row))) {
+                !constructor_unmeant(o, row, context) && (!static_only || o.is_static(row))) {
                 local.push_back({owner.file, row});
             }
         }
@@ -242,6 +242,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     for (const auto& e : ws_.names.by_qname(*qsid)) {
         ++ws_.candidates_examined;
         if (e.family != o.family || (e.file_local && e.ref.file != owner.file) || !wanted(e.kind) ||
+            constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
             (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
             continue;
         }

@@ -122,7 +122,9 @@ bool Solver::spread_doubt(std::uint32_t index) {
         return false;
     }
     const bool chosen = c.kind == ConstraintKind::agree || c.kind == ConstraintKind::narrow;
-    const auto values = std::span(call_args_).subspan(c.first, chosen ? c.count : 0U);
+    // Only these two have a list there: `first` of another kind may lie behind all of them.
+    const auto values = chosen ? std::span<const TermId>(call_args_).subspan(c.first, c.count)
+                               : std::span<const TermId>{};
     const bool in_doubt = told == kNoId || doubtful(told) ||
                           (c.kind != ConstraintKind::agree && doubtful(c.a)) ||
                           std::ranges::any_of(values, [this](TermId t) { return doubtful(t); }) ||

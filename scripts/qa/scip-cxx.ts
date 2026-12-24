@@ -133,6 +133,9 @@ const BUILTIN_TYPE =
 const KEYWORD =
   /^(?:sizeof|alignof|typeid|decltype|noexcept|if|for|while|switch|catch|return|static_assert)$/;
 
+/** Words that start a statement, so a call after one is not a declaration. */
+const STATEMENT = /^(?:return|throw|else|do|break|continue|goto|case|co_return|co_await|co_yield)$/;
+
 /**
  * Whether the text before a name leaves it inside the parentheses of a macro, whose argument
  * need not be a type, nor even be read: one the source defines (`macros`), a name in capitals,
@@ -163,7 +166,9 @@ function macroArgument(
     const starts =
       /(?:^|[;{}])\s*\w+\s*$/.test(head) ||
       /\b(?:if|for|while|switch|catch)\s*\([^)]*\)\s*\w+\s*$/.test(head);
-    const operand = /(?:[=(,!?]|&&|\|\||\breturn)\s*\w+\s*$/.test(head);
+    const operand =
+      /(?:[=(,!?]|&&|\|\||\breturn)\s*\w+\s*$/.test(head) ||
+      new RegExp(`\\b(?:${STATEMENT.source.slice(1, -1)})\\s+\\w+\\s*$`).test(head);
     const alone = /[(,]\s*$/.test(before) && /^\s*[,)]/.test(after);
     if ((starts || operand) && alone) return true;
     // A lower-case, undefined callee is a macro whose argument need not be read; the class
@@ -220,11 +225,13 @@ export class CxxRules {
         for (const line of this.scip.lines(path)) {
           // A function declaration (`int ignore(int);`) reads its argument; so does an
           // object macro (`#define ignore 0`), which cannot be called with one at all.
-          const declared = /^\s*[\w:<>,*&~]+(?:\s+[\w:<>,*&~]+)*\s+(\w+)\s*\([^)]*\)\s*[;{]/.exec(
-            line,
-          )?.[1];
+          // A statement (`return drop(1, C);`) also fits the declaration shape, and its
+          // callee must stay undefined: only a real type may lead a declaration.
+          const declaration =
+            /^\s*([\w:<>,*&~]+(?:\s+[\w:<>,*&~]+)*)\s+(\w+)\s*\([^)]*\)\s*[;{]/.exec(line);
+          const declared = declaration?.[2];
+          if (declared && !STATEMENT.test(declaration[1] as string)) names.add(declared);
           const objectMacro = /^\s*#\s*define\s+(\w+)(?!\s*\()/.exec(line)?.[1];
-          if (declared) names.add(declared);
           if (objectMacro) names.add(objectMacro);
         }
       this.called = names;

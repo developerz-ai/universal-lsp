@@ -1,7 +1,9 @@
-// What exit 0 of `ulsp affected` says: no other test can reach the change. Each case has a
-// route no edge of the graph shows. Its test is on the list, or the exit code is 1.
+// What the list of `ulsp affected` says: no other test can reach the change. Each case has a
+// route no edge of the graph shows. Its test is on the list, or the list is every test file
+// (cli_affected_every_test.cpp has what that list is).
 #include "cli_fixture.hpp"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -29,9 +31,13 @@ protected:
         EXPECT_EQ(r.err, "");
     }
 
-    static void expect_doubt(const CliRun& r, const std::string& place) {
-        EXPECT_EQ(r.exit, Exit::verdict_false) << r.out;
-        EXPECT_NE(r.err.find(place), std::string::npos) << r.err;
+    /// Nothing bounds the change, for `reason`: `tests` are all there are.
+    static void expect_every(const CliRun& r, const std::string& tests, const std::string& reason) {
+        EXPECT_EQ(r.out, tests);
+        EXPECT_EQ(r.exit, Exit::ok) << r.err;
+        EXPECT_TRUE(r.err.starts_with("ulsp: every test file is listed: ")) << r.err;
+        EXPECT_NE(r.err.find(reason), std::string::npos) << r.err;
+        EXPECT_EQ(std::ranges::count(r.err, '\n'), 1) << r.err;
     }
 
     /// `def leaf()` in Python and one that calls it from `path`.
@@ -212,15 +218,16 @@ TEST_F(CliAffectedWhole, TheWalkGoesToItsEndUnlessDepthSaysLess) {
 }
 
 // Who asks for `/size` names no function of the program.
-TEST_F(CliAffectedWhole, ARouteIsADoubt) {
+TEST_F(CliAffectedWhole, ARouteBoundsNothing) {
     const auto r = affected(python("pkg/web.py", "from flask import Flask\n\n"
                                                  "app = Flask(__name__)\n\n\n"
                                                  "@app.route(\"/size\")\ndef size():\n"
                                                  "    return leaf()\n"),
                             "pkg/leaf.py");
-    expect_doubt(r, "  route GET /size (pkg/web.py:");
+    expect_every(r, "tests/test_other.py\n", "the change reaches route GET /size (pkg/web.py:");
     const auto json = run({"affected", "pkg/leaf.py", "--json"}).json();
-    EXPECT_EQ(json.root().require("status").as_string(), "false");
+    EXPECT_EQ(json.root().require("status").as_string(), "ok");
+    EXPECT_TRUE(json.root().require("data").require("all").as_bool());
     const auto doubts = json.root().require("data").require("doubts").elements();
     ASSERT_EQ(doubts.size(), 1U);
     EXPECT_EQ(doubts[0].require("why").as_string(), "entry_point");
@@ -228,52 +235,53 @@ TEST_F(CliAffectedWhole, ARouteIsADoubt) {
 }
 
 // A test may start the program, though another calls its `main` too.
-TEST_F(CliAffectedWhole, WhereTheProgramStartsIsADoubt) {
+TEST_F(CliAffectedWhole, WhereTheProgramStartsBoundsNothing) {
     Files files = python("pkg/cli.py", "def main():\n    return leaf()\n\n\n"
                                        "if __name__ == \"__main__\":\n    main()\n");
     files.emplace_back("tests/test_cli.py",
                        "from pkg.cli import main\n\n\ndef test_cli():\n    assert main()\n");
     const auto r = affected(files, "pkg/leaf.py");
-    EXPECT_EQ(r.out, "tests/test_cli.py\n");
-    expect_doubt(r, "  function main (pkg/cli.py:4)");
+    expect_every(r, "tests/test_cli.py\ntests/test_other.py\n", "function main (pkg/cli.py:4)");
 }
 
-TEST_F(CliAffectedWhole, AClassNothingNamesIsADoubt) {
+TEST_F(CliAffectedWhole, AClassNothingNamesBoundsNothing) {
     const Files files{{"app/dep.rb", "class Dep\n  def self.make(x)\n    x\n  end\nend\n"},
                       {"app/admin_policy.rb", "class AdminPolicy < ApplicationPolicy\n"
                                               "  def show?\n    Dep.make(1)\n  end\nend\n"},
                       {"test/other_test.rb",
                        "class OtherTest < ActiveSupport::TestCase\n  test 'adds' do\n"
                        "    assert 1 + 1\n  end\nend\n"}};
-    expect_doubt(affected(files, "app/dep.rb"), "  class AdminPolicy (app/admin_policy.rb:1)");
+    expect_every(affected(files, "app/dep.rb"), "test/other_test.rb\n",
+                 "class AdminPolicy (app/admin_policy.rb:1)");
 }
 
 // pytest hands `one` to every test with a parameter called so.
-TEST_F(CliAffectedWhole, AFixtureIsADoubt) {
+TEST_F(CliAffectedWhole, AFixtureBoundsNothing) {
     Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
     files.emplace_back("tests/test_one.py", "def test_one(one):\n    assert one\n");
     for (const std::string changed : {"pkg/leaf.py", "tests/conftest.py"}) {
         SCOPED_TRACE(changed);
-        expect_doubt(affected(files, changed), "  function one (tests/conftest.py:5): a test "
-                                               "framework loads it");
+        expect_every(affected(files, changed),
+                     "tests/conftest.py\ntests/test_one.py\ntests/test_other.py\n",
+                     "function one (tests/conftest.py:5), which a test framework loads");
     }
 }
 
-TEST_F(CliAffectedWhole, AChangedFileNothingUsesIsADoubtAndADocumentIsNot) {
+TEST_F(CliAffectedWhole, AChangedFileNothingUsesBoundsNothingAndADocumentBreaksNothing) {
     Files files = python("pkg/one.py", "def one():\n    return leaf()\n");
     files.emplace_back("config/app.yml", "name: x\n");
     files.emplace_back("tests/fixtures/users.yml", "one: 1\n");
     files.emplace_back("README.md", "# Shop\n\n```python\nfrom pkg.one import one\n\n"
                                     "def main():\n    one()\n\nmain()\n```\n");
-    expect_doubt(affected(files, "config/app.yml"), "  file (config/app.yml): nothing indexed "
-                                                    "uses it");
-    expect_doubt(run({"affected", "tests/fixtures/users.yml"}),
-                 "  file (tests/fixtures/users.yml): a test framework loads it");
+    expect_every(affected(files, "config/app.yml"), "tests/test_other.py\n",
+                 "nothing indexed uses the changed file (config/app.yml)");
+    expect_every(run({"affected", "tests/fixtures/users.yml"}), "tests/test_other.py\n",
+                 "file (tests/fixtures/users.yml), which a test framework loads");
     expect_whole(run({"affected", "README.md"}), "");
 }
 
 // The one zero that is proven: no code here has the name of what the change reaches.
-TEST_F(CliAffectedWhole, APlainFunctionNothingNamesIsNoDoubt) {
+TEST_F(CliAffectedWhole, APlainFunctionNothingNamesBreaksNoTest) {
     expect_whole(affected(python("pkg/one.py", "def one():\n    return leaf()\n"), "pkg/leaf.py"),
                  "");
 }

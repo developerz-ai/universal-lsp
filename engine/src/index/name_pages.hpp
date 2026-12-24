@@ -13,6 +13,10 @@
 
 namespace ulsp::indexer {
 
+/// Whether `language` is text that says how things are set up, or is written for people: no code
+/// that makes a page or runs a test.
+bool is_data(std::string_view language);
+
 /// Whether a file of `language` can use a name of the languages `group` (speech()), another
 /// group than its own: a page a script's, any code a class of a style sheet.
 bool uses_names_of(std::string_view language, std::string_view group);

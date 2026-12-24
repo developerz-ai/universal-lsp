@@ -95,9 +95,9 @@ all of its tools. An argument it does not know is refused: `maxFiles` is now `ma
 In scripts and CI:
 
 - Run `ulsp init` before `ulsp affected`.
-- `affected` exits 1 when a test may be missing from the list: a changed file is not indexed
-  (deleted, a lockfile, no plugin), the change reaches a route or `main`
-  ([why else](cli.md#test-selection-in-ci)). The tests it found are still printed.
+- `affected` prints a list that is safe to run: every test file where nothing bounds the change (a
+  lockfile, a route, `main`), with the reason on stderr. Exit 1 is left for what that list may miss
+  ([which](cli.md#test-selection-in-ci)).
 - `--json` is one `{status, summary, data, next}` line: rewrite what parsed CodeGraph's
   ([cli-json.md](cli-json.md)).
 

@@ -135,7 +135,7 @@ TEST_F(ChangedSeeds, ALineIsTheInnermostDefinitionAroundIt) {
 TEST_F(ChangedSeeds, AChangeNoEdgeLeadsToIsTestedByWhoImportsOrNamesIt) {
     std::vector<std::string> unknown;
     const auto seeds = indexer::seeds_for_changes(*snap_, {{"app/pool.py", {{1, 1}}}}, unknown);
-    const auto tests = indexer::affected_tests(*snap_, seeds, indexer::kAnyDepth, repo());
+    const auto tests = indexer::affected_tests(*snap_, seeds, repo());
     EXPECT_EQ(tests.files, Names{"tests/test_pool.py"});
 }
 

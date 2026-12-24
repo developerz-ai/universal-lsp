@@ -4,10 +4,11 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
-#include "index/entrypoints.hpp"
 #include "index/innermost_rows.hpp"
 #include "index/name_subject.hpp"
+#include "index/program_starts.hpp"
 #include "index/same_name.hpp"
+#include "index/sure_tests.hpp"
 #include "index/test_files.hpp"
 #include "index/workspace_words.hpp"
 
@@ -16,6 +17,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <ranges>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -23,10 +25,6 @@
 namespace ulsp::indexer {
 namespace {
 
-using analysis::extract::DefKind;
-using analysis::extract::FileFacts;
-using analysis::extract::kNone;
-using analysis::extract::RefContext;
 using analysis::graph::EdgeKind;
 using analysis::graph::NodeKind;
 using analysis::index::SymbolTable;
@@ -39,31 +37,27 @@ bool holds_value(NodeKind kind) {
     return def && analysis::extract::holds_value(*def);
 }
 
-/// Whether loading the file runs a call: a script, a file of routes, a factory.
-bool calls_at_its_top(const FileFacts& facts) {
-    for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
-        const auto context = facts.refs.context[i];
-        const bool runs = context == RefContext::call || context == RefContext::instantiate;
-        const auto at = facts.refs.range[i].bytes.begin;
-        if (runs && facts.refs.enclosing[i] == kNone &&
-            std::ranges::none_of(facts.imports.range, [&](const auto& import) {
-                return import.bytes.begin <= at && at < import.bytes.end; // `require("x")`
-            })) {
-            return true;
-        }
-    }
-    return false;
-}
-
 class AffectedWalk {
 public:
-    AffectedWalk(const IndexSnapshot& snap, std::uint32_t depth, const std::filesystem::path& root)
-        : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), depth_(depth),
-          uses_(snap), entrypoints_(snap.languages()), tests_(snap), seen_(g_.size(), kNoIndex),
-          used_(g_.size(), false), proven_(g_.size(), false), touched_(snap.files().size(), false),
+    AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
+                 const AffectedAsk& ask)
+        : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), ask_(ask), uses_(snap),
+          starts_(snap), tests_(snap), seen_(g_.size(), kNoIndex), used_(g_.size(), false),
+          proven_(g_.size(), false), touched_(snap.files().size(), false),
           left_(snap.files().size(), false), paired_(snap.files().size(), false) {}
 
     AffectedTests run(std::span<const std::uint32_t> changed) {
+        AffectedTests out;
+        out.all = ask_.unknown;
+        walk(changed, out);
+        if (out.all) {
+            out.files = tests_.all();
+        }
+        return out;
+    }
+
+private:
+    void walk(std::span<const std::uint32_t> changed, AffectedTests& out) {
         for (const auto node : changed) {
             if (node != kNoIndex) {
                 reach(node, 0);
@@ -72,21 +66,29 @@ public:
                 }
             }
         }
-        AffectedTests out;
+        bool whole = false;
         do {
+            const auto from = reached_.size();
             follow();
             out.files = list();
-            if (every_test_is_listed()) {
-                return out; // nothing can be missing from that
+            whole = every_test_is_listed();
+            if (whole && !out.all) {
+                return; // nothing can be missing from that
             }
-        } while (read_names());
+            if (!out.all) {
+                // Whatever is found from here on, somebody starts it: every test file it is.
+                out.doubts = among_reached(from, [&](std::uint32_t node) { return starts(node); });
+                out.all = !out.doubts.empty();
+            }
+            if (out.all && !ask_.reasons) {
+                return;
+            }
+        } while (!whole && read_names());
         out.deeper = deeper_;
-        find_doubts(changed);
-        out.doubts = std::move(doubts_);
-        return out;
+        out.doubts = doubts(changed);
+        out.all = out.all || !out.doubts.empty();
     }
 
-private:
     /// `node` runs, or may, what was changed.
     void reach(std::uint32_t node, std::uint32_t depth) {
         if (seen_[node] == kNoIndex) {
@@ -126,7 +128,7 @@ private:
         if (seen_[user] != kNoIndex) {
             return;
         }
-        if (depth >= depth_) {
+        if (depth >= ask_.depth) {
             deeper_ = true;
             return;
         }
@@ -259,7 +261,7 @@ private:
             const auto file = g_.ref(asked[i]).file;
             if (uses[i].more || !uses[i].complete) {
                 if (unread_.insert(file).second) {
-                    doubts_.push_back({asked[i], DoubtKind::unread_uses}); // one says it
+                    unread_names_.push_back({asked[i], DoubtKind::unread_uses}); // one says it
                 }
                 hold(snap_.file_node(file), seen_[asked[i]]);
             }
@@ -320,140 +322,122 @@ private:
         listed_.assign(touched_.size(), false);
         std::vector<std::string> out;
         for (std::uint32_t file = 0; file < touched_.size(); ++file) { // in the order of paths
-            const auto& path = snap_.files()[file]->path;
-            listed_[file] = touched_[file] &&
-                            (tests_.by_path(file) || tests_.any(file, [&](std::uint32_t test) {
-                                return test == kNoIndex || seen_[test] != kNoIndex;
-                            }));
+            listed_[file] = touched_[file] && tests_.reached(file, [&](std::uint32_t test) {
+                return seen_[test] != kNoIndex;
+            });
             if (listed_[file]) {
-                out.push_back(path);
+                out.push_back(snap_.files()[file]->path);
             }
         }
         return out;
     }
 
+    /// False where there is none: that nothing is listed proves nothing then.
     bool every_test_is_listed() const {
+        bool any = false;
         for (std::uint32_t file = 0; file < listed_.size(); ++file) {
-            if (!listed_[file] && !snap_.files()[file]->is_config() && tests_.either(file)) {
-                return false;
+            if (tests_.runs(file)) {
+                if (!listed_[file]) {
+                    return false;
+                }
+                any = true;
             }
         }
-        return true;
+        return any;
     }
 
-    bool is_loaded(std::uint32_t file) const {
-        const auto in = g_.in(snap_.file_node(file));
-        return std::ranges::any_of(in, [&](const QueryEdge& e) {
-            return e.kind == EdgeKind::imports && g_.ref(e.node).file != file;
-        });
-    }
-
-    /// Whether a decorator is on it: `@fixture`, `@shared_task`, `@Component`.
-    bool decorated(Row row) const {
-        const auto facts = snap_.files()[snap_.row_file(row)]->extracted->full();
-        const auto& refs = facts->refs;
-        const auto def = snap_.row_def(row);
-        for (std::uint32_t i = 0; i < refs.size(); ++i) {
-            if (refs.context[i] != RefContext::decorate) {
-                continue;
-            }
-            // In the definition, or, as in Python, before it: the next one there is.
-            const auto next = std::ranges::find_if(facts->defs.range, [&](const auto& range) {
-                return range.bytes.begin >= refs.range[i].bytes.end;
-            });
-            if (refs.enclosing[i] == def || next - facts->defs.range.begin() == def) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /// A route, or the `main` of a program.
-    bool starts(Row row) {
-        const NodeKind kind = t_.kind[row];
-        return kind == NodeKind::route ||
-               (analysis::graph::callable(kind) && !analysis::index::beside_code(t_, row) &&
-                entrypoints_.function(t_.language(row), t_.name(row)));
+    /// Whether `node` is started from outside the code, whatever else is reached.
+    bool starts(std::uint32_t node) {
+        const NodeRef ref = g_.ref(node);
+        return ref.row == kNoIndex ? starts_.at_file(ref.file) : starts_.at(ref.row);
     }
 
     /// Whether what starts `node`, which was reached, may be nothing here.
     bool started_outside(std::uint32_t node) {
-        const NodeRef ref = g_.ref(node);
-        const auto& record = *snap_.files()[ref.file];
-        if (ref.row == kNoIndex) {
-            if (record.is_config() || analysis::index::is_document(record.language())) {
-                return false; // the code in a README is a sample
-            }
-            // Loaded with the program too, and what the file runs at its top with it.
-            return (std::ranges::any_of(snap_.rows_of_file(ref.file),
-                                        [&](Row row) { return starts(row); }) ||
-                    (!is_loaded(ref.file) && calls_at_its_top(*record.extracted->full())));
-        }
-        const NodeKind kind = t_.kind[ref.row];
-        if (starts(ref.row)) {
+        if (starts(node)) {
             return true; // a test may run the program, whoever else calls its `main`
         }
-        const Row owner = owner_of(ref.row);
-        const std::string_view language = t_.language(ref.row);
-        if (analysis::index::beside_code(t_, ref.row)) {
+        const NodeRef ref = g_.ref(node);
+        if (ref.row == kNoIndex || analysis::index::beside_code(t_, ref.row)) {
             return false;
         }
+        const NodeKind kind = t_.kind[ref.row];
+        const Row owner = owner_of(ref.row);
         const bool type = analysis::graph::names_type(kind);
-        if (used_[node] || is_loaded(ref.file) || kind == NodeKind::module ||
+        if (used_[node] || starts_.loaded(ref.file) || kind == NodeKind::module ||
             (owner != SymbolTable::kNoRow && t_.kind[owner] != NodeKind::module) ||
             (type && std::ranges::any_of(of_the_name(snap_, ref.row),
                                          [&](std::uint32_t part) { return used_[part]; }))) {
             return false; // who uses it, loads it or holds it was reached
         }
         // A plain function that nothing names is one that nothing calls.
-        return (type || holds_value(kind) || entrypoints_.file_below(language, record.path) ||
-                decorated(ref.row)) &&
+        return (type || holds_value(kind) || starts_.found_by_place(ref.row) ||
+                starts_.decorated(ref.row)) &&
                !is_a_test(ref.row);
     }
 
-    void find_doubts(std::span<const std::uint32_t> changed) {
-        std::vector<bool> doubted(touched_.size(), false);
-        // A file by itself is one more only where no definition in it is.
-        std::ranges::stable_partition(
-            reached_, [&](std::uint32_t node) { return g_.ref(node).row != kNoIndex; });
-        for (const auto node : reached_) {
-            const auto file = g_.ref(node).file;
-            const bool beside_tests = tests_.by_path(file);
-            if (beside_tests && tests_.has(file)) {
-                continue; // it is listed, and a runner starts the tests in it
-            }
-            if (!(g_.ref(node).row == kNoIndex && doubted[file]) && started_outside(node)) {
-                doubted[file] = true;
-                doubts_.push_back(
+    /// A doubt for each node reached, from the `from`th on, that `doubted` holds for. A file by
+    /// itself is one more only where no definition in it is.
+    std::vector<Doubt> among_reached(std::size_t from,
+                                     const std::function<bool(std::uint32_t)>& doubted) const {
+        std::vector<Doubt> out;
+        std::set<std::uint32_t> files;
+        for (const bool file_nodes : {false, true}) {
+            for (const auto node : reached_ | std::views::drop(from)) {
+                const NodeRef ref = g_.ref(node);
+                const bool beside_tests = tests_.by_path(ref.file);
+                if ((ref.row == kNoIndex) != file_nodes ||
+                    (file_nodes && files.contains(ref.file)) ||
+                    (beside_tests && tests_.has(ref.file)) || // a runner starts what is in it
+                    !doubted(node)) {
+                    continue;
+                }
+                files.insert(ref.file);
+                out.push_back(
                     {node, beside_tests ? DoubtKind::test_support : DoubtKind::entry_point});
             }
         }
-        for (const auto node : changed) {
-            const auto file = node == kNoIndex ? kNoIndex : g_.ref(node).file;
-            if (file == kNoIndex || doubted[file] || left_[file] || tests_.has(file) ||
-                analysis::index::is_document(snap_.files()[file]->language()) || leaves(file)) {
-                continue;
-            }
-            doubted[file] = true;
-            doubts_.push_back({snap_.file_node(file), tests_.by_path(file)
-                                                          ? DoubtKind::test_support
-                                                          : DoubtKind::unused_file});
-        }
-        const auto place = [&](const Doubt& doubt) {
+        sort(out);
+        return out;
+    }
+
+    void sort(std::vector<Doubt>& doubts) const {
+        std::ranges::sort(doubts, {}, [&](const Doubt& doubt) {
             const NodeRef& ref = g_.ref(doubt.node);
             return std::tuple(ref.file, ref.row == kNoIndex ? 0U : t_.start_line[ref.row] + 1,
                               doubt.kind, doubt.node);
-        };
-        std::ranges::sort(doubts_, {}, place);
+        });
+    }
+
+    /// Everything that keeps the list from being whole, once the walk is at its end.
+    std::vector<Doubt> doubts(std::span<const std::uint32_t> changed) {
+        auto out = among_reached(0, [&](std::uint32_t node) { return started_outside(node); });
+        std::set<std::uint32_t> doubted;
+        for (const Doubt& doubt : out) {
+            doubted.insert(g_.ref(doubt.node).file);
+        }
+        for (const auto node : changed) {
+            const auto file = node == kNoIndex ? kNoIndex : g_.ref(node).file;
+            if (file == kNoIndex || doubted.contains(file) || left_[file] || tests_.has(file) ||
+                analysis::index::is_document(snap_.files()[file]->language()) || leaves(file)) {
+                continue;
+            }
+            doubted.insert(file);
+            out.push_back({snap_.file_node(file), tests_.by_path(file) ? DoubtKind::test_support
+                                                                       : DoubtKind::unused_file});
+        }
+        out.insert(out.end(), unread_names_.begin(), unread_names_.end());
+        sort(out);
+        return out;
     }
 
     const IndexSnapshot& snap_;
     const QueryGraph& g_;
     const SymbolTable& t_;
     const std::filesystem::path& root_;
-    std::uint32_t depth_;
+    const AffectedAsk& ask_;
     UsesWalk uses_;
-    Entrypoints entrypoints_;
+    ProgramStarts starts_;
     TestFiles tests_;
     std::vector<std::uint32_t> seen_; // by node: how far from the change
     std::vector<bool> used_;          // by node reached: something but itself uses it
@@ -467,7 +451,7 @@ private:
     std::vector<std::uint32_t> reached_; // in the order they were
     std::size_t read_ = 0;               // of those, whose name was looked for
     std::set<std::uint32_t> unread_;     // the files with a name whose places were not all read
-    std::vector<Doubt> doubts_;
+    std::vector<Doubt> unread_names_;
     bool deeper_ = false;
 };
 
@@ -488,8 +472,18 @@ std::string_view to_string(DoubtKind kind) noexcept {
 }
 
 AffectedTests affected_tests(const IndexSnapshot& snap, std::span<const std::uint32_t> changed,
-                             std::uint32_t depth, const std::filesystem::path& root) {
-    return AffectedWalk(snap, depth, root).run(changed);
+                             const std::filesystem::path& root, const AffectedAsk& ask) {
+    AffectedTests out;
+    if (ask.unknown && !ask.reasons) {
+        out.files = TestFiles(snap).all();
+        out.all = true;
+        return out;
+    }
+    out = AffectedWalk(snap, root, ask).run(changed);
+    if (ask.reasons) {
+        out.sure = sure_tests(snap, changed, ask.depth);
+    }
+    return out;
 }
 
 } // namespace ulsp::indexer

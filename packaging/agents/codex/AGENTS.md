@@ -10,7 +10,7 @@ keeps it in step with the disk, including files written without an editor.
 - **Before changing a symbol, call `impact`** with its handle or the working diff
   (`ulsp impact <symbol>`, `git diff | ulsp impact --diff -`): what depends on it, a
   risk class, and the covering tests. `git diff | ulsp affected --diff -` prints only
-  the test files to run.
+  the test files to run, all of them where nothing bounds the change.
 - **Use the graph to look ahead.** A bug in one caller is often in its siblings: check
   every caller `impact` lists, fix the cause where they meet, and run the tests it names.
   Before you finish, `impact` on your diff shows what you changed without meaning to.

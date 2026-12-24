@@ -250,22 +250,30 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 
 ## `affected`
 
-Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci)). `not_indexed` or
-`doubts` is not empty, `truncated` or `deeper` is true, or `index.pending_files` is not 0.
+Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci)). `truncated` is
+true, `deeper` is and `all` is not, `tests_not_indexed` is not empty, `index.pending_files` is not 0,
+or `all` is true and `total` 0.
 
-| Field           | Type              | Meaning                                                                     |
-| --------------- | ----------------- | --------------------------------------------------------------------------- |
-| `paths`         | array             | the test files to run, at most `--limit`                                    |
-| `paths[]`       | string            | a path                                                                      |
-| `total`         | integer           | how many there are                                                          |
-| `truncated`     | boolean           | `--limit` cut `paths`                                                       |
-| `deeper`        | boolean           | more depends on the change beyond `--depth`: a test there is not in `paths` |
-| `not_indexed`   | array             | files given that the index does not have                                    |
-| `not_indexed[]` | string            | a path                                                                      |
-| `doubts`        | array             | what the change reaches, and no code here shows all that leads to           |
-| `doubts[]`      | [symbol](#symbol) | -                                                                           |
-| `doubts[].why`  | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`               |
-| `index`         | [index](#index)   | the index the answer is from                                                |
+| Field                 | Type              | Meaning                                                                                               |
+| --------------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `paths`               | array             | the test files to run, sorted, at most `--limit`                                                      |
+| `paths[]`             | string            | a path                                                                                                |
+| `total`               | integer           | how many there are                                                                                    |
+| `truncated`           | boolean           | `--limit` cut `paths`                                                                                 |
+| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is every test file the index knows       |
+| `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all` |
+| `sure[]`              | string            | a path                                                                                                |
+| `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true       |
+| `not_indexed`         | array             | files given that the index does not have                                                              |
+| `not_indexed[]`       | string            | a path                                                                                                |
+| `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                          |
+| `tests_not_indexed[]` | string            | a path                                                                                                |
+| `doubts`              | array             | what the change reaches, and no code here shows all that leads to                                     |
+| `doubts[]`            | [symbol](#symbol) | -                                                                                                     |
+| `doubts[].why`        | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                         |
+| `no_test_rule`        | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path    |
+| `no_test_rule[]`      | string            | a language's id                                                                                       |
+| `index`               | [index](#index)   | the index the answer is from                                                                          |
 
 ## `path`
 

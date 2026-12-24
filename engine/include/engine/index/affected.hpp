@@ -1,6 +1,6 @@
-// Which test files a change can break, and what keeps that list from being whole
-// (`ulsp affected`). A pipeline runs these tests and no other, so what may be missing from
-// the list is told, never left to be found out.
+// Which test files to run for a change (`ulsp affected`). A pipeline runs these tests and no
+// other, so the list is always one that is safe to run: the tests that the change can break, or,
+// where nothing here bounds what it can, every test file the index knows (AffectedTests::all).
 //
 // It starts at the change and at what overrides a changed method. A route from there to a test
 // is an edge, certain or guessed, a call of a method that one overrides, or one of these, where
@@ -15,8 +15,8 @@
 //   - the test file called after the file (`tests`).
 // What a test file defines leads to other tests alone, and the method of a class in it to who names
 // that class, but by a proven edge: `x.run` is a test's `run` where somebody has one of it.
-// Where a route leaves the code (a request, a process, a runner that loads a file) no walk
-// goes on: that is a Doubt.
+// Where a route leaves the code (a request, a process, a runner that loads a file) no walk goes
+// on: that is a Doubt, and with one doubt the list is every test file.
 #ifndef ULSP_ENGINE_INDEX_AFFECTED_HPP
 #define ULSP_ENGINE_INDEX_AFFECTED_HPP
 
@@ -52,21 +52,36 @@ struct Doubt {
     DoubtKind kind = DoubtKind::entry_point;
 };
 
+inline constexpr std::uint32_t kAnyDepth = 0xffffffff;
+
+struct AffectedAsk {
+    /// At most so many hops from the change.
+    std::uint32_t depth = kAnyDepth;
+    /// A changed path is in no index: the list is every test file, whatever the others reach.
+    bool unknown = false;
+    /// AffectedTests::sure and every doubt are wanted. Without it the walk stops at the first
+    /// round that finds a start of the program, for the list is every test file by then.
+    bool reasons = false;
+};
+
 struct AffectedTests {
-    std::vector<std::string> files; // sorted
+    /// The test files to run, sorted.
+    std::vector<std::string> files;
+    /// `files` is every test file the index knows, for `doubts` or AffectedAsk::unknown.
+    bool all = false;
+    /// Those that proven edges alone tie to the change, the nearest first (AffectedAsk::reasons).
+    std::vector<std::string> sure;
     /// More depends on the change, further away than the depth asked for.
     bool deeper = false;
-    /// By path, then line; none when every test file there is is listed.
+    /// Why the change is not bounded. By path, then line.
     std::vector<Doubt> doubts;
 };
 
-inline constexpr std::uint32_t kAnyDepth = 0xffffffff;
-
-/// The test files that `changed` (dense nodes) can break, at most `depth` hops away. A test
-/// file is one by its path, or one with a test in it that is reached (Rust's `mod tests`,
-/// `size_unittest.cc`). Reads files below `root`, as unexplained_uses does.
+/// What to run when `changed` (dense nodes) did. A test file is one by its path, or one with a
+/// test in it (Rust's `mod tests`, `size_unittest.cc`). Reads files below `root`, as
+/// unexplained_uses does.
 AffectedTests affected_tests(const IndexSnapshot& snap, std::span<const std::uint32_t> changed,
-                             std::uint32_t depth, const std::filesystem::path& root);
+                             const std::filesystem::path& root, const AffectedAsk& ask = {});
 
 } // namespace ulsp::indexer
 

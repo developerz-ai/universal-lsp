@@ -47,13 +47,6 @@ std::string_view word_before(std::string_view text, std::size_t end) {
     return text.substr(begin, end - begin);
 }
 
-/// Text that says how things are set up, or is written for people: no code that makes a page.
-bool is_data(std::string_view language) {
-    constexpr std::array<std::string_view, 9> data{"json",    "yaml", "toml", "markdown",  "proto",
-                                                   "graphql", "sql",  "hcl",  "dockerfile"};
-    return one_of(language, data);
-}
-
 /// The groups whose values a template in an `.html` file shows: Jinja, Go's html/template,
 /// Thymeleaf, Tera, Liquid.
 bool fills_templates(std::string_view group) {
@@ -99,6 +92,12 @@ bool names_a_sheet(std::string_view spec) {
 }
 
 } // namespace
+
+bool is_data(std::string_view language) {
+    constexpr std::array<std::string_view, 9> data{"json",    "yaml", "toml", "markdown",  "proto",
+                                                   "graphql", "sql",  "hcl",  "dockerfile"};
+    return one_of(language, data);
+}
 
 bool uses_names_of(std::string_view language, std::string_view group) {
     if (group == speech("css")) {

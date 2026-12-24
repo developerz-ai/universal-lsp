@@ -150,7 +150,7 @@ $ ulsp path src/main.ts:main defaults
 
 `#ca17fc` is a handle: pass it back instead of a name and the answer cannot land
 on a different symbol of the same name. Every question takes `--json`; `ulsp affected`
-prints the test files a diff reaches, one per line, for CI. All verbs:
+prints the test files to run for a diff, one per line, for CI. All verbs:
 [docs/engine/cli.md](docs/engine/cli.md). The MCP tools give agents the same
 answers: [docs/engine/mcp.md](docs/engine/mcp.md).
 

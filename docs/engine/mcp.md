@@ -287,6 +287,15 @@ Asked again in the session, the search goes on where the deadline stopped it: th
 are not judged again. A `rename` whose time went into the search is `refused` and says so; the
 same call again goes on.
 
+One caller proven says as little of a second. Beside proven users the line is there when the code
+has uses that no edge explains, or files that were not read, and is left out when it has none:
+
+- `relations` reads every file, for one hop. Deeper it says `unexplained: not looked for past one
+  hop`.
+- `symbol`, `trace_to_symbols` and `explore` parse 64 KiB of files for it, as told below.
+- `impact` does not look, for it answers in the time of a few reads of the index:
+  ``unexplained: not looked for, for 3 changed names: `relations` lists the uses no edge explains``.
+
 `explore` is about more than a zero. It stops at four uses (`at least 4 uses`), and parses
 64 KiB of files to tell what a place means. What is past that it names, and calls no zero:
 
@@ -394,6 +403,7 @@ Found N symbols across M files.
 **Blast radius — what depends on these (update/verify before editing)**
 
 - `Name` (path/file.ext:LINE) — N callers in `pathA`, `pathB` +K more; tests: `pathT`  #handle
+- `More` (path/y.ext:LINE) — 1 caller in `pathA`; unexplained: <the uses no edge explains>; tests: `pathT`  #handle
 - `Other` (path/x.ext:LINE) — 0 callers proven, unexplained: <what a zero says>; no tests found within 3 caller hops  #handle
 
 **Uses of `Name`** (N; M in tests)

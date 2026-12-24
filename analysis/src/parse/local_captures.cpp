@@ -244,7 +244,7 @@ private:
     void add(Role role, TSNode node, const Whole& match) {
         const auto begin = ts_node_start_byte(node);
         const auto end = ts_node_end_byte(node);
-        const auto scope = [&](bool LocalsIndex::Scope::* flag) {
+        const auto scope = [&](bool LocalsIndex::Scope::*flag) {
             LocalsIndex::Scope s{.begin = begin, .end = end, .file_scope = ts_node_eq(node, root_)};
             if (flag != nullptr) {
                 s.*flag = true;

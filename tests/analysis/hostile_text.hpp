@@ -3,6 +3,7 @@
 #ifndef ULSP_TESTS_ANALYSIS_HOSTILE_TEXT_HPP
 #define ULSP_TESTS_ANALYSIS_HOSTILE_TEXT_HPP
 
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/thread_time.hpp"
 #include "facts_invariants.hpp"
 #include "fixture_corpus.hpp"
@@ -13,7 +14,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
-#include <cstdio>
 #include <functional>
 #include <limits>
 #include <map>
@@ -34,19 +34,10 @@ inline constexpr extract::SkipPolicy kParseAnything{
     .minified_line_bytes = std::numeric_limits<std::size_t>::max(),
     .minified_average_line = std::numeric_limits<std::size_t>::max()};
 
-// tree-sitter's error recovery is superlinear on some inputs (20 000 unclosed
-// `def f():` in C++, JavaScript, Go, Rust, Lua: more than a minute in a debug
-// build). Nothing here can make it finish; what the engine promises is that
-// the parse stops when asked to. So a case gets this long — the sizes below
-// are chosen to fit, but a sanitizer or a busy machine may not let them — and
-// then has to come back cancelled within the grace.
-inline constexpr std::chrono::seconds kBudget{2};
-inline constexpr std::chrono::seconds kGrace{10};
-
 /// Requests stop when the budget runs out, unless destroyed first.
 class Deadline {
 public:
-    explicit Deadline(std::chrono::seconds budget)
+    explicit Deadline(std::chrono::milliseconds budget)
         : timer_([this, budget](const std::stop_token& done) {
               std::unique_lock lock(mutex_);
               (void)wake_.wait_for(lock, done, budget, [] { return false; });
@@ -64,47 +55,49 @@ private:
     std::jthread timer_;
 };
 
-/// What the first file of a language does before it is parsed, and no request stops: 3.5 s
-/// of processor time for Swift under ASan, 15 s of wall time beside six other builds.
-inline void compile_queries(const parse::Language& language) {
-    const ulsp::core::ArenaScope scope;
-    ASSERT_TRUE(extract::extract_file_facts(language, "x\n",
-                                            {.registry = &parse::LanguageRegistry::builtin(),
-                                             .stop = {},
-                                             .scratch = scope.resource(),
-                                             .skip = kParseAnything})
-                    .has_value());
-}
-
-/// Extracts under the budget and checks what comes back: FileFacts, or
-/// Cancelled when the budget ran out — and then soon after it did.
+/// Extracts and checks what comes back. A case has to be as small as every grammar gets to the
+/// end of: tree-sitter's error recovery is superlinear, and where it was cut short nothing is
+/// known of the facts. The limit is the one the engine gives a file, and the extractor's own
+/// passes, which nothing stops, have to keep it too: one that is quadratic in a file's depth or
+/// width shows up here. Compiling the language's queries does not count (TimeLimit::Pause).
 inline void expect_survives(const parse::Language& language, std::string_view text,
-                            const extract::SkipPolicy& skip = kParseAnything,
-                            std::chrono::seconds budget = kBudget) {
-    compile_queries(language);
-    const Deadline deadline(budget);
+                            const extract::SkipPolicy& skip = kParseAnything) {
     const ulsp::core::ArenaScope scope;
-    const auto start = ulsp::core::thread_cpu_time(); // of this thread: a busy machine adds none
+    const parse::TimeLimit limit(parse::kMaxFileTime);
     const auto facts = extract::extract_file_facts(language, text,
                                                    {.registry = &parse::LanguageRegistry::builtin(),
-                                                    .stop = deadline.token(),
+                                                    .stop = {},
                                                     .scratch = scope.resource(),
                                                     .skip = skip});
-    const auto took = ulsp::core::thread_cpu_time() - start;
-    // What can be stopped is tree-sitter's parse and its query cursor. The
-    // extractor's own passes after them cannot, so they have to be quick: one
-    // that is quadratic in a file's depth or width shows up here.
-    ASSERT_LT(took, budget + kGrace) << "the stop request was not honoured: " << text.size()
-                                     << " bytes starting '" << text.substr(0, 40) << "'";
-    if (!facts.has_value()) {
-        ASSERT_EQ(facts.error().code(), ulsp::core::ErrorCode::cancelled);
-        // Not a failure, but what a file that stalls an index worker looks like.
-        std::fprintf(stderr, "stopped after %lld s: %zu bytes starting '%.24s'\n",
-                     static_cast<long long>(budget.count()), text.size(),
-                     std::string(text.substr(0, 24)).c_str());
-        return;
-    }
+    ASSERT_TRUE(facts.has_value() && !limit.over())
+        << "over the time a file may take: " << text.size() << " bytes starting '"
+        << text.substr(0, 40) << "'";
     expect_well_formed(facts.value(), text);
+}
+
+/// Extracts `text`, which takes tree-sitter minutes, and is asked to stop `after` a while, by
+/// another thread, as the engine asks: cancelled, and soon.
+inline void expect_stops(const parse::Language& language, std::string_view text,
+                         std::chrono::milliseconds after) {
+    constexpr std::chrono::seconds kGrace{10};
+    const auto extracted = [&](std::string_view what, std::stop_token stop) {
+        const ulsp::core::ArenaScope scope;
+        return extract::extract_file_facts(language, what,
+                                           {.registry = &parse::LanguageRegistry::builtin(),
+                                            .stop = std::move(stop),
+                                            .scratch = scope.resource(),
+                                            .skip = kParseAnything});
+    };
+    // The language's queries compile with its first file, and no request stops that: 3.5 s of
+    // processor time for Swift under ASan.
+    ASSERT_TRUE(extracted("x\n", {}).has_value());
+    const Deadline deadline(after);
+    const auto start = ulsp::core::thread_cpu_time(); // of this thread: a busy machine adds none
+    const auto facts = extracted(text, deadline.token());
+    const auto took = ulsp::core::thread_cpu_time() - start;
+    ASSERT_FALSE(facts.has_value()) << "done before it was asked to stop: this tests nothing";
+    EXPECT_EQ(facts.error().code(), ulsp::core::ErrorCode::cancelled);
+    EXPECT_LT(took, after + kGrace) << "the stop request was not honoured";
 }
 
 inline std::string repeated(std::string_view unit, std::size_t times) {
@@ -139,7 +132,7 @@ inline std::string_view sample_for(const parse::Language& language) {
     return it == samples().end() ? kPolyglot : std::string_view(it->second);
 }
 
-/// One test per language: each is its own ctest process, small enough for the
+/// One test per language: each has its own line in ctest's list, small enough for the
 /// per-test budget, and a grammar that misbehaves is named by the test's name.
 class EachLanguage : public ::testing::TestWithParam<std::string> {
 protected:

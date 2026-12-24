@@ -243,7 +243,7 @@ std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFac
         return views;
     }
     const auto family = [](std::string_view language) {
-        return analysis::resolve::family(language == "erb" ? "ruby" : language);
+        return analysis::resolve::family(analysis::resolve::program_of(language));
     };
     for (const auto& record : ctx.snap->files()) {
         if (record->is_config() || record->path == ctx.relative ||

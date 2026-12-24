@@ -126,9 +126,12 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (f.refs.guarded[i] != 0) {
             out += " guarded";
         }
-        if (const auto mixin = f.refs.mixed(static_cast<std::uint32_t>(i));
-            mixin == Mixin::prepended || mixin == Mixin::extended) {
-            out += mixin == Mixin::prepended ? " prepended" : " singleton";
+        const auto mixin = f.refs.mixed(static_cast<std::uint32_t>(i));
+        out += of_singleton_class(mixin) ? " singleton" : "";
+        out += mixin == Mixin::prepended || mixin == Mixin::extended_first ? " prepended" : "";
+        if (f.refs.context[i] == RefContext::inherit && f.refs.enclosing[i] == kNone &&
+            f.refs.receiver_type[i].length != 0) {
+            out += " into=" + std::string(f.str(f.refs.receiver_type[i]));
         }
         out += '\n';
     }

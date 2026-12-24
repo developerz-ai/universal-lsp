@@ -1,5 +1,6 @@
 #include "index/name_subject.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/index/queries.hpp"
 #include "index/workspace_words.hpp"
@@ -56,6 +57,31 @@ bool crowded_name(const IndexSnapshot& snap, std::string_view name) {
 }
 
 namespace {
+
+/// A sheet's own words, `$gap` and `@mixin card`, are none: SCSS alone reads them.
+PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
+    const auto kind = t.kind[row];
+    const bool sheet = speech(t.language(row)) == speech("css");
+    const bool page = analysis::extract::is_page(t.language(row));
+    if (kind == NodeKind::section && (page || t.language(row) == "elixir")) { // in a `~H`
+        return PageName::element;
+    }
+    if (!sheet && !page) {
+        return PageName::none;
+    }
+    // Where a selector defines something, its name is all of the definition: a class of a
+    // page's `<style>`, not one of its script.
+    if (!sheet && t.end_byte[row] - t.start_byte[row] != t.name(row).size()) {
+        return PageName::none;
+    }
+    if (kind == NodeKind::class_) {
+        return PageName::class_;
+    }
+    return kind == NodeKind::constant ||
+                   (kind == NodeKind::variable && t.name(row).starts_with("--"))
+               ? PageName::other
+               : PageName::none;
+}
 
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
@@ -114,6 +140,7 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     member = kind == NodeKind::method || kind == NodeKind::field;
     nested = !member && !owner.empty();
     type = names_type(kind);
+    page_name = page_name_of(t, row);
     if (!member && owner.empty() && owner_part(t.qualified_name(row)) != std::string_view{} &&
         t.parent[row] == analysis::index::SymbolTable::kNoRow) {
         nested = true; // Lua `function M.run()`, JavaScript `exports.run = ...`

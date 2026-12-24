@@ -61,9 +61,9 @@ export const ALLOWLIST: Record<string, { reads: number; reason: string }> = {
   'tests/engine/workspace/inotify_test.cpp': { reads: 2, reason: 'printed, never compared' },
   'tests/engine/workspace/walker_perf_test.cpp': { reads: 2, reason: 'printed, never compared' },
   'tests/graph-lite/concurrency_test.cpp': { reads: 2, reason: HANG },
-  'tests/support/cpu_record.cpp': {
-    reads: 2,
-    reason: "the per-test CPU budget's own record (scripts/test-budget.ts)",
+  'tests/support/test_record.cpp': {
+    reads: 3,
+    reason: 'what each test cost, for its budget and for who runs beside whom (scripts/ctest.ts)',
   },
   'tests/support/waits.cpp': { reads: 1, reason: 'getrusage: waits, not time' },
 };

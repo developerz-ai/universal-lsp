@@ -8,11 +8,12 @@
  * Guard: deep.test.ts holds the steps against the corpus manifest, the fuzz targets the
  * build defines and the `concurrency` label.
  */
-import type { GateStep } from './gate.ts';
+import { type GateStep, TESTS } from './gate.ts';
 
 /** Seconds each libFuzzer target runs; the targets run side by side, one per core. */
 export const FUZZ_SECONDS = 1800;
 export const SOAK_MINUTES = 10;
+export const SHUFFLES = 3;
 /** The manifest rows flagged `deep`. */
 export const SMOKE_REPOS = ['fastapi', 'ripgrep'];
 /** The manifest rows that pin a SCIP indexer, one per language. */
@@ -96,7 +97,29 @@ export const DEEP_STEPS: GateStep[] = [
     id: 'deep-tsan',
     label: 'the concurrency suites under ThreadSanitizer',
     tree: 'tsan',
-    argv: ['ctest', '--preset', 'tsan', '-L', 'concurrency'],
+    argv: [...TESTS, '--preset', 'tsan', '-L', 'concurrency'],
+    scope: 'full',
+  },
+  {
+    id: 'deep-dev-configure',
+    label: 'cmake configure (dev)',
+    tree: 'dev',
+    argv: ['cmake', '--preset', 'dev'],
+    scope: 'full',
+  },
+  {
+    id: 'deep-dev-build',
+    label: 'cmake build (dev)',
+    tree: 'dev',
+    argv: ['cmake', '--build', '--preset', 'dev'],
+    scope: 'full',
+  },
+  {
+    // The gate runs neighbours of a suite in one process: proof that no test leans on another.
+    id: 'deep-shuffle',
+    label: `every suite in one process, its tests in ${SHUFFLES} other orders`,
+    tree: 'dev',
+    argv: [...TESTS, '--preset', 'dev', '--shuffle', String(SHUFFLES)],
     scope: 'full',
   },
   {

@@ -251,6 +251,50 @@ bool NameSyntax::declares(std::string_view name) {
     });
 }
 
+NameSyntax::Node NameSyntax::node(std::uint32_t begin, std::uint32_t end) {
+    const Tree* tree = covering(begin);
+    if (tree == nullptr || !tree->tree) {
+        return {};
+    }
+    const TSNode node =
+        ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
+    if (ts_node_is_null(node)) {
+        return {};
+    }
+    const TSNode parent = analysis::parse::parent_of(node);
+    return {.type = ts_node_type(node),
+            .above = ts_node_is_null(parent) ? std::string_view{} : ts_node_type(parent),
+            .language = tree->language->id()};
+}
+
+NameSyntax::Attribute NameSyntax::attribute(std::uint32_t at) {
+    if (!embedded_) {
+        embed();
+    }
+    const auto in = [&](const TSRange& r) { return r.start_byte <= at && at < r.end_byte; };
+    for (const Tree& tree : trees_) { // a directive's value is a script's, its name the page's
+        if (!tree.tree || tree.language->id() == "php" || // `#[Route]` is another attribute
+            !analysis::extract::is_page(tree.language->id()) ||
+            (!tree.ranges.empty() && std::ranges::none_of(tree.ranges, in))) {
+            continue;
+        }
+        TSNode node =
+            ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), at, at + 1);
+        for (int up = 0; up < 5 && !ts_node_is_null(node); ++up) {
+            const std::string_view type = ts_node_type(node);
+            if (type == "attribute" || type == "directive_attribute" ||
+                type == "special_attribute") {
+                const auto text = node_text(node, text_);
+                const auto equals = std::min(text.find('='), text.size());
+                const auto name = text.substr(0, before_space(text, equals));
+                return {.name = name, .value = at >= ts_node_start_byte(node) + equals};
+            }
+            node = analysis::parse::parent_of(node);
+        }
+    }
+    return {};
+}
+
 std::optional<NameSyntax::Scope> NameSyntax::scope_of(std::uint32_t begin, std::uint32_t end) {
     Tree* tree = covering(begin);
     if (tree == nullptr || !tree->tree) {
@@ -372,13 +416,18 @@ NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), from, from + 1);
         return ts_node_is_null(at) || !is_prose(ts_node_type(at));
     };
-    if (accessor.kind != Accessor::Kind::none && !returned && written()) {
+    // SCSS's `tokens.$gap` is `$gap`, whatever the file calls the module it is from.
+    const bool sheet = tree.language->id() == "scss" || tree.language->id() == "css";
+    if (accessor.kind != Accessor::Kind::none && !returned && !sheet && written()) {
         auto receiver = receiver_before(text_, accessor.begin, rules);
         if (receiver.starts_with('@') && tree.language->id() != "ruby") {
             receiver.remove_prefix(1); // a decorator: `@module.run`
         }
         if (accessor.kind == Accessor::Kind::path) {
             return {Kind::path, receiver, false};
+        }
+        if (above == "component_name") {
+            return {Kind::plain, {}, false}; // HEEx's `<.card>`, `<Layouts.app>`
         }
         return {receiver.empty() ? Kind::key : Kind::member, receiver, false};
     }

@@ -11,6 +11,7 @@
 #include "analysis/parse/time_limit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
+#include "index/name_pages.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 #include "index/workspace_words.hpp"
@@ -152,6 +153,19 @@ private:
     std::optional<NameVerdict> by_reference(const NameSubject& subject, std::uint32_t ref);
     NameVerdict by_place(const NameSubject& subject, const Place& place, std::uint32_t begin,
                          std::uint32_t end);
+    /// Whether no fact of this file is about the subject: it is of another language, or a
+    /// class or an id, which code names in strings (index/name_pages.cpp).
+    bool apart(const NameSubject& subject) const;
+    /// The verdict for such a subject.
+    NameVerdict by_page(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+    NameVerdict class_or_id(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+    NameVerdict guest(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+    bool reads_a_sheet(std::uint32_t begin) const;
+    /// What markup makes of a place in a page of the subject's own languages: nothing where
+    /// the rules for code tell.
+    std::optional<NameVerdict> in_markup(const NameSubject& subject, const Place& place,
+                                         std::uint32_t begin, std::uint32_t end);
+    bool imports_a_file_of(const NameSubject& subject) const;
     bool out_of_scope(const NameSubject& subject, std::uint32_t begin) const;
     /// The subject is private to a type `begin` is not in.
     bool out_of_reach(const NameSubject& subject, const Place& place, std::uint32_t begin) const;

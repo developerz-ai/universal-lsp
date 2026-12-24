@@ -21,8 +21,6 @@ namespace ulsp::indexer {
 
 using analysis::index::Row;
 
-struct NameScan; // engine/index/name_uses.hpp
-
 /// The wire handle of a row (ADR 0009, index/handles.hpp): it names no other symbol of `snap`.
 std::string symbol_handle(const IndexSnapshot& snap, Row row);
 
@@ -166,13 +164,6 @@ std::vector<std::uint32_t> seeds_for_changes(const IndexSnapshot& snap, const Li
 std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
                                            const std::vector<std::string>& paths,
                                            std::vector<std::string>& unknown);
-
-/// `seeds` for an answer that may miss nothing (which tests to run): the
-/// definitions around each use of a seed's name that no edge explains
-/// (index/name_uses.hpp) join them, and for a seed no certain edge leads to, or
-/// whose uses were not all found, its file, whose importers may use it.
-std::vector<std::uint32_t> seeds_to_test(const IndexSnapshot& snap,
-                                         std::vector<std::uint32_t> seeds, const NameScan& scan);
 
 /// A resolved edge, or one proven by the name being unique in the workspace.
 /// Not certain: a candidate (`*_candidate`, or `candidates` > 0), a receiver

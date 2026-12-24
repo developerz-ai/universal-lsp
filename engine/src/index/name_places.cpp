@@ -184,6 +184,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     }
     const auto root = first_part(place.receiver);
     const auto last = last_part(place.receiver);
+    if (language_->id() == "elixir" && last == owner_part(subject.qualified)) {
+        return NameVerdict::open; // `Layouts.app()`: a `use` may bring the alias
+    }
     if (path && language_->id() == "rust" &&
         (root == "self" || root == "super" || root == "crate")) {
         return NameVerdict::open; // a module of this crate, no object

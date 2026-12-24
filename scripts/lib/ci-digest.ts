@@ -77,36 +77,27 @@ function gtestBlock(lines: string[]): string[] {
   return out;
 }
 
-const CTEST_FAILED =
-  /^\s*\d+\/\d+ Test +#\d+: .*\*\*\*(Failed|Timeout|Exception|Not Run)|^\s+\d+ - .+ \((Failed|Timeout|SEGFAULT|Subprocess aborted|Exception|Child aborted|ILLEGAL|BUS|OTHER_FAULT)\)/;
-const CTEST_SUMMARY = /^\d+% tests passed, [1-9]\d* tests? failed out of \d+/;
-const CTEST_PROGRESS = /^\s*(\d+\/\d+ Test +#\d+:|Start +\d+:)/;
-const GTEST_RUN = /^\[ RUN {6}\] (\S+)/;
-const GTEST_PASS = /^\[ {7}OK \] |^\[ {2}SKIPPED \] /;
-const GTEST_FAILED = /^\[ {2}FAILED {2}\] (\S+) \(/;
+/** How scripts/ctest.ts says that a test failed, its output indented below, and how many did. */
+const TEST_FAILED = /^✖ {2}test (.+?): /;
+const TESTS_FAILED = /^✖ {2}\d+ of \d+ tests? failed/;
+const INDENT = '   ';
 
-export const ctest: Recognizer = (log) => {
+/** The lines from `from` on that are indented under the one before it, less the indentation. */
+function under(log: string[], from: number): string[] {
+  const end = log.findIndex(
+    (line, i) => i >= from && line.trim() !== '' && !line.startsWith(INDENT),
+  );
+  return log.slice(from, end < 0 ? undefined : end).map((line) => line.slice(INDENT.length));
+}
+
+/** Our test runner's failures: each with what its test printed, then their count. */
+export const tests: Recognizer = (log) => {
   const lines: string[] = [];
-  let open: { name: string; lines: string[] } | undefined;
-  const close = (end: string) => {
-    if (open === undefined) return;
-    lines.push(...gtestBlock([...open.lines, end]).map((line) => `  ${clip(line)}`));
-    open = undefined;
-  };
-  for (const line of log) {
-    const run = GTEST_RUN.exec(line);
-    if (run) {
-      open = { name: run[1] as string, lines: [line] };
-      continue;
-    }
-    if (open !== undefined && GTEST_PASS.test(line)) open = undefined;
-    else if (open !== undefined && GTEST_FAILED.exec(line)?.[1] === open.name) close(line);
-    else if (open !== undefined && CTEST_PROGRESS.test(line))
-      close('(the test printed no end: it crashed or was killed)');
-    else if (open !== undefined) open.lines.push(line);
-    if (CTEST_FAILED.test(line) || CTEST_SUMMARY.test(line)) lines.push(clip(line.trim()));
-  }
-  close('(the log ends inside this test)');
+  log.forEach((line, i) => {
+    if (TEST_FAILED.test(line))
+      lines.push(clip(line), ...gtestBlock(under(log, i + 1)).map((text) => `  ${clip(text)}`));
+    else if (TESTS_FAILED.test(line)) lines.push(clip(line));
+  });
   return { lines };
 };
 
@@ -132,11 +123,11 @@ export const bunTest: Recognizer = (log) => {
   return { lines };
 };
 
-/** Our gate's `✖` steps (scripts/lib/log.ts) and the indented detail under each. */
+/** Our gate's `✖` steps (scripts/lib/log.ts), a failed test aside, and the indented detail under each. */
 export const gate: Recognizer = (log) => {
   const lines: string[] = [];
   log.forEach((line, i) => {
-    if (!line.startsWith('✖')) return;
+    if (!line.startsWith('✖') || TEST_FAILED.test(line) || TESTS_FAILED.test(line)) return;
     lines.push(clip(line));
     for (const detail of log.slice(i + 1, i + 16)) {
       if (!/^\s+\S/.test(detail)) break;
@@ -228,7 +219,7 @@ export const perfGate: Recognizer = (log) => {
 };
 
 export const RECOGNIZERS: Array<[string, Recognizer]> = [
-  ['ctest', ctest],
+  ['tests', tests],
   ['bun test', bunTest],
   ['gate', gate],
   ['compiler / lint', compiler],

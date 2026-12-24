@@ -334,6 +334,9 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
     if (out_of_scope(subject, begin)) {
         return NameVerdict::explained;
     }
+    if (apart(subject)) {
+        return std::nullopt;
+    }
     if (const auto verdict = by_head(subject, begin)) {
         return verdict;
     }
@@ -346,7 +349,13 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
 
 NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin,
                                  std::uint32_t end) {
+    if (apart(subject)) {
+        return by_page(subject, begin, end);
+    }
     const auto place = syntax().at(begin, end);
+    if (const auto verdict = in_markup(subject, place, begin, end)) {
+        return *verdict;
+    }
     if (out_of_reach(subject, place, begin)) {
         return NameVerdict::explained;
     }

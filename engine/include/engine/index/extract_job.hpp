@@ -38,6 +38,11 @@ using ExtractFault = std::function<void(const std::string& path)>;
 /// pool worker that did it.
 using ExtractProgress = std::function<void(std::size_t done, std::size_t known)>;
 
+/// Given the facts of each file that was parsed, of so many bytes, as soon as they are there:
+/// from the pool worker that did it. What it throws fails the batch.
+using ExtractSink =
+    std::function<void(const std::shared_ptr<const Extracted>& facts, std::uint64_t source)>;
+
 struct ExtractRequest {
     std::string path;
     core::Hash128 content;  // from the file table
@@ -96,7 +101,8 @@ std::vector<ExtractOutcome>
 run_extract_jobs(const std::filesystem::path& root, std::span<const ExtractRequest> requests,
                  const analysis::parse::LanguageRegistry& registry, const FactsLookup& lookup,
                  core::BackgroundPool& pool, ExtractCounters& counters, RecentTrees* trees,
-                 const ExtractFault& fault = {}, const ExtractProgress& progress = {});
+                 const ExtractFault& fault = {}, const ExtractProgress& progress = {},
+                 const ExtractSink& parsed = {});
 
 /// The language of `path`, for the index and an open document alike: the
 /// `ulsp.toml` override when given, else detection by name, then by `text`

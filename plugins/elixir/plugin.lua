@@ -34,6 +34,7 @@ return {
     highlights = "queries/highlights.scm",
     folds = "queries/folds.scm",
     outline = "queries/outline.scm",
+    injections = "queries/injections.scm",
   },
 
   receivers = { unseen_names = "candidates" },

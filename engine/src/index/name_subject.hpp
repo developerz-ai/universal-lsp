@@ -103,6 +103,14 @@ WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t 
 /// listed as a candidate of any (resolve::kCandidateCap): no edge says it is there.
 bool crowded_name(const IndexSnapshot& snap, std::string_view name);
 
+/// What a page and a style sheet name things by, and code only in a string.
+enum class PageName : std::uint8_t {
+    none,
+    class_,  // `.btn`
+    other,   // `#main`, `--gap`, `@keyframes spin`
+    element, // the element of a page that has the id
+};
+
 /// The symbol a scan looks for.
 struct NameSubject {
     NameSubject(const IndexSnapshot& snap, std::uint32_t node, NamesakeLists& lists,
@@ -137,6 +145,7 @@ struct NameSubject {
     bool nested = false;
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
+    PageName page_name = PageName::none;
     /// Lua's `local run`: a name in scope, and the member of nothing.
     bool lexical = false;
     /// The type it is declared in: its simple name, "" for none.

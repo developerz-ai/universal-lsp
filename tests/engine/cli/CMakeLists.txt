@@ -31,9 +31,16 @@ if(NOT WIN32)
     add_dependencies(engine_doc_commands_test ulsp)
 endif()
 
+# The allocator's settings, on a copy of it that allocates for nobody.
+ulsp_add_test(engine_cli_allocator_test
+    SOURCES allocator_test.cpp ${PROJECT_SOURCE_DIR}/cli/allocator.cpp
+    LINK    vendor::mimalloc)
+target_include_directories(engine_cli_allocator_test PRIVATE ${PROJECT_SOURCE_DIR}/cli)
+
 # The batch verbs in-process (plan 101 slice 14): goldens, envelopes, exit codes.
 ulsp_add_test(engine_cli_verbs_test
-    SOURCES cli_verbs_test.cpp cli_affected_test.cpp progress_line_test.cpp
+    SOURCES cli_verbs_test.cpp cli_affected_test.cpp cli_affected_whole_test.cpp
+        progress_line_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_cli_verbs_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_cli_verbs_test PRIVATE
@@ -50,7 +57,8 @@ target_compile_definitions(engine_cli_path_test PRIVATE
 # Exit codes by whose mistake it is, what a wrong value gets, a stdout that takes nothing.
 ulsp_add_test(engine_cli_exit_test
     SOURCES cli_exit_test.cpp
-    LINK    ulsp::index)
+    LINK    ulsp::index
+    ISOLATED "its tests set the environment and the umask")
 target_include_directories(engine_cli_exit_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_cli_exit_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
@@ -67,7 +75,8 @@ target_compile_definitions(engine_cli_root_test PRIVATE
 # `ulsp doctor`, against a daemon and clients the test makes up.
 ulsp_add_test(engine_cli_doctor_test
     SOURCES cli_doctor_test.cpp
-    LINK    ulsp::index)
+    LINK    ulsp::index
+    ISOLATED "its tests set environment variables")
 target_compile_definitions(engine_cli_doctor_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")

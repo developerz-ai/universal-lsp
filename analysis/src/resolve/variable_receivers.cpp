@@ -73,6 +73,7 @@ bool Lookup::variable_named(std::string_view text, std::uint32_t enclosing) {
     return false;
 }
 
+/// A parameter or a typed local of the functions around `enclosing` has the name.
 bool Lookup::held_in_function(std::string_view name, std::uint32_t enclosing) {
     const auto& defs = facts_.defs;
     for (auto d = enclosing; d != extract::kNone; d = defs.parent[d]) {

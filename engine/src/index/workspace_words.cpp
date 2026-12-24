@@ -52,7 +52,7 @@ std::string_view speech(std::string_view language) noexcept {
         {"c", "cpp", "objc"},
         {"java", "kotlin", "scala"},
         {"ruby", "erb"},
-        {"elixir", "erlang"},
+        {"elixir", "erlang", "heex"},
         {"css", "scss"},
         {"lua", "luau"},
     }};

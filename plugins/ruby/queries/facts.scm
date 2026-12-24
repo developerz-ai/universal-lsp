@@ -122,6 +122,11 @@
   method: (identifier) @_m (#eq? @_m "extend")
   arguments: (argument_list
     [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
+(call
+  receiver: [(constant) (scope_resolution)]
+  method: (identifier) @_send (#any-of? @_send "send" "public_send" "__send__")
+  arguments: (argument_list . (simple_symbol) @_m (#any-of? @_m ":include" ":prepend" ":extend")
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
 ; Any other: guarded where a class body runs it; in a method, a script or a
 ; spec's block, no class has it (extraction weighs where it sits).
 (call

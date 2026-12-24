@@ -5,16 +5,16 @@ import { join } from 'node:path';
 
 import { LANE_JOBS } from '../suite-costs.ts';
 import { run } from './cmd.ts';
+import { listedTests } from './ctest-list.ts';
 import { GATE_STEPS } from './gate.ts';
 import { REPO_ROOT, trackedFiles } from './git.ts';
 import {
   discoveredTargets,
-  listedTests,
   listingProblems,
   OBJECT_SECONDS,
   parseCosts,
-  parseCtestLog,
   parseShard,
+  parseTestLog,
   partition,
   type Suite,
   selection,
@@ -152,7 +152,7 @@ describe('the shard plan', () => {
     });
     expect(shardArgv('dev', whole)).toEqual({ build: gate('build'), test: gate('test') });
     expect(gate('asan-build').join(' ')).toBe('cmake --build --preset asan');
-    expect(gate('asan-test').join(' ')).toBe('ctest --preset asan');
+    expect(gate('asan-test').join(' ')).toBe('bun run scripts/ctest.ts --preset asan');
     const second = selection([['a_test'], ['b_test']], { index: 2, total: 2 });
     expect(shardArgv('asan', second)).toEqual({
       build: [...gate('asan-build'), '--target', 'b_test'],
@@ -298,23 +298,15 @@ describe('the shard inputs', () => {
     expect(() => parseCosts({}, 'x.json')).toThrow(/x\.json: expected an object/);
   });
 
-  it('records a suite as the sum of its tests, each the mean of the runs given', () => {
-    const line = (name: string, verdict: string, secs: string) =>
-      `ASan + UBSan (1/6)\tTest\t2026-12-14T11:49:45.1Z  3/90 Test  #3: ${name} ...   ${verdict} ${secs} sec`;
+  it('records a suite as the mean of the runs given, by the line its tests ended with', () => {
+    const line = (text: string) => `ASan + UBSan (1/6)\tTest\t2026-12-14T11:49:45.1Z ${text}`;
     const log = [
-      line('a_test.S.One', 'Passed', '2.00'),
-      line('a_test.S.Two', 'Passed', '1.00'),
-      line('a_test.S.One', 'Passed', '4.00'),
-      line('b_test.S.One', '***Failed', '0.01'),
-      'ASan + UBSan (1/6)\tTest\t2026-12-14T11:49:45.1Z       Start  3: a_test.S.One',
+      line('✔  a_test: 12 tests, 3.0 s in 2 processes'),
+      line('✔  a_test: 12 tests, 5.0 s in 1 process'),
+      line('✔  b_test: 1 test, 0.0 s in 1 process'),
+      line('✔  13 tests passed in 4 s: 8 s of tests in 3 processes'),
+      line('✖  test c_test.S.One: failed'),
     ].join('\n');
-    expect(parseCtestLog(log)).toEqual({ a_test: 4, b_test: 0.1 });
-  });
-
-  it('reads a parameterized test as older and newer CMakes list it', () => {
-    const line = (shown: string) =>
-      `1/2 Test #7: q_test.L/Q.Decides/elixir${shown} ....   Passed    9.00 sec`;
-    expect(parseCtestLog(line(''))).toEqual({ q_test: 9 });
-    expect(parseCtestLog(line('  # GetParam() = "elixir"'))).toEqual({ q_test: 9 });
+    expect(parseTestLog(log)).toEqual({ a_test: 4, b_test: 0.1 });
   });
 });

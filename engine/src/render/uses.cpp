@@ -71,6 +71,13 @@ std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses
     return imports == 0 ? of_the_indexed(snap, "none found in the indexed files") : aliases;
 }
 
+std::string not_looked_for(std::size_t names, bool other) {
+    return names == 0 ? std::string()
+                      : "unexplained: not looked for, for " + std::to_string(names) +
+                            (other ? " other" : "") + " changed " + core::plural(names, "name") +
+                            ": `relations` lists the uses no edge explains\n";
+}
+
 std::string cut_short(const indexer::NameUses& uses) {
     if (uses.left) {
         return core::counted(uses.unread, "file") + " that may use the name " +

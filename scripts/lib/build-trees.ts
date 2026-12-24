@@ -75,10 +75,13 @@ export function buildTrees(repoRoot: string) {
 export const touched = (...paths: string[]) =>
   Math.max(...paths.map((path) => stat(path)?.mtimeMs ?? 0));
 
-/** When a build tree was last built or tested: ninja appends to its log on every build, ctest rewrites its own on every run. */
+/**
+ * When a build tree was last built or tested: ninja appends to its log on every build,
+ * scripts/ctest.ts writes a file anew in `Testing` on every run, and ctest in `Testing/Temporary`.
+ */
 export const treeUsed = (path: string): number =>
   touched(
-    ...['CMakeCache.txt', 'build.ninja', '.ninja_log', 'Testing/Temporary'].map(
+    ...['CMakeCache.txt', 'build.ninja', '.ninja_log', 'Testing', 'Testing/Temporary'].map(
       (sign) => `${path}/${sign}`,
     ),
   );

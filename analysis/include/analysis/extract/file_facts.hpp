@@ -72,9 +72,14 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
 }
 
 /// How a Ruby class has a base: as its superclass (and any other language's base), or a
-/// module by one of the calls that add one.
-enum class Mixin : std::uint8_t { none, included, prepended, extended };
+/// module by one of the calls that add one. The last two are its singleton class's: `extend
+/// M`, and `prepend M` in `class << self`, which is asked before the class's own methods.
+enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_first };
 inline constexpr std::uint8_t kMixinListed = 1U << 7U;
+
+constexpr bool of_singleton_class(Mixin mixin) noexcept {
+    return mixin == Mixin::extended || mixin == Mixin::extended_first;
+}
 
 struct Refs {
     std::vector<RefContext> context;
@@ -96,7 +101,8 @@ struct Refs {
     /// "any type with an m".
     std::vector<std::uint8_t> receiver_is_path;
     /// Tier 3: the receiver's type when the type engine proved it, read as
-    /// `receiver_via` says; empty / none otherwise.
+    /// `receiver_via` says; empty / none otherwise. On a base with no enclosing definition:
+    /// the Ruby constant `C.prepend(M)` gives it to, via none.
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
     /// 1 for a base the class may not have: an `include` its body runs under a

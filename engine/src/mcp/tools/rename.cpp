@@ -193,6 +193,7 @@ private:
         auto scan = detail::name_scan_to_write(env_, scan_limit);
         scan.again = true;
         uses_ = indexer::unexplained_uses(snap_, node_, scan);
+        indexer::drop_explained(snap_, node_, uses_.aliases);
         for (const auto& use : uses_.along) {
             found[{use.file, use.begin}] = {
                 use.file, use.begin, use.line + 1, Site::Kind::proven, {}};

@@ -2,10 +2,12 @@
 // snapshot, and what happens when the cache it started from turns out
 // undecodable part way. See docs/engine/cache.md.
 #include "engine/cache/byte_codec.hpp"
+#include "engine/cache/facts_parts.hpp"
 #include "engine/core/error.hpp"
 #include "engine/index/workspace_index.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <stop_token>
 #include <utility>
 
@@ -31,6 +33,7 @@ void WorkspaceIndex::discard_cache(const std::string& why, bool keep_base) {
     });
     held_ = {};
     reuse_.clear();
+    parts_taken_up_ = true; // the rebuild reads nothing of this cache
     segments_.clear();
     packs_ = {};
     if (!keep_base) {
@@ -135,6 +138,53 @@ PathSet WorkspaceIndex::take_pending(const PathSet* only) {
     return paths;
 }
 
+void WorkspaceIndex::take_up_parts() {
+    if (std::exchange(parts_taken_up_, true) || !options_.load_cache) {
+        return;
+    }
+    std::size_t files = 0;
+    for (const std::string& name : cache::unnamed_segments(*options_.cache_dir, segments_)) {
+        try {
+            cache::FactsPart part = cache::read_part(*options_.cache_dir, name);
+            for (auto& facts : part.facts) {
+                files += reuse_.try_emplace(facts->key, std::move(facts)).second ? 1U : 0U;
+            }
+            segments_.push_back(std::move(part.segment));
+        } catch (const cache::CacheRejected& e) {
+            log(core::LogLevel::warn, "not used, its files are extracted again: " + e.problem());
+        }
+    }
+    if (files != 0) {
+        log(core::LogLevel::info, "going on from an index that was not finished: the facts of " +
+                                      std::to_string(files) + " files are there");
+    }
+}
+
+std::vector<ExtractOutcome>
+WorkspaceIndex::extract_bulk(const std::vector<ExtractRequest>& requests) {
+    std::optional<cache::FactsParts> parts;
+    if (options_.cache_dir && options_.write_cache) {
+        take_up_parts();
+        parts.emplace(*options_.cache_dir, options_.checkpoint_fault,
+                      [this](const std::string& why) { log(core::LogLevel::warn, why); });
+    }
+    ExtractSink keep;
+    if (parts) {
+        keep = [&parts](const std::shared_ptr<const Extracted>& facts, std::uint64_t source) {
+            parts->add(facts, source);
+        };
+    }
+    auto outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(),
+                                     *options_.bulk_pool, counters_, &recent_trees_,
+                                     options_.extract_fault, options_.progress, keep);
+    if (parts) {
+        for (cache::FactsSegment& segment : parts->finish()) {
+            segments_.push_back(std::move(segment));
+        }
+    }
+    return outcomes;
+}
+
 SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     const workspace::FileTable& table = ws_->files();
     std::vector<ExtractRequest> requests;
@@ -165,9 +215,11 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
                 ws_->generations().supersede(ticket.file);
             }
         });
-        auto& pool = requests.size() > bulk_batch ? *options_.bulk_pool : *options_.pool;
-        outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(), pool, counters_,
-                                    &recent_trees_, options_.extract_fault, options_.progress);
+        outcomes = requests.size() > bulk_batch
+                       ? extract_bulk(requests)
+                       : run_extract_jobs(root_, requests, *options_.registry, lookup(),
+                                          *options_.pool, counters_, &recent_trees_,
+                                          options_.extract_fault, options_.progress);
     }
     if (options_.stop.stop_requested()) {
         throw core::Cancelled("indexer::WorkspaceIndex", "stopped while integrating files",
@@ -222,6 +274,9 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     if (report.changed != 0) {
         ++epoch_;
         dirty_ = true;
+    }
+    if (pending_.empty()) {
+        reuse_.clear(); // the records have what they needed of it
     }
     publish(report.changed != 0);
     report.snapshot = snapshot();

@@ -266,9 +266,11 @@ target_link_libraries(ulsp_install
 # meet, and the `ulsp` binary links it.
 add_library(ulsp_index
     src/cache/checkpoint.cpp
+    src/cache/checkpoint_dir.cpp
     src/cache/cold_block.cpp
     src/cache/cpp_facts_codec.cpp
     src/cache/facts_codec.cpp
+    src/cache/facts_parts.cpp
     src/cache/facts_store.cpp
     src/cache/location.cpp
     src/cache/marker.cpp
@@ -299,6 +301,7 @@ add_library(ulsp_index
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
+    src/index/affected.cpp
     src/index/architecture.cpp
     src/index/candidate_sets.cpp
     src/index/changed_seeds.cpp
@@ -321,6 +324,7 @@ add_library(ulsp_index
     src/index/held_files.cpp
     src/index/live_index.cpp
     src/index/name_exports.cpp
+    src/index/name_pages.cpp
     src/index/name_places.cpp
     src/index/name_subject.cpp
     src/index/name_syntax.cpp
@@ -328,6 +332,7 @@ add_library(ulsp_index
     src/index/name_types.cpp
     src/index/name_uses.cpp
     src/index/name_verdict.cpp
+    src/index/open_uses.cpp
     src/index/path_scope.cpp
     src/index/paths.cpp
     src/index/queries.cpp

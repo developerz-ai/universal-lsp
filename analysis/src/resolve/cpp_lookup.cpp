@@ -93,8 +93,10 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
     }
     std::optional<SymRef> best;
     int best_rank = 0;
+    bool space = false;
     for (const auto& e : ws_.names.by_qname(*sid)) {
         ws_.candidates_examined.step();
+        space = space || (e.kind == DefKind::module && in_unit(e.ref.file));
         if (e.family != rec(root_).family || !extract::names_type(e.kind) ||
             (e.file_local && e.ref.file != root_ && !unit_->tu.first(e.ref.file, 0))) {
             continue;
@@ -104,14 +106,21 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
         const auto& facts = rec(e.ref.file).surface();
         const bool seen = shown(e.ref.file, facts.defs.name_range[e.ref.def].bytes.end, at);
         const int rank = 1 + (seen ? 2 : 0) + (cpp_has_body(facts, e.ref.def) ? 1 : 0);
-        // Between equals the first path, whichever file was read first.
-        if (!best || rank > best_rank ||
-            (rank == best_rank && ws_.files.path(e.ref.file) < ws_.files.path(best->file))) {
+        // Between equals the one in the same namespace of a macro's, then the first path,
+        // whichever file was read first.
+        const auto nearer = [&](SymRef a, SymRef b) {
+            const bool with_a = together(a, at);
+            return with_a != together(b, at) ? with_a
+                                             : ws_.files.path(a.file) < ws_.files.path(b.file);
+        };
+        if (!best || rank > best_rank || (rank == best_rank && nearer(e.ref, *best))) {
             best = e.ref;
             best_rank = rank;
         }
     }
-    return best;
+    // `int test::open() {` with a `namespace test` here is of no class another program has.
+    constexpr int seen_rank = 3;
+    return space && best_rank < seen_rank ? std::nullopt : best;
 }
 
 std::optional<SymRef> CppLookup::defined_here(std::span<const SymRef> members) const {
@@ -173,6 +182,8 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
     if (context != RefContext::call && cpp_accepts(context, facts.defs.kind[cls.def]) &&
         facts.str(facts.defs.name[cls.def]) == name) {
         add_target(out, cls, at); // inside a class its own name is the class
+        // `int Store::size() {`, and no include shows a `Store`: a class of that name is one.
+        out.uncertain = out.uncertain || !in_unit(cls.file);
         return out;
     }
     auto members = lookup_.member_of(cls, name, context, 0);
@@ -309,98 +320,6 @@ CppFound CppLookup::unqualified(std::string_view name, RefContext context, Site 
     return out;
 }
 
-void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view name,
-                           const From& at) {
-    const auto function = [&](SymRef t) {
-        return extract::callable(rec(t.file).surface().defs.kind[t.def]);
-    };
-    if (found.hidden ||
-        (found.any() && !(found.in_namespace && std::ranges::all_of(found.targets, function)))) {
-        return; // a member, a local or a non-function: no argument-dependent lookup
-    }
-    const auto& cpp = *lookup_.facts_.cpp;
-    const auto rows = std::ranges::equal_range(cpp.argument_call, call);
-    std::vector<std::string> spaces;
-    std::set<std::tuple<FileId, std::uint32_t, int>> asked;
-    bool unknown = false;
-    for (auto row = rows.begin(); row != rows.end(); ++row) {
-        const auto type = lookup_.facts_.str(
-            cpp.argument_type[static_cast<std::size_t>(row - cpp.argument_call.begin())]);
-        unknown = unknown || type == "?";
-        for (const auto path : cpp_names_in(type)) { // `std::vector<app::X>` has two
-            if (path.starts_with("std::") && standard(at)) {
-                continue;
-            }
-            bool known = false;
-            for (const auto& scope : resolve_path(path, at).found) {
-                if (!scope.type.empty()) {
-                    known = true;
-                    associated_spaces(scope.type.front(), spaces, unknown, 0, asked);
-                }
-            }
-            unknown = unknown || !known;
-        }
-    }
-    CppFound added;
-    for (const auto& space : spaces) {
-        merge(added, declared(space, name, RefContext::call, at));
-    }
-    if (unknown && !found.any() && added.targets.empty()) {
-        added.targets = in_some_namespace(name, at); // one of them may be the argument's
-    }
-    // What ordinary lookup found stays as certain as it was, and another
-    // file's declaration of this file's definition is no second function.
-    std::erase_if(added.targets, [&](SymRef t) {
-        return !function(t) || std::ranges::any_of(found.targets, [&](SymRef f) {
-            return f == t ||
-                   (f.file == root_ && t.file != root_ && same_function(f, t).value_or(false));
-        });
-    });
-    added.hidden = false;
-    if (!added.targets.empty()) {
-        added.uncertain = added.uncertain || unknown || !unit_->tu.complete();
-        add_definitions(added);
-        merge(found, std::move(added));
-    }
-}
-
-/// The namespaces `type` associates: its own and its bases'.
-void CppLookup::associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown,
-                                  int depth,
-                                  std::set<std::tuple<FileId, std::uint32_t, int>>& asked) {
-    constexpr int max_bases = 4;
-    if (!asked.emplace(type.file, type.def, depth).second) {
-        return;
-    }
-    const auto& record = rec(type.file);
-    const auto& facts = record.surface();
-    auto owner = facts.defs.parent[type.def];
-    while (owner != extract::kNone && facts.defs.kind[owner] != DefKind::module) {
-        owner = facts.defs.parent[owner];
-    }
-    std::string space(owner == extract::kNone ? std::string_view{}
-                                              : facts.str(facts.defs.qualified_name[owner]));
-    // An inline namespace is looked up with the one around it.
-    for (auto around = unit_->inlined.find(std::string(cpp_parent(space)));
-         !space.empty() && around != unit_->inlined.end() &&
-         std::ranges::find(around->second, space) != around->second.end();
-         around = unit_->inlined.find(std::string(cpp_parent(space)))) {
-        space = around->first;
-    }
-    if (std::ranges::find(spaces, space) == spaces.end()) {
-        spaces.push_back(std::move(space));
-    }
-    Lookup there(ws_, type.file, facts, lookup_.consulted_, lookup_.stems_);
-    for (const auto r : record.bases.find(type.def)) {
-        const auto base = depth < max_bases ? there.proven_base(r) : std::nullopt;
-        if (base && *base != type) {
-            associated_spaces(*base, spaces, unknown, depth + 1, asked);
-        } else {
-            unknown = true;
-        }
-    }
-}
-
 CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefContext context,
                               Site site, std::string* canonical) {
     lookup_.consult(name);
@@ -409,14 +328,14 @@ CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefC
     CppFound out;
     for (const auto& scope : scopes.found) {
         if (!scope.type.empty()) {
-            merge(out, class_level(scope.type.front(), name, context, at));
+            merge(out, in_type(scope.type.front(), name, context, at));
             continue;
         }
-        auto found = in_namespace(scope.space, name, context, at);
+        auto found = in_scope(scope, name, context, at);
         prefer_own(found.targets);
         add_definitions(found);
         merge(out, std::move(found));
-        if (canonical != nullptr && scopes.found.size() == 1) {
+        if (canonical != nullptr && !scope.opener && scopes.found.size() == 1) {
             *canonical = scope.space;
         }
     }
@@ -453,6 +372,18 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
     if (context != RefContext::read && std::ranges::all_of(found.targets, same) &&
         std::ranges::any_of(found.targets, bodied)) {
         std::erase_if(found.targets, [&](SymRef t) { return !bodied(t); });
+    }
+    // `class X;`, and two are written out, for two programs or two platforms: the one this file
+    // reads, else it is one of them.
+    for (std::size_t i = 0, declared = found.targets.size(); i < declared; ++i) {
+        const auto written = cpp_written_out(ws_, found.targets[i]);
+        const auto read = [&](SymRef t) { return in_unit(t.file); };
+        if (std::ranges::count_if(written, read) == 1) {
+            found.targets[i] = *std::ranges::find_if(written, read);
+            continue;
+        }
+        found.targets.insert(found.targets.end(), written.begin(), written.end());
+        found.uncertain = found.uncertain || !written.empty();
     }
     // The one its arguments leave may be the one an `#if` holds.
     const auto at = from({.offset = lookup_.at_});

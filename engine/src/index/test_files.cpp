@@ -1,0 +1,102 @@
+#include "index/test_files.hpp"
+
+#include "analysis/extract/code_words.hpp"
+#include "analysis/index/symbol_table.hpp"
+#include "engine/core/path_encoding.hpp"
+#include "engine/core/stdio.hpp"
+#include "engine/workspace/defaults.hpp"
+#include "index/name_pages.hpp"
+#include "index/workspace_words.hpp"
+
+#include <system_error>
+
+namespace ulsp::indexer {
+namespace {
+
+/// Whether the facts query has the capture `@test`, outside its comments.
+bool marks_tests(std::string_view query) {
+    constexpr std::string_view mark = "@test";
+    for (auto at = query.find(mark); at != std::string_view::npos; at = query.find(mark, at + 1)) {
+        const auto end = at + mark.size();
+        const bool whole = end == query.size() ||
+                           (query[end] != '.' && query[end] != '_' &&
+                            !analysis::extract::kNameBytes[static_cast<unsigned char>(query[end])]);
+        const auto line = query.rfind('\n', at);
+        const auto first = line == std::string_view::npos ? 0 : line + 1;
+        if (whole && query.substr(first, at - first).find(';') == std::string_view::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool TestFiles::by_path(std::string_view path) {
+    return (analysis::index::path_flags(path) & analysis::index::symbol_flags::test) != 0;
+}
+
+TestFiles::Rule TestFiles::rule(std::string_view language) const {
+    if (const auto known = rules_.find(language); known != rules_.end()) {
+        return known->second;
+    }
+    const auto* plugin = snap_.languages().find_by_name(language);
+    Rule rule = Rule::none;
+    if (plugin != nullptr && marks_tests(plugin->sources().facts)) {
+        rule = Rule::has;
+    } else if (is_data(language) || analysis::extract::is_page(language) || language == "make" ||
+               language == "cmake" || speech(language) == speech("css")) {
+        rule = Rule::no_code;
+    }
+    return rules_.emplace(language, rule).first->second;
+}
+
+bool TestFiles::runs(std::uint32_t file) const {
+    const auto& record = *snap_.files()[file];
+    return !record.is_config() &&
+           (has(file) || (by_path(file) && rule(record.language()) != Rule::no_code));
+}
+
+std::vector<std::string> TestFiles::all() const {
+    std::vector<std::string> out;
+    for (std::uint32_t file = 0; file < snap_.files().size(); ++file) { // in the order of paths
+        if (runs(file)) {
+            out.push_back(snap_.files()[file]->path);
+        }
+    }
+    return out;
+}
+
+std::vector<std::string> TestFiles::languages_without_a_rule() const {
+    for (const auto& record : snap_.files()) {
+        if (!record->is_config()) {
+            static_cast<void>(rule(record->language()));
+        }
+    }
+    std::vector<std::string> out;
+    for (const auto& [language, rule] : rules_) {
+        if (rule == Rule::none) {
+            out.push_back(language);
+        }
+    }
+    return out;
+}
+
+bool TestFiles::may_be_unseen(const std::filesystem::path& root, const std::string& path) const {
+    if (!by_path(path) || snap_.file_index(path)) {
+        return false;
+    }
+    const auto file = root / core::path_from_utf8(path);
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(file, error)) {
+        return false;
+    }
+    const auto text = core::read_file(file);
+    if (text && workspace::looks_binary(*text)) {
+        return false; // a picture
+    }
+    const auto* language = snap_.languages().detect(path, text ? std::string_view(*text) : "");
+    return language == nullptr || rule(language->id()) != Rule::no_code;
+}
+
+} // namespace ulsp::indexer

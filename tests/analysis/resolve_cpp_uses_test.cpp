@@ -138,7 +138,8 @@ TEST(CppUses, AMacroIsReplacedBeforeAnyScopeIsAsked) {
 
 // `CALL(close(fd))` in `close`: the function itself, or what the macro makes of the name.
 TEST(CppUses, ACallOfItselfInAMacrosArgumentIsWhatTheMacroMakesOfIt) {
-    const std::string own = "struct F { int dup(int); };\nint F::dup(int fd) { return ";
+    // `int F::dup(` uses the class F, a line above the method that is not meant.
+    const std::string own = "struct F {\n  int dup(int); };\nint F::dup(int fd) { return ";
     check({
         {"recursion",
          "#define CHECK(x) if (!(x)) fail()\nint fib(int n) { CHECK(fib(n - 1)); }\n",
@@ -148,15 +149,21 @@ TEST(CppUses, ACallOfItselfInAMacrosArgumentIsWhatTheMacroMakesOfIt) {
          "int id(int);\nint fib(int n) { return id(fib(n - 1)); }\n",
          {"main.cpp:1", "main.cpp:2"},
          "fib"},
-        {"global", "#define CALL(f) ::f\n" + own + "CALL(dup(fd)); }\n", {"main.cpp:1"}, "F::dup"},
-        {"global, declared",
-         "#define CALL(f) ::f\nint dup(int);\n" + own + "CALL(dup(fd)); }\n",
+        {"global",
+         "#define CALL(f) ::f\n" + own + "CALL(dup(fd)); }\n",
          {"main.cpp:1", "main.cpp:2"},
          "F::dup"},
-        {"pasted", "#define CALL(f) _##f\n" + own + "CALL(dup(fd)); }\n", {"main.cpp:1"}, "F::dup"},
+        {"global, declared",
+         "#define CALL(f) ::f\nint dup(int);\n" + own + "CALL(dup(fd)); }\n",
+         {"main.cpp:1", "main.cpp:2", "main.cpp:3"},
+         "F::dup"},
+        {"pasted",
+         "#define CALL(f) _##f\n" + own + "CALL(dup(fd)); }\n",
+         {"main.cpp:1", "main.cpp:2"},
+         "F::dup"},
         {"behind the macro's own path",
          "#define CALL(f) f\n" + own + "::CALL(dup(fd)); }\n",
-         {"main.cpp:1"},
+         {"main.cpp:1", "main.cpp:2"},
          "F::dup"},
     });
 }
@@ -190,9 +197,9 @@ TEST(CppUses, AFunctionReturningAPointerOrAReferenceHasItsBody) {
                   (Targets{"main.cpp:1", "main.cpp:2"}))
             << result;
     }
-    const std::string hook = "int g();\nstruct S { int (*run())(int); };\n";
+    const std::string hook = "int g();\nstruct S {\n  int (*run())(int); };\n";
     EXPECT_EQ(targets_in(hook + "int (*S::run())(int) { g(); }\n", "main.cpp:S::run"),
-              Targets{"main.cpp:1"});
+              (Targets{"main.cpp:1", "main.cpp:2"}));
 }
 
 // A parameter is one to the end of its declarator, body or none.

@@ -1,19 +1,33 @@
 import { describe, expect, it } from 'bun:test';
 
 import { QaError, slope } from './lib/stats.ts';
-import { mulberry32, type SoakMeasure, settleVerdict, soakChecks } from './soak.ts';
+import {
+  levelSettled,
+  mulberry32,
+  passBudgetMib,
+  SOAK_BUDGET,
+  type SoakMeasure,
+  settleVerdict,
+  soakChecks,
+  toolRows,
+} from './soak.ts';
 
 const flat = Array.from({ length: 20 }, (_, i) => [i / 12, 50] as [number, number]);
 // The run ends one 5 s sample period after the last sample unless a test says when.
 const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   rss: flat,
   anon: flat,
-  callMs: Array.from({ length: 100 }, () => 10),
+  callMs: { search: Array.from({ length: 100 }, () => 10) },
+  warmup: [220, 250, 251],
+  passFiles: 2400,
+  heapBefore: { usedMib: 150, areaMib: 270 },
+  heapAfter: { usedMib: 151, areaMib: 290 },
   protocolErrors: [],
   syncProblems: [],
   edits: 10,
   syncs: 2,
   exitedEarly: false,
+  hostLoad: 3,
   minutes: Math.max(...(o.anon ?? flat).map(([t]) => t)) + 1 / 12,
   ...o,
 });
@@ -77,12 +91,66 @@ describe('soak verdicts', () => {
     expect(verdict(measure({ anon: [[0, 1]] }), 'anon RSS floor')).toBe('fail');
   });
 
+  it('holds the live heap to the same limit, and says when it could not be read', () => {
+    // A minute and 40 s of run allow 1.7 MiB; the RSS is flat all the while.
+    const at = (usedMib: number) => measure({ heapAfter: { usedMib, areaMib: 270 } });
+    expect(verdict(at(151.5), 'live heap')).toBe('pass');
+    expect(verdict(at(155), 'live heap')).toBe('fail');
+    expect(verdict(measure({ heapAfter: null }), 'live heap')).toBe('gap');
+  });
+
   it('fails on p99, protocol errors, sync problems and an early exit', () => {
-    const slow = measure({ callMs: [...Array.from({ length: 98 }, () => 10), 900, 900] });
+    const slow = measure({
+      callMs: { search: [...Array.from({ length: 98 }, () => 10), 900, 900] },
+    });
     expect(verdict(slow, 'tool-call p99')).toBe('fail');
     expect(verdict(measure({ protocolErrors: ['x'] }), 'zero protocol')).toBe('fail');
     expect(verdict(measure({ syncProblems: ['x'] }), 'every sync')).toBe('fail');
     expect(verdict(measure({ exitedEarly: true }), 'server alive')).toBe('fail');
+  });
+});
+
+describe('calls by tool', () => {
+  const callMs = {
+    search: Array.from({ length: 60 }, () => 5),
+    map: Array.from({ length: 60 }, () => 250),
+    relations: [...Array.from({ length: 50 }, () => 20), ...Array.from({ length: 10 }, () => 480)],
+  };
+
+  it('puts the tool with the most calls over the budget first', () => {
+    // `map` has the highest median, and no part in the tail.
+    expect(toolRows(callMs)).toEqual([
+      { tool: 'relations', calls: 60, p50: 20, p99: 480, max: 480, over: 10 },
+      { tool: 'map', calls: 60, p50: 250, p99: 250, max: 250, over: 0 },
+      { tool: 'search', calls: 60, p50: 5, p99: 5, max: 5, over: 0 },
+    ]);
+    expect(toolRows({})).toEqual([]);
+  });
+
+  it('judges the p99 over all of them and names whose the tail is', () => {
+    const check = soakChecks(measure({ callMs })).find((c) => c.name.startsWith('tool-call p99'));
+    expect(check?.verdict).toBe('fail');
+    expect(check?.detail).toContain('most by relations (p99 480 ms)');
+    expect(verdict(measure({ callMs: {} }), 'tool-call p99')).toBe('fail');
+  });
+});
+
+describe('warm-up level', () => {
+  it('is settled once a pass adds no more than the run may drift over as many edits', () => {
+    // 2400 edits at four a second are ten minutes: 1 MiB/min allows 10 MiB.
+    expect(passBudgetMib(2400)).toBeCloseTo(10 * SOAK_BUDGET.rssSlopeMibPerMin);
+    expect(levelSettled([], 2400)).toBe(false);
+    expect(levelSettled([220], 2400)).toBe(false);
+    expect(levelSettled([220, 250], 2400)).toBe(false);
+    expect(levelSettled([220, 250, 259], 2400)).toBe(true);
+    expect(levelSettled([220, 250, 240], 2400)).toBe(true);
+  });
+
+  it('fails a leak per edit that never settles, however flat the run after it looks', () => {
+    // 5 KiB an edit, over the 4.3 KiB that 1 MiB/min is at four edits a second.
+    const warmup = Array.from({ length: 7 }, (_, i) => 220 + (i * 2400 * 5) / 1024);
+    expect(verdict(measure({ warmup }), 'resting level settled')).toBe('fail');
+    expect(verdict(measure(), 'resting level settled')).toBe('pass');
   });
 });
 

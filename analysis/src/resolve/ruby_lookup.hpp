@@ -44,6 +44,19 @@ public:
     explicit RubyLookup(Lookup& lookup);
 
     // ruby_methods.cpp
+    /// Reference `ref` is what is asked for from here on. A class and its instances each
+    /// have a method of their own called `call`: `Repo.call` and a bare one in a `def
+    /// self.f` are the class's, `Repo.new.call` and one in a `def f` an instance's.
+    void ask(std::uint32_t ref);
+
+    /// The same of a receiver whose type is known: of the class `itself`, or an instance.
+    void ask_of(bool itself) { on_class_ = itself; }
+
+    /// Of methods one owner has under one name, the ones what was asked of has: all of
+    /// them where it is not known, or where it has none of its own.
+    void keep_asked(std::vector<SymRef>& found) const;
+    /// `o`, what a bare call gave: a class method is no answer in an instance's.
+    void instance_call(Outcome& o) const;
     /// Lookup::find_member() for Ruby.
     std::optional<std::vector<SymRef>> member(SymRef owner, std::string_view name,
                                               extract::RefContext context);
@@ -51,13 +64,19 @@ public:
     Outcome self_call(SymRef owner, std::string_view name, extract::RefContext context,
                       bool on_class);
     /// `o`, what `receiver.name` gave: an instance method is no answer on a class.
-    void class_call(std::string_view receiver, Outcome& o) const;
+    void class_call(std::string_view receiver, Outcome& o);
     /// `cls` or a superclass may have a `new` from `extend M` (facts.scm).
     bool extended(SymRef cls, int depth = 0);
 
     // ruby_ancestors.cpp
     /// `super` in the method `name` of `owner`.
     Outcome super_call(SymRef owner, std::string_view name, bool on_class);
+
+    /// What the method `name` of class `owner` overrides, and whether for certain: the first
+    /// one behind it in the order of its ancestors, whether one before that is not here, and
+    /// those that may come between.
+    std::vector<std::pair<SymRef, bool>> overridden(SymRef owner, std::string_view name,
+                                                    bool on_class);
 
     // ruby_constants.cpp
     /// `found` in `owner`, and where an ancestor of it may not be there (`include M if x`),
@@ -75,6 +94,15 @@ private:
         bool sure = false;         // one has it whatever is loaded
         bool doubt = false;        // more than one may, or one that is not here
         bool unseen = false;       // one asked is not here, and is an ancestor for certain
+        /// All of `found` is of a class where another file opens it again, and nothing
+        /// after that has the name.
+        bool again = false;
+    };
+
+    /// Bases of one class that one file has, in its order.
+    struct Mixins {
+        FileId file = 0;
+        std::vector<BaseRow> rows;
     };
 
     /// What a bare call can mean, and what each module asked so far said.
@@ -84,7 +112,27 @@ private:
         bool doubt = false;                // doubts_ has one of them
     };
 
-    using Question = std::tuple<Sid, FileId, std::uint32_t, extract::RefContext>;
+    using Question =
+        std::tuple<Sid, FileId, std::uint32_t, extract::RefContext, std::optional<bool>>;
+
+    /// `name` in `owner`, asked as `ref` is (ask).
+    Question question(std::string_view name, SymRef owner, extract::RefContext context);
+
+    /// Whether `m` is a method of the side that was not asked: `def self.f`, or `def f`.
+    bool other_side(SymRef m) const {
+        const auto& there = rec(m.file);
+        return on_class_ && m.def != extract::kNone &&
+               there.surface().defs.kind[m.def] == extract::DefKind::method &&
+               there.is_static(m.def) != *on_class_;
+    }
+
+    /// Demotes a certain answer that is a class's method of the side not asked.
+    void doubt_other_side(Outcome& o) const;
+
+    /// Lookup::direct_members; a class's, of the side asked alone. What a module gives who
+    /// extends it is no question of sides: its `def f` is the class's own then.
+    std::vector<SymRef> own_methods(SymRef owner, std::string_view name,
+                                    extract::RefContext context);
 
     const FileRecord& rec(FileId file) const { return ws_.records[file]; }
 
@@ -92,14 +140,27 @@ private:
     /// `owner` among its ancestors: what it prepends, itself, what it includes, then its
     /// superclass's.
     const RubyAncestors& ancestors(SymRef owner, int depth = 0);
-    /// Puts the modules of base rows `rows` of `file` around `order`, whose first is the
-    /// class itself; `above`: its superclass's ancestors, which it adds none of again.
-    void mix_in(FileId file, std::span<const BaseRow> rows, const RubyAncestors& above,
-                RubyAncestors& order, int depth = 0);
+    /// The bases of every body of `owner`, or of its `singleton` class, and what is mixed
+    /// into it from outside (`C.prepend(M)`), by file; those of its own file first.
+    std::vector<Mixins> mixed_into(SymRef owner, bool singleton);
+    /// Whether a module is asked before the class itself.
+    bool prepended(SymRef owner, bool singleton);
+    /// Puts the modules of `mixins` around `self` in `order`; `above`: its superclass's
+    /// ancestors, which it adds none of again. Those of another file than `self`'s may
+    /// not be there: it may be another program's, or a test's.
+    void mix_in(SymRef self, const Mixins& mixins, const RubyAncestors& above, RubyAncestors& order,
+                int depth = 0);
+    /// The class's own: its singleton class's modules, around the class itself.
+    RubyAncestors singleton_order(SymRef owner);
+    /// What `owner` has under `name` where another file opens it again.
+    std::vector<SymRef> opened_again(SymRef owner, std::string_view name,
+                                     extract::RefContext context);
     /// Asks `order` for `name`; `on_class`: of the classes in it, a `def self.name` or none.
     Answer first(std::span<const RubyAncestor> order, std::string_view name,
                  extract::RefContext context, std::optional<bool> on_class = {});
-    void class_super(SymRef owner, std::string_view name, Answer& out);
+    /// What `name` is for the class `owner` after its own methods, and with them where
+    /// `itself` is true.
+    void class_methods(SymRef owner, std::string_view name, bool itself, Answer& out);
     // ruby_methods.cpp
     /// Adds what has a name and includes `module`; false when something without
     /// one does, or too much does.
@@ -112,13 +173,15 @@ private:
     Lookup& lookup_;
     Workspace& ws_;
     const FileRecord& self_;
+    std::optional<bool> on_class_; // ask()
 
     // What this file's lookups have asked, and what each said.
     FlatMap<Question, std::optional<std::vector<SymRef>>> members_;
     std::set<Question> doubts_; // a module that is not here may stand before the answer
     std::map<std::uint64_t, RubyAncestors> order_; // file << 32 | def
-    std::set<Question> open_;                      // a guarded base's only: may be none
-    StringMap<std::vector<SymRef>> top_;           // past a guarded base: what a name finds
+    std::map<std::pair<std::uint64_t, bool>, bool> prepended_;
+    std::set<Question> open_;               // a guarded base's only: may be none
+    StringMap<std::vector<SymRef>> top_;    // past a guarded base: what a name finds
     FlatMap<std::uint32_t, bool> unpinned_; // a class of this file -> a base may hold any name
 };
 

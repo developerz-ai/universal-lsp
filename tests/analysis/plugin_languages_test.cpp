@@ -63,6 +63,7 @@ std::uint64_t version_before_ids(const Grammar& grammar, const parse::QuerySourc
 }
 
 TEST(PluginLanguages, OfficialCacheKeysDoNotMove) {
+    const auto loads = plugin::official_plugin_loads(); // the process's: another test may have some
     ASSERT_FALSE(official_rows().empty());
     for (const OfficialRow& row : official_rows()) {
         const parse::Language* language = official().find(row.id);
@@ -71,7 +72,7 @@ TEST(PluginLanguages, OfficialCacheKeysDoNotMove) {
                   version_before_ids(language->grammar(), language->sources(), row.rules))
             << row.id;
     }
-    EXPECT_EQ(plugin::official_plugin_loads(), 0U) << "versioning ran plugin Lua";
+    EXPECT_EQ(plugin::official_plugin_loads(), loads) << "versioning ran plugin Lua";
 }
 
 TEST(PluginLanguages, AnInstalledLanguageHasAnIdOfItsOwn) {

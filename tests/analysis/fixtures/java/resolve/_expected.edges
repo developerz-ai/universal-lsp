@@ -6,6 +6,7 @@ src/main/java/com/acme/App.java:App.main -references[resolved]-> src/main/java/c
 src/main/java/com/acme/App.java:App.main -references[resolved]-> src/main/java/com/acme/shapes/Circle.java:Circle
 src/main/java/com/acme/shapes/Circle.java:Circle -extends[resolved]-> src/main/java/com/acme/shapes/Shape.java:Shape
 src/main/java/com/acme/shapes/Circle.java:Circle.area -calls[resolved]-> src/main/java/com/acme/shapes/Circle.java:Circle.scale
+src/main/java/com/acme/shapes/Circle.java:Circle.area -overrides[resolved]-> src/main/java/com/acme/shapes/Shape.java:Shape.area
 src/main/java/com/acme/store/Sealed.java:One -extends[resolved]-> src/main/java/com/acme/store/Sealed.java:Sealed
 src/main/java/com/acme/store/Sealed.java:One.empty -instantiates[resolved]-> src/main/java/com/acme/store/Sealed.java:One
 src/main/java/com/acme/store/Sealed.java:One.empty -references[resolved]-> src/main/java/com/acme/store/Sealed.java:One

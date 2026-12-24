@@ -5,7 +5,9 @@
 #include "synthesize.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <iterator>
+#include <map>
 #include <span>
 #include <tuple>
 
@@ -75,6 +77,50 @@ void extension_names(const extract::FileFacts& facts, std::vector<std::string_vi
     }
 }
 
+/// What an import says, and the namespace or class it says it in.
+using OpenImport = std::pair<std::string_view, std::string_view>;
+
+/// The imports that name nothing they bring: C#'s `using X;`, `import x.*`, `require 'x'`, a
+/// package's path in Go.
+std::map<OpenImport, std::uint32_t> open_imports(const extract::FileFacts& facts) {
+    std::map<OpenImport, std::uint32_t> out;
+    const auto& imports = facts.imports;
+    const auto& defs = facts.defs;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        const auto count = imports.bound_count[i];
+        const auto bound = count == 0 ? std::string_view{}
+                                      : facts.str(imports.bound_names[imports.first_bound[i]]);
+        if (count != 0 && bound != "." && bound != "*") {
+            continue;
+        }
+        const auto around = extract::definition_at(facts, imports.range[i].bytes.begin);
+        const auto scope =
+            around == extract::kNone ? std::string_view{} : facts.str(defs.qualified_name[around]);
+        out.emplace(OpenImport{facts.str(imports.spec[i]), scope}, i);
+    }
+    return out;
+}
+
+/// Whether a declared `type` names something that is defined here.
+bool names_ours(const Workspace& ws, std::string_view type) {
+    const auto word = [](char c) {
+        const auto byte = static_cast<unsigned char>(c);
+        return c == '_' || byte >= 0x80 || std::isalnum(byte) != 0;
+    };
+    for (std::size_t i = 0; i < type.size();) {
+        const auto from = i;
+        while (i < type.size() && word(type[i])) {
+            ++i;
+        }
+        const auto sid = ws.strings.find(type.substr(from, i - from));
+        if (from < i && sid && !ws.names.by_name(*sid).empty()) {
+            return true;
+        }
+        i += from == i ? 1U : 0U;
+    }
+    return false;
+}
+
 std::vector<Entry> entries_seen(const FileRecord& record) {
     auto out = entries(record);
     if (record.language == "cpp" && record.surface().cpp->conditionals.empty()) {
@@ -100,7 +146,9 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .cpp_names = cpp_name_set(ws.strings, record),
             .include_signature =
                 includes_headers(record) ? include_signature(ws.strings, record, ws.files) : 0,
-            .project_usings = project_usings(facts)};
+            .project_usings = project_usings(facts),
+            .member_writes = record.member_writes,
+            .class_bases = record.class_bases};
 }
 
 void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty) {
@@ -119,6 +167,17 @@ void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId
     }
     if (const auto last = ws.strings.find(whole.substr(dot + 1))) {
         ws.reverse.dependents_of_name(*last, dirty);
+    }
+}
+
+void dependents_of_members(const Workspace& ws, std::span<const MemberWrite> writes,
+                           std::span<const ClassBase> bases, FlatSet<FileId>& dirty) {
+    for (const auto& w : writes) {
+        ws.reverse.dependents_of_name(w.member, dirty);
+    }
+    for (const auto& b : bases) {
+        ws.reverse.dependents_of_name(b.klass, dirty);
+        ws.reverse.dependents_of_name(b.base, dirty);
     }
 }
 
@@ -154,6 +213,69 @@ void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty) {
     }
 }
 
+namespace {
+
+/// Whether an import of `id` that names nothing it brings came or went, and brings something
+/// of the workspace's. Of C and C++ also whether one moved: it brings it to what is below.
+bool brings_otherwise(Workspace& ws, FileId id, const FileSurface& before,
+                      const FileSurface& after) {
+    const auto& record = ws.records[id];
+    if (before.source == nullptr) {
+        return false; // new: every name in it is
+    }
+    if (includes_headers(record)) {
+        return before.include_signature != after.include_signature;
+    }
+    const auto was = open_imports(before.source->surface());
+    const auto now = open_imports(record.surface());
+    // `record.imports` is still what the file's text before said (Resolver::upsert).
+    const bool resolved = record.imports.size() == before.source->surface().imports.size();
+    return std::ranges::any_of(was,
+                               [&](const auto& each) {
+                                   return !now.contains(each.first) &&
+                                          (!resolved ||
+                                           !record.imports[each.second].targets.empty());
+                               }) ||
+           std::ranges::any_of(now, [&](const auto& each) {
+               return !was.contains(each.first) &&
+                      !resolve_statement(ws, record, ws.files.path(id), each.second, nullptr)
+                           .targets.empty();
+           });
+}
+
+/// What such an import brings is in this file's scope, and there its declarations have their
+/// bases and their types. Who reads one from another file asked for it by its name, and for
+/// what it brought: nobody saw that change.
+void dependents_of_open_imports(Workspace& ws, FileId id, const FileSurface& before,
+                                const FileSurface& after, FlatSet<FileId>& dirty) {
+    if (!brings_otherwise(ws, id, before, after)) {
+        return;
+    }
+    const auto& facts = ws.records[id].surface();
+    const auto readers = [&](std::string_view name) {
+        if (const auto sid = ws.strings.find(name)) {
+            ws.reverse.dependents_of_name(*sid, dirty);
+        }
+    };
+    for (const auto& base : after.bases) {
+        readers(std::get<0>(base));
+    }
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (!names_ours(ws, facts.str(defs.type[d])) && !names_ours(ws, facts.parameters_of(d))) {
+            continue;
+        }
+        if (defs.parent[d] == extract::kNone) {
+            readers(facts.str(defs.name[d]));
+        }
+        for (auto p = defs.parent[d]; p != extract::kNone; p = defs.parent[p]) {
+            readers(facts.str(defs.name[p]));
+        }
+    }
+}
+
+} // namespace
+
 void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
                           FlatSet<FileId>& dirty) {
     const auto& record = ws.records[id];
@@ -180,7 +302,7 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
         before.include_signature != after.include_signature) {
         dependents_of_includes(ws, id, dirty);
     }
-    detail::watch_java_bases(ws, record, before.source.get(), dirty);
+    dependents_of_open_imports(ws, id, before, after, dirty);
     const auto& package = facts.package;
     if (!package.empty() && (!before.source || before.source->surface().package != package)) {
         ws.reverse.dependents_of_name(record.package, dirty);
@@ -225,6 +347,8 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
         dirty_readers(std::get<0>(base));
         dirty_readers(std::get<1>(base));
     }
+    dependents_of_members(ws, changed(before.member_writes, after.member_writes),
+                          changed(before.class_bases, after.class_bases), dirty);
     // A keyword label consulted its own text: it binds again when the
     // parameter it names appears, disappears, moves or changes eligibility.
     for (const auto& parameter : changed(before.parameters, after.parameters)) {

@@ -279,7 +279,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   directory named `include`, unless it is vendored or the system has a header of that name; Lua dotted `require` over root, `lua/`, `src/`. A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
-  out-of-line `Foo::m` bodies) → imported names (named, then wildcard) → same
+  out-of-line `Foo::m` bodies) → imported names (named, then wildcard; in Java
+  and Kotlin the package's own names stand before the wildcard's) → same
   module (Go's package directory; the declared package in Java and Kotlin, in the source sets
   the file sees: `src/test` sees `src/main`, `jvmTest` sees `jvmMain` and `commonMain`,
   `resolve/imports_jvm_php.cpp`) → enclosing qualified scopes → what
@@ -367,6 +368,23 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   macro of the name that an `#if` may define, a statement inside `#if`, an include closure past
   `TranslationUnit::kMaxInclusions` — gives candidates, as does a bare name no
   included file shows.
+- **The type a C++ path leads through** is a use of it: `Store` of `Store::open()`, `Store::kMax`
+  and `int Store::size() {`, an enum's and an alias's too. A namespace is none, and where a class
+  and a namespace have the name, the class is certain only when the path leads to it
+  (`CppLookup::leads_to`).
+- **A path through a type alias** (`resolve/cpp_aliases.cpp`): `K::Fire` with `using K = Kind;`
+  is `Kind::Fire`, looked up where the alias is written; one in a function counts to the end of
+  its block. An alias of a template with a specialization gives a candidate.
+- **Argument-dependent lookup** (`resolve/cpp_associated.cpp`): the namespaces of the arguments'
+  types, their bases, what an alias stands for, the arguments a template is given and those its
+  parameters default to (`Box<>` with `template <class V = N::T> struct Box`). An argument whose
+  type is not told may be of any namespace: the function in view is certain only when no other
+  namespace shows one that takes the call. Of two that take it, both are candidates.
+- **Namespaces a macro opens** (`resolve/cpp_opened.cpp`): a file is read without what its macros
+  stand for ([ADR 0029](../architecture/decisions/0029-macros-before-a-declaration-are-blanked.md)),
+  so what stands between `LIB_BEGIN` and `LIB_END` is filed as if in no namespace, and its
+  qualified name lacks `lib::`. The `#define` says which namespaces the macro opens
+  (`NamespaceAliases`), so `lib::f` finds the `f` behind a use of it, and no other `f`.
 - **C++ overloads** (`resolve/cpp_overloads.cpp`): of several functions, those
   that take as many arguments as the call passes stay, defaults and variadics
   counted (`CppArity`); one left is certain. Types are not compared: two that
@@ -375,6 +393,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
   a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+- **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
+  `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
+  what another scope defines, where no ordinary lookup finds it. A friend with a body is defined
+  there. `rename` lists a friend declaration as a place it cannot prove.
 - **C++ receivers** (`extract/cpp_types.hpp`, `resolve/cpp_receivers.cpp`):
   `s_.parts().front().f()` is kept as that expression, a local variable replaced
   by what it was declared or initialized with. The resolver follows it step by
@@ -393,13 +415,14 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `std::forward<S>(v)`, `std::move<S&>(v)`, `std::as_const<S>(v)` are an `S`.
   `std` is the standard library's only where no nearer namespace or alias is
   called that; a member of such a value is the library's and gets no candidates.
-  `class X;` is indexed too: a member is looked for in the one definition with a
-  body.
+  `class X;` is indexed too; a member is looked for in the one definition with a body (below).
 - **C/C++ declaration and definition** (`resolve/cpp_entities.cpp`,
   [ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
   functions that share the qualified name, the linkage and the parameter types as
   spelled are one entity when exactly one has a body, and so are `extern int x;` and
-  `int x = 0;`. Parameter names, defaults,
+  `int x = 0;`, `class X;` and `class X {`. A use of a class lands on the one that is
+  written out, wherever that is; of two (two programs, two platforms) each is a candidate.
+  Parameter names, defaults,
   attributes and export macros do not count; a member's `const` and `&` do. The
   call is certain and lands on what its file has: its own definition, else the
   declaration. The definition's file owns a `defines` edge to each declaration,
@@ -413,13 +436,32 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   unless one that is not here or that may not have run (`include M if x`) stands before it.
   `super` is a call of the method it is written in, answered by the ancestors after that class;
   in a module, by those after it in what includes it. `extend` orders a class's own methods the
-  same way.
+  same way. A class is opened again anywhere (`FileRecord::mixed_into`): all its bodies in one file
+  are one; what another file mixes in, or `C.prepend(M)` does, may not be loaded with it, so its
+  method and the class's are candidates.
 - **Ruby calls on self** (`resolve/ruby_methods.cpp`): the class around the call and its ancestors
   answer, never the class that one is nested in. In a module, every class that includes it is asked:
   one common method is certain, several or a missing one give candidates, and so does a method the
-  module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
-  for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
-  calls `level=`.
+  module has itself when an includer overrides it. Where a class has a `def self.call` and a
+  `def call`, the receiver says which is meant (`RubyLookup::ask`): `Rec.call` and a bare call in a
+  `def self.f` the first, `Rec.new.call` and one in a `def f` the second. `Request.load` is certain
+  for `def self.load` and for what `module_function` or `extend self` exposes, not for an instance
+  method. `x.level = v` calls `level=`.
+- <a id="what-overrides-what"></a>**What overrides what** (`resolve/overrides.cpp`, an `overrides`
+  edge from a method to the nearest one of its name on each way up its class's bases, 64 deep at
+  most). In Python, Ruby, PHP, Dart, GDScript and JavaScript a class has one method of a name, so a
+  proven base is proof. In Java, C#, Kotlin, Swift and C++ the parameters have to be the same types,
+  each as its own file names it (`Defs::parameters`, C++'s `CppArity`): other types are no
+  override, a type parameter or an alias leaves a `heuristic` edge, unless `override` is written,
+  every base is known and one method can be meant. A C++ method that says nothing is `virtual` where
+  one that it overrides is; below a base that is not here, that is a guess. A Rust
+  method overrides the item of the trait its `impl` is of. A Go type overrides an interface's methods where it has all of them, embedded ones
+  too, with the same types by package (`resolve/go_interfaces.cpp`). Private, `final` and static
+  methods and constructors override nothing where the language says so. Of any other language the
+  edge is `heuristic`, but where the word `override` proves it.
+- **Python's `super().f()`** (`resolve/python_super.cpp`) is the first class behind the one it is
+  written in that has `f`, in Python's order (C3), of that class and of every class built on it with
+  several bases: one method from all of them is certain, two are candidates.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
   around a reference does not hold is looked for in the ancestors of the class around it (included
   modules before the superclass, as `RubyLookup::member` orders them), then at the top level, for a bare
@@ -550,7 +592,12 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   A C/C++ header reaches files that name nothing in it: when its includes,
   using statements, aliases, inline namespaces or `#if` regions change
   (`include_signature`), or it appears or vanishes, every transitive includer
-  re-resolves (`resolve/invalidation.hpp`). A body edit re-resolves none. A save
+  re-resolves (`resolve/invalidation.hpp`). An import that names nothing it brings
+  (C#'s `using X;`, `import x.*`, a Go package's path, `require`, `#include`) decides
+  what the bases and the types written in its file mean: when one that has a target in
+  the workspace comes or goes, or in C and C++ moves (`include_signature`), whoever
+  asked for a class with such a base or member re-resolves
+  (`dependents_of_open_imports`). A body edit re-resolves none. A save
   that only shifts text (a comment, a blank line) re-resolves nothing, not even
   its own file (`resolve/shifted_facts.hpp`); a new FileFacts column does not
   compile there until someone says how it compares. Its record is built anew all
@@ -658,6 +705,7 @@ has the design; the files:
 | `types/extensions` · `receiver_methods`            | What a member read gives when the type has no such member; methods declared outside it  |
 | `types/hoist`                                      | The names a block declares, known before it is read                                     |
 | `types/solver` · `members` · `calls` · `wakeup`    | Worklist unification, occurs check, budget; waiting constraints, each woken on a change |
+| `types/doubts`                                     | What rests on a value nothing typed has no type: marks, after the solver is done        |
 | `types/rules`                                      | One row per node type, from each plugin's `types`                                       |
 | `types/parts`                                      | What a row's `name`, `value`, ... select: a field, or a path of child types and tokens  |
 | `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables, generics      |

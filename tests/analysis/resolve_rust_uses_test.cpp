@@ -235,14 +235,30 @@ TEST(RustPaths, EveryImplOfATypeHasItsMembers) {
         edges({{"src/lib.rs", "mod a;\nmod b;\nuse crate::a::Mode;\nfn run() { Mode::pick(); }\n"},
                {"src/a.rs", "pub struct Mode;\npub trait Pick { fn pick(); }\n"
                             "impl Pick for Mode { fn pick() {} }\n"},
-               {"src/b.rs", "use super::a::Mode;\nimpl Mode { pub fn pick() {}\n"
-                            "  fn go() { Self::pick(); Mode::more(); }\n  fn more() {} }\n"}});
+               {"src/b.rs", "use super::a::Mode;\npub trait Also { fn pick(); }\n"
+                            "impl Also for Mode { fn pick() {} }\n"
+                            "impl Mode {\n  fn go() { Self::pick(); Mode::more(); }\n"
+                            "  fn more() {}\n}\n"}});
     expect_no(found, "calls[resolved]-> src/a.rs:Mode::pick");
     for (const std::string from : {"src/lib.rs:run", "src/b.rs:Mode::go"}) {
         expect(found, from + " -calls_candidate[heuristic of 2]-> src/a.rs:Mode::pick");
         expect(found, from + " -calls_candidate[heuristic of 2]-> src/b.rs:Mode::pick");
     }
     expect(found, "src/b.rs:Mode::go -calls[resolved]-> src/b.rs:Mode::more");
+}
+
+// Rust takes the type's own before any trait's, in whichever file each of them stands.
+TEST(RustPaths, ItsOwnImplComesBeforeATraitsInAnotherFile) {
+    const auto found =
+        edges({{"src/lib.rs", "mod a;\nmod b;\nuse crate::a::Mode;\nfn run() { Mode::pick(); }\n"},
+               {"src/a.rs", "pub struct Mode;\npub trait Pick { fn pick(); }\n"
+                            "impl Pick for Mode { fn pick() {} }\n"},
+               {"src/b.rs", "use super::a::Mode;\nimpl Mode { pub fn pick() {}\n"
+                            "  fn go() { Self::pick(); }\n}\n"}});
+    for (const std::string from : {"src/lib.rs:run", "src/b.rs:Mode::go"}) {
+        expect(found, from + " -calls[resolved]-> src/b.rs:Mode::pick");
+    }
+    expect_no(found, "-> src/a.rs:Mode::pick");
 }
 
 TEST(RustPaths, AnImplNamesItsTraitWhereItStands) {

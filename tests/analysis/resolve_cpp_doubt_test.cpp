@@ -224,7 +224,7 @@ TEST(CppDoubt, AnUnseenQualifiedNameIsAGuess) {
               Targets{"? lib.cpp:2"});
     EXPECT_EQ(targets({{"lib.hpp", "struct Lib {\nstatic void go();\n};\n"},
                        {"main.cpp", "void run() { Lib::go(); }\n"}}),
-              Targets{"? lib.hpp:2"});
+              (Targets{"? lib.hpp:1", "? lib.hpp:2"}));
 }
 
 TEST(CppDoubt, ASystemHeaderIsNotTheWorkspacesCopy) {
@@ -234,6 +234,13 @@ TEST(CppDoubt, ASystemHeaderIsNotTheWorkspacesCopy) {
     // One an include directory or the file's own holds is what is read.
     EXPECT_EQ(targets({{"include/sys/types.h", "void f();\n"}, {"main.cpp", include}}),
               Targets{"include/sys/types.h:1"});
+    // The system has no `net/lobby.hpp`: a directory of that name is the workspace's.
+    EXPECT_EQ(targets({{"src/net/lobby.hpp", "void f();\n"},
+                       {"main.cpp", "#include \"net/lobby.hpp\"\nvoid run() { f(); }\n"}}),
+              Targets{"src/net/lobby.hpp:1"});
+    EXPECT_EQ(targets({{"src/net/if.h", "void f();\n"},
+                       {"main.cpp", "#include <net/if.h>\nvoid run() { f(); }\n"}}),
+              Targets{"? src/net/if.h:1"});
 }
 
 TEST(CppDoubt, AMemberOfAnotherBranchHidesNothing) {
@@ -279,8 +286,9 @@ TEST(CppDoubt, AnArgumentOfAnUnknownTypeMayBringItsNamespace) {
               (Targets{"? v.h:3", "main.cpp:3"}));
     // No argument has a namespace: nothing shows one there.
     EXPECT_EQ(call("void run() { turn(1); }\n"), Targets{});
+    // Nor does the one in view rule the other out: nothing says that `v` is no `geo::Vec`.
     EXPECT_EQ(call("void turn(int);\nvoid run() { auto v = make(); turn(v); }\n"),
-              Targets{"main.cpp:2"});
+              (Targets{"? main.cpp:2", "? v.h:3"}));
 }
 
 } // namespace

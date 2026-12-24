@@ -346,12 +346,33 @@ std::vector<QueryEdge> gathered(const IndexSnapshot& snap, std::uint32_t node,
     return out;
 }
 
+/// Adds to `out` the uses `edges` of a method that `node` overrides: which of the two each of
+/// them runs, the value decides. But for its own `super.step()`, which never runs itself.
+void add_through(const QueryGraph& g, std::uint32_t node, const std::vector<QueryEdge>& edges,
+                 std::vector<QueryEdge>& out) {
+    std::set<std::pair<std::uint32_t, EdgeKind>> has;
+    for (const QueryEdge& e : out) {
+        has.emplace(e.node, e.kind);
+    }
+    for (QueryEdge e : edges) {
+        if (is_dependency(e.kind) && g.canonical(e.node) != g.canonical(node) &&
+            has.emplace(e.node, e.kind).second) {
+            e.provenance = analysis::graph::Provenance::heuristic;
+            out.push_back(e);
+        }
+    }
+}
+
 } // namespace
 
 std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node) {
     Constructors constructors(snap);
-    return gathered(snap, node, constructors,
-                    [&](std::uint32_t n) { return snap.graph().entity_in(n); });
+    auto out = gathered(snap, node, constructors,
+                        [&](std::uint32_t n) { return snap.graph().entity_in(n); });
+    for (const auto base : overridden_by(snap, node)) {
+        add_through(snap.graph(), node, snap.graph().entity_in(base), out);
+    }
+    return out;
 }
 
 std::vector<QueryEdge> UsesWalk::uses_of(std::uint32_t node, std::uint64_t walks) {
@@ -362,18 +383,48 @@ std::vector<QueryEdge> UsesWalk::uses_of(std::uint32_t node, std::uint64_t walks
                         [&](std::uint32_t n) { return g.entity_in(n, n == node ? sets : made); });
     std::ranges::copy_if(made, std::back_inserter(sets),
                          [&](std::uint32_t set) { return is_call(g.set_kind(set)); });
-    for (const auto set : sets) {
-        if ((walks & ~given_[set]) != 0) {
-            given_[set] |= walks;
-            g.put_back_in(set, out);
+    put_back(sets, walks, out);
+    for (const auto base : overridden_by(snap_, node)) {
+        auto& given = through_[g.canonical(base)];
+        if ((walks & ~given) != 0) {
+            given |= walks;
+            sets.clear();
+            auto edges = g.entity_in(base, sets);
+            put_back(sets, walks, edges);
+            add_through(g, node, edges, out);
         }
     }
     return out;
 }
 
+void UsesWalk::put_back(const std::vector<std::uint32_t>& sets, std::uint64_t walks,
+                        std::vector<QueryEdge>& out) {
+    for (const auto set : sets) {
+        if ((walks & ~given_[set]) != 0) {
+            given_[set] |= walks;
+            snap_.graph().put_back_in(set, out);
+        }
+    }
+}
+
 std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::uint32_t node) {
     std::vector<ReferenceSite> out;
-    for (const std::uint32_t type : types_made_by(snap, node)) {
+    const auto types = types_made_by(snap, node);
+    // `super(1)`, `: base(1)`: the calls of a constructor itself, by no name.
+    const auto runs = [](const FileFacts& facts, std::uint32_t ref) {
+        return analysis::extract::runs_constructor(facts.str(facts.refs.receiver[ref]));
+    };
+    if (!types.empty()) {
+        auto edges = snap.graph().entity_in(node);
+        std::erase_if(edges, [](const QueryEdge& e) { return !is_call(e.kind); });
+        sites_from(
+            snap, edges,
+            [&](std::uint32_t, const FileFacts& facts, std::uint32_t ref) {
+                return runs(facts, ref);
+            },
+            out);
+    }
+    for (const std::uint32_t type : types) {
         Aliases aliases(snap, snap.graph().ref(type).row);
         const auto name = snap.symbols().name(snap.graph().ref(type).row);
         auto edges = snap.graph().entity_in(type);
@@ -381,7 +432,8 @@ std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::ui
         sites_from(
             snap, edges,
             [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
-                return facts.str(facts.refs.name[ref]) == name || aliases.at(file, facts, ref);
+                return facts.str(facts.refs.name[ref]) == name || runs(facts, ref) ||
+                       aliases.at(file, facts, ref);
             },
             out);
     }

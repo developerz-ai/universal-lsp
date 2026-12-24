@@ -117,6 +117,8 @@ struct IndexDiagnostic {
     int severity = 2; // warning
     std::string code;
     std::string message;
+
+    friend bool operator==(const IndexDiagnostic&, const IndexDiagnostic&) = default;
 };
 
 /// What the type engine is certain of (none beside a syntax error: infer()

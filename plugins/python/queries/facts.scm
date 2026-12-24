@@ -84,6 +84,20 @@
 ; Attributes: `self.side = 1`, `order.total += tax`.
 ([(assignment left: (attribute attribute: (identifier) @name))
   (augmented_assignment left: (attribute attribute: (identifier) @name))] @reference.write)
+; It declares the attribute as well, where the class's body does not and no base may, or
+; where it says a type (extract/collector_attributes.cpp).
+((assignment
+  left: (attribute object: (identifier) @_self attribute: (identifier) @name))
+  @definition.field.member
+  (#eq? @_self "self"))
+; `self.side, n = pair`, `for box.side in all`, `with far() as box.side`.
+([
+  (pattern_list (attribute attribute: (identifier) @name))
+  (tuple_pattern (attribute attribute: (identifier) @name))
+  (list_pattern (attribute attribute: (identifier) @name))
+  (for_statement left: (attribute attribute: (identifier) @name))
+  (as_pattern_target (attribute attribute: (identifier) @name))
+] @reference.write)
 ; A name used as a value: a constant, a function or a class handed on, what an
 ; attribute is read on, and the attribute itself (`Color.RED`, `self.side`: its receiver
 ; says whose). None where a parameter or a local of a function around has the name.

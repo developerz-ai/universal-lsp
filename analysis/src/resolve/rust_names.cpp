@@ -293,7 +293,8 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
     }
     RustFound found{.refs = {}, .external = at.external, .doubt = at.doubt};
     const bool of_value = std::exchange(rust_value_, false); // `Shape::Square` is no value
-    for (const auto ref : at.refs) {
+    for (const auto spelled : at.refs) {
+        const auto ref = rust_unaliased(spelled);
         const auto& facts = rec(ref.file).surface();
         if (ref.def != kNone && facts.defs.kind[ref.def] != DefKind::module) {
             found.add(
@@ -309,6 +310,29 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
     rust_value_ = of_value;
     rust_depend(trace);
     return rust_outcome(std::move(found));
+}
+
+SymRef Lookup::rust_unaliased(SymRef type) {
+    // `type A = B; type B = C;`, and cycles in broken source (`type A = A::B;`).
+    for (auto walks = walks_; walks < kMaxWalks && type.def != kNone; ++walks) {
+        const auto& facts = rec(type.file).surface();
+        const auto target = facts.str(facts.defs.type[type.def]);
+        const auto parent = facts.defs.parent[type.def];
+        // `type Output = Item;` in an `impl`: another one of the trait may say another.
+        if (facts.defs.kind[type.def] != DefKind::type || target.empty() ||
+            (parent != kNone && facts.defs.kind[parent] != DefKind::module)) {
+            break;
+        }
+        Lookup there(ws_, type.file, facts, consulted_, stems_);
+        there.walks_ = static_cast<std::uint8_t>(walks + 1);
+        auto provenance = graph::Provenance::resolved;
+        const auto next = there.type_named(target, parent, provenance);
+        if (!next || provenance != graph::Provenance::resolved) {
+            break;
+        }
+        type = *next;
+    }
+    return type;
 }
 
 Outcome Lookup::rust_members_of_any(const Outcome& types, std::string_view name,
@@ -329,6 +353,43 @@ bool Lookup::rust_impl_of(SymRef member, SymRef type) {
     const auto found = there.rust_visible(facts.str(facts.defs.name[type.def]), std::nullopt,
                                           rec(member.file).surface().defs.parent[member.def]);
     return !found.doubt && found.refs == std::vector{type};
+}
+
+void Lookup::prefer_inherent(std::vector<SymRef>& found) const {
+    std::optional<SymRef> own;
+    for (const auto each : found) {
+        const auto& facts = rec(each.file).surface();
+        if (facts.defs.kind[each.def] != DefKind::method) {
+            return;
+        }
+        if (!facts.receiver_of(each.def).empty()) {
+            continue; // a trait's
+        }
+        if (own || rec(each.file).rust_conditional(each.def)) {
+            return; // an `impl` for some of its values, or for some builds
+        }
+        own = each;
+    }
+    if (!own || found.size() == 1) {
+        return;
+    }
+    const auto takes = [&](SymRef each) {
+        return rec(each.file).surface().parameters_of(each.def);
+    };
+    // `x.load()` looks for what takes `x`, then for what takes `&x`: only of two that take the
+    // same is a type's own first. A path (`Store::load`) names its own whatever that takes.
+    const auto how = takes(*own);
+    if (how.empty() || (rust_value_ && !std::ranges::all_of(found, [&](SymRef each) {
+                            return takes(each) == how;
+                        }))) {
+        return;
+    }
+    // One the caller may not name is passed over.
+    const auto seen = rec(own->file).surface().defs.visibility[own->def];
+    if (seen == extract::Visibility::public_ ||
+        ws_.rust.sees_private({ws_.asking, {}}, *own, seen == extract::Visibility::internal)) {
+        found.assign(1, *own);
+    }
 }
 
 std::optional<SymRef> Lookup::rust_impl_type(std::uint32_t def, std::string_view name) {

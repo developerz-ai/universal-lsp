@@ -3,6 +3,9 @@
 // (impact, affected, relations, explore, unreferenced, a trace, the LSP's call hierarchy)
 // reads the edges here, so that none of them says zero where another says fifteen.
 //
+// And a method that overrides another: `port.step()` names the interface's, and may run the
+// one asked about. Those uses are given with its own, none of them certain.
+//
 // Which edges are calls is analysis::graph::is_call: a construction is one. Which methods
 // are constructors is their language's plugin's to say (`receivers.constructors`).
 #ifndef ULSP_ENGINE_INDEX_CALLERS_HPP
@@ -48,15 +51,26 @@ std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_
 std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_t node,
                                          Constructors& constructors);
 
+/// The methods `node` overrides or implements, and what those override, the nearest first.
+/// Empty: none that the index has.
+std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_t node);
+
+/// What overrides or implements `node`, and what overrides that, the nearest first: a change of
+/// the method is one of them all. Of a method that only runs the change none is: `Sub.run` has
+/// no part in what `Base.run` calls. An edge is certain where every step to it is.
+std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t node);
+
 /// The edges to `node` (QueryGraph::entity_in), and for a constructor those that make an
-/// instance of the types above, whichever of its overloads each of them runs. One edge a
-/// user and kind, the surest.
+/// instance of the types above, whichever of its overloads each of them runs. For a method
+/// that overrides others the uses of those too, as guesses. One edge a user and kind, the
+/// surest.
 std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node);
 
 /// uses_of() for a walk over the users of users. One reference that can mean thirty
 /// definitions is an edge to each: who comes by all thirty has seen its other end with the
 /// first. So the uncertain edges a candidate set stands for (candidate_sets.hpp) are given
-/// once, with the first node that has them, after that node's others.
+/// once, with the first node that has them, after that node's others. So are the uses of a
+/// method that many override: the first of those has them.
 ///
 /// Several walks can go together, a bit each: a set is given again to one that has not had it.
 class UsesWalk {
@@ -69,9 +83,14 @@ public:
     std::vector<QueryEdge> uses_of(std::uint32_t node, std::uint64_t walks = 1);
 
 private:
+    /// Adds to `out` the edges of those `sets` that `walks` have not had.
+    void put_back(const std::vector<std::uint32_t>& sets, std::uint64_t walks,
+                  std::vector<QueryEdge>& out);
+
     const IndexSnapshot& snap_;
     Constructors constructors_;
-    std::vector<std::uint64_t> given_; // by set, to which walks
+    std::vector<std::uint64_t> given_;                         // by set, to which walks
+    std::unordered_map<std::uint32_t, std::uint64_t> through_; // the same by overridden method
 };
 
 /// Where code makes an instance of the types above: the uses of a constructor that do not

@@ -9,16 +9,17 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/locals.hpp"
-#include "analysis/parse/ts_handles.hpp"
+#include "engine/index/read_places.hpp"
+#include "index/syntax_answers.hpp"
+#include "index/syntax_text.hpp"
 
 #include <cstdint>
-#include <deque>
+#include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace ulsp::indexer {
 
@@ -30,109 +31,88 @@ bool whole_word(std::string_view text, std::size_t begin, std::size_t end) noexc
 /// Whether `text` has `name = await import(...)` or `name = require(...)`.
 bool holds_module(std::string_view text, std::string_view name);
 
-struct NamePlace {
-    enum class Kind : std::uint8_t {
-        /// In a comment, in the prose of a string, or the language's own keyword.
-        text,
-        /// A string that is the name, or a dotted path ending in it: `"app.tasks.run"`.
-        quoted,
-        /// Another name that only contains this one: `my-run`, `run?`.
-        other_name,
-        /// A parameter or variable a function around it declares.
-        local,
-        /// `x.run`, `x->run`: `receiver` is what `x` is.
-        member,
-        /// `x::run`.
-        path,
-        /// `{ run: 1 }`, `.run = 1`, `<run>`: a member with no receiver to read.
-        key,
-        /// Any other code, and code no tree describes (a macro's body).
-        plain,
-    };
+/// What is called where `name` is the label of an argument, `Till` of `Till(run = 1)`;
+/// "new" where it goes unsaid. Nothing for any other place. Kotlin, C#, PHP: the names of
+/// Swift's and Ruby's labels are nodes of their own, and Python's are references.
+std::optional<std::string_view> labelled_call(std::string_view text, TSNode name);
 
-    Kind kind = Kind::plain;
-    /// What stands before the accessor (`member`, `path`), as written, when it
-    /// is a chain of names; `?` for any other expression.
-    std::string_view receiver;
-    /// A shorthand (`{ run }`, `const { run } = x`): a plain name and a key in one.
-    bool shorthand = false;
-    /// A shorthand that takes a value apart (`const { run } = x`), not one that builds it.
-    bool pattern = false;
-    /// Where the variable of a `local` is declared.
-    std::uint32_t declared = 0;
-    /// Beside a module the statement loads: `const { run } = await import('./run')`,
-    /// `import('./run').then((m) => m.run())`.
-    bool loaded = false;
-    /// The language around it: a template's script, not the template. Null when no
-    /// tree describes the place.
-    const analysis::parse::Language* language = nullptr;
-};
+/// The calls whose labels are the fields of an object they are given, or ask for:
+/// `replace(till, run=3)`, `till.copy(run = 3)`, `rows.filter(run=3)`.
+bool sets_fields(std::string_view called);
 
-/// One file's text read as syntax. Parses on construction, embedded languages
-/// (a Vue file's script) when a name lies in one. Borrows `text`, `facts` and
-/// the languages.
+/// What the syntax of one file's text says of places in it: known from `places`, or read from
+/// its tree, which is parsed for the first question that is not. Borrows all it is given.
 class NameSyntax {
 public:
-    NameSyntax(const analysis::parse::Language& language,
+    /// `path` holds `text`, `content` is its hash, and `facts` are the text's.
+    NameSyntax(ReadPlaces& places, std::string_view path, const analysis::parse::Language& language,
                const analysis::parse::LanguageRegistry& languages, std::string_view text,
-               const analysis::extract::FileFacts& facts, std::stop_token stop);
+               const core::Hash128& content, const analysis::extract::FileFacts& facts,
+               std::stop_token stop);
     ~NameSyntax() = default;
     NameSyntax(const NameSyntax&) = delete;
     NameSyntax& operator=(const NameSyntax&) = delete;
     NameSyntax(NameSyntax&&) = delete;
     NameSyntax& operator=(NameSyntax&&) = delete;
 
+    /// Something is known of the place that begins at `begin`.
+    bool knows(std::uint32_t begin) const { return answers_->knows(begin); }
+
     /// The place of the name spelled at bytes [begin, end).
-    NamePlace at(std::uint32_t begin, std::uint32_t end) {
-        Tree* tree = covering(begin);
-        NamePlace place = tree == nullptr ? NamePlace{} : read(*tree, begin, end);
-        place.language = tree == nullptr ? nullptr : tree->language;
-        place.loaded = (place.shorthand || place.kind == NamePlace::Kind::key ||
-                        place.kind == NamePlace::Kind::member) &&
-                       beside_import(*tree, begin, end);
-        return place;
-    }
+    NamePlace at(std::uint32_t begin, std::uint32_t end);
+
+    SyntaxNode node(std::uint32_t begin, std::uint32_t end);
+
+    SyntaxAttribute attribute(std::uint32_t at);
 
     /// Some scope of the file, the file's own included, has a variable `name`.
     bool declares(std::string_view name);
 
-    /// A tree and a scope of it; every file scope of one language is one, a page's scripts
-    /// share it.
-    using Scope = std::pair<const void*, std::uint32_t>;
-
     /// The scope that has the definition at bytes [begin, end), not one it opens itself;
     /// nothing where no tree describes it.
-    std::optional<Scope> scope_of(std::uint32_t begin, std::uint32_t end);
+    std::optional<SyntaxScope> scope_of(std::uint32_t begin, std::uint32_t end);
 
     /// The other name the value spelled at bytes [begin, end) is exported by there:
     /// `default` for the module's own value, nothing where it is not or by its own name.
     std::optional<std::string> exported_as(std::uint32_t begin, std::uint32_t end);
 
 private:
-    /// One language's tree over the text, and its local scopes once asked for.
-    struct Tree {
-        const analysis::parse::Language* language = nullptr;
-        analysis::parse::TreeHandle tree;
-        /// The host text it covers; empty: all of it.
-        std::vector<TSRange> ranges;
-        std::optional<analysis::parse::LocalsIndex> locals;
-        bool asked = false;
-    };
+    using Tree = SyntaxText::Tree;
+    using Question = SyntaxAnswers::Question;
 
-    void embed();
-    NamePlace read(Tree& tree, std::uint32_t begin, std::uint32_t end);
+    /// What is known to `question`, else what `read` says, known from then on.
+    template <class Read>
+    auto said(const Question& question, const Read& read) -> decltype(read());
+
+    /// The text parsed, once for each of these.
+    const SyntaxText& parsed();
+
+    NamePlace read_place(std::uint32_t begin, std::uint32_t end);
+    SyntaxNode read_node(std::uint32_t begin, std::uint32_t end);
+    SyntaxAttribute read_attribute(std::uint32_t at);
+    std::optional<SyntaxScope> read_scope(std::uint32_t begin, std::uint32_t end);
+    std::optional<std::string> read_export(std::uint32_t begin, std::uint32_t end);
+
+    NamePlace read(const Tree& tree, std::uint32_t begin, std::uint32_t end);
+    /// What `name` is in a string that the language reads it from: `println!("{LIMIT}")`,
+    /// `__all__ = ["run"]`. Nothing for any other.
+    std::optional<NamePlace> read_by_a_string(const Tree& tree, TSNode node, std::uint32_t begin,
+                                              std::string_view name);
     bool beside_import(const Tree& tree, std::uint32_t begin, std::uint32_t end) const;
-    Tree* covering(std::uint32_t offset);
-    const analysis::parse::LocalsIndex* locals(Tree& tree);
+    const Tree* covering(std::uint32_t offset);
+    const analysis::parse::LocalsIndex* locals(const Tree& tree);
     /// Where the variable `node` names is declared, nullopt when it names none.
-    std::optional<std::uint32_t> local(Tree& tree, TSNode node);
+    std::optional<std::uint32_t> local(const Tree& tree, TSNode node);
 
+    ReadPlaces& places_;
+    const analysis::parse::Language& language_;
     const analysis::parse::LanguageRegistry& languages_;
     std::string_view text_;
+    core::Hash128 content_;
     const analysis::extract::FileFacts& facts_;
     std::stop_token stop_;
-    std::deque<Tree> trees_; // the file's own first
-    bool embedded_ = false;
+    std::shared_ptr<SyntaxAnswers> answers_;
+    std::shared_ptr<const SyntaxText> text_read_; // null until something is not known
 };
 
 } // namespace ulsp::indexer

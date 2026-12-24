@@ -54,6 +54,7 @@ def module Shop.Catalog @4:1-98:1 name@4:11-4:23 sig="namespace Shop.Catalog;"
 ref type Item @6:27-6:31 in=Shop.Catalog.Sold
 ref decorate Table @15:2-15:7 in=Shop.Catalog.Item
 ref inherit Entity @16:42-16:48 in=Shop.Catalog.Item
+ref call super @16:48-16:49 in=Shop.Catalog.Item recv=?super/1
 ref inherit IStore @18:22-18:28 in=Shop.Catalog.Store
 ref type Item @18:29-18:33 in=Shop.Catalog.Store
 ref inherit IAudited @18:49-18:57 in=Shop.Catalog.Store recv=Shop.Catalog
@@ -136,6 +137,7 @@ Catalog.cs:Shop.Catalog.Store -extends[resolved]-> Catalog.cs:Shop.Catalog.IStor
 Catalog.cs:Shop.Catalog.Store -references[resolved]-> Catalog.cs:Shop.Catalog.Item
 Catalog.cs:Shop.Catalog.Store.Cast -references[resolved]-> Catalog.cs:Shop.Catalog.Entity
 Catalog.cs:Shop.Catalog.Store.Cast -references[resolved]-> Catalog.cs:Shop.Catalog.Item
+Catalog.cs:Shop.Catalog.Store.Find -overrides[resolved]-> Catalog.cs:Shop.Catalog.IStore.Find
 Catalog.cs:Shop.Catalog.Store.Find -reads[resolved]-> Catalog.cs:Shop.Catalog.Store._items
 Catalog.cs:Shop.Catalog.Store.Find -references[resolved]-> Catalog.cs:Shop.Catalog.Item
 Catalog.cs:Shop.Catalog.Store.Sold -references[resolved]-> Catalog.cs:Shop.Catalog.Sold

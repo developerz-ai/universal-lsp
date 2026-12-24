@@ -28,6 +28,7 @@ std::uint32_t Solver::add(Constraint constraint) {
     log_.push_back(constraint);
     wakeup_.state.push_back(State::done);
     wakeup_.parks.push_back(0);
+    doubts_.told.push_back(kNoId);
     if (exhausted_) {
         return index;
     }
@@ -233,7 +234,7 @@ void Solver::watch_term(TermId t, std::uint32_t index, bool shape_only) {
 }
 
 void Solver::wake(Wakeup::Watchers& watchers) {
-    for (const auto [index, park] : watchers) {
+    for (const auto& [index, park] : watchers) {
         if (wakeup_.parks[index] != park) {
             continue; // parked again since, on what it watches now
         }

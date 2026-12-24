@@ -12,6 +12,9 @@ shop/app.py:main -references[resolved]-> shop/store.py:Store
 shop/repo.py -imports[resolved]-> shop/store.py
 shop/repo.py:Repo.__init__ -calls[resolved]-> shop/store.py:Cache
 shop/repo.py:Repo.__init__ -references[resolved]-> shop/store.py:Store
+shop/repo.py:Repo.__init__ -writes[resolved]-> shop/repo.py:Repo.cache
+shop/repo.py:Repo.__init__ -writes[resolved]-> shop/repo.py:Repo.store
+shop/repo.py:Repo.find -reads[resolved]-> shop/repo.py:Repo.store
 shop/repo.py:Repo.find -references[resolved]-> shop/store.py:Store
 shop/repo.py:make_repo -calls[resolved]-> shop/repo.py:Repo
 shop/repo.py:make_repo -calls[resolved]-> shop/store.py:Store

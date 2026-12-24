@@ -254,7 +254,12 @@ TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
     EXPECT_FALSE(back->decoded()) << "a surface is not the facts";
     EXPECT_EQ(&back->surface(), &surface) << "decoded once";
     EXPECT_EQ(surface.language, want.language);
-    EXPECT_EQ(surface.strings, want.strings);
+    // Its text is what its columns name (FactsCodec.ASurfaceKeepsTheTextItNamesAndNoOther).
+    for (std::size_t d = 0; d < defs; ++d) {
+        EXPECT_EQ(surface.str(surface.defs.name[d]), want.str(want.defs.name[d]));
+        EXPECT_EQ(surface.str(surface.defs.qualified_name[d]),
+                  want.str(want.defs.qualified_name[d]));
+    }
     EXPECT_EQ(surface.defs.kind, want.defs.kind);
     EXPECT_EQ(surface.defs.parent, want.defs.parent);
     EXPECT_EQ(surface.defs.range.size(), defs);
@@ -274,6 +279,7 @@ TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
     EXPECT_EQ(surface.refs.mixin.size(), inherits);
 
     const auto full = back->full();
+    EXPECT_EQ(full->strings, want.strings);
     EXPECT_EQ(full->refs.context, want.refs.context);
     EXPECT_EQ(full->refs.enclosing, want.refs.enclosing);
     EXPECT_EQ(full->literals.label.size(), want.literals.label.size());
@@ -363,7 +369,7 @@ TEST(EngineFactsCodec, JavaStaticSignaturesSurviveCheckpointEncoding) {
     const auto defs = facts.value().defs.size();
     const indexer::Extracted ex(analysis::extract::facts_key(*java, text), std::move(facts).value(),
                                 std::vector<indexer::DefDigest>(defs));
-    const auto& signatures = ex.facts().defs.static_parameters;
+    const auto& signatures = ex.facts().defs.parameters;
     ASSERT_EQ(
         std::ranges::count_if(signatures, [&](auto s) { return ex.facts().str(s) == "(int)"; }), 1);
     cache::ByteWriter writer;
@@ -373,9 +379,9 @@ TEST(EngineFactsCodec, JavaStaticSignaturesSurviveCheckpointEncoding) {
     const auto restored = cache::decode_extracted(reader, bytes);
     EXPECT_TRUE(reader.done());
     const auto& surface = restored->surface();
-    ASSERT_EQ(surface.defs.static_parameters.size(), signatures.size());
+    ASSERT_EQ(surface.defs.parameters.size(), signatures.size());
     for (std::uint32_t row = 0; row < signatures.size(); ++row) {
-        EXPECT_EQ(surface.static_parameters(row), ex.facts().static_parameters(row));
+        EXPECT_EQ(surface.parameters_of(row), ex.facts().parameters_of(row));
     }
 }
 

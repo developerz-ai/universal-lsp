@@ -9,6 +9,7 @@
 #include <asio/post.hpp>
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -20,6 +21,22 @@ using namespace ulsp;
 
 std::string throws() {
     throw core::InvariantError("test", "no answer", "none");
+}
+
+// What a person reads has units; what a program reads (`--json`) has the plain numbers.
+TEST(EngineDaemonControlAnswer, ThePageOfNumbersIsForAPerson) {
+    const daemon::detail::Stats stats{
+        {"pid", std::int64_t{2'663'110}},          {"anon_rss", std::int64_t{249'856}},
+        {"mapped_rss", std::int64_t{3} << 29},     {"context_switches", std::int64_t{46'217}},
+        {"idle_exit_ms", std::int64_t{1'800'000}}, {"at_rest", false}};
+    EXPECT_EQ(daemon::detail::stats_text(stats),
+              "pid: 2663110\nanon_rss: 244.0 KiB\nmapped_rss: 1.5 GiB\n"
+              "context_switches: 46,217\nidle_exit: 30m\nat_rest: false\n");
+    EXPECT_EQ(daemon::detail::stats_text({{"idle_exit_ms", std::int64_t{0}}}),
+              "idle_exit: never\n");
+    EXPECT_EQ(daemon::detail::stats_json(stats),
+              R"({"pid":2663110,"anon_rss":249856,"mapped_rss":1610612736,)"
+              R"("context_switches":46217,"idle_exit_ms":1800000,"at_rest":false})");
 }
 
 TEST(EngineDaemonHandlerFailure, TheOtherHandlersStillRun) {

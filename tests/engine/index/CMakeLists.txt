@@ -39,6 +39,13 @@ ulsp_add_test(engine_damaged_cache_test
     LABELS  concurrency)
 target_compile_definitions(engine_damaged_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+# An index killed before its first checkpoint (docs/engine/cache.md).
+ulsp_add_test(engine_facts_parts_test
+    SOURCES facts_parts_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_facts_parts_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
 # Cache hygiene: whose directory is whose, the last-use stamp and the sweep
 # (docs/engine/cache.md).
 ulsp_add_test(engine_cache_usage_test
@@ -151,16 +158,27 @@ target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE
 ulsp_add_test(engine_changed_seeds_test
     SOURCES changed_seeds_test.cpp
     LINK    ulsp::index)
+target_include_directories(engine_changed_seeds_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 ulsp_add_test(engine_name_uses_test
     LISTED_CASES
-    SOURCES name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
+    SOURCES name_guesses_test.cpp name_members_test.cpp
+        name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
+        open_uses_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
+        name_pages_test.cpp qualified_uses_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
+
+# What the syntax said of places, which requests share.
+ulsp_add_test(engine_read_places_test
+    SOURCES read_places_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_include_directories(engine_read_places_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # Exports (JSONL, GraphML, SCIP) and piped-in history (co-change, blame, profiles).
 ulsp_add_test(engine_exports_history_test

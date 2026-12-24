@@ -9,7 +9,7 @@
   "@function" @context
   (name) @name) @item
 
-(placeholder (name) @name) @item
+(placeholder (placeholder_selector (placeholder_name) @name)) @item
 
 (stylesheet (declaration (variable_name) @name) @item)
 

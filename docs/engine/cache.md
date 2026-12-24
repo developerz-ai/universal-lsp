@@ -163,6 +163,32 @@ encoded. Pinned by `engine_cache_test.CacheTest.ACrashAtEveryCheckpointStep…` 
 `engine_pack_store_test` and `engine_read_model_test`.
 No WAL: the source tree is the log.
 
+### Before the first checkpoint
+
+A checkpoint comes when an index is done, so a first `ulsp init` that a time limit cut left
+nothing, and the next one was cut at the same place. Extraction is nine tenths of a cold index
+and content-addressed, so it is durable as it goes (`cache::FactsParts`,
+`engine/cache/facts_parts.hpp`): a batch of more than 256 files writes a facts segment for each
+512 files extracted, or 4 MiB of parsed source, and one for the rest when all are read. These are
+`facts-<seq>.ulf` like any other, and no index names them yet.
+
+- **Nobody kills it:** the checkpoint names them, and writes no fact a second time. The work is
+  the same, on the extraction's threads instead of one at the end.
+- **Something does:** the next index that has a large batch to extract, also one that has a
+  checkpoint (a branch switch, cut), reads the segments its index does not name
+  (`WorkspaceIndex::take_up_parts`), and parses the files whose content and extractor version are
+  in none. A kill costs the files since the last part, and the commit if it came to that:
+  resolving starts over, it is not stored in parts.
+- **Never a wrong answer:** a segment no index vouches for is used whole or not at all. Its
+  checksums must be right, and every entry is decoded once before any is used; the next
+  checkpoint removes the others. A write that was cut has another name (`.tmp`).
+  `ulsp index --rebuild`, and an index that has discarded its cache, take nothing from one.
+- **A disk that refuses a part** costs the parts, with a line in the log; the checkpoint says
+  what is wrong.
+
+Pinned by `engine_facts_parts_test`, with a kill at each step of a part (`part`, `write`,
+`write-half`, `fsync`, `rename`).
+
 ## Warm start
 
 1. Open: map `index.ulix` and every pack it names (a concurrent cleanup can no longer
@@ -209,6 +235,7 @@ written again: readers need no lock.
 | resolutions or node end unusable                                        | answers still served; integration re-resolves all                                                                                                                                                                                   |
 | checkpoint of another root                                              | not used                                                                                                                                                                                                                            |
 | a language's extractor version changed (grammar, rules, plugin, engine) | only that language's files re-extract                                                                                                                                                                                               |
+| a facts segment no index names, damaged or not decodable                | left alone: its files are parsed                                                                                                                                                                                                    |
 | facts missing from an overlay base                                      | the workspace re-integrates; only those files re-parse                                                                                                                                                                              |
 
 ## Overlay

@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <tuple>
@@ -279,18 +281,12 @@ std::vector<TSRange> within(std::span<const TSRange> ranges, std::span<const TSR
     return out;
 }
 
-struct Guest {
-    const parse::Language* language;
-    std::vector<TSRange> ranges; // what its parser reads
-    std::vector<TSRange> own;    // what it paints
-};
-
 // Two injections may claim the same text: the first keeps it.
-void share_out(std::vector<Guest>& guests) {
-    std::vector<std::pair<TSRange, Guest*>> claims;
-    for (Guest& guest : guests) {
-        for (const TSRange& range : guest.ranges) {
-            claims.emplace_back(range, &guest);
+void share_out(std::span<const std::unique_ptr<HighlightScan::Guest>> guests) {
+    std::vector<std::pair<TSRange, HighlightScan::Guest*>> claims;
+    for (const auto& guest : guests) {
+        for (const TSRange& range : guest->ranges()) {
+            claims.emplace_back(range, guest.get());
         }
     }
     std::ranges::stable_sort(claims, {}, [](const auto& c) { return c.first.start_byte; });
@@ -298,7 +294,7 @@ void share_out(std::vector<Guest>& guests) {
     for (auto& [range, guest] : claims) {
         range.start_byte = std::max(range.start_byte, covered);
         if (range.start_byte < range.end_byte) {
-            guest->own.push_back(range);
+            guest->add_own(range);
             covered = range.end_byte;
         }
     }
@@ -317,31 +313,18 @@ std::vector<Highlight> highlight_tree(HighlightRequest request, const parse::Lan
     if (request.registry == nullptr || depth == kMaxInjectionDepth) {
         return out;
     }
-    std::vector<Guest> guests;
-    for (const auto& region : scan.injections(language, root, request.source, request.stop)) {
-        if (const auto* guest = request.registry->find_by_name(region.language_name)) {
-            guests.push_back({guest, within(region.ranges, around), {}});
-        }
-    }
-    share_out(guests);
     std::vector<Highlight> laid;
-    for (const Guest& guest : guests) {
-        if (guest.own.empty() || guest.own.back().end_byte <= request.from ||
-            guest.own.front().start_byte >= request.to) {
+    for (const auto& guest :
+         scan.guests(language, *request.registry, root, request.source, around, request.stop)) {
+        const auto own = guest->own();
+        if (own.empty() || own.back().end_byte <= request.from ||
+            own.front().start_byte >= request.to) {
             continue;
         }
-        const auto tree = parse::parse({.language = guest.language->ts_language(),
-                                        .bytes = request.source,
-                                        .old_tree = nullptr,
-                                        .included_ranges = guest.ranges},
-                                       request.stop);
-        if (!tree) {
-            throw core::Cancelled("lsp::highlight", "request cancelled", "none");
-        }
-        const auto inner =
-            highlight_tree(request, *guest.language, ts_tree_root_node(tree.value().get()),
-                           guest.ranges, depth + 1, HighlightScan{});
-        const auto painted = clipped(inner, guest.own, request.source);
+        const auto tree = guest->tree(request.source, request.stop);
+        const auto inner = highlight_tree(request, guest->language(), ts_tree_root_node(tree.get()),
+                                          guest->ranges(), depth + 1, guest->scan());
+        const auto painted = clipped(inner, own, request.source);
         laid.insert(laid.end(), painted.begin(), painted.end());
     }
     std::ranges::sort(laid, {}, &Highlight::begin);
@@ -386,21 +369,49 @@ const parse::LocalsIndex* HighlightScan::locals(const parse::Language& language,
     return locals_ ? &*locals_ : nullptr;
 }
 
-std::span<const parse::InjectionRegion>
-HighlightScan::injections(const parse::Language& language, TSNode root, std::string_view source,
-                          const std::stop_token& stop) const {
-    injections_once_.call([&] {
+HighlightScan::HighlightScan() = default;
+HighlightScan::~HighlightScan() = default;
+
+std::span<const std::unique_ptr<const HighlightScan::Guest>>
+HighlightScan::guests(const parse::Language& language, const parse::LanguageRegistry& registry,
+                      TSNode root, std::string_view source, std::span<const TSRange> around,
+                      const std::stop_token& stop) const {
+    guests_once_.call([&] {
         const auto queries = language.queries();
         if (queries.injections() == nullptr) {
             return;
         }
-        auto scan =
+        const auto scan =
             parse::find_injections(*queries.injections(), root, source,
                                    {.match_limit = kMatchLimit, .stop = stop, .locals = nullptr});
         check(scan.run);
-        injections_ = std::move(scan.regions);
+        std::vector<std::unique_ptr<Guest>> found;
+        for (const auto& region : scan.regions) {
+            if (const auto* guest = registry.find_by_name(region.language_name)) {
+                found.push_back(std::make_unique<Guest>(*guest, within(region.ranges, around)));
+            }
+        }
+        share_out(found);
+        guests_.assign(std::make_move_iterator(found.begin()),
+                       std::make_move_iterator(found.end()));
     });
-    return injections_;
+    return guests_;
+}
+
+parse::TreeHandle HighlightScan::Guest::tree(std::string_view source,
+                                             const std::stop_token& stop) const {
+    tree_once_.call([&] {
+        auto parsed = parse::parse({.language = language_->ts_language(),
+                                    .bytes = source,
+                                    .old_tree = nullptr,
+                                    .included_ranges = ranges_},
+                                   stop);
+        if (!parsed) {
+            throw core::Cancelled("lsp::highlight", "request cancelled", "none");
+        }
+        tree_ = std::move(parsed).value();
+    });
+    return parse::TreeHandle{ts_tree_copy(tree_.get())};
 }
 
 std::vector<Highlight> highlight(const HighlightRequest& request) {

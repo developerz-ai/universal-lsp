@@ -31,6 +31,19 @@ public:
         const NodeRule* annotation = nullptr;
     };
 
+    /// The names a Python node gives a value where no row says so (Generator::bound_names).
+    enum class Binds : std::uint8_t {
+        none,
+        /// `global api`, `nonlocal api`: whose the names are.
+        scope,
+        /// `import pkg.sub`, `from pkg import f as g`.
+        imports,
+        /// `case api:`, `case a | b:`, `case P(x=api):`: those that stand alone in it.
+        alone,
+        /// `*rest`, `case P() as p:`: the last.
+        last,
+    };
+
     /// Throws InvariantError for a null `language`.
     RuleIndex(TypeRules rules, const TSLanguage* language);
     // Holds pointers into its own rules: never copied, never moved.
@@ -48,6 +61,8 @@ public:
     const TSLanguage* language() const noexcept { return language_; }
 
     Rows rows(TSNode n) const;
+
+    Binds binds(TSNode n) const;
 
     /// Every row of node type `type`, in the order the plugin lists them.
     /// Inline, as field_id: both are read per node on the Tier 3 kernel.
@@ -87,6 +102,7 @@ private:
     StringMap<std::vector<const NodeRule*>> by_node_;
     /// Indexed by TSSymbol.
     std::vector<Rows> by_symbol_;
+    std::vector<Binds> binds_; // empty but for Python
     StringMap<TSFieldId> fields_;
     bool instance_parameters_ = false;
     bool property_parameters_ = false;

@@ -122,6 +122,10 @@ public:
     /// `request_stop()`, `TaskHandle::cancel()` included. Idempotent.
     void cancel();
 
+    /// Has every idle worker collect its own heap, soon after; a busy one does when it
+    /// goes idle.
+    void release_free_heaps();
+
     /// True on one of this lane's worker threads.
     bool owns_this_thread() const noexcept;
 
@@ -136,6 +140,8 @@ private:
     std::mutex mutex_;
     std::condition_variable_any ready_;
     bool stopping_ = false;
+    /// Bumped by `release_free_heaps`: a worker that has not seen this value collects.
+    std::uint64_t release_ = 0;
     std::deque<QueuedTask> fifo_;
     std::deque<QueuedTask> window_;
     std::vector<std::stop_source> running_;
@@ -161,6 +167,11 @@ public:
     }
 
     std::size_t size() const noexcept { return threads_; }
+
+    /// Has every worker give back the heap it holds free, idle ones too: what other threads
+    /// freed of a sleeping worker's heap stays resident until its own allocator runs
+    /// (core/heap.hpp). Returns at once.
+    void release_free_heaps() { lane_.release_free_heaps(); }
 
     /// True when called from one of this pool's workers.
     bool runs_on_this_thread() const noexcept { return lane_.owns_this_thread(); }

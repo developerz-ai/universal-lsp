@@ -204,13 +204,16 @@ TEST(Highlight, RangesOfOneTextShareWhatIsReadOfAllOfIt) {
     for (const auto& [id, source] :
          {std::pair<std::string_view, std::string>{
               "ruby", "def total(items)\n  sum = region\n  \"a#{sum}b\"\nend\n"},
-          {"erb", "<b id=\"c\"><%= count + 1 %></b><script>let a = `b${c}d`;</script>"}}) {
+          {"erb", "<b id=\"c\"><%= count + 1 %></b><script>let a = `b${c}d`;</script>"},
+          {"markdown", "# A `b` c\n\n```python\nx = f\"l{y}r\"\n```\n\n*d `e` f*\n"}}) {
         const auto& language = *LanguageRegistry::builtin().find(id);
         const auto tree = parsed(language, source);
         const TSNode root = ts_tree_root_node(tree.get());
+        const TSRange whole{{0, 0}, {UINT32_MAX, UINT32_MAX}, 0, UINT32_MAX};
         const lsp::HighlightScan scan;
         const auto* locals = scan.locals(language, root, source, {});
-        const auto injections = scan.injections(language, root, source, {});
+        const auto guests = scan.guests(language, LanguageRegistry::builtin(), root, source,
+                                        std::span(&whole, 1), {});
         for (std::uint32_t at = 0; at < source.size(); at += 5) {
             const auto alone = highlights(language, source, at, at + 12);
             const auto shared = highlights(language, source, at, at + 12, &scan);
@@ -220,7 +223,64 @@ TEST(Highlight, RangesOfOneTextShareWhatIsReadOfAllOfIt) {
             }
         }
         EXPECT_EQ(scan.locals(language, root, source, {}), locals);
-        EXPECT_EQ(scan.injections(language, root, source, {}).data(), injections.data());
+        EXPECT_EQ(scan.guests(language, LanguageRegistry::builtin(), root, source,
+                              std::span(&whole, 1), {})
+                      .data(),
+                  guests.data());
+    }
+}
+
+// An embedded text has one tree a version. A copy of a tree shares its nodes, a second
+// parse has nodes of its own.
+TEST(Highlight, AnEmbeddedTextIsParsedOnceAndEveryThreadGetsItsOwnTree) {
+    const std::string source = "<script>let a = 1;</script><style>b { c: d }</style>";
+    const auto& html = *LanguageRegistry::builtin().find("html");
+    const auto tree = parsed(html, source);
+    const TSRange whole{{0, 0}, {UINT32_MAX, UINT32_MAX}, 0, UINT32_MAX};
+    const lsp::HighlightScan scan;
+    const auto guests =
+        scan.guests(html, LanguageRegistry::builtin(), ts_tree_root_node(tree.get()), source,
+                    std::span(&whole, 1), {});
+    ASSERT_EQ(guests.size(), 2U);
+    for (const auto& guest : guests) {
+        const auto first = guest->tree(source, {});
+        const auto second = guest->tree(source, {});
+        EXPECT_NE(first.get(), second.get());
+        const TSNode a = ts_node_child(ts_tree_root_node(first.get()), 0);
+        const TSNode b = ts_node_child(ts_tree_root_node(second.get()), 0);
+        ASSERT_FALSE(ts_node_is_null(a));
+        EXPECT_EQ(a.id, b.id) << guest->language().id();
+    }
+}
+
+// The request that parses an embedded text may be cancelled: the next one parses it.
+TEST(Highlight, ACancelledRequestLeavesNoHalfReadText) {
+    std::string source = "<script>";
+    for (int i = 0; i < 200; ++i) {
+        source += "function f" + std::to_string(i) + "(a) { return a + 1; }\n";
+    }
+    source += "</script>";
+    const auto& html = *LanguageRegistry::builtin().find("html");
+    const lsp::HighlightScan scan;
+    const auto tree = parsed(html, source);
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    lsp::HighlightRequest request{.language = &html,
+                                  .registry = &LanguageRegistry::builtin(),
+                                  .root = ts_tree_root_node(tree.get()),
+                                  .source = source,
+                                  .from = 100,
+                                  .to = 400,
+                                  .stop = cancelled.get_token(),
+                                  .scan = &scan};
+    EXPECT_THROW((void)lsp::highlight(request), core::Cancelled);
+    request.stop = {};
+    const auto got = lsp::highlight(request);
+    const auto alone = highlights(html, source, 100, 400);
+    ASSERT_EQ(got.size(), alone.size());
+    ASSERT_GT(got.size(), 10U);
+    for (std::size_t i = 0; i < got.size(); ++i) {
+        EXPECT_EQ(shown(got[i], source), shown(alone[i], source));
     }
 }
 

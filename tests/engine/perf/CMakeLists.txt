@@ -21,10 +21,13 @@ if(ULSP_COUNT_STEPS)
         ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
     target_include_directories(engine_steps_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
     ulsp_count_steps(engine_steps_test ulsp_index src/index/symbol_diff.cpp src/lsp/highlight.cpp
-        src/index/callers.cpp src/index/impact.cpp src/index/name_places.cpp
-        src/index/name_subject.cpp src/index/name_types.cpp src/index/name_uses.cpp
-        src/index/name_verdict.cpp src/index/query_graph.cpp src/index/reference_sites.cpp
-        src/index/site_meanings.cpp src/index/symbol_parts.cpp
+        src/index/affected.cpp src/index/callers.cpp src/index/impact.cpp src/index/name_pages.cpp
+        src/index/name_places.cpp src/index/name_subject.cpp src/index/name_types.cpp
+        src/index/name_uses.cpp src/index/name_verdict.cpp src/index/open_uses.cpp
+        src/index/override_uses.cpp src/index/program_starts.cpp src/index/query_graph.cpp
+        src/index/reference_sites.cpp src/index/site_meanings.cpp src/index/sure_tests.cpp
+        src/index/symbol_parts.cpp src/index/name_answers.cpp src/index/name_syntax.cpp src/index/read_places.cpp
+        src/index/syntax_answers.cpp src/index/syntax_text.cpp src/index/test_files.cpp src/index/trace.cpp
         src/mcp/tools/explore_blast.cpp src/mcp/tools/explore_sites.cpp)
     ulsp_count_steps(engine_steps_test ulsp_analysis
         src/parse/injections.cpp src/parse/local_captures.cpp src/parse/locals.cpp

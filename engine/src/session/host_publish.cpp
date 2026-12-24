@@ -7,14 +7,45 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ulsp::session {
 
 void WorkspaceHost::doing(std::string what) {
     const std::scoped_lock lock(status_mutex_);
     backlog_.doing = std::move(what);
+}
+
+void WorkspaceHost::catch_up(const Looked& looked, std::size_t unwatched) {
+    doing(unwatched == 0 ? "reading what changed on disk"
+                         : "looking at " + std::to_string(unwatched) +
+                               (unwatched == 1 ? " directory" : " directories") +
+                               " without a watch (the watch limit is reached; `status` says how "
+                               "to raise it)");
+    loaded_->index->catch_up();
+    publish_status();
+    looked->store(true); // after it: whoever sees this set sees that count too
+}
+
+void WorkspaceHost::when_complete(const std::shared_ptr<const Listener>& then) {
+    const std::scoped_lock lock(status_mutex_);
+    std::erase_if(listeners_, [&](const auto& held) {
+        const auto listener = held.lock();
+        return listener == nullptr || listener == then; // a folder that comes again
+    });
+    listeners_.push_back(then);
+}
+
+std::string WorkspaceHost::config_problem() const {
+    const auto* ws = loaded_ && loaded_->index ? loaded_->index->workspace() : nullptr;
+    if (ws == nullptr) {
+        return {};
+    }
+    const auto& refused = ws->status().config_refused;
+    return refused ? refused->problem + " (fix: " + refused->fix + ")" : std::string();
 }
 
 WatchHealth WorkspaceHost::watch_health() const {
@@ -74,14 +105,35 @@ void WorkspaceHost::publish_status(std::string problem) {
         log(core::LogLevel::warn,
             "file watching is degraded, the index may lag the disk: " + next.watch.reason);
     }
-    const std::scoped_lock lock(status_mutex_);
-    next.root = status_.root;
-    next.cache_dir = status_.cache_dir;
-    next.problem = std::move(problem);
-    status_ = std::move(next);
-    backlog_ = std::move(behind);
-    if (snap) {
-        latest_ = std::move(snap);
+    if (problem.empty()) {
+        problem = config_problem();
+        if (!problem.empty() && problem != status_.problem) { // this thread alone writes it
+            log(core::LogLevel::warn, problem);
+        }
+    }
+    std::vector<std::shared_ptr<const Listener>> told;
+    {
+        const std::scoped_lock lock(status_mutex_);
+        // One who was cut short waits for this as for a first index.
+        if (next.complete &&
+            (cut_since_.exchange(false) || latest_ == nullptr || !status_.complete)) {
+            for (const auto& held : listeners_) {
+                told.push_back(held.lock());
+            }
+        }
+        next.root = status_.root;
+        next.cache_dir = status_.cache_dir;
+        next.problem = std::move(problem);
+        status_ = std::move(next);
+        backlog_ = std::move(behind);
+        if (snap) {
+            latest_ = std::move(snap);
+        }
+    }
+    for (const auto& listener : told) {
+        if (listener != nullptr) {
+            (*listener)();
+        }
     }
 }
 

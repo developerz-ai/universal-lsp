@@ -218,6 +218,27 @@ describe('bin/pr merge', () => {
     expect(called(fake.calls, 'pr merge')).toHaveLength(1);
   });
 
+  it('takes a cancelled check for what the run that cancelled it says, and for no more', async () => {
+    const title = (conclusion: string | null, minute: number, workflowName = 'PR title') => ({
+      ...run('Title', conclusion, conclusion === null ? 'in_progress' : 'completed'),
+      workflowName,
+      startedAt: `2026-01-01T00:0${minute}:00Z`,
+    });
+    const merged = async (...checks: unknown[]) => {
+      const fake = fakeGh(github({ checks: [...GREEN, ...checks] }));
+      const code = await merge(fake.deps, REPO, 7, { wait: false, timeoutMs: 0 });
+      return code === EXIT.ok || fake.out.at(-1);
+    };
+    expect(await merged(title('cancelled', 1), title('success', 2))).toBe(true);
+    expect(await merged(title('success', 2), title('cancelled', 1))).toBe(true);
+    const cancelled = 'NOT MERGING #7: check(s) failed: Title CANCELLED';
+    expect(await merged(title('cancelled', 1))).toBe(cancelled);
+    expect(await merged(title('success', 1), title('cancelled', 2))).toBe(cancelled);
+    expect(await merged(title('cancelled', 1), title('success', 2, 'Other'))).toBe(cancelled);
+    expect(await merged(title('failure', 1), title('success', 2))).toContain('Title FAILURE');
+    expect(await merged(title('cancelled', 1), title(null, 2))).toContain('still running');
+  });
+
   it('--wait stops at a failed check instead of waiting for CLEAN', async () => {
     const fake = fakeGh(github({ mergeState: 'BLOCKED', checks: [run('Unit', 'failure')] }));
     expect(await merge(fake.deps, REPO, 7, { wait: true, timeoutMs: 3_600_000 })).toBe(

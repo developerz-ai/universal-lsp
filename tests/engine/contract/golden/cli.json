@@ -340,7 +340,7 @@
     },
     {
       "name": "affected",
-      "summary": "the test files a change can break, one per line (CI test selection)",
+      "summary": "the test files to run for a change, one per line (CI test selection)",
       "usage": "ulsp affected [file...] [--stdin] [--diff <file>] [--depth <n>] [--limit <n>] [--root <dir>] [--json]",
       "operands": [
         {
@@ -376,9 +376,9 @@
         },
         {
           "name": "--depth",
-          "help": "at most this many hops away",
+          "help": "at most this many hops away (default: all of them)",
           "value": "<n>",
-          "default": "8",
+          "default": "",
           "min": 1,
           "max": 100,
           "choices": [],
@@ -422,7 +422,7 @@
           "repeatable": false
         }
       ],
-      "exit_1": "a changed file is not indexed (named on stderr); the tests of the others are printed",
+      "exit_1": "a test may be missing from the list, stderr says which: files changed since the last sync, a cut by --limit or --depth, a changed test that is not indexed",
       "mcp_tool": "",
       "examples": [
         "git diff main... | ulsp affected --diff -",

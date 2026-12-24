@@ -6,6 +6,7 @@ changed (1):
 - function log (src/log.ts:3) #c014ab
 
 risk: high (fan-in 1, public API yes, tests 0)
+unexplained: not looked for, for 1 changed name: `relations` lists the uses no edge explains
 
 tests (0):
 

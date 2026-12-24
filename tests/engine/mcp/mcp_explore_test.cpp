@@ -18,14 +18,21 @@ bool has(const ToolCall& r, std::string_view text) {
     return r.text.find(text) != std::string::npos;
 }
 
-/// `first` is in the answer, and before every `then`.
+/// Both are in the answer, `first` before every `then`.
 testing::AssertionResult leads(const ToolCall& r, std::string_view first, std::string_view then) {
     const auto at = r.text.find(first);
-    if (at == std::string::npos || at > r.text.find(then)) {
+    const auto other = r.text.find(then);
+    if (at == std::string::npos || other == std::string::npos || at > other) {
         return testing::AssertionFailure() << first << " does not come before " << then << " in\n"
                                            << r.text;
     }
     return testing::AssertionSuccess();
+}
+
+/// `first` is in the answer, and `other` is absent or later.
+testing::AssertionResult leads_or_stands_alone(const ToolCall& r, std::string_view first,
+                                               std::string_view other) {
+    return has(r, other) ? leads(r, first, other) : leads(r, first, "\nnext: ");
 }
 
 class EngineMcpExplore : public ulsp::test::McpFixture {
@@ -70,7 +77,11 @@ TEST_F(EngineMcpExplore, TheNameTwoWordsSpellComesFirst) {
         SCOPED_TRACE(query);
         const auto r = call("explore", R"({"query":")" + query + R"("})");
         EXPECT_TRUE(has(r, "status: ok")) << r.text;
-        EXPECT_TRUE(leads(r, "- `SessionManager` (app/session_manager.py:1)", "- `Request"));
+        EXPECT_TRUE(
+            leads(r, "- `SessionManager` (app/session_manager.py:1)", "**`app/request.py`**"));
+        // `Session Manager` names the fields `session` and `manager` too, the other three do not.
+        EXPECT_TRUE(leads_or_stands_alone(r, "- `SessionManager` (app/session_manager.py:1)",
+                                          "- `Request"));
         EXPECT_TRUE(has(r, "1\tclass SessionManager:")) << r.text;
     }
     EXPECT_TRUE(leads(call("explore", R"({"query":"worker pool"})"), "- `worker_pool` (",

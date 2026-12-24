@@ -1,20 +1,20 @@
 {
   "corpus": "django",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; footprint and settle p50 re-pinned from perf.yml runs 49022837405, 49023561605, 49028739890 and 49029612565 on perf/django-param-memory, 2026-12-12; cold_init_ms_per_mloc target raised to 10000 from runner spread (5418-9099 across perf.yml runs 49019987899, 49033824198, 49039033368, 49043307619); binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; warm_search_rss_mb re-pinned 77.4 -> 61.8 from perf.yml run 50600004457 on PR 353 (on main at 4abd16f3), 2026-12-20: first reading after #336, which merged with no perf run of its own, plus PR 353; binary_mb re-pinned 88.32 -> 93.13 from perf.yml run 50602269731 on PR 353: the same binary as ripgrep's, grown by #336",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; footprint and settle p50 re-pinned from perf.yml runs 49022837405, 49023561605, 49028739890 and 49029612565 on perf/django-param-memory, 2026-12-12; cold_init_ms_per_mloc target raised to 10000 from runner spread (5418-9099 across perf.yml runs 49019987899, 49033824198, 49039033368, 49043307619); binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; warm_search_rss_mb re-pinned 77.4 -> 61.8 from perf.yml run 50600004457 on PR 353 (on main at 4abd16f3), 2026-12-20: first reading after #336, which merged with no perf run of its own, plus PR 353; binary_mb re-pinned 88.32 -> 93.13 from perf.yml run 50602269731 on PR 353: the same binary as ripgrep's, grown by #336; binary_mb re-pinned 93.13 -> 98.84 from perf.yml run 51655226029 on PR 418, 2026-12-24: engine code since 0.7.0, plus HEEx at 30 KB; all rows but binary_mb re-pinned 2026-12-24, PR 418: wall-clock and RSS from the median of four perf.yml runs of its code (51629345905 twice, 51637726409, 51655226029), for the runners are of two kinds, 4828 and 5188 ms for a cold index on one, 3070 and 3450 on the other, and a pin from one run of either is red or loose by luck; relations_p99_ms, impact_p99_ms (1,000 symbols, chosen by their key) and live_anon from 51655226029, the only one with that code; targets raised for the slower kind: settle_p50_ms 30 -> 40 (32.7 and 32.2 there, 19.4 and 25.7 on the other), cold_init_ms_per_mloc 10000 -> 12000 (10572 there; 1.0 also does 1.46 times the work of 0.7.0)",
   "metrics": {
     "cache_mb": {
-      "value": 19.88,
+      "value": 19.43,
       "tolerance": 0.05,
       "better": "lower"
     },
     "cache_ratio": {
-      "value": 0.451,
+      "value": 0.441,
       "tolerance": 0.05,
       "better": "lower",
       "target": 0.5
     },
     "cache_growth_mb": {
-      "value": 4.67,
+      "value": 0.61,
       "tolerance": 0.5,
       "better": "lower"
     },
@@ -24,7 +24,7 @@
       "better": "lower"
     },
     "warm_search_rss_mb": {
-      "value": 61.8,
+      "value": 56.4,
       "tolerance": 0.15,
       "better": "lower"
     },
@@ -34,84 +34,84 @@
       "better": "lower"
     },
     "live_anon_mb": {
-      "value": 71.5,
+      "value": 72.3,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb_per_mloc": {
-      "value": 145.7,
+      "value": 147.3,
       "tolerance": 0.2,
       "better": "lower",
       "target": 150
     },
     "cold_init_ms": {
-      "value": 3011.2,
+      "value": 4138.8,
       "tolerance": 0.5,
       "better": "lower"
     },
     "noop_sync_ms": {
-      "value": 85.1,
+      "value": 53.85,
       "tolerance": 0.5,
       "better": "lower",
       "target": 200
     },
     "warm_search_ms": {
-      "value": 106.8,
+      "value": 70.75,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "warm_impact_ms": {
-      "value": 106.7,
+      "value": 64.1,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "edit_sync_ms": {
-      "value": 465.2,
+      "value": 510.5,
       "tolerance": 0.5,
       "better": "lower"
     },
     "settle_p50_ms": {
-      "value": 21.3,
+      "value": 28.9,
       "tolerance": 0.5,
       "better": "lower",
-      "target": 30
+      "target": 40
     },
     "binary_mb": {
-      "value": 93.13,
+      "value": 98.84,
       "tolerance": 0.05,
       "better": "lower"
     },
     "warm_open_ms": {
-      "value": 12.9,
+      "value": 10.08,
       "tolerance": 1,
       "better": "lower",
       "target": 250
     },
     "relations_p99_ms": {
-      "value": 3.94,
+      "value": 0.8,
       "tolerance": 2,
       "better": "lower",
       "target": 50
     },
     "impact_p99_ms": {
-      "value": 0.65,
+      "value": 5.01,
       "tolerance": 2,
       "better": "lower",
       "target": 50
     },
     "explore_p99_ms": {
-      "value": 26.8,
+      "value": 60.42,
       "tolerance": 2,
       "better": "lower",
       "target": 300
     },
     "cold_init_ms_per_mloc": {
-      "value": 6137,
+      "value": 8434,
       "tolerance": 0.5,
       "better": "lower",
-      "target": 10000
+      "target": 12000
     }
   }
 }

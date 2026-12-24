@@ -20,6 +20,11 @@ namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
+/// Files replaced before the pools' threads are woken to give their heaps back: a
+/// millisecond of work for each, against the parse of as many files. What sleeping threads
+/// hold for nobody is then at most what so many files take.
+constexpr std::uint64_t return_memory_after = 64;
+
 HostOptions checked(HostOptions options) {
     if (options.clock == nullptr || options.first_chunk == 0 ||
         options.max_chunk < options.first_chunk) {
@@ -82,20 +87,14 @@ void WorkspaceHost::log(core::LogLevel level, const std::string& message,
     }
 }
 
-void WorkspaceHost::catch_up(const Looked& looked) {
-    doing("reading what changed on disk");
-    loaded_->index->catch_up();
-    publish_status();
-    looked->store(true); // after it: whoever sees this set sees that count too
-}
-
 WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot,
                                                      const Looked& looked) {
+    const bool walks = !loaded_; // a load looks everywhere
     ensure_loaded();
     background_failed_ = false; // a request retries what the background gave up on
     if (first) {
         follow_lockfile();
-        catch_up(looked);
+        catch_up(looked, walks ? 0 : loaded_->index->look_at_unwatched());
     }
     auto& index = *loaded_->index;
     const auto is_bulk = [&] { return index.pending().size() > options_.integrate_all_below; };
@@ -118,6 +117,9 @@ WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot,
     }
     slot_.reset();
     publish_status();
+    if (const auto& refused = index.workspace()->status().config_refused) {
+        throw core::ConfigError("session::WorkspaceHost", refused->problem, refused->fix);
+    }
     return {index.snapshot(), false};
 }
 
@@ -283,6 +285,18 @@ void WorkspaceHost::close_index() {
     // index: the next one may not give the same number to another state.
     min_epoch_ = index.epoch() + (index.dirty() ? 1 : 0);
     loaded_->index.reset();
+    loaded_->returned.reset();
+}
+
+void WorkspaceHost::return_memory() {
+    const std::uint64_t replaced = loaded_->index->replaced();
+    if (const auto& last = loaded_->returned; last && replaced - *last < return_memory_after) {
+        return;
+    }
+    loaded_->returned = replaced;
+    loaded_->pool->release_free_heaps();
+    loaded_->bulk_pool->release_free_heaps();
+    core::release_thread_heap();
 }
 
 void WorkspaceHost::unload() {
@@ -400,12 +414,14 @@ bool WorkspaceHost::background_step() {
     }
     try {
         follow_lockfile();
+        return_memory();
         auto& index = *loaded_->index;
         doing("reading what changed on disk");
         index.pump_events(0ms);
         // Lost events or a new skip change no file: still news.
-        if (const auto now = status(); watch_health() != now.watch || !index.pending().empty() ||
-                                       index.pending().size() != now.files_pending) {
+        if (const auto now = status(); watch_health() != now.watch ||
+                                       config_problem() != now.problem ||
+                                       !index.pending().empty() || now.files_pending != 0) {
             publish_status(); // with files pending also what the next step works on
         } else {
             doing({});

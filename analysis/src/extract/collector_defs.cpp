@@ -5,16 +5,17 @@
 #include "analysis/parse/time_limit.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
+#include "constructors.hpp"
 #include "cpp_access.hpp"
 #include "cpp_regions.hpp"
 #include "def_attributes.hpp"
 #include "doc_comments.hpp"
 #include "engine/core/one_line.hpp"
 #include "interner.hpp"
-#include "java_parameters.hpp"
 #include "ruby_functions.hpp"
 #include "rust_attributes.hpp"
 #include "rust_macro_items.hpp"
+#include "signatures.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -91,7 +92,7 @@ void Collector::keep_defs(Rows& rows, bool c_family) {
             continue; // an include guard defines nothing anybody uses
         }
         // `attr_accessor :realm` defines `realm` and `realm=` on one name.
-        const auto key = span_key(d.name) | (d.setter ? std::uint64_t{1} << 63U : 0U);
+        const auto key = span_key(d.name) | (d.setter || d.assigned ? std::uint64_t{1} << 63U : 0U);
         const auto [it, inserted] =
             rows.by_name_span.try_emplace(key, static_cast<std::uint32_t>(rows.kept.size()));
         if (inserted) {
@@ -149,7 +150,7 @@ static void with_macros(Range& at, std::span<const parse::MacroSpan> macros,
             return; // nearly always, at once: the macro may be the whole file away
         }
         const auto lines = std::ranges::count(between, '\n');
-        if (lines > 1) {
+        if (lines > (macro.kind == parse::MacroSpan::Kind::word ? 1 : 0)) {
             return;
         }
         const auto line = source.substr(0, macro.begin).rfind('\n');
@@ -158,18 +159,6 @@ static void with_macros(Range& at, std::span<const parse::MacroSpan> macros,
         at.start_col =
             macro.begin - static_cast<std::uint32_t>(line == std::string_view::npos ? 0 : line + 1);
     }
-}
-
-/// The innermost `block` around a Rust item, below `owner` (its parent definition's
-/// node; null at the top): all that sees it. Empty for an item in no block.
-static Span rust_item_block(TSNode item, TSNode owner) {
-    for (auto up = parse::parent_of(item); !ts_node_is_null(up) && !ts_node_eq(up, owner);
-         up = parse::parent_of(up)) {
-        if (std::string_view(ts_node_type(up)) == "block") {
-            return {ts_node_start_byte(up), ts_node_end_byte(up)};
-        }
-    }
-    return {};
 }
 
 /// By owner, c_item_block() of what stands in each node asked through: of nested `#if`s, once each.
@@ -369,6 +358,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         auto head = head_attributes(d.node, d.name, source_, *d.rules);
         if (f.language == "cpp" && parent != kNone && owns_members(defs.kind[parent])) {
             head.visibility = access.of(d.node);
+            if (kind == DefKind::method) {
+                head.modifiers |= cpp_virtual(d.node, source_);
+            }
         }
         if (f.language == "ruby") {
             if (d.kind == DefKind::module) {
@@ -419,7 +411,8 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
-            defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+            const auto aliased = rust_aliased(d.node, source_);
+            defs.type.push_back(aliased.empty() ? StrRef{} : intern(aliased)); // else Tier 3's
             if (f.language == "rust" && rust_conditional(d.node, source_)) {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::conditional);
@@ -458,28 +451,27 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::receiver);
             }
-            defs.receiver.push_back(moved ? intern(*moved)
-                                    : ts_node_is_null(d.receiver)
-                                        ? StrRef{}
-                                        : intern(parse::node_text(d.receiver, source_)));
+            defs.receiver.push_back(
+                moved ? intern(*moved)
+                      : intern(receiver_of(f.language, d.node, d.receiver, source_)));
             const auto outer = parent == kNone ? TSNode{} : rows.def_nodes[parent];
             defs.block.push_back(f.language == "rust" ? rust_item_block(d.node, outer)
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : Span{});
-            if (f.language == "java") {
-                defs.static_parameters.push_back(
-                    d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0
-                        ? intern(java_static_parameters(d.node, source_))
-                        : StrRef{});
+            auto called = kind == DefKind::method ? parameters_of(f.language, d.node, source_)
+                                                  : std::string{};
+            if (called.empty()) {
+                called = arguments_told(f.language, d.node);
             }
+            defs.parameters.push_back(intern(called));
         };
         const auto first = static_cast<std::uint32_t>(defs.size());
         if (unnamed[i]) {
             // nothing: see `unnamed`
         } else if (d.member) {
             emit(d.qualifier_more);
-            if (first != defs.size() && parent != around) {
+            if (first != defs.size() && parent != around && !d.assigned) {
                 rows.member_rows.push_back(first);
             }
         } else if (d.targets) {

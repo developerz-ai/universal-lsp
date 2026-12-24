@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::types::detail {
@@ -21,6 +22,8 @@ struct Binding {
     /// Called, it may be something else of the same name: a function
     /// beside the class (Kotlin), its companion's `invoke`.
     bool overloaded = false;
+    /// Read, so in Doubts::handed.
+    bool handed = false;
 };
 
 struct Scope {
@@ -37,8 +40,17 @@ struct Scope {
     /// Python: a class hoisted unknown that binds its name last, keyed to
     /// its statement's byte: the name is that class from the statement on.
     StringMap<std::uint32_t> rebinds;
+    /// Names given a value before they are declared here: by `from lib import api` above
+    /// `api = Api()`, by a function that says `global api`.
+    FlatSet<std::string_view> elsewhere;
+    /// Python: the names it says are of a scope around it (`global`, `nonlocal`).
+    FlatSet<std::string_view> outer;
+    /// Where its own begin in Generator::variables_.
+    std::size_t variables = 0;
     /// The local names around it are not seen from inside.
     bool isolated = false;
+    /// A function's, with its parameters: its body is the next one.
+    bool function = false;
     /// A class's, holding its members' names.
     bool members = false;
     /// `self` is another object here: no member around it is meant.

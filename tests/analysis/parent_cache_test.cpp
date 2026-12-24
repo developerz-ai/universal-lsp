@@ -116,6 +116,26 @@ TEST(ParentCache, WithoutOneParentOfIsTsNodeParent) {
     EXPECT_TRUE(ts_node_eq(parse::parent_of(ts_node_child(root, 0)), root));
 }
 
+// Above the root is nothing, and nothing is above that: who asks for the parent of a parent need
+// not look between the two, however broken the text is.
+TEST(ParentCache, NothingHasNoParent) {
+    EXPECT_TRUE(ts_node_is_null(parse::parent_of(TSNode{})));
+    const parse::ParentCache cache;
+    EXPECT_TRUE(ts_node_is_null(parse::parent_of(TSNode{})));
+}
+
+// Found by fuzz_extract: `{.u` in a file so broken that nothing is around the list it is in.
+TEST(ParentCache, ADesignatorAtTheTopOfABrokenFileIsRead) {
+    for (const std::string_view text : {"{A{{<@K{.u\x01{\xff=?\xd5"
+                                        "f<le.{p{",
+                                        ".u{.=", "{.a"}) {
+        for (const std::string_view language : {"cpp", "c"}) {
+            EXPECT_TRUE(test::extract(language, text).defs.range.empty())
+                << language << ' ' << text;
+        }
+    }
+}
+
 TEST(ParentCache, OnePerThread) {
     const parse::ParentCache first;
     EXPECT_THROW(const parse::ParentCache second, ulsp::core::InvariantError);

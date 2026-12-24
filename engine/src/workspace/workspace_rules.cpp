@@ -1,5 +1,6 @@
 // The half of Workspace that knows what decides: git's ignore rules, git's index, and
-// what was left out because of them (docs/engine/config.md, "How a path is decided").
+// what was left out because of them (docs/engine/config.md, "How a path is decided");
+// and which directories no event will tell of.
 #include "engine/core/error.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/workspace/workspace.hpp"
@@ -91,15 +92,61 @@ bool Workspace::decides_otherwise(const TrackedFiles& before) const {
         if (rel.empty() || gone == added) {
             continue;
         }
-        if (config_.below_a_copy(path)) {
+        if (config_->below_a_copy(path)) {
             return true; // how much it holds counts
         }
         const bool indexed = table_.find(rel).has_value();
-        if (gone ? indexed : !indexed && !skipped_.contains(rel) && config_.wants_file(path)) {
+        if (gone ? indexed : !indexed && !skipped_.contains(rel) && config_->wants_file(path)) {
             return true;
         }
     }
     return false;
+}
+
+bool Workspace::follow_config() {
+    auto now = followed_.current();
+    status_.config_refused = followed_.refusal();
+    if (now == config_) {
+        return false;
+    }
+    config_ = std::move(now);
+    debouncer_.configure(config_->debounce());
+    settings_moved_ = true;
+    return true;
+}
+
+std::size_t Workspace::look_at_unwatched() {
+    for (const std::string& dir : unwatched_) {
+        debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);
+    }
+    return unwatched_.size();
+}
+
+void Workspace::forget_unwatched(std::string_view dir) {
+    auto it = unwatched_.lower_bound(dir);
+    while (it != unwatched_.end() && it->starts_with(dir)) {
+        it = unwatched_.erase(it);
+    }
+}
+
+void Workspace::follow_coverage() {
+    if (status_.watch_limit_reached == !unwatched_.empty()) {
+        return;
+    }
+    status_.watch_limit_reached = !unwatched_.empty();
+    if (status_.watch_limit_reached) {
+        next_degraded_rescan_ = clock_.now() + degraded_rescan_interval;
+        degrade("watch limit reached at '" + *unwatched_.begin() +
+                "' (raise fs.inotify.max_user_watches, or exclude directories in "
+                "ulsp.toml); rescanning every " +
+                std::to_string(degraded_rescan_interval.count()) + " s");
+        return;
+    }
+    next_degraded_rescan_.reset();
+    status_.degraded_reason = lost_events_;
+    if (lost_events_.empty()) {
+        status_.watch = WorkspaceStatus::Watch::ok;
+    }
 }
 
 void Workspace::note_left_out(std::string entry) {
@@ -127,7 +174,7 @@ LeftOutReport Workspace::left_out(const IsSource& is_source) const {
     for (const std::string& entry : left_out_) {
         const bool is_dir = entry.ends_with('/');
         const std::string git_path = prefix_ + entry.substr(0, entry.size() - (is_dir ? 1 : 0));
-        LeftOutRule rule = config_.left_out_rule(git_path, is_dir);
+        LeftOutRule rule = config_->left_out_rule(git_path, is_dir);
         const bool declared = !rule.attribute.empty();
         LeftOut& row = rows[declared ? rule.attribute : entry];
         // The repository chose both, and they are printed as ours.

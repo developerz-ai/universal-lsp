@@ -1,0 +1,148 @@
+// What says which of a base's methods one overrides (extract/signatures.hpp): its parameters
+// as spelled, C++'s words around its name, and the trait a Rust `impl` is of.
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+namespace m = extract::modifier;
+
+struct Case {
+    std::string method; // as written in its class
+    std::string parameters;
+};
+
+/// Defs::parameters of the one method of `text` called `f` (`F` in C#).
+std::string parameters(const std::string& language, const std::string& text) {
+    const auto facts = test::extract(language, text);
+    std::string out = "none";
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const auto name = facts.str(facts.defs.name[d]);
+        if ((name == "f" || name == "F") && facts.defs.kind[d] == extract::DefKind::method) {
+            EXPECT_EQ(out, "none") << text;
+            out = facts.parameters_of(d);
+        }
+    }
+    return out;
+}
+
+void expect(const std::string& language, const std::string& before, const std::string& after,
+            const std::vector<Case>& cases) {
+    for (const auto& [method, wanted] : cases) {
+        EXPECT_EQ(parameters(language, before + method + after), wanted) << language << method;
+    }
+}
+
+TEST(Signatures, JavaErasesTypeArguments) {
+    expect("java", "class A { ", " }",
+           {{"void f() {}", "()"},
+            {"public void f(int a, final List<String> b) {}", "(int,List)"},
+            {"void f(String... all) {}", "(String[])"},
+            {"static void f(java.util.Map.Entry e, byte[] b) {}", "(java.util.Map.Entry,byte[])"},
+            // Its `T` is another in every method.
+            {"<T> void f(T a) {}", ""}});
+}
+
+TEST(Signatures, CSharpKeepsWhatAnArgumentIsPassedBy) {
+    expect("csharp", "class A { ", " }",
+           {{"public void F() {}", "()"},
+            {"void F(int a, ref  string b, out Point c) {}", "(int,ref string,out Point)"},
+            {"void F(List< int > a, string b = \"x\") {}", "(List<int>,string)"},
+            {"void F(string a, params object[] rest) {}", "(string,object[])"}});
+}
+
+TEST(Signatures, KotlinAndSwift) {
+    expect("kotlin", "class A {\n    ", "\n}\n",
+           {{"fun f() {}", "()"},
+            {"fun f(a: Int, b: List<String> ) {}", "(Int,List<String>)"},
+            {"fun f(vararg all: String, last: Int) {}", "(vararg String,Int)"}});
+    expect("swift", "class A {\n    ", "\n}\n",
+           {{"func f() {}", "()"},
+            {"func f(a: Int, to b: String, _ c: [Int]) {}", "(a:Int,to:String,_:[Int])"}});
+}
+
+TEST(Signatures, GoKeepsTheResults) {
+    expect("go", "package p\n\ntype T struct{}\n\n", "\n",
+           {{"func (t T) f() {}", "()()"},
+            {"func (t *T) f(a, b int, c ...string) error { return nil }",
+             "(int,int,...string)(error)"},
+            {"func (t T) f(chan int, map[string] bool) (n int, err error) { return }",
+             "(chan int,map[string]bool)(int,error)"}});
+    EXPECT_EQ(parameters("go", "package p\n\ntype I interface {\n\tf(x int) (string, error)\n}\n"),
+              "(int)(string,error)");
+}
+
+TEST(Signatures, RustSaysHowAValueIsTaken) {
+    expect("rust", "struct T;\nimpl T {\n    ", "\n}\n",
+           {{"fn f() {}", "()"},
+            {"fn f(n: u32) {}", "()"},
+            {"fn f(self) {}", "(self)"},
+            {"fn f(mut self, n: u32) {}", "(self)"},
+            {"fn f(&self) {}", "(&self)"},
+            {"fn f(&'a self) {}", "(&self)"},
+            {"fn f(&mut self) {}", "(&mut self)"},
+            {"fn f(self: Box<Self>) {}", ""}});
+}
+
+// Only a method that every value of the type has is told: another may have a trait's.
+TEST(Signatures, RustSaysNothingOfAnImplForSomeValues) {
+    const auto of = [](const std::string& impl) {
+        return parameters("rust", "struct S<T>(T);\n" + impl + " {\n    fn f(&self) {}\n}\n");
+    };
+    EXPECT_EQ(of("impl<T> S<T>"), "(&self)");
+    EXPECT_EQ(of("impl S<u8>"), "");
+    EXPECT_EQ(of("impl<T: Copy> S<T>"), "");
+    EXPECT_EQ(of("impl<T> S<T> where T: Copy"), "");
+    EXPECT_EQ(of("impl<T: Copy> Load for S<T>"), "(&self)"); // a trait's says how it is taken
+}
+
+TEST(Signatures, ARustItemNamesTheTraitItsImplIsOf) {
+    const auto on = [](const std::string& impl) {
+        const auto facts =
+            test::extract("rust", "struct S;\n" + impl + " {\n    fn f(&self) {}\n}\n");
+        const auto at = test::find_def(facts, "S::f");
+        return at == extract::kNone ? "no S::f" : std::string(facts.receiver_of(at));
+    };
+    EXPECT_EQ(on("impl Load for S"), "Load");
+    EXPECT_EQ(on("impl crate::io::Load<u8> for S"), "crate::io::Load");
+    EXPECT_EQ(on("impl S"), "");
+}
+
+TEST(Signatures, CppReadsTheWordsAroundTheName) {
+    const auto facts = test::extract("cpp", "struct B {\n"
+                                            "    virtual ~B() = default;\n"
+                                            "    virtual int plain(int);\n"
+                                            "    virtual int& ref() { static int n; return n; }\n"
+                                            "    int not_virtual() const;\n"
+                                            "};\n"
+                                            "struct D : B {\n"
+                                            "    int plain(int) override;\n"
+                                            "    int& ref() final { static int n; return n; }\n"
+                                            "    virtual void last() final;\n"
+                                            "};\n");
+    const auto of = [&](const std::string& name) {
+        const auto at = test::find_def(facts, name);
+        EXPECT_NE(at, extract::kNone) << name;
+        return at == extract::kNone ? 0U : unsigned{facts.defs.modifiers[at]};
+    };
+    EXPECT_EQ(of("B::plain"), unsigned{m::virtual_});
+    EXPECT_EQ(of("B::ref"), unsigned{m::virtual_});
+    EXPECT_EQ(of("B::not_virtual"), 0U);
+    EXPECT_EQ(of("D::plain"), unsigned{m::override_});
+    EXPECT_EQ(of("D::ref"), unsigned{m::override_} | unsigned{m::final_});
+    EXPECT_EQ(of("D::last"), unsigned{m::virtual_} | unsigned{m::final_});
+}
+
+TEST(Signatures, JavaSaysOverrideInAnAnnotation) {
+    const auto facts = test::extract("java", "class A { @Override public String toString() "
+                                             "{ return \"Override\"; } void own() {} }");
+    EXPECT_EQ(facts.defs.modifiers[test::find_def(facts, "A.toString")], m::override_);
+    EXPECT_EQ(facts.defs.modifiers[test::find_def(facts, "A.own")], 0);
+}
+
+} // namespace

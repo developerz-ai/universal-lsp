@@ -67,6 +67,12 @@ std::uint32_t seen_in(const extract::FileFacts& facts, std::uint32_t def);
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
+/// `def` of `r` is a constructor that has its class's name, and a use of the name as `context`
+/// is none of it: `Name` in `Name.get()` is the class. What runs one says so, and is asked of
+/// Constructors (constructors.hpp). A call by the name alone runs one in Dart and C++; in Java
+/// it is a method's that has the class's name too, which the facts do not tell from one.
+bool constructor_unmeant(const FileRecord& r, std::uint32_t def, extract::RefContext context);
+
 /// The same for a name C or C++ looks up in a scope. A function pointer or an
 /// object is called through; a macro is in no scope (CppLookup::macro).
 bool cpp_accepts(extract::RefContext context, extract::DefKind kind) noexcept;

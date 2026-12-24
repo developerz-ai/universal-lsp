@@ -128,15 +128,15 @@ TEST(FileFacts, CppNamespaceDirectivesAreNotFileIncludes) {
     const auto f = extract("cpp", source);
     ASSERT_EQ(f.imports.size(), 1U);
     EXPECT_EQ(f.str(f.imports.spec[0]), "algo_support.hpp");
-    ASSERT_EQ(f.namespace_directives.size(), 2U);
-    EXPECT_EQ(f.str(f.namespace_directives.name[0]), "graph_lite::internal");
-    const auto at = f.namespace_directives.statement[0];
-    const auto scope = f.namespace_directives.scope[0];
+    ASSERT_EQ(f.namespace_directives->size(), 2U);
+    EXPECT_EQ(f.str(f.namespace_directives->name[0]), "graph_lite::internal");
+    const auto at = f.namespace_directives->statement[0];
+    const auto scope = f.namespace_directives->scope[0];
     EXPECT_EQ(source.substr(at.begin, at.end - at.begin), "using namespace graph_lite::internal;");
     EXPECT_EQ(source.substr(scope.begin, scope.end - scope.begin),
               "{\nusing namespace graph_lite::internal;\nint rank(const Store& store);\n}");
-    EXPECT_EQ(f.str(f.namespace_directives.name[1]), "other");
-    EXPECT_LT(scope.end, f.namespace_directives.scope[1].begin);
+    EXPECT_EQ(f.str(f.namespace_directives->name[1]), "other");
+    EXPECT_LT(scope.end, f.namespace_directives->scope[1].begin);
 }
 
 TEST(FileFacts, CppNamespaceAliasesAreSeparateFromDirectives) {
@@ -148,19 +148,19 @@ TEST(FileFacts, CppNamespaceAliasesAreSeparateFromDirectives) {
                                         "}\nvoid after() {}\n";
     const auto f = extract("cpp", source);
     EXPECT_EQ(f.imports.size(), 0U);
-    ASSERT_EQ(f.namespace_directives.size(), 1U);
-    EXPECT_EQ(f.str(f.namespace_directives.name[0]), "fs");
-    ASSERT_EQ(f.namespace_aliases.size(), 1U);
-    EXPECT_EQ(f.str(f.namespace_aliases.name[0]), "fs");
-    EXPECT_EQ(f.str(f.namespace_aliases.target[0]), "lib");
-    const auto at = f.namespace_aliases.statement[0];
+    ASSERT_EQ(f.namespace_directives->size(), 1U);
+    EXPECT_EQ(f.str(f.namespace_directives->name[0]), "fs");
+    ASSERT_EQ(f.namespace_aliases->size(), 1U);
+    EXPECT_EQ(f.str(f.namespace_aliases->name[0]), "fs");
+    EXPECT_EQ(f.str(f.namespace_aliases->target[0]), "lib");
+    const auto at = f.namespace_aliases->statement[0];
     EXPECT_EQ(source.substr(at.begin, at.end - at.begin), "namespace fs = lib;");
-    const auto scope = f.namespace_aliases.scope[0];
+    const auto scope = f.namespace_aliases->scope[0];
     EXPECT_EQ(source.substr(scope.begin, scope.end - scope.begin),
               "{\nnamespace fs = lib;\nusing namespace fs;\nvoid run(const Store&) {}\n}");
     // Where the alias is visible: resolve_cpp_lookup_test.cpp,
     // CppAliasIsVisibleAfterItsDeclarationInItsScope.
-    EXPECT_EQ(f.namespace_aliases.scope_kind[0], extract::CppScope::space);
+    EXPECT_EQ(f.namespace_aliases->scope_kind[0], extract::CppScope::space);
 }
 
 // #212: what a using-declaration binds is decided by where it stands.
@@ -226,9 +226,9 @@ TEST(FileFacts, CppOtherUsingFormsAreNotUsingDeclarations) {
                                   "using /* comment */ enum lib::E;\n"
                                   "using Alias = lib::T;\n"
                                   "}\n");
-    ASSERT_EQ(f.namespace_directives.size(), 2U);
-    EXPECT_EQ(f.str(f.namespace_directives.name[0]), "lib");
-    EXPECT_EQ(f.str(f.namespace_directives.name[1]), "lib::nested");
+    ASSERT_EQ(f.namespace_directives->size(), 2U);
+    EXPECT_EQ(f.str(f.namespace_directives->name[0]), "lib");
+    EXPECT_EQ(f.str(f.namespace_directives->name[1]), "lib::nested");
     // `using enum` brings in the enumerators, never the name; an alias is a
     // hidden name, no using at all.
     ASSERT_EQ(f.cpp->usings.size(), 3U);
@@ -300,8 +300,8 @@ TEST(FileFacts, CppDeeplyNestedBlocksDoNotExhaustStack) {
     }
     source += "}\n";
     const auto f = extract("cpp", source);
-    ASSERT_EQ(f.namespace_aliases.size(), 1U);
-    EXPECT_EQ(f.str(f.namespace_aliases.name[0]), "fs");
+    ASSERT_EQ(f.namespace_aliases->size(), 1U);
+    EXPECT_EQ(f.str(f.namespace_aliases->name[0]), "fs");
 }
 
 TEST(FileFacts, QualifiesNestedDefinitionsAndLinksParents) {

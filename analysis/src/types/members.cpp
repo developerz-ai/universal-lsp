@@ -105,6 +105,9 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     case TermKind::var:
         return false;
     case TermKind::record: {
+        if (doubts_.open_members) {
+            doubts_.entries.push_back(index);
+        }
         const auto labels = store_.labels(obj);
         for (std::size_t i = 0; i < labels.size(); ++i) {
             if (labels[i] == c.member) {
@@ -287,17 +290,26 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
         return true; // a member nothing typed: unknown, never a shared variable
     }
     unify(c.b, instantiate_at(found, replace, 0), index);
+    doubts_.told[index] = found; // the copy says nothing of what the member rests on
     return true;
 }
 
 bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     const auto obj = subject(c.a);
     const Term term = store_.term(obj);
+    const auto written = [&](TermId to) {
+        doubts_.told[index] = to;
+        doubts_.open_member(to, term.kind == TermKind::table ? kNoId : real(term.name), c.member);
+        if (c.first != 0) {
+            declare_member(to); // Python `self.count: int = 0`
+        }
+    };
     // Member slots outlive any one function: level 0, never generalized.
     // A declared member (a TS field) takes values that flow into it; a Lua
     // class's instance field has one type, or none.
     auto slot = [&](FlatMap<Sym, TermId>& slots, bool declared) {
         if (const auto s = slots.find(c.member); s != slots.end()) {
+            written(s->second);
             if (declared) {
                 flows(c.b, s->second, index);
             } else {
@@ -308,6 +320,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
         const auto fresh = store_.fresh_var(0);
         slots.emplace(c.member, fresh);
         member_added(term.name, c.member);
+        written(fresh);
         unify(fresh, c.b, index);
     };
     switch (term.kind) {
@@ -316,10 +329,12 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     case TermKind::table: {
         auto& fields = tables_[term.name];
         if (const auto f = fields.find(c.member); f != fields.end()) {
+            written(f->second);
             unify(f->second, c.b, index); // a Lua field has one type, or none
             return true;
         }
         const auto fresh = store_.fresh_var(0);
+        written(fresh);
         tables_[term.name].emplace(c.member, fresh);
         field_added(term.name, c.member);
         unify(fresh, c.b, index);

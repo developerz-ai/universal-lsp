@@ -27,6 +27,21 @@ file, the line, the key and the fix, and the workspace does not open. A typo
 never silently means "index everything". Parser: `engine/src/workspace/toml_lite.cpp`;
 schema checks: `engine/src/workspace/config.cpp`.
 
+### Edited while it is open
+
+The next answer has it: a request, or without one the next batch of changes, reads the
+settings again before anything else (`workspace::FollowedConfig`), and what they decide
+differently is indexed, dropped or parsed in its other language. There is no command to run
+and nothing to restart. The same holds for `.gitattributes`.
+
+- **A mistake made then takes no answer away.** The settings from before stay in force,
+  `settle` fails naming the line and the fix, and `status` shows it as `problem:`. To open a
+  workspace, or to load one that was unloaded, the file has to be right.
+- **A document an editor has open** keeps the language it was opened with until it is saved
+  or opened again.
+- **`.ulsp/config.toml`** is in a directory nobody watches: without a request it waits for a
+  change elsewhere.
+
 ### Example
 
 ```toml
@@ -41,9 +56,6 @@ include = ["src/", "tools/*.py"]
 
 # When set, only files with one of these suffixes are indexed. Include the dot.
 extensions = [".c", ".h", ".py"]
-
-# Indexed, but their changes always take the background lane — even while open.
-deprioritize = ["src/generated/"]
 
 [languages]
 # Pattern = plugin id. Overrides detection by name and content; last match wins.
@@ -62,7 +74,6 @@ max_wait = "10s"     # never wait longer than this from a batch's first event
 | `index.exclude`         | array of strings | `[]`     | `!` allowed; empty strings and comments are not            |
 | `index.include`         | array of strings | `[]`     | positive patterns only                                     |
 | `index.extensions`      | array of strings | `[]`     | each starts with `.`, no `/`                               |
-| `index.deprioritize`    | array of strings | `[]`     | positive patterns only                                     |
 | `languages.<glob>`      | string           | none     | lowercase id: `[a-z0-9_+-]+`                               |
 | `watch.quiet`           | duration         | `2500ms` | `1ms` to `1m`; at most `max_wait` when only that is set    |
 | `watch.max_wait`        | duration         | `10s`    | `1ms` to `1m`, no less than `quiet`                        |
@@ -167,8 +178,9 @@ left out of the index (a line under [index] in ulsp.toml brings one back):
 answer misses. `exclude = ["/vendor/"]`, without the `!`, says you know: it stays out and is
 no longer mentioned. What git ignores and does not track is not listed.
 
-The line re-includes that directory whole: a `.gitattributes` line about files in it no
-longer counts, while git's ignore rules and the names above still do. Re-included vendored
+The line decides for that directory (step 1 above), whatever its name and size, and a
+`.gitattributes` line about files in it no longer counts. What is inside is still judged by
+git's ignore rules and the names above: a `node_modules/` in it stays out. Re-included vendored
 trees rank below the user's own code in search and explore (`analysis::index::path_flags`).
 
 #### `.git/index`

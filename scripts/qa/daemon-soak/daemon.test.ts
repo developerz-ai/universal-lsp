@@ -19,7 +19,7 @@ workspaces: 2
 - root: /tmp/s/repos/r1
   state: evicted
   cache_role: none
-  files_pending: 12
+  files_pending: 1,204
   sessions: 1
   reloads: 3
 `;
@@ -43,7 +43,7 @@ describe("the soak daemon's control answers", () => {
         root: '/tmp/s/repos/r1',
         state: 'evicted',
         role: 'none',
-        pending: 12,
+        pending: 1_204,
         sessions: 1,
         reloads: 3,
       },

@@ -162,6 +162,9 @@ std::span<const TSNode> siblings_after(TSNode node) {
 }
 
 TSNode parent_of(TSNode node) {
+    if (ts_node_is_null(node)) {
+        return node; // the parent of a parent, asked of the root: it has no tree to look in
+    }
     if (g_cache != nullptr) {
         return g_cache->parent(node);
     }

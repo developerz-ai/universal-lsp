@@ -1,6 +1,6 @@
 {
   "corpus": "ripgrep 14.1.1@4649aa970061",
-  "box": "GitHub ubuntu-latest, release preset, `Corpus smoke`: medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (main and three PRs off it), 2026-12-08; init_rss_mib re-pinned 2026-12-15 to the midpoint of the current runner pool (90 MiB on Xeon 6975P-C in 49373680047, 100 MiB on EPYC 7763 / ubuntu-26.04 image 20261129.15.1 in 49672849898) after the runner image floated. Peak RSS here is whole-process VmRSS, a macro number graded as a trend (docs/engine/performance.md §Gates). Other metrics unchanged, tolerance unchanged.",
+  "box": "GitHub ubuntu-latest, release preset, `Corpus smoke`: medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (main and three PRs off it), 2026-12-08; init_rss_mib re-pinned 2026-12-15 to the midpoint of the current runner pool (90 MiB on Xeon 6975P-C in 49373680047, 100 MiB on EPYC 7763 / ubuntu-26.04 image 20261129.15.1 in 49672849898) after the runner image floated. Peak RSS here is whole-process VmRSS, a macro number graded as a trend (docs/engine/performance.md §Gates). Other metrics unchanged, tolerance unchanged.; re-pinned 2026-12-24 from `bin/check --deep` before 1.0.0, 8 cores, idle: index_to_source 1.556 -> 0.88 (the cache has been compressed since; its size does not depend on the machine)",
   "metrics": {
     "index_ms": {
       "value": 430,
@@ -13,7 +13,7 @@
       "better": "lower"
     },
     "index_to_source": {
-      "value": 1.556,
+      "value": 0.88,
       "tolerance": 0.05,
       "better": "lower"
     }

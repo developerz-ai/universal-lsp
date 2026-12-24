@@ -1,0 +1,58 @@
+#include "cli/changed_input.hpp"
+
+#include "engine/cli/answer.hpp"
+#include "engine/core/path_encoding.hpp"
+
+#include <istream>
+#include <ostream>
+
+namespace ulsp::cli {
+
+std::vector<std::string> workspace_paths(const Session& s, const std::vector<std::string>& in) {
+    std::vector<std::string> out;
+    out.reserve(in.size());
+    for (const auto& p : in) {
+        out.push_back(s.workspace_path(p));
+    }
+    return out;
+}
+
+std::vector<std::string> read_paths(const Session& s, const indexer::IndexSnapshot& snap) {
+    std::vector<std::string> out;
+    std::size_t doubted = 0;
+    std::string first;
+    std::string line;
+    while (std::getline(s.env().in, line)) {
+        if (line.ends_with('\r')) {
+            line.pop_back(); // no indexed path ends in one: core::has_control
+        }
+        if (line.empty()) {
+            continue;
+        }
+        const auto path = core::path_from_utf8(line);
+        out.push_back(s.workspace_path(s.root() / path)); // an absolute one stays itself
+        if (const auto here = s.workspace_path(path);
+            here != out.back() && snap.file_index(here) && doubted++ == 0) {
+            first.append(line).append(" is read as ").append(out.back());
+            first.append(", not as ").append(here);
+        }
+    }
+    if (doubted != 0) {
+        s.env().err << "ulsp: --stdin takes paths from the root of the workspace: " << first
+                    << (doubted == 1 ? "" : " (and " + std::to_string(doubted - 1) + " more)")
+                    << "; for paths from here, drop --relative or pass them as operands\n";
+    }
+    return out;
+}
+
+indexer::LineRanges read_diff(const Session& s, const std::string& from) {
+    const std::string text = s.read_input(from);
+    auto changes = indexer::parse_unified_diff(text);
+    if (changes.empty() && text.find_first_not_of(" \t\r\n") != std::string::npos) {
+        throw VerbFailure(Exit::usage, "the input of --diff is no unified diff",
+                          "pipe `git diff`, or pass paths: `ulsp affected <path>...`");
+    }
+    return changes;
+}
+
+} // namespace ulsp::cli

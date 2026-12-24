@@ -6,6 +6,8 @@
 #include "engine/index/index_snapshot.hpp"
 
 #include <cstdint>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -29,8 +31,16 @@ public:
     const std::vector<TwinFile>& left_out() const noexcept { return left_out_; }
 
 private:
+    /// A file asked for, with the qualified names it defines once they were compared.
+    struct Asked {
+        std::uint32_t file = 0;
+        std::optional<std::vector<std::string_view>> names; // sorted, each once
+    };
+
+    const std::vector<std::string_view>& names(Asked& asked) const;
+
     const IndexSnapshot& snap_;
-    std::vector<std::uint32_t> kept_;
+    std::vector<Asked> kept_;
     std::vector<TwinFile> left_out_;
 };
 

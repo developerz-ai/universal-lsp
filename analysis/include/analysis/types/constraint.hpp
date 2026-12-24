@@ -32,7 +32,8 @@ enum class ConstraintKind : std::uint8_t {
     flows,
     /// b = the member `member` of a, read at `first` (Solver::enter_class).
     member_read,
-    /// The member `member` of a receives a value of type b.
+    /// The member `member` of a receives a value of type b, or has that type where `first`
+    /// is 1: it is written with it (Python `self.count: int = 0`).
     member_write,
     /// b = the result of calling a with the arguments [first, first + count).
     call,

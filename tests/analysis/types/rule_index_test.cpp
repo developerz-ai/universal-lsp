@@ -88,6 +88,16 @@ TEST(RuleIndex, AnswersRowsAndFieldsFromTheGrammar) {
     EXPECT_EQ(test::type_at(in, text, "x ="), "int");
 }
 
+// A field that a node leaves out is a null node, which the walk asks about too.
+TEST(RuleIndex, ANullNodeHasNoRowAndBindsNothing) {
+    for (const std::string language : {"python", "java"}) {
+        const auto* index = types::builtin_rule_index(language);
+        ASSERT_NE(index, nullptr);
+        EXPECT_EQ(index->rows(TSNode{}).outside, nullptr) << language;
+        EXPECT_EQ(index->binds(TSNode{}), types::RuleIndex::Binds::none) << language;
+    }
+}
+
 TEST(RuleIndex, ATreeOfAnotherGrammarIsRefused) {
     const auto* python = types::builtin_rule_index("python");
     ASSERT_NE(python, nullptr);

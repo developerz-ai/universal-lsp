@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <string>
 
 #if defined(__linux__)
@@ -92,7 +93,11 @@ TEST(RouteBudget, RailsRoutesKeepTheSameBounds) {
     EXPECT_EQ(c.routes, 0U);
     EXPECT_TRUE(c.partial);
     // What was built, not only what was kept: 860 MiB if each path were.
-    EXPECT_LT(peak_kib() - before, 256L * 1024) << "KiB held reading it";
+    const auto held = peak_kib() - before;
+#if !defined(__SANITIZE_THREAD__) // TSan keeps a record of each byte beside it: 470 MiB here
+    EXPECT_LT(held, 256L * 1024) << "KiB held reading it";
+#endif
+    std::printf("held reading it: %ld KiB\n", held);
     text = "Rails.application.routes.draw do\n  scope '/" + std::string(1'000, 's') + "' do\n";
     for (int i = 0; i < 20'000; ++i) {
         text += "    get '/m" + std::to_string(i) + "', to: 'pages#a'\n";

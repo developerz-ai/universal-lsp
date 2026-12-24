@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -68,6 +69,31 @@ TEST(Saves, ACommentResolvesNothingAgain) {
             EXPECT_EQ(project.save(path, text), 0U);
         }
         EXPECT_EQ(project.edges(), edges);
+    }
+}
+
+// It brings no name of the workspace's: who reads the file's classes reads what it did.
+TEST(Saves, AnImportOfAnothersCodeResolvesNoOtherFileAgain) {
+    const std::vector<std::pair<Files, std::string>> projects{
+        {{{"Low.cs", "using M;\nclass Low : Mid { void Go() { Hit(); } }\n"},
+          {"Mid.cs", "namespace M {\npublic class Base { public void Hit() {} }\n"
+                     "public class Mid : Base { public Base B; }\n}\n"}},
+         "using System.Linq;\n"},
+        {{{"Low.kt", "class Low : Mid() {\n    fun go() { hit() }\n}\n"},
+          {"Mid.kt", "open class Base { fun hit() {} }\nopen class Mid : Base()\n"}},
+         "import kotlin.math.*\n"},
+        {{{"low.rb", "require_relative 'Mid'\nclass Low < Mid\n  def go; hit; end\nend\n"},
+          {"Mid.rb", "class Base\n  def hit; end\nend\nclass Mid < Base\nend\n"}},
+         "require 'json'\n"}};
+    for (const auto& [files, import] : projects) {
+        const auto mid = std::ranges::find_if(
+            files, [](const auto& file) { return file.first.starts_with("Mid."); });
+        SCOPED_TRACE(mid->first);
+        Saves project(files);
+        const auto edges = project.edges();
+        ASSERT_NE(edges.find("calls[resolved]"), std::string::npos) << edges;
+        EXPECT_EQ(project.save(mid->first, import + mid->second), 1U);
+        EXPECT_EQ(project.save(mid->first, mid->second), 1U);
     }
 }
 

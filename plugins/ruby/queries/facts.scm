@@ -122,6 +122,11 @@
   method: (identifier) @_m (#eq? @_m "extend")
   arguments: (argument_list
     [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
+(call
+  receiver: [(constant) (scope_resolution)]
+  method: (identifier) @_send (#any-of? @_send "send" "public_send" "__send__")
+  arguments: (argument_list . (simple_symbol) @_m (#any-of? @_m ":include" ":prepend" ":extend")
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
 ; Any other: guarded where a class body runs it; in a method, a script or a
 ; spec's block, no class has it (extraction weighs where it sits).
 (call
@@ -219,12 +224,12 @@
   arguments: (argument_list (simple_symbol) @name @definition.method.setter))
   (#strip! @name "^:"))
 
-; RSpec, minitest/test-unit.
+; RSpec, minitest/test-unit, shoulda (`should "close" do`).
 (call
   method: (identifier) @_m (#any-of? @_m "describe" "context")
   arguments: (argument_list . [(string) (constant) (scope_resolution)] @name)) @test.suite
 (call
-  method: (identifier) @_m (#any-of? @_m "it" "specify" "test")
+  method: (identifier) @_m (#any-of? @_m "it" "specify" "test" "should")
   arguments: (argument_list . (string) @name)) @test
 ((method name: (identifier) @name) @test (#match? @name "^test_"))
 

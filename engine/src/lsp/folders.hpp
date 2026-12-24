@@ -13,7 +13,7 @@
 
 #include "engine/lsp/server.hpp"
 #include "engine/session/workspace_registry.hpp"
-#include "engine/workspace/config.hpp"
+#include "engine/workspace/followed_config.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -23,6 +23,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -35,8 +36,8 @@ struct Folder {
     /// What keeps `host`: until the folder is removed and no request uses it any more.
     session::Lease lease;
     std::string problem;
-    /// As of when the folder was added, like the index's own.
-    workspace::Config config;
+    /// As they are on disk, like the index's own. Null while `host` is.
+    std::unique_ptr<workspace::FollowedConfig> config;
 
     /// What a request answers from: the index caught up with the disk, an evicted
     /// workspace reloaded first; while it is still indexing, the newest published
@@ -63,6 +64,12 @@ class Folders {
 public:
     explicit Folders(session::WorkspaceRegistry& workspaces) : workspaces_(workspaces) {}
 
+    /// Called on a host's thread whenever a folder's index has become complete. Set
+    /// before the first `add`.
+    void when_complete(session::WorkspaceHost::Listener then) {
+        complete_ = std::make_shared<const session::WorkspaceHost::Listener>(std::move(then));
+    }
+
     void add(const WorkspaceFolder& folder);
     void remove(std::string_view uri);
 
@@ -83,6 +90,7 @@ private:
     FolderPtr open(const std::string& uri) const;
 
     session::WorkspaceRegistry& workspaces_;
+    std::shared_ptr<const session::WorkspaceHost::Listener> complete_;
     mutable std::mutex mutex_;
     std::vector<FolderPtr> folders_;
 };

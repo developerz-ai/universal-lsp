@@ -267,6 +267,15 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         return detail::csharp_visible_type(ws_, self_, text, context, enclosing);
     }
     const auto named_members = members.size();
+    // What the package itself declares, no import on demand hides (JLS 6.4.1). In Kotlin one may
+    // still have the function that takes a call the package's cannot.
+    const bool jvm = self_.language == "java" || self_.language == "kotlin";
+    const auto own =
+        jvm && !self_.wildcard_imports.empty() ? same_module(name, context) : Outcome{};
+    const bool overloads =
+        self_.language == "kotlin" && own.found() &&
+        !extract::names_type(
+            rec(own.targets.front().file).surface().defs.kind[own.targets.front().def]);
     std::vector<FileId> wild;
     for (const auto i : self_.wildcard_imports) {
         const auto& imp = self_.imports[i];
@@ -274,12 +283,22 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             !seen.empty() && (place(enclosing) < seen.begin || place(enclosing) >= seen.end)) {
             continue;
         }
-        if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
-            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
+        const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
+        if (own.found() && !overloads && !spec.starts_with("static ")) {
+            continue;
+        }
+        if (jvm && !imp.original.empty()) {
             if (self_.language == "java" && spec.starts_with("static ")) {
                 external_static = external_static || (java_call && imp.external);
                 auto on_demand = java_static_members(imp.targets, imp.original, text, context);
-                remove_shadowed_java_imports(std::span(members).first(named_members), on_demand);
+                // JLS 6.4.1: a single static import shadows on-demand methods of its signature.
+                std::erase_if(on_demand, [&](SymRef candidate) {
+                    return std::ranges::any_of(
+                        std::span(members).first(named_members), [&](SymRef by_name) {
+                            return candidate == by_name ||
+                                   same_java_parameters(by_name, candidate) == Tri::yes;
+                        });
+                });
                 members.insert(members.end(), on_demand.begin(), on_demand.end());
                 continue;
             }
@@ -309,10 +328,14 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         return static_import_outcome(std::move(members), external_static, missing);
     }
     auto exported = in_exports(wild, text, context);
-    if (members.empty() || exported.kind == Outcome::Kind::over_cap) {
+    if ((members.empty() && !(overloads && exported.found())) ||
+        exported.kind == Outcome::Kind::over_cap) {
         return exported;
     }
     members.insert(members.end(), exported.targets.begin(), exported.targets.end());
+    if (overloads) {
+        members.insert(members.end(), own.targets.begin(), own.targets.end());
+    }
     return Outcome::of(std::move(members), graph::Provenance::resolved);
 }
 
@@ -393,7 +416,9 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
     const auto type = in_exports(targets, item, extract::RefContext::type);
     if (!type.found()) {
-        return {}; // a value, or a module's re-export: what the name alone says
+        // `export const shared = new Store()`: where it is written says what it holds. Else a
+        // value, or a module's re-export: what the name alone says.
+        return held_member(in_exports(targets, item, extract::RefContext::read), name, context);
     }
     std::vector<SymRef> members;
     for (const auto owner : type.targets) {

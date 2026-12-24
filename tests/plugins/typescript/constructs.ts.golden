@@ -201,6 +201,7 @@ ref call readFileSync @105:24-105:36 in=load.named recv=fs
 ref type Row @105:55-105:58 in=load.named
 ref type Generator @108:25-108:34 in=ids
 ref type Id @108:35-108:37 in=ids
+ref read first @109:9-109:14 in=ids
 ref read PI @115:12-115:14 in=Geometry.circle
 ref type Square @130:11-130:17 in=Window.shop
 ref type Shape @137:56-137:61 in=assertShape
@@ -208,8 +209,13 @@ ref decorate sealed @139:2-139:8 in=Decorated
 ref decorate observable @141:4-141:14 in=Decorated.field
 ref decorate bound @143:4-143:9 in=Decorated
 ref decorate inject @144:11-144:17 in=Decorated.method
+ref read third @150:12-150:17 in=object.method
+ref read renamed @152:16-152:23 in=object.arrow
+ref read a @153:17-153:18 in=object
 ref call helper @157:20-157:26 in=store
 ref read object @158:36-158:42 in=others
+ref read first @159:26-159:31 in=tail
+ref read third @159:33-159:38 in=tail
 bind cache: Map in=Base
 bind repo: Repo in=Base
 bind kind: Kind in=Base
@@ -235,29 +241,43 @@ export Row = Row @429-449
 constructs.ts -reads[resolved]-> constructs.ts:Repo
 constructs.ts:Base -extends[resolved]-> constructs.ts:Named
 constructs.ts:Base -references[resolved]-> constructs.ts:Shape
+constructs.ts:Base.area -overrides[resolved]-> constructs.ts:Shape.area
 constructs.ts:Base.cache -references[resolved]-> constructs.ts:Id
 constructs.ts:Base.constructor -reads[resolved]-> constructs.ts:Base
 constructs.ts:Base.constructor -reads[resolved]-> constructs.ts:Base.count
 constructs.ts:Base.constructor -references[resolved]-> constructs.ts:Repo
 constructs.ts:Base.create -references[resolved]-> constructs.ts:Shape
 constructs.ts:Base.handler -reads[resolved]-> constructs.ts:counter
+constructs.ts:Base.label -overrides[resolved]-> constructs.ts:Named.label
+constructs.ts:Base.name -overrides[resolved]-> constructs.ts:Shape.name
 constructs.ts:Base.rows -reads[resolved]-> constructs.ts:Base.repo
+constructs.ts:Base.scale -overrides[resolved]-> constructs.ts:Shape.scale
+constructs.ts:Base.scale -overrides[resolved]-> constructs.ts:Shape.scale
+constructs.ts:Base.scale -overrides[resolved]-> constructs.ts:Shape.scale
 constructs.ts:Base.scale -references[resolved]-> constructs.ts:Shape
 constructs.ts:Base.scale -references[resolved]-> constructs.ts:Shape
 constructs.ts:Base.scale -references[resolved]-> constructs.ts:Shape
 constructs.ts:Base.secret -reads[resolved]-> constructs.ts:Base.#secret
 constructs.ts:Base.secret -writes[resolved]-> constructs.ts:Base.#secret
+constructs.ts:Base.side -overrides[resolved]-> constructs.ts:Shape.side
 constructs.ts:Geometry.circle -reads[resolved]-> constructs.ts:Geometry.PI
 constructs.ts:Named -extends[resolved]-> constructs.ts:Shape
 constructs.ts:Shape -references[resolved]-> constructs.ts:Shape
 constructs.ts:Shape.scale -references[resolved]-> constructs.ts:Shape
 constructs.ts:Square -extends[resolved]-> constructs.ts:Base
+constructs.ts:Square.area -overrides[resolved]-> constructs.ts:Base.area
 constructs.ts:Square.area -reads[resolved]-> constructs.ts:Base.side
 constructs.ts:Window.shop -references[resolved]-> constructs.ts:Square
 constructs.ts:assertShape -references[resolved]-> constructs.ts:Shape
+constructs.ts:ids -reads[resolved]-> constructs.ts:first
 constructs.ts:ids -references[resolved]-> constructs.ts:Id
 constructs.ts:load.named -references[resolved]-> constructs.ts:Id
+constructs.ts:object -reads[resolved]-> constructs.ts:a
+constructs.ts:object.arrow -reads[resolved]-> constructs.ts:renamed
+constructs.ts:object.method -reads[resolved]-> constructs.ts:third
 constructs.ts:others -reads[resolved]-> constructs.ts:object
+constructs.ts:tail -reads[resolved]-> constructs.ts:first
+constructs.ts:tail -reads[resolved]-> constructs.ts:third
 constructs.ts:total -calls[resolved]-> constructs.ts:total.add
 constructs.ts:total -calls[resolved]-> constructs.ts:total.double
 constructs.ts:total -calls_candidate[heuristic of 3]-> constructs.ts:Base.area

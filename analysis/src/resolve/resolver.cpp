@@ -49,6 +49,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     if (held.live) {
         ws.names.remove(ws.strings, id, held);
         ws.cpp_names.remove(ws.strings, id, held);
+        ws.member_writes.remove(id, held);
     }
     auto next = build_record(ws, std::move(facts), path);
     // Of a file that changed, until resolve() tells anew: a header removed before that still
@@ -57,6 +58,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     ws.records[id] = std::move(next);
     ws.names.add(ws.strings, id, ws.records[id]);
     ws.cpp_names.add(ws.strings, id, ws.records[id]);
+    ws.member_writes.add(id, ws.records[id]);
     ws.rust.moves(id, !ws.records[id].rust_moved.empty());
     if (shifted) {
         if (auto& record = ws.records[id];
@@ -105,6 +107,7 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSourc
     rec = build_record(ws, std::move(facts), path);
     ws.names.add(ws.strings, id, rec);
     ws.cpp_names.add(ws.strings, id, rec);
+    ws.member_writes.add(id, rec);
     ws.rust.moves(id, !rec.rust_moved.empty());
     rec.imports = std::move(resolution.imports);
     index_imports(ws, rec);
@@ -169,13 +172,17 @@ void Resolver::remove(std::string_view path) {
     if (!rec.surface().package.empty()) {
         ws.reverse.dependents_of_name(rec.package, dirty);
     }
-    for (const auto& [name, ref] : rec.mixins) {
-        ws.reverse.dependents_of_name(name, dirty);
+    for (const auto* names : {&rec.mixins, &rec.mixed_into}) {
+        for (const auto& [name, ref] : *names) {
+            ws.reverse.dependents_of_name(name, dirty);
+        }
     }
     dependents_of_includes(ws, *id, dirty);
     dependents_of_project_usings(ws, rec.surface(), dirty);
+    dependents_of_members(ws, rec.member_writes, rec.class_bases, dirty);
     ws.names.remove(ws.strings, *id, rec);
     ws.cpp_names.remove(ws.strings, *id, rec);
+    ws.member_writes.remove(*id, rec);
     ws.rust.moves(*id, false);
     ws.reverse.update(*id, rec.consulted, {});
     ws.reverse.update_stems(*id, rec.import_stems, {});

@@ -7,15 +7,19 @@
 
 namespace ulsp::watch {
 
-Debouncer::Debouncer(DebounceConfig config, const core::Clock& clock)
-    : config_(config), clock_(clock) {
-    if (config_.quiet.count() <= 0 || config_.max_wait < config_.quiet) {
+Debouncer::Debouncer(DebounceConfig config, const core::Clock& clock) : clock_(clock) {
+    configure(config);
+}
+
+void Debouncer::configure(DebounceConfig config) {
+    if (config.quiet.count() <= 0 || config.max_wait < config.quiet) {
         throw core::ConfigError("watch::Debouncer",
-                                "quiet=" + std::to_string(config_.quiet.count()) + "ms max_wait=" +
-                                    std::to_string(config_.max_wait.count()) + "ms",
+                                "quiet=" + std::to_string(config.quiet.count()) +
+                                    "ms max_wait=" + std::to_string(config.max_wait.count()) + "ms",
                                 "quiet must be positive and max_wait >= quiet "
                                 "(docs/engine/config.md [watch])");
     }
+    config_ = config;
 }
 
 void Debouncer::add(std::string_view path, ChangeKind kind, Priority priority) {

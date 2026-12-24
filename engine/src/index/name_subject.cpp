@@ -1,7 +1,11 @@
 #include "index/name_subject.hpp"
 
+#include "analysis/extract/code_words.hpp"
+#include "analysis/resolve/types.hpp"
 #include "engine/index/queries.hpp"
 #include "index/workspace_words.hpp"
+
+#include <algorithm>
 
 namespace ulsp::indexer {
 
@@ -42,7 +46,47 @@ bool enforces_private(std::string_view language) {
            language == "kotlin" || language == "csharp";
 }
 
+bool holds_anything(std::string_view language) {
+    return language == "python" || language == "javascript" || language == "lua" ||
+           language == "ruby" || language == "php";
+}
+
+WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {
+    const auto receiver = facts.str(facts.refs.receiver[ref]);
+    const auto type = apart ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
+    return {receiver, type, apart && type.empty() && receiver == "?" ? ref + 1 : 0};
+}
+
+bool crowded_name(const IndexSnapshot& snap, std::string_view name) {
+    return snap.exact(name).size() > analysis::resolve::kCandidateCap;
+}
+
 namespace {
+
+/// A sheet's own words, `$gap` and `@mixin card`, are none: SCSS alone reads them.
+PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
+    const auto kind = t.kind[row];
+    const bool sheet = speech(t.language(row)) == speech("css");
+    const bool page = analysis::extract::is_page(t.language(row));
+    if (kind == NodeKind::section && (page || t.language(row) == "elixir")) { // in a `~H`
+        return PageName::element;
+    }
+    if (!sheet && !page) {
+        return PageName::none;
+    }
+    if (kind == NodeKind::variable && t.name(row).starts_with("--")) {
+        return PageName::other; // `--gap: 1px`, a name no script can have
+    }
+    // Where a selector defines something, its name is all of the definition: a class of a
+    // page's `<style>`, not one of its script.
+    if (!sheet && t.end_byte[row] - t.start_byte[row] != t.name(row).size()) {
+        return PageName::none;
+    }
+    if (kind == NodeKind::class_) {
+        return PageName::class_;
+    }
+    return kind == NodeKind::constant ? PageName::other : PageName::none;
+}
 
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
@@ -51,6 +95,16 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     }
     return t.kind[row] == NodeKind::method ? std::string(owner_part(t.qualified_name(row)))
                                            : std::string{};
+}
+
+/// `Box.prototype.run = function () {}`, `api.run = () => {}`: the function is reached through
+/// what is written before its name, and in no definition of another kind is anything read there.
+bool assigned_to_an_object(const analysis::extract::FileFacts& facts, std::uint32_t def) {
+    const auto begin = facts.defs.range[def].bytes.begin;
+    const auto end = facts.defs.name_range[def].bytes.begin;
+    return std::ranges::any_of(facts.refs.range, [&](const analysis::extract::Range& r) {
+        return begin <= r.bytes.begin && r.bytes.begin < end;
+    });
 }
 
 } // namespace
@@ -79,6 +133,7 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     name = std::string(t.name(row));
     qualified = std::string(t.qualified_name(row));
     language = std::string(t.language(row));
+    crowded = crowded_name(snap, name);
     nodes = snap.graph().entity(node);
     for (const auto n : nodes) {
         files.push_back(snap.graph().ref(n).file);
@@ -90,10 +145,14 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     member = kind == NodeKind::method || kind == NodeKind::field;
     nested = !member && !owner.empty();
     type = names_type(kind);
+    page_name = page_name_of(t, row);
     if (!member && owner.empty() && owner_part(t.qualified_name(row)) != std::string_view{} &&
         t.parent[row] == analysis::index::SymbolTable::kNoRow) {
         nested = true; // Lua `function M.run()`, JavaScript `exports.run = ...`
         owner = std::string(owner_part(t.qualified_name(row)));
+    }
+    if (kind == NodeKind::function && !nested && speech(language) == speech("javascript")) {
+        nested = assigned_to_an_object(all_parts.facts(snap.row_file(row)), snap.row_def(row));
     }
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
                                           (kind == NodeKind::function || names_type(kind)) &&
@@ -122,6 +181,21 @@ bool NameSubject::has_node(std::uint32_t node) const {
 
 bool NameSubject::in_file(std::uint32_t file) const {
     return std::ranges::find(files, file) != files.end();
+}
+
+bool NameSubject::used_in(const IndexSnapshot& snap, std::uint32_t file) const {
+    if (!used_in_) {
+        used_in_.emplace();
+        for (const QueryEdge& e : snap.graph().entity_in(nodes.front())) {
+            if (is_dependency(e.kind) && certain(e)) {
+                used_in_->push_back(snap.graph().ref(e.node).file);
+            }
+        }
+        std::ranges::sort(*used_in_);
+        const auto again = std::ranges::unique(*used_in_);
+        used_in_->erase(again.begin(), again.end());
+    }
+    return std::ranges::binary_search(*used_in_, file);
 }
 
 std::optional<bool> NameSubject::part(Row row) const {

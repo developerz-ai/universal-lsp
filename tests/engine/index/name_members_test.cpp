@@ -1,0 +1,172 @@
+// Members and constants used in a way that no reference of the index records: taken out of
+// an object by a pattern, named by a label, read in a format string. Each was "none found",
+// and a rename left it behind.
+#include "name_uses_fixture.hpp"
+
+#include <set>
+#include <string>
+
+namespace ulsp::test {
+namespace {
+
+using Lines = std::set<std::string>;
+
+class NameMembers : public NameUses {};
+
+TEST_F(NameMembers, APatternThatDeclaresAFilesOwnName) {
+    load({{"till.js", "export class Till {\n  shut() { return 1; }\n}\n"},
+          {"use.js", "import { Till } from './till.js';\nconst till = new Till();\n"
+                     "export const { shut } = till;\nshut.call(till);\n"},
+          {"plain.js", "export const [first, shut] = [1, 2];\n"}});
+    EXPECT_TRUE(told("Till.shut").contains("use.js:3"));
+    EXPECT_FALSE(told("Till.shut").contains("plain.js:1")) << "a list has no names";
+}
+
+// Behind a brace or a comma as well, and each a definition of its own: 40 classes with a
+// method of the name were 40 uses to look at.
+TEST_F(NameMembers, TheFirstMemberOfAnotherIsNoPattern) {
+    load({{"till.ts", "export class Till {\n  shut() { return 1; }\n}\n"},
+          {"door.ts", "export class Door {\n  shut() { return 1; }\n}\n"
+                      "export class Gate {\n  shut = 1;\n}\n"
+                      "export interface Lid {\n  shut(): number;\n}\n"
+                      "export enum State { shut, open }\n"}});
+    EXPECT_EQ(told("Till.shut"), Lines{});
+}
+
+TEST_F(NameMembers, AFunctionGivenToAnObject) {
+    load({{"till.js", "function Till() {}\nTill.prototype.shut = function () { return 1; };\n"
+                      "module.exports = { Till };\n"},
+          {"use.js", "const { Till } = require('./till');\nnew Till().shut();\n"
+                     "function close(till) { till.shut(); }\n"},
+          {"plain.js", "const shut = () => 1;\nfunction close(till) { return shut(); }\n"}});
+    const auto shut = told("till.js:shut");
+    EXPECT_TRUE(shut.contains("use.js:2"));
+    EXPECT_TRUE(shut.contains("use.js:3"));
+    EXPECT_FALSE(shut.contains("plain.js:2")) << "that file has its own";
+    // A rename writes the listed places that are proven, and refuses for one that is not.
+    const auto sites = indexer::settled_sites(*snap_, node("till.js:shut"), {.root = repo()});
+    for (const auto& site : sites) {
+        EXPECT_FALSE(site.certain) << at(site.file, site.line);
+    }
+    EXPECT_FALSE(sites.empty() && unexplained("till.js:shut").empty());
+}
+
+TEST_F(NameMembers, PythonLabelsOfWhatCopiesAnObject) {
+    load({{"till.py", "from dataclasses import dataclass, replace\n\n\n@dataclass\nclass Till:\n"
+                      "    drawer: int = 1\n\n\ndef use(till, rows):\n"
+                      "    a = replace(till, drawer=2)\n"
+                      "    match till:\n        case Till(drawer=1):\n            pass\n"
+                      "    b = rows.filter(drawer=3)\n"
+                      "    return print(drawer=4)\n"}});
+    EXPECT_EQ(told("Till.drawer"), (Lines{"till.py:10", "till.py:12", "till.py:14"}));
+}
+
+// `class Till(val drawer: Int)`: the label of its constructor is the property's name, whatever
+// variable has the name there too.
+TEST_F(NameMembers, LabelsOfAConstructorThatDeclaresProperties) {
+    load({{"Till.kt", "data class Till(val drawer: Int, val size: Int)\n"},
+          {"Use.kt", "fun use(t: Till, drawer: Int) {\n    t.copy(drawer = 3)\n"
+                     "    Till(drawer = 1, size = drawer)\n}\n"
+                     "fun other(drawer: Int) = drawer\nfun more() = other(drawer = 3)\n"}});
+    EXPECT_EQ(told("Till.drawer"), (Lines{"Use.kt:2", "Use.kt:3"}));
+    load({{"Till.cs", "record Till(int Drawer, int Size);\n"},
+          {"Use.cs", "class Use {\n  Till Make(int Drawer) {\n"
+                     "    return new Till(Drawer: 1, Size: Drawer);\n  }\n"
+                     "  void Other(int Drawer) { Other(Drawer: 3); }\n}\n"}});
+    EXPECT_EQ(told("Till.Drawer"), (Lines{"Use.cs:3"}));
+    load(
+        {{"till.php", "<?php\nclass Till { public function __construct(public int $drawer) {} }\n"},
+         {"use.php", "<?php\nfunction make($drawer) {\n  return new Till(drawer: $drawer);\n}\n"}});
+    EXPECT_EQ(told("Till.drawer"), (Lines{"use.php:3"}));
+}
+
+// A block or a function whose object is another's: the name has nothing before it.
+TEST_F(NameMembers, KotlinReceiversThatGoUnsaid) {
+    load({{"Till.kt", "class Till {\n    var drawer = 1\n}\n"},
+          {"Use.kt", "fun use(t: Till, x: Int) {\n    t.apply { drawer = 3 }\n"
+                     "    with(t) { println(drawer) }\n}\n"
+                     "fun Till.more() = drawer + 1\nfun other(drawer: Int) = drawer\n"}});
+    EXPECT_EQ(told("Till.drawer"), (Lines{"Use.kt:2", "Use.kt:3", "Use.kt:5"}));
+}
+
+TEST_F(NameMembers, ARubyWriterBesideItsReader) {
+    load({{"till.rb", "class Till\n  def drawer\n    @d\n  end\n\n"
+                      "  def drawer=(value)\n    @d = value\n  end\nend\n\n"
+                      "class Box\n  def drawer=(value)\n    @d = value\n  end\nend\n"}});
+    EXPECT_EQ(told("Till#drawer"), (Lines{"till.rb:6"}));
+}
+
+// `from till import *` brings what `__all__` spells.
+TEST_F(NameMembers, PythonNamesAFileExports) {
+    load({{"till.py", "__all__ = [\"shut\"]\n\n\ndef shut():\n    return 1\n\n\n"
+                      "HOOKS = [\"shut\"]\n"}});
+    const auto uses = scan("till.py:shut");
+    ASSERT_EQ(uses.unexplained.size(), 1U);
+    EXPECT_EQ(at(uses.unexplained[0].file, uses.unexplained[0].line), "till.py:1");
+    ASSERT_EQ(uses.quoted.size(), 1U);
+    EXPECT_EQ(at(uses.quoted[0].file, uses.quoted[0].line), "till.py:8");
+}
+
+TEST_F(NameMembers, RustFormatStrings) {
+    load({{"Cargo.toml", "[package]\nname = \"shop\"\n"},
+          {"src/lib.rs", "pub const LIMIT: usize = 3;\n"
+                         "pub fn show() { println!(\"{LIMIT}\"); }\n"
+                         "pub fn wide(x: u32) -> String { format!(\"{x:>LIMIT$}\") }\n"
+                         "pub fn debug() { println!(\"{LIMIT:?}\"); }\n"
+                         // None of these reads the constant.
+                         "pub fn braces() { println!(\"{{LIMIT}} LIMIT\"); }\n"
+                         "pub fn text() -> &'static str { \"{LIMIT} \" }\n"
+                         "pub fn total() -> u32 { 1 }\n"
+                         "pub fn local(total: u32) { println!(\"{total}\"); }\n"
+                         "#[error(\"{code} of a till\")]\npub struct Shut { code: u32 }\n"}});
+    EXPECT_EQ(told("LIMIT"), (Lines{"src/lib.rs:2", "src/lib.rs:3", "src/lib.rs:4"}));
+    EXPECT_EQ(told("total"), Lines{});
+    EXPECT_EQ(told("Shut.code"), (Lines{"src/lib.rs:9"}));
+}
+
+// Each of these calls was for certain of a `Second`, so a `First` had no caller: the zero
+// was false, and a rename of either wrote half of a program.
+TEST_F(NameMembers, AValueThatMayBeAnotherByThenIsAPlaceForBoth) {
+    const std::string two = "class First:\n    def shut(self):\n        return 1\n\n\n"
+                            "class Second:\n    def shut(self):\n        return 2\n\n\n";
+    const std::vector<std::pair<Files, std::string>> programs{
+        {{{"a.py", two + "def use(x):\n    api = Second()\n    match x:\n        case api:\n"
+                         "            pass\n    api.shut()\n"}},
+         "a.py:16"},
+        {{{"a.py", two + "def use():\n    api = Second()\n    from lib import api\n"
+                         "    api.shut()\n"},
+          {"lib.py", "from a import First\n\napi = First()\n"}},
+         "a.py:14"},
+        {{{"a.py", two + "def use(api):\n    xs = [Second()]\n    xs.append(api)\n"
+                         "    xs[0].shut()\n"}},
+         "a.py:14"},
+        {{{"a.py", two + "class Box:\n    def __init__(self):\n        self.api = Second()\n\n"
+                         "    def use(self):\n        self.api.shut()\n"},
+          {"b.py", "from a import Box, First\n\nbox = Box()\nbox.api = First()\nbox.use()\n"}},
+         "a.py:16"},
+    };
+    for (const auto& [files, place] : programs) {
+        SCOPED_TRACE(files.front().second);
+        load(files);
+        EXPECT_TRUE(told("First.shut").contains(place));
+        for (const auto& site :
+             indexer::settled_sites(*snap_, node("Second.shut"), {.root = repo()})) {
+            EXPECT_FALSE(site.certain) << at(site.file, site.line);
+        }
+        EXPECT_TRUE(told("Second.shut").contains(place));
+    }
+}
+
+// Counter-example: nobody else writes `api`, and the call is no use of another's `shut`.
+TEST_F(NameMembers, AFieldThatNobodyElseWritesTellsWhoseCallItIs) {
+    load({{"a.py", "class First:\n    def shut(self):\n        return 1\n\n\n"
+                   "class Second:\n    def shut(self):\n        return 2\n\n\n"
+                   "class Box:\n    def __init__(self):\n        self.api = Second()\n\n"
+                   "    def use(self):\n        self.api.shut()\n"},
+          {"b.py", "from a import Box\n\nBox().use()\n"}});
+    EXPECT_EQ(told("First.shut"), Lines{});
+    EXPECT_EQ(told("Second.shut"), Lines{"a.py:16"});
+}
+
+} // namespace
+} // namespace ulsp::test

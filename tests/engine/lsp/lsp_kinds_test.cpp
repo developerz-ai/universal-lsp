@@ -20,7 +20,6 @@ constexpr const char* rust = "pub const CONSTANT_A: u8 = 1;\nstatic mut VARIABLE
 class LspKinds : public LspFixture {
 protected:
     void SetUp() override {
-        // The fixture's NullWatcher cannot report files added after the initial scan.
         spit(repo() / "kinds.rs", rust);
         start(R"(["utf-16"])");
         settle_index();

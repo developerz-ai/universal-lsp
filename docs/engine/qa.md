@@ -109,6 +109,31 @@ reported, not gated.
   slope over raw samples follows where the last spikes happened to land. The
   resting level under them is what a long-lived process keeps, and a leak raises
   it just the same.
+- **From a settled level, not from the first minute.** A bulk index leaves every file's
+  facts packed in the pages of a few threads. Saves then replace them file by file, and
+  until most files were saved again nearly every such page still holds something live and
+  stays, half empty: on this repository 40 MiB over 20 minutes, then flat. So the warm-up
+  saves every file in small batches, pass after pass, until one raises the resting level
+  by no more than 1 MiB/min allows for as many edits (10 MiB for 2,470 files). A level
+  that still rises after 6 passes fails the run: that is a leak per edit. The report has
+  the level after each pass. Measured on 2026-12-24 over 30 minutes from the bulk index,
+  slope of the floor by ten minutes: 4.7, 1.1, -0.6 MiB/min.
+
+- **The live heap beside it.** RSS also moves with what the allocator does about freed
+  pages. So the bytes of the blocks in use are read before and after the storm, each time
+  right after a checkpoint that has the last save, and once every question of the storm was
+  asked: replaced rows gather until the next checkpoint (2 to 4 MiB in one of its 5 minutes'
+  cycles here), and the first answer of each tool makes what stays (5 MiB). That takes up to
+  5 minutes more at each end. They are read from
+  mimalloc's own pages by a debugger (`scripts/qa/lib/live-heap.ts`), and held to the same
+  1 MiB/min. RSS that grows over a flat live heap is holes or a purge delay; both growing is
+  a leak. Without Linux, gdb, passwordless sudo and symbols the check is a gap, not a pass.
+
+The p99 is judged over all calls, and a second table has it by tool, with each tool's calls
+over the 300 ms: the clients ask every read-only tool in turn, so one slow tool of twelve is
+the whole tail. They ask about two names in turn, the first source's own and one that one
+source in ten writes (`scripts/qa/lib/questions.ts`): what has to look at 260 files costs
+otherwise than what looks at 20. The JSON has what each call took under its tool (`callMs`).
 
 A leak the soak would miss for being slow is the in-process guard's job:
 `engine_mcp_memory_test` drives the soak's op mix and holds the live heap and the
@@ -180,6 +205,11 @@ overall number hides that ulsp does not resolve parameters yet. A document with 
 `position_encoding` is read as UTF-16 (the TypeScript-based indexers leave it unset).
 More than one point below [`tests/corpus/scip/baseline.json`](../../tests/corpus/scip/baseline.json)
 exits 1; the JSON lists every missed reference with what ulsp answered.
+
+The number of certain edges SCIP confirms (`certain.confirmed`) is pinned too, and red when it
+falls by more than one per cent. Precision does not see a proof become a guess: shortly before
+1.0 a change made guesses of 129 certain edges of javapoet. The confirmed ones fell from 1726 to
+1693, and precision stayed at 0.984.
 
 **Certain edges** are held to more: once a row's `adjusted` precision meets 0.95, the plan's
 target, it may not fall under it again. C++ (fmt, scip-clang) has another rule, as SCIP says

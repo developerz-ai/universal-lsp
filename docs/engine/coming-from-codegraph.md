@@ -81,7 +81,7 @@ all of its tools. An argument it does not know is refused: `maxFiles` is now `ma
 | `callers`, `callees`   | `relations <symbol>`: both at once                            |
 | `implementations`      | `relations <symbol>`; MCP `direction: "implementations"`      |
 | `impact` (depth 2)     | `impact` (depth 3)                                            |
-| `affected` (depth 5)   | `affected` (depth 8)                                          |
+| `affected` (depth 5)   | `affected` (to the end; `--depth` cuts it)                    |
 | `cycles`               | `cycles`                                                      |
 | `files`                | `map --mode file_tree`                                        |
 | `serve --mcp`          | `serve --mcp`                                                 |
@@ -95,8 +95,9 @@ all of its tools. An argument it does not know is refused: `maxFiles` is now `ma
 In scripts and CI:
 
 - Run `ulsp init` before `ulsp affected`.
-- `affected` exits 1 when a changed file is not indexed (deleted, excluded, no plugin); the tests
-  of the other files are still printed.
+- `affected` prints a list that is safe to run: every test file where nothing bounds the change (a
+  lockfile, a route, `main`), with the reason on stderr. Exit 1 is left for what that list may miss
+  ([which](cli.md#test-selection-in-ci)).
 - `--json` is one `{status, summary, data, next}` line: rewrite what parsed CodeGraph's
   ([cli-json.md](cli-json.md)).
 
@@ -110,7 +111,7 @@ and mean something else.**
 | `"exclude": ["static/"]`           | `[index]` `exclude = ["static/"]`                                                                  |
 | `"include": ["Tools/"]` (force in) | `[index]` `exclude = ["!Tools/"]`. **Not** `index.include`: that indexes nothing but what it lists |
 | `"extensions": {".tpl": "php"}`    | `[languages]` `"*.tpl" = "php"`. **Not** `index.extensions`: that is an allow-list of suffixes     |
-| `"deprioritize"` (ranks lower)     | none. `index.deprioritize` delays reindexing and does not change ranking                           |
+| `"deprioritize"` (ranks lower)     | none                                                                                               |
 | `"webRoot"`                        | none                                                                                               |
 
 | CodeGraph environment         | ulsp                                         |

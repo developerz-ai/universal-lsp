@@ -249,6 +249,15 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
             out.unmatched.push_back(term.text);
             continue;
         }
+        if (term.kind == QueryTerm::Kind::name && std::ranges::all_of(rows, beside)) {
+            // A heading has a capital where the key of that name has none: one topic.
+            for (const Row r : snap.exact(term.text)) { // whatever its case
+                if (rows.size() < max_rows_per_name && beside(r) &&
+                    std::ranges::find(rows, r) == rows.end()) {
+                    rows.push_back(r);
+                }
+            }
+        }
         std::ranges::stable_partition(rows, [&](Row r) { return !beside(r); });
         if (rows.size() > max_rows_per_name) {
             rows.resize(max_rows_per_name);

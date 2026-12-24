@@ -2,7 +2,15 @@ import { describe, expect, it } from 'bun:test';
 import { readdirSync } from 'node:fs';
 
 import { REPO_ROOT } from '../lib/git.ts';
-import { type Baseline, compare, failed, markdown, PerfGateError, parseBaseline } from './gate.ts';
+import {
+  type Baseline,
+  compare,
+  failed,
+  markdown,
+  PerfGateError,
+  pace,
+  parseBaseline,
+} from './gate.ts';
 
 const baseline: Baseline = {
   corpus: 'ripgrep',
@@ -86,6 +94,37 @@ describe('perf gate', () => {
         'b.json',
       ),
     ).toThrow('target');
+  });
+
+  it('says how far all wall-clock rows are off, and a red row against that', () => {
+    const names = ['a_ms', 'b_ms', 'c_ms', 'd_ms_per_mloc', 'e_ms'];
+    const b: Baseline = {
+      ...baseline,
+      metrics: Object.fromEntries(
+        [...names, 'cache_mb'].map((n) => [n, { value: 100, tolerance: 0.5, better: 'lower' }]),
+      ),
+    };
+    const measured = {
+      a_ms: 140,
+      b_ms: 138,
+      c_ms: 420,
+      d_ms_per_mloc: 141,
+      e_ms: 130,
+      cache_mb: 1,
+    };
+    const rows = compare({ corpus: 'ripgrep', metrics: measured }, b);
+    expect(pace(rows)).toContain('median of 5 wall-clock rows is +40% against the baseline');
+    expect(pace(rows)).toContain('Red rows against that median: c_ms +200%.');
+    expect(rows[2]?.verdict).toBe('regressed'); // said beside it, the verdict stays
+    expect(rows.slice(0, 2).map((r) => r.verdict)).toEqual(['ok', 'ok']);
+  });
+
+  it('says nothing of the machine from a few rows', () => {
+    const rows = compare(
+      { corpus: 'ripgrep', metrics: { noop_sync_ms: 140, cache_mb: 10 } },
+      baseline,
+    );
+    expect(pace(rows)).toBe('');
   });
 
   it('refuses a result for another corpus', () => {

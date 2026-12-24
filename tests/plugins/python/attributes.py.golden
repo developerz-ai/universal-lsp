@@ -9,6 +9,9 @@ L22 def load
 language python
 def class Tagged @9:1-23:26 name@9:7-9:13 sig="class Tagged:"
   def method Tagged.__init__ @10:5-13:35 name@10:9-10:17 sig="def __init__(self, title: str, count: int = 0) -> None:"
+  def field Tagged.title @11:9-11:27 name@11:14-11:19 sig="self.title = title"
+  def field Tagged.count @12:9-12:27 name@12:14-12:19 sig="self.count = count"
+  def field Tagged.label @13:9-13:35 name@13:14-13:19 sig="self.label = title.upper()"
   def method Tagged.rename @15:5-16:29 name@15:9-15:15 sig="def rename(self, title):"
   def method Tagged.shout @18:5-20:29 name@18:9-18:14 sig="def shout(self):"
   def method Tagged.load @22:5-23:26 name@22:9-22:13 sig="def load(self):"
@@ -21,14 +24,22 @@ param Tagged.shout self @484-488 keyword
 param Tagged.load self @562-566 keyword
 ref type str @10:31-10:34 in=Tagged.__init__
 ref type int @10:43-10:46 in=Tagged.__init__
+ref write title @11:14-11:19 in=Tagged.__init__ recv=self rtype=Tagged
+ref write count @12:14-12:19 in=Tagged.__init__ recv=self rtype=Tagged
+ref write label @13:14-13:19 in=Tagged.__init__ recv=self rtype=Tagged
 ref call upper @13:28-13:33 in=Tagged.__init__ recv=title
 ref call upper @16:22-16:27 in=Tagged.rename recv=title
 ref call load @19:22-19:26 in=Tagged.shout recv=self rtype=Tagged
 ref call upper @20:22-20:27 in=Tagged.shout recv=title
+ref read title @23:21-23:26 in=Tagged.load recv=self rtype=Tagged
 bind title: str in=Tagged.__init__
 bind count: int in=Tagged.__init__
 bind title: str in=Tagged
 bind count: int in=Tagged
 
 ## edges
+attributes.py:Tagged.__init__ -writes[resolved]-> attributes.py:Tagged.count
+attributes.py:Tagged.__init__ -writes[resolved]-> attributes.py:Tagged.label
+attributes.py:Tagged.__init__ -writes[resolved]-> attributes.py:Tagged.title
+attributes.py:Tagged.load -reads[resolved]-> attributes.py:Tagged.title
 attributes.py:Tagged.shout -calls[resolved]-> attributes.py:Tagged.load

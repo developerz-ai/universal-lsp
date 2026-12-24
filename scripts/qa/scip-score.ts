@@ -283,10 +283,11 @@ export type Baseline = Record<(typeof PARTS)[number], Record<(typeof METRICS)[nu
   /** The --refs sample the numbers were measured on: the gate compares like with like. */
   refs: number;
   /**
-   * Certain-edge precision (scip-edges.ts), raw and adjusted. `noOpinion`, C++ alone: the
-   * share of those edges SCIP says nothing of, right or wrong.
+   * Certain-edge precision (scip-edges.ts), raw and adjusted, and how many of those edges
+   * SCIP confirms, by raw's rule. `noOpinion`, C++ alone: the share of them it says nothing
+   * of, right or wrong.
    */
-  certain: { raw: number; adjusted: number; noOpinion?: number };
+  certain: { raw: number; adjusted: number; confirmed?: number; noOpinion?: number };
   /** C++ alone: the references at their own name (Scores.atName). */
   atName?: Record<(typeof METRICS)[number], number>;
   /** The document coverage they were measured on; absent when the index covered the scope exactly. */
@@ -346,6 +347,7 @@ export function baselineEntry(s: Scores, e: EdgeScores, coverage: Coverage): Bas
     certain: {
       raw: floor3(e.certain.raw.precision),
       adjusted: floor3(e.certain.adjusted.precision),
+      confirmed: e.certain.raw.right,
       ...(silent === null ? {} : { noOpinion: round3(silent) }),
     },
   };
@@ -361,6 +363,21 @@ function moved(kind: keyof Coverage, now: Coverage, was: Coverage): string[] {
     `${kind} documents changed (${added.length} new, ${gone.length} gone): ` +
       `${[...show('+', added), ...show('-', gone)].join(', ')}. The truth set moved, so the ` +
       `baseline does not apply: find out why before re-recording ${BASELINE}`,
+  ];
+}
+
+/**
+ * Fewer certain edges that SCIP confirms, by more than one per cent. Precision does not see a
+ * proof become a guess: an edge that is no longer certain is no longer judged.
+ */
+function confirmedGate(right: number, was: number | undefined): string[] {
+  if (was === undefined)
+    return [`certain.confirmed has no baseline: record ${right} in ${BASELINE}`];
+  if (right >= was * (1 - TOLERANCE)) return [];
+  return [
+    `certain.confirmed ${right} is below the baseline ${was} by more than one per cent: SCIP ` +
+      `confirmed ${was - right} more edges as certain then. Each is a guess now, or gone: find ` +
+      `out why; lower ${BASELINE} only with a reason in the PR`,
   ];
 }
 
@@ -393,8 +410,8 @@ function opinionGate(certain: EdgeScores['certain'], said: EdgeScore, base: Base
  * What keeps this run from passing; [] passes. No baseline is a failure of its own,
  * never a pass. Otherwise: a truth set that moved, a sample of another size (the one
  * actually scored, `s.references.truth`, not the --refs asked for: an index with
- * fewer references yields a smaller sample), a metric more than one point below, or
- * certain-edge precision back under a target the baseline meets (C++: `opinionGate`).
+ * fewer references yields a smaller sample), a metric more than one point below, fewer
+ * certain edges confirmed, or certain-edge precision back under a target the baseline meets (C++: `opinionGate`).
  */
 export function gate(
   s: Scores,
@@ -419,6 +436,7 @@ export function gate(
           `point: find the regression (--explain ranks the causes); lower ${BASELINE} only with ` +
           'a reason in the PR',
       );
+  out.push(...confirmedGate(e.certain.raw.right, base.certain.confirmed));
   if (s.atName && !base.atName)
     out.push(`atName has no baseline: record what this run prints in ${BASELINE}`);
   if (e.certain.opinion) return [...out, ...opinionGate(e.certain, e.certain.opinion, base)];
@@ -435,13 +453,19 @@ export function gate(
  * behind gates nothing: fastapi's once sat 66 points under what it measured.
  */
 export function improvements(s: Scores, e: EdgeScores, base: Baseline): string[] {
-  return gated(s, e, base)
-    .filter(([, now, pinned]) => now > pinned + TOLERANCE)
-    .map(
-      ([name, now, pinned]) =>
-        `${name} ${now.toFixed(3)} is above the baseline ${pinned.toFixed(3)}: raise it in ` +
-        `${BASELINE}, or a regression back to it passes`,
-    );
+  const raise = (name: string, now: string, pinned: string) =>
+    `${name} ${now} is above the baseline ${pinned}: raise it in ${BASELINE}, or a regression ` +
+    'back to it passes';
+  const { right } = e.certain.raw;
+  const { confirmed = right } = base.certain;
+  return [
+    ...gated(s, e, base)
+      .filter(([, now, pinned]) => now > pinned + TOLERANCE)
+      .map(([name, now, pinned]) => raise(name, now.toFixed(3), pinned.toFixed(3))),
+    ...(right > confirmed * (1 + TOLERANCE)
+      ? [raise('certain.confirmed', `${right}`, `${confirmed}`)]
+      : []),
+  ];
 }
 
 /** One table row per kind seen in definitions or references: a kind with only one side still shows. */

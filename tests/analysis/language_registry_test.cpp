@@ -105,20 +105,35 @@ TEST(LanguageRegistry, DroppedQueriesRecompileAndHeldOnesStayValid) {
     EXPECT_TRUE(python->queries_compiled());
 }
 
-// Which scope a name is in costs a tenth of what an extraction compiles; an answer that
-// extracts nothing pays for that alone, and an extraction afterwards for the rest.
+// Which scope a name is in costs a tenth of what an extraction compiles, and what other
+// language a text is less; an answer that extracts nothing pays for what it asks alone, and an
+// extraction afterwards for the rest.
 TEST(LanguageRegistry, ScopesAreCompiledWithoutTheExtraction) {
     const LanguageRegistry registry({LanguageRegistry::builtin().find("typescript")->spec()});
     const auto* typescript = registry.find("typescript");
     ASSERT_NE(typescript, nullptr);
-    const auto scopes = typescript->scope_queries();
-    ASSERT_NE(scopes, nullptr);
-    EXPECT_TRUE(scopes->locals.has_value());
-    EXPECT_TRUE(scopes->injections.has_value());
+    const auto injections = typescript->injections_query();
+    ASSERT_NE(injections, nullptr);
+    const auto scope = typescript->scope_query();
+    ASSERT_NE(scope, nullptr);
     EXPECT_FALSE(typescript->queries_compiled());
-    EXPECT_EQ(typescript->queries().scope_query(), &*scopes->locals) << "compiled twice";
+    EXPECT_EQ(typescript->queries().scope_query(), scope.get()) << "compiled twice";
+    EXPECT_EQ(typescript->queries().injections(), injections.get()) << "compiled twice";
     registry.drop_queries();
-    EXPECT_NE(typescript->scope_queries(), scopes);
+    EXPECT_NE(typescript->scope_query(), scope);
+    EXPECT_NE(typescript->injections_query(), injections);
+}
+
+// Told by a query that does not compile: who asks for the other one never sees it.
+TEST(LanguageRegistry, WhatOtherLanguageATextIsCompilesNoScopes) {
+    auto broken = LanguageRegistry::builtin().find("typescript")->spec();
+    broken.rules.locals_query = "(no_such_node) @local.scope";
+    const LanguageRegistry registry({broken});
+    const auto* typescript = registry.find("typescript");
+    ASSERT_NE(typescript, nullptr);
+    EXPECT_NE(typescript->injections_query(), nullptr);
+    EXPECT_THROW((void)typescript->scope_query(), ulsp::core::ConfigError);
+    EXPECT_THROW((void)typescript->queries(), ulsp::core::ConfigError) << "as a plugin is loaded";
 }
 
 TEST(LanguageRegistry, DetectsByExtensionAndFileName) {

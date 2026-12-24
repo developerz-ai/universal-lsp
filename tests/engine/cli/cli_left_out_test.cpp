@@ -86,6 +86,46 @@ TEST_F(CliLeftOut, AZeroSaysHowMuchSourceItIsNotAbout) {
     EXPECT_EQ(row.require("bring_back").as_string(), "!/node_modules/");
 }
 
+// A name that is only in what was left out: every command that finds no symbol says where it
+// did not look, `symbol` and `search` under the answer, the others in the failure.
+TEST_F(CliLeftOut, ANameThatIsNotFoundMayBeInWhatIsLeftOut) {
+    repository("node_modules/b.ts", "../src/a");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const std::string note = "1 source file git tracks is not indexed: node_modules/ "
+                             "(`ulsp status` says why)";
+    for (const std::vector<std::string_view>& args :
+         {std::vector<std::string_view>{"impact", "run"},
+          {"relations", "run"},
+          {"path", "run", "helper"},
+          {"path", "helper", "run"}}) {
+        const auto r = run(args);
+        EXPECT_EQ(r.exit, Exit::verdict_false) << args.front();
+        EXPECT_NE(r.err.find("no symbol matches \"run\"; " + note), std::string::npos)
+            << args.front() << ": " << r.err;
+    }
+    EXPECT_NE(run({"symbol", "run"}).out.find("note: " + note), std::string::npos);
+    EXPECT_NE(run({"search", "run"}).out.find("note: " + note), std::string::npos);
+    const auto answer = json({"impact", "run"}, Exit::verdict_false);
+    EXPECT_NE(answer.root().require("summary").as_string().find(note), std::string_view::npos);
+    // Found: the blast radius is not the place to doubt the name.
+    EXPECT_EQ(run({"impact", "helper"}).err.find("not indexed"), std::string::npos);
+}
+
+TEST_F(CliLeftOut, ANameThatIsNotFoundMayBeInAFileThatChangedSince) {
+    repository("src/b.ts", "./a");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const auto whole = run({"impact", "added"});
+    EXPECT_NE(whole.err.find("no symbol matches \"added\" ("), std::string::npos)
+        << "an index that has everything adds nothing: " << whole.err;
+    spit(repo() / "src/c.ts", "export function added() {}\n");
+    const auto r = run({"impact", "added"});
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    EXPECT_NE(r.err.find("no symbol matches \"added\"; 1 file changed on disk since the last sync "
+                         "(run `ulsp sync`)"),
+              std::string::npos)
+        << r.err;
+}
+
 TEST_F(CliLeftOut, TheLineItGivesBringsTheCallerBack) {
     repository("node_modules/b.ts", "../src/a");
     ASSERT_EQ(run({"init"}).exit, Exit::ok);

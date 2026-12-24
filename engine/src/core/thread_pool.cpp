@@ -159,6 +159,14 @@ void Lane::stop_running() {
     }
 }
 
+void Lane::release_free_heaps() {
+    {
+        const std::scoped_lock lock(mutex_);
+        ++release_;
+    }
+    ready_.notify_all();
+}
+
 bool Lane::owns_this_thread() const noexcept {
     return current_lane == this;
 }
@@ -195,26 +203,30 @@ std::optional<QueuedTask> Lane::pop_locked() {
 
 void Lane::work(const std::stop_token& stop, std::size_t slot) {
     current_lane = this;
+    std::uint64_t released = 0;
     bool worked = false;
     for (;;) {
         std::optional<QueuedTask> task;
         {
             std::unique_lock lock(mutex_);
-            if (worked && fifo_.empty() && window_.empty()) {
+            if ((worked || released != release_) && fifo_.empty() && window_.empty()) {
                 // Going idle: an idle thread runs no allocator code, so what its
                 // tasks freed would stay resident until it works again. Once per
-                // idle spell — never a timer (zero idle wake-ups).
+                // idle spell, or once asked — never a timer (zero idle wake-ups).
                 worked = false;
+                released = release_;
                 lock.unlock();
                 release_thread_heap();
                 lock.lock();
             }
-            if (!ready_.wait(lock, stop, [this] { return !fifo_.empty() || !window_.empty(); })) {
+            if (!ready_.wait(lock, stop, [&] {
+                    return !fifo_.empty() || !window_.empty() || released != release_;
+                })) {
                 return;
             }
             task = pop_locked();
             if (!task) {
-                continue; // another worker took it between wake-up and pop
+                continue; // asked to collect, or another worker took it before this one
             }
             running_[slot] = task->stop;
         }

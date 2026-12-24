@@ -13,10 +13,14 @@
 namespace ulsp::analysis::resolve {
 
 /// Leaves one target for each entity: what `root` itself holds, else a
-/// declaration, else the definition.
+/// declaration, else the definition; of a class always the definition.
 void merge_cpp_entities(Workspace& ws, FileId root, std::vector<SymRef>& targets);
 
-/// `defines` edges from the functions `file` defines to their declarations.
+/// What `class X;` may be the declaration of, when no one definition is it alone: each
+/// `class X {` of that name. Empty for anything else.
+std::vector<SymRef> cpp_written_out(Workspace& ws, SymRef declared);
+
+/// `defines` edges from the functions and classes `file` defines to their declarations.
 void cpp_definition_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
                           std::vector<ResolvedEdge>& out);
 

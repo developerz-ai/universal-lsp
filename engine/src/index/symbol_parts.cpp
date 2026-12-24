@@ -242,7 +242,8 @@ struct SymbolParts::File {
         const auto* language = snap.languages().find(record.language());
         if (language != nullptr && text.present() && core::hash128(text.view()) == record.content) {
             facts = record.extracted->full();
-            syntax.emplace(*language, snap.languages(), text.view(), *facts, scan.stop);
+            syntax.emplace(snap.read_places(), record.path, *language, snap.languages(),
+                           text.view(), record.content, *facts, scan.stop);
         }
     }
 
@@ -250,7 +251,7 @@ struct SymbolParts::File {
     FileText text;
     std::shared_ptr<const analysis::extract::FileFacts> facts;
     std::optional<NameSyntax> syntax;
-    analysis::FlatMap<std::uint32_t, std::optional<NameSyntax::Scope>> scopes; // by definition
+    analysis::FlatMap<std::uint32_t, std::optional<SyntaxScope>> scopes; // by definition
 };
 
 SymbolParts::SymbolParts(const IndexSnapshot& snap, const NameScan& scan)
@@ -334,6 +335,13 @@ bool SymbolParts::as_last(Row row) {
     return found != family_.parts->end() && found->row == row && found->proven &&
            traits(row) == traits(last_) &&
            (!traits(row).declarable() || says_part(row) == says_part(last_));
+}
+
+const analysis::extract::FileFacts& SymbolParts::facts(std::uint32_t file) {
+    if (facts_.second == nullptr || facts_.first != file) {
+        facts_ = {file, snap_.files()[file]->extracted->full()};
+    }
+    return *facts_.second;
 }
 
 const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& called) {

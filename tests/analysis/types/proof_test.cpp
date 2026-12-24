@@ -94,8 +94,10 @@ TEST(TypesConstructors, AConstructionAnotherFileDecidesIsTheResolversToTell) {
               "::Far . new()~.");
     EXPECT_EQ(receiver_of("ruby", "class Near\nend\nx = Near.new\nx.hit\n", "hit"), "::Near")
         << "every class above it is this file's";
-    EXPECT_EQ(receiver_of("python", "from m import Repo\nx = Repo()\nx.hit()\n", "hit"), "Repo")
-        << "a call of another file's name: the resolver looks for its `__new__`";
+    EXPECT_EQ(receiver_of("python", "from m import Repo\nx = Repo()\nx.hit()\n", "hit"),
+              "held:.x;Repo")
+        << "a call of another file's name: the resolver looks for its `__new__`, and for who "
+           "else writes the module's `x`";
 }
 
 TEST(TypesConstructors, AFunctionNamedLikeAClassMayBeTheOneCalled) {

@@ -1,11 +1,16 @@
 // What one scan for a name may cost, whatever the files hold: an answer waits for it.
 // Without a limit the first two do not end within the time ctest gives them; what the
 // second one finds says that the file was cut short.
+#include "engine/index/read_places.hpp"
+#include "engine/index/scan_progress.hpp"
+#include "engine/watch/watcher.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -83,6 +88,128 @@ TEST_F(NameUses, APlaceIsReadWithoutTheQueriesOfAnExtraction) {
     const auto uses = scan("app/conf.py:run");
     EXPECT_EQ(uses.quoted.size(), 1U) << "app/use.py was not read as syntax";
     EXPECT_FALSE(python->queries_compiled());
+}
+
+// A name that is a common word takes more than one answer to look for.
+TEST_F(NameUses, AScanAskedAgainGoesOnWhereItStopped) {
+    Files files{{"app/box.py", "class Box:\n    def error(self):\n        return 1\n"}};
+    for (int i = 0; i < 20; ++i) {
+        files.emplace_back("app/f" + std::to_string(i) + ".py",
+                           "def f(x):\n    error = 1\n    return error\n\n\n"
+                           "def g(x):\n    return x.error\n\n\nHOOK = 'error'\n");
+    }
+    load(files);
+    const auto box = node("Box.error");
+    const auto all = indexer::unexplained_uses(*snap_, box, {.root = repo()});
+
+    indexer::ScanProgress progress;
+    indexer::NameUses uses;
+    int calls = 0;
+    do {
+        const auto had = progress.files();
+        uses = indexer::unexplained_uses(
+            *snap_, box,
+            {.root = repo(),
+             .expired = [&] { return progress.files() >= had + 3; }, // the time of three files
+             .progress = &progress});
+        ASSERT_TRUE(uses.complete || progress.files() > had) << "after " << calls << " calls";
+    } while (!uses.complete && ++calls < 50);
+    EXPECT_GT(calls, 1);
+    EXPECT_EQ(uses.unexplained, all.unexplained);
+    EXPECT_EQ(uses.quoted, all.quoted);
+
+    // Another question is not answered from this one's files, nor a file that changed.
+    const auto stop_at_once = [] { return true; };
+    EXPECT_FALSE(
+        indexer::unexplained_uses(*snap_, node("app/f1.py:g"),
+                                  {.root = repo(), .expired = stop_at_once, .progress = &progress})
+            .complete);
+    spit(repo() / "app/f3.py", "def f(box):\n    pass\n\n\nprint(Box().error)\n");
+    const auto changed =
+        indexer::unexplained_uses(*snap_, box, {.root = repo(), .progress = &progress});
+    const auto file = snap_->file_index("app/f3.py").value();
+    EXPECT_EQ(std::ranges::count(changed.unexplained, file, &indexer::NameUse::file), 1);
+}
+
+// A scan that leaves places out keeps nothing for one that wants them all.
+TEST_F(NameUses, AScanThatLeavesPlacesOutIsNotGoneOnFrom) {
+    load({{"app/box.py", "class Box:\n    def error(self):\n        return 1\n"},
+          {"app/a.py", "HOOK = 'error'\nLATER = 'error'\n"}});
+    const auto box = node("Box.error");
+    const auto quoted = [&](const indexer::NameScan& scan) {
+        return indexer::unexplained_uses(*snap_, box, scan).quoted.size();
+    };
+    const auto first = [](std::uint32_t, std::uint32_t begin) { return begin < 10; };
+    ASSERT_EQ(quoted({.root = repo()}), 2U);
+    indexer::ScanProgress progress;
+    EXPECT_EQ(quoted({.root = repo(), .settled = first, .progress = &progress}), 1U);
+    EXPECT_EQ(quoted({.root = repo(), .progress = &progress}), 2U);
+}
+
+/// Says what the test wrote, as the kernel would.
+class ToldWatcher final : public watch::Watcher {
+public:
+    explicit ToldWatcher(std::vector<std::string>& written) : written_(written) {}
+
+    watch::AddResult add_directory(std::string_view /*dir*/) override {
+        return watch::AddResult::ok;
+    }
+
+    void poll(std::chrono::milliseconds /*timeout*/, std::vector<watch::WatchEvent>& out) override {
+        for (auto& path : written_) {
+            out.push_back({watch::WatchEvent::Kind::path, std::move(path)});
+        }
+        written_.clear();
+    }
+
+private:
+    std::vector<std::string>& written_;
+};
+
+// What a scan knows of places from before a save is what a process that knows none reads.
+TEST_F(NameUses, APlaceKnownFromBeforeASaveChangesNoAnswer) {
+    Files files{{"app/box.py", "class Box:\n    def run(self):\n        return 1\n"},
+                {"web/page.vue", "<template><b @click=\"run\">run</b></template>\n"
+                                 "<script>\nexport default { methods: { run() {} } }\n</script>\n"},
+                {"web/run.ts", "export function run() {}\n"}};
+    for (int i = 0; i < 6; ++i) {
+        files.emplace_back("app/f" + std::to_string(i) + ".py",
+                           "def f(run):\n    return run\n\n\ndef g(x):\n    return x.run\n");
+    }
+    load(files);
+    std::vector<std::string> written;
+    auto watched = options(scratch_.path() / "watched");
+    watched.watcher = [&](const fs::path&) { return std::make_unique<ToldWatcher>(written); };
+    index_ = open(std::move(watched));
+    snap_ = index_->settle().snapshot;
+    const std::vector<std::string> texts{
+        "def f(x):\n    return x.run\n", "run = 1\n\n\ndef f():\n    return run\n",
+        "def f(run):\n    # run\n    return 'run'\n", "from app.box import Box\nBox().run()\n"};
+    for (std::size_t i = 0; i < texts.size(); ++i) {
+        for (const auto* spec : {"Box.run", "web/run.ts:run"}) {
+            (void)scan(spec);
+        }
+        const std::string path = "app/f" + std::to_string(i) + ".py";
+        spit(repo() / path, texts[i]);
+        written.push_back(path);
+        index_->catch_up();
+        snap_ = index_->settle().snapshot;
+        const auto saved = snap_->file_index(path).value();
+        ASSERT_EQ(snap_->files()[saved]->content, core::hash128(texts[i]));
+        const auto fresh = open(options(scratch_.path() / ("fresh" + std::to_string(i))));
+        const auto anew = fresh->settle().snapshot;
+        ASSERT_NE(&anew->read_places(), &snap_->read_places());
+        for (const auto* spec : {"Box.run", "web/run.ts:run"}) {
+            const auto row = indexer::resolve_symbol(*anew, spec).at(0);
+            const auto want = indexer::unexplained_uses(*anew, anew->row_node(row),
+                                                        {.root = repo(), .again = true});
+            const auto got = scan(spec);
+            EXPECT_EQ(got.unexplained, want.unexplained) << spec << " after save " << i;
+            EXPECT_EQ(got.quoted, want.quoted) << spec << " after save " << i;
+            EXPECT_EQ(got.aliases, want.aliases) << spec << " after save " << i;
+            EXPECT_TRUE(got.complete);
+        }
+    }
 }
 
 // Changed since it was indexed, to a text that does not parse in a minute.

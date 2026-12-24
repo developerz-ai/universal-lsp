@@ -259,4 +259,21 @@ TEST(CppSteps, NamespacesThatNominateTheNext) {
     }
 }
 
+// `using A2 = P<A1, A1>;` names the one before twice: 2^N types, of which N are different.
+TEST(CppSteps, AliasesThatNameTheOneBeforeTwice) {
+    const auto cost = [](int n) {
+        return steps_to_resolve(
+            "namespace N {\nstruct A0 {};\nvoid g(A0);\n}\nvoid g(int);\nusing N::A0;\n"
+            "template <class A, class B> struct P {};\n" +
+            repeated(n,
+                     [](int i) {
+                         const auto before = "A" + std::to_string(i);
+                         return "using A" + std::to_string(i + 1) + " = P<" + before + ", " +
+                                before + ">;\n";
+                     }) +
+            "void run(A" + std::to_string(n) + " a) { g(a); }\n");
+    };
+    EXPECT_LE(ulsp::test::growth(cost, 2), ulsp::test::linear); // 16 is as far as one is followed
+}
+
 } // namespace

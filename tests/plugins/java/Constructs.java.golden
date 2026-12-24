@@ -57,20 +57,20 @@ def class Constructs @10:1-167:2 name@10:14-10:24 vis=public sig="public class C
     def constant Constructs.Shape.PI @29:9-29:26 name@29:16-29:18 sig="double PI = 3.14;"
     def method Constructs.Shape.area @31:9-31:23 name@31:16-31:20 sig="double area();"
     def method Constructs.Shape.describe @33:9-35:10 name@33:24-33:32 sig="default String describe()"
-    def method Constructs.Shape.unit @37:9-39:10 name@37:22-37:26 mods=static sig="static Shape unit()"
+    def method Constructs.Shape.unit @37:9-39:10 name@37:22-37:26 mods=static type=local:Constructs.Shape sig="static Shape unit()"
   def class Constructs.Square @42:5-51:6 name@42:19-42:25 vis=public sig="public record Square(double side) implements Shape"
     def field Constructs.Square.side @42:26-42:37 name@42:33-42:37 sig="double side"
     def method Constructs.Square.Square @43:9-45:10 name@43:16-43:22 vis=public sig="public Square"
-    def method Constructs.Square.area @47:9-50:10 name@48:23-48:27 vis=public sig="@Override public double area()"
+    def method Constructs.Square.area @47:9-50:10 name@48:23-48:27 vis=public mods=override sig="@Override public double area()"
   def class Constructs.Circle @53:5-69:6 name@53:31-53:37 vis=public mods=static,final sig="public static final class Circle implements Shape, Comparabl..."
     def field Constructs.Circle.radius @54:9-54:37 name@54:30-54:36 vis=private mods=final sig="private final double radius;"
     def method Constructs.Circle.Circle @56:9-58:10 name@56:9-56:15 sig="Circle(double radius)"
-    def method Constructs.Circle.area @60:9-63:10 name@61:23-61:27 vis=public sig="@Override public double area()"
-    def method Constructs.Circle.compareTo @65:9-68:10 name@66:20-66:29 vis=public sig="@Override public int compareTo(Circle other)"
+    def method Constructs.Circle.area @60:9-63:10 name@61:23-61:27 vis=public mods=override sig="@Override public double area()"
+    def method Constructs.Circle.compareTo @65:9-68:10 name@66:20-66:29 vis=public mods=override sig="@Override public int compareTo(Circle other)"
   def enum Constructs.Color @71:5-89:6 name@71:17-71:22 vis=public sig="public enum Color implements Supplier<String>"
     def enum_member Constructs.Color.RED @72:9-72:17 name@72:9-72:12 sig="RED(\"r\")"
     def enum_member Constructs.Color.GREEN @73:9-78:10 name@73:9-73:14 sig="GREEN(\"g\")"
-      def method Constructs.Color.GREEN.get @74:13-77:14 name@75:27-75:30 vis=public sig="@Override public String get()"
+      def method Constructs.Color.GREEN.get @74:13-77:14 name@75:27-75:30 vis=public mods=override sig="@Override public String get()"
     def field Constructs.Color.code @80:9-80:35 name@80:30-80:34 vis=private mods=final sig="private final String code;"
     def method Constructs.Color.Color @82:9-84:10 name@82:9-82:14 sig="Color(String code)"
     def method Constructs.Color.get @86:9-88:10 name@86:23-86:26 vis=public sig="public String get()"
@@ -83,7 +83,7 @@ def class Constructs @10:1-167:2 name@10:14-10:24 vis=public sig="public class C
   def method Constructs.total @106:5-134:6 name@108:19-108:24 vis=public sig="@Audited(\"total\") @SuppressWarnings({\"unchecked\", \"rawt..."
     def class Constructs.total.Local @109:9-113:10 name@109:15-109:20 sig="class Local"
       def method Constructs.total.Local.twice @110:13-112:14 name@110:20-110:25 sig="double twice(double v)"
-    def method Constructs.total.run @117:13-120:14 name@118:25-118:28 vis=public sig="@Override public void run()"
+    def method Constructs.total.run @117:13-120:14 name@118:25-118:28 vis=public mods=override sig="@Override public void run()"
   def method Constructs.weight @136:5-144:6 name@136:16-136:22 mods=static sig="static int weight(int n)"
   def method Constructs.tone @146:5-154:6 name@146:16-146:20 mods=static sig="static int tone(Color color)"
   def method Constructs.name @156:5-162:6 name@156:19-156:23 mods=static sig="static String name(Object value)"
@@ -120,7 +120,7 @@ ref read side @49:27-49:31 in=Constructs.Square.area
 ref inherit Shape @53:49-53:54 in=Constructs.Circle
 ref inherit Comparable @53:56-53:66 in=Constructs.Circle
 ref type Circle @53:67-53:73 in=Constructs.Circle
-ref write radius @57:18-57:24 in=Constructs.Circle.Circle recv=this
+ref write radius @57:18-57:24 in=Constructs.Circle.Circle recv=this rtype=local:Constructs.Circle
 ref decorate Override @60:10-60:18 in=Constructs.Circle.area
 ref read PI @62:20-62:22 in=Constructs.Circle.area
 ref read radius @62:25-62:31 in=Constructs.Circle.area
@@ -130,7 +130,7 @@ ref type Circle @66:30-66:36 in=Constructs.Circle.compareTo
 ref read Double @67:20-67:26 in=Constructs.Circle.compareTo
 ref call compare @67:27-67:34 in=Constructs.Circle.compareTo recv=Double
 ref read radius @67:35-67:41 in=Constructs.Circle.compareTo
-ref read radius @67:49-67:55 in=Constructs.Circle.compareTo recv=other
+ref read radius @67:49-67:55 in=Constructs.Circle.compareTo recv=other rtype=local:Constructs.Circle
 ref inherit Supplier @71:34-71:42 in=Constructs.Color
 ref type String @71:43-71:49 in=Constructs.Color
 ref decorate Override @74:14-74:22 in=Constructs.Color.GREEN.get
@@ -164,9 +164,9 @@ ref decorate Override @117:14-117:22 in=Constructs.total.run
 ref write counter @119:17-119:24 in=Constructs.total.run
 ref type Shape @123:14-123:19 in=Constructs.total
 ref call apply @124:23-124:28 in=Constructs.total recv=add rtype=BiFunction
-ref call twice @124:40-124:45 in=Constructs.total recv=local
+ref call twice @124:40-124:45 in=Constructs.total recv=local rtype=local:Constructs.total.Local
 ref call abs @124:46-124:49 in=Constructs.total
-ref call area @124:55-124:59 in=Constructs.total recv=item
+ref call area @124:55-124:59 in=Constructs.total recv=item rtype=local:Constructs.Shape
 ref read repo @126:28-126:32 in=Constructs.total
 ref call open @126:33-126:37 in=Constructs.total recv=repo rtype=Repo
 ref call save @127:21-127:25 in=Constructs.total recv=session
@@ -181,7 +181,7 @@ ref read area @133:50-133:54 in=Constructs.total recv=Shape
 ref call sum @133:56-133:59 in=Constructs.total recv=? rpath=List stream() mapToDouble()
 ref read LIMIT @140:24-140:29 in=Constructs.weight
 ref type Color @146:21-146:26 in=Constructs.tone
-ref read RED @149:18-149:21 in=Constructs.tone recv=color
+ref read RED @149:18-149:21 in=Constructs.tone recv=color rtype=local:Constructs.Color
 ref type String @156:12-156:18 in=Constructs.name
 ref type Object @156:24-156:30 in=Constructs.name
 ref type Square @158:18-158:24 in=Constructs.name
@@ -231,12 +231,14 @@ Constructs.java:Constructs.Base.with -calls[resolved]-> Constructs.java:Construc
 Constructs.java:Constructs.Circle -extends[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.Circle -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.Circle.Circle -writes[resolved]-> Constructs.java:Constructs.Circle.radius
+Constructs.java:Constructs.Circle.area -overrides[resolved]-> Constructs.java:Constructs.Shape.area
 Constructs.java:Constructs.Circle.area -reads[resolved]-> Constructs.java:Constructs.Circle.radius
 Constructs.java:Constructs.Circle.area -reads[resolved]-> Constructs.java:Constructs.Shape.PI
-Constructs.java:Constructs.Circle.compareTo -reads[heuristic]-> Constructs.java:Constructs.Circle.radius
 Constructs.java:Constructs.Circle.compareTo -reads[resolved]-> Constructs.java:Constructs.Circle.radius
 Constructs.java:Constructs.Circle.compareTo -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.Color.Color -writes[resolved]-> Constructs.java:Constructs.Color.code
+Constructs.java:Constructs.Color.GREEN -calls[resolved]-> Constructs.java:Constructs.Color.Color
+Constructs.java:Constructs.Color.RED -calls[resolved]-> Constructs.java:Constructs.Color.Color
 Constructs.java:Constructs.Color.get -reads[resolved]-> Constructs.java:Constructs.Color.code
 Constructs.java:Constructs.Constructs -writes[resolved]-> Constructs.java:Constructs.repo
 Constructs.java:Constructs.Shape -references[resolved]-> Constructs.java:Constructs.Circle
@@ -246,6 +248,7 @@ Constructs.java:Constructs.Shape.unit -instantiates[resolved]-> Constructs.java:
 Constructs.java:Constructs.Shape.unit -references[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.Square -extends[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.Square.Square -reads[resolved]-> Constructs.java:Constructs.Square.side
+Constructs.java:Constructs.Square.area -overrides[resolved]-> Constructs.java:Constructs.Shape.area
 Constructs.java:Constructs.Square.area -reads[resolved]-> Constructs.java:Constructs.Square.side
 Constructs.java:Constructs.extras -references[resolved]-> Constructs.java:Constructs.Shape
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.Shape.unit
@@ -255,10 +258,10 @@ Constructs.java:Constructs.name -reads_candidate[heuristic of 1]-> Constructs.ja
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Square
 Constructs.java:Constructs.shapes -references[resolved]-> Constructs.java:Constructs.Shape
-Constructs.java:Constructs.tone -reads[heuristic]-> Constructs.java:Constructs.Color.RED
+Constructs.java:Constructs.tone -reads[resolved]-> Constructs.java:Constructs.Color.RED
 Constructs.java:Constructs.tone -references[resolved]-> Constructs.java:Constructs.Color
-Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.Shape.area
-Constructs.java:Constructs.total -calls[heuristic]-> Constructs.java:Constructs.total.Local.twice
+Constructs.java:Constructs.total -calls[resolved]-> Constructs.java:Constructs.Shape.area
+Constructs.java:Constructs.total -calls[resolved]-> Constructs.java:Constructs.total.Local.twice
 Constructs.java:Constructs.total -decorates[resolved]-> Constructs.java:Constructs.Audited
 Constructs.java:Constructs.total -instantiates[resolved]-> Constructs.java:Constructs.total.Local
 Constructs.java:Constructs.total -reads[resolved]-> Constructs.java:Constructs.Shape.area

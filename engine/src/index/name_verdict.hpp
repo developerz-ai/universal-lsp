@@ -11,8 +11,10 @@
 #include "analysis/parse/time_limit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
+#include "index/name_pages.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
+#include "index/spans_at.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
@@ -104,7 +106,13 @@ public:
     /// The same for a place by_facts() says nothing of. Parses the file, once.
     NameVerdict by_syntax(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
-    bool parsed() const noexcept { return syntax_ != nullptr; }
+    /// NameScan::imports_told of the place at `begin`.
+    bool told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+
+    /// Whether by_syntax() may be asked of the place at `begin`: something is known of it
+    /// (ReadPlaces), or `budget` has had enough left to parse the file. What costs nothing is
+    /// not counted, so a question asked again gets to the files that were left.
+    bool may_ask(std::uint32_t begin, ParseBudget& budget);
 
     /// What the listed reference spelled at `begin` means; `certain`: by its edge. Nothing
     /// where the syntax has to tell and `budget` has not enough left to parse the file.
@@ -129,11 +137,13 @@ private:
 
     struct Reach {
         bool subject = false;
-        bool along = false;   // the subject by another definition (NameVerdict::along)
-        bool again = false;   // a definition that may be the subject's
-        bool guessed = false; // candidate edges, none to the subject
-        std::size_t others = 0;
-        std::size_t receivers = 0;
+        bool along = false;     // the subject by another definition (NameVerdict::along)
+        bool again = false;     // a definition that may be the subject's
+        bool guessed = false;   // edges to others that are not certain
+        bool unsure = false;    // any edge that is not certain
+        std::size_t others = 0; // by certain edges
+        std::size_t proven = 0; // the same, with the subject
+        std::size_t ways = 0;   // written_way() of its references
     };
 
     void extract();
@@ -141,16 +151,37 @@ private:
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;
     const Reach& reach(const NameSubject& subject, std::uint32_t scope);
-    /// The references that spell `name`, by row.
-    const std::vector<std::uint32_t>& references(const std::string& name);
+
+    /// The references that spell one name, looked for once: a file may have as many places as it
+    /// has functions, and each is asked of.
+    struct Spelled {
+        std::map<std::uint32_t, std::uint32_t> at; // the first at each place, by where it begins
+        std::map<std::uint32_t, std::vector<std::uint32_t>> in; // by the definition around it
+    };
+
+    const Spelled& references(const std::string& name);
     std::optional<std::uint32_t> reference(const NameSubject& subject, std::uint32_t begin);
-    std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin) const;
+    std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
+    bool may_take_a_member(const NameSubject& subject, std::uint32_t begin) const;
     /// The name of a constructor or destructor, and the types before that of a member
     /// defined outside them: `ns::Gate::Gate(int n)`.
-    std::optional<NameVerdict> by_head(const NameSubject& subject, std::uint32_t begin) const;
+    std::optional<NameVerdict> by_head(const NameSubject& subject, std::uint32_t begin);
     std::optional<NameVerdict> by_reference(const NameSubject& subject, std::uint32_t ref);
     NameVerdict by_place(const NameSubject& subject, const Place& place, std::uint32_t begin,
                          std::uint32_t end);
+    /// Whether no fact of this file is about the subject: it is of another language, or a
+    /// class or an id, which code names in strings (index/name_pages.cpp).
+    bool apart(const NameSubject& subject) const;
+    /// The verdict for such a subject.
+    NameVerdict by_page(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+    NameVerdict class_or_id(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+    NameVerdict guest(std::string_view language, std::uint32_t begin, std::uint32_t end);
+    bool reads_a_sheet(std::uint32_t begin) const;
+    /// What markup makes of a place in a page of the subject's own languages: nothing where
+    /// the rules for code tell.
+    std::optional<NameVerdict> in_markup(const NameSubject& subject, const Place& place,
+                                         std::uint32_t begin, std::uint32_t end);
+    bool imports_a_file_of(const NameSubject& subject) const;
     bool out_of_scope(const NameSubject& subject, std::uint32_t begin) const;
     /// The subject is private to a type `begin` is not in.
     bool out_of_reach(const NameSubject& subject, const Place& place, std::uint32_t begin) const;
@@ -158,6 +189,9 @@ private:
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
+    // name_prefixes.cpp
+    bool behind_its_package(const NameSubject& subject, std::string_view path) const;
+    bool import_writes(std::string_view name, const NameSubject& subject);
     /// The rows of the import statements that bind `name`; `at`: for code there, which
     /// an import in another function or module does not reach.
     std::vector<std::uint32_t> binding(std::string_view name,
@@ -165,6 +199,10 @@ private:
     /// Whether what the imports bind the subject's name to at `begin` may be the subject;
     /// nothing where none binds it.
     std::optional<bool> imported(const NameSubject& subject, std::uint32_t begin);
+    /// The first import statement around the place at bytes [begin, end).
+    std::optional<std::uint32_t> import_at(std::uint32_t begin, std::uint32_t end) const;
+    /// What the subject's name in import statement `import` means, where it stands for itself.
+    NameVerdict by_import(const NameSubject& subject, std::uint32_t import);
     /// Whether import statement `import` may bring `subject` in.
     bool brings(const NameSubject& subject, std::uint32_t import);
     /// The files import statement `import` may name; `sure`: only those its
@@ -173,8 +211,10 @@ private:
     bool outside(std::string_view spec);
     /// The types around `offset`, innermost first: a C++ out-of-line method's too.
     std::vector<std::string_view> types_around(std::uint32_t offset) const;
-    /// The type the facts prove a reference's receiver has, "" for none.
+    /// The type the facts give a reference's receiver, "" for none.
     std::string_view receiver_type(std::uint32_t ref) const;
+    /// The same where nothing says that the receiver may be something else too.
+    std::string_view proven_type(const NameSubject& subject, std::uint32_t ref);
     /// No value of the type `written` here has the subject as a member.
     bool excludes(std::string_view written, const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;
@@ -195,15 +235,29 @@ private:
     const IndexSnapshot& snap_;
     std::uint32_t file_;
     std::string_view text_;
+    core::Hash128 content_;
     WorkspaceWords& words_;
     const analysis::parse::Language* language_ = nullptr;
     std::shared_ptr<const analysis::extract::FileFacts> facts_;
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
     std::stop_token stop_;
     bool unread_ = false;
-    /// The parse, made when a rule first asks for a place.
+    bool paid_ = false; // the budget has had its bytes
+    /// Made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
-    std::map<std::string, std::vector<std::uint32_t>> references_;
+    std::map<std::string, Spelled> references_;
+    std::optional<SpansAt> names_;      // of the definitions
+    std::optional<SpansAt> heads_;      // of the callable ones, to the end of the name
+    std::optional<SpansAt> parameters_; // of FileFacts::params
+
+    struct Guest {
+        std::uint32_t begin;
+        std::uint32_t end;
+        std::string language;
+        NameVerdict verdict;
+    };
+
+    std::optional<Guest> guest_; // what guest() said last
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
 };

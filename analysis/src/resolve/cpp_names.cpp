@@ -75,7 +75,7 @@ void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& 
         return;
     }
     const auto& own = *record.cpp_owners;
-    const auto& aliases = facts.namespace_aliases;
+    const auto& aliases = *facts.namespace_aliases;
     for (std::uint32_t i = 0; i < aliases.size(); ++i) {
         fn(strings.intern(facts.str(aliases.name[i])),
            CppName{file, i, CppName::Kind::alias, own.aliases[i]});
@@ -118,8 +118,8 @@ std::string_view cpp_last(std::string_view path) {
 CppOwners cpp_owners(StringPool& strings, const FileFacts& facts) {
     const auto begin = [](Span at) { return at.begin; };
     CppOwners out{
-        .directives = owners(strings, facts, facts.namespace_directives.statement, begin),
-        .aliases = owners(strings, facts, facts.namespace_aliases.statement, begin),
+        .directives = owners(strings, facts, facts.namespace_directives->statement, begin),
+        .aliases = owners(strings, facts, facts.namespace_aliases->statement, begin),
         .usings = owners(strings, facts, facts.cpp->usings.statement, begin),
         .hidden = owners(strings, facts, facts.cpp->hidden.at, [](std::uint32_t at) { return at; }),
         .around = {},
@@ -329,16 +329,17 @@ std::uint64_t include_signature(const StringPool& strings, const FileRecord& rec
             add(facts.imports.range[i].bytes.begin, true, "include", spec);
         }
     }
-    const auto& directives = facts.namespace_directives;
+    const auto& directives = *facts.namespace_directives;
     for (std::size_t i = 0; i < directives.size(); ++i) {
         add(directives.statement[i].begin, true, "directive", facts.str(directives.name[i]),
             kind(directives.scope_kind[i]), strings.str(owners.directives[i]));
     }
-    const auto& aliases = facts.namespace_aliases;
+    const auto& aliases = *facts.namespace_aliases;
     for (std::size_t i = 0; i < aliases.size(); ++i) {
-        add(aliases.statement[i].begin, true, "alias", facts.str(aliases.name[i]),
-            facts.str(aliases.target[i]), kind(aliases.scope_kind[i]),
-            strings.str(owners.aliases[i]));
+        const auto name = facts.str(aliases.name[i]);
+        const bool ordered = !name.starts_with('<'); // a template's default is where it is
+        add(aliases.statement[i].begin, ordered, "alias", name, facts.str(aliases.target[i]),
+            kind(aliases.scope_kind[i]), strings.str(owners.aliases[i]));
     }
     const auto& usings = facts.cpp->usings;
     for (std::size_t i = 0; i < usings.size(); ++i) {

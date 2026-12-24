@@ -47,9 +47,15 @@ private:
     /// A `scope` row: `value` read before it opens, what follows `body` after
     /// it closes, `name` (or each `names` child's) declared with no type.
     void scope(TSNode n, const NodeRule& r, int depth);
-    /// A `declares` row: `value` read first; the names typed by `annotation`
-    /// or not at all; with `body`, in force there only.
+    /// A `declares` row: `value` read first; the names typed by `annotation`, as an element
+    /// of `object`, or not at all; with `body`, in force there only.
     void declares(TSNode n, const NodeRule& r, int depth);
+    /// The one name of a loop's `target` that is given an element; null for a pattern.
+    TSNode element_name(TSNode target);
+    /// What the array `subject` holds, read by `n`, an `index` or a loop.
+    TermId element_of(TermId subject, TSNode n);
+    /// The value of `n`, read for one of its elements: a list with a name stays its own.
+    TermId read_list(TSNode n, int depth);
     /// A `declares` row with `present` (conditions.cpp): each name of `name`
     /// has the `present` child after it, not null (Swift `if let a = x`).
     void condition_bindings(TSNode n, const NodeRule& r, int depth);
@@ -64,10 +70,16 @@ private:
     };
 
     void hoist(TSNode block, int depth, Assigned* assigned = nullptr);
+    /// The types that stand among a class's `members`: names of its whole body, wherever in it
+    /// they are written.
+    void hoist_types(std::span<const TSNode> members, int depth = 0);
     /// Python: the names `block` imports or assigns, each with the start byte of
     /// its last such binding. A class or function of that name is not what the
     /// name is wherever it is read.
     StringMap<std::uint32_t> assigned_names(TSNode block);
+    /// `const { Till } = require("./till")` at the top of a file (JavaScript): an import, whose
+    /// names are the resolver's to know, as those of an `import` statement are.
+    bool required_module(TSNode n, const NodeRule& r);
     /// `class A` has a companion that can be called (Kotlin).
     bool callable_companion(TSNode n, const NodeRule& r);
     Sym declare_class(TSNode n, const NodeRule& r);
@@ -127,7 +139,6 @@ private:
     /// The type the target holds, with `agreeing_writes`; else kNoId.
     TermId bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
                        int depth);
-    void declare_unknown(TSNode pattern);
     void named_function(TSNode n, const NodeRule& r, int depth);
     TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
                     bool method = false);
@@ -211,8 +222,34 @@ private:
     /// Writes `value` to the name `target`, declaring it when it is new;
     /// returns the name's type.
     TermId write_name(TSNode target, TermId value, TermId annotated, bool constant);
+
+    // rebinds.cpp: names given a value that nothing types.
+    /// A name and a member have no type of their own, and nobody checks what they are
+    /// given: Python, JavaScript, Lua.
+    bool holds_anything() const { return holds_anything_; }
+
+    /// A value that may be anything there, and so may whatever is said to hold it.
+    TermId untyped();
+    /// Others may have the object: nobody says what a list of it holds from then on.
+    void hand_on(TermId value);
+    void hand_on(Binding& name);
+    /// `x` is the variable that `target` declares, or assigns first.
+    void new_variable(TSNode target, TermId x, bool declares, bool global);
+    /// The names of a pattern, each a new one.
+    void declare_unknown(TSNode pattern);
+    /// JavaScript's `var api`: whether it writes to a variable that its function has, which
+    /// one in a block is made to be.
+    bool writes_var(TSNode target);
     /// The names in an assigned pattern hold something, not known what.
     void overwrite_unknown(TSNode pattern, int depth);
+    void overwrite_name(TSNode n, std::string_view name);
+    /// `for x in all`: the name holds `value`, a variable that nothing else holds, from there
+    /// on; `declares`: it may be a new one.
+    void overwrite_with(TSNode target, TermId value, bool declares, int depth);
+    /// Python: the names an import or a pattern of `case` binds, `n` alone, not what it holds.
+    std::vector<TSNode> bound_names(TSNode n, RuleIndex::Binds binds);
+    /// Python: `n` is one of those, or a `global`, and is read.
+    bool rebinds(TSNode n, RuleIndex::Binds binds, int depth);
 
     // self_calls.cpp
     TermId member_slot(Sym klass, std::string_view name, bool is_static);
@@ -256,7 +293,8 @@ private:
     /// doc_types.cpp: what the comment above `n` says in `@tag {T}` (of `name`, with one),
     /// or kNoId (TypeRules::doc_types).
     TermId documented(TSNode n, std::string_view tag, int depth, std::string_view name = {});
-    TermId identifier(TSNode n, const NodeRule& r);
+    /// `handed`: whoever reads it may keep the object, and put anything into it if it is a list.
+    TermId identifier(TSNode n, const NodeRule& r, bool handed = true);
     /// The primitive a literal is: the row its prefix picks, else the default.
     std::string_view literal(TSNode n) const;
     /// `gives_object`: called, it gives `object` back unless the type of that
@@ -372,7 +410,10 @@ private:
     /// Opens a scope declaring `type_params`; returns their terms in order.
     std::vector<TermId> push_scope(TSNode type_params, std::span<const TermId> canonical = {});
 
-    void pop_scope() { scopes_.pop_back(); }
+    void pop_scope() {
+        variables_.resize(scopes_.back().variables);
+        scopes_.pop_back();
+    }
 
     bool cancelled();
 
@@ -396,6 +437,7 @@ private:
     std::vector<Site>& sites_;
     Checks& checks_;
     const std::stop_token& stop_;
+    const bool holds_anything_;
     /// The type the next function's first parameter has (a method's
     /// instance, Python `self`), or kNoId.
     TermId receiver_first_ = kNoId;
@@ -412,6 +454,11 @@ private:
     parse::TreeCursor& cursor();
     std::optional<parse::TreeCursor> cursor_;
     StringMap<bool> metatable_classes_;
+    /// The names read, not only as `all` of `all[0]`, where nothing around has declared them.
+    FlatSet<std::string_view> unbound_;
+    /// Python: the variables of the scopes around the walk, a scope's own from
+    /// Scope::variables on. `from lib import *` may bind any of those again.
+    std::vector<TermId> variables_;
     /// A value read through `?.` -> the object that may have been null.
     FlatMap<TermId, TermId> through_;
     /// Path -> type, with TypeRules::nested_types; the paths around the walk.

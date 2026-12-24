@@ -20,9 +20,9 @@ namespace {
 /// The scopes of a file, definitions or its top level, that write `name` in more than one
 /// way (`load`, `json.load`): their edge does not say which of them it is for.
 std::set<std::uint32_t> written_apart(const analysis::extract::FileFacts& facts,
-                                      std::string_view name) {
+                                      std::string_view name, bool crowded) {
     const auto& refs = facts.refs;
-    std::map<std::uint32_t, std::string_view> first; // the receiver, by scope
+    std::map<std::uint32_t, WrittenWay> first; // by scope
     std::set<std::uint32_t> apart;
     for (std::uint32_t i = 0; i < refs.size(); ++i) {
         if (refs.keyword_owner(i) != nullptr ||
@@ -30,8 +30,8 @@ std::set<std::uint32_t> written_apart(const analysis::extract::FileFacts& facts,
             facts.str(refs.name[i]) != name) {
             continue;
         }
-        const auto receiver = facts.str(refs.receiver[i]);
-        if (first.try_emplace(refs.enclosing[i], receiver).first->second != receiver) {
+        const auto way = written_way(facts, i, crowded);
+        if (first.try_emplace(refs.enclosing[i], way).first->second != way) {
             apart.insert(refs.enclosing[i]);
         }
     }
@@ -220,12 +220,13 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
         return out;
     }
     const std::string name(snap.symbols().name(row));
+    const bool crowded = crowded_name(snap, name);
     WorkspaceWords words(snap, scan.root, snap.symbols().language(row));
     for (std::size_t i = 0; i < sites.size();) {
         const std::uint32_t file = sites[i].file;
         std::optional<FileText> text; // read for the first site in doubt
         const bool shadowed = brought_from_outside(snap, file, name, words);
-        const auto apart = written_apart(snap.files()[file]->extracted->facts(), name);
+        const auto apart = written_apart(snap.files()[file]->extracted->facts(), name, crowded);
         for (; i < sites.size() && sites[i].file == file; ++i) {
             const ReferenceSite& site = sites[i];
             if ((site.import && !shadowed) || (!site.certain && !guesses)) {

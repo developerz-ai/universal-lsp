@@ -15,6 +15,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -59,6 +60,9 @@ public:
     /// share one: a file can have thousands, and be asked about all of them.
     const Family& of(analysis::index::Row row, const NamesakeLists::List& called);
 
+    /// Those of the file asked about last are kept, and no others.
+    const analysis::extract::FileFacts& facts(std::uint32_t file);
+
 private:
     struct File;
     struct Traits;
@@ -78,11 +82,33 @@ private:
     const IndexSnapshot& snap_;
     const NameScan& scan_;
     std::unique_ptr<File> file_;
+    std::pair<std::uint32_t, std::shared_ptr<const analysis::extract::FileFacts>> facts_{};
     /// says_part of every definition of a file; empty for one that cannot be read.
     std::map<std::uint32_t, std::vector<bool>> said_;
     analysis::FlatMap<analysis::index::Row, std::unique_ptr<const Traits>> traits_;
     analysis::index::Row last_ = analysis::index::SymbolTable::kNoRow;
     Family family_; // of `last_`
+};
+
+/// How a reference is written: its receiver, that one's type, and which reference it is
+/// where neither tells it from another.
+using WrittenWay = std::tuple<std::string_view, std::string_view, std::uint32_t>;
+
+/// An edge speaks for a scope, and for all it writes one way. `apart`: the scope may write
+/// the name where no edge says so (NameSubject::crowded, a guess), so a receiver of another
+/// type is another way, and so is each expression of none: `make().run(); it.get().run()`.
+WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart);
+
+/// So many definitions have the name that a reference whose receiver nothing tells is not
+/// listed as a candidate of any (resolve::kCandidateCap): no edge says it is there.
+bool crowded_name(const IndexSnapshot& snap, std::string_view name);
+
+/// What a page and a style sheet name things by, and code only in a string.
+enum class PageName : std::uint8_t {
+    none,
+    class_,  // `.btn`
+    other,   // `#main`, `--gap`, `@keyframes spin`
+    element, // the element of a page that has the id
 };
 
 /// The symbol a scan looks for.
@@ -99,6 +125,8 @@ struct NameSubject {
 
     bool has_node(std::uint32_t node) const;
     bool in_file(std::uint32_t file) const;
+    /// Whether a certain edge says that `file` uses it.
+    bool used_in(const IndexSnapshot& snap, std::uint32_t file) const;
 
     /// Whether definition `row` is proven to be another of this symbol; nothing when it is
     /// of a different one.
@@ -112,12 +140,14 @@ struct NameSubject {
     std::string language;
     std::vector<std::uint32_t> nodes; // one, or a C/C++ function's declarations
     std::vector<std::uint32_t> files; // theirs
+    bool crowded = false;             // crowded_name()
     /// A method or a field: reached through its owner, or bare inside it.
     bool member = false;
     /// A constant or type declared in a type: reached both ways.
     bool nested = false;
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
+    PageName page_name = PageName::none;
     /// Lua's `local run`: a name in scope, and the member of nothing.
     bool lexical = false;
     /// The type it is declared in: its simple name, "" for none.
@@ -132,6 +162,9 @@ struct NameSubject {
 private:
     std::vector<analysis::index::Row> rows_; // of `nodes`, sorted
     SymbolParts::Family family_;
+    /// The files of used_in(), sorted: read when it is first asked, for a name can be imported
+    /// by as many files as use it.
+    mutable std::optional<std::vector<std::uint32_t>> used_in_;
 };
 
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.
@@ -140,6 +173,8 @@ std::string_view last_part(std::string_view chain);
 std::string_view template_part(std::string_view qualified);
 /// The simple name of what a qualified name is declared in: `A.b.run` -> `b`.
 std::string_view owner_part(std::string_view qualified);
+/// Languages in which a name may be given a value of another type than it was made with.
+bool holds_anything(std::string_view language);
 /// Languages whose compiler refuses a private member's name outside its outermost type.
 bool enforces_private(std::string_view language);
 

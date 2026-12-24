@@ -26,6 +26,7 @@ app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/s
 app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/shop/store.rb:Shop::Store::put
 app/services/checkout.rb:Checkout::call -calls_candidate[heuristic of 3]-> lib/store.rb:Store::put
 app/services/checkout.rb:Checkout::call -instantiates[resolved]-> lib/shop/repo.rb:Shop::Repo
+app/services/checkout.rb:Checkout::call -overrides[resolved]-> lib/shop/base.rb:Shop::Base::call
 app/services/checkout.rb:Checkout::call -reads[resolved]-> app/services/checkout.rb:Checkout::@repo
 app/services/checkout.rb:Checkout::call -references[resolved]-> app/services/checkout.rb:Checkout::DEFAULT
 app/services/checkout.rb:Checkout::call -references[resolved]-> lib/shop/store.rb:Shop::Store
@@ -71,6 +72,7 @@ app/services/notes.rb:Notes::write -calls_candidate[heuristic of 3]-> lib/shop/s
 app/services/notes.rb:Notes::write -calls_candidate[heuristic of 3]-> lib/store.rb:Store::put
 app/services/notes.rb:Printer -extends[resolved]-> app/services/notes.rb:Notes
 app/services/notes.rb:Printer::backend -instantiates[resolved]-> lib/shop/cache.rb:Shop::Cache
+app/services/notes.rb:Printer::backend -overrides[resolved]-> app/services/notes.rb:Notes::backend
 app/services/notes.rb:Printer::backend -references_candidate[heuristic of 5]-> lib/shop/base.rb:Shop
 app/services/notes.rb:Printer::backend -references_candidate[heuristic of 5]-> lib/shop/cache.rb:Shop
 app/services/notes.rb:Printer::backend -references_candidate[heuristic of 5]-> lib/shop/pool.rb:Shop
@@ -110,9 +112,7 @@ app/services/pooled.rb:Pooling::run -references_candidate[heuristic of 5]-> lib/
 app/services/pooled.rb:Pooling::run -references_candidate[heuristic of 5]-> lib/shop/repo.rb:Shop
 app/services/pooled.rb:Pooling::run -references_candidate[heuristic of 5]-> lib/shop/store.rb:Shop
 lib/shop/base.rb:Shop::Base::audit -instantiates[resolved]-> lib/shop/cache.rb:Shop::Cache
-lib/shop/base.rb:Shop::Base::call -calls_candidate[heuristic of 3]-> app/services/checkout.rb:Checkout::call
-lib/shop/base.rb:Shop::Base::call -calls_candidate[heuristic of 3]-> lib/shop/base.rb:Shop::Base::call
-lib/shop/base.rb:Shop::Base::call -calls_candidate[heuristic of 3]-> lib/shop/base.rb:Shop::Base::call
+lib/shop/base.rb:Shop::Base::call -calls[resolved]-> lib/shop/base.rb:Shop::Base::call
 lib/shop/cache.rb:Shop::Cache::spill -calls[resolved]-> lib/store.rb:Store::put
 lib/shop/cache.rb:Shop::Cache::spill -calls_candidate[heuristic of 1]-> lib/shop/pool.rb:Shop::Pool::new
 lib/shop/pool.rb:Shop::Pool::new -instantiates[resolved]-> lib/shop/cache.rb:Shop::Cache

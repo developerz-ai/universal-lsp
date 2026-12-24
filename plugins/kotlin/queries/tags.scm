@@ -51,12 +51,27 @@
   (binding_pattern_kind)
   . (simple_identifier) @name) @definition.field
 
-(delegation_specifier (user_type (type_identifier) @name)) @reference.inherit
+; Of `a.b.Shape` the last name: the others are its package, or the types around it.
+(delegation_specifier (user_type (type_identifier) @name .)) @reference.inherit
+(delegation_specifier (user_type (type_identifier) @name . (type_arguments))) @reference.inherit
 (delegation_specifier
-  (constructor_invocation (user_type (type_identifier) @name))) @reference.inherit
+  (constructor_invocation (user_type (type_identifier) @name .))) @reference.inherit
+(delegation_specifier
+  (constructor_invocation
+    (user_type (type_identifier) @name . (type_arguments)))) @reference.inherit
+; `: super(1)`, `: this(1)`: a constructor of the base, or of the class itself. In a
+; class's head, `class Child : Base(1)`, the arguments say it.
+(constructor_delegation_call ["super" "this"] @name) @reference.call
+(class_declaration
+  (delegation_specifier (constructor_invocation (value_arguments) @name))) @reference.call
+(object_declaration
+  (delegation_specifier (constructor_invocation (value_arguments) @name))) @reference.call
 ; class Cached(repo: Repo) : Repo by repo
 (delegation_specifier
-  (explicit_delegation . (user_type (type_identifier) @name))) @reference.inherit
+  (explicit_delegation . (user_type (type_identifier) @name .))) @reference.inherit
+(delegation_specifier
+  (explicit_delegation
+    . (user_type (type_identifier) @name . (type_arguments)))) @reference.inherit
 
 ; Order("ada") constructs and f() calls read the same; both are calls.
 (call_expression (simple_identifier) @name) @reference.call
@@ -65,12 +80,11 @@
     (navigation_suffix (simple_identifier) @name) .)) @reference.call
 
 ; Types in annotations (`order: Order`), annotations, and plain writes.
-; A qualified type (`a.b.Shape`) is a reference to its last name only.
-(user_type (type_identifier) @name .) @reference.type
-(user_type (type_identifier) @name . (type_arguments)) @reference.type
-(annotation (user_type (type_identifier) @name)) @reference.decorate
+; Every name of a qualified type: in `Outer.Inner` each is a type, and a package is none.
+(user_type (type_identifier) @name) @reference.type
+(annotation (user_type (type_identifier) @name .)) @reference.decorate
 (annotation
-  (constructor_invocation (user_type (type_identifier) @name))) @reference.decorate
+  (constructor_invocation (user_type (type_identifier) @name .))) @reference.decorate
 ; Only the assigned name is written: `status = x`, `this.status = x`. In
 ; `other.status = x`, `other` is read. In a property's accessor `field` is the
 ; property's own storage, not a name; anywhere else it is a name like another.

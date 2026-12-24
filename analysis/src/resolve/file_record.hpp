@@ -14,6 +14,7 @@
 #include "analysis/support/strings.hpp"
 #include "cpp_names.hpp"
 #include "imports.hpp"
+#include "member_writes.hpp"
 #include "packed_edges.hpp"
 
 #include <algorithm>
@@ -95,6 +96,8 @@ enum class BaseRow : std::uint32_t {};
 struct BaseRef {
     std::string_view name;
     std::string_view receiver;
+    /// `C` of Ruby's `C.prepend(M)`, where no definition is around it; else empty.
+    std::string_view into;
     std::uint32_t begin = 0;
     std::uint32_t enclosing = extract::kNone;
     bool guarded = false;
@@ -137,6 +140,8 @@ struct FileRecord : Resolved {
     bool directory_package = false;
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
+    /// A constructor has its class's name (Java, C#, C++, Dart).
+    bool constructors_as_type = false;
     /// What a bare name nothing here shows can mean elsewhere.
     extract::UnseenNames unseen_names = extract::UnseenNames::candidates;
     /// ECMAScript with no import and no export: its names are everyone's.
@@ -155,6 +160,9 @@ struct FileRecord : Resolved {
         const auto row = static_cast<std::uint32_t>(at);
         return {.name = surface().str(refs.name[row]),
                 .receiver = surface().str(refs.receiver[row]),
+                .into = refs.enclosing[row] == extract::kNone
+                            ? surface().str(refs.receiver_type[row])
+                            : std::string_view{},
                 .begin = refs.range[row].bytes.begin,
                 .enclosing = refs.enclosing[row],
                 .guarded = refs.guarded[row] != 0,
@@ -267,9 +275,18 @@ struct FileRecord : Resolved {
     /// Ruby: the definition around a base of its singleton class (Refs::mixin:
     /// `extend M` in a class's body) -> those references in declared order.
     RowsOf<BaseRow> extends;
-    /// Ruby: what its classes inherit or include, name -> reference row. One
+    /// Ruby, Python: what its classes inherit or include, name -> reference row. One
     /// with no enclosing definition has an includer nobody can name.
     std::vector<std::pair<Sid, BaseRow>> mixins;
+    /// Ruby: the same rows by the last name of the class or module that has each, for its
+    /// other bodies: a class is opened again in any file, `C.prepend(M)` anywhere.
+    std::vector<std::pair<Sid, BaseRow>> mixed_into;
+
+    /// A language whose members no declaration types: those the file writes, and the bases
+    /// of its classes (member_writes.hpp); and speech_of() it.
+    std::vector<MemberWrite> member_writes;
+    std::vector<ClassBase> class_bases;
+    Sid speech = 0;
 
     /// C++ only: the owners of its using statements, aliases, hidden names.
     OnDemand<CppOwners> cpp_owners;

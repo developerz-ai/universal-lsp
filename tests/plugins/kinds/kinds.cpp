@@ -42,7 +42,11 @@ public:
     struct Options { // defs: struct shop::Shape::Options
         enum class Kind { Plain }; // defs: enum shop::Shape::Options::Kind | enum_member shop::Shape::Options::Kind::Plain
     };
-    friend void swap(Shape& a, Shape& b); // defs: function shop::Shape::swap
+    // Only made a friend: `shop::swap`, declared elsewhere, and never a `Shape::swap`.
+    friend void swap(Shape& a, Shape& b);
+    // One with a body is written here and nowhere else, and named by where it is written. To
+    // C++ it is `shop`'s, but no lookup finds it by that name either: only a `Shape` argument.
+    friend int weight(const Shape&) { return 1; } // defs: function shop::Shape::weight
 };
 
 template <typename T>

@@ -22,6 +22,7 @@
 #include "engine/watch/watcher.hpp"
 #include "engine/workspace/config.hpp"
 #include "engine/workspace/file_table.hpp"
+#include "engine/workspace/followed_config.hpp"
 #include "engine/workspace/git_index.hpp"
 #include "engine/workspace/gitignore.hpp"
 #include "engine/workspace/left_out.hpp"
@@ -62,8 +63,8 @@ std::string skip_reason(const SkippedFile& file);
 struct WorkspaceStatus {
     enum class Watch : std::uint8_t { ok, degraded };
 
-    /// Degraded is sticky: events were lost at least once (rescanned), or the
-    /// watch limit is hit (rescanned periodically). Never silent.
+    /// Events were lost at least once (rescanned; this stays), or some directories have
+    /// no watch while the watch limit is hit (rescanned periodically). Never silent.
     Watch watch = Watch::ok;
     std::string degraded_reason;
     std::uint64_t overflows = 0;    // lost-event rescans
@@ -74,11 +75,13 @@ struct WorkspaceStatus {
     std::size_t skipped_binary = 0;
     /// Unreadable directories and files, most recent last, capped.
     std::vector<WalkProblem> problems;
+    /// `ulsp.toml` was edited since and is broken: the settings from before hold.
+    std::optional<FollowedConfig::Refusal> config_refused;
 };
 
 class Workspace {
 public:
-    /// Rescan cadence while the watch limit is exhausted.
+    /// How often the directories without a watch are looked at while there are any.
     static constexpr std::chrono::seconds degraded_rescan_interval{30};
     static constexpr std::size_t max_problems = 256;
     /// What to change when the watcher loses events, for this platform's
@@ -106,8 +109,14 @@ public:
 
     /// Takes every event already queued, commits it without waiting out the
     /// debounce, and reports what changed since `since` (default: since the
-    /// epoch when this call started).
+    /// epoch when this call started). A directory without a watch sends no event:
+    /// only after `look_at_unwatched` does this hold what changed there. Settings that
+    /// changed on disk hold from here on, for every file.
     SettleResult settle(std::optional<Epoch> since = std::nullopt);
+
+    /// Has the next commit list every directory that has no watch, and nothing else
+    /// again; how many there are. A watch it can have by then is taken.
+    std::size_t look_at_unwatched();
 
     /// A client opened (`true`) or closed a file: its changes take the
     /// interactive lane, and background work on it is superseded now.
@@ -121,7 +130,7 @@ public:
 
     const std::optional<GitLayout>& git() const noexcept { return git_; }
 
-    const Config& config() const noexcept { return config_; }
+    const Config& config() const noexcept { return *config_; }
 
     const FileTable& files() const noexcept { return table_; }
 
@@ -147,8 +156,12 @@ private:
     struct Scan;
 
     void feed(const watch::WatchEvent& event);
+    /// Commits `batch`, if any, under the settings and the tracked files of now.
+    void take(std::optional<watch::Batch> batch);
     void commit(const watch::Batch& batch);
     void rebuild_ignores();
+    /// True when `ulsp.toml` asks for something else than it did: a walk has to follow.
+    bool follow_config();
     /// Reads `.git/index` if it is another file than the one read last. What it tracked
     /// before; nullopt when it was not read, or could not be.
     std::optional<TrackedFiles> refresh_tracked();
@@ -158,8 +171,10 @@ private:
     void note_left_out(std::string entry);
     /// Drops what was left out at `path` and below it.
     void forget_left_out(std::string_view path);
-    void walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan,
-                   bool tracked_only = false);
+    void walk_into(std::vector<WalkStart> starts, Scan& scan);
+    void forget_unwatched(std::string_view dir);
+    /// The watch limit was reached, or is no longer: what `status` says, and the rescans.
+    void follow_coverage();
     void check_path(const std::string& path, Scan& scan);
     void skip(const std::string& path, SkippedFile file, Scan& scan);
     /// Drops the skip records at `path` and below `path + "/"`; of those below a
@@ -181,7 +196,10 @@ private:
     GitEnv git_env_;
     std::optional<GitLayout> git_;
     std::string prefix_; // the root relative to the git root, trailing '/'
-    Config config_;
+    FollowedConfig followed_;
+    std::shared_ptr<const Config> config_; // what it gave last
+    /// Since the last commit; the table may be from a cache made under others.
+    bool settings_moved_ = true;
     std::unique_ptr<IgnoreTree> ignores_;
     const IgnoreLayer* above_root_ = nullptr; // base sources + ancestors' .gitignore
     TrackedFiles tracked_;
@@ -197,7 +215,10 @@ private:
     core::FileGenerations generations_;
     std::set<std::string, std::less<>> interactive_;
     SkipMap skipped_;
+    /// Directories, with their '/', the watch limit left without a watch.
+    std::set<std::string, std::less<>> unwatched_;
     WorkspaceStatus status_;
+    std::string lost_events_; // the last loss of events, "" for none
     std::optional<std::chrono::steady_clock::time_point> next_degraded_rescan_;
     std::vector<watch::WatchEvent> events_; // reused poll buffer
 };

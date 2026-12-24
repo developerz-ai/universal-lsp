@@ -119,23 +119,16 @@ std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
     return found;
 }
 
-void Lookup::remove_shadowed_java_imports(std::span<const SymRef> named,
-                                          std::vector<SymRef>& on_demand) {
-    // JLS 6.4.1: a single static import shadows on-demand methods of the same signature.
-    std::erase_if(on_demand, [&](SymRef candidate) {
-        return std::ranges::any_of(named, [&](SymRef explicit_import) {
-            return candidate == explicit_import || same_java_parameters(explicit_import, candidate);
-        });
-    });
-}
-
-bool Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
+Tri Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     ws_.candidates_examined.step(); // asked of every two
-    auto left = rec(derived.file).surface().static_parameters(derived.def);
-    auto right = rec(inherited.file).surface().static_parameters(inherited.def);
-    if (!left.starts_with('(') || !left.ends_with(')') || !right.starts_with('(') ||
-        !right.ends_with(')')) {
-        return false;
+    auto left = rec(derived.file).surface().parameters_of(derived.def);
+    auto right = rec(inherited.file).surface().parameters_of(inherited.def);
+    if (left.empty() || right.empty()) {
+        return Tri::maybe;
+    }
+    if (std::ranges::count(left, ',') != std::ranges::count(right, ',') ||
+        (left == "()") != (right == "()")) {
+        return Tri::no;
     }
     left = left.substr(1, left.size() - 2);
     right = right.substr(1, right.size() - 2);
@@ -181,27 +174,29 @@ bool Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
         }
         return platform;
     };
-    while (!left.empty() && !right.empty()) {
+    auto same = Tri::yes;
+    while (!left.empty()) {
         const auto a = take_parameter(left);
         const auto b = take_parameter(right);
         const auto a_type = a.substr(0, a.find('['));
         const auto b_type = b.substr(0, b.find('['));
-        if (a.substr(a_type.size()) != b.substr(b_type.size())) {
-            return false;
+        const bool dimensions = a.substr(a_type.size()) == b.substr(b_type.size());
+        if (primitive(a_type) && primitive(b_type)) {
+            if (a_type != b_type || !dimensions) {
+                return Tri::no;
+            }
+            continue;
         }
-        if (primitive(a_type) || primitive(b_type)) {
-            if (a_type != b_type) {
-                return false;
-            }
-        } else {
-            const auto a_named = named(derived, a_type);
-            const auto b_named = named(inherited, b_type);
-            if (std::holds_alternative<std::monostate>(a_named) || a_named != b_named) {
-                return false;
-            }
+        const auto a_named = primitive(a_type) ? TypeIdentity(a_type) : named(derived, a_type);
+        const auto b_named = primitive(b_type) ? TypeIdentity(b_type) : named(inherited, b_type);
+        if (std::holds_alternative<std::monostate>(a_named) ||
+            std::holds_alternative<std::monostate>(b_named)) {
+            same = Tri::maybe; // a type parameter stands for any type, an array's too
+        } else if (a_named != b_named || !dimensions) {
+            return Tri::no;
         }
     }
-    return left.empty() && right.empty();
+    return same;
 }
 
 std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, RefContext context,
@@ -213,7 +208,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         for (const auto row : o.by_name.find(consult(name))) {
             ++ws_.candidates_examined;
             if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
-                (!static_only || o.is_static(row))) {
+                !constructor_unmeant(o, row, context) && (!static_only || o.is_static(row))) {
                 local.push_back({owner.file, row});
             }
         }
@@ -247,6 +242,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     for (const auto& e : ws_.names.by_qname(*qsid)) {
         ++ws_.candidates_examined;
         if (e.family != o.family || (e.file_local && e.ref.file != owner.file) || !wanted(e.kind) ||
+            constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
             (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
             continue;
         }
@@ -267,6 +263,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     if (rust) { // an `impl` stands anywhere in the crate, whatever the type's own file has
         std::erase_if(out_of_line, [&](SymRef member) { return !rust_impl_of(member, owner); });
         local.insert(local.end(), out_of_line.begin(), out_of_line.end());
+        prefer_inherent(local);
         return local;
     }
     if (!local.empty()) {
@@ -284,6 +281,16 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
                                    });
     });
     return out_of_line;
+}
+
+// A later direct base can precede a grandparent in Python's C3 order.
+bool Lookup::ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
+                                   std::span<const SymRef> inherited) const {
+    return language != "python" || parent_count < 2 ||
+           std::ranges::all_of(inherited, [&](SymRef member) {
+               return member.file == base.file &&
+                      rec(member.file).surface().defs.parent[member.def] == base.def;
+           });
 }
 
 std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
@@ -307,9 +314,9 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
 std::optional<std::vector<SymRef>>
 Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int depth,
                     bool static_only, Asked<std::optional<std::vector<SymRef>>>& asked) {
-    // Bound long inheritance chains and cycles in incomplete source.
-    constexpr int kMaxDepth = 4;
-    if (depth > kMaxDepth) {
+    const OpenClass open(ws_.classes_open);
+    if (depth > kDeepestBase || open.too_deep()) {
+        ++ws_.base_cycles;
         return std::nullopt;
     }
     ws_.candidates_examined.step(); // a class asked
@@ -357,7 +364,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
         const auto of_base = [&] {
             return find_member(base, name, context, depth + 1, static_only, asked);
         };
-        auto inherited = base != owner ? once(asked, base, depth + 1, of_base) : std::nullopt;
+        auto inherited = base != owner ? once(asked, base, {}, of_base) : std::nullopt;
         if (!inherited) {
             // An unavailable ancestor cannot erase the Java overloads we know.
             // For ordered lookup, an unknown earlier base may shadow later ones.
@@ -382,7 +389,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
         if (java_overloads) {
             for (const auto member : *inherited) {
                 if (std::ranges::none_of(std::span(found).first(declared), [&](SymRef local) {
-                        return same_java_parameters(local, member);
+                        return same_java_parameters(local, member) == Tri::yes;
                     })) {
                     found.push_back(member);
                 }

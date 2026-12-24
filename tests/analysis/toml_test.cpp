@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -82,6 +83,18 @@ TEST(Toml, RefusesWhatItCannotRead) {
         const auto document = read_toml(text);
         ASSERT_FALSE(document);
         EXPECT_NE(std::string(document.error().what()).find("line "), std::string::npos);
+    }
+}
+
+// The reader once stepped over the byte behind the text and counted it in the line it named.
+TEST(Toml, ABackslashAtTheEndReadsNothingBehindTheText) {
+    for (const std::string text : {"a = \"\\\n", "a = \"x\\\n", "a = \"\"\"x\\\n", "\"\\\n"}) {
+        SCOPED_TRACE(text);
+        const auto document = read_toml(std::string_view(text).substr(0, text.size() - 1));
+        ASSERT_FALSE(document);
+        EXPECT_NE(std::string(document.error().what()).find("line 1: a string that does not end"),
+                  std::string::npos)
+            << document.error().what();
     }
 }
 

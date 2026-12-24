@@ -19,11 +19,11 @@ constexpr std::size_t max_trace = 200'000;
 constexpr std::size_t max_frames = 60;
 constexpr std::size_t max_callers = 5;
 
-/// Certain callers, listed; uncertain ones (heuristic, candidate) counted —
-/// the default of `relations` and `impact`, whose allow_heuristic lists them.
-/// None: what of the name no edge explains (render/uses.hpp), from `zeroes`.
+/// Certain callers, listed; uncertain ones (heuristic, candidate) counted, and listed
+/// where no certain one is — the default of `relations` and `impact`. Then what of the name
+/// no edge explains (render/uses.hpp), from `open`.
 std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node,
-                    const std::vector<indexer::Unproven>& zeroes) {
+                    const std::vector<indexer::Unproven>& open) {
     std::string out;
     std::size_t shown = 0;
     std::size_t total = 0;
@@ -45,17 +45,26 @@ std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node,
     if (total > shown) {
         out += "    ... " + std::to_string(total - shown) + " more callers\n";
     }
+    // None: nothing the callers listed do not say.
+    const auto more = std::ranges::find(open, node, &indexer::Unproven::node);
+    const bool guessed = more != open.end() && !more->guesses.empty();
+    const bool alone = total == 0 && !guessed; // a zero with one thing to say of it: one line
     if (total == 0) {
-        const auto zero = std::ranges::find(zeroes, node, &indexer::Unproven::node);
         out = "    0 callers proven" +
-              (zero == zeroes.end() // it calls itself, and nothing else does
-                   ? std::string()
-                   : ", unexplained: " + render::unexplained(snap, zero->uses, max_callers)) +
+              (alone && more != open.end()
+                   ? ", unexplained: " + render::unexplained(snap, more->uses, max_callers)
+                   : "") +
               "\n";
     }
-    if (uncertain != 0) {
+    if (uncertain != 0 && !guessed) {
         out += "    +" + std::to_string(uncertain) +
                " uncertain callers (relations with allow_heuristic lists them)\n";
+    }
+    if (more != open.end() && !alone) {
+        out += render::open_lines(snap, *more,
+                                  {.indent = "    ",
+                                   .guesses = std::min(max_callers, render::guesses_shown(open)),
+                                   .places = max_callers});
     }
     return out;
 }
@@ -81,7 +90,8 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     }
     std::ranges::sort(nodes);
     nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
-    const auto zeroes = indexer::unproven_zeroes(snap, nodes, true, detail::name_scan(env, 20));
+    const auto open =
+        indexer::open_uses(snap, nodes, true, detail::name_scan(env, 20), indexer::beside_parses);
     std::size_t outside = 0;
     std::size_t in_workspace = 0;
     std::size_t listed = 0;
@@ -131,7 +141,7 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
             first_handle = indexer::symbol_handle(snap, *r.symbol);
         }
         if (symbols.insert(node).second) {
-            f.body += callers(snap, node, zeroes);
+            f.body += callers(snap, node, open);
         } else {
             f.body += "    (callers listed above)\n";
         }

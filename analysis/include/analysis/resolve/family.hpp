@@ -21,6 +21,15 @@ constexpr std::string_view family(std::string_view language) noexcept {
     return language;
 }
 
+/// The language whose rules the names of a file follow: a template is written in another one,
+/// ERB in Ruby and HEEx in Elixir.
+constexpr std::string_view program_of(std::string_view language) noexcept {
+    if (language == "erb") {
+        return "ruby";
+    }
+    return language == "heex" ? "elixir" : language;
+}
+
 } // namespace ulsp::analysis::resolve
 
 #endif // ULSP_ANALYSIS_RESOLVE_FAMILY_HPP

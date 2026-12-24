@@ -50,7 +50,7 @@ Outcome Lookup::action(std::string_view controller, std::string_view action,
 
 void synthesize_routes(FileId file, const extract::FileFacts& facts, Lookup& lookup,
                        std::vector<ResolvedEdge>& out) {
-    const auto& routes = facts.routes;
+    const auto& routes = *facts.routes;
     for (std::uint32_t r = 0; r < routes.size(); ++r) {
         const auto def = routes.def[r];
         if (routes.handler[r] != extract::kNone) {

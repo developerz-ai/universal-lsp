@@ -65,9 +65,12 @@ FolderPtr Folders::open(const std::string& uri) const {
     }
     try {
         folder->root = fs::canonical(*path);
-        folder->config = workspace::Config::load(folder->root, "");
+        folder->config = std::make_unique<workspace::FollowedConfig>(folder->root, "");
         folder->lease = workspaces_.acquire(folder->root);
         folder->host = &folder->lease.host();
+        if (complete_ != nullptr) {
+            folder->host->when_complete(complete_);
+        }
         folder->host->load();
     } catch (const std::exception& e) {
         // Its own: the other folders open. Reported by ulsp/status.

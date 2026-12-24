@@ -4,6 +4,7 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "package_paths.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -52,13 +53,16 @@ private:
 
 std::optional<SymRef> Lookup::proven_base(BaseRow at) {
     ws_.candidates_examined.step(); // a base asked
-    const auto key = (std::uint64_t{file_} << 32U) | static_cast<std::uint32_t>(at);
-    const auto known = ws_.bases_proven.find({key, member_depth_});
+    // Java alone finds a base through the members of another class (a nested type a static
+    // import names), which are looked for only so far up.
+    const std::pair key{(std::uint64_t{file_} << 32U) | static_cast<std::uint32_t>(at),
+                        self_.language == "java" ? member_depth_ : 0};
+    const auto known = ws_.bases_proven.find(key);
     if (known != ws_.bases_proven.end()) {
         return known->second;
     }
     // The one place a cycle of classes and bases has to come back to, in every language.
-    const OpenBase open(ws_.bases_open, key);
+    const OpenBase open(ws_.bases_open, key.first);
     if (!open.entered()) {
         ++ws_.base_cycles;
         return std::nullopt;
@@ -75,7 +79,7 @@ std::optional<SymRef> Lookup::proven_base(BaseRow at) {
     }
     // Cut short at one that is open further out, it is an answer to that one alone.
     if (ws_.base_cycles == cycles || ws_.bases_open.size() == 1) {
-        ws_.bases_proven.emplace(std::pair{key, member_depth_}, base);
+        ws_.bases_proven.emplace(key, base);
     }
     return base;
 }
@@ -89,9 +93,12 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     if (qualifier.empty()) {
         auto provenance = graph::Provenance::resolved;
         at_ = ref.begin;
-        // A C++ base is named from the scope around the class: looked up
-        // inside it, finding the base would need the base.
-        const bool outside = self_.language == "cpp" && enclosing != extract::kNone;
+        // A base is named from the scope around the class: in C++, looked up inside it, finding
+        // the base would need the base; in the others what a class inherits is not seen in its
+        // own head.
+        const bool outside = enclosing != extract::kNone &&
+                             (self_.language == "cpp" || self_.language == "java" ||
+                              self_.language == "kotlin" || self_.language == "csharp");
         const auto base =
             type_named(name, outside ? facts.defs.parent[enclosing] : enclosing, provenance);
         // A Ruby constant is one name in the whole program: the only class
@@ -114,6 +121,13 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         return o.certain() && o.provenance == graph::Provenance::resolved
                    ? std::optional(o.targets.front())
                    : std::nullopt;
+    }
+    if (self_.language == "java" || self_.language == "kotlin") {
+        // What a class is built on is named from outside it.
+        at_ = ref.begin;
+        return PackagePaths(*this).base(qualifier, name,
+                                        enclosing == extract::kNone ? enclosing
+                                                                    : facts.defs.parent[enclosing]);
     }
     if (!sees_by_import()) {
         return std::nullopt;

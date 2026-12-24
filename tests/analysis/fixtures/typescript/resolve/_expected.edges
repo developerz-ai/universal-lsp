@@ -40,6 +40,7 @@ src/page.ts -reads[resolved]-> src/lib/counter.ts:LIMIT
 src/page.ts:Page -extends[resolved]-> src/page.ts:Panel
 src/page.ts:Page -references[resolved]-> src/lib/counter.ts:Counter
 src/page.ts:Page.item -instantiates[resolved]-> src/lib/counter.ts:Counter
+src/page.ts:Page.item -overrides[resolved]-> src/page.ts:Panel.item
 src/page.ts:Page.open -calls[name_unique]-> src/globals.ts:boot
 src/page.ts:Page.open -reads[name_unique]-> src/globals.ts:shopEnv
 src/page.ts:Page.open -reads[resolved]-> src/lib/counter.ts:LIMIT

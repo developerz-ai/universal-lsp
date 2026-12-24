@@ -55,6 +55,17 @@ struct LeftOutRule {
     std::string bring_back;
 };
 
+/// The files a configuration is made of, as they were read.
+struct ConfigText {
+    std::optional<std::string> top;   // `ulsp.toml`
+    std::optional<std::string> local; // `.ulsp/config.toml`
+    std::string attributes;           // `.gitattributes`, "" for none
+
+    static ConfigText read(const std::filesystem::path& workspace_root);
+
+    friend bool operator==(const ConfigText&, const ConfigText&) = default;
+};
+
 class Config {
 public:
     /// Built-in defaults, then what `gitattributes` (`.gitattributes` text)
@@ -67,6 +78,10 @@ public:
     /// `workspace_root`; defaults when none exists; `ConfigError` when both
     /// config files do.
     static Config load(const std::filesystem::path& workspace_root, std::string root_prefix);
+
+    /// The same of files already read.
+    static Config of(const ConfigText& text, const std::filesystem::path& workspace_root,
+                     std::string root_prefix);
 
     /// `source` names the text in errors.
     static Config parse(std::string_view toml, std::string_view source, std::string root_prefix,
@@ -89,9 +104,6 @@ public:
     /// `[index] include` (when set) covers it, and its extension is in
     /// `[index] extensions` (when set).
     bool wants_file(std::string_view path) const;
-
-    /// `[index] deprioritize` covers it: background priority even when changed.
-    bool deprioritized(std::string_view path) const;
 
     /// The `[languages]` override for `path`, or "" (the plugin registry decides).
     std::string_view language(std::string_view path) const;
@@ -126,7 +138,6 @@ private:
     std::vector<Declared> declared_;
     std::vector<PathPattern> include_;
     std::vector<std::string> extensions_;
-    std::vector<PathPattern> deprioritize_;
     std::vector<std::pair<PathPattern, std::string>> languages_;
     DebounceConfig debounce_;
     std::vector<Layer> layers_;

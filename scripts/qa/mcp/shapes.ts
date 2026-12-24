@@ -109,15 +109,19 @@ export const textOf = (result: Obj | null): string =>
 export interface ArgContext {
   /** Symbol names or handles, best first. */
   symbols: string[];
+  /** For what must be one symbol, where a name of several is refused; missing: `symbols`. */
+  handles?: string[];
   /** Repo-relative paths of real files. */
   files: string[];
 }
 
 const PATHISH = /^(path|file|files|paths)$/i;
+const ONE_SYMBOL = /^(handle|from|to)$/;
 
 function valueFor(key: string, schema: Obj, ctx: ArgContext, i: number): Json {
   if (Array.isArray(schema.enum) && schema.enum.length) return schema.enum[0] as Json;
-  const sym = ctx.symbols[i % Math.max(1, ctx.symbols.length)] ?? 'main';
+  const operands = (ONE_SYMBOL.test(key) ? ctx.handles : undefined) ?? ctx.symbols;
+  const sym = operands[i % Math.max(1, operands.length)] ?? 'main';
   const file = ctx.files[0] ?? 'README.md';
   switch (schema.type) {
     case 'integer':

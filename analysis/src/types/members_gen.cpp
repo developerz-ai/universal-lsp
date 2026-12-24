@@ -125,6 +125,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     self_.push_back(is_static ? store_.statics(klass) : self);
     if (r->role == Role::field) {
         const auto s = slot(solver_, klass, member, is_static);
+        solver_.doubts().open_member(s, klass, member);
         // TypeScript `title?: string`: an object may have none, read as undefined.
         member_value(s, field(m, r->annotation), field(m, r->value), depth, optional(m, *r),
                      documented(m, "type", depth));
@@ -199,8 +200,11 @@ void Generator::parameter_properties(TSNode m, const NodeRule& r, Sym klass, Ter
         }
         const auto* nr = rule(name);
         if (modified && nr != nullptr && nr->role == Role::identifier) {
-            equal(slot(solver_, klass, store_.intern(text(name)), false), params[i], name,
-                  "class.parameter");
+            const auto s = slot(solver_, klass, store_.intern(text(name)), false);
+            equal(s, params[i], name, "class.parameter");
+            if (!ts_node_is_null(field(list[i], pr->annotation))) {
+                solver_.declare_member(s);
+            }
         }
     }
 }
@@ -212,6 +216,10 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
         const auto declared = said != kNoId ? said : annotation(note, depth + 1);
         equal(slot, absent && !rules_.nullish.empty() ? or_null(declared) : declared, note,
               "class.field");
+    }
+    // `store = new Store()` declares a `Store` where a class lists its members.
+    if (annotated || (rules_.closed_classes && !ts_node_is_null(value))) {
+        solver_.declare_member(slot);
     }
     if (!ts_node_is_null(value)) {
         const auto v = expr(value, depth + 1);
@@ -365,8 +373,9 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
         visit(m, depth);
         return;
     }
-    const auto s =
-        field_slot(solver_, klass, property_symbol(text(target)), modified(m, r.modifier));
+    const auto member = property_symbol(text(target));
+    const auto s = field_slot(solver_, klass, member, modified(m, r.modifier));
+    solver_.doubts().open_member(s, klass, member);
     const auto value = field(m, r.value);
     with_header(value, [&] { member_value(s, field(m, r.annotation), value, depth); });
     site(target, SiteKind::name, s);

@@ -1,6 +1,8 @@
 #include "engine/session/session.hpp"
 
+#include "engine/core/count.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/core/units.hpp"
 #include "engine/index/index_stats.hpp"
 #include "engine/render/left_out.hpp"
 #include "engine/render/stats.hpp"
@@ -16,9 +18,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
-std::string seconds_since(std::chrono::steady_clock::time_point then,
-                          std::chrono::steady_clock::time_point now) {
-    return std::to_string(std::chrono::duration_cast<std::chrono::seconds>(now - then).count());
+std::chrono::seconds seconds_between(std::chrono::steady_clock::time_point then,
+                                     std::chrono::steady_clock::time_point now) {
+    return std::chrono::duration_cast<std::chrono::seconds>(now - then);
 }
 
 /// A loaded workspace's index: freshness, counts, files per language, and
@@ -28,14 +30,15 @@ std::string index_lines(const indexer::IndexSnapshot& snap,
     constexpr std::size_t listed = 10;
     const auto stats = indexer::index_stats(snap, languages);
     std::string out = "  index: " + render::freshness(snap.status()) + "\n" +
-                      "  symbols: " + std::to_string(stats.symbols) + "\n" +
-                      "  edges: " + std::to_string(stats.edges) + "\n" +
+                      "  symbols: " + core::count_text(stats.symbols) + "\n" +
+                      "  edges: " + core::count_text(stats.edges) + "\n" +
                       "  parse_errors: " + std::to_string(stats.parse_errors) + "\n" +
                       "  unparsed: " + std::to_string(stats.unparsed) + "\n" +
                       "  failed: " + std::to_string(stats.failed) + "\n" + "  languages:\n";
     for (const auto& [name, l] : stats.languages) {
-        out += "    " + name + ": " + std::to_string(l.files) + " files, " +
-               std::to_string(l.symbols) + " symbols, " + std::to_string(l.parse_errors) +
+        out += "    " + name + ": " + core::count_text(l.files) + " " +
+               core::plural(l.files, "file") + ", " + core::count_text(l.symbols) + " " +
+               core::plural(l.symbols, "symbol") + ", " + std::to_string(l.parse_errors) +
                " with parse errors, " + std::to_string(l.unparsed) + " not parsed, " +
                std::to_string(l.failed) + " failed" +
                (l.tier.empty() ? "" : ", tier " + std::string(l.tier)) + "\n";
@@ -121,19 +124,19 @@ std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& 
                           const WorkspaceHost* only) {
     const auto now = process.clock->now();
     const auto hosts = registry.hosts();
-    const std::string uptime = seconds_since(process.started, now);
+    const std::string uptime = core::elapsed_text(seconds_between(process.started, now));
     std::string out = "status: ok\nsummary: ulsp " + std::string(version_string()) + " (" +
                       process.mode + ", pid " + std::to_string(process.pid) + "), up " + uptime +
-                      "s, " + std::to_string(hosts.size()) + " workspace(s), " +
-                      std::to_string(registry.sessions()) + " session(s)\n";
+                      ", " + core::counted(hosts.size(), "workspace") + ", " +
+                      core::counted(registry.sessions(), "session") + "\n";
     out += "version: " + std::string(version_string()) + "\n";
-    out += "uptime_s: " + uptime + "\n";
+    out += "uptime: " + uptime + "\n";
     out += "mode: " + process.mode + "\n";
     out += "pid: " + std::to_string(process.pid) + "\n";
-    out += "memory_budget: " + std::to_string(registry.options().memory_budget) + "\n";
+    out += "memory_budget: " + core::size_text(registry.options().memory_budget) + "\n";
     if (const auto memory = process_memory()) {
-        out += "anon_rss: " + std::to_string(memory->anon_rss) + "\n";
-        out += "mapped_rss: " + std::to_string(memory->mapped_rss) + "\n";
+        out += "anon_rss: " + core::size_text(memory->anon_rss) + "\n";
+        out += "mapped_rss: " + core::size_text(memory->mapped_rss) + "\n";
     }
     out += "workspaces: " + std::to_string(hosts.size()) + "\n";
     for (const auto& host : hosts) {
@@ -144,12 +147,12 @@ std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& 
         out += "- root: " + s.root + "\n";
         out += "  state: " + std::string(to_string(s.state)) + "\n";
         out += "  cache_role: " + std::string(to_string(s.role)) + "\n";
-        out += "  files_done: " + std::to_string(s.files_done) + "\n";
-        out += "  files_pending: " + std::to_string(s.files_pending) + "\n";
+        out += "  files_done: " + core::count_text(s.files_done) + "\n";
+        out += "  files_pending: " + core::count_text(s.files_pending) + "\n";
         out += "  complete: " + std::string(s.complete ? "true" : "false") + "\n";
-        out += "  memory_bytes: " + std::to_string(s.memory_bytes) + "\n";
+        out += "  memory: " + core::size_text(s.memory_bytes) + "\n";
         out += "  sessions: " + std::to_string(s.sessions) + "\n";
-        out += "  last_used_s: " + seconds_since(s.last_used, now) + "\n";
+        out += "  last_used: " + core::elapsed_text(seconds_between(s.last_used, now)) + " ago\n";
         out += "  epoch: " + std::to_string(s.epoch) + "\n";
         out += "  reloads: " + std::to_string(s.reloads) + "\n";
         out += "  cache_dir: " + s.cache_dir + "\n";

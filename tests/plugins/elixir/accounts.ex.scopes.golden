@@ -13,7 +13,8 @@ source 1:1-51:1
     call 27:3-31:6
       bind block @27:23 <- 29:15
       do_block 27:30-31:6
-        do_block 28:11-30:8
+        call 28:5-30:8
+          do_block 28:11-30:8
   do_block 34:30-36:4
     call 35:3-35:22
       bind value @35:16

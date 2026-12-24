@@ -94,6 +94,7 @@ add_library(ulsp_engine
     src/workspace/config.cpp
     src/workspace/defaults.cpp
     src/workspace/file_table.cpp
+    src/workspace/followed_config.cpp
     src/workspace/git_index.cpp
     src/workspace/gitignore.cpp
     src/workspace/left_out.cpp
@@ -266,9 +267,11 @@ target_link_libraries(ulsp_install
 # meet, and the `ulsp` binary links it.
 add_library(ulsp_index
     src/cache/checkpoint.cpp
+    src/cache/checkpoint_dir.cpp
     src/cache/cold_block.cpp
     src/cache/cpp_facts_codec.cpp
     src/cache/facts_codec.cpp
+    src/cache/facts_parts.cpp
     src/cache/facts_store.cpp
     src/cache/location.cpp
     src/cache/marker.cpp
@@ -285,6 +288,8 @@ add_library(ulsp_index
     src/cli/cli.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
+    src/cli/changed_input.cpp
+    src/cli/verbs_affected.cpp
     src/cli/verbs_bench.cpp
     src/cli/verbs_cache.cpp
     src/cli/verbs_doctor.cpp
@@ -299,6 +304,7 @@ add_library(ulsp_index
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
+    src/index/affected.cpp
     src/index/architecture.cpp
     src/index/candidate_sets.cpp
     src/index/changed_seeds.cpp
@@ -320,30 +326,44 @@ add_library(ulsp_index
     src/index/index_stats.cpp
     src/index/held_files.cpp
     src/index/live_index.cpp
+    src/index/name_answers.cpp
     src/index/name_exports.cpp
+    src/index/name_pages.cpp
     src/index/name_places.cpp
+    src/index/name_prefixes.cpp
     src/index/name_subject.cpp
     src/index/name_syntax.cpp
+    src/index/name_tokens.cpp
     src/index/name_types.cpp
     src/index/name_uses.cpp
     src/index/name_verdict.cpp
+    src/index/open_uses.cpp
+    src/index/override_uses.cpp
     src/index/path_scope.cpp
     src/index/paths.cpp
     src/index/queries.cpp
     src/index/read_model.cpp
+    src/index/read_places.cpp
     src/index/recent_trees.cpp
     src/index/reference_sites.cpp
     src/index/protobuf.cpp
     src/index/query_edge.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
+    src/index/program_starts.cpp
+    src/index/same_name.cpp
+    src/index/scan_progress.cpp
     src/index/scip_import.cpp
     src/index/site_meanings.cpp
     src/index/structural.cpp
     src/index/structural_rules.cpp
+    src/index/sure_tests.cpp
     src/index/symbol_diff.cpp
     src/index/symbol_parts.cpp
     src/index/symbol_spec.cpp
+    src/index/syntax_answers.cpp
+    src/index/syntax_text.cpp
+    src/index/test_files.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp
     src/index/trace_location.cpp
@@ -372,6 +392,9 @@ add_library(ulsp_index
     src/lsp/type_imports_jvm.cpp
     src/lsp/references.cpp
     src/lsp/rename.cpp
+    src/lsp/rename_callers.cpp
+    src/lsp/rename_labels.cpp
+    src/lsp/rename_macros.cpp
     src/lsp/rename_local.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp

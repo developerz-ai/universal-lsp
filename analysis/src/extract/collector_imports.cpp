@@ -90,11 +90,11 @@ void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t f
     const auto at = range_of(statement).bytes;
     const bool top = std::string_view(ts_node_type(parse::parent_of(statement))) == "program";
     for (auto k = first; top && k < im.bound_names.size(); ++k) {
-        f.namespace_aliases.name.push_back(im.bound_names[k]);
-        f.namespace_aliases.target.push_back(im.exported_names[k]);
-        f.namespace_aliases.statement.push_back(at);
-        f.namespace_aliases.scope.push_back(at);
-        f.namespace_aliases.scope_kind.push_back(CppScope::file);
+        f.namespace_aliases.edit().name.push_back(im.bound_names[k]);
+        f.namespace_aliases.edit().target.push_back(im.exported_names[k]);
+        f.namespace_aliases.edit().statement.push_back(at);
+        f.namespace_aliases.edit().scope.push_back(at);
+        f.namespace_aliases.edit().scope_kind.push_back(CppScope::file);
     }
     im.bound_names.resize(first);
     im.exported_names.resize(first);

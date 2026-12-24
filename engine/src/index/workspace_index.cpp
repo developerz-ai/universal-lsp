@@ -412,6 +412,11 @@ void WorkspaceIndex::drop_gone() {
     }
 }
 
+std::size_t WorkspaceIndex::look_at_unwatched() {
+    reconcile();
+    return ws_->look_at_unwatched();
+}
+
 void WorkspaceIndex::catch_up() {
     reconcile();
     discard_rejected();

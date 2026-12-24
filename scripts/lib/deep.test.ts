@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { DEEP_STEPS, FUZZ_SECONDS, SCIP_REPOS, SMOKE_REPOS } from './deep.ts';
+import { DEEP_STEPS, FUZZ_SECONDS, OLDEST_GCC, SCIP_REPOS, SMOKE_REPOS } from './deep.ts';
 import { fuzzTargets, fuzzTargetsIn } from './fuzz.ts';
 import { GATE_STEPS, stepCommand, whyNotRun } from './gate.ts';
 import { REPO_ROOT } from './git.ts';
@@ -37,6 +37,17 @@ describe('the deep run', () => {
     expect(pinned.length).toBeGreaterThan(0);
     const scored = commands.flatMap((c) => / bin\/qa scip (\S+)/.exec(c)?.[1] ?? []);
     expect(scored.sort()).toEqual(pinned.map((r) => r.name).sort());
+  });
+
+  it('builds ulsp with the oldest GCC that CONTRIBUTING.md promises, and asks it something', async () => {
+    const promised = /GCC (\d+)\+/.exec(await Bun.file(`${REPO_ROOT}/CONTRIBUTING.md`).text())?.[1];
+    expect(OLDEST_GCC).toBe(Number(promised));
+    const order = [
+      `cmake --preset release -B build/gcc${promised} -DCMAKE_C_COMPILER=gcc-${promised} -DCMAKE_CXX_COMPILER=g++-${promised}`,
+      `cmake --build build/gcc${promised} --target ulsp`,
+      `bun run scripts/binary-smoke.ts build/gcc${promised}/ulsp`,
+    ].map(at);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   it('soaks, and runs the concurrency suites under the tsan preset, whole', () => {

@@ -59,6 +59,16 @@ bool Generator::callable_companion(TSNode n, const NodeRule& r) {
     return false;
 }
 
+bool Generator::required_module(TSNode n, const NodeRule& r) {
+    if (rules_.style != Style::typescript || r.assign || scopes_.size() != 1) {
+        return false;
+    }
+    const auto value = field(n, r.value);
+    const auto* call = ts_node_is_null(value) ? nullptr : rule(value);
+    return call != nullptr && call->role == Role::call &&
+           text(field(value, call->callee)) == "require" && lookup("require") == nullptr;
+}
+
 StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {
     StringMap<std::uint32_t> out;
     const auto add = [&](TSNode target) {
@@ -72,20 +82,16 @@ StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {
         const auto n = pending.back();
         pending.pop_back();
         const auto* r = rule(n);
-        const std::string_view type = ts_node_type(n);
-        if (type.starts_with("import")) { // `except ImportError: class Repo: ...`
-            // What it binds alone: `pkg` of `import pkg.sub`, `m` of `import x as m`,
-            // nothing of the `pkg` in `from pkg import f`.
-            const auto from = field(n, "module_name");
-            for (const auto c : named(n)) {
-                if (ts_node_eq(c, from)) {
-                    continue;
-                }
-                const auto alias = field(c, "alias");
-                const auto parts = named(c);
-                add(!ts_node_is_null(alias) ? alias : parts.empty() ? c : parts.front());
+        const auto binds = index_.binds(n);
+        if (binds != RuleIndex::Binds::none && (r == nullptr || r->role == Role::declares)) {
+            for (const auto name : bound_names(n, binds)) {
+                add(name); // `except ImportError: class Repo: ...`
             }
-        } else if (r == nullptr || r->role == Role::scope) {
+        }
+        if (binds == RuleIndex::Binds::imports) {
+            continue;
+        }
+        if (r == nullptr || r->role == Role::scope) {
             const auto inner = named(n);
             pending.insert(pending.end(), inner.begin(), inner.end());
         } else if (r->role == Role::binding) {
@@ -175,6 +181,31 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                                  .constant = true, // read in an isolated body too (PHP)
                                  .overloaded = function || callable_companion(c, *r)});
         }
+    }
+}
+
+void Generator::hoist_types(std::span<const TSNode> members, int depth) {
+    constexpr int kWrapped = 2; // Java's `enum_body_declarations`, Kotlin's `companion object`
+    if (!classes_scope_types(rules_.style) || depth > kWrapped) {
+        return;
+    }
+    for (const auto m : members) {
+        const auto* r = rule(m);
+        const auto name = r == nullptr ? TSNode{} : field(m, r->name);
+        if (r == nullptr || (r->role == Role::class_ && ts_node_is_null(name))) {
+            hoist_types(named(m), depth + 1);
+            continue;
+        }
+        if (r->role != Role::class_ || alias(m, *r) || scopes_.back().names.contains(text(name))) {
+            continue;
+        }
+        const auto type = store_.statics(declare_class(m, *r));
+        declare(text(name), {.type = type,
+                             .annotated = true,
+                             .scheme = std::nullopt,
+                             .arity = kNoId,
+                             .constant = true,
+                             .overloaded = callable_companion(m, *r)});
     }
 }
 

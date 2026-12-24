@@ -206,7 +206,7 @@ TEST(ServeSmoke, McpAnswersAndExitsOnEof) {
     expect_contains(r, R"j({"name":"status",)j");
     // Status names no workspace, so it loads none: the process alone (ADR 0015).
     expect_contains(r, R"j("id":3,"result":{"content":[{"type":"text","text":"status: ok)j");
-    expect_contains(r, "uptime_s: ");
+    expect_contains(r, "uptime: ");
     expect_contains(r, "workspaces: 0");
     EXPECT_EQ(std::ranges::count(r.out, '\n'), 3) << r.out;
 }

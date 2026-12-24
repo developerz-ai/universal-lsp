@@ -12,6 +12,7 @@
 #include "cpp_locals.hpp"
 #include "cpp_preprocessor.hpp"
 #include "cpp_receivers.hpp"
+#include "cpp_type_defaults.hpp"
 #include "cpp_uses.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
@@ -202,6 +203,8 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
     case Act::template_:
         arities_.templated(node, source_);
         uses_.templated(node);
+        cpp_type_defaults(node, source_, scopes_.back().span, scopes_.back().kind,
+                          f_.namespace_aliases.edit(), intern_);
         push(span_of(node), CppScope::block, depth);
         scopes_.back().awaits_template_parameters = true;
         break;
@@ -222,14 +225,12 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         break;
     case Act::type_alias:
         hide(field_of(node, Field::name), ts_node_end_byte(node), "?",
-             scopes_.back().kind == CppScope::block
-                 ? "="
-                 : "=" + cpp_type_text(text(field_of(node, Field::type))));
+             "=" + cpp_type_text(text(field_of(node, Field::type))));
         break;
     case Act::space_alias:
         if (const auto [name, target] = alias_parts(node);
             !ts_node_is_null(name) && !ts_node_is_null(target)) {
-            auto& aliases = f_.namespace_aliases;
+            auto& aliases = f_.namespace_aliases.edit();
             aliases.name.push_back(intern_(text(name)));
             aliases.target.push_back(intern_(text(target)));
             aliases.statement.push_back(span_of(node));
@@ -346,7 +347,7 @@ void Walk::using_statement(TSNode node) {
     const auto path = intern_(text(name));
     const auto& scope = scopes_.back();
     if (form == "namespace") {
-        auto& directives = f_.namespace_directives;
+        auto& directives = f_.namespace_directives.edit();
         directives.name.push_back(path);
         directives.statement.push_back(span_of(node));
         directives.scope.push_back(scope.span);
@@ -461,7 +462,7 @@ void Walk::match_inline_namespaces() {
 
 void Walk::finish(std::span<const parse::MacroSpan> macros) {
     mark_scopes(statics_, Visibility::file, f_.defs);
-    preprocessor_.finish();
+    preprocessor_.finish(macros);
     uses_.prefixes(macros);
     uses_.insert(f_, intern_); // rows come and go here: the tables below hold their numbers
     uses_.finish(f_, intern_, preprocessor_.guard());

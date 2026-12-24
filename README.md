@@ -7,7 +7,7 @@
 
 <h1 align="center">Universal LSP</h1>
 
-<p align="center"><strong>One static binary. Code intelligence for 52 languages. For editors over LSP, for agents over MCP.</strong></p>
+<p align="center"><strong>One static binary. Code intelligence for 53 languages. For editors over LSP, for agents over MCP.</strong></p>
 
 <p align="center">Maintained by <a href="https://www.developerz.ai">developerz.ai</a></p>
 
@@ -28,7 +28,7 @@
   <a href="https://github.com/developerz-ai/universal-lsp/releases?q=graph-lite"><img alt="graph-lite release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=graph-lite-v*&label=graph-lite"></a>
   <a href="https://www.npmjs.com/package/@developerz.ai/ulsp"><img alt="npm version" src="https://img.shields.io/npm/v/%40developerz.ai%2Fulsp"></a>
   <a href="https://github.com/developerz-ai/universal-lsp/pkgs/container/ulsp"><img alt="Container image on GHCR" src="https://img.shields.io/badge/ghcr.io-developerz--ai%2Fulsp-blue?logo=docker&logoColor=white"></a>
-  <a href="docs/plugins/languages.md"><img alt="52 languages" src="https://img.shields.io/badge/languages-52-blue"></a>
+  <a href="docs/plugins/languages.md"><img alt="53 languages" src="https://img.shields.io/badge/languages-53-blue"></a>
   <a href="LICENSE"><img alt="Engine license: Apache-2.0" src="https://img.shields.io/badge/engine-Apache--2.0-green"></a>
   <a href="graph-lite/LICENSE"><img alt="graph-lite license: MIT" src="https://img.shields.io/badge/graph--lite-MIT-green"></a>
   <a href="https://www.developerz.ai"><img alt="Maintained by developerz.ai" src="https://img.shields.io/badge/maintained%20by-developerz.ai-blue"></a>
@@ -138,6 +138,7 @@ files:
   tests/test_service.py
 tests:
   tests/test_service.py
+unexplained: not looked for, for 1 changed name: `relations` lists the uses no edge explains
 $ ulsp path src/main.ts:main defaults
 2 hops from src/main.ts:main to defaults
                          function   main                         src/main.ts:4  #3fd5ab
@@ -149,7 +150,7 @@ $ ulsp path src/main.ts:main defaults
 
 `#ca17fc` is a handle: pass it back instead of a name and the answer cannot land
 on a different symbol of the same name. Every question takes `--json`; `ulsp affected`
-prints the test files a diff reaches, one per line, for CI. All verbs:
+prints the test files to run for a diff, one per line, for CI. All verbs:
 [docs/engine/cli.md](docs/engine/cli.md). The MCP tools give agents the same
 answers: [docs/engine/mcp.md](docs/engine/mcp.md).
 
@@ -161,14 +162,14 @@ Django, 0.49 million lines, on a shared GitHub runner:
 
 | Metric                                            | Measured | Ceiling  |
 | ------------------------------------------------- | -------- | -------- |
-| Index it from nothing                             | 3.0 s    |          |
-| The same, per million lines                       | 6.1 s    | ≤ 10.0 s |
-| `ulsp sync` with nothing changed                  | 85 ms    | ≤ 200 ms |
-| `ulsp search`, a new process                      | 107 ms   | ≤ 250 ms |
-| `ulsp impact`, a new process                      | 107 ms   | ≤ 250 ms |
-| One save until the daemon answers with it, median | 21 ms    | ≤ 30 ms  |
-| Daemon memory per million lines                   | 146 MB   | ≤ 150 MB |
-| Index on disk, against the source                 | 0.45×    | ≤ 0.50×  |
+| Index it from nothing                             | 4.1 s    |          |
+| The same, per million lines                       | 8.4 s    | ≤ 12.0 s |
+| `ulsp sync` with nothing changed                  | 54 ms    | ≤ 200 ms |
+| `ulsp search`, a new process                      | 71 ms    | ≤ 250 ms |
+| `ulsp impact`, a new process                      | 64 ms    | ≤ 250 ms |
+| One save until the daemon answers with it, median | 29 ms    | ≤ 40 ms  |
+| Daemon memory per million lines                   | 147 MB   | ≤ 150 MB |
+| Index on disk, against the source                 | 0.44×    | ≤ 0.50×  |
 
 <!-- /numbers -->
 
@@ -246,13 +247,13 @@ why C: [ADR 0004](docs/architecture/decisions/0004-graph-lite-c-abi.md).
 
 <!-- languages: made of docs/plugins/languages.md by scripts/readme.test.ts -->
 
-52 languages and formats are compiled into the binary:
+53 languages and formats are compiled into the binary:
 
-| Tier        | Adds                                                              | Count | Languages                                                                                                                                                                                                                                              |
-| ----------- | ----------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `semantics` | types: `x.m()` through what `x` is                                | 14    | c, csharp, go, java, javascript, kotlin, lua, php, python, ruby, rust, swift, tsx, typescript                                                                                                                                                          |
-| `structure` | lexical scopes and imports                                        | 2     | cpp, elixir                                                                                                                                                                                                                                            |
-| `syntax`    | symbols, outline, highlighting; references by name, as candidates | 36    | astro, bash, clojure, cmake, css, dart, dockerfile, elm, erb, erlang, gdscript, graphql, haskell, hcl, html, json, julia, luau, make, markdown, nix, objc, ocaml, perl, powershell, proto, r, scala, scss, solidity, sql, svelte, toml, vue, yaml, zig |
+| Tier        | Adds                                                              | Count | Languages                                                                                                                                                                                                                                                    |
+| ----------- | ----------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `semantics` | types: `x.m()` through what `x` is                                | 14    | c, csharp, go, java, javascript, kotlin, lua, php, python, ruby, rust, swift, tsx, typescript                                                                                                                                                                |
+| `structure` | lexical scopes and imports                                        | 2     | cpp, elixir                                                                                                                                                                                                                                                  |
+| `syntax`    | symbols, outline, highlighting; references by name, as candidates | 37    | astro, bash, clojure, cmake, css, dart, dockerfile, elm, erb, erlang, gdscript, graphql, haskell, hcl, heex, html, json, julia, luau, make, markdown, nix, objc, ocaml, perl, powershell, proto, r, scala, scss, solidity, sql, svelte, toml, vue, yaml, zig |
 
 Diagnostics, each only where it is certain: syntax errors in every language; a call with the wrong
 number of arguments in python, tsx, typescript; a member the class does not have in tsx, typescript.

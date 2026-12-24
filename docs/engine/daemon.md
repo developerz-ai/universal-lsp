@@ -67,7 +67,8 @@ protocol may change with any release.
 
 `ulsp daemon status` prints every workspace; `ulsp daemon stats` the footprint (threads,
 anon/mapped RSS, context switches, loaded workspaces, `at_rest`); `ulsp daemon stop`
-drains.
+drains. Both pages give sizes and times with their unit; `--json` has bytes, seconds and
+milliseconds.
 
 ### How it stops
 
@@ -109,7 +110,8 @@ file again, and the first that fits comes after one that says how many are missi
   graph and the resolver, is restored behind that answer, so a save does not wait for it once
   a few seconds have passed ([what still does](performance.md#known-limits)). It takes memory
   a workspace that is only read would not need (450k symbols: 41 MB of heap for the answers,
-  560 MB live), which the memory budget counts. A reader of another process's cache goes live
+  560 MB live), which the memory budget counts, with what is known of the places that
+  questions asked about (`ReadPlaces`, at most 4 MiB). A reader of another process's cache goes live
   at its first own edit only.
 - **Demand indexing.** A request integrates the files it needs first: named paths,
   files whose name or content holds a query token, then their imports two hops deep.
@@ -237,7 +239,11 @@ else:
 - **Memory goes back.** Unloading a workspace collects the heap its threads left behind
   and has every interactive worker collect its own: what another thread frees of a
   worker's heap stays resident until that worker's allocator runs, and an idle one's
-  never does. Once nothing is loaded, sessions or not, the compiled queries go.
+  never does. A loaded workspace does the same between requests, each time 64 files were
+  replaced (`WorkspaceHost::return_memory`): the bulk pool allocates the facts of a whole
+  index and then sleeps, while saves replace them one by one, and without this a session
+  that touched every file held them all a second time. `engine_daemon_returned_memory_test`
+  counts the bytes. Once nothing is loaded, sessions or not, the compiled queries go.
   Going at rest drops every compiled tree-sitter query
   (`LanguageRegistry::drop_queries`: the next parse compiles them again), then calls
   `mi_collect(true)` (mimalloc, the release allocator) and `malloc_trim(0)` (glibc).

@@ -7,6 +7,7 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_MSBUILD_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_MSBUILD_HPP
 
+#include "tri.hpp"
 #include "xml.hpp"
 
 #include <cstdint>
@@ -15,21 +16,6 @@
 #include <vector>
 
 namespace ulsp::analysis::resolve {
-
-/// A three-valued answer, ordered no < maybe < yes.
-enum class Tri : std::uint8_t { no, maybe, yes };
-
-constexpr Tri tri_max(Tri a, Tri b) noexcept {
-    return a < b ? b : a;
-}
-
-constexpr Tri tri_min(Tri a, Tri b) noexcept {
-    return a < b ? a : b;
-}
-
-constexpr Tri tri_not(Tri a) noexcept {
-    return a == Tri::yes ? Tri::no : a == Tri::no ? Tri::yes : Tri::maybe;
-}
 
 /// `<Compile Include=... Exclude=...>`, `<Compile Remove=...>`, `<Using Include=...>`,
 /// `<Using Update=...>`, `<ProjectReference Include=...>`, an item definition.

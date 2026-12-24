@@ -39,10 +39,32 @@ namespace fs = std::filesystem;
 constexpr std::size_t log_lines = 60;
 constexpr std::size_t log_tail_bytes = std::size_t{64} << 10;
 
-/// A count, or a version.
+/// A count, a version, a size or a time: "46,217", "1.0.0", "1.5 GiB", "3m 20s ago".
 bool number(std::string_view text) {
-    return !text.empty() && text.size() <= 20 &&
-           std::ranges::all_of(text, [](char c) { return (c >= '0' && c <= '9') || c == '.'; });
+    constexpr std::array<std::string_view, 5> words{"B", "KiB", "MiB", "GiB", "ago"};
+    if (text.empty() || text.size() > 24 || text.front() < '0' || text.front() > '9') {
+        return false;
+    }
+    while (!text.empty()) {
+        const auto end = std::min(text.find(' '), text.size());
+        auto part = text.substr(0, end);
+        text.remove_prefix(std::min(end + 1, text.size()));
+        if (std::ranges::find(words, part) != words.end()) {
+            continue;
+        }
+        for (const std::string_view unit : {"ms", "d", "h", "m", "s"}) {
+            if (part.ends_with(unit)) {
+                part.remove_suffix(unit.size());
+                break;
+            }
+        }
+        if (part.empty() || !std::ranges::all_of(part, [](char c) {
+                return (c >= '0' && c <= '9') || c == '.' || c == ',';
+            })) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool word_char(char c) {
@@ -64,7 +86,7 @@ std::string item(std::string_view key, std::string_view value) {
 
 /// What `daemon status` and `stats` say that is a number or one of `status_words`.
 constexpr std::array<std::string_view, 32> status_keys{"version",
-                                                       "uptime_s",
+                                                       "uptime",
                                                        "mode",
                                                        "memory_budget",
                                                        "anon_rss",
@@ -75,9 +97,9 @@ constexpr std::array<std::string_view, 32> status_keys{"version",
                                                        "files_done",
                                                        "files_pending",
                                                        "complete",
-                                                       "memory_bytes",
+                                                       "memory",
                                                        "sessions",
-                                                       "last_used_s",
+                                                       "last_used",
                                                        "epoch",
                                                        "reloads",
                                                        "watch",
@@ -91,7 +113,7 @@ constexpr std::array<std::string_view, 32> status_keys{"version",
                                                        "interactive_threads",
                                                        "workspaces_loaded",
                                                        "at_rest",
-                                                       "idle_exit_ms",
+                                                       "idle_exit",
                                                        "lsp_clients",
                                                        "mcp_clients",
                                                        "log_records_lost"};
@@ -267,9 +289,9 @@ std::string settings_section(const fs::path& root) {
             }
             for (const auto& [table, content] : workspace::toml::parse(*text, "ulsp.toml")) {
                 for (const auto& [key, entry] : content.entries) {
-                    constexpr std::array<std::string_view, 6> known{
-                        "index.include",      "index.exclude", "index.extensions",
-                        "index.deprioritize", "watch.quiet",   "watch.max_wait"};
+                    constexpr std::array<std::string_view, 5> known{
+                        "index.include", "index.exclude", "index.extensions", "watch.quiet",
+                        "watch.max_wait"};
                     std::string name = table;
                     name.append(".").append(key);
                     const auto it = std::ranges::find(known, name);

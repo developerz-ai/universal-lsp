@@ -237,7 +237,8 @@ async function buildTarget(target: NativeTarget): Promise<void> {
   // The commit a crash file names; Actions sets GITHUB_SHA.
   const commit = `-DULSP_COMMIT=${env.GITHUB_SHA ?? 'unknown'}`;
   await stream(['cmake', '--preset', 'release-static', commit], env);
-  await stream(['cmake', '--build', '--preset', 'release-static'], env);
+  // -k 0: one run names every file that does not compile. A second one costs half an hour.
+  await stream(['cmake', '--build', '--preset', 'release-static', '--', '-k', '0'], env);
   const staged = await stage(target, env);
 
   // Byte-exact, as the release checks it: a Windows text-mode "\r\n" fails here.

@@ -57,9 +57,10 @@ TEST_F(CliVerbs, ImpactFromADiffNamesTheAffectedTests) {
     EXPECT_EQ(impact.exit, Exit::ok);
     expect_golden("impact_diff.txt", impact.out);
 
+    // The change reaches `main`, which any test may start: each of them is listed.
     const auto affected = run({"affected", "--diff", "-"}, diff);
     EXPECT_EQ(affected.exit, Exit::ok);
-    EXPECT_EQ(affected.out, "test/config.test.ts\n");
+    EXPECT_EQ(affected.out, "test/config.test.ts\ntests/test_service.py\n");
 
     const auto by_file = run({"affected", "pkg/store.py"});
     EXPECT_EQ(by_file.out, "tests/test_service.py\n");
@@ -179,6 +180,15 @@ TEST_F(CliVerbs, ImpactAndRelationsFollowGuessesOnlyWithAllowHeuristic) {
     EXPECT_NE(impact.out.find("0 dependents in 1 file, 0 tests, +1 uncertain dependent"),
               std::string::npos)
         << impact.out;
+    // Beside a zero they are listed, marked: only counted, they were read as "nobody".
+    const std::string guess = "uncertain (1, none proven):\n"
+                              "- calls_candidate function guess (pkg/guesses.py:11)";
+    for (const std::string verb : {"impact", "relations", "symbol"}) {
+        const auto zero = run({verb, "Alpha.fetch"}).out;
+        EXPECT_NE(zero.find(guess), std::string::npos) << verb << ": " << zero;
+    }
+    const auto listed = run({"relations", "Alpha.fetch", "--allow-heuristic"}).out;
+    EXPECT_EQ(listed.find("none proven"), std::string::npos) << "listed twice: " << listed;
     const auto wide = run({"impact", "Alpha.fetch", "--allow-heuristic", "--json"});
     ASSERT_EQ(wide.exit, Exit::ok);
     const auto wide_doc = wide.json();
@@ -190,6 +200,13 @@ TEST_F(CliVerbs, ImpactAndRelationsFollowGuessesOnlyWithAllowHeuristic) {
     const auto rel = run({"relations", "Alpha.fetch", "--json"}).json();
     EXPECT_EQ(rel.root().require("data").require("incoming").elements().size(), 0U);
     EXPECT_EQ(rel.root().require("data").require("uncertain_incoming").as_uint32(), 1U);
+    const auto zero = rel.root().require("data").require("unexplained_uses").elements();
+    ASSERT_EQ(zero.size(), 1U);
+    EXPECT_EQ(zero[0].require("total_guesses").as_uint32(), 1U);
+    const auto guesses = zero[0].require("guesses").elements();
+    ASSERT_EQ(guesses.size(), 1U);
+    EXPECT_EQ(guesses[0].require("name").as_string(), "guess");
+    EXPECT_EQ(guesses[0].require("candidates").as_uint32(), 2U);
     const auto all = run({"relations", "Alpha.fetch", "--allow-heuristic", "--json"}).json();
     EXPECT_EQ(all.root().require("data").require("incoming").elements().size(), 1U);
 }
@@ -299,8 +316,9 @@ TEST_F(CliVerbs, ExitCodeTable) {
         {{"search", "x", "--bogus"}, Exit::usage},
         {{"index"}, Exit::usage},
         {{"impact"}, Exit::usage},
-        {{"affected", "src/config.ts"}, Exit::ok},
-        {{"affected", "no/such/file.ts"}, Exit::verdict_false},
+        {{"affected", "pkg/store.py"}, Exit::ok},
+        {{"affected", "no/such/file.ts"}, Exit::ok}, // every test
+        {{"affected", "no/such/file.ts", "--limit", "1"}, Exit::verdict_false},
         {{"init", "/definitely/not/a/dir"}, Exit::usage},
         {{"index", "--rebuild"}, Exit::ok},
     };

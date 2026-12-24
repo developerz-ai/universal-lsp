@@ -96,8 +96,9 @@ return {
       { node = "var_spec", role = "binding", name = "name", annotation = "type", value = "value" },
       -- An untyped constant takes the type its use needs: unknown.
       { node = "const_spec", role = "declares", names = "identifier" },
-      -- The iterable (`value`) is read before the loop's names exist.
-      { node = "range_clause", role = "declares", name = "left", value = "right" },
+      -- What is iterated (`object`) is read before the loop's names exist; the second one is
+      -- an element of it.
+      { node = "range_clause", role = "declares", name = "left", object = "right" },
       -- `switch v := x.(type)`: the guard reads the names before it (the
       -- outer ones, an initializer's); `v`, whose type differs per case, has
       -- none and ends with the switch.

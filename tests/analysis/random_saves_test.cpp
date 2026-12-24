@@ -182,6 +182,80 @@ const test::Project kRoutes{
     {"src/users.ts", "export function show() {}\nexport function list() {}\n"},
     {"src/auth.ts", "export function auth() {}\n"}};
 
+// What a method overrides is the business of its base's file, and of all between: classes
+// that come between, overloads, a Go interface that asks for more, a mixin that puts another
+// class behind a `super()`.
+const test::Project kOverrides{
+    {"go.mod", "module m\n"},
+    {"p/port.go", "package p\n\ntype Port interface {\n\tStep(n int) error\n\tStop()\n}\n\n"
+                  "type Wide interface {\n\tPort\n\tName() string\n}\n"},
+    {"p/fake.go", "package p\n\ntype Fake struct{}\n\nfunc (f *Fake) Step(n int) error {\n"
+                  "\treturn nil\n}\n\nfunc (f *Fake) Stop() {}\n"},
+    {"p/more.go", "package p\n\nfunc (f *Fake) Name() string {\n\tf.Stop()\n\treturn \"\"\n}\n"},
+    {"q/Port.java", "package q;\ninterface Port { void step(int n); void step(Item i); }\n"},
+    {"q/Item.java", "package q;\nclass Item {}\n"},
+    {"q/Base.java", "package q;\nclass Base implements Port {\n  public void step(int n) {}\n"
+                    "  public void step(Item i) {}\n  void own() { step(1); }\n}\n"},
+    {"q/Fake.java",
+     "package q;\nclass Fake extends Base {\n  @Override public void step(int n) {}\n"
+     "  void own() { super.own(); }\n}\n"},
+    {"r/port.py", "class Port:\n    def step(self): ...\n    def stop(self): ...\n"},
+    {"r/fake.py", "from r.port import Port\nclass Fake(Port):\n    def step(self):\n"
+                  "        super().step()\n        super().stop()\n"},
+    {"r/both.py", "from r.port import Port\nfrom r.fake import Fake as F\nclass Side(Port):\n"
+                  "    def step(self): ...\nclass Both(F, Side):\n    pass\n"},
+    {"r/port.rb", "class Port\n  def step; end\n  def self.make; end\nend\nmodule Loud\n"
+                  "  def step; end\nend\n"},
+    {"r/fake.rb", "class Fake < Port\n  include Loud if ENV['x']\n  def step; super; end\n"
+                  "  def self.make; new.step; end\nend\n"},
+    {"r/more.rb", "class Fake\n  include Loud\n  def step; end\nend\nPort.prepend(Loud)\n"},
+    {"s/port.hpp",
+     "struct Port {\n  virtual void step(int n);\n  virtual void stop() const;\n};\n"},
+    {"s/fake.cpp", "#include \"port.hpp\"\nstruct Fake : Port {\n  void step(int n) override;\n"
+                   "  void stop() const;\n};\nvoid Fake::step(int n) { stop(); }\n"},
+    {"t/IPort.cs", "interface IPort { void Step(); }\npartial class Fake : IPort { }\n"},
+    {"t/Fake.cs", "partial class Fake { public void Step() { Stop(); } void Stop() {} }\n"},
+    {"src/lib.rs",
+     "pub mod port;\nuse port::Port;\npub struct Fake;\n"
+     "impl Fake { pub fn stop(&self) {} }\n"
+     "impl Port for Fake {\n    fn step(&self) { self.stop(); }\n    fn stop(&self) {}\n}\n"},
+    {"src/port.rs", "pub trait Port {\n    fn step(&self);\n    fn stop(&self);\n}\n"}};
+
+/// Two files that define the same names, and one whose import says which it means and names
+/// nothing that it brings: what another file reads through that one changes with the import.
+const test::Project kOpenImports{
+    {"Low.cs", "using M;\nclass Low : Mid {\n    void Go() { Hit(); B.Hit(); }\n    public "
+               "override void Step() {}\n}\n"},
+    {"Mid.cs", "using X;\nnamespace M {\npublic class Mid : Base {\n    public Base B;\n}\n}\n"},
+    {"Use.cs", "using Y;\nclass Use {\n    void Go(Base b) { b.Hit(); }\n}\n"},
+    {"X.cs", "namespace X {\npublic class Base {\n    public void Hit() {}\n    public virtual "
+             "void Step() {}\n}\n}\n"},
+    {"Y.cs", "namespace Y {\npublic class Base {\n    public void Hit() {}\n    public virtual "
+             "void Step() {}\n}\n}\n"},
+    {"go.mod", "module m\n"},
+    {"l/Low.kt", "package l\n\nimport m.Mid\n\nclass Low : Mid() {\n    fun go() { hit() }\n    "
+                 "override fun step() {}\n}\n"},
+    {"low.cpp", "void Mid::go() { hit(); }\n"},
+    {"low.rb", "require_relative 'mid'\nclass Low < Mid\n  def go; hit; end\nend\n"},
+    {"low/low.go", "package low\n\nimport \"m/mid\"\n\nfunc Go(m mid.Mid) { m.Make().Hit() }\n"},
+    {"m/Mid.kt", "package m\n\nimport x.*\n\nopen class Mid : Base()\n"},
+    {"mid.cpp", "#include \"x.hpp\"\nstruct Mid : Base {\n  void go();\n};\n"},
+    {"mid.rb", "require_relative 'x'\nclass Mid < Base\nend\n"},
+    {"mid/mid.go", "package mid\n\nimport \"m/x/store\"\n\ntype Mid struct{}\n\nfunc (m Mid) "
+                   "Make() store.Item { return store.Item{} }\n"},
+    {"u/Use.kt", "package u\n\nimport y.*\n\nfun use(b: Base) { b.hit() }\n"},
+    {"use.cpp", "#include \"y.hpp\"\nvoid use(Base b) { b.hit(); }\n"},
+    {"use.rb", "require_relative 'y'\nBase.new.hit\n"},
+    {"use/use.go", "package use\n\nimport \"m/y/store\"\n\nfunc Use(i store.Item) { i.Hit() }\n"},
+    {"x.hpp", "struct Base {\n  void hit();\n};\n"},
+    {"x.rb", "class Base\n  def hit; end\nend\n"},
+    {"x/Base.kt", "package x\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
+    {"x/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"},
+    {"y.hpp", "struct Base {\n  void hit();\n};\n"},
+    {"y.rb", "class Base\n  def hit; end\nend\n"},
+    {"y/Base.kt", "package y\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
+    {"y/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"}};
+
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
@@ -208,6 +282,8 @@ const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes"
                                                             {"crates", &kRustCrates},
                                                             {"headers", &kHeaders},
                                                             {"macros", &kMacros},
+                                                            {"open_imports", &kOpenImports},
+                                                            {"overrides", &kOverrides},
                                                             {"php_scopes", &kScopedPhp},
                                                             {"python_scopes", &kScopedPython},
                                                             {"routes", &kRoutes}};
@@ -235,6 +311,18 @@ INSTANTIATE_TEST_SUITE_P(Scopes, RandomSavesOfProjects,
 
 INSTANTIATE_TEST_SUITE_P(Crates, RandomSavesOfProjects,
                          testing::Combine(testing::Values("crates"), testing::Values(1U, 3U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+INSTANTIATE_TEST_SUITE_P(Overrides, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("overrides"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("open_imports"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
@@ -270,8 +358,8 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomBatches,
 // By their names, which scripts/lib/test-targets.ts reads: those of kProjects.
 INSTANTIATE_TEST_SUITE_P(Projects, RandomBatches,
                          testing::Combine(testing::Values("a_crate_of_scopes", "crates", "headers",
-                                                          "macros", "php_scopes", "python_scopes",
-                                                          "routes"),
+                                                          "macros", "overrides", "php_scopes",
+                                                          "python_scopes", "routes"),
                                           testing::Values(1U, 2U, 3U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);

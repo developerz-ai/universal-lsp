@@ -9,6 +9,7 @@
 
 #include <exception>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -31,6 +32,9 @@ struct WorkspaceHost::Loaded {
     std::vector<std::string> live;
     std::uint64_t live_epoch = ~std::uint64_t{0};
     std::uint64_t reloads = 0;
+    /// `index->replaced()` when the pools' threads last gave their heaps back. nullopt:
+    /// they hold what an index closed since left there.
+    std::optional<std::uint64_t> returned = 0;
     /// What `memory_bytes` was estimated of.
     std::size_t estimated_symbols = 0;
     bool estimated_live = false;

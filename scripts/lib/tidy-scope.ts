@@ -166,8 +166,8 @@ export interface Shard {
 
 /**
  * Measured seconds of CI runner time per file (one clang-tidy process, four at
- * a time on a 4-core runner), from scripts/lib/tidy-costs.json. Recorded from a
- * full run's log by scripts/tidy-costs.ts. Costs only BALANCE the shards: every
+ * a time on a 4-core runner), from scripts/lib/tidy-costs.json. Recorded from
+ * the logs of runs by scripts/tidy-costs.ts. Costs only BALANCE the shards: every
  * file is linted whatever its cost, and a file the table does not know costs
  * the table's median.
  */
@@ -221,6 +221,29 @@ export function parseTidyLog(log: string): TidyCosts {
  */
 const SHARD_BUDGET_SECONDS = 1300;
 export const MAX_TIDY_SHARDS = 6;
+
+/**
+ * `seen`, and of `files` it does not have, what `known` has. No run lints everything: one
+ * replays what an earlier one proved. What is kept is scaled to the runners of `seen`, by the
+ * median of the files in both.
+ */
+export function refreshedCosts(
+  known: TidyCosts,
+  seen: TidyCosts,
+  files: readonly string[],
+): TidyCosts {
+  const ratios = Object.entries(seen)
+    .flatMap(([file, secs]) => (known[file] === undefined ? [] : [secs / known[file]]))
+    .sort((a, b) => a - b);
+  const speed = ratios[ratios.length >> 1] ?? 1;
+  const costs: TidyCosts = {};
+  for (const file of [...files].sort()) {
+    const kept = known[file] === undefined ? undefined : known[file] * speed;
+    const cost = seen[file] ?? kept;
+    if (cost !== undefined) costs[file] = Math.max(0.1, Math.round(cost * 10) / 10);
+  }
+  return costs;
+}
 
 /** What replaying a cached verdict costs: a few hashes. */
 const REPLAY_SECONDS = 0.1;

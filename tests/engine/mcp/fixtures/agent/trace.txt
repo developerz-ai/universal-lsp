@@ -10,8 +10,10 @@ frame 2 (trace line 3): pkg/service.py:6 (matched `/srv/app/pkg/service.py` by i
     caller: function test_serve (tests/test_service.py:4) #3059fb
 frame 3 (trace line 4): pkg/store.py:3 (matched `/srv/app/pkg/store.py` by its trailing path)
     in method Store.get (pkg/store.py:2) #d4ad72
-    0 callers proven, unexplained: none found in the indexed files
-    +1 uncertain callers (relations with allow_heuristic lists them)
+    0 callers proven
+    uncertain (1, none proven):
+    - calls_candidate function serve (pkg/service.py:4) #8491ac (candidate 1 of 1)
+    unexplained: no other use found in the indexed files
 1 frames outside the workspace (runtime, libraries)
 
 next: explore {"query":"#3059fb"}

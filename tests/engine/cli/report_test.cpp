@@ -129,16 +129,26 @@ TEST(Report, AWorkspaceHashDependsOnTheReportsSalt) {
 }
 
 TEST(Report, OfTheDaemonsStatusOnlyCountersAndKnownWordsAreKept) {
-    const std::string text = "status: ok\nsummary: ulsp 0.4.1 (daemon, pid 7), up 5s\n"
-                             "version: 0.4.1\nuptime_s: 5\n- root: /u/ann/canary\n"
-                             "  state: warm\n  problem: cannot read canary\n"
-                             "  skipped_files:\n    canary/5: 7\n    state: canary\n"
-                             "  cache_dir: /u/ann/.cache/ulsp/1\n  epoch: 4\n"
-                             "log_records_lost: 2\n";
+    const std::string text =
+        "status: ok\nsummary: ulsp 0.4.1 (daemon, pid 7), up 5s\n"
+        "version: 0.4.1\nuptime: 3m 20s\nanon_rss: 1.5 GiB\n- root: /u/ann/canary\n"
+        "  symbols: 46,217\n  last_used: 1h 2m ago\n"
+        "  state: warm\n  problem: cannot read canary\n"
+        "  skipped_files:\n    canary/5: 7\n    state: canary\n"
+        "  cache_dir: /u/ann/.cache/ulsp/1\n  epoch: 4\n"
+        "log_records_lost: 2\n";
     const auto out = report::daemon_section(text, 1);
-    EXPECT_EQ(
-        out, "- version: 0.4.1\n- uptime_s: 5\n- workspace: " + report::hashed("/u/ann/canary", 1) +
-                 "\n  - state: warm\n  - epoch: 4\n- log_records_lost: 2\n");
+    EXPECT_EQ(out, "- version: 0.4.1\n- uptime: 3m 20s\n- anon_rss: 1.5 GiB\n- workspace: " +
+                       report::hashed("/u/ann/canary", 1) +
+                       "\n  - symbols: 46,217\n  - last_used: 1h 2m ago\n  - state: warm\n  - "
+                       "epoch: 4\n- log_records_lost: 2\n");
+    // Of a key it keeps, a value that is more than a number, its unit and the like stays out.
+    for (const std::string value : {"canary", "5 canary", "5canary", "canary 5", "1.5 GiB canary",
+                                    "5/canary", "", " 5", "s", "ago"}) {
+        EXPECT_EQ(report::daemon_section("status: ok\nuptime: " + value + "\nepoch: 4\n", 1),
+                  "- epoch: 4\n")
+            << value;
+    }
     EXPECT_EQ(report::daemon_section("daemon: not running (/run/user/1/x.sock)\n", 1),
               "Not running.\n");
     EXPECT_EQ(report::daemon_section("daemon: no handshake reply\n", 1), "Does not answer.\n");

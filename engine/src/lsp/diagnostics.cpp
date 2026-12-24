@@ -226,45 +226,72 @@ DiagnosticsPublisher::~DiagnosticsPublisher() {
 
 void DiagnosticsPublisher::schedule(ViewPtr view) {
     {
-        const std::scoped_lock lock(mutex_);
+        const std::scoped_lock lock(wake_->mutex);
         const auto due = clock_.now() + delay_;
         std::string uri = view->uri();
-        pending_.insert_or_assign(std::move(uri), Pending{std::move(view), due});
-        ++generation_;
+        owed_.erase(uri);
+        pending_.insert_or_assign(std::move(uri), Pending{std::move(view), due, std::nullopt});
+        ++wake_->generation;
     }
-    wake_.notify_all();
+    wake_->changed.notify_all();
 }
 
 void DiagnosticsPublisher::forget(const std::string& uri) {
-    const std::scoped_lock lock(mutex_);
+    const std::scoped_lock lock(wake_->mutex);
     pending_.erase(uri);
+    owed_.erase(uri);
+}
+
+std::function<void()> DiagnosticsPublisher::index_completed() const {
+    return [wake = wake_] {
+        {
+            const std::scoped_lock lock(wake->mutex);
+            ++wake->completions;
+            ++wake->generation;
+        }
+        wake->changed.notify_all();
+    };
 }
 
 void DiagnosticsPublisher::run(const std::stop_token& stop) {
     while (!stop.stop_requested()) {
-        ViewPtr ready;
+        Pending ready;
         {
-            std::unique_lock lock(mutex_);
-            const std::uint64_t seen = generation_;
+            std::unique_lock lock(wake_->mutex);
+            const std::uint64_t seen = wake_->generation;
+            const auto woken = [&] { return wake_->generation != seen; };
+            const auto now = clock_.now();
+            if (completions_ != wake_->completions) {
+                completions_ = wake_->completions;
+                for (auto& [uri, owed] : owed_) {
+                    owed.due = now;
+                }
+                pending_.merge(owed_); // `schedule` leaves none in both
+            }
             if (pending_.empty()) {
-                wake_.wait(lock, stop, [&] { return generation_ != seen; });
+                wake_->changed.wait(lock, stop, woken);
                 continue;
             }
             const auto earliest = std::min_element(
                 pending_.begin(), pending_.end(),
                 [](const auto& a, const auto& b) { return a.second.due < b.second.due; });
-            const auto now = clock_.now();
             if (earliest->second.due > now) {
                 const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
                     earliest->second.due - now);
-                wake_.wait_for(lock, stop, std::clamp(left, std::chrono::milliseconds{1}, max_nap),
-                               [&] { return generation_ != seen; });
+                wake_->changed.wait_for(
+                    lock, stop, std::clamp(left, std::chrono::milliseconds{1}, max_nap), woken);
                 continue;
             }
-            ready = std::move(earliest->second.view);
+            ready = std::move(earliest->second);
             pending_.erase(earliest);
         }
-        publish_(*ready, stop);
+        ready.before = publish_(*ready.view, ready.before ? &*ready.before : nullptr, stop);
+        if (ready.before) {
+            const std::scoped_lock lock(wake_->mutex);
+            if (!pending_.contains(ready.view->uri())) { // else a newer version comes
+                owed_.insert_or_assign(ready.view->uri(), std::move(ready));
+            }
+        }
     }
 }
 

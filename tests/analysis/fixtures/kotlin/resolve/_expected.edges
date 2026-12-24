@@ -1,5 +1,6 @@
 src/main/kotlin/com/acme/App.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt
 src/main/kotlin/com/acme/App.kt:describe -calls[heuristic]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape.area
+src/main/kotlin/com/acme/App.kt:describe -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/App.kt:describe
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/Helper.kt:assist
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
@@ -7,6 +8,7 @@ src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/shapes/CircleExt.kt:Circle.doubled
 src/main/kotlin/com/acme/shapes/Circle.kt:Circle -extends[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.scale
+src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area -overrides[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape.area
 src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area -reads[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.radius
 src/main/kotlin/com/acme/shapes/CircleExt.kt:Circle.doubled -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area
 src/main/kotlin/com/acme/shapes/CircleExt.kt:Circle.doubled -references[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle

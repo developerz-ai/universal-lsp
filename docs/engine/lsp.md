@@ -54,6 +54,12 @@ through its watcher; editors and agents that write files see changes without any
 `didChange` ([filesystem-changes.md](filesystem-changes.md)).
 `workspace/didChangeWatchedFiles` is a hint that asks each index to integrate now.
 
+Diagnostics do not wait for an index. What only the index knows, the
+[layer warnings](config.md#layers), is missing from those published while it was not complete:
+the first load, a reload, a large checkout. Such a document is looked at once more when the
+index is complete, and published again for the same version only if there is something to add
+or to take back.
+
 ### What a request waits for
 
 A document's messages run in the order they came, so a request always has the text of the
@@ -120,7 +126,7 @@ one that no other client uses is unloaded after the grace period.
 | L5   | `documentLink`                                              | each import whose target file the index resolved                                                                                                                                                                                                                                               |
 | L5   | `codeLens`                                                  | `N references` on functions, methods, classes, interfaces and types                                                                                                                                                                                                                            |
 
-A C or C++ function declared in a header and defined once is one symbol
+A C or C++ function, or a C++ class, declared in a header and defined once is one symbol
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
 `definition` gives both places, `references`, `callHierarchy` and `codeLens` answer
 the same from either, and `rename` edits both.

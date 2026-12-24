@@ -2,6 +2,7 @@
 // serves each when no reference says so.
 #include "collector.hpp"
 #include "collector_nodes.hpp"
+#include "constructors.hpp"
 #include "def_attributes.hpp"
 #include "engine/core/one_line.hpp"
 #include "interner.hpp"
@@ -108,16 +109,14 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
         defs.ordinal.push_back(rows.ordinals[definition_key(name, DefKind::route)]++);
         defs.type.emplace_back();
         defs.receiver.emplace_back();
-        if (f.language == "java") {
-            defs.static_parameters.emplace_back();
-        }
+        defs.parameters.emplace_back();
         defs.block.emplace_back(); // what sees a route is no question asked
         if (!one.controller.empty()) {
-            f.routes.def.push_back(static_cast<std::uint32_t>(defs.size() - 1));
-            f.routes.handler.push_back(kNone);
-            f.routes.controller.push_back(intern(one.controller));
-            f.routes.action.push_back(intern(one.action));
-            f.routes.exact.push_back(one.exact ? 1 : 0);
+            f.routes.edit().def.push_back(static_cast<std::uint32_t>(defs.size() - 1));
+            f.routes.edit().handler.push_back(kNone);
+            f.routes.edit().controller.push_back(intern(one.controller));
+            f.routes.edit().action.push_back(intern(one.action));
+            f.routes.edit().exact.push_back(one.exact ? 1 : 0);
         }
     }
     rows.emitted.push_back(first);
@@ -147,11 +146,11 @@ void Collector::link_routes(FileFacts& f, const Rows& rows) {
             if (handler < def) { // an annotation is written in its method: beside it, not in it
                 f.defs.parent[def] = f.defs.parent[handler];
             }
-            f.routes.def.push_back(def);
-            f.routes.handler.push_back(handler);
-            f.routes.controller.emplace_back();
-            f.routes.action.emplace_back();
-            f.routes.exact.push_back(1);
+            f.routes.edit().def.push_back(def);
+            f.routes.edit().handler.push_back(handler);
+            f.routes.edit().controller.emplace_back();
+            f.routes.edit().action.emplace_back();
+            f.routes.edit().exact.push_back(1);
         }
     }
 }

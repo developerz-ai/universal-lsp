@@ -147,6 +147,9 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
 - **Fake the outside, run the inside for real.** graph-lite's own storage in a
   graph-lite test: real. A filesystem watcher's kernel events: injected. Fakes,
   not mocks — a small real implementation beats a pile of call-shape assertions.
+  A test that writes to a workspace which is loaded, or loading, needs a fake that
+  reports the write (`rescan_watcher.hpp`, `fake_watcher.hpp`): `settle` reads what the
+  watcher reports, so under a `NullWatcher` it passes only while it outruns the load.
 - **Embarrassingly parallel.** No shared files, no fixed ports, no global
   singletons, no order dependencies. A test that only passes when it runs first is
   a bug in the test.
@@ -175,8 +178,9 @@ Each layer has one home, cheapest first:
 | SCIP ground truth (`bin/qa scip <repo>`), 6 languages, each gated      | `bin/check --deep`, release build                              | before a release                           |
 | SCIP ground truth, Rust: it runs the corpus project's build scripts    | `rust-truth.yml`, a disposable machine                         | every engine release, before it is built   |
 | Soak (`bin/qa soak 10`)                                                | `bin/check --deep`, release build                              | before a release                           |
+| ulsp built with GCC 13, the oldest that is promised, and questioned    | `bin/check --deep`, release build                              | before a release                           |
 | TSan over the `concurrency`-labelled suites                            | `bin/check --deep` (`bin/dev tsan <regex>` for one)            | before a release                           |
-| Fuzz, all 8 libFuzzer targets, 30 min each                             | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |
+| Fuzz, all 11 libFuzzer targets, 30 min each                            | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |
 | The suites that may differ on macOS and Windows                        | `ci.yml` `portability` (`native-build.ts … platform I/N`)      | a PR that names that system's code         |
 | The whole suite on macOS (`native-build.ts --macos-dev`)               | `ci.yml` `portability`; `release.yml` `macos`                  | such a PR's merge to main; every release   |
 | The whole suite on Windows (`native-build.ts --windows-dev`)           | `ci.yml` `portability`, `dev` preset on `windows-2025`         | main                                       |

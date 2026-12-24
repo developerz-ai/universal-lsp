@@ -81,9 +81,11 @@ types python
 50:22-50:28 receiver scaled: Item  <- binding@49:9 result@20:34
 52:9-52:13 name each: () -> unknown
 52:14-52:18 name self: Order  <- self@52:14
+53:13-53:17 name item: Item  <- index@53:9
 53:21-53:25 name self: Order  <- self@52:14
 53:26-53:31 member items: list[Item]  <- member@53:21 parameter@31:16
 53:26-53:31 receiver items: Order  <- self@52:14
+54:19-54:23 name item: Item  <- index@53:9
 56:9-56:13 name ship: () -> unknown
 56:14-56:18 name self: Order  <- self@56:14
 57:19-57:23 name self: Order  <- self@56:14

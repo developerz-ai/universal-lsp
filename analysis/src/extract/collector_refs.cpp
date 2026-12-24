@@ -3,14 +3,18 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
+#include "constructors.hpp"
 #include "def_attributes.hpp"
 #include "engine/core/error.hpp"
 #include "interner.hpp"
 #include "java_switch.hpp"
+#include "jvm_receiver.hpp"
 #include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
 #include "nested_spans.hpp"
+#include "python_super.hpp"
 #include "refs_rows.hpp"
+#include "text_scan.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -155,22 +159,38 @@ bool implicit_member(TSNode name, std::string_view source) {
     return type(around) != "consume_expression";
 }
 
+bool ecmascript(std::string_view language) {
+    return language == "javascript" || language == "typescript" || language == "tsx";
+}
+
 } // namespace
 
 std::pmr::unordered_set<std::string_view>
 Collector::shadowed_imports(std::string_view language) const {
     std::pmr::unordered_set<std::string_view> out(scratch_);
-    if (language != "python" && language != "go") {
-        return out; // an import binds no module
+    const bool script = ecmascript(language);
+    if (language != "python" && language != "go" && !script) {
+        return out; // an import binds no name that has members
     }
+    std::pmr::unordered_set<std::string_view> inner(scratch_);
+    const auto top = [](TSNode statement) {
+        const auto around = parse::parent_of(statement);
+        return !ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "program";
+    };
     for (const auto& i : imports_) {
-        if (!ts_node_is_null(i.name)) {
+        if (script && !ts_node_is_null(i.name) && !top(i.statement)) {
+            // `const api = require("./api")` in a function is a local there, and an import.
+            inner.insert(parse::node_text(i.name, source_).substr(i.name_at));
+        } else if (!ts_node_is_null(i.name)) {
             out.insert(parse::node_text(i.name, source_).substr(i.name_at));
         } else if (language == "go" && !ts_node_is_null(i.source)) {
             // `import "shop/store"` binds `store`, the last part most likely.
             const auto spec = unquote(parse::node_text(i.source, source_));
             out.insert(spec.substr(spec.rfind('/') + 1));
         }
+    }
+    for (const auto name : inner) {
+        out.erase(name);
     }
     return out;
 }
@@ -230,6 +250,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const bool java = f.language == "java";
     const bool swift = f.language == "swift";
     const bool go = f.language == "go";
+    const bool kotlin = f.language == "kotlin";
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     const MemberSyntax syntax{.arrow = receivers.arrow,
@@ -237,6 +258,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
                               .global = f.language == "cpp" || f.language == "rust"};
+    // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
+    // member.
+    auto type_syntax = syntax;
+    type_syntax.arrow = syntax.arrow && f.language != "cpp";
     std::ranges::sort(skips_, {}, &Span::begin);
     auto skip = skips_.begin();
     std::uint32_t next_def = 0;
@@ -247,6 +272,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const auto modules = shadowed_imports(f.language);
     const auto names = nameable(f.language, rows);
     const bool lua = f.language == "lua" || f.language == "luau";
+    // ECMAScript: where a name an import binds is read. It is no local's there, which
+    // leaves no reference (facts.scm).
+    const bool script = ecmascript(f.language);
+    std::pmr::unordered_set<std::uint32_t> imported_at(scratch_);
     std::pmr::unordered_set<std::string_view> tables(scratch_); // `t` of `function t.go()`
     for (const RawDef* d : rows.kept) {
         if (lua && !ts_node_is_null(d->qualifier)) {
@@ -292,8 +321,12 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto receiver =
             selector ? *selector
             : wanted ? Receiver{.text = kCaseLabel, .path = false}
+            : kotlin && r.context == RefContext::read && bare_reference(r.name) ? Receiver{}
             : stated ? stated_receiver(r.owner, source_, rust, r.context == RefContext::call)
-                     : receiver_before(source_, r.name, syntax);
+            : kotlin || java
+                ? jvm_receiver_before(source_, r.name, syntax, kotlin)
+                : receiver_before(source_, r.name,
+                                  r.context == RefContext::type ? type_syntax : syntax);
         // `N` of Rust's `fn f<const N: usize>()` is read as a value is.
         if ((r.context == RefContext::type || (rust && r.context == RefContext::read)) &&
             receiver.text.empty() && type_parameter(parse::node_text(r.name, source_), r.name)) {
@@ -308,28 +341,51 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto owning = stack.empty() ? Owning{} : name_owning(rows, runs, stack.back(), at);
         const auto around = owning.row;
         const bool super = ruby && std::string_view(ts_node_type(r.name)) == "super";
+        const auto class_around = [&] {
+            const auto cls = std::ranges::find_if(stack.rbegin(), stack.rend(), [&](auto row) {
+                return rows.kept[row]->kind == DefKind::class_;
+            });
+            return cls == stack.rend() ? std::string_view{}
+                                       : parse::node_text(rows.kept[*cls]->name, source_);
+        };
+        const bool past_class = super || (python && receiver.text == "?" &&
+                                          of_python_super(r.name, class_around(), source_));
         if (super && (stack.size() < 2 || rows.kept[around]->kind != DefKind::method ||
                       other_self.innermost(at, ts_node_end_byte(r.name)).value_or(Span{}).begin >
                           rows.ranges[stack[stack.size() - 2]].bytes.begin)) {
             continue; // no method of a class with a name: what it calls is not known
         }
+        // `super(1)`: a constructor of the base, by no name of its own.
+        const auto made =
+            r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
-        const auto name =
-            super ? f.defs.name[owning.first] : intern(parse::node_text(r.name, source_));
-        const auto range = range_of(r.name);
+        const auto name = super               ? f.defs.name[owning.first]
+                          : made.name.empty() ? intern(parse::node_text(r.name, source_))
+                                              : intern(made.name);
+        const auto range = place_of(made, r.name);
+        if (script && receiver.text.empty() && modules.contains(f.str(name))) {
+            imported_at.insert(at);
+        }
         // `T::new()` in `fn f<T>()`: a receiver that names nothing.
         // `store.Find()` where a parameter `store` hides the module `store`: no module's.
         const auto spelled = spelled_at(receiver.text, source_, at);
         const auto span = (std::uint64_t{spelled} << 32U) | (spelled + receiver.text.size());
-        const bool hides = (modules.contains(receiver.text) && hidden_reads_.contains(span)) ||
-                           // Nor is Lua's `d.names` the field of a table `d` somewhere.
-                           (lua && receiver.text != "self" &&
-                            (parameter_reads_.contains(span) ||
-                             (hidden_reads_.contains(span) && !tables.contains(receiver.text))));
+        const auto first = receiver.text.substr(0, receiver.text.find('.'));
+        const bool of_value = r.context != RefContext::type && r.context != RefContext::inherit;
+        const bool hides =
+            (!script && modules.contains(receiver.text) && hidden_reads_.contains(span)) ||
+            // `function f(api) { api.load() }` beside `import * as api`.
+            (script && of_value && !first.empty() && modules.contains(first) &&
+             !imported_at.contains(spelled)) ||
+            // Nor is Lua's `d.names` the field of a table `d` somewhere.
+            (lua && receiver.text != "self" &&
+             (parameter_reads_.contains(span) ||
+              (hidden_reads_.contains(span) && !tables.contains(receiver.text))));
         const bool unnamed_receiver = hides || type_parameter(receiver.text, r.name);
-        const auto receiver_name = unnamed_receiver
-                                       ? intern("?" + std::string(receiver.text))
-                                       : intern(super ? std::string_view{"super"} : receiver.text);
+        const auto receiver_name =
+            !made.name.empty() ? intern(made.receiver)
+            : unnamed_receiver ? intern("?" + std::string(receiver.text))
+                               : intern(past_class ? std::string_view{"super"} : receiver.text);
         // Where it is spelled, kept: found again by a search, a long line of
         // calls is read once per call (libc++'s rfind scans from the start).
         const auto receiver_at = unnamed_receiver ? at : spelled;
@@ -354,9 +410,19 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);
         }
-        const std::uint8_t mixin = ruby && (owned || singleton) && r.context == RefContext::inherit
+        const auto into = ruby && r.unnamed && context == RefContext::inherit
+                              ? ruby_mixed_into(r.name, source_)
+                              : TSNode{};
+        const bool mixes = owned || singleton || !ts_node_is_null(into);
+        const std::uint8_t mixin = ruby && mixes && r.context == RefContext::inherit
                                        ? ruby_mixin(r.name, source_, singleton)
                                        : std::uint8_t{0};
+        const auto mixed_into =
+            ts_node_is_null(into) ? StrRef{} : intern(parse::node_text(into, source_));
+        // `Store` of `Store::open()`: before `::` no variable is looked up.
+        const bool path_head =
+            f.language == "cpp" && r.context == RefContext::type && receiver.text.empty() &&
+            source_.substr(skip_fwd(source_, range.bytes.end, space)).starts_with("::");
         const auto count = owned ? owning.count : 1U;
         for (std::uint32_t i = 0; i < count; ++i) {
             f.refs.context.push_back(context);
@@ -371,8 +437,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                 record_keyword_owner(f.refs, r.name, source_, call_refs);
             }
             f.refs.receiver.push_back(receiver_name);
-            f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
-            f.refs.receiver_type.emplace_back();
+            f.refs.receiver_is_path.push_back(receiver.path || path_head ? 1 : 0);
+            f.refs.receiver_type.push_back(mixed_into);
             f.refs.receiver_via.push_back(TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.
             // Any other use keeps it: what becomes of it is a macro's to say (Rust).

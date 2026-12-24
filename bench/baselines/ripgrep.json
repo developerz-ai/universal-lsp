@@ -1,108 +1,108 @@
 {
   "corpus": "ripgrep",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09; binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; cache_mb and cache_growth_mb re-pinned from perf.yml on main at c591dd8, 2026-12-13: #173 compressed the cache and only the ratio was re-pinned; cold_init_rss_mb re-pinned 85.5 -> 96 from perf.yml on PR 287, 2026-12-15: deeper extraction (~12k more definitions on django, Tier 3 type columns) raises the cold-index peak; four runs on the branch read 91.9-101.5 (runner noise about +-5); settle_p50_ms re-pinned 4.09 -> 6.25 from perf.yml run 50417037682 on PR 353, 2026-12-19: runner noise, not the change: under callgrind the settle bench (cold index + 5 saves) runs 8.455G instructions on the base and 8.345G with the PR, types::infer 682.8M -> 569.7M, and a local alternating A/B reads the same p50 (base median 12.3 ms, PR 12.0 ms, 13 runs each on a loaded host); cold_init_rss_mb, warm_search_rss_mb, answers_anon_mb, noop_sync_ms, warm_search_ms and warm_impact_ms re-pinned down, binary_mb 88.32 -> 93.13, from perf.yml run 50600004457 on PR 353 (on main at 4abd16f3), 2026-12-20: #336 (certain calls, typed receivers, routes) merged with no perf run of its own, so this is the first reading of main plus PR 353, whose own release objects are about 50 KB (the binary growth is #336's); #366's perf runs were within the old values, so the drops come after it, from #336 or PR 353's solver wakeup, not split; live_anon_mb re-pinned 8.3 -> 6.7 from perf.yml runs 50600004457 and 50602269731 on PR 353 (6.7, 6.6); noop_sync_ms tolerance 0.5 -> 1, 2026-12-22, PR 403: 13 perf.yml runs of 20 to 22 December read 5.8 to 15.6 ms with no change to what a no-op sync does, the short searches beside them moving alike: hosted runners differ by 2.7 in speed and 10 ms is little more than a process start; django reads the same metric at 40 to 89 ms and keeps 0.5",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09; binary_mb re-pinned from perf.yml run 49055956062 on main, 2026-12-13: #150 adds SQLite, the inline Markdown grammar and the agent features; cache_mb and cache_growth_mb re-pinned from perf.yml on main at c591dd8, 2026-12-13: #173 compressed the cache and only the ratio was re-pinned; cold_init_rss_mb re-pinned 85.5 -> 96 from perf.yml on PR 287, 2026-12-15: deeper extraction (~12k more definitions on django, Tier 3 type columns) raises the cold-index peak; four runs on the branch read 91.9-101.5 (runner noise about +-5); settle_p50_ms re-pinned 4.09 -> 6.25 from perf.yml run 50417037682 on PR 353, 2026-12-19: runner noise, not the change: under callgrind the settle bench (cold index + 5 saves) runs 8.455G instructions on the base and 8.345G with the PR, types::infer 682.8M -> 569.7M, and a local alternating A/B reads the same p50 (base median 12.3 ms, PR 12.0 ms, 13 runs each on a loaded host); cold_init_rss_mb, warm_search_rss_mb, answers_anon_mb, noop_sync_ms, warm_search_ms and warm_impact_ms re-pinned down, binary_mb 88.32 -> 93.13, from perf.yml run 50600004457 on PR 353 (on main at 4abd16f3), 2026-12-20: #336 (certain calls, typed receivers, routes) merged with no perf run of its own, so this is the first reading of main plus PR 353, whose own release objects are about 50 KB (the binary growth is #336's); #366's perf runs were within the old values, so the drops come after it, from #336 or PR 353's solver wakeup, not split; live_anon_mb re-pinned 8.3 -> 6.7 from perf.yml runs 50600004457 and 50602269731 on PR 353 (6.7, 6.6); noop_sync_ms tolerance 0.5 -> 1, 2026-12-22, PR 403: 13 perf.yml runs of 20 to 22 December read 5.8 to 15.6 ms with no change to what a no-op sync does, the short searches beside them moving alike: hosted runners differ by 2.7 in speed and 10 ms is little more than a process start; django reads the same metric at 40 to 89 ms and keeps 0.5; binary_mb re-pinned 93.13 -> 98.84 from perf.yml run 51655226029 on PR 418, 2026-12-24: engine code since 0.7.0, plus HEEx at 30 KB; all rows but binary_mb re-pinned 2026-12-24, PR 418: wall-clock and RSS from the median of four perf.yml runs of its code (51629345905 twice, 51637726409, 51655226029), for the runners are of two kinds, 751 and 789 ms for a cold index on one, 476 and 545 on the other, and a pin from one run of either is red or loose by luck; relations_p99_ms, impact_p99_ms (1,000 symbols, chosen by their key) and live_anon from 51655226029, the only one with that code",
   "metrics": {
     "cache_mb": {
-      "value": 1.47,
+      "value": 1.49,
       "tolerance": 0.05,
       "better": "lower"
     },
     "cache_ratio": {
-      "value": 0.487,
+      "value": 0.494,
       "tolerance": 0.05,
       "better": "lower",
       "target": 0.5
     },
     "cache_growth_mb": {
-      "value": 0.26,
+      "value": 0.15,
       "tolerance": 0.5,
       "better": "lower"
     },
     "cold_init_rss_mb": {
-      "value": 70.6,
+      "value": 76.6,
       "tolerance": 0.15,
       "better": "lower"
     },
     "warm_search_rss_mb": {
-      "value": 18.7,
+      "value": 20.7,
       "tolerance": 0.15,
       "better": "lower"
     },
     "answers_anon_mb": {
-      "value": 1.3,
+      "value": 1.5,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb": {
-      "value": 6.7,
+      "value": 6.5,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb_per_mloc": {
-      "value": 120.8,
+      "value": 110.3,
       "tolerance": 0.2,
       "better": "lower",
       "target": 150
     },
     "cold_init_ms": {
-      "value": 581.9,
+      "value": 648.2,
       "tolerance": 0.5,
       "better": "lower"
     },
     "noop_sync_ms": {
-      "value": 9.9,
+      "value": 5.6,
       "tolerance": 1,
       "better": "lower",
       "target": 200
     },
     "warm_search_ms": {
-      "value": 13.5,
+      "value": 7.15,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "warm_impact_ms": {
-      "value": 13.3,
+      "value": 6.9,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "edit_sync_ms": {
-      "value": 103.2,
+      "value": 88.05,
       "tolerance": 0.5,
       "better": "lower"
     },
     "settle_p50_ms": {
-      "value": 6.25,
+      "value": 9.13,
       "tolerance": 0.5,
       "better": "lower",
       "target": 20
     },
     "binary_mb": {
-      "value": 93.13,
+      "value": 98.84,
       "tolerance": 0.05,
       "better": "lower"
     },
     "warm_open_ms": {
-      "value": 0.9,
+      "value": 0.885,
       "tolerance": 1,
       "better": "lower",
       "target": 250
     },
     "relations_p99_ms": {
-      "value": 0.19,
+      "value": 0.15,
       "tolerance": 2,
       "better": "lower",
       "target": 50
     },
     "impact_p99_ms": {
-      "value": 0.32,
+      "value": 0.21,
       "tolerance": 2,
       "better": "lower",
       "target": 50
     },
     "explore_p99_ms": {
-      "value": 11.02,
+      "value": 14.43,
       "tolerance": 2,
       "better": "lower",
       "target": 300
@@ -114,7 +114,7 @@
       "target": 0.5
     },
     "search_fuzzy_p99_ms": {
-      "value": 5.008,
+      "value": 3.47,
       "tolerance": 0.5,
       "better": "lower"
     }

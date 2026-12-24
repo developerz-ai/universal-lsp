@@ -19,6 +19,7 @@ namespace ulsp::lsp {
 namespace {
 
 using detail::ViewPtr;
+using Told = detail::DiagnosticsPublisher::Told;
 
 bool flag(const rpc::JsonValue& root, std::initializer_list<std::string_view> path) {
     rpc::JsonValue at = root;
@@ -47,9 +48,10 @@ public:
         service_.attach(server);
         publisher_ = std::make_unique<detail::DiagnosticsPublisher>(
             *service_.options().clock, service_.options().diagnostics_delay,
-            [this](const detail::DocView& view, const std::stop_token& stop) {
-                publish(view, stop);
+            [this](const detail::DocView& view, const Told* before, const std::stop_token& stop) {
+                return publish(view, before, stop);
             });
+        service_.folders().when_complete(publisher_->index_completed());
         detail::register_syntax(service_, dispatcher);
         detail::register_semantic_tokens(service_, dispatcher);
         detail::register_navigation(service_, dispatcher);
@@ -191,20 +193,29 @@ private:
     }
 
     /// On the publisher's thread, one document at a time.
-    void publish(const detail::DocView& view, const std::stop_token& stop) {
+    std::optional<Told> publish(const detail::DocView& view, const Told* before,
+                                const std::stop_token& stop) {
         {
             const std::scoped_lock lock(sending_);
             closed_meanwhile_.clear();
         }
         if (service_.documents().find(view.uri()).get() != &view) {
-            return; // closed while it waited, or changed: that version comes in its turn
+            // Closed while it waited, or changed: that version comes in its turn.
+            return std::nullopt;
         }
-        std::vector<detail::IndexDiagnostic> extra;
-        const auto add = [&extra](std::vector<detail::IndexDiagnostic> found) {
-            std::ranges::move(found, std::back_inserter(extra));
-        };
-        step(view, stop, [&] { add(layers(view, stop)); });
-        step(view, stop, [&] { add(detail::type_diagnostics(view, stop)); });
+        FromIndex index;
+        step(view, stop, [&] { index = layers(view, stop); });
+        std::optional<Told> owed;
+        if (!index.whole) {
+            owed = index.found;
+        }
+        if (before != nullptr && *before == index.found) {
+            return owed; // told already
+        }
+        std::vector<detail::IndexDiagnostic> extra = std::move(index.found);
+        step(view, stop, [&] {
+            std::ranges::move(detail::type_diagnostics(view, stop), std::back_inserter(extra));
+        });
         step(view, stop, [&] {
             rpc::MutDoc out;
             const rpc::MutVal params =
@@ -214,6 +225,7 @@ private:
                 service_.server().notify("textDocument/publishDiagnostics", out, params);
             }
         });
+        return owed;
     }
 
     /// One step of a publish. A step that fails is logged and costs what it was to find:
@@ -231,16 +243,24 @@ private:
         }
     }
 
-    std::vector<detail::IndexDiagnostic> layers(const detail::DocView& view,
-                                                const std::stop_token& stop) {
+    struct FromIndex {
+        Told found;
+        /// Of a complete index, or there is none to wait for.
+        bool whole = true;
+    };
+
+    FromIndex layers(const detail::DocView& view, const std::stop_token& stop) {
         if (service_.options().on_request) {
             service_.options().on_request("textDocument/publishDiagnostics", stop);
         }
         if (const auto& path = view.path()) {
             if (const auto hit = service_.folders().locate(*path)) {
-                if (const auto snap = hit->folder->snapshot_unasked(stop)) {
-                    return detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative);
+                const auto snap = hit->folder->snapshot_unasked(stop);
+                if (snap == nullptr) {
+                    return {{}, false};
                 }
+                return {detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative),
+                        snap->status().reconciled && snap->status().pending == 0};
             }
         }
         return {};

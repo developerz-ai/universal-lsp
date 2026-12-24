@@ -11,6 +11,7 @@
 
 namespace ulsp::indexer {
 
+using analysis::extract::DefKind;
 using analysis::extract::FileFacts;
 using analysis::extract::kNone;
 using analysis::extract::RefContext;
@@ -20,7 +21,8 @@ using analysis::graph::NodeKind;
 
 FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
                      WorkspaceWords& words, std::stop_token stop)
-    : snap_(snap), file_(file), text_(text), words_(words), stop_(std::move(stop)) {
+    : snap_(snap), file_(file), text_(text), content_(core::hash128(text)), words_(words),
+      stop_(std::move(stop)) {
     const auto& record = *snap.files()[file];
     language_ = snap.languages().find(record.language());
     if (language_ == nullptr) {
@@ -33,7 +35,7 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
         unread_ = true;
         return;
     }
-    if (core::hash128(text) == record.content) {
+    if (content_ == record.content) {
         facts_ = record.extracted->full();
         rows_.assign(facts_->defs.size(), kNoIndex);
         for (const Row row : snap.rows_of_file(file)) {
@@ -46,10 +48,16 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
 
 NameSyntax& FileNames::syntax() {
     if (!syntax_) {
-        syntax_ =
-            std::make_unique<NameSyntax>(*language_, snap_.languages(), text_, *facts_, stop_);
+        syntax_ = std::make_unique<NameSyntax>(snap_.read_places(), snap_.files()[file_]->path,
+                                               *language_, snap_.languages(), text_, content_,
+                                               *facts_, stop_);
     }
     return *syntax_;
+}
+
+bool FileNames::may_ask(std::uint32_t begin, ParseBudget& budget) {
+    paid_ = paid_ || (!syntax().knows(begin) && budget.take(text_.size()));
+    return paid_ || syntax().knows(begin);
 }
 
 void FileNames::extract() {
@@ -99,26 +107,27 @@ std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
     return innermost;
 }
 
-const std::vector<std::uint32_t>& FileNames::references(const std::string& name) {
+const FileNames::Spelled& FileNames::references(const std::string& name) {
     const auto [it, fresh] = references_.try_emplace(name);
-    for (std::uint32_t i = 0; fresh && i < facts_->refs.size(); ++i) {
-        if (facts_->str(facts_->refs.name[i]) == name) {
-            it->second.push_back(i);
+    const auto& refs = facts_->refs;
+    for (std::uint32_t i = 0; fresh && i < refs.size(); ++i) {
+        if (facts_->str(refs.name[i]) != name) {
+            continue;
         }
+        const auto span = refs.range[i].bytes;
+        const auto begin = identifier_in(text_, span, name).begin;
+        if (span.begin <= begin && begin < span.end) {
+            it->second.at.try_emplace(begin, i);
+        }
+        it->second.in[refs.enclosing[i]].push_back(i);
     }
     return it->second;
 }
 
 std::optional<std::uint32_t> FileNames::reference(const NameSubject& subject, std::uint32_t begin) {
-    const auto& refs = facts_->refs;
-    for (const auto i : references(subject.name)) {
-        if (const auto span = refs.range[i].bytes;
-            span.begin <= begin && begin < span.end &&
-            identifier_in(text_, span, subject.name).begin == begin) {
-            return i;
-        }
-    }
-    return std::nullopt;
+    const auto& at = references(subject.name).at;
+    const auto it = at.find(begin);
+    return it == at.end() ? std::nullopt : std::optional(it->second);
 }
 
 const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32_t scope) {
@@ -129,6 +138,7 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
     }
     const auto& t = snap_.symbols();
     std::set<std::string_view> others;
+    bool mine = false;
     if (const auto node = node_of(scope); node != kNoIndex) {
         for (const QueryEdge& e : snap_.graph().out(node)) {
             const NodeRef& to = snap_.graph().ref(e.node);
@@ -136,6 +146,8 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
                 continue;
             }
             const auto part = subject.part(to.row);
+            out.unsure = out.unsure || !certain(e);
+            mine = mine || (certain(e) && (part || subject.has_node(e.node)));
             if (subject.has_node(e.node)) {
                 out.subject = true;
             } else if (part) {
@@ -153,27 +165,38 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
         }
     }
     out.others = others.size();
-    std::set<std::string_view> receivers;
+    out.proven = out.others + (mine ? 1 : 0);
+    std::set<WrittenWay> ways;
     const auto& refs = facts_->refs;
-    for (const auto i : references(subject.name)) {
-        if (refs.enclosing[i] == scope && refs.keyword_owner(i) == nullptr &&
-            refs.context[i] != RefContext::import) {
-            receivers.insert(facts_->str(refs.receiver[i]));
+    const auto& in = references(subject.name).in;
+    const auto here = in.find(scope);
+    for (const auto i : here == in.end() ? std::vector<std::uint32_t>{} : here->second) {
+        if (refs.keyword_owner(i) == nullptr && refs.context[i] != RefContext::import) {
+            ways.insert(written_way(*facts_, i, out.guessed || subject.crowded));
         }
     }
-    out.receivers = receivers.size();
+    out.ways = ways.size();
     return out;
 }
 
+/// `export const { run } = till;` defines `run` and reads the member: only the syntax tells
+/// it from `run` after a comma of another kind.
+bool FileNames::may_take_a_member(const NameSubject& subject, std::uint32_t begin) const {
+    if (!subject.member || speech(language_->id()) != speech("javascript")) {
+        return false;
+    }
+    const auto before = text_.substr(0, begin).find_last_not_of(" \t\r\n");
+    return before != std::string_view::npos && (text_[before] == '{' || text_[before] == ',');
+}
+
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
-                                                    std::uint32_t begin) const {
-    const auto inside = [&](analysis::extract::Span span) {
-        return span.begin <= begin && begin < span.end;
-    };
-    for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
-        if (!inside(facts_->defs.name_range[d].bytes)) {
-            continue;
-        }
+                                                    std::uint32_t begin) {
+    if (!names_) {
+        const auto& defs = facts_->defs;
+        names_.emplace(defs.size(), [&](std::uint32_t d) { return defs.name_range[d].bytes; });
+    }
+    if (const auto named = names_->at(begin); !named.empty()) {
+        const auto d = named.front();
         const auto node = node_of(d);
         if (node == kNoIndex) {
             return NameVerdict::explained;
@@ -186,6 +209,13 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         }
         // `Ref<T&>` is renamed with `Ref`, or neither compiles; an overload is another.
         if (same_template(facts_->str(facts_->defs.qualified_name[d]), subject)) {
+            return NameVerdict::open;
+        }
+        // Ruby's `def total=(v)`: who writes `till.total = 1` calls it beside `total`.
+        if (const auto types = types_around(begin);
+            language_->id() == "ruby" && subject.member && !types.empty() &&
+            types.front() == subject.owner &&
+            facts_->str(facts_->defs.name[d]) == subject.name + "=") {
             return NameVerdict::open;
         }
         // An override answers for the method it overrides, and the other way round; not
@@ -204,10 +234,19 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             std::ranges::any_of(subject.nodes, [&](std::uint32_t from) {
                 return overrides(from, [&](std::uint32_t to) { return to == node; });
             });
+        // The method in `class Till { shut() {} }` stands behind a `{` too.
+        const auto kind = facts_->defs.kind[d];
+        if (!linked && (kind == DefKind::constant || kind == DefKind::variable) &&
+            may_take_a_member(subject, begin)) {
+            return std::nullopt;
+        }
         return linked ? NameVerdict::open : NameVerdict::explained;
     }
-    return std::ranges::any_of(facts_->params.span, inside) ? std::optional(NameVerdict::explained)
-                                                            : std::nullopt;
+    if (!parameters_) {
+        parameters_.emplace(facts_->params.size(),
+                            [&](std::uint32_t p) { return facts_->params.span[p]; });
+    }
+    return parameters_->at(begin).empty() ? std::nullopt : std::optional(NameVerdict::explained);
 }
 
 std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, std::uint32_t ref) {
@@ -238,8 +277,8 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
             }
             return false;
         };
-        const bool ours =
-            *call == kNone || related(facts_->str(refs.name[*call]), subject) || through_ours();
+        const bool ours = *call == kNone || related(facts_->str(refs.name[*call]), subject) ||
+                          through_ours() || sets_fields(facts_->str(refs.name[*call]));
         return parameter || !ours ? NameVerdict::explained : NameVerdict::open;
     }
     if (refs.context[ref] == RefContext::import) {
@@ -256,16 +295,15 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
         return NameVerdict::known;
     }
     if ((scope.along || scope.again) && scope.others == 0 &&
-        (refs.receiver[ref].length == 0 || scope.receivers <= 1)) {
+        (refs.receiver[ref].length == 0 || scope.ways <= 1)) {
         return scope.again ? NameVerdict::again : NameVerdict::along;
     }
-    if (scope.others != 0 && scope.others >= scope.receivers) {
+    // A guess explains nothing: neither the one a type hint made, nor all of those a call may
+    // mean by its kind (JavaScript's field may hold the function).
+    if (scope.others != 0 && scope.others >= scope.ways) {
         return NameVerdict::explained;
     }
-    if (scope.guessed && refs.receiver[ref].length != 0) {
-        return NameVerdict::explained; // the guesses are every member it may mean
-    }
-    if (excludes(receiver_type(ref), subject)) {
+    if (excludes(proven_type(subject, ref), subject)) {
         return NameVerdict::explained;
     }
     return std::nullopt;
@@ -315,6 +353,9 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
     if (out_of_scope(subject, begin)) {
         return NameVerdict::explained;
     }
+    if (apart(subject)) {
+        return std::nullopt;
+    }
     if (const auto verdict = by_head(subject, begin)) {
         return verdict;
     }
@@ -327,7 +368,13 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
 
 NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin,
                                  std::uint32_t end) {
+    if (apart(subject)) {
+        return by_page(subject, begin, end);
+    }
     const auto place = syntax().at(begin, end);
+    if (const auto verdict = in_markup(subject, place, begin, end)) {
+        return *verdict;
+    }
     if (out_of_reach(subject, place, begin)) {
         return NameVerdict::explained;
     }
@@ -382,16 +429,16 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
                 return SiteMeaning::other;
             }
         }
-        if (import || (certain && reach(subject, refs.enclosing[*ref]).receivers <= 1)) {
+        if (import || (certain && reach(subject, refs.enclosing[*ref]).ways <= 1)) {
             return SiteMeaning::listed;
         }
-        if (const auto type = receiver_type(*ref); !type.empty() && subject.member) {
+        if (const auto type = proven_type(subject, *ref); !type.empty() && subject.member) {
             return last_part(type) == subject.owner ? SiteMeaning::subject
                    : excludes(type, subject)        ? SiteMeaning::other
                                                     : SiteMeaning::open;
         }
     }
-    if (!parsed() && !budget.take(text_.size())) {
+    if (!may_ask(begin, budget)) {
         return std::nullopt;
     }
     const auto end = begin + static_cast<std::uint32_t>(subject.name.size());

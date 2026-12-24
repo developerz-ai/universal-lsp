@@ -53,7 +53,8 @@ Service::Service(IndexBackendOptions options)
           [this](const std::optional<std::filesystem::path>& path) { return languages_of(path); },
           [this](const std::filesystem::path& path) {
               const auto hit = folders_.locate(path);
-              return hit ? std::string(hit->folder->config.language(hit->relative)) : "";
+              return hit ? std::string(hit->folder->config->current()->language(hit->relative))
+                         : "";
           }),
       folders_(checked_workspaces(options_).registry()) {}
 

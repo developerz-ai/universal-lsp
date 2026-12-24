@@ -47,6 +47,10 @@ std::string other_matches(const indexer::IndexSnapshot& snap, std::string_view s
 /// A node as JSON: {path, kind, name, line, end_line, handle}.
 rpc::MutVal node_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std::uint32_t node);
 
+/// The node at the other end of `edge`, with what the edge is: {edge, provenance, candidates}.
+rpc::MutVal edge_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std::uint32_t node,
+                      const indexer::QueryEdge& edge);
+
 /// The first `limit` of `hits`; the total is said when that cuts them.
 Rendered search(const indexer::IndexSnapshot& snap, std::string_view query,
                 const std::vector<indexer::SearchHit>& hits, std::size_t limit, JsonOut out);

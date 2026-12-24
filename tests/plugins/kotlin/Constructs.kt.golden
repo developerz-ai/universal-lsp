@@ -147,11 +147,14 @@ ref type Double @23:17-23:23 in=Shape.area
 ref type String @24:21-24:27 in=Shape.describe
 ref call area @24:39-24:43 in=Shape.describe
 ref inherit Event @28:22-28:27 in=Event.Started
+ref call super @28:27-28:28 in=Event.Started recv=?super/0
 ref type Int @29:29-29:32 in=Event.Moved.x
 ref type Int @29:41-29:44 in=Event.Moved.y
 ref inherit Event @29:48-29:53 in=Event.Moved
+ref call super @29:53-29:54 in=Event.Moved recv=?super/0
 ref type String @30:27-30:33 in=Event.Named.name
 ref inherit Event @30:37-30:42 in=Event.Named
+ref call super @30:42-30:43 in=Event.Named recv=?super/0
 ref type String @35:28-35:34 in=Color.code
 ref type String @41:23-41:29 in=Color.label
 ref read code @41:32-41:36 in=Color.label
@@ -173,6 +176,7 @@ ref call uppercase @56:23-56:32 in=Base recv=field
 ref call trim @58:27-58:31 in=Base recv=value
 ref write counter @63:9-63:16 in=Base
 ref type Repo @66:23-66:27 in=Base.constructor
+ref call this @66:31-66:35 in=Base.constructor recv=?this/2
 ref type Double @68:39-68:45 in=Base.make
 ref call make @70:63-70:67 in=Base.with
 ref read cache @73:26-73:31 in=Base.Cursor.next
@@ -306,6 +310,7 @@ Constructs.kt:Base -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Base -writes[resolved]-> Constructs.kt:counter
 Constructs.kt:Base.Cursor.next -reads[resolved]-> Constructs.kt:Base.cache
 Constructs.kt:Base.cache -references[resolved]-> Constructs.kt:Id
+Constructs.kt:Base.constructor -calls[resolved]-> Constructs.kt:Base
 Constructs.kt:Base.create -reads[resolved]-> Constructs.kt:LIMIT
 Constructs.kt:Base.with -calls[resolved]-> Constructs.kt:Base.make
 Constructs.kt:Color.label -reads[resolved]-> Constructs.kt:Color.code
@@ -326,11 +331,13 @@ Constructs.kt:Shape.doubled -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Shape.doubled -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -extends[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -references[resolved]-> Constructs.kt:Square
+Constructs.kt:Square.area -overrides[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Square.area -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.compareTo -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.compareTo -references[resolved]-> Constructs.kt:Square
 Constructs.kt:Square.fits -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.fits -references[resolved]-> Constructs.kt:Square
+Constructs.kt:Square.name -overrides[resolved]-> Constructs.kt:Shape.name
 Constructs.kt:Square.plus -calls[resolved]-> Constructs.kt:Square
 Constructs.kt:Square.plus -reads[resolved]-> Constructs.kt:Square.name
 Constructs.kt:Square.plus -reads[resolved]-> Constructs.kt:Square.side

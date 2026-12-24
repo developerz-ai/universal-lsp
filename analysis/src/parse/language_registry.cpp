@@ -197,44 +197,50 @@ core::Result<plugin::Value> PluginCallbacks::call(plugin::CallbackRef callback,
     return registry_->call(*plugin_, callback, args);
 }
 
-std::shared_ptr<const ScopeQueries> Language::scopes_locked() const {
-    if (scopes_ == nullptr) {
+std::shared_ptr<const CompiledQuery> Language::scope_locked() const {
+    if (scope_ == nullptr && !sources_.locals.empty()) {
         const TimeLimit::Pause pause;
-        const auto id = std::string(this->id());
-        auto scopes = std::make_shared<ScopeQueries>();
-        if (!sources_.locals.empty()) {
-            auto& locals =
-                scopes->locals.emplace(ts_language(), sources_.locals, id + " locals query");
-            check_locals_captures(locals, id + " locals query");
-            if (locals.capture_id("local.pattern") == kNoCapture) { // it binds what is used in it
-                constexpr std::array<std::string_view, 13> uses{"local.reference",
-                                                                "local.reference.write",
-                                                                "local.member",
-                                                                "local.label",
-                                                                "local.unsure",
-                                                                "local.interpolated",
-                                                                "local.interpolated.unsure",
-                                                                "local.field",
-                                                                "local.field.in",
-                                                                "local.fields",
-                                                                "local.fields.of",
-                                                                "local.fields.type",
-                                                                "local.fields.key"};
-                locals.disable_patterns_of(uses);
-            }
+        const auto what = std::string(id()) + " locals query";
+        auto locals = std::make_shared<CompiledQuery>(ts_language(), sources_.locals, what);
+        check_locals_captures(*locals, what);
+        if (locals->capture_id("local.pattern") == kNoCapture) { // it binds what is used in it
+            constexpr std::array<std::string_view, 13> uses{"local.reference",
+                                                            "local.reference.write",
+                                                            "local.member",
+                                                            "local.label",
+                                                            "local.unsure",
+                                                            "local.interpolated",
+                                                            "local.interpolated.unsure",
+                                                            "local.field",
+                                                            "local.field.in",
+                                                            "local.fields",
+                                                            "local.fields.of",
+                                                            "local.fields.type",
+                                                            "local.fields.key"};
+            locals->disable_patterns_of(uses);
         }
-        if (!sources_.injections.empty()) {
-            scopes->injections.emplace(ts_language(), sources_.injections,
-                                       id + " injections query");
-        }
-        scopes_ = std::move(scopes);
+        scope_ = std::move(locals);
     }
-    return scopes_;
+    return scope_;
 }
 
-std::shared_ptr<const ScopeQueries> Language::scope_queries() const {
+std::shared_ptr<const CompiledQuery> Language::injections_locked() const {
+    if (injections_ == nullptr && !sources_.injections.empty()) {
+        const TimeLimit::Pause pause;
+        injections_ = std::make_shared<const CompiledQuery>(
+            ts_language(), sources_.injections, std::string(id()) + " injections query");
+    }
+    return injections_;
+}
+
+std::shared_ptr<const CompiledQuery> Language::scope_query() const {
     const std::lock_guard lock(mutex_);
-    return scopes_locked();
+    return scope_locked();
+}
+
+std::shared_ptr<const CompiledQuery> Language::injections_query() const {
+    const std::lock_guard lock(mutex_);
+    return injections_locked();
 }
 
 Queries Language::queries() const {
@@ -256,7 +262,8 @@ Queries Language::queries() const {
                                     id + " facts query: @reference.local without a locals query",
                                     "set queries.locals: it says what a local is");
         }
-        c->scopes = scopes_locked();
+        c->locals = scope_locked();
+        c->injections = injections_locked();
         compiled_ = std::move(c);
     }
     return Queries(compiled_);
@@ -292,12 +299,14 @@ std::shared_ptr<const CompiledQuery> Language::names_query() const {
 
 void Language::drop_queries() const noexcept {
     std::shared_ptr<const Queries::Compiled> dropped;
-    std::shared_ptr<const ScopeQueries> dropped_scopes;
+    std::shared_ptr<const CompiledQuery> dropped_scope;
+    std::shared_ptr<const CompiledQuery> dropped_injections;
     std::shared_ptr<const CompiledQuery> dropped_highlights;
     std::shared_ptr<const CompiledQuery> dropped_names;
     const std::lock_guard lock(mutex_);
     dropped.swap(compiled_); // freed after the lock, unless a handle still holds it
-    dropped_scopes.swap(scopes_);
+    dropped_scope.swap(scope_);
+    dropped_injections.swap(injections_);
     dropped_highlights.swap(highlights_);
     dropped_names.swap(names_);
 }

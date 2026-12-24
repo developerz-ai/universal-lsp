@@ -23,6 +23,7 @@
 #define ULSP_ANALYSIS_TYPES_SOLVER_HPP
 
 #include "analysis/types/constraint.hpp"
+#include "analysis/types/doubts.hpp"
 #include "analysis/types/term.hpp"
 #include "analysis/types/wakeup.hpp"
 
@@ -196,6 +197,19 @@ public:
     /// nothing else moves, so the member's type they copy is complete.
     void finish();
 
+    Doubts& doubts() noexcept { return doubts_; }
+
+    const Doubts& doubts() const noexcept { return doubts_; }
+
+    void open_parameter(TermId parameter); // Doubts::open
+    void declare_member(TermId slot);      // Doubts::declared
+
+    /// After finish(): marks every variable whose type rests on a value nothing typed, or on
+    /// an open member (doubts.cpp). zonk() gives none for the first, but a primitive.
+    void find_doubts(Style style);
+
+    bool doubtful(TermId t) const { return doubts_.doubtful(store_.term(t)); }
+
     // Let-generalization.
     std::uint32_t level() const noexcept { return level_; }
 
@@ -242,17 +256,17 @@ public:
 
     const std::vector<Constraint>& log() const noexcept { return log_; }
 
+    std::span<const TermId> call_args() const noexcept { return call_args_; }
+
     const std::vector<TypeError>& errors() const noexcept { return errors_; }
 
     /// The constraints still waiting after solve(), in log order: a member
     /// read whose member no class gave, a call whose callee has no shape.
     std::vector<std::uint32_t> undecided() const;
 
-    /// The class declaring `member` for a `klass` receiver (its bases
-    /// searched; statics are not inherited), or kNoId.
+    /// The class declaring `member` for `klass`: itself or a base, never for statics; or kNoId.
     Sym member_owner(Sym klass, Sym member, bool statics);
 
-    /// `t` resolved, with null-like members dropped from a union.
     /// The members of a union that are null-like, or that are not.
     struct Parts {
         std::vector<TermId> null_like;
@@ -347,6 +361,10 @@ private:
     /// What only the end of the file decides: every waiting constraint again.
     void wake_parked();
     void drop_queues();
+    // doubts.cpp
+    /// `a` and `b` are one parameter of two functions that are one value.
+    void same_parameter(TermId a, TermId b);
+    class DoubtWalk;
     // members.cpp
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
@@ -425,6 +443,7 @@ private:
     std::vector<std::uint32_t> equalities_;
 
     Wakeup wakeup_;
+    Doubts doubts_;
     /// Poisoned roots: one term per shape the class met, sorted by before(). A class
     /// may meet thousands (a parameter of thousands of overloads).
     FlatMap<VarId, std::vector<TermId>> shapes_;

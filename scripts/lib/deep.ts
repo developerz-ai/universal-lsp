@@ -19,6 +19,14 @@ export const SMOKE_REPOS = ['fastapi', 'ripgrep'];
 /** The manifest rows that pin a SCIP indexer, one per language. */
 export const SCIP_REPOS = ['fastapi', 'ripgrep', 'hono', 'rack', 'chi', 'javapoet', 'fmt'];
 
+/** The oldest GCC that CONTRIBUTING.md promises. CI compiles with a newer one, and with clang. */
+export const OLDEST_GCC = 13;
+const oldestGcc = {
+  tree: `gcc${OLDEST_GCC}`,
+  tool: { bin: `g++-${OLDEST_GCC}`, fix: `sudo apt install g++-${OLDEST_GCC}` },
+  scope: 'full' as const,
+};
+
 const RUST_LEFT_OUT =
   "rust-analyzer runs the build scripts and macros of ripgrep and its crates, a stranger's " +
   'programs, so not on your machine. .github/workflows/rust-truth.yml runs it at the engine ' +
@@ -71,6 +79,29 @@ export const DEEP_STEPS: GateStep[] = [
       ...(repo === 'ripgrep' && { leftOut: RUST_LEFT_OUT }),
     }),
   ),
+  {
+    // Optimized: its flow warnings are errors here, and see through what it inlines.
+    id: 'deep-oldest-gcc-configure',
+    label: `cmake configure (release, GCC ${OLDEST_GCC})`,
+    argv: [
+      ...['cmake', '--preset', 'release', '-B', `build/gcc${OLDEST_GCC}`],
+      `-DCMAKE_C_COMPILER=gcc-${OLDEST_GCC}`,
+      `-DCMAKE_CXX_COMPILER=g++-${OLDEST_GCC}`,
+    ],
+    ...oldestGcc,
+  },
+  {
+    id: 'deep-oldest-gcc-build',
+    label: `cmake build ulsp (release, GCC ${OLDEST_GCC})`,
+    argv: ['cmake', '--build', `build/gcc${OLDEST_GCC}`, '--target', 'ulsp'],
+    ...oldestGcc,
+  },
+  {
+    id: 'deep-oldest-gcc-smoke',
+    label: `index, question and serve with it (GCC ${OLDEST_GCC})`,
+    argv: ['bun', 'run', 'scripts/binary-smoke.ts', `build/gcc${OLDEST_GCC}/ulsp`],
+    ...oldestGcc,
+  },
   {
     id: 'deep-soak',
     label: `soak (${SOAK_MINUTES} min)`,

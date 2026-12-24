@@ -37,6 +37,12 @@ std::uint64_t parse_size(std::string_view text, std::string_view what);
 /// `bytes` for a person: "512 B", "1.5 GiB".
 std::string size_text(std::uint64_t bytes);
 
+/// How long something has gone on, for a person: its two largest units, "8s", "3m 20s", "2d 4h".
+std::string elapsed_text(std::chrono::seconds span);
+
+/// `n` for a person: "812", "46,217".
+std::string count_text(std::uint64_t n);
+
 } // namespace ulsp::core
 
 #endif // ULSP_ENGINE_CORE_UNITS_HPP

@@ -78,6 +78,7 @@ orders.php:Shop\Orders\Order::add -writes[resolved]-> orders.php:Shop\Orders\Ord
 orders.php:Shop\Orders\Order::open -instantiates[resolved]-> orders.php:Shop\Orders\Order
 orders.php:Shop\Orders\Order::open -references[resolved]-> orders.php:Shop\Orders\Order
 orders.php:Shop\Orders\Order::price -calls[resolved]-> orders.php:Shop\Orders\region_rate
+orders.php:Shop\Orders\Order::price -overrides[resolved]-> orders.php:Shop\Orders\Pricer::price
 orders.php:Shop\Orders\Order::price -reads[resolved]-> orders.php:Shop\Orders\Order::lines
 orders.php:Shop\Orders\Order::price -references[resolved]-> orders.php:Shop\Orders\Order
 orders.php:Shop\Orders\OrderTest::testAddKeepsTheLine -calls[resolved]-> orders.php:Shop\Orders\Order::open

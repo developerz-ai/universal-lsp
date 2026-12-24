@@ -69,13 +69,13 @@ def module shapes @47:1-57:2 name@47:9-47:15 vis=public sig="pub mod shapes"
     def field shapes::Shape::side @49:9-49:22 name@49:13-49:17 vis=public sig="pub side: f64"
   def module shapes::inner @52:5-56:6 name@52:20-52:25 vis=internal sig="pub(crate) mod inner"
     def function shapes::inner::helper @53:9-55:10 name@53:16-53:22 vis=public sig="pub fn helper() -> u32"
-def constant shapes::Shape::SIDES @60:5-60:26 name@60:11-60:16 mods=const sig="const SIDES: u32 = 4;"
-def type shapes::Shape::Output @61:5-61:23 name@61:10-61:16 sig="type Output = f64;"
-def method shapes::Shape::area @63:5-65:6 name@63:8-63:12 sig="fn area(&self) -> f64"
+def constant shapes::Shape::SIDES @60:5-60:26 name@60:11-60:16 mods=const on=Area sig="const SIDES: u32 = 4;"
+def type shapes::Shape::Output @61:5-61:23 name@61:10-61:16 on=Area sig="type Output = f64;"
+def method shapes::Shape::area @63:5-65:6 name@63:8-63:12 on=Area sig="fn area(&self) -> f64"
 def constant Pair::ZERO @69:5-69:31 name@69:15-69:19 vis=public mods=const sig="pub const ZERO: usize = 0;"
 def method Pair::first @71:5-73:6 name@71:12-71:17 vis=public sig="pub fn first(&self) -> T"
 def method Pair::swap @75:5-77:6 name@75:8-75:12 type=Pair sig="fn swap(self) -> Pair<T>"
-def method Pair::default @84:5-86:6 name@84:8-84:15 type=Pair<T> sig="fn default() -> Self"
+def method Pair::default @84:5-86:6 name@84:8-84:15 on=Default type=Pair<T> sig="fn default() -> Self"
 def function total @89:1-99:2 name@89:8-89:13 vis=public sig="pub fn total<S: Area + ?Sized>(items: &[Box<S>]) -> f64"
   def function total::add @90:5-92:6 name@90:8-90:11 sig="fn add(a: f64, b: f64) -> f64"
 def function load @101:1-108:2 name@101:14-101:18 vis=public mods=async sig="pub async fn load(repo: &dyn Repo, id: Id) -> Option<Event>"
@@ -164,7 +164,10 @@ constructs.rs:load -reads[resolved]-> constructs.rs:Event::Started
 constructs.rs:load -references[resolved]-> constructs.rs:Event
 constructs.rs:load -references[resolved]-> constructs.rs:Id
 constructs.rs:shapes::Shape -extends[resolved]-> constructs.rs:Area
+constructs.rs:shapes::Shape::Output -overrides[resolved]-> constructs.rs:Area::Output
+constructs.rs:shapes::Shape::SIDES -overrides[resolved]-> constructs.rs:Area::SIDES
 constructs.rs:shapes::Shape::area -calls[resolved]-> constructs.rs:square
+constructs.rs:shapes::Shape::area -overrides[resolved]-> constructs.rs:Area::area
 constructs.rs:shapes::Shape::area -reads_candidate[heuristic of 1]-> constructs.rs:shapes::Shape::side
 constructs.rs:total -calls[resolved]-> constructs.rs:total::add
 constructs.rs:total -calls_candidate[heuristic of 2]-> constructs.rs:Area::area

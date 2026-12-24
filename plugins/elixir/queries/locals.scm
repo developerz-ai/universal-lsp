@@ -13,9 +13,9 @@
 ; A function clause is a scope from its head, and sees no variable around it.
 (call
   target: (identifier) @_k (#any-of? @_k "def" "defp" "defmacro" "defmacrop")) @local.scope.closed
-; What `for` and `with` bind is theirs.
+; What `for` and `with` bind is theirs, and `quote do: unquote(x)` reads the `x` around it.
 (call
-  target: (identifier) @_k (#any-of? @_k "for" "with")) @local.scope
+  target: (identifier) @_k (#any-of? @_k "for" "with" "quote")) @local.scope
 
 ; def f(a, %{b: b} = options): the names in the head's arguments.
 (call

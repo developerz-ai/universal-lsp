@@ -139,8 +139,7 @@ std::vector<std::size_t> scopes_before(std::string_view text, std::size_t at) {
 
 } // namespace
 
-std::optional<NameVerdict> FileNames::by_head(const NameSubject& subject,
-                                              std::uint32_t begin) const {
+std::optional<NameVerdict> FileNames::by_head(const NameSubject& subject, std::uint32_t begin) {
     if (!subject.type) {
         return std::nullopt;
     }
@@ -158,12 +157,18 @@ std::optional<NameVerdict> FileNames::by_head(const NameSubject& subject,
         return same_template(t.qualified_name(type), subject) ? NameVerdict::open
                                                               : NameVerdict::explained;
     };
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+    if (!heads_) {
+        heads_.emplace(defs.size(), [&](std::uint32_t d) {
+            return analysis::extract::callable(defs.kind[d])
+                       ? analysis::extract::Span{defs.range[d].bytes.begin,
+                                                 defs.name_range[d].bytes.end}
+                       : analysis::extract::Span{};
+        });
+    }
+    for (const auto d : heads_->at(begin)) {
         const auto name = defs.name_range[d].bytes;
         const auto said = facts_->str(defs.name[d]);
-        if (begin < defs.range[d].bytes.begin || begin >= name.end ||
-            !analysis::extract::callable(defs.kind[d]) ||
-            !text_.substr(0, name.end).ends_with(said)) {
+        if (!text_.substr(0, name.end).ends_with(said)) {
             continue;
         }
         // A definition newer than the index is still in the type its text is in.
@@ -231,13 +236,24 @@ bool type_parameter(std::string_view text, std::string_view name) {
 
 std::string_view FileNames::receiver_type(std::uint32_t ref) const {
     const auto& refs = facts_->refs;
-    const auto type = facts_->str(refs.receiver_type[ref]);
+    const auto type = analysis::extract::held(facts_->str(refs.receiver_type[ref])).type;
     // A callee's name or a path through other files' types says no type's name.
     // Nor does a function's own type say one another place could mean.
     return refs.receiver_via[ref] == TypeVia::type && type != analysis::extract::kUndecided &&
                    !type.starts_with(analysis::extract::kLocalType)
                ? analysis::extract::untagged(type)
                : std::string_view{};
+}
+
+std::string_view FileNames::proven_type(const NameSubject& subject, std::uint32_t ref) {
+    const auto& refs = facts_->refs;
+    const auto written = analysis::extract::held(facts_->str(refs.receiver_type[ref]));
+    // Whether other code may write what the type rests on, the resolver knows: no edge of this
+    // scope is certain then, but one that another way to write the name has.
+    const auto& scope = reach(subject, refs.enclosing[ref]);
+    const bool guessed = !written.members.empty() &&
+                         (scope.unsure || scope.proven < std::max<std::size_t>(scope.ways, 1));
+    return guessed ? std::string_view{} : receiver_type(ref);
 }
 
 /// Whether one of the types is a base of the other, or they are one.
@@ -400,6 +416,63 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
                      return any_word(arguments(rest), may_be);
                  });
     return it->second;
+}
+
+/// `self.run`: the object's own, which its type or a base of it declares.
+NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, std::uint32_t begin) {
+    const auto types = types_around(begin);
+    if (types.empty() || !subject.member) {
+        return subject.member || subject.nested ? NameVerdict::open : NameVerdict::explained;
+    }
+    const auto type = types.front();
+    if (type == subject.owner) {
+        return NameVerdict::open;
+    }
+    if (std::ranges::any_of(subject.namesakes(), [&](const auto& n) { return n.second == type; })) {
+        return NameVerdict::explained;
+    }
+    if (subject.owner.empty() || related(type, subject)) {
+        return NameVerdict::open; // no owner: a module's method, of whatever includes it
+    }
+    // `self.run = run` in a method declares it, and a base this workspace does
+    // not have may: either way it is another type's.
+    const auto& defs = facts_->defs;
+    std::uint32_t def = enclosing(begin);
+    while (def != kNone && (!names_type(defs.kind[def]) || facts_->str(defs.name[def]) != type)) {
+        def = defs.parent[def];
+    }
+    if (def == kNone) {
+        return NameVerdict::open;
+    }
+    const auto span = defs.range[def].bytes;
+    const auto body = text_.substr(span.begin, span.end - span.begin);
+    const auto from = static_cast<std::size_t>(self.data() - text_.data());
+    const auto spelled = text_.substr(from, begin - from + subject.name.size());
+    for (auto at = body.find(spelled); at != std::string_view::npos;
+         at = body.find(spelled, at + 1)) {
+        const auto rest = body.substr(at + spelled.size());
+        const auto next = rest.find_first_not_of(" \t");
+        if (next != std::string_view::npos && !name_byte(rest.front()) &&
+            (rest[next] == ':' || (rest[next] == '=' && !rest.substr(next).starts_with("==")))) {
+            return NameVerdict::explained;
+        }
+    }
+    const auto& refs = facts_->refs;
+    for (std::uint32_t i = 0; i < refs.size(); ++i) {
+        if (refs.context[i] == RefContext::inherit && refs.enclosing[i] == def) {
+            const auto base = facts_->str(refs.name[i]);
+            const auto rows = binding(base, begin);
+            const bool known = std::ranges::any_of(snap_.exact(base), [&](Row r) {
+                return snap_.symbols().name(r) == base && names_type(snap_.symbols().kind[r]);
+            });
+            if (!known || (!rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
+                    return outside(facts_->str(facts_->imports.spec[row]));
+                }))) {
+                return NameVerdict::explained;
+            }
+        }
+    }
+    return NameVerdict::open;
 }
 
 } // namespace ulsp::indexer

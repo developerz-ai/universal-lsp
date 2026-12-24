@@ -44,7 +44,9 @@ struct Fixture {
     TrackedFiles tracked;
     IgnoreLayer base{nullptr, {}};
 
-    WalkResult run() { return walk(WalkSpec{dir.path(), "", "", &base, &config, &tracked}, pool); }
+    WalkResult run() {
+        return walk(WalkSpec{dir.path(), "", {{"", &base}}, &config, &tracked}, pool);
+    }
 };
 
 TEST(EngineWalkerLinks, ALinkOutOfTheRootIndexesNothingOutsideIt) {

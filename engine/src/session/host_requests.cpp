@@ -47,6 +47,7 @@ Answerable WorkspaceHost::wait(std::future<indexer::SnapshotPtr> done, const std
 }
 
 Answerable WorkspaceHost::cut_short(bool looked) const {
+    cut_since_.store(true);
     const std::scoped_lock lock(status_mutex_);
     Answerable answer{latest_, true, backlog_};
     if (latest_ && !looked) { // what it was published with is not about the disk as it is now

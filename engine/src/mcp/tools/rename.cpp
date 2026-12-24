@@ -6,6 +6,7 @@
 // code. So does another definition that may be the symbol's too (index/symbol_parts.hpp):
 // a C# partial class is not renamed by halves. The caller reads the listed lines and says which are
 // which: `allow_heuristic` renames them, `keep` leaves them.
+#include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
@@ -71,6 +72,16 @@ public:
     render::Frame run() {
         render::Frame f;
         if (!collect(f)) {
+            return f;
+        }
+        if (!uses_.complete && env_.deadline.passed()) {
+            // Neither what is left nor how the found places spell the name was read.
+            f.status = "refused";
+            f.summary = target_ + ": the search for the uses of '" + old_name_ +
+                        "' took all the time of this answer, " +
+                        core::counted(uses_.unread, "file") + " not read yet; nothing was written";
+            f.body = "fix: ask again: the search goes on where it stopped\n";
+            f.next.push_back(p_.apply ? again().with("apply", "true") : again());
             return f;
         }
         std::vector<const Site*> open; // not proven, and not kept
@@ -182,6 +193,7 @@ private:
         auto scan = detail::name_scan_to_write(env_, scan_limit);
         scan.again = true;
         uses_ = indexer::unexplained_uses(snap_, node_, scan);
+        indexer::drop_explained(snap_, node_, uses_.aliases);
         for (const auto& use : uses_.along) {
             found[{use.file, use.begin}] = {
                 use.file, use.begin, use.line + 1, Site::Kind::proven, {}};
@@ -241,8 +253,10 @@ private:
             renamed.push_back(&s);
             places.push_back({s.file, s.begin});
         }
-        const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name,
-                                                        detail::name_scan(env_, scan_limit));
+        // Read to the end, whatever the search took: these are the edits themselves.
+        auto scan = detail::name_scan(env_, scan_limit);
+        scan.expired = [this] { return env_.deadline.stop().stop_requested(); };
+        const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name, scan);
         for (std::size_t i = 0; i < renamed.size(); ++i) {
             const Site& s = *renamed[i];
             auto& plan = out[s.file];

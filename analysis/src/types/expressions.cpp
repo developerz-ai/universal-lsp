@@ -99,25 +99,31 @@ TermId Generator::expr(TSNode n, int depth) {
         const auto subject_node = r->role == Role::index ? field(n, r->object)
                                   : inner.empty()        ? TSNode{}
                                                          : inner.front();
-        const auto subject = expr(subject_node, depth + 1);
+        const auto subject = r->role == Role::index ? read_list(subject_node, depth + 1)
+                                                    : expr(subject_node, depth + 1);
         for (const auto c : inner) {
             if (!ts_node_eq(c, subject_node)) {
                 (void)expr(c, depth + 1);
             }
         }
+        if (r->role == Role::index) {
+            return element_of(subject, n);
+        }
         const auto out = store_.fresh_var(solver_.level());
-        solver_.add(
-            {.kind = r->role == Role::index ? ConstraintKind::element : ConstraintKind::await_,
-             .a = subject,
-             .b = out,
-             .member = 0,
-             .first = 0,
-             .count = 0,
-             .why = why(n, r->role == Role::index ? "index" : "await")});
+        solver_.add({.kind = ConstraintKind::await_,
+                     .a = subject,
+                     .b = out,
+                     .member = 0,
+                     .first = 0,
+                     .count = 0,
+                     .why = why(n, "await")});
         return out;
     }
     case Role::array: {
         const auto element = store_.fresh_var(solver_.level());
+        if (holds_anything()) {
+            solver_.doubts().elements.insert(store_.term(element).name);
+        }
         for (const auto c : named(n)) {
             const auto* cr = rule(c);
             // A spread or hole: the element type is not the listed values'.
@@ -160,7 +166,7 @@ TermId Generator::expr(TSNode n, int depth) {
     return store_.unknown();
 }
 
-TermId Generator::identifier(TSNode n, const NodeRule& r) {
+TermId Generator::identifier(TSNode n, const NodeRule& r, bool handed) {
     if (!rules_.self_name.empty() && text(n) == rules_.self_name) {
         const auto self = self_.empty() ? store_.unknown() : self_.back();
         site(n, SiteKind::name, self);
@@ -175,7 +181,13 @@ TermId Generator::identifier(TSNode n, const NodeRule& r) {
                                      rules_.implicit_parameters.end()) {
             return self_call(n, {});
         }
+        if (handed && holds_anything()) {
+            unbound_.insert(text(n));
+        }
         return store_.unknown(); // imported or global: the resolver's business
+    }
+    if (handed) {
+        hand_on(*b);
     }
     site(n, SiteKind::name, b->type);
     return b->scheme ? solver_.instantiate(*b->scheme) : b->type;
@@ -237,14 +249,18 @@ TermId Generator::receiver(TSNode n, int depth) {
     if (name.empty() || name.starts_with('$')) { // PHP `$x` names no class
         return expr(n, depth);
     }
-    const auto* bound = lookup(name);
+    auto* bound = lookup(name);
     if (bound == nullptr) {
+        if (holds_anything()) {
+            unbound_.insert(name);
+        }
         return solver_.foreign_class(store_.intern(name));
     }
     if (r->constant || bound->scheme || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
         return expr(n, depth);
     }
-    site(n, SiteKind::name, bound->type); // what identifier() does with it
+    hand_on(*bound); // what identifier() does with it: `xs.append(x)`
+    site(n, SiteKind::name, bound->type);
     return bound->type;
 }
 

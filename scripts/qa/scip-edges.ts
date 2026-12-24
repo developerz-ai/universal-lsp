@@ -7,7 +7,10 @@
  * An edge A -> B is right when the source of A (its lines; the whole file for a file
  * node) holds a reference to the symbol SCIP defines at B's name. An edge is one fact
  * per definition, not per call, so this is slightly generous. SCIP's locals count as
- * symbols here. Edges whose target SCIP defines nothing at are `unjudged`, not scored.
+ * symbols here. Edges whose target SCIP defines nothing at are `unjudged`, not scored. An
+ * `overrides` edge names nothing in the source: SCIP's own relation says whether it is
+ * right. A method SCIP has none for overrides nothing, which is wrong, but where SCIP is
+ * known not to say (`unrelated`), and there the edge is `unjudged`.
  *
  * `raw` applies that rule alone. `adjusted` also accepts the edges in ADJUSTMENTS: only
  * places where SCIP and ulsp give one declaration two names, recognised from the SCIP
@@ -31,6 +34,7 @@
  * macro where that is expanded, so mostly nothing for one that is never used. Pure.
  */
 import { type CxxEdge, CxxRules, isCxx, withoutArguments } from './scip-cxx.ts';
+import { ownAttribute } from './scip-python.ts';
 import { symbolKind } from './scip-score.ts';
 import {
   type Graph,
@@ -179,6 +183,10 @@ export const ADJUSTMENTS = {
     rule: 'TypeScript: SCIP keeps a member of a type literal local to its file, so another file reads it as a local it never defines',
     accepts: localMember,
   },
+  own_attribute: {
+    rule: 'Python: `self.x = v` that defines `x` is one definition in SCIP, and in ulsp a write as well',
+    accepts: ownAttribute,
+  },
   own_class: {
     rule: "C++: a class's own name inside its body, where SCIP records nothing",
     accepts: (e: Judged) => isCxx(e.target) && e.cxx.ownClass(e),
@@ -296,6 +304,16 @@ function linesOf(scip: ScipText, from: GraphNode, to: GraphNode, name: string): 
   return [...uses, `target ${at(to.path, to.line)}`];
 }
 
+/**
+ * Whether SCIP's silence about what the method `from` overrides says nothing: it does not
+ * define `from`, or is no scip-clang, or is one and a class of the two is a template's. Of
+ * the methods of plain classes scip-clang has every relation (fmt 49 of 49, one of ours 25).
+ */
+function unrelated(scip: ScipText, cxx: CxxRules, from: GraphNode, to: GraphNode): boolean {
+  const own = scip.symbolsOf(from);
+  return !isCxx(own) || cxx.inTemplate(from) || cxx.inTemplate(to);
+}
+
 /** Score every reference edge between two indexed documents, and describe the wrong ones. */
 export function scoreEdges(
   graph: Graph,
@@ -306,6 +324,7 @@ export function scoreEdges(
     module_function: 0,
     inherited_ivar: 0,
     local_member: 0,
+    own_attribute: 0,
     own_class: 0,
     using: 0,
     impl: 0,
@@ -326,8 +345,14 @@ export function scoreEdges(
       if (e.certain) unjudged++;
       continue;
     }
+    const overrides = e.kind === 'overrides' ? scip.implementsOne(from, target) : undefined;
+    if (overrides === 'silent' && unrelated(scip, cxx, from, to)) {
+      if (e.certain) unjudged++;
+      continue;
+    }
     const refs = scip.inside(from).filter((o) => !o.def);
-    const hit = refs.some((o) => target.has(o.symbol));
+    const hit =
+      overrides === undefined ? refs.some((o) => target.has(o.symbol)) : overrides === true;
     if (!e.certain) {
       guesses++;
       if (hit) guessed++;

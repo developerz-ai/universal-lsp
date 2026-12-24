@@ -55,7 +55,7 @@
   (assignment_pattern left: (identifier) @name @reference.write @reference.local)
   (rest_pattern (identifier) @name @reference.write @reference.local)]))
 ; A bare name that no parameter or local of a function declares.
-([(identifier) (shorthand_property_identifier)] @name @reference.read (#is-not? local))
+([(identifier) (shorthand_property_identifier)] @name @reference.read @reference.local)
 
 ; Constants of a module: `const` at its top level, exported or not. Functions
 ; are functions (tags.scm) and `require` is an import.
@@ -97,6 +97,8 @@
 (method_definition name: (private_property_identifier) @name) @definition.method
 (call_expression function: (member_expression
   property: (private_property_identifier) @name)) @reference.call
+; `super(1)`: a constructor of the base.
+(call_expression function: (super) @name) @reference.call
 
 (decorator (identifier) @name) @reference.decorate
 (decorator (call_expression function: (identifier) @name)) @reference.decorate
@@ -445,6 +447,13 @@
 (augmented_assignment_expression
   left: (member_expression
     property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+; `[box.total] = all`, `({ sum: box.total } = all)`, `for (box.total of all)`.
+(array_pattern (member_expression
+  property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+(pair_pattern value: (member_expression
+  property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+(for_in_statement left: (member_expression
+  property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
 
 ; TypeScript only (plugins/typescript, plugins/tsx).
 ; `import data = require("./data.json")`.

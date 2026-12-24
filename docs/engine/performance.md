@@ -9,6 +9,9 @@ Numeric targets for spec §13. Pinned 2026-12-07 by
   `bench/baselines/*.json`, same rule as [graph-lite's benchmark](../graph-lite/benchmark.md).
 - The codegraph column is dz fleet evidence as of 2026-12-07, the comparison point
   for the cutover — not a target.
+- These are the product's. A baseline may hold a looser one for its corpus on GitHub's slower kind of
+  runner, and README's ceilings are those: django has 12 s a million lines and 40 ms a save,
+  [with the reasons](#python-parameters-out-of-the-symbol-table-2026-12-12).
 
 | Metric                                     | Target                                                          | codegraph (dz evidence)                                 |
 | ------------------------------------------ | --------------------------------------------------------------- | ------------------------------------------------------- |
@@ -52,7 +55,10 @@ What runs today:
   gate itself (`bench/**`, `scripts/perf/**`, the bench sources
   `tests/engine/index/settle_bench.cpp`, `tests/engine/mcp/mcp_bench.cpp` and
   `tests/analysis/search_bench.cpp`, the workflow). The JSON and the table are the
-  run's artifact and summary.
+  run's artifact and summary. Hosted runners differ by up to 2.7 in speed, so under the table
+  stands the median change of all wall-clock rows, and each red one against it; the verdicts go by
+  the pins alone, and a wall-clock pin is the median of several runs: one alone is of the fast kind
+  of runner or of the slow, and red or loose by luck.
 - **Micro (PR gate)**: `.github/workflows/micro.yml` runs `scripts/perf/micro.ts`: each
   kernel of `tests/engine/perf/micro_kernels.cpp` (`position`: UTF-16 ↔ byte offsets;
   `interner`: the read model's string store; `search_build` / `search_query`: symbol
@@ -62,8 +68,11 @@ What runs today:
   measured frame counts. Instructions are pinned at ±3%, heap allocations (calls and bytes,
   counted by a replaced global allocator) at ±2%, in `bench/baselines/micro.json`. The
   counts are exact run to run (`engine_micro_kernels_test` pins that every kernel is
-  deterministic), so a count that moves either way fails: a regression is fixed, an
-  improvement re-pinned in the PR that made it (the failing log prints the block). Counts
+  deterministic), so a count that moves either way fails: an improvement is re-pinned in the PR
+  that made it (the failing log prints the block), and a regression fixed. One that pays for
+  something is re-pinned too, with what it pays for in the baseline's `box`: `types_python` +7.2%
+  in PR 418, where a loop's variable got a type and a value that others may change lost its
+  certain edges. Counts
   belong to a compiler: the baseline names its toolchain and another is refused, not
   compared — run it where CI does, or `--record` for a local before/after. On a PR it runs
   when the diff reaches a kernel's sources, and then only the kernels it reaches
@@ -87,7 +96,9 @@ What runs today:
   `relations` / `impact` depth 5 — `explore_p99_ms`, `relations_p99_ms`, `impact_p99_ms`
   (`engine_mcp_bench`, through the tool handlers: best-of-5 replay latency, each call keeping
   the fastest of 5 runs, so a preempted call on a shared runner is not the p99, #348; the
-  first pass's p99 is printed beside it, ungated — a cold first call is `warm_search_ms`'s);
+  first pass's p99 is printed beside it, ungated — a cold first call is `warm_search_ms`'s;
+  1,000 symbols for the two walks and 200 for `explore`, the first by the hash of their key, so
+  an index with more symbols asks about nearly the same ones);
   symbol search at 1M —
   `search_exact_p99_ms`, `search_fuzzy_p99_ms` (`analysis_search_bench`, ripgrep cell);
   anon RSS — `live_anon_mb_per_mloc`; on-disk index — `cache_ratio`; binary —
@@ -105,7 +116,7 @@ What runs today:
   that an edit's checkpoint rewrites the read-model columns' touched segments, not the
   columns.
 - **Binary size**: `scripts/lint/binary-size.ts` reads the cap from
-  [ADR 0011](../architecture/decisions/0011-vendored-dependency-set.md) (100 MB: 52
+  [ADR 0011](../architecture/decisions/0011-vendored-dependency-set.md) (100 MB: 53
   grammars' parse tables are ~68 MB of demand-paged `.rodata`; RSS does not grow with
   them) and checks the stripped release binary in `release.yml`. In `bin/check` it checks
   only that the ADR still states a readable cap.
@@ -397,15 +408,18 @@ from 46,217 to 90,367 and both memory targets were missed. Parameters are now
 extraction of that file: 141M before Python type inference (53135e7), 193M after it
 (674df53: the types pass re-runs over the whole file on every save), 212M with #159, 207M
 now. The save is the extraction: on the runner p50 went from 7.5–14.8 ms to 18.9–22 ms with
-674df53, before #159 landed. django's ceiling is 30 ms until type inference is incremental;
-ripgrep keeps the 20 ms product target.
+674df53, before #159 landed. django's ceiling was 30 ms until type inference is incremental;
+ripgrep keeps the 20 ms product target. 40 since 2026-12-24: one code read 19.4 and 25.7 ms on two
+fast runners, and 32.2 and 32.7 on two slow ones.
 
 ² The change does not touch cold init: callgrind of `ulsp init` on django counts 63.389G
 instructions before the review fixes and 63.407G after (+0.03%). The spread is the runner:
 2,657 ms on an AWS us-east-1 runner and 4,465 ms on Azure westus2 for the same code. The old
 8,000 target sat inside the metric's own ±50% band (9,205), so main's 0cb4c9e failed it at
 8,609 on eastus2. 10,000 clears the slowest runner measured; the ±50% tolerance still
-catches a real regression.
+catches a real regression. 12,000 since 2026-12-24: 6,256 and 7,030 on two fast runners, 9,839 and
+10,572 on two slow ones. Part of that is work, not the runner: 1.0 takes 1.46 times the
+instructions of 0.7.0 on django ([below](#measured-a-cold-index-2026-12-24)).
 
 ## Measured: lazy loading, startup and idle memory (2026-12-14)
 
@@ -691,6 +705,52 @@ uses everywhere (`format`, `each`): the time goes to the files that have to be p
 did, `QuerySet.filter` on django (2,600 uses, all but four guessed) took 14.2 s and
 `Model.save` 9.7 s; without, 1.6 s and 1.1 s, same preset and load.
 
+## Measured: the same name asked about again (2026-12-24)
+
+An answer about a name with proven callers says what else may use it, so `explore` and
+`relations` parse the files where only the syntax tells what a place means. Each question
+parsed them again, and each save of any file did: 56 and 68 % of the processor time of the
+two. What the syntax said of a place is now kept by the hash of the text
+(`engine/index/read_places.hpp`), for every version of the index, so a question asked again
+parses nothing and a save costs the parse of the saved file. The answers are the same: 67
+symbols of 12 names here, each before and after a save, compared with the build before.
+
+The trees are not kept. They take 20 to 60 times their text; `dev` preset, this repository,
+2,944 files:
+
+| Name                         | Files parsed | Their trees | What was asked of them |
+| ---------------------------- | ------------ | ----------- | ---------------------- |
+| `code_words`                 | 13           | 3.3 MiB     | 5 KiB                  |
+| `search`                     | 88           | 25.0 MiB    | 92 KiB                 |
+| `status`                     | 99           | 26.9 MiB    | 169 KiB                |
+| `error`                      | 242          | 46.6 MiB    | 205 KiB                |
+| eleven common names, at once |              | 182 MiB     | 857 KiB                |
+| ten of a Rails repository    |              |             | 185 KiB                |
+
+A text goes with the last version of the index that has it, so a file saved all day takes the
+place of one text; undoing a save parses the file once more. The cap is 4 MiB, an eighth of it
+for one text. A text with more places than that, one name a hundred thousand times in a generated
+file, is parsed for each question as before and sends nothing else away.
+
+`relations` over MCP on a release build, load 10 on 8 cores, the slowest symbol of the name:
+
+| Name     | First look | After a save of another file, before | Now   |
+| -------- | ---------- | ------------------------------------ | ----- |
+| `record` | 540 ms     | 660 ms                               | 23 ms |
+| `status` | 728 ms     | 734 ms                               | 29 ms |
+| `error`  | 959 ms     | 1,158 ms                             | 37 ms |
+
+Limits that remain:
+
+- **The first look at a common name parses every file that writes it**: the column above. A new
+  process starts with it again, and so does a reader that reopens its writer's cache.
+- **`explore` gets to it in steps** of 64 KiB, each about 30 ms: after 19 calls for `record`
+  nothing is left unread. `relations` of the symbol does it in one.
+- **Without a parse `explore` of a common name is still two to three times what it was before it
+  looked beside proven callers**: 36 ms against 14 for `record`. That is spread over the look
+  at each file on disk (29 %), unpacking the facts of those that write the name (16 %) and the
+  ranking (11 %).
+
 ## Measured: explore, and the memory of more edges (2026-12-23)
 
 The zero check above and 60,000 more certain edges on django put several gated rows over their
@@ -830,14 +890,102 @@ The limit set for 1.0.0 was 1.5 times the CPU of 0.7.0.
 | gson (Java)           | 15   | 5.4 → 7.1 G    | **1.32** | 2.38 → 3.03 s | **1.27** | 0.8 → 1.3 s  | 59 → 60 MB       | 2.19 → 2.07 MB |
 | this repository       | 5    | 71.0 → 106.5 G | **1.50** | 21 → 34 s     | **1.62** | 7.0 → 12.9 s | 227 → 260 MB     | 13.5 → 15.5 MB |
 
-- **The limit is reached, and C++ is over it.** By instructions this repository, mostly C++,
-  stands at the limit; of the C++ corpora fmt takes 1.53 times and Redis 1.61 times what it
-  did, for more than twice the certain edges. An earlier series of five gave django 21 → 26 s, 1.25.
+- **The limit is reached, and C++ can be well over it.** By instructions this repository, mostly
+  C++, stands at the limit; Redis takes 1.61 times what it did. Four corpora counted again on
+  2026-12-24 with one worker, 0.7.0 against `2ea1bb48`: fmt 12.0 → 17.1 G, 1.43; a
+  C++ repository of 90,000 lines, 14.2 → 27.8 G, **1.97**; django 52.9 → 77.4 G, 1.46; zod
+  22.0 → 27.0 G, 1.22. An earlier series of five gave django 21 → 26 s, 1.25.
+- **On that repository it is the reading of the tree that stands out.** A file is parsed once, 10.7 G of
+  the 27.8; the queries and the walks over the parsed tree take 8.0. For the whole, 94% of the
+  definitions are found where it was 52%, and 2.7 times the certain edges are confirmed.
+- **Count C++ with cachegrind (`--cache-sim=no`), not callgrind.** A file may take 10 s of
+  processor time. Under callgrind fmt's largest take longer and are cut short: it counted 12.7 G
+  of 17.7, and gave the 1.53 that stood here. The column above is callgrind's.
 - **4 to 5% of it is the filter for names** and what the cache of format 31 works out before it
   writes: the price of an `explore` that leaves files closed, and of a smaller cache.
 - **System time is left out.** It says more about the machine: one binary on one small
-  repository took between 0.2 and 17 s of it.
+  repository took between 0.2 and 17 s of it. The next section says of what.
 - **Some of it is more work done.** The graph of django has 49% more edges, and this repository's
   index has 20% more symbols.
 - **Compiling the languages' queries is a fixed cost**, about 8 of 39 s of CPU on this
   repository, which has many languages, and nearly the same before.
+
+## Measured: large repositories (2026-12-24)
+
+`ulsp init` with an empty cache, the release build of PR #406 with the purge delay set by
+`MIMALLOC_PURGE_DELAY`, on a virtual machine of 8 cores that other builds kept at a load of 25 to
+38: compare processor time. "Commit" is what runs on one thread after extraction: resolving, the
+graph, the read model; "checkpoint" the encoding and writing after it. Shares are of samples taken
+every 10 ms of processor time, at a delay of 100 ms.
+
+| Repository        | Files  | Symbols | User CPU | a file  | Extraction | Commit | Checkpoint | Peak memory |
+| ----------------- | ------ | ------- | -------- | ------- | ---------- | ------ | ---------- | ----------- |
+| TypeScript, large | 13,263 | 209,295 | 138 s    | 10.4 ms | 89%        | 7.3%   | 2.2%       | 653 MB      |
+| TypeScript, 1.7 × | 23,008 | 359,957 | 259 s    | 11.3 ms | 87%        | 8.3%   | 2.6%       | 1,215 MB    |
+
+- **No phase outgrows the repository.** From the first row to the second there are 1.7 times the
+  files and symbols, 1.8 times the samples in extraction, 2.1 in the commit and 2.2 in the
+  checkpoint. Only following `export *` through barrel files went from next to nothing to 0.3%.
+  Wall time is that processor time over the cores one gets.
+- **Extraction is tree-sitter:** 26 to 27% of all samples parse and 34 to 35% walk queries, 9% for
+  the injections query alone, which in TypeScript only a tagged template can match.
+- **A quarter of the processor time was the allocator giving pages back.** mimalloc returns freed
+  pages to the kernel after 10 ms; extraction asks for them again with the next file. Dropping a
+  mapping interrupts every core the process runs on, and on a virtual machine an interrupted
+  core may not be running: under strace a call took 0.5 ms at the median and 457 at most, 1,700
+  of them for 2,800 files. `cli/allocator.cpp` makes it 100 ms.
+
+| `ulsp init`, by purge delay               | 10 ms (before) | **100 ms**     | 1,000 ms   |
+| ----------------------------------------- | -------------- | -------------- | ---------- |
+| 2,798 files, medians of 5: system CPU     | 17.3 s         | **3.9 s**      | 1.8 s      |
+| ... user CPU                              | 24.8 s         | **24.7 s**     | 25.4 s     |
+| ... page faults                           | 80,917         | **58,188**     | 51,158     |
+| ... peak memory                           | 163 MB         | **163 MB**     | 166 MB     |
+| 23,008 files, one run each: user + system | 279 + 108 s    | **259 + 22 s** | 263 + 15 s |
+| ... peak memory                           | 1,182 MB       | **1,215 MB**   | 1,233 MB   |
+
+- **What the memory is.** At the end of extraction the larger one holds 480 MB, when nothing of
+  that size exists but the decoded facts of every file; the commit adds the resolver, the graph
+  and the read model, the checkpoint its sections, to 1,113 MB. The facts are on disk by then
+  ([cache.md](cache.md#before-the-first-checkpoint)), and a record could read them from there as
+  after a warm start. Not done: `ReadModel::apply` decodes them for good.
+
+## Measured: the memory of who writes a member, and a command of its own (2026-12-24)
+
+What answers have learned since c3525a72 (who writes a member, what may override a method, 16,000
+more edges on django) took `live_anon_mb_per_mloc` from 146 to 155.7, past its target of 150. The live
+heap of the committer, by what holds it: a sample of one allocation in 8 KiB at the `live_anon`
+reading, good to 0.1 MB. "Before" is a build two commits short of c3525a72, which reads what every
+run of perf.yml read until then, 71.7 to 71.9 MB.
+
+| django, MB of live heap                         | before | with the new answers |   now |
+| ----------------------------------------------- | -----: | -------------------: | ----: |
+| Surfaces: what is held of each file's facts     |   19.7 |                 20.4 |  18.3 |
+| Edges and nodes of the graph                    |   21.6 |                 22.5 |  22.5 |
+| `ReverseNames`: the files that asked for a name |    3.7 |                  4.2 |   2.6 |
+| `MemberWrites`: who writes a member             |      0 |                  1.1 |   0.8 |
+| Everything else                                 |   27.0 |                 27.3 |  27.5 |
+| **`live_anon_mb`**                              |   71.8 |                 76.4 |  72.2 |
+| **`live_anon_mb_per_mloc`**                     |  146.2 |                155.7 | 147.2 |
+
+- **A surface kept the names of the references it had left out**, and each definition's name beside
+  the qualified one that ends in it.
+- **It paid for the tables a file does not have**: 24 bytes for each empty column of its routes, its
+  code spans and C++'s two of namespaces, 408 bytes a file. They are one pointer each now.
+- **The two tables of names held a vector for each**, most of them with one file in it: 24 bytes and
+  an allocation. The first rows now stand in the table's own 16 bytes (`ShortList`).
+
+The facts and the packs in the cache are byte for byte the same (`index.ulix` is not even between two
+runs of one binary, so it says nothing), and so are 800 answers about 200 symbols. A cold index takes
+the processor time it took (12.56 s before, 12.63 s now, the median of five in turn), and so does a
+save.
+
+A command of its own, `ulsp relations Searcher` on ripgrep, took 78 ms, now 44 (`perf` preset, the
+middle of three medians of 15 in turn). A `release` build took 11 before an answer told what else may
+use a name that has proven callers, and 64 after. The import of a name in a file whose use of it the
+answer lists is told by that use and parsed for no more, and Rust's scope query, 14 ms to compile,
+waits until a place needs it. What is left is
+[on the limits page](../analysis/known-limits.md#speed).
+
+Guards: `FactsCodec.ASurfaceKeepsTheTextItNamesAndNoOther`, `ShortList`, `AnImportOfTheName`,
+`LanguageRegistry.WhatOtherLanguageATextIsCompilesNoScopes`, and the gate itself.

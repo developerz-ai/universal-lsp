@@ -94,7 +94,9 @@ Lookup::CppValue Lookup::cpp_unaliased(CppValue value) {
             path.empty() ? there.cpp().unqualified(type, RefContext::type, site, extract::kNone)
                          : there.cpp().qualified(path, cpp_last(type), RefContext::type, site);
         // An alias is a definition too: the name may mean no other.
-        const auto alias = [&](SymRef t) { return t.file == found.file && cpp_alias(t); };
+        const auto alias = [&](SymRef t) {
+            return t.file == found.file && cpp_alias(t).has_value();
+        };
         if (target.size() < 2 || target.front() != '=' || !seen.any() || seen.conditional ||
             seen.uncertain || !std::ranges::all_of(seen.targets, alias)) {
             break;
@@ -109,26 +111,33 @@ Lookup::CppValue Lookup::cpp_unaliased(CppValue value) {
 }
 
 /// `def` is `using Id = X;` or a typedef: its members are another type's.
-bool Lookup::cpp_alias(SymRef def) const {
+std::optional<CppName> Lookup::cpp_alias(SymRef def) const {
     ws_.candidates_examined.step();
     const auto& record = rec(def.file);
     const auto& facts = record.surface();
+    if (facts.defs.kind[def.def] != DefKind::type) {
+        return std::nullopt;
+    }
     const auto& hidden = facts.cpp->hidden;
     const auto range = facts.defs.range[def.def].bytes;
-    return facts.defs.kind[def.def] == DefKind::type &&
-           std::ranges::any_of(
-               ws_.cpp_names.by_name(record.def_name[def.def], CppName::Kind::hidden, def.file),
-               [&](const CppName& e) {
-                   return facts.str(hidden.type[e.row]).starts_with('=') &&
-                          range.begin < hidden.at[e.row] && hidden.at[e.row] <= range.end + 1;
-               });
+    for (const auto& e :
+         ws_.cpp_names.by_name(record.def_name[def.def], CppName::Kind::hidden, def.file)) {
+        if (facts.str(hidden.type[e.row]).starts_with('=') && range.begin < hidden.at[e.row] &&
+            hidden.at[e.row] <= range.end + 1) {
+            return e;
+        }
+    }
+    return std::nullopt;
 }
 
 bool Lookup::cpp_alias_row(const CppName& e) const {
     const auto& facts = rec(e.file).surface();
     const auto name = ws_.strings.find(facts.str(facts.cpp->hidden.name[e.row]));
-    return name && std::ranges::any_of(rec(e.file).by_name.find(*name),
-                                       [&](std::uint32_t row) { return cpp_alias({e.file, row}); });
+    // Its own: `using T = int;` in one function is no `T` of a template beside it.
+    return name && std::ranges::any_of(rec(e.file).by_name.find(*name), [&](std::uint32_t row) {
+               const auto alias = cpp_alias({e.file, row});
+               return alias && alias->row == e.row;
+           });
 }
 
 /// A class whose member is used is defined, also when all a file shows of it is
@@ -178,8 +187,8 @@ std::optional<SymRef> Lookup::cpp_class(const CppValue& value, bool& doubt) {
     return cls;
 }
 
-/// `T` of `T::make` is a template parameter or a local alias at at_: what is
-/// inside another `T` is not meant. A variable called that hides no path.
+/// `T` of `T::make` is a template parameter at at_, or a local alias that is not told: what
+/// is inside another `T` is not meant. A variable called that hides no path.
 bool Lookup::cpp_hidden_head(std::string_view path) {
     const auto cut = path.find("::");
     if (cut == std::string_view::npos || cut == 0) {
@@ -191,7 +200,7 @@ bool Lookup::cpp_hidden_head(std::string_view path) {
         ws_.cpp_names.by_name(consult(path.substr(0, cut)), CppName::Kind::hidden, file_),
         [&](const CppName& e) {
             return hidden.scope_kind[e.row] == extract::CppScope::block &&
-                   facts.str(hidden.type[e.row]).starts_with('=') && hidden.at[e.row] <= at_ &&
+                   facts.str(hidden.type[e.row]) == "=" && hidden.at[e.row] <= at_ &&
                    hidden.scope[e.row].begin <= at_ && at_ < hidden.scope[e.row].end;
         });
 }

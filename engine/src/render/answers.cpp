@@ -3,6 +3,7 @@
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/render/source_block.hpp"
+#include "engine/render/uses.hpp"
 
 #include <algorithm>
 #include <array>
@@ -57,11 +58,7 @@ rpc::MutVal edges_json(rpc::MutDoc& doc, const IndexSnapshot& snap,
                        const std::vector<indexer::Related>& related, std::size_t limit) {
     const auto arr = doc.array();
     for (const auto& r : related | std::views::take(as_count(limit))) {
-        const auto item = node_json(doc, snap, r.node);
-        doc.set(item, "edge", doc.string(analysis::graph::to_string(r.edge.kind)));
-        doc.set(item, "provenance", doc.string(analysis::graph::to_string(r.edge.provenance)));
-        doc.set(item, "candidates", doc.integer(r.edge.candidates));
-        doc.push(arr, item);
+        doc.push(arr, edge_json(doc, snap, r.node, r.edge));
     }
     return arr;
 }
@@ -128,6 +125,15 @@ rpc::MutVal node_json(rpc::MutDoc& doc, const IndexSnapshot& snap, std::uint32_t
         doc.set(obj, "handle", doc.string(indexer::symbol_handle(snap, *v.row)));
     }
     return obj;
+}
+
+rpc::MutVal edge_json(rpc::MutDoc& doc, const IndexSnapshot& snap, std::uint32_t node,
+                      const indexer::QueryEdge& edge) {
+    const auto item = node_json(doc, snap, node);
+    doc.set(item, "edge", doc.string(analysis::graph::to_string(edge.kind)));
+    doc.set(item, "provenance", doc.string(analysis::graph::to_string(edge.provenance)));
+    doc.set(item, "candidates", doc.integer(edge.candidates));
+    return item;
 }
 
 Rendered search(const IndexSnapshot& snap, std::string_view query,
@@ -220,10 +226,12 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
 Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std::size_t limit,
                    JsonOut out) {
     Rendered r;
-    const auto more = [](std::size_t uncertain) {
+    // With nothing certain to it, add_unexplained() lists what is not.
+    const auto more = [&](std::size_t uncertain, const std::vector<indexer::Related>& list) {
+        const bool below = &list == &rel.incoming && list.empty();
         return uncertain == 0 ? std::string()
-                              : ", +" + std::to_string(uncertain) +
-                                    " uncertain (--allow-heuristic lists them)";
+                              : ", +" + std::to_string(uncertain) + " uncertain" +
+                                    (below ? ", below" : " (--allow-heuristic lists them)");
     };
     r.summary = node_line(snap, rel.subject) + ": " + std::to_string(rel.incoming.size()) +
                 " incoming, " + std::to_string(rel.outgoing.size()) + " outgoing" +
@@ -235,8 +243,8 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
     for (const auto& [title, list, uncertain] :
          {std::tuple{"incoming", &rel.incoming, rel.uncertain_incoming},
           std::tuple{"outgoing", &rel.outgoing, rel.uncertain_outgoing}}) {
-        r.text +=
-            std::string(title) + " (" + shown_of(list->size(), limit) + more(uncertain) + ")\n";
+        r.text += std::string(title) + " (" + shown_of(list->size(), limit) +
+                  more(uncertain, *list) + ")\n";
         for (const auto& related : *list | std::views::take(as_count(limit))) {
             r.text += "  " + pad(edge_label(related.edge), 22) + " " +
                       node_line(snap, related.node) + "\n";
@@ -284,7 +292,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
     r.text = r.summary + "\n";
     const auto seeds = out.doc.array();
     for (const auto s : im.seeds) {
-        r.text += "  changed  " + node_line(snap, s) + "\n";
+        r.text += "  changed  " + node_line(snap, s) + "\n" + overrides(snap, s);
         out.doc.push(seeds, node_json(out.doc, snap, s));
     }
     const auto items = out.doc.array();

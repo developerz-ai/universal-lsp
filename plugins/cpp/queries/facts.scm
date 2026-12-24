@@ -16,11 +16,19 @@
 ; `EACH(x, xs) {` in a function: a macro's (tags.scm).
 (compound_statement (function_definition !type
   declarator: (function_declarator declarator: (identifier) @name)) @reference.call)
+; `NO_COPY(Store);` in a class, read as a function without a return type. Where it is one, a
+; constructor, its name is no use (cpp_macro_use, analysis/src/extract/cpp_macro_use.cpp).
+(declaration !type
+  declarator: (function_declarator declarator: (identifier) @name)) @reference.call
 ; `int (next)(state* s);`: a function too (plugins/c/queries/facts.scm).
 (function_declarator
   declarator: (parenthesized_declarator (identifier) @name)) @definition.function
 (preproc_include path: (_) @import.source) @import
 (type_identifier) @name @reference.type
+; `Store` of `Store::open()`, `Store::kMax` and `int Store::size() {`: the class, the enum
+; or the alias a path leads through. Of a namespace it is no use, which the resolver tells.
+((qualified_identifier scope: (namespace_identifier) @name @reference.type)
+  (#not-eq? @name "std"))
 ; Every other name of an expression: a macro, an enumerator, a variable, a function that
 ; is a value (`&f`, a table of callbacks). What declares a name, and what a parameter or
 ; a local variable is, the scope walk leaves out (analysis/src/extract/cpp_scopes.cpp);
@@ -116,6 +124,18 @@
 (struct_specifier name: (qualified_identifier scope: (_) @qualifier
     name: (template_type name: (type_identifier) @name arguments: (_) @name.arguments))
   body: (_)) @definition.struct
+; `struct Job::State {`: written out outside the class that declares it.
+(class_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: [(type_identifier) (qualified_identifier name: (type_identifier))] @name)
+  body: (_)) @definition.class
+([(struct_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: [(type_identifier) (qualified_identifier name: (type_identifier))] @name) body: (_))
+  (union_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: [(type_identifier) (qualified_identifier name: (type_identifier))] @name) body: (_))
+  ] @definition.struct)
+(enum_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: [(type_identifier) (qualified_identifier name: (type_identifier))] @name)
+  body: (_)) @definition.enum
 (namespace_definition name: (namespace_identifier) @name) @definition.module
 ; C++17 `namespace a::b::c {`: a module per segment, each nested in the one before.
 (namespace_definition name: (nested_namespace_specifier) @name.path) @definition.module
@@ -158,7 +178,8 @@
 ; GoogleTest: TEST(Suite, Name) parses as a function definition named TEST.
 (function_definition
   declarator: (function_declarator
-    declarator: (identifier) @_m (#any-of? @_m "TEST" "TEST_F" "TEST_P")
+    declarator: (identifier) @_m (#any-of? @_m "TEST" "TEST_F" "TEST_P"
+      "TEST_CASE" "TEST_CASE_FIXTURE" "TEST_CASE_METHOD" "TEST_CASE_TEMPLATE" "TEMPLATE_TEST_CASE" "SCENARIO")
     parameters: (parameter_list) @name)) @test
 ; What the head names parses as parameter types. A fixture is one, a suite's
 ; and a test's name is not.

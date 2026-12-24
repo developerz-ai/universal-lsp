@@ -167,6 +167,11 @@ TEST(Resolve, CppLocalNamesHideDefinitions) {
     EXPECT_FALSE(reaches(g, "main.cpp:alias", "main.cpp:Store"));
     EXPECT_TRUE(has_edge(g, "main.cpp:plain -calls[resolved]-> main.cpp:f"));
     EXPECT_TRUE(has_edge(g, "main.cpp:plain -references[resolved]-> main.cpp:Store"));
+    // Not in a class template either, for the alias of a function beside it.
+    CodeGraph c{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(c, {{"main.cpp", "class Store {};\nvoid alias() { using Store = int; Store s; }\n"
+                                "template <class Store> struct Box { void put(Store s) {} };\n"}});
+    EXPECT_FALSE(reaches(c, "main.cpp:Box::put", "main.cpp:Store")) << test::reference_edges(c);
 }
 
 // #154: a template parameter hides every outer declaration of its name for

@@ -33,6 +33,9 @@
                     (asterisk) @import.wildcard) @import
 (marker_annotation name: (identifier) @name) @reference.decorate
 (annotation name: (identifier) @name) @reference.decorate
+; `@p1.Mark`.
+(marker_annotation name: (scoped_identifier name: (identifier) @name)) @reference.decorate
+(annotation name: (scoped_identifier name: (identifier) @name)) @reference.decorate
 (assignment_expression left: (identifier) @name) @reference.write
 ; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
 (assignment_expression left: (identifier) @reference.local)
@@ -93,6 +96,9 @@
 (switch_label (identifier) @name) @reference.read
 (switch_label (field_access field: (identifier) @name)) @reference.read
 (method_reference . (identifier) @name "::" . "new") @reference.instantiate
+(method_reference . (field_access field: (identifier) @name) "::" . "new") @reference.instantiate
+; `super(1)`, `this(1)`: a constructor of the base, or of the class itself.
+(explicit_constructor_invocation constructor: [(super) (this)] @name) @reference.call
 
 ; JUnit.
 (method_declaration

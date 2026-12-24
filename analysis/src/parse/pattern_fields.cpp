@@ -26,20 +26,21 @@ std::optional<FieldPath> PatternFields::at(std::uint32_t position) const {
     FieldPath out;
     // A pattern stands in the one its field is of, which starts before it: this ends.
     while (named != nullptr) {
-        out.names.insert(out.names.begin(), named->name);
+        out.names.push_back(named->name); // the innermost first, until the end
         const auto source =
             std::ranges::lower_bound(sources_, named->pattern, {}, &Source::pattern);
         if (source == sources_.end() || source->pattern != named->pattern) {
-            return out;
+            break;
         }
         if (source->field == kNoPattern) {
             out.from = source->from;
             out.begin = source->begin;
             out.end = source->end;
-            return out;
+            break;
         }
         named = source->field < named->position ? field(source->field) : nullptr;
     }
+    std::ranges::reverse(out.names);
     return out;
 }
 

@@ -1,0 +1,87 @@
+// Which files of the workspace are tests, by where they are and by what stands in them, and
+// which of them a test runner is given.
+#ifndef ULSP_ENGINE_SRC_INDEX_TEST_FILES_HPP
+#define ULSP_ENGINE_SRC_INDEX_TEST_FILES_HPP
+
+#include "engine/index/index_snapshot.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::indexer {
+
+class TestFiles {
+public:
+    explicit TestFiles(const IndexSnapshot& snap) : snap_(snap) {}
+
+    /// `tests/`, `_test.go`: a test, or what helps one.
+    static bool by_path(std::string_view path);
+
+    bool by_path(std::uint32_t file) const { return by_path(snap_.files()[file]->path); }
+
+    /// Whether `fn` holds for a test in the file: its node, or kNoIndex where nothing says
+    /// which definition it is (`it("reads", () => ...)`).
+    template <class Fn>
+    bool any(std::uint32_t file, const Fn& fn) const {
+        const auto& record = *snap_.files()[file];
+        if (record.is_config()) {
+            return false;
+        }
+        const auto& tests = record.extracted->surface().tests;
+        return std::ranges::any_of(tests.def, [&](std::uint32_t def) {
+            return fn(def == analysis::extract::kNone
+                          ? kNoIndex
+                          : snap_.row_node(snap_.rows_of_file(file)[def]));
+        });
+    }
+
+    /// Whether a test stands in it: Rust's `mod tests`, whatever its path says.
+    bool has(std::uint32_t file) const {
+        return any(file, [](std::uint32_t) { return true; });
+    }
+
+    /// A test, or what helps one.
+    bool either(std::uint32_t file) const { return by_path(file) || has(file); }
+
+    /// Whether a runner may be given it: a test is in it, or its path says so and its language
+    /// can have one. `tests/users.yml` is none, and a runner stops at it.
+    bool runs(std::uint32_t file) const;
+
+    /// The same once something in the file was reached: by its path, or because a test in it was,
+    /// which `test_reached` says of its node.
+    template <class Fn>
+    bool reached(std::uint32_t file, const Fn& test_reached) const {
+        return by_path(file) ? runs(file) : any(file, [&](std::uint32_t test) {
+            return test == kNoIndex || test_reached(test);
+        });
+    }
+
+    /// Every file that `runs`, by path.
+    std::vector<std::string> all() const;
+
+    /// The languages with files here that may have tests, and whose plugin has no rule for one:
+    /// theirs are known by their path alone. By name.
+    std::vector<std::string> languages_without_a_rule() const;
+
+    /// Whether `path`, which the index does not have, may be a test that stands below `root`: no
+    /// plugin reads it, or it was left out. One that was deleted is none.
+    bool may_be_unseen(const std::filesystem::path& root, const std::string& path) const;
+
+private:
+    /// What a plugin says of tests: a rule, none, or nothing that could be one (YAML, CSS).
+    enum class Rule : std::uint8_t { has, none, no_code };
+
+    Rule rule(std::string_view language) const;
+
+    const IndexSnapshot& snap_;
+    mutable std::map<std::string, Rule, std::less<>> rules_;
+};
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_SRC_INDEX_TEST_FILES_HPP

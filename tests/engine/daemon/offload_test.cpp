@@ -4,6 +4,7 @@
 // cache, caught up with the disk. The clock is a fake: an hour passes when the
 // test says so.
 #include "../core/temp_dir.hpp"
+#include "../workspace/rescan_watcher.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "engine/watch/watcher.hpp"
@@ -345,8 +346,17 @@ TEST_F(OffloadTest, TheShorterOfGraceAndIdleAppliesOnceNoSessionIsLeft) {
 // out again a number its sessions already hold for another state of the code.
 TEST_F(OffloadTest, AnEpochHeldFromBeforeNeverNamesAnotherState) {
     test::make_chain_repo(repo("a"), "alpha", 5);
-    auto writers = std::make_unique<session::WorkspaceRegistry>(options());
-    session::WorkspaceRegistry readers(options());
+    std::atomic<std::uint64_t> writer_looks{0};
+    std::atomic<std::uint64_t> reader_looks{0};
+    const auto looking = [this](const std::atomic<std::uint64_t>& looks) {
+        auto o = options();
+        o.host.watcher = [&looks](const fs::path&) {
+            return std::make_unique<test::RescanWatcher>(looks);
+        };
+        return o;
+    };
+    auto writers = std::make_unique<session::WorkspaceRegistry>(looking(writer_looks));
+    session::WorkspaceRegistry readers(looking(reader_looks));
     auto writer = std::make_unique<session::Lease>(writers->acquire(repo("a")));
     ASSERT_FALSE(writer->host().settle({}, deadline).timed_out);
     ASSERT_TRUE(test::wait_until([&] { // its checkpoint: what the reader starts from
@@ -357,10 +367,14 @@ TEST_F(OffloadTest, AnEpochHeldFromBeforeNeverNamesAnotherState) {
     ASSERT_EQ(reader.host().status().role, session::CacheRole::reader);
 
     test::write_file(repo("a") / "src/one.ts", "export function one(): void {}\n");
-    const auto held = reader.host().settle({}, deadline).snapshot->status().epoch;
+    ++reader_looks;
+    const auto ahead = reader.host().settle({}, deadline).snapshot;
+    ASSERT_TRUE(finds(ahead, "one"));
+    const auto held = ahead->status().epoch;
     clock_.advance(1h);
     ASSERT_EQ(readers.tick(true), 1U);
     test::write_file(repo("a") / "src/two.ts", "export function two(): void {}\n");
+    ++writer_looks; // one batch of both files: one epoch, as the reader's of the first alone
     ASSERT_EQ(writer->host().settle({}, deadline).snapshot->status().epoch, held)
         << "the collision this test is about";
     writer.reset();

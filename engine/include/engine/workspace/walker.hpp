@@ -50,20 +50,25 @@ struct WalkProblem {
     std::string reason;
 };
 
+struct WalkStart {
+    /// Workspace-relative directory to walk, trailing '/' ("" for the root).
+    std::string dir;
+    /// The ignore layer in effect for its parent; its own `.gitignore` is read by the
+    /// walk. Must outlive the walk.
+    const IgnoreLayer* layer = nullptr;
+    /// A directory git ignores: only what it tracks there (`Verdict::take_tracked`).
+    bool tracked_only = false;
+};
+
 struct WalkSpec {
     std::filesystem::path root; // the workspace root
     /// The workspace root relative to the git root, trailing '/' ("" when equal).
     std::string root_prefix;
-    /// Workspace-relative directory to walk, trailing '/' ("" for the root).
-    std::string start;
-    /// The ignore layer in effect for `start`'s parent; `start`'s own
-    /// `.gitignore` is read by the walk. Must outlive the walk.
-    const IgnoreLayer* layer = nullptr;
+    /// None below another.
+    std::vector<WalkStart> starts;
     const Config* config = nullptr;
     /// What git tracks. Must outlive the walk.
     const TrackedFiles* tracked = nullptr;
-    /// `start` is a directory git ignores: only what it tracks there (`Verdict::take_tracked`).
-    bool tracked_only = false;
     /// Called with each directory (workspace-relative, trailing '/') BEFORE it
     /// is listed, on pool threads and possibly several at once. The workspace
     /// starts the directory's watch here: watch, then list, so a file created
@@ -73,7 +78,7 @@ struct WalkSpec {
 
 struct WalkResult {
     std::vector<WalkedFile> files; // sorted by path
-    std::vector<std::string> dirs; // workspace-relative, trailing '/', `start` included; sorted
+    std::vector<std::string> dirs; // workspace-relative, trailing '/', the starts included; sorted
     std::vector<WalkProblem> problems;
     /// Every entry met whose verdict was `left_out`, workspace-relative; a directory with
     /// a trailing '/'.

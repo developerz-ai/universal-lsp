@@ -175,7 +175,8 @@ ulsp_add_test(analysis_declaration_order_test
     SOURCES declaration_order_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_declaration_order_test PRIVATE
-    ULSP_TESTS="${PROJECT_SOURCE_DIR}/tests")
+    ULSP_ANALYSIS_TESTS="${CMAKE_CURRENT_SOURCE_DIR}"
+    ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 
 ulsp_add_test(analysis_resolve_imports_test
     SOURCES resolve_imports_test.cpp resolve_go_imports_test.cpp

@@ -108,9 +108,80 @@ inline const Movable* movable(std::string_view language) {
     return found == all.end() ? nullptr : found->second;
 }
 
-/// `text`, a program of `language`, with each run of movable declarations in reverse; what may
-/// not move stays where it is. A comment or an attribute goes with the declaration it stands
-/// before.
+/// A child of a node, and the text that stands in its place.
+struct Part {
+    std::uint32_t begin, end;
+    bool moves;
+    bool wall;
+    std::string text;
+};
+
+/// `node` of `text` with each run of movable declarations in reverse.
+inline std::string reversed(const Movable& rules, const std::string& text, TSNode node) {
+    const std::string_view type = ts_node_type(node);
+    const bool file = ts_node_is_null(ts_node_parent(node));
+    const auto& kinds = file ? rules.file : rules.members;
+    const bool body = file || rules.bodies.contains(type);
+    std::vector<Part> parts;
+    std::uint32_t comment = 0; // where the comments before the next declaration begin
+    bool commented = false;
+    for (const TSNode child : parse::children(node)) {
+        const std::string_view kind = ts_node_type(child);
+        // Of what follows: `#[derive(Debug)]`, `@Input()`.
+        const bool before = kind.find("comment") != std::string_view::npos ||
+                            kind == "attribute_item" || (body && kind == "decorator");
+        if (before || (body && kind == ";")) {
+            const auto end = ts_node_end_byte(child);
+            if (!parts.empty() && !commented &&
+                text.substr(parts.back().end, end - parts.back().end).find('\n') ==
+                    std::string::npos) {
+                parts.back().text += text.substr(parts.back().end, end - parts.back().end);
+                parts.back().end = end; // `int size; // in metres`
+                continue;
+            }
+            if (!before) {
+                continue;
+            }
+            comment = commented ? comment : ts_node_start_byte(child);
+            commented = true;
+            continue;
+        }
+        const auto exported = ts_node_child_by_field_name(child, "declaration", 11);
+        const bool moves = body && (kinds.contains(kind) ||
+                                    (kind == "export_statement" && !ts_node_is_null(exported) &&
+                                     kinds.contains(ts_node_type(exported))));
+        const auto begin = ts_node_start_byte(child);
+        const auto from = commented && moves ? comment : begin;
+        parts.push_back({from, ts_node_end_byte(child), moves, rules.walls.contains(kind),
+                         text.substr(from, begin - from) + reversed(rules, text, child)});
+        commented = false;
+    }
+    std::vector<std::string*> movers;
+    const auto turn = [&movers] {
+        for (std::size_t i = 0; i < movers.size() / 2; ++i) {
+            std::swap(*movers[i], *movers[movers.size() - 1 - i]);
+        }
+        movers.clear();
+    };
+    for (auto& p : parts) {
+        if (p.wall) {
+            turn();
+        } else if (p.moves) {
+            movers.push_back(&p.text);
+        }
+    }
+    turn();
+    std::string out;
+    auto at = ts_node_start_byte(node);
+    for (const auto& p : parts) {
+        out += text.substr(at, p.begin - at) + p.text;
+        at = p.end;
+    }
+    return out + text.substr(at, ts_node_end_byte(node) - at);
+}
+
+/// `text`, a program of `language`, in the opposite order; what may not move stays where it is.
+/// A comment or an attribute goes with the declaration it stands before.
 inline std::string reversed(const parse::Language& language, const std::string& text) {
     const auto* rules = movable(language.id());
     if (rules == nullptr) {
@@ -118,76 +189,8 @@ inline std::string reversed(const parse::Language& language, const std::string& 
                                    "add its declarations to movable()");
     }
     const auto tree = parsed(language, text);
-    const auto written = [&](auto&& self, TSNode node) -> std::string {
-        struct Part {
-            std::uint32_t begin, end;
-            bool moves;
-            bool wall;
-            std::string text;
-        };
-        const std::string_view type = ts_node_type(node);
-        const bool file = ts_node_is_null(ts_node_parent(node));
-        const auto& kinds = file ? rules->file : rules->members;
-        const bool body = file || rules->bodies.contains(type);
-        std::vector<Part> parts;
-        std::uint32_t comment = 0; // where the comments before the next declaration begin
-        bool commented = false;
-        for (const TSNode child : parse::children(node)) {
-            const std::string_view kind = ts_node_type(child);
-            // Of what follows: `#[derive(Debug)]`, `@Input()`.
-            const bool before = kind.find("comment") != std::string_view::npos ||
-                                kind == "attribute_item" || (body && kind == "decorator");
-            if (before || (body && kind == ";")) {
-                const auto end = ts_node_end_byte(child);
-                if (!parts.empty() && !commented &&
-                    text.substr(parts.back().end, end - parts.back().end).find('\n') ==
-                        std::string::npos) {
-                    parts.back().text += text.substr(parts.back().end, end - parts.back().end);
-                    parts.back().end = end; // `int size; // in metres`
-                    continue;
-                }
-                if (!before) {
-                    continue;
-                }
-                comment = commented ? comment : ts_node_start_byte(child);
-                commented = true;
-                continue;
-            }
-            const auto exported = ts_node_child_by_field_name(child, "declaration", 11);
-            const bool moves = body && (kinds.contains(kind) ||
-                                        (kind == "export_statement" && !ts_node_is_null(exported) &&
-                                         kinds.contains(ts_node_type(exported))));
-            const auto begin = ts_node_start_byte(child);
-            const auto from = commented && moves ? comment : begin;
-            parts.push_back({from, ts_node_end_byte(child), moves, rules->walls.contains(kind),
-                             text.substr(from, begin - from) + self(self, child)});
-            commented = false;
-        }
-        std::vector<std::string*> movers;
-        const auto turn = [&movers] {
-            for (std::size_t i = 0; i < movers.size() / 2; ++i) {
-                std::swap(*movers[i], *movers[movers.size() - 1 - i]);
-            }
-            movers.clear();
-        };
-        for (auto& p : parts) {
-            if (p.wall) {
-                turn();
-            } else if (p.moves) {
-                movers.push_back(&p.text);
-            }
-        }
-        turn();
-        std::string out;
-        auto at = ts_node_start_byte(node);
-        for (const auto& p : parts) {
-            out += text.substr(at, p.begin - at) + p.text;
-            at = p.end;
-        }
-        return out + text.substr(at, ts_node_end_byte(node) - at);
-    };
     const auto root = ts_tree_root_node(tree.get());
-    return text.substr(0, ts_node_start_byte(root)) + written(written, root) +
+    return text.substr(0, ts_node_start_byte(root)) + reversed(*rules, text, root) +
            text.substr(ts_node_end_byte(root));
 }
 

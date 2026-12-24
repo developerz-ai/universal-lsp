@@ -72,6 +72,7 @@ add_library(ulsp_analysis
     src/index/symbol_table.cpp
     src/parse/extraction_query.cpp
     src/parse/extractor_version.cpp
+    src/parse/format_names.cpp
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp

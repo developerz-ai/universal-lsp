@@ -74,6 +74,14 @@ bool in_a_spelled_name(std::string_view text, std::size_t begin, std::size_t end
     return begin > 0 && end < text.size() && quote(begin - 1) && quote(end);
 }
 
+/// `{LIMIT}`, `{total:>width$}`: a Rust string that a macro formats reads the name.
+bool may_be_formatted(std::string_view text, std::size_t begin, std::size_t end) {
+    while (begin > 0 && text[begin - 1] == ' ') {
+        --begin;
+    }
+    return (begin > 0 && text[begin - 1] == '{') || (end < text.size() && text[end] == '$');
+}
+
 /// The stretches of `root`'s text whose innermost node is prose, in order: `"a ${run} b"` is
 /// two of them.
 class Prose {
@@ -167,6 +175,7 @@ std::string code_words(const FileFacts& facts, TSNode root, std::string_view tex
     const Prose prose(root);
     auto said = prose.spans().begin();
     auto guest = guests.begin();
+    const bool formats = facts.language == "rust";
     each_word(text, [&](std::size_t begin, std::size_t end) {
         while (said != prose.spans().end() && said->end < end) {
             ++said;
@@ -176,7 +185,8 @@ std::string code_words(const FileFacts& facts, TSNode root, std::string_view tex
         }
         const bool is_said = said != prose.spans().end() && said->begin <= begin;
         const bool in_guest = guest != guests.end() && guest->begin < end;
-        if (!is_said || in_guest || in_a_spelled_name(text, begin, end)) {
+        if (!is_said || in_guest || in_a_spelled_name(text, begin, end) ||
+            (formats && may_be_formatted(text, begin, end))) {
             add(text.substr(begin, end - begin));
         }
         return true;

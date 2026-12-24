@@ -173,7 +173,7 @@ ulsp_add_test(analysis_packed_edges_test
 target_include_directories(analysis_packed_edges_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 
 ulsp_add_test(analysis_code_words_test
-    SOURCES code_words_test.cpp
+    SOURCES code_words_test.cpp format_names_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_search_test

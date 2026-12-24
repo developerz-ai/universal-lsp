@@ -121,6 +121,10 @@ private:
 
     void embed();
     NamePlace read(Tree& tree, std::uint32_t begin, std::uint32_t end);
+    /// What `name` is in a string that the language reads it from: `println!("{LIMIT}")`.
+    /// Nothing for any other.
+    std::optional<NamePlace> read_by_a_string(Tree& tree, TSNode node, std::uint32_t begin,
+                                              std::string_view name);
     bool beside_import(const Tree& tree, std::uint32_t begin, std::uint32_t end) const;
     Tree* covering(std::uint32_t offset);
     const analysis::parse::LocalsIndex* locals(Tree& tree);

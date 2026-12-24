@@ -212,4 +212,41 @@ std::vector<std::uint32_t> FileNames::imports_of(std::uint32_t file,
     return out;
 }
 
+bool holds_module(std::string_view text, std::string_view name) {
+    const auto after = [&](std::size_t at) {
+        return text.substr(std::min(text.find_first_not_of(" \t\r\n", at), text.size()));
+    };
+    for (auto at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
+        if (at > 0 && name_byte(text[at - 1])) {
+            continue;
+        }
+        auto rest = after(at + name.size());
+        if (!rest.starts_with('=')) {
+            continue;
+        }
+        rest = after(static_cast<std::size_t>(rest.data() - text.data()) + 1);
+        if (rest.starts_with("await")) {
+            rest = after(static_cast<std::size_t>(rest.data() - text.data()) + 5);
+        }
+        if (rest.starts_with("import(") || rest.starts_with("require(")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool NameSyntax::beside_import(const Tree& tree, std::uint32_t begin, std::uint32_t end) const {
+    TSNode node = ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), begin, end);
+    while (!ts_node_is_null(node)) {
+        const std::string_view type = ts_node_type(node);
+        if (type.ends_with("_statement") || type.ends_with("_declaration")) {
+            const auto code = node_text(node, text_);
+            return code.find("import(") != std::string_view::npos ||
+                   code.find("require(") != std::string_view::npos;
+        }
+        node = analysis::parse::parent_of(node);
+    }
+    return false;
+}
+
 } // namespace ulsp::indexer

@@ -64,6 +64,9 @@ INSTANTIATE_TEST_SUITE_P(
                     Case{"typescript", "const s = `no ${1} drawer here`;\n", "drawer", false},
                     Case{"rust", "/// Shuts the drawer.\nfn f() {}\n", "drawer", false},
                     Case{"rust", "fn f() { log!(\"{}\", drawer) }\n", "drawer", true},
+                    Case{"rust", "fn f() { log!(\"a {drawer:?} b\") }\n", "drawer", true},
+                    Case{"rust", "fn f() { log!(\"a {x:>drawer$} b\") }\n", "drawer", true},
+                    Case{"rust", "fn f() { log!(\"a drawer {x}\") }\n", "drawer", false},
                     Case{"cpp", "/* the drawer */\n#define SHUT(x) drawer(x)\n", "drawer", true},
                     // Another language's text is prose to this one's grammar alone.
                     Case{"vue", "<script>\nconst a = drawer();\n</script>\n", "drawer", true},

@@ -303,6 +303,11 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     };
     auto& refs = facts.refs;
     const LocalTypes locals(types.rules(), facts);
+    // `hint`, behind the members that its type rests on.
+    const auto held = [&](const Site& s, std::string hint) {
+        const auto on = types.rests_on(s.origin);
+        return on.empty() ? hint : std::string(extract::kHeld) + on + ";" + hint;
+    };
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.receiver[r].length == 0 || refs.receiver_is_path[r] != 0 ||
             (refs.context[r] == extract::RefContext::inherit &&
@@ -320,7 +325,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         }
         const auto at = refs.range[r].bytes.begin;
         const auto say = [&](const std::string& hint, extract::TypeVia via) {
-            refs.receiver_type[r] = add(hint);
+            refs.receiver_type[r] = add(held(*it->second, hint));
             refs.receiver_via[r] = via;
         };
         const auto type = it->second->type;
@@ -352,13 +357,13 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         if (types.is_self(type) && !once) {
             d.type[i] = add(extract::kSelfType);
         } else if (auto name = types.nominal_name(type); !name.empty()) {
-            d.type[i] = add(seen(std::move(name)));
+            d.type[i] = add(held(*it->second, seen(std::move(name))));
         } else if (const auto local = c ? std::string{} : locals.hint(types, type);
                    !local.empty()) {
-            d.type[i] = add(local);
+            d.type[i] = add(held(*it->second, local));
         } else if (auto path = types.foreign_path(type); !path.empty()) {
             // Another file's members: the resolver walks them.
-            d.type[i] = add(seen(std::move(path)));
+            d.type[i] = add(held(*it->second, seen(std::move(path))));
         }
     }
     const auto shadowed = shadowed_values(types.rules(), facts);

@@ -284,6 +284,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     }
     r.bases = RowsOf<BaseRow>(std::move(bases));
     r.extends = RowsOf<BaseRow>(std::move(extends));
+    r.speech = speech_of(ws.strings, r);
+    r.member_writes = member_writes(ws.strings, r);
+    r.class_bases = class_bases(ws.strings, r);
     return r;
 }
 

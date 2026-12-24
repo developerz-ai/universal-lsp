@@ -9,6 +9,7 @@
 #include "cpp_names.hpp"
 #include "csharp_projects.hpp"
 #include "file_set.hpp"
+#include "member_writes.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 #include "rust_paths.hpp"
@@ -49,6 +50,7 @@ struct Workspace {
     std::vector<FileRecord> records;
     QualifiedNames names;
     CppNames cpp_names;
+    MemberWrites member_writes;
     ReverseNames reverse;
     WorkCount candidates_examined;
     /// References resolved through a Tier 3 receiver type (cumulative).
@@ -113,8 +115,12 @@ struct Workspace {
 
     CSharpAnswers csharp_answers;
 
+    /// (file, member) -> whether another may write it, for the same batch.
+    WrittenAnswers written_answers;
+
     /// Forgets all that is for one batch.
     void clear_answers() {
+        written_answers.clear();
         reexport_targets.clear();
         export_walks.clear();
         rust.clear();

@@ -233,8 +233,10 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
                 bound.push_back(i);
             }
         }
+        // `api = Api()` says what `api` is where nothing else may be assigned to it.
+        const auto spoken = place.language == nullptr ? language_->id() : place.language->id();
         const auto seen = facts_->binding_at(bound, enclosing(at), at);
-        if (seen.row && root.size() == place.receiver.size()) {
+        if (seen.row && !holds_anything(spoken) && root.size() == place.receiver.size()) {
             if (excludes(facts_->str(facts_->bindings.type[*seen.row]), subject)) {
                 return NameVerdict::explained;
             }

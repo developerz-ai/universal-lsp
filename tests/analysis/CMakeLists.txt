@@ -238,6 +238,7 @@ ulsp_add_test(analysis_types_receiver_test
     LISTED_CASES
     SOURCES types/receiver_test.cpp types/gain_test.cpp types/case_labels_test.cpp
             types/static_receivers_test.cpp types/doubts_test.cpp
+            types/open_members_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"

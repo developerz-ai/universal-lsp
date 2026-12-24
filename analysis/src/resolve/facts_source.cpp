@@ -1,6 +1,7 @@
 #include "analysis/resolve/facts_source.hpp"
 
 #include "engine/core/error.hpp"
+#include "member_writes.hpp"
 
 #include <cstdint>
 #include <utility>
@@ -35,22 +36,22 @@ void keep_rows(std::vector<T>& column, const std::vector<std::uint32_t>& rows) {
 
 void reduce_to_surface(extract::FileFacts& f) {
     auto& r = f.refs;
-    std::vector<std::uint32_t> bases;
+    std::vector<std::uint32_t> kept;
     for (std::uint32_t k = 0; k < r.size(); ++k) {
-        if (r.context[k] == extract::RefContext::inherit) {
-            bases.push_back(k);
+        if (r.context[k] == extract::RefContext::inherit || writes_member(f, k)) {
+            kept.push_back(k);
         }
     }
-    keep_rows(r.context, bases);
-    keep_rows(r.name, bases);
-    keep_rows(r.range, bases);
-    keep_rows(r.enclosing, bases);
-    keep_rows(r.receiver, bases);
-    keep_rows(r.receiver_is_path, bases);
-    keep_rows(r.receiver_type, bases);
-    keep_rows(r.receiver_via, bases);
-    keep_rows(r.guarded, bases);
-    keep_rows(r.mixin, bases);
+    keep_rows(r.context, kept);
+    keep_rows(r.name, kept);
+    keep_rows(r.range, kept);
+    keep_rows(r.enclosing, kept);
+    keep_rows(r.receiver, kept);
+    keep_rows(r.receiver_is_path, kept);
+    keep_rows(r.receiver_type, kept);
+    keep_rows(r.receiver_via, kept);
+    keep_rows(r.guarded, kept);
+    keep_rows(r.mixin, kept);
     // Their rows index the references just dropped.
     r.keyword_labels = {};
     r.keyword_calls = {};

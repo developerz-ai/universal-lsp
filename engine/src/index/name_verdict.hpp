@@ -188,8 +188,10 @@ private:
     bool outside(std::string_view spec);
     /// The types around `offset`, innermost first: a C++ out-of-line method's too.
     std::vector<std::string_view> types_around(std::uint32_t offset) const;
-    /// The type the facts prove a reference's receiver has, "" for none.
+    /// The type the facts give a reference's receiver, "" for none.
     std::string_view receiver_type(std::uint32_t ref) const;
+    /// The same where nothing says that the receiver may be something else too.
+    std::string_view proven_type(const NameSubject& subject, std::uint32_t ref);
     /// No value of the type `written` here has the subject as a member.
     bool excludes(std::string_view written, const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;

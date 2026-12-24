@@ -14,6 +14,7 @@
 #include "analysis/support/strings.hpp"
 #include "cpp_names.hpp"
 #include "imports.hpp"
+#include "member_writes.hpp"
 #include "packed_edges.hpp"
 
 #include <algorithm>
@@ -278,6 +279,12 @@ struct FileRecord : Resolved {
     /// Ruby: the same rows by the last name of the class or module that has each, for its
     /// other bodies: a class is opened again in any file, `C.prepend(M)` anywhere.
     std::vector<std::pair<Sid, BaseRow>> mixed_into;
+
+    /// A language whose members no declaration types: those the file writes, and the bases
+    /// of its classes (member_writes.hpp); and speech_of() it.
+    std::vector<MemberWrite> member_writes;
+    std::vector<ClassBase> class_bases;
+    Sid speech = 0;
 
     /// C++ only: the owners of its using statements, aliases, hidden names.
     OnDemand<CppOwners> cpp_owners;

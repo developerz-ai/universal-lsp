@@ -231,13 +231,23 @@ bool type_parameter(std::string_view text, std::string_view name) {
 
 std::string_view FileNames::receiver_type(std::uint32_t ref) const {
     const auto& refs = facts_->refs;
-    const auto type = facts_->str(refs.receiver_type[ref]);
+    const auto type = analysis::extract::held(facts_->str(refs.receiver_type[ref])).type;
     // A callee's name or a path through other files' types says no type's name.
     // Nor does a function's own type say one another place could mean.
     return refs.receiver_via[ref] == TypeVia::type && type != analysis::extract::kUndecided &&
                    !type.starts_with(analysis::extract::kLocalType)
                ? analysis::extract::untagged(type)
                : std::string_view{};
+}
+
+std::string_view FileNames::proven_type(const NameSubject& subject, std::uint32_t ref) {
+    const auto& refs = facts_->refs;
+    const auto written = analysis::extract::held(facts_->str(refs.receiver_type[ref]));
+    // Whether other code may write what the type rests on, the resolver knows: it made a
+    // guess then, and left no edge at all of a name that so many have.
+    const bool guessed = !written.members.empty() &&
+                         (subject.crowded || reach(subject, refs.enclosing[ref]).guessed);
+    return guessed ? std::string_view{} : receiver_type(ref);
 }
 
 /// Whether one of the types is a base of the other, or they are one.

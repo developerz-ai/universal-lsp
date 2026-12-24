@@ -92,10 +92,16 @@ std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::strin
     doubts.dynamic = rules.style == Style::python || rules.style == Style::typescript ||
                      rules.style == Style::lua;
     doubts.declared_functions = doubts.dynamic && rules.closed_classes;
+    doubts.open_members = (doubts.dynamic && !rules.closed_classes) || rules.style == Style::ruby;
     detail::Generator generator(index, source, out->solver_, out->sites_, checks, options.stop);
     out->cancelled_ = !generator.run(root);
     if (!out->exhausted()) {
         out->solver_.find_doubts();
+    }
+    if (!out->exhausted() && doubts.open_members) {
+        find_rests(out->solver_, rules.style == Style::python);
+        out->open_members_ = std::move(doubts.members);
+        out->rests_ = std::move(doubts.rests);
     }
     if (!out->exhausted() && !ts_node_has_error(root)) {
         detail::check(checks, out->solver_, rules, out->diagnostics_);

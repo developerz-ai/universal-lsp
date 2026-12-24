@@ -113,5 +113,49 @@ TEST_F(NameMembers, RustFormatStrings) {
     EXPECT_EQ(told("Shut.code"), (Lines{"src/lib.rs:9"}));
 }
 
+// Each of these calls was for certain of a `Second`, so a `First` had no caller: the zero
+// was false, and a rename of either wrote half of a program.
+TEST_F(NameMembers, AValueThatMayBeAnotherByThenIsAPlaceForBoth) {
+    const std::string two = "class First:\n    def shut(self):\n        return 1\n\n\n"
+                            "class Second:\n    def shut(self):\n        return 2\n\n\n";
+    const std::vector<std::pair<Files, std::string>> programs{
+        {{{"a.py", two + "def use(x):\n    api = Second()\n    match x:\n        case api:\n"
+                         "            pass\n    api.shut()\n"}},
+         "a.py:16"},
+        {{{"a.py", two + "def use():\n    api = Second()\n    from lib import api\n"
+                         "    api.shut()\n"},
+          {"lib.py", "from a import First\n\napi = First()\n"}},
+         "a.py:14"},
+        {{{"a.py", two + "def use(api):\n    xs = [Second()]\n    xs.append(api)\n"
+                         "    xs[0].shut()\n"}},
+         "a.py:14"},
+        {{{"a.py", two + "class Box:\n    def __init__(self):\n        self.api = Second()\n\n"
+                         "    def use(self):\n        self.api.shut()\n"},
+          {"b.py", "from a import Box, First\n\nbox = Box()\nbox.api = First()\nbox.use()\n"}},
+         "a.py:16"},
+    };
+    for (const auto& [files, place] : programs) {
+        SCOPED_TRACE(files.front().second);
+        load(files);
+        EXPECT_TRUE(told("First.shut").contains(place));
+        for (const auto& site :
+             indexer::settled_sites(*snap_, node("Second.shut"), {.root = repo()})) {
+            EXPECT_FALSE(site.certain) << at(site.file, site.line);
+        }
+        EXPECT_TRUE(told("Second.shut").contains(place));
+    }
+}
+
+// Counter-example: nobody else writes `api`, and the call is no use of another's `shut`.
+TEST_F(NameMembers, AFieldThatNobodyElseWritesTellsWhoseCallItIs) {
+    load({{"a.py", "class First:\n    def shut(self):\n        return 1\n\n\n"
+                   "class Second:\n    def shut(self):\n        return 2\n\n\n"
+                   "class Box:\n    def __init__(self):\n        self.api = Second()\n\n"
+                   "    def use(self):\n        self.api.shut()\n"},
+          {"b.py", "from a import Box\n\nBox().use()\n"}});
+    EXPECT_EQ(told("First.shut"), Lines{});
+    EXPECT_EQ(told("Second.shut"), Lines{"a.py:16"});
+}
+
 } // namespace
 } // namespace ulsp::test

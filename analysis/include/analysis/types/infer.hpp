@@ -123,6 +123,9 @@ public:
     /// name (`Repo`) or a callee (`makeRepo()`) — then each member, `m()`
     /// when called, space-separated: `Repo find()`. Empty for any other type.
     std::string foreign_path(TermId type) const;
+    /// The members with no declared type that `type` rests on, which code of another file
+    /// may write, comma-separated: `Box.api,.client` (extract::kHeld).
+    std::string rests_on(TermId type) const;
 
     /// The innermost name or member site containing `offset` with a known
     /// type, explained. With the file's `source`, a function is spelled as
@@ -156,12 +159,17 @@ private:
     /// of this file in a language that names types by path is spelled from the
     /// root (`::Shop::Store`): a nearer one may have the same name.
     std::string path_name(Sym name) const;
+    /// Doubts::rests of `type` and what it is made of.
+    std::uint64_t rests(TermId type, int depth) const;
 
     const TypeRules& rules_;
     TypeStore store_;
     Solver solver_;
     std::vector<Site> sites_;
     std::vector<TypeDiagnostic> diagnostics_;
+    /// Doubts::members and Doubts::rests, once solved.
+    std::vector<OpenMember> open_members_;
+    std::vector<std::uint64_t> rests_;
     bool cancelled_ = false;
 };
 

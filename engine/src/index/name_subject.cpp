@@ -46,6 +46,11 @@ bool enforces_private(std::string_view language) {
            language == "kotlin" || language == "csharp";
 }
 
+bool holds_anything(std::string_view language) {
+    return language == "python" || language == "javascript" || language == "lua" ||
+           language == "ruby" || language == "php";
+}
+
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     const auto type = apart ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};

@@ -98,7 +98,7 @@ public:
 
     Receiver receiver() {
         const auto text = facts_.str(facts_.refs.receiver[ref_]);
-        const auto type = facts_.str(facts_.refs.receiver_type[ref_]);
+        const auto type = analysis::extract::held(facts_.str(facts_.refs.receiver_type[ref_])).type;
         const auto enclosing = Owners::around(owners_.here(), facts_.refs.enclosing[ref_]);
         if (own_name(text)) {
             return enclosing ? of(*enclosing, !in_static() && text != "Self" && text != "static")
@@ -146,7 +146,8 @@ public:
         if (!function) {
             return {};
         }
-        const auto type = function->in.facts->str(function->in.facts->defs.type[function->def]);
+        const auto& there = *function->in.facts;
+        const auto type = analysis::extract::held(there.str(there.defs.type[function->def])).type;
         return value(type, function->in, Owners::around(function->in, function->def));
     }
 

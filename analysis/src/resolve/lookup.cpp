@@ -166,10 +166,11 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
                 }
             }
         }
-        auto o =
-            member(receiver, refs.receiver_is_path[ref] != 0, called,
-                   setter ? RefContext::call : context, refs.enclosing[ref],
-                   {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
+        const auto [members, type] = extract::held(facts_.str(refs.receiver_type[ref]));
+        const bool told = !written_elsewhere(ws_, file_, members, consulted_);
+        auto o = member(receiver, refs.receiver_is_path[ref] != 0, called,
+                        setter ? RefContext::call : context, refs.enclosing[ref],
+                        {.via = refs.receiver_via[ref], .text = told ? type : extract::kUndecided});
         if (self_.language == "ruby") {
             ruby().class_call(receiver, o);
             ruby().instance_call(o); // `self.f`

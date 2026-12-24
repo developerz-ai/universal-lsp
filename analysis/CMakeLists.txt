@@ -147,6 +147,7 @@ add_library(ulsp_analysis
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp
+    src/resolve/member_writes.cpp
     src/resolve/module_names.cpp
     src/resolve/override_rules.cpp
     src/resolve/overrides.cpp
@@ -211,9 +212,10 @@ add_library(ulsp_analysis
     src/types/members_gen.cpp
     src/types/parameters.cpp
     src/types/parts.cpp
-    src/types/receiver_methods.cpp
     src/types/rebinds.cpp
+    src/types/receiver_methods.cpp
     src/types/render.cpp
+    src/types/rests.cpp
     src/types/rule_index.cpp
     src/types/rules.cpp
     src/types/self_calls.cpp

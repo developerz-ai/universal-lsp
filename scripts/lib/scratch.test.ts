@@ -1,5 +1,5 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync } from 'node:fs';
 import { Glob } from 'bun';
 
 import { REPO_ROOT } from './git.ts';
@@ -54,6 +54,49 @@ describe('scratchDir', () => {
       });
     }
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'loses no work when it cannot be removed: tries again on the way out, and says so then',
+    async () => {
+      // A directory nobody may write in keeps what is in it, as Windows does what is open.
+      const work = (then: string) => `
+        const { chmodSync, mkdirSync, writeFileSync } = require('node:fs');
+        {
+          using inner = scratchDir('inner-', scratch.dir);
+          mkdirSync(inner.dir + '/shut');
+          writeFileSync(inner.dir + '/shut/file', '');
+          chmodSync(inner.dir + '/shut', 0o555);
+          globalThis.shut = inner.dir + '/shut';
+        }
+        console.error('went on');
+        ${then}`;
+      const ran = async (then: string) => {
+        using scratch = scratchDir('ulsp-scratch-test-');
+        const proc = Bun.spawn(
+          [
+            process.execPath,
+            '-e',
+            `import { scratchDir } from ${module('./scratch.ts')};
+             const scratch = { dir: ${JSON.stringify(scratch.dir)} };
+             ${work(then)}`,
+          ],
+          { stdout: 'ignore', stderr: 'pipe' },
+        );
+        const stderr = await new Response(proc.stderr).text();
+        const left = readdirSync(scratch.dir);
+        for (const dir of left) chmodSync(`${scratch.dir}/${dir}/shut`, 0o755);
+        return { code: await proc.exited, stderr, left: left.length };
+      };
+      expect(await ran('chmodSync(globalThis.shut, 0o755);')).toEqual({
+        code: 0,
+        stderr: 'went on\n',
+        left: 0,
+      });
+      const stuck = await ran('');
+      expect(stuck).toMatchObject({ code: 0, left: 1 });
+      expect(stuck.stderr).toContain('is left behind: ');
+    },
+  );
 
   it.skipIf(process.platform === 'win32')(
     'is removed on SIGINT and SIGTERM, with a command running or without',

@@ -3,6 +3,7 @@
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/render/source_block.hpp"
+#include "engine/render/uses.hpp"
 
 #include <algorithm>
 #include <array>
@@ -284,7 +285,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
     r.text = r.summary + "\n";
     const auto seeds = out.doc.array();
     for (const auto s : im.seeds) {
-        r.text += "  changed  " + node_line(snap, s) + "\n";
+        r.text += "  changed  " + node_line(snap, s) + "\n" + overrides(snap, s);
         out.doc.push(seeds, node_json(out.doc, snap, s));
     }
     const auto items = out.doc.array();

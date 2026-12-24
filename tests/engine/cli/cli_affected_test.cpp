@@ -85,6 +85,37 @@ TEST_F(CliAffected, WhatALimitOrTheDepthLeavesOutIsSaid) {
     expect(run({"affected", "pkg/base.py", "--depth", "1", "--json"}), 0, false, true);
 }
 
+// `drive` calls the interface's method, and the test calls `drive`: neither names Fake, whose
+// `step` is what both of them run.
+TEST_F(CliAffected, AChangedOverrideIsReachedThroughWhatItOverrides) {
+    spit(repo() / "src/port.ts", "export interface Port {\n  step(): void;\n}\n");
+    spit(repo() / "src/fake.ts", "import { Port } from './port';\n"
+                                 "export class Fake implements Port {\n  step() {}\n"
+                                 "  alone() {}\n}\n");
+    spit(repo() / "src/drive.ts", "import { Port } from './port';\n"
+                                  "export function drive(p: Port) {\n  p.step();\n}\n");
+    spit(repo() / "test/drive.test.ts", "import { drive } from '../src/drive';\n"
+                                        "test('drives', () => {\n  drive(null);\n});\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto changed = [](const std::string& line) {
+        return "--- a/src/fake.ts\n+++ b/src/fake.ts\n@@ -" + line + " +" + line + " @@\n-x\n+y\n";
+    };
+    EXPECT_EQ(run({"affected", "--diff", "-"}, changed("3")).out, "test/drive.test.ts\n");
+    EXPECT_EQ(run({"affected", "--diff", "-"}, changed("4")).out, "") << "nothing runs that one";
+    const auto impact = run({"impact", "Fake.step"});
+    EXPECT_NE(impact.out.find("  overrides Port.step (src/port.ts:2): a call of that may run this "
+                              "one\n"),
+              std::string::npos)
+        << impact.out;
+    EXPECT_NE(impact.out.find("unexplained: "), std::string::npos) << impact.out;
+    EXPECT_EQ(impact.out.find("none found"), std::string::npos) << impact.out;
+    const auto json = run({"impact", "Fake.step", "--json"});
+    const auto doc = json.json();
+    const auto zero = doc.root().require("data").require("unexplained_uses").elements();
+    ASSERT_EQ(zero.size(), 1U) << json.out;
+    EXPECT_EQ(zero[0].require("through_overridden").as_int(), 1) << json.out;
+}
+
 TEST_F(CliAffected, AZeroNamesTheUsesNoEdgeExplains) {
     spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin.serve_all()\n");
     spit(repo() / "pkg/all.py", "def serve_all():\n    return 1\n");

@@ -68,6 +68,10 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (o.certain() && !takes_arguments(o.targets.front())) {
         o.demote(); // some overload this lookup did not see
     }
+    if (self_.language == "cpp" && facts_.refs.context[ref] == RefContext::type && o.certain() &&
+        at_ != extract::kNone && !cpp_leads(ref, o.targets.front())) {
+        o.demote();
+    }
     if (self_.language == "rust" && facts_.refs.guarded[ref] != 0) {
         o.demote(); // a macro decides what becomes of the name
     }
@@ -94,6 +98,10 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     const bool c = c_family(self_.language);
     if (c && cpp_unheard(consult(text))) {
         return Outcome::park(); // whatever the scopes and receivers say
+    }
+    if (self_.language == "cpp" && context == RefContext::type &&
+        !cpp_called(consult(text)).other) {
+        return Outcome::park(); // `detail` of `detail::f()`: a namespace, which is no use
     }
     if (c && refs.enclosing[ref] != extract::kNone &&
         facts_.defs.kind[refs.enclosing[ref]] == DefKind::macro) {

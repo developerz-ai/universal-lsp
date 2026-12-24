@@ -131,6 +131,12 @@ public:
     /// An `#if` around `offset` that does not hold `at` too decides whether it is read.
     bool conditional(FileId file, std::uint32_t offset, std::uint32_t at) const;
 
+    /// An alias in this unit gives a namespace the name.
+    bool names_space(Sid name) const;
+
+    /// `path` leads to `target` at `site`, and to nothing else.
+    bool leads_to(std::string_view path, SymRef target, Site site);
+
     /// `std` means the standard library's namespace at `site`, not one of its own.
     bool standard(Site site) { return standard(from(site)); }
 

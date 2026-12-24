@@ -370,6 +370,15 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   macro of the name that an `#if` may define, a statement inside `#if`, an include closure past
   `TranslationUnit::kMaxInclusions` — gives candidates, as does a bare name no
   included file shows.
+- **The type a C++ path leads through** is a use of it: `Store` of `Store::open()`, `Store::kMax`
+  and `int Store::size() {`, an enum's and an alias's too. A namespace is none, and where a class
+  and a namespace have the name, the class is certain only when the path leads to it
+  (`CppLookup::leads_to`).
+- **Namespaces a macro opens** (`resolve/cpp_opened.cpp`): a file is read without what its macros
+  stand for ([ADR 0029](../architecture/decisions/0029-macros-before-a-declaration-are-blanked.md)),
+  so what stands between `LIB_BEGIN` and `LIB_END` is filed as if in no namespace, and its
+  qualified name lacks `lib::`. The `#define` says which namespaces the macro opens
+  (`NamespaceAliases`), so `lib::f` finds the `f` behind a use of it, and no other `f`.
 - **C++ overloads** (`resolve/cpp_overloads.cpp`): of several functions, those
   that take as many arguments as the call passes stay, defaults and variadics
   counted (`CppArity`); one left is certain. Types are not compared: two that

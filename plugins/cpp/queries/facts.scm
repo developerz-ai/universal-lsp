@@ -21,6 +21,10 @@
   declarator: (parenthesized_declarator (identifier) @name)) @definition.function
 (preproc_include path: (_) @import.source) @import
 (type_identifier) @name @reference.type
+; `Store` of `Store::open()`, `Store::kMax` and `int Store::size() {`: the class, the enum
+; or the alias a path leads through. Of a namespace it is no use, which the resolver tells.
+((qualified_identifier scope: (namespace_identifier) @name @reference.type)
+  (#not-eq? @name "std"))
 ; Every other name of an expression: a macro, an enumerator, a variable, a function that
 ; is a value (`&f`, a table of callbacks). What declares a name, and what a parameter or
 ; a local variable is, the scope walk leaves out (analysis/src/extract/cpp_scopes.cpp);

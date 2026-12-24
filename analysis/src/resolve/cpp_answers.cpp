@@ -2,17 +2,60 @@
 // means one thing ten times, unless something between two uses declares it or
 // changes the scopes; the first lookup then serves them all.
 #include "cpp_lookup.hpp"
+#include "cpp_paths.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
 
 namespace ulsp::analysis::resolve {
 
+using extract::DefKind;
 using extract::RefContext;
 using extract::Span;
 
 bool Lookup::cpp_unheard(Sid name) const {
     return ws_.names.by_name(name).empty() && ws_.cpp_names.by_name(name).empty();
+}
+
+Workspace::CppCalled Lookup::cpp_called(Sid name) const {
+    const auto [at, first] = ws_.cpp_called.try_emplace(name);
+    auto& out = at->second;
+    if (first) {
+        const auto more = ws_.cpp_names.by_name(name); // aliases of namespaces come first
+        out.other = !more.empty() && more.back().kind != CppName::Kind::alias;
+        for (const auto& e : ws_.names.by_name(name)) {
+            ws_.candidates_examined.step();
+            if (e.family == self_.family) {
+                (e.kind == DefKind::module ? out.space : out.other) = true;
+            }
+            if (out.space && out.other) {
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+bool CppLookup::names_space(Sid name) const {
+    return std::ranges::any_of(ws_.cpp_names.by_name(name, CppName::Kind::alias),
+                               [&](const CppName& e) { return in_unit(e.file); });
+}
+
+bool CppLookup::leads_to(std::string_view path, SymRef target, Site site) {
+    const auto scopes = resolve_path(path, from(site));
+    return !scopes.uncertain && scopes.found.size() == 1 && !scopes.found.front().type.empty() &&
+           scopes.found.front().type.front() == target;
+}
+
+bool Lookup::cpp_leads(std::uint32_t ref, SymRef target) {
+    const auto& refs = facts_.refs;
+    const auto name = facts_.str(refs.name[ref]);
+    const auto sid = consult(name);
+    if (!cpp_called(sid).space && !cpp().names_space(sid)) {
+        return true;
+    }
+    const auto path = cpp_join(facts_.str(refs.receiver[ref]), name);
+    return cpp().leads_to(path, target, {.offset = at_, .enclosing = refs.enclosing[ref]});
 }
 
 /// A function whose body has no `using`, alias, `#if` or include: the scopes a

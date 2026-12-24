@@ -241,8 +241,9 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
                  const std::stop_token& stop, std::vector<Edit>& edits) {
     const DocView& own = *symbol.view;
     const FileFacts& facts = own.facts(stop);
-    const auto parameter = bare_name(symbol.local->meant().name);
-    Function function = function_named(facts, *symbol.local);
+    const Local& local = local_of(symbol);
+    const auto parameter = bare_name(local.meant().name);
+    Function function = function_named(facts, local);
     if (function.def == kNone) {
         return; // a closure's: nobody calls it by a name
     }
@@ -362,7 +363,7 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
         }
     }
     if (!unproven.empty()) {
-        refuse_local("rename of `" + std::string(symbol.local->meant().name) +
+        refuse_local("rename of `" + std::string(local.meant().name) +
                          "` refused: calls name the parameter, or hand on a table that may, and it "
                          "is not proven that they are of this function alone (" +
                          first_ten(unproven) + "); nothing was changed",

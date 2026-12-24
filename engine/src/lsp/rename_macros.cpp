@@ -1,6 +1,7 @@
 #include "lsp/rename_macros.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "lsp/rename_local.hpp"
 #include "lsp/type_imports.hpp"
 
 #include <algorithm>
@@ -58,7 +59,7 @@ Words text_of(std::string_view define, std::string_view name) {
 class Search {
 public:
     Search(Service& service, const Symbol& symbol, const std::stop_token& stop)
-        : service_(service), stop_(stop), own_(symbol.view), name_(symbol.local->meant().name),
+        : service_(service), stop_(stop), own_(symbol.view), name_(local_of(symbol).meant().name),
           ctx_(context_of(service, *symbol.view, stop)) {}
 
     std::vector<std::string> from(std::string_view code) {
@@ -152,7 +153,7 @@ std::vector<std::string> macros_naming(Service& service, const Symbol& symbol,
     if (language == nullptr || (language->id() != "c" && language->id() != "cpp")) {
         return {};
     }
-    const auto& local = *symbol.local;
+    const auto& local = local_of(symbol);
     const auto& scope = local.names->index().scopes()[local.meant().scope];
     return Search(service, symbol, stop)
         .from(std::string_view(symbol.view->text()).substr(scope.begin, scope.end - scope.begin));

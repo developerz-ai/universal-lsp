@@ -48,10 +48,10 @@ std::string of_the_indexed(const IndexSnapshot& snap, std::string said) {
 std::string spelled(const IndexSnapshot& snap, const indexer::NameUses& uses, std::size_t shown) {
     const std::size_t n = uses.unexplained.size();
     const std::size_t imports = uses.aliases.size();
-    const std::string aliases =
-        imports == 0 ? ""
-                     : std::to_string(imports) + (imports == 1 ? " import" : " imports") +
-                           " under another name: " + places(snap, uses.aliases, shown);
+    std::string aliases = imports == 0
+                              ? ""
+                              : std::to_string(imports) + (imports == 1 ? " import" : " imports") +
+                                    " under another name: " + places(snap, uses.aliases, shown);
     if (n != 0) {
         return (uses.more || !uses.complete ? "at least " : "") + std::to_string(n) +
                (n == 1 ? " use" : " uses") +

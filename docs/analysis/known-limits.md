@@ -199,6 +199,9 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   cut to the range without giving a different answer. They are kept with the version: the next
   range costs what it shows (`EngineSteps.ASecondRangeCostsNothingOfTheEmbeddedTextAroundIt`).
   A change makes a new version, which reads again; an embedded text is not parsed incrementally.
+- **An index killed while it resolves names starts resolving again.** What it had extracted is
+  kept ([cache.md](../engine/cache.md#before-the-first-checkpoint)); resolving and the first
+  checkpoint are a tenth of a cold index, on one thread, and have to fit into one run.
 
 ## Files that are not in the index
 

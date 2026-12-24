@@ -74,14 +74,24 @@ constexpr std::string_view unused = "unexplained: none found in the indexed file
 constexpr std::string_view spelled =
     "unexplained: none, but 1 string spells the name: pkg/names.py:1";
 
-/// `class Widget;` is all its users see of it.
+/// `class Widget;` is all its users see of it. Nobody calls a class: the answer counts the
+/// uses it has, and its next step lists them.
 TEST_F(EngineMcpZero, AClassThatIsOnlyDeclaredWhereItIsUsedHasItsUsers) {
-    for (const std::string_view handle : {"ui/widget.hpp:ui::Widget", "ui::Widget"}) {
-        const auto r = call("relations", R"({"handle":")" + std::string(handle) + "\"}");
-        EXPECT_FALSE(has(r, unused)) << r.text;
-        EXPECT_TRUE(has(r, "ui/keep.cpp:2")) << r.text;
-        EXPECT_TRUE(has(r, "ui/ahead.hpp:4")) << r.text;
+    for (const std::string handle : {"ui/widget.hpp:ui::Widget", "ui::Widget"}) {
+        const auto calls = call("relations", R"({"handle":")" + handle + "\"}");
+        EXPECT_TRUE(has(calls, "0 callers proven within 1 hop; 2 other uses (2 references)"))
+            << calls.text;
+        EXPECT_TRUE(has(calls, R"(next: relations {"handle":")" + handle +
+                                   R"(","direction":"references"})"))
+            << calls.text;
+        const auto uses =
+            call("relations", R"({"handle":")" + handle + R"(","direction":"references"})");
+        EXPECT_FALSE(has(uses, unused)) << uses.text;
+        EXPECT_TRUE(has(uses, "keep (ui/keep.cpp:2)")) << uses.text;
+        EXPECT_TRUE(has(uses, "draw (ui/ahead.hpp:4)")) << uses.text;
     }
+    // Used by nothing at all, it has no such step.
+    EXPECT_FALSE(has(call("relations", R"({"handle":"_idle"})"), R"("direction":"references")"));
 }
 
 TEST_F(EngineMcpZero, RelationsSaysWhatAZeroLeavesOpen) {

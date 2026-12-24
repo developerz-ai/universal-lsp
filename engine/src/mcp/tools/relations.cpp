@@ -324,12 +324,14 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         " within " + std::to_string(p.depth) + (p.depth == 1 ? " hop" : " hops");
     const std::string not_followed =
         heuristic == 0 ? "" : "+" + std::to_string(heuristic) + " uncertain not followed";
+    const std::string others =
+        zero && p.direction == "callers" ? other_uses(snap, start) : std::string();
     if (zero && claims_unused(p.direction)) {
         const std::string listed =
             reached.empty() ? "" : "+" + std::to_string(reached.size()) + " uncertain";
         f.summary = "0 " + p.direction + " proven" + hops +
                     (heuristic == 0 && listed.empty() ? "" : " (" + listed + not_followed + ")") +
-                    (p.direction == "callers" ? other_uses(snap, start) : "") + also;
+                    others + also;
     } else {
         f.summary = std::to_string(reached.size()) + " " + p.direction + hops + " (" +
                     std::to_string(reached.size() - uncertain) + " certain, " +
@@ -338,6 +340,9 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         f.summary += also;
     }
     f.body += render::other_matches(snap, p.spec, detail::lookup(snap, p.spec));
+    if (!others.empty()) { // a class has no callers: what does use it is one step away
+        f.next.push_back(env.call.without("cursor").with("direction", render::quote("references")));
+    }
     if (heuristic != 0 || (guessing && !far)) {
         f.next.push_back(env.call.without("cursor").with("allow_heuristic", "true"));
     }

@@ -153,15 +153,15 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
         }
     }
     out.others = others.size();
-    std::set<std::string_view> receivers;
+    std::set<WrittenWay> ways;
     const auto& refs = facts_->refs;
     for (const auto i : references(subject.name)) {
         if (refs.enclosing[i] == scope && refs.keyword_owner(i) == nullptr &&
             refs.context[i] != RefContext::import) {
-            receivers.insert(facts_->str(refs.receiver[i]));
+            ways.insert(written_way(*facts_, i, out.guessed || subject.crowded));
         }
     }
-    out.receivers = receivers.size();
+    out.ways = ways.size();
     return out;
 }
 
@@ -256,14 +256,13 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
         return NameVerdict::known;
     }
     if ((scope.along || scope.again) && scope.others == 0 &&
-        (refs.receiver[ref].length == 0 || scope.receivers <= 1)) {
+        (refs.receiver[ref].length == 0 || scope.ways <= 1)) {
         return scope.again ? NameVerdict::again : NameVerdict::along;
     }
-    if (scope.others != 0 && scope.others >= scope.receivers) {
+    // A guess explains nothing: neither the one a type hint made, nor all of those a call may
+    // mean by its kind (JavaScript's field may hold the function).
+    if (scope.others != 0 && scope.others >= scope.ways) {
         return NameVerdict::explained;
-    }
-    if (scope.guessed && refs.receiver[ref].length != 0) {
-        return NameVerdict::explained; // the guesses are every member it may mean
     }
     if (excludes(receiver_type(ref), subject)) {
         return NameVerdict::explained;
@@ -382,7 +381,7 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
                 return SiteMeaning::other;
             }
         }
-        if (import || (certain && reach(subject, refs.enclosing[*ref]).receivers <= 1)) {
+        if (import || (certain && reach(subject, refs.enclosing[*ref]).ways <= 1)) {
             return SiteMeaning::listed;
         }
         if (const auto type = receiver_type(*ref); !type.empty() && subject.member) {

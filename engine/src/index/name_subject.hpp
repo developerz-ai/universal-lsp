@@ -15,6 +15,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -89,6 +90,19 @@ private:
 struct NameSubject {
     NameSubject(const IndexSnapshot& snap, std::uint32_t node, NamesakeLists& lists,
                 SymbolParts& parts);
+/// How a reference is written: its receiver, that one's type, and which reference it is
+/// where neither tells it from another.
+using WrittenWay = std::tuple<std::string_view, std::string_view, std::uint32_t>;
+
+/// An edge speaks for a scope, and for all it writes one way. `apart`: the scope may write
+/// the name where no edge says so (NameSubject::crowded, a guess), so a receiver of another
+/// type is another way, and so is each expression of none: `make().run(); it.get().run()`.
+WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart);
+
+/// So many definitions have the name that a reference whose receiver nothing tells is not
+/// listed as a candidate of any (resolve::kCandidateCap): no edge says it is there.
+bool crowded_name(const IndexSnapshot& snap, std::string_view name);
+
 
     /// The other symbols of this name in its languages.
     auto namesakes() const {
@@ -116,6 +130,7 @@ struct NameSubject {
     bool member = false;
     /// A constant or type declared in a type: reached both ways.
     bool nested = false;
+    bool crowded = false;             // crowded_name()
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
     /// Lua's `local run`: a name in scope, and the member of nothing.

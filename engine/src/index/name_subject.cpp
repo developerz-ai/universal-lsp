@@ -1,5 +1,6 @@
 #include "index/name_subject.hpp"
 
+#include "analysis/resolve/types.hpp"
 #include "engine/index/queries.hpp"
 #include "index/workspace_words.hpp"
 
@@ -43,6 +44,16 @@ bool enforces_private(std::string_view language) {
 }
 
 namespace {
+
+WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {
+    const auto receiver = facts.str(facts.refs.receiver[ref]);
+    const auto type = apart ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
+    return {receiver, type, apart && type.empty() && receiver == "?" ? ref + 1 : 0};
+}
+
+bool crowded_name(const IndexSnapshot& snap, std::string_view name) {
+    return snap.exact(name).size() > analysis::resolve::kCandidateCap;
+}
 
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
@@ -91,6 +102,7 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     nested = !member && !owner.empty();
     type = names_type(kind);
     if (!member && owner.empty() && owner_part(t.qualified_name(row)) != std::string_view{} &&
+    crowded = crowded_name(snap, name);
         t.parent[row] == analysis::index::SymbolTable::kNoRow) {
         nested = true; // Lua `function M.run()`, JavaScript `exports.run = ...`
         owner = std::string(owner_part(t.qualified_name(row)));

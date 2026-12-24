@@ -129,11 +129,11 @@ private:
 
     struct Reach {
         bool subject = false;
-        bool along = false;   // the subject by another definition (NameVerdict::along)
-        bool again = false;   // a definition that may be the subject's
-        bool guessed = false; // candidate edges, none to the subject
-        std::size_t others = 0;
-        std::size_t receivers = 0;
+        bool along = false;     // the subject by another definition (NameVerdict::along)
+        bool again = false;     // a definition that may be the subject's
+        bool guessed = false;   // edges to others that are not certain
+        std::size_t others = 0; // by certain edges
+        std::size_t ways = 0;   // written_way() of its references
     };
 
     void extract();

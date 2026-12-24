@@ -27,5 +27,6 @@
 
 ; RSpec / minitest-spec groups and examples.
 (call
-  method: (identifier) @context (#any-of? @context "describe" "context" "it" "specify" "test")
+  method: (identifier) @context (#any-of? @context "describe" "context" "it" "specify" "test"
+    "should")
   arguments: (argument_list . [(string) (constant) (scope_resolution)] @name)) @item

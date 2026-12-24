@@ -139,6 +139,19 @@ TEST_F(CliAffectedWhole, AMethodInATestLeadsToWhoNamesItsClass) {
     }
 }
 
+// `should 'shut' do` is a test of shoulda's, and its file no fixture that others may use.
+TEST_F(CliAffectedWhole, AFileOfShouldaTestsIsATestFile) {
+    const Files files{{"app/till.rb", "class Till\n  def shut = 1\nend\n"},
+                      {"test/till_test.rb",
+                       "class TillTest < ActiveSupport::TestCase\n  context '#shut' do\n"
+                       "    should 'shut' do\n      assert Till.new.shut\n    end\n"
+                       "  end\nend\n"},
+                      {"test/other_test.rb", "class OtherTest < ActiveSupport::TestCase\n"
+                                             "  should 'add' do\n    assert 1 + 1\n  end\nend\n"}};
+    expect_whole(affected(files, "app/till.rb"), "test/till_test.rb\n");
+    expect_whole(run({"affected", "test/till_test.rb"}), "test/till_test.rb\n");
+}
+
 TEST_F(CliAffectedWhole, AFunctionOfATestFileLeadsToTheTestsThatWriteItsName) {
     const Files files{{"tests/test_make.py", "def make():\n    return 1\n\n\n"
                                              "def test_make():\n    assert make()\n"},

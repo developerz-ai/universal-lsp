@@ -61,7 +61,8 @@ endfunction()
 function(ulsp_add_test name)
     # ISOLATED "<why>": a process for each test there too. For a suite that sets what the whole
     # process has (its environment, umask, directory, limits, signals), or tests a fresh process.
-    # Proof that the others need none: `bun run scripts/ctest.ts --preset dev --shuffle 3`.
+    # Proof that the others need none: `bun run scripts/ctest.ts --preset dev --shuffle 3`. For
+    # one that asks for its process's peak memory: scripts/lint/peak-memory.ts, as no order tells.
     # LABELS adds to "unit" — e.g. `concurrency`, the suites the tsan lane runs.
     # PROCESSORS n: the suite saturates n cores itself (a pool sized to every
     # core), so ctest counts n of its `-j` slots for it. On a 4-core CI runner

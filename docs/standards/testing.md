@@ -52,6 +52,8 @@ labels and `-R` select as they always did, and a plain `ctest` still gives each 
   neighbour left something behind, or that the test fails now and then.
 - A suite that sets what the whole process has (environment, umask, directory, limits, signals),
   or tests a fresh process, takes `ISOLATED "<why>"` in `ulsp_add_test`: a process for each test.
+  So does one that asks for the most memory its process has held, which a neighbour raises: that
+  test would pass whatever its own work took (guard: `scripts/lint/peak-memory.ts`).
 - `bun run scripts/ctest.ts --preset dev --shuffle 3` proves the others: every suite whole in one
   process, in three other orders. `bin/check --deep` runs it before a release.
 - What a suite sets up for its tests (`SetUpTestSuite`, a function's static) is made once per

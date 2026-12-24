@@ -16,16 +16,6 @@ namespace {
 using analysis::extract::Span;
 using analysis::parse::LocalNames;
 
-/// The variable that `symbol` is.
-const Local& local_of(const Symbol& symbol) {
-    if (!symbol.local) {
-        throw core::InvariantError("lsp::rename_local",
-                                   "'" + symbol.name + "' is no local variable",
-                                   "rename it through the index (lsp/rename.cpp)");
-    }
-    return *symbol.local;
-}
-
 /// A use of the text before the edits, found in the text after them.
 struct Moved {
     std::uint32_t before = 0;
@@ -57,6 +47,15 @@ bool key_of_a_member(Owners& owners, const DocView& view, const LocalNames::Name
 }
 
 } // namespace
+
+const Local& local_of(const Symbol& symbol) {
+    if (!symbol.local) {
+        throw core::InvariantError("lsp::rename_local",
+                                   "'" + symbol.name + "' is no local variable",
+                                   "rename it through the index (lsp/rename.cpp)");
+    }
+    return *symbol.local;
+}
 
 void refuse_local(std::string problem, std::string fix) {
     throw rpc::RpcError(rpc::ErrorCode::request_failed, "lsp rename", std::move(problem),

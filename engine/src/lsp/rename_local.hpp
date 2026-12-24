@@ -20,6 +20,9 @@ struct Edit {
     std::string replacement;
 };
 
+/// The variable that `symbol` is. Throws `InvariantError` for one that is none.
+const Local& local_of(const Symbol& symbol);
+
 [[noreturn]] void refuse_local(std::string problem, std::string fix);
 
 /// `uri:line` of a place, 1-based.

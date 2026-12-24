@@ -338,6 +338,7 @@ add_library(ulsp_index
     src/index/query_edge.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
+    src/index/scan_progress.cpp
     src/index/scip_import.cpp
     src/index/site_meanings.cpp
     src/index/structural.cpp
@@ -373,8 +374,8 @@ add_library(ulsp_index
     src/lsp/type_imports_jvm.cpp
     src/lsp/references.cpp
     src/lsp/rename.cpp
-    src/lsp/rename_local.cpp
     src/lsp/rename_labels.cpp
+    src/lsp/rename_local.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
     src/lsp/syntax.cpp

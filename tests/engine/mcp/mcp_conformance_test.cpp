@@ -138,6 +138,20 @@ TEST_F(EngineMcpConformance, APassedDeadlineAnswersPartialWithRetryAfter) {
     }
 }
 
+// It blamed the file with the definition, and its advice was to leave that one out.
+TEST_F(EngineMcpConformance, ARenameWithoutTimeSaysThatTheSearchTookIt) {
+    start(true, std::chrono::milliseconds{0});
+    for (const std::string more : {"", R"(,"apply":true)", R"(,"allow_heuristic":true)"}) {
+        const auto r =
+            call("rename", R"({"handle":"parseConfig","new_name":"readConfig")" + more + "}");
+        EXPECT_FALSE(r.is_error) << r.text;
+        EXPECT_NE(r.text.find("took all the time of this answer"), std::string::npos) << r.text;
+        EXPECT_NE(r.text.find("ask again"), std::string::npos) << r.text;
+        EXPECT_EQ(ulsp::test::slurp(repo() / "src/config.ts").find("readConfig"),
+                  std::string::npos);
+    }
+}
+
 // A path search the deadline cut before it found or ruled out a route is
 // `partial`, never `not_found`: with guesses allowed and the best route over
 // max_hops, a shorter guessed one may be a walk away (PR #288 review).

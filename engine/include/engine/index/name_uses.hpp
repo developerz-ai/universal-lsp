@@ -40,6 +40,8 @@
 
 namespace ulsp::indexer {
 
+class ScanProgress;
+
 struct NameUse {
     std::uint32_t file = 0; // index into IndexSnapshot::files()
     std::uint32_t begin = 0;
@@ -113,6 +115,9 @@ struct NameScan {
     /// of it breaks the code. A module opened in thousands of files has as many for each of
     /// its definitions asked about, so who does not read it does not ask.
     bool again = false;
+    /// What earlier scans judged, and where this one adds what it does (scan_progress.hpp).
+    /// Asked for one symbol, without `most_parsed`. Null: nobody asks again.
+    ScanProgress* progress = nullptr;
 };
 
 /// The unexplained uses of the symbols `nodes` (dense; a C/C++ function's

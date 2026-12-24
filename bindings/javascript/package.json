@@ -2,6 +2,10 @@
   "name": "graph-lite",
   "version": "0.2.1",
   "description": "Bun wrapper over the graph-lite C ABI (bun:ffi, no compiled addon)",
+  "author": {
+    "name": "developerz.ai",
+    "url": "https://www.developerz.ai"
+  },
   "license": "MIT",
   "type": "module",
   "module": "src/index.ts",

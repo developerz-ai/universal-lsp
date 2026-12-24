@@ -1,5 +1,7 @@
 # Contributing
 
+Maintained by [developerz.ai](https://www.developerz.ai).
+
 This repo is **AI-first**: agents write essentially all of the code, humans review
 and steer. Everything below optimises for that — which also makes it a pleasant
 repo for a human, because the same things matter (exact commands, fast feedback,

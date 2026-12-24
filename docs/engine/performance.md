@@ -943,8 +943,10 @@ every 10 ms of processor time, at a delay of 100 ms.
 ## Measured: the memory of who writes a member, and a command of its own (2026-12-24)
 
 What answers have learned since c3525a72 (who writes a member, what may override a method, 16,000
-more edges on django) took `live_anon_mb_per_mloc` from 146 to 155.7, past its target of 150. The live heap of the committer, by what
-holds it: a sample of one allocation in 8 KiB at the `live_anon` reading, good to 0.1 MB.
+more edges on django) took `live_anon_mb_per_mloc` from 146 to 155.7, past its target of 150. The live
+heap of the committer, by what holds it: a sample of one allocation in 8 KiB at the `live_anon`
+reading, good to 0.1 MB. "Before" is a build two commits short of c3525a72, which reads what every
+run of perf.yml read until then, 71.7 to 71.9 MB.
 
 | django, MB of live heap                         | before | with the new answers |   now |
 | ----------------------------------------------- | -----: | -------------------: | ----: |
@@ -968,10 +970,11 @@ runs of one binary, so it says nothing), and so are 800 answers about 200 symbol
 the processor time it took (12.56 s before, 12.63 s now, the median of five in turn), and so does a
 save.
 
-A command of its own, `ulsp relations Searcher` on ripgrep, took 15 ms before an answer told what
-else may use a name that has proven callers, then 79 ms, now 47. The import of a name in a file whose
-use of it the answer lists is told by that use and parsed for no more, and Rust's scope query, 14 ms
-to compile, waits until a place needs it. What is left is
+A command of its own, `ulsp relations Searcher` on ripgrep, took 78 ms, now 44 (`perf` preset, the
+middle of three medians of 15 in turn). A `release` build took 11 before an answer told what else may
+use a name that has proven callers, and 64 after. The import of a name in a file whose use of it the
+answer lists is told by that use and parsed for no more, and Rust's scope query, 14 ms to compile,
+waits until a place needs it. What is left is
 [on the limits page](../analysis/known-limits.md#speed).
 
 Guards: `FactsCodec.ASurfaceKeepsTheTextItNamesAndNoOther`, `ShortList`, `AnImportOfTheName`,

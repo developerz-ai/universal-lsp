@@ -353,8 +353,8 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 - **A command of its own parses each file that writes the name in a comment.** The facts of a file
   are about its code; that a word stands in a comment only a parse tells. The daemon parses such a
   file once and keeps what it learned, `ulsp relations` starts anew each time: for `Searcher` of
-  ripgrep 47 ms, 32 of them the parses of seven files, against 15 ms before it looked beside proven
-  callers. To know it without a parse the facts would need where a file's comments are, which is
+  ripgrep some 45 ms, 32 of them the parses of seven files; before it looked beside proven callers it
+  took a quarter of that. To know it without a parse the facts would need where a file's comments are, which is
   another cache format.
 - **Rust: `use {a::{B}};` binds no name in the facts** (`plugins/rust/queries/facts.scm` has the
   braces after a path, not those before one). Where a certain edge from the file reaches `B`, the

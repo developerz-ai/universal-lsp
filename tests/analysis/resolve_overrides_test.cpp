@@ -1,10 +1,11 @@
 // Which method a method overrides or implements (resolve/overrides.hpp): certain where the
 // language's own rule is met, `heuristic` where the types are not told apart, and nothing
 // where there is no override at all.
-#include "project.hpp"
+#include "override_edges.hpp"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <map>
 #include <sstream>
@@ -15,49 +16,12 @@
 namespace {
 
 using namespace ulsp::analysis;
-using Files = std::map<std::string, std::string>;
-
-std::string edges_of(const Files& files) {
-    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
-    test::load(g, files);
-    return test::reference_edges(g);
-}
-
-/// The overrides in `edges`, "Fake.step>Port.step" each and "?" behind a guess, in order.
-std::string overrides(const std::string& edges) {
-    std::string out;
-    std::istringstream lines(edges);
-    const auto name = [](std::string_view end) { return end.substr(end.find(':') + 1); };
-    for (std::string line; std::getline(lines, line);) {
-        const auto kind = line.find(" -overrides[");
-        if (kind == std::string::npos) {
-            continue;
-        }
-        const auto arrow = line.find("]-> ", kind);
-        out += out.empty() ? "" : " ";
-        out += name(std::string_view(line).substr(0, kind));
-        out += ">";
-        out += name(std::string_view(line).substr(arrow + 4));
-        out += line.find("[resolved]", kind) == kind + 11 ? "" : "?";
-    }
-    return out;
-}
-
-struct Case {
-    std::string why;
-    Files files;
-    std::string wanted;
-};
-
-void expect(const std::vector<Case>& cases) {
-    for (const auto& [why, files, wanted] : cases) {
-        const auto edges = edges_of(files);
-        EXPECT_EQ(overrides(edges), wanted) << why << "\n" << edges;
-    }
-}
+using test::edges_of;
+using test::Files;
+using test::overrides;
 
 TEST(Overrides, AMethodOfAProvenBaseInEveryLanguage) {
-    expect({
+    test::expect_overrides({
         {"python",
          {{"port.py", "class Port:\n    def step(self): ...\n    def stop(self): ...\n"},
           {"fake.py", "from port import Port\nclass Fake(Port):\n    def step(self): ...\n"}},
@@ -116,7 +80,7 @@ TEST(Overrides, AMethodOfAProvenBaseInEveryLanguage) {
 
 // The nearest one on each way up; what is above that, that one overrides.
 TEST(Overrides, TheNearestOnEachWayUp) {
-    expect({
+    test::expect_overrides({
         {"a chain",
          {{"a.py", "class A:\n    def f(self): ...\nclass B(A):\n    def f(self): ...\n"
                    "class C(B):\n    pass\nclass D(C):\n    def f(self): ...\n"}},
@@ -137,7 +101,7 @@ TEST(Overrides, TheNearestOnEachWayUp) {
 }
 
 TEST(Overrides, OverloadsAreToldApartByWhatTheyTake) {
-    expect({
+    test::expect_overrides({
         {"java",
          {{"A.java", "class A { void f(int n) {} void f(String s) {} void f() {} }\n"
                      "class B extends A { void f(String t) {} void f(long n) {} }\n"
@@ -164,7 +128,7 @@ TEST(Overrides, OverloadsAreToldApartByWhatTheyTake) {
 TEST(Overrides, ATypeParameterIsAGuessUnlessOneMethodCanBeMeant) {
     const std::string java = "interface Repo<T> { void save(T item); }\nclass User {}\n"
                              "class Users implements Repo<User> { ";
-    expect({
+    test::expect_overrides({
         {"java", {{"A.java", java + "public void save(User u) {} }\n"}}, "Users.save>Repo.save?"},
         {"java, said",
          {{"A.java", java + "@Override public void save(User u) {} }\n"}},
@@ -199,11 +163,12 @@ TEST(Overrides, TypesAreThoseEachFileNames) {
                                          ".Item;\nclass Fake implements Port {\n"
                                          "  public void put(Item i) {}\n}\n"}};
     };
-    expect({{"the same", files("a"), "Fake.put>Port.put"}, {"another", files("b"), ""}});
+    test::expect_overrides(
+        {{"the same", files("a"), "Fake.put>Port.put"}, {"another", files("b"), ""}});
 }
 
 TEST(Overrides, WhatIsNoOverride) {
-    expect({
+    test::expect_overrides({
         {"duck typing",
          {{"a.py", "class Port:\n    def step(self): ...\n"
                    "class Duck:\n    def step(self): ...\n"}},
@@ -255,7 +220,7 @@ TEST(Overrides, WhatIsNoOverride) {
 }
 
 TEST(Overrides, APartOfAPartialClassIsAGuess) {
-    expect({
+    test::expect_overrides({
         {"the other part names the base",
          {{"Port.cs", "interface IPort { void Step(); }\n"},
           {"Fake.cs", "partial class Fake : IPort { }\n"},
@@ -281,14 +246,14 @@ TEST(Overrides, APartOfAPartialClassIsAGuess) {
 
 // `extension Fake: Port` has what Fake promised.
 TEST(Overrides, ASwiftExtensionImplementsAProtocol) {
-    expect({{"in the extension",
-             {{"a.swift", "protocol Port {\n    func step()\n}\nclass Fake {}\n"
-                          "extension Fake: Port {\n    func step() {}\n}\n"}},
-             "Fake.step>Port.step"}});
+    test::expect_overrides({{"in the extension",
+                             {{"a.swift", "protocol Port {\n    func step()\n}\nclass Fake {}\n"
+                                          "extension Fake: Port {\n    func step() {}\n}\n"}},
+                             "Fake.step>Port.step"}});
 }
 
 TEST(Overrides, RubyAsksItsAncestors) {
-    expect({
+    test::expect_overrides({
         {"a module it includes",
          {{"a.rb", "module Loud\n  def step; end\nend\nclass Port\n"
                    "  def step; end\nend\nclass Fake < Port\n"
@@ -350,67 +315,6 @@ TEST(Overrides, WhatSuperCertainlyCallsIsCertainlyOverridden) {
         }
         EXPECT_GE(found, certain) << edges;
     }
-}
-
-// ---- Go
-
-const std::string kPort =
-    "package port\n\nimport \"io\"\n\ntype Item struct{}\n\ntype Port interface {\n"
-    "\tStep(n int, i Item) error\n\tTo(w io.Writer)\n}\n";
-
-std::string go_fake(const std::string& methods) {
-    return "package fake\n\nimport (\n\t\"io\"\n\tstore \"example.com/m/port\"\n)\n\n"
-           "type Item struct{}\ntype Fake struct{}\n\nvar _ io.Writer\nvar _ store.Item\n\n" +
-           methods;
-}
-
-std::string go(const std::string& methods) {
-    return overrides(edges_of({{"go.mod", "module example.com/m\n"},
-                               {"port/port.go", kPort},
-                               {"fake/fake.go", go_fake(methods)}}));
-}
-
-TEST(Overrides, GoNeedsEveryMethodWithTheSameTypes) {
-    const std::string to = "func (f *Fake) To(out io.Writer) {}\n";
-    EXPECT_EQ(go("func (f *Fake) Step(a int, b store.Item) error { return nil }\n" + to),
-              "Fake.Step>Port.Step Fake.To>Port.To");
-    EXPECT_EQ(go("func (f *Fake) Step(a int, b store.Item) error { return nil }\n"), "");
-    EXPECT_EQ(go("func (f *Fake) Step(a int) error { return nil }\n" + to), "");
-    EXPECT_EQ(go("func (f *Fake) Step(a int, b store.Item) {}\n" + to), "");
-    EXPECT_EQ(go("func (f *Fake) Step(a string, b store.Item) error { return nil }\n" + to), "");
-    // Its own Item, which an alias may make the other one.
-    EXPECT_EQ(go("func (f *Fake) Step(a int, b Item) error { return nil }\n" + to),
-              "Fake.Step>Port.Step? Fake.To>Port.To?");
-}
-
-TEST(Overrides, GoReadsWhatIsEmbedded) {
-    const std::string ports = "package p\n\ntype A interface {\n\tF()\n}\n\ntype B interface {\n"
-                              "\tA\n\tG()\n}\n\n";
-    expect({
-        {"in the interface",
-         {{"go.mod", "module m\n"},
-          {"a.go", ports + "type T struct{}\n\nfunc (t T) F() {}\nfunc (t T) G() {}\n"}},
-         "T.F>A.F T.G>B.G"},
-        {"one is missing",
-         {{"go.mod", "module m\n"}, {"a.go", ports + "type T struct{}\n\nfunc (t T) G() {}\n"}},
-         ""},
-        {"in the type",
-         {{"go.mod", "module m\n"},
-          {"a.go",
-           ports + "type Base struct{}\n\nfunc (b Base) F() {}\n\ntype T struct {\n\tBase\n}\n\n"
-                   "func (t T) G() {}\n"}},
-         "Base.F>A.F T.G>B.G"},
-        {"what a library asks for is not known",
-         {{"go.mod", "module m\n"},
-          {"a.go", "package p\n\nimport \"fmt\"\n\ntype A interface {\n\tfmt.Stringer\n\tF()\n}\n\n"
-                   "type T struct{}\n\nfunc (t T) F() {}\n"}},
-         "T.F>A.F?"},
-        {"each package has its own small ones",
-         {{"go.mod", "module m\n"},
-          {"p/a.go", "package p\n\ntype A interface {\n\tf()\n}\n"},
-          {"q/b.go", "package q\n\ntype T struct{}\n\nfunc (t T) f() {}\n"}},
-         ""},
-    });
 }
 
 // ---- how much, and what a save changes

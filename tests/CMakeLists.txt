@@ -5,19 +5,60 @@
 #   tests/plugins/     per-language golden-file tests: feed a plugin a sample file,
 #                      assert the scope tree / highlights / diagnostics match.
 
-# Helpers any suite may use (tests/support). Compiled once, here, so a platform header one
-# needs reaches no suite.
-add_library(ulsp_test_support STATIC support/steps.cpp support/waits.cpp)
-target_include_directories(ulsp_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
-target_link_libraries(ulsp_test_support PRIVATE ulsp_warnings ulsp_sanitizers)
-# What each suite's run cost in CPU, for the per-test budget (support/cpu_record.cpp).
-# An object library: its objects are linked into every suite whether or not one
-# names a symbol of it, so the recorder registers itself in each. gtest's headers
-# only: its symbols come from whichever gtest the suite links (GTEST_MAIN).
-add_library(ulsp_test_cpu_record OBJECT support/cpu_record.cpp)
-target_include_directories(ulsp_test_cpu_record SYSTEM PRIVATE
-    $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
-target_link_libraries(ulsp_test_cpu_record PRIVATE ulsp_warnings ulsp_sanitizers)
+# Says which STL ABI a library's code has. `release`: that of a release, in a debug build too
+# (_ITERATOR_DEBUG_LEVEL=0). `default`: what the build's own flags make it. They differ with
+# Microsoft's STL alone, whose linker refuses a program with objects of both. The name is said on
+# every system, and CMake refuses that program as it generates: a mix fails on Linux too. Nothing
+# else may define what decides the ABI. Guard: scripts/lint/stl-abi.ts.
+function(ulsp_stl_abi target abi)
+    set_target_properties(${target} PROPERTIES INTERFACE_ULSP_STL_ABI ${abi})
+    set_property(TARGET ${target} APPEND PROPERTY COMPATIBLE_INTERFACE_STRING ULSP_STL_ABI)
+    if(abi STREQUAL "release" AND ULSP_ALLOC_PROBE_RELEASE_STL)
+        target_compile_definitions(${target} PUBLIC _ITERATOR_DEBUG_LEVEL=0)
+    endif()
+endfunction()
+
+# What every suite links beside `ARGN`, its own libraries, in the STL ABI of its gtest; made when
+# the first suite of that ABI asks.
+#   ulsp_test_support: helpers any suite may use (tests/support), whatever its subsystem. Compiled
+#     apart, so a platform header one needs reaches no suite.
+#   ulsp_test_record: which test of a process runs, how it ended and what it cost, for
+#     scripts/ctest.ts (support/test_record.cpp). An object library: its objects are linked into
+#     every suite whether or not one names a symbol of it, so the recorder registers itself in
+#     each. gtest's headers only: its symbols come from the gtest the suite links.
+function(ulsp_test_objects out gtest_main)
+    get_target_property(abi ${gtest_main} INTERFACE_ULSP_STL_ABI)
+    if(NOT abi)
+        set(abi default)
+    endif()
+    # CMake compares the ABIs that are said. A library that says none has the default one.
+    if(NOT abi STREQUAL "default")
+        foreach(library ${ARGN})
+            get_target_property(type ${library} TYPE)
+            get_target_property(said ${library} INTERFACE_ULSP_STL_ABI)
+            if(NOT said AND NOT type STREQUAL "INTERFACE_LIBRARY")
+                message(FATAL_ERROR "a suite with ${gtest_main} has the '${abi}' STL ABI, and links "
+                    "${library}, which says none. Fix: ulsp_stl_abi(${library} ${abi}), or the "
+                    "default gtest for the suite.")
+            endif()
+        endforeach()
+    endif()
+    set(support ulsp_test_support_${abi})
+    set(record ulsp_test_record_${abi})
+    if(NOT TARGET ${record})
+        set(dir "${PROJECT_SOURCE_DIR}/tests/support")
+        add_library(${support} STATIC "${dir}/steps.cpp" "${dir}/waits.cpp")
+        target_include_directories(${support} PUBLIC "${dir}")
+        add_library(${record} OBJECT "${dir}/test_record.cpp")
+        target_include_directories(${record} SYSTEM PRIVATE
+            $<TARGET_PROPERTY:GTest::gtest,INTERFACE_INCLUDE_DIRECTORIES>)
+        foreach(target ${support} ${record})
+            target_link_libraries(${target} PRIVATE ulsp_warnings ulsp_sanitizers)
+            ulsp_stl_abi(${target} ${abi})
+        endforeach()
+    endif()
+    set(${out} ${support} ${record} PARENT_SCOPE)
+endfunction()
 
 # The precompiled header of a suite that links `link`: a target of its own, one per layer,
 # made when the first suite asks. gtest.h and the headers of the layer the suites test are
@@ -53,7 +94,16 @@ endfunction()
 
 # One helper so every suite is registered with CTest the same way. A suite added
 # by hand is a suite that eventually stops being run.
+#
+# CTest lists every test by itself, and `ctest` runs each in a process of its own. The gate, CI
+# and bin/dev run that same list through scripts/ctest.ts, which puts neighbours of one suite in
+# one process: 1,235 tests of the resolver compile their languages' queries a few times, not
+# 1,235 times. So a test leaves the process as it found it.
 function(ulsp_add_test name)
+    # ISOLATED "<why>": a process for each test there too. For a suite that sets what the whole
+    # process has (its environment, umask, directory, limits, signals), or tests a fresh process.
+    # Proof that the others need none: `bun run scripts/ctest.ts --preset dev --shuffle 3`. For
+    # one that asks for its process's peak memory: scripts/lint/peak-memory.ts, as no order tells.
     # LABELS adds to "unit" — e.g. `concurrency`, the suites the tsan lane runs.
     # PROCESSORS n: the suite saturates n cores itself (a pool sized to every
     # core), so ctest counts n of its `-j` slots for it. On a 4-core CI runner
@@ -62,7 +112,13 @@ function(ulsp_add_test name)
     # a library: every language, every plugin. Its tests are listed when it is linked, so it
     # links again when a library changes, shared or not; a new language would have no test.
     # Guard: scripts/lint/listed-cases.ts.
-    cmake_parse_arguments(T "LISTED_CASES" "PROCESSORS;GTEST_MAIN" "SOURCES;LINK;LABELS" ${ARGN})
+    cmake_parse_arguments(T "LISTED_CASES" "PROCESSORS;GTEST_MAIN;ISOLATED" "SOURCES;LINK;LABELS"
+        ${ARGN})
+    if(T_ISOLATED)
+        list(APPEND T_LABELS isolated)
+    elseif("ISOLATED" IN_LIST ARGN)
+        message(FATAL_ERROR "${name}: ISOLATED needs its reason")
+    endif()
     set(processors)
     if(T_PROCESSORS)
         set(processors PROCESSORS ${T_PROCESSORS})
@@ -74,9 +130,9 @@ function(ulsp_add_test name)
     if(WIN32) # narrow strings are UTF-8, as in the programs that ship (cli/, daemon/)
         target_sources(${name} PRIVATE "${PROJECT_SOURCE_DIR}/cmake/Utf8.manifest")
     endif()
-    # ulsp_test_support: helpers every suite may use, whatever its subsystem.
-    target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ulsp_test_support
-        ulsp_test_cpu_record ulsp_warnings ulsp_sanitizers)
+    ulsp_test_objects(objects ${T_GTEST_MAIN} ${T_LINK})
+    target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ${objects} ulsp_warnings
+        ulsp_sanitizers)
     if(ULSP_PRECOMPILE)
         ulsp_test_pch(pch "${T_GTEST_MAIN}" "${T_LINK}")
         target_precompile_headers(${name} REUSE_FROM ${pch})
@@ -93,9 +149,7 @@ function(ulsp_add_test name)
         # Prefix ctest names with the suite name (graph_lite_store_test.Store…)
         # so scoped runs select by the subsystem prefixes in scripts/lib/affected.ts.
         TEST_PREFIX "${name}."
-        # Where each test's CPU is recorded (support/cpu_record.cpp, scripts/lib/ctest-cpu.ts).
         PROPERTIES LABELS "unit" ${processors}
-            ENVIRONMENT "ULSP_TEST_CPU_DIR=${CMAKE_BINARY_DIR}/Testing/cpu/${name}"
         DISCOVERY_TIMEOUT 30)
     if(T_LABELS)
         # gtest_discover_tests passes PROPERTIES through a command line that

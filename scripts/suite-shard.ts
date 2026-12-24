@@ -18,12 +18,14 @@ import { Glob } from 'bun';
 
 import { buildGraph, defaultOutputs, objectsOf, targetOf } from './lib/build-graph.ts';
 import { cli, usageExit } from './lib/cli.ts';
-import { attach, run } from './lib/cmd.ts';
+import { attach } from './lib/cmd.ts';
+import { CtestListError, ctestList, listedTests } from './lib/ctest-list.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import {
+  COSTS,
+  costLane,
   discoveredTargets,
-  listedTests,
   listingProblems,
   parseCosts,
   parseShard,
@@ -41,13 +43,6 @@ import { lockTree } from './lib/tree-lock.ts';
 
 const USAGE =
   'bun run scripts/suite-shard.ts build|test <dev|asan> <index>/<total> [--platform] [--keep-going] | plan <dev|asan> <total> [--platform]';
-const COSTS = 'scripts/lib/suite-costs.json';
-
-/** Whose measured times balance the shards: a suite's differ by tree and by OS. */
-const lane = (tree: ShardedTree) =>
-  tree === 'asan'
-    ? 'asan'
-    : ({ darwin: 'macos', win32: 'windows' }[process.platform as string] ?? 'dev');
 
 interface Plan {
   groups: string[][];
@@ -68,7 +63,8 @@ async function planned(tree: ShardedTree, total: number, platform: boolean): Pro
   const graph = buildGraph(await Bun.file(`${root}/build.ninja`).text());
   const outputs = defaultOutputs(graph);
   const table = (await Bun.file(`${REPO_ROOT}/${COSTS}`).json()) as Record<string, unknown>;
-  const costs = parseCosts(table[lane(tree)], `${COSTS} (${lane(tree)})`);
+  const lane = costLane(tree, process.platform);
+  const costs = parseCosts(table[lane], `${COSTS} (${lane})`);
 
   const later = platform ? targets.filter(platformNeutral) : [];
   const suites = targets
@@ -99,20 +95,7 @@ async function build(tree: ShardedTree, chosen: Selection, keepGoing: boolean, f
 
 async function test(tree: ShardedTree, chosen: Selection, fds: number[]) {
   if (chosen.owns.length === 0 && chosen.build?.length === 0) return 0;
-  const plain = ['ctest', '--preset', tree, ...chosen.ctest];
-  const listing = await run(
-    [...plain, '--show-only=json-v1'],
-    REPO_ROOT,
-    undefined,
-    undefined,
-    fds,
-  );
-  if (listing.code !== 0) {
-    throw new SuiteShardError(
-      `\`${plain.join(' ')} --show-only=json-v1\` exited ${listing.code}:\n${listing.stderr}`,
-    );
-  }
-  const listed = listedTests(listing.stdout);
+  const listed = listedTests(await ctestList(['--preset', tree, ...chosen.ctest], fds));
   const problems = listingProblems(listed, chosen.owns);
   if (problems.length > 0) {
     throw new SuiteShardError(
@@ -123,9 +106,7 @@ async function test(tree: ShardedTree, chosen: Selection, fds: number[]) {
   step(
     `${listed.length} test(s) of ${chosen.owns.length} owned suite(s) and whatever no shard owns`,
   );
-  // The dev gate's own step also records each test's CPU, for a budget only Linux is held to.
-  const argv = process.platform === 'linux' ? shardArgv(tree, chosen).test : plain;
-  return attach(argv, REPO_ROOT, fds);
+  return attach(shardArgv(tree, chosen).test, REPO_ROOT, fds);
 }
 
 const { args, switches } = cli({
@@ -161,7 +142,7 @@ try {
   if (code === 0) ok(`${tree} shard ${spec}: ${command} done`);
   process.exit(code);
 } catch (error) {
-  if (!(error instanceof SuiteShardError)) throw error;
+  if (!(error instanceof SuiteShardError || error instanceof CtestListError)) throw error;
   fail(error.message);
   process.exit(1);
 }

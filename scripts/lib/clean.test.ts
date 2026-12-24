@@ -28,6 +28,7 @@ import {
   removeFile,
   removeIfEmpty,
 } from './clean.ts';
+import { finishRun, startRun } from './test-run.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
 setDefaultTimeout(60_000);
@@ -192,6 +193,15 @@ describe('what is stale', () => {
     expect(stale()).toEqual(['dev']);
     age(`${mine}/build/dev/.ninja_log`, 6);
     expect(stale()).toEqual([]);
+  });
+
+  it('finds a tree by its last test run too, which builds nothing', () => {
+    age(`${mine}/build/dev/CMakeCache.txt`, 30);
+    startRun(`${mine}/build/dev`);
+    finishRun(`${mine}/build/dev`, []);
+    expect(stale()).toEqual([]);
+    age(`${mine}/build/dev/Testing`, 8);
+    expect(stale()).toEqual(['dev']);
   });
 
   it('knows a log bin/check wrote by its name and first line, and follows no link to one', () => {

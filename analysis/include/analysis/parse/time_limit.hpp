@@ -49,6 +49,19 @@ public:
         std::chrono::nanoseconds from_{0};
     };
 
+    /// While one is alive, the limits made on this thread go by `clock`, not by its processor
+    /// time. For a test: how much of that some work takes, a busy machine has a part in.
+    class ByClock {
+    public:
+        using Clock = std::chrono::nanoseconds (*)() noexcept;
+        explicit ByClock(Clock clock) noexcept;
+        ~ByClock();
+        ByClock(const ByClock&) = delete;
+        ByClock& operator=(const ByClock&) = delete;
+        ByClock(ByClock&&) = delete;
+        ByClock& operator=(ByClock&&) = delete;
+    };
+
 private:
     // The thread changes them through its pointer to the limit, which its owner may well
     // have declared const: mutable, or that change would be undefined.

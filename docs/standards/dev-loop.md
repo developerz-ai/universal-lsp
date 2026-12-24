@@ -40,7 +40,7 @@ Windows has no such lock: there both commands warn, and one build at a time is u
 A bare `cmake --build` or `ninja` takes no lock: two of them in one tree overwrite
 each other's objects, and the failed link that follows is not a defect in your change.
 
-**Workers follow memory, not cores.** Both commands size ninja, ctest and the link
+**Workers follow memory, not cores.** Both commands size ninja, the tests and the link
 pool from the memory this process may use: the tightest cgroup cap, else the
 machine's RAM less 1 GiB (`scripts/lib/mem-budget.ts`). The gate's other process
 pools (clang-format, clang-tidy and the query-cost callgrind run) use the same
@@ -118,14 +118,14 @@ and the gate and CI keep saving to a real file system.
 Budgets, not rituals: every check has to earn its seconds, and a loop that runs
 over its budget is a bug to fix, not a cost to absorb.
 
-| Loop                                      | Budget                     | What keeps it there                                                             |
-| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------------- |
-| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R <regex>` |
-| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                        |
-| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                 |
-| Full `bin/check`                          | ≤ 10 min on 8 idle cores   | TSan and fuzzing stay out of it (`bin/check --deep`)                            |
-| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                             |
-| A pull request's CI                       | p50 ≤ 6 min, p95 ≤ 11 min  | see [What CI runs](#what-ci-runs-and-what-it-costs)                             |
+| Loop                                      | Budget                     | What keeps it there                                                                                |
+| ----------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- |
+| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `bun run scripts/ctest.ts --preset dev-lite -R <regex>` |
+| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                                           |
+| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                                    |
+| Full `bin/check`                          | ≤ 10 min on 8 idle cores   | TSan and fuzzing stay out of it (`bin/check --deep`)                                               |
+| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                                                |
+| A pull request's CI                       | p50 ≤ 6 min, p95 ≤ 11 min  | see [What CI runs](#what-ci-runs-and-what-it-costs)                                                |
 
 `bin/dev doctor --timings` runs the first three loops and judges each against
 the number in this table (it reads the table, so edit budgets here). The rest are
@@ -376,7 +376,7 @@ under the present rules 32 would, and run the shorter part (replayed over the hi
 | Preset     | For                                                         | Run it with                                                                                                                                                                                                                |
 | ---------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `dev`      | the gate: debug, warnings as errors, tests                  | `bin/dev test [regex]`                                                                                                                                                                                                     |
-| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets             | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                                                                                                                    |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets             | `bin/dev build dev-lite` then `bun run scripts/ctest.ts --preset dev-lite`                                                                                                                                                 |
 | `asan`     | ASan + UBSan, part of the full gate                         | `bin/dev asan`                                                                                                                                                                                                             |
 | `tsan`     | ThreadSanitizer; not in the gate; `--deep` on `concurrency` | `bin/dev tsan [regex]`                                                                                                                                                                                                     |
 | `fuzz`     | clang, the libFuzzer targets under ASan + UBSan             | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_gitignore`, `fuzz_git_index`, `fuzz_position`, `fuzz_repo_files`, `fuzz_download`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |

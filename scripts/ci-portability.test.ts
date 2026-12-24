@@ -112,7 +112,7 @@ describe('the portability cells', () => {
       'tests/analysis/CMakeLists.txt',
       'tests/plugins/CMakeLists.txt',
       'third_party/manifest.json',
-      'tests/support/cpu_record.cpp',
+      'tests/support/test_record.cpp',
       ...PORTABILITY_DRIVERS,
     ])
       expect({ file, cells: cells([file], true) }).toEqual({ file, cells: BOTH });

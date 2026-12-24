@@ -84,7 +84,8 @@ ulsp_add_test(engine_workspace_test
 ulsp_add_test(engine_lazy_languages_test
     SOURCES lazy_languages_test.cpp
     LINK    ulsp::index
-    LABELS  concurrency)
+    LABELS  concurrency
+    ISOLATED "its tests count what a process loads, from nothing")
 
 # Skipped files leave a record; a directory is watched before it is listed.
 ulsp_add_test(engine_workspace_audit_test

@@ -73,7 +73,9 @@ describe('a suite split across jobs', () => {
     const driver = await Bun.file(`${REPO_ROOT}/scripts/suite-shard.ts`).text();
     const check = driver.indexOf('listingProblems(listed, chosen.owns)');
     expect(check).toBeGreaterThan(-1);
-    expect(check).toBeLessThan(driver.indexOf('return attach(argv, REPO_ROOT, fds);'));
+    expect(check).toBeLessThan(
+      driver.indexOf('return attach(shardArgv(tree, chosen).test, REPO_ROOT, fds);'),
+    );
   });
 
   it('saves an archive only from a job that compiled every object of its tree', () => {

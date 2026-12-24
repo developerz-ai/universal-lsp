@@ -39,6 +39,9 @@ const std::string kLua = "local First = {}\nFirst.__index = First\n"
                          "function Second.new() return setmetatable({}, Second) end\n"
                          "function Second:run() end\n";
 
+const std::string kLuaBox = kLua + "local Box = {}\nBox.api = Second.new()\n"
+                                   "function use() Box.api:run() end\nreturn Box\n";
+
 /// `edge`, the call of `Second`'s `run`, is certain in `home` alone; `other` is one more file.
 struct Case {
     std::string name;
@@ -129,7 +132,15 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"RubySubclass", "a.rb", kRuby, kRubyEdge, "b.rb",
              "class Low < Box\n  def put; @api = First.new; end\nend\n"},
         Case{"LuaGlobal", "a.lua", kLua + "api = Second.new()\nfunction use() api:run() end\n",
-             "a.lua:use -calls[resolved]-> a.lua:Second.run", "b.lua", "api = make()\n"}),
+             "a.lua:use -calls[resolved]-> a.lua:Second.run", "b.lua", "api = make()\n"},
+        Case{"LuaGlobalByItsTable", "a.lua",
+             kLua + "api = Second.new()\nfunction use() api:run() end\n",
+             "a.lua:use -calls[resolved]-> a.lua:Second.run", "b.lua", "_G.api = make()\n"},
+        Case{"LuaField", "a.lua", kLuaBox, "a.lua:use -calls[resolved]-> a.lua:Second.run", "b.lua",
+             "local box = require('a')\nbox.api = make()\n"},
+        Case{"LuaFieldMadeAFunction", "a.lua", kLuaBox,
+             "a.lua:use -calls[resolved]-> a.lua:Second.run", "b.lua",
+             "local box = require('a')\nfunction box.api() end\n"}),
     [](const auto& test) { return test.param.name; });
 
 class NotWritten : public testing::TestWithParam<Case> {};
@@ -175,6 +186,21 @@ INSTANTIATE_TEST_SUITE_P(
              kScriptEdge, "b.js", "export function put(box, other) { box.api = other; }\n"},
         Case{"RubyAnotherClass", "a.rb", kRuby, kRubyEdge, "b.rb",
              "class Shop\n  def put; @api = First.new; end\nend\n"},
+        Case{"RubyAnotherClassesMethod", "a.rb",
+             kRuby + "class Shop\n  def self.unit = Second.new\nend\n"
+                     "class Till\n  def use; Shop.unit.run; end\nend\n",
+             "a.rb:Till::use -calls[resolved]-> a.rb:Second::run", "b.rb",
+             "class Other\n  def self.unit; 1; end\nend\ndef unit; 2; end\n"},
+        // Every Lua class has a `new`.
+        Case{"LuaAnotherClassesMethod", "a.lua",
+             kLua + "function use()\n  local api = Second.new()\n  api:run()\nend\n",
+             "a.lua:use -calls[resolved]-> a.lua:Second.run", "b.lua",
+             "local Third = {}\nThird.__index = Third\n"
+             "function Third.new() return setmetatable({}, Third) end\n"},
+        Case{"LuaLocalCalledLikeTheGlobal", "a.lua",
+             kLua + "api = Second.new()\nfunction use() api:run() end\n",
+             "a.lua:use -calls[resolved]-> a.lua:Second.run", "b.lua",
+             "local api = {}\nreturn api\n"},
         // The languages share no object.
         Case{"PythonBesideJavaScript", "a.py", kPythonBox, kPythonEdge, "b.js",
              "export function put(box, other) { box.api = other; }\n"}),

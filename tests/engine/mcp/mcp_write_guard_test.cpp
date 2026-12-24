@@ -22,6 +22,15 @@ protected:
     void SetUp() override {
         spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin.open_store()\n");
         spit(repo() / "pkg/names.py", "FACTORY = \"pkg.store.open_store\"\n");
+        spit(repo() / "pkg/boxes.py",
+             "class Gate:\n    def shut(self):\n        return 1\n\n\n"
+             "class Box:\n    def __init__(self):\n        self.gate = Gate()\n\n"
+             "    def use(self):\n        self.gate.shut()\n");
+        spit(repo() / "pkg/fakes.py", "def fake(box, gate):\n    box.gate = gate\n");
+        spit(repo() / "pkg/rooms.py",
+             "class Door:\n    def latch(self):\n        return 1\n\n\n"
+             "class Room:\n    def __init__(self):\n        self.door = Door()\n\n"
+             "    def use(self):\n        self.door.latch()\n");
         start();
     }
 
@@ -89,21 +98,15 @@ TEST_F(EngineMcpWriteGuard, RenameRefusesOnACandidateReference) {
 
 // Another file puts something else into the field, so whose `latch` it calls is not told.
 TEST_F(EngineMcpWriteGuard, RenameRefusesOnAFieldThatAnotherFileWrites) {
-    const std::string boxes = "class Gate:\n    def latch(self):\n        return 1\n\n\n"
-                              "class Box:\n    def __init__(self):\n        self.gate = Gate()\n\n"
-                              "    def use(self):\n        self.gate.latch()\n";
-    spit(repo() / "pkg/boxes.py", boxes);
-    call("settle", "{}");
-    const auto proven = call("rename", R"({"handle":"Gate.latch","new_name":"bolt"})");
-    EXPECT_TRUE(has(proven, "+        self.gate.bolt()")) << proven.text;
+    const auto proven = call("rename", R"({"handle":"Door.latch","new_name":"bolt"})");
+    EXPECT_TRUE(has(proven, "+        self.door.bolt()")) << proven.text;
     EXPECT_FALSE(has(proven, "apply is refused")) << proven.text;
 
-    spit(repo() / "pkg/fakes.py", "def fake(box, gate):\n    box.gate = gate\n");
-    call("settle", "{}");
-    const auto r = call("rename", R"({"handle":"Gate.latch","new_name":"bolt","apply":true})");
+    const std::string before = slurp(repo() / "pkg/boxes.py");
+    const auto r = call("rename", R"({"handle":"Gate.shut","new_name":"bolt","apply":true})");
     EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
-    EXPECT_TRUE(has(r, "- pkg/boxes.py:11  self.gate.latch()")) << r.text;
-    EXPECT_EQ(slurp(repo() / "pkg/boxes.py"), boxes);
+    EXPECT_TRUE(has(r, "- pkg/boxes.py:11  self.gate.shut()")) << r.text;
+    EXPECT_EQ(slurp(repo() / "pkg/boxes.py"), before);
 }
 
 TEST_F(EngineMcpWriteGuard, ADeleteRefusesWhileTheNameIsUsed) {

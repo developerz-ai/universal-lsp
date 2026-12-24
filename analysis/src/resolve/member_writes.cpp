@@ -20,6 +20,9 @@ std::string_view speech(std::string_view language) {
     return page ? "js" : family(program_of(language));
 }
 
+/// Lua's table of the global names, which types/rebinds.cpp says one is a member of.
+constexpr std::string_view kLuaGlobals = "_G";
+
 bool writes_from_anywhere(std::string_view language) {
     const auto spoken = speech(language);
     return spoken == "python" || spoken == "js" || spoken == "lua" || spoken == "ruby";
@@ -47,7 +50,9 @@ std::uint32_t own_class(const extract::FileFacts& facts, std::string_view receiv
 Sid written_on(StringPool& strings, const FileRecord& record, std::uint32_t r) {
     const auto& facts = record.surface();
     if (record.language == "lua") {
-        return MemberWrite::any; // no `class` says what `self` is
+        // `api = other`, `_G.api = other`; no `class` says what any other object is.
+        const auto on = facts.str(facts.refs.receiver[r]);
+        return on.empty() || on == kLuaGlobals ? strings.intern(kLuaGlobals) : MemberWrite::any;
     }
     if (const auto own = own_class(facts, facts.str(facts.refs.receiver[r]), r); own != kNone) {
         return strings.intern(facts.str(facts.defs.name[own]));
@@ -201,7 +206,7 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
     // `@api` its methods set), or a method. In a base it is what the class gives anew; but a
     // Ruby method there writes the one variable both have.
     const bool ruby = spoken == ws.strings.intern("ruby");
-    const bool global = member.klass.empty() && spoken == ws.strings.intern("lua");
+    const bool lua = spoken == ws.strings.intern("lua");
     for (const auto& e : ws.names.by_name(name)) {
         if (e.family != family) {
             continue;
@@ -210,7 +215,10 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
         const auto& defs = there.surface().defs;
         const auto parent = defs.parent[e.ref.def];
         if (parent == kNone || !extract::owns_members(defs.kind[parent])) {
-            if ((ruby || (global && !e.file_local)) && e.ref.file != home) {
+            // Lua: `M.api = other` declares a field, `api = other` a global.
+            const bool field = there.def_qname[e.ref.def] != name;
+            const bool same = member.klass == kLuaGlobals ? !field && !e.file_local : field;
+            if ((ruby || (lua && same)) && e.ref.file != home) {
                 return true;
             }
             continue;

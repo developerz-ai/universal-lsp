@@ -66,7 +66,8 @@ TEST(TypesRuby, AMethodReturnsItsLastExpression) {
               "::Store");
     EXPECT_EQ(result("    Store.new\n  rescue IOError\n    Store.new\n"), "::Store");
     EXPECT_EQ(result("    Store.new\n  ensure\n    key.close\n"), "::Store");
-    EXPECT_EQ(result("    @held ||= Store.new\n"), "::Store");
+    // Another file may open the class again and write `@held` (extract::kHeld).
+    EXPECT_EQ(result("    @held ||= Store.new\n"), "held:::A.@held;::Store");
 }
 
 TEST(TypesRuby, AMethodWhoseValuesDifferHasNoType) {
@@ -164,9 +165,9 @@ TEST(TypesRuby, AReaderHasTheVariablesTypeAWritableOneNone) {
                                       "  attr_writer :sent\n"
                                       "  def initialize\n    @held = Store.new\n"
                                       "    @open = Store.new\n    @sent = Store.new\n  end\nend\n";
-    EXPECT_EQ(stored(text, "A::held"), "::Store");
+    EXPECT_EQ(stored(text, "A::held"), "held:::A.@held;::Store");
     EXPECT_EQ(stored(text, "A::open"), "");
-    EXPECT_EQ(stored(text, "A::@held"), "::Store");
+    EXPECT_EQ(stored(text, "A::@held"), "held:::A.@held;::Store");
     EXPECT_EQ(stored(text, "A::@open"), "");
     EXPECT_EQ(stored(text, "A::@sent"), "");
 }

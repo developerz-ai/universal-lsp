@@ -99,7 +99,7 @@ std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::strin
         out->solver_.find_doubts();
     }
     if (!out->exhausted() && doubts.open_members) {
-        find_rests(out->solver_, rules.style == Style::python);
+        find_rests(out->solver_, rules.style);
         out->open_members_ = std::move(doubts.members);
         out->rests_ = std::move(doubts.rests);
     }

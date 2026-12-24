@@ -3,6 +3,7 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_CONSTRUCTORS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_CONSTRUCTORS_HPP
 
+#include "analysis/extract/text_ref.hpp"
 #include "analysis/parse/query_runner.hpp"
 
 #include <string>
@@ -18,9 +19,15 @@ struct ConstructorCall {
     /// kBaseConstructor or kOwnConstructor, and how many arguments: `?super/1`. No number
     /// where a spread one (`...args`) hides it.
     std::string receiver;
+    /// The arguments are the name: their `(` alone is where it stands, for what is behind it
+    /// are uses of other names.
+    bool head = false;
 };
 
 ConstructorCall constructor_call(TSNode name);
+
+/// Where the call by `name` stands: `name`, but for a head's.
+Range place_of(const ConstructorCall& call, TSNode name);
 
 /// How many arguments the constructor at `node` takes, or the enum's constant passes
 /// (FileFacts::arguments_of), where a class may have several constructors: Java, C#, Kotlin.

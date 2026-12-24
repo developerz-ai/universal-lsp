@@ -243,10 +243,11 @@ std::string_view FileNames::receiver_type(std::uint32_t ref) const {
 std::string_view FileNames::proven_type(const NameSubject& subject, std::uint32_t ref) {
     const auto& refs = facts_->refs;
     const auto written = analysis::extract::held(facts_->str(refs.receiver_type[ref]));
-    // Whether other code may write what the type rests on, the resolver knows: it made a
-    // guess then, and left no edge at all of a name that so many have.
+    // Whether other code may write what the type rests on, the resolver knows: no edge of this
+    // scope is certain then, but one that another way to write the name has.
+    const auto& scope = reach(subject, refs.enclosing[ref]);
     const bool guessed = !written.members.empty() &&
-                         (subject.crowded || reach(subject, refs.enclosing[ref]).guessed);
+                         (scope.unsure || scope.proven < std::max<std::size_t>(scope.ways, 1));
     return guessed ? std::string_view{} : receiver_type(ref);
 }
 

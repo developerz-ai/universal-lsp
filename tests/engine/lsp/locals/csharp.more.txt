@@ -20,3 +20,4 @@ class C(int ‹p›p) {
     var ‹tup›tup = (x: 1, ‹y›y); Use(‹tup›tup.x); ‹x›x = ‹x›x ?? ‹y›y; var ‹ln›ln = ‹x›x with { y = ‹y›y };
   }
 }
+class D(int ‹dq›q) : C(‹dq›q) { int P => ‹dq›q; }

@@ -46,8 +46,8 @@ public:
         const std::filesystem::path full = dir.empty() ? root_ : root_ / dir;
         const int wd = ::inotify_add_watch(fd_.get(), full.c_str(), watch_mask);
         if (wd < 0) {
-            if (errno == ENOSPC) {
-                return AddResult::limit_reached; // fs.inotify.max_user_watches
+            if (errno == ENOSPC || errno == ENOMEM) {
+                return AddResult::limit_reached; // fs.inotify.max_user_watches, or no memory
             }
             return AddResult::ok; // vanished or not a directory: its parent reports that
         }

@@ -327,28 +327,34 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
     return config;
 }
 
-Config Config::load(const fs::path& workspace_root, std::string root_prefix) {
-    const fs::path top = workspace_root / "ulsp.toml";
-    const fs::path local = workspace_root / ".ulsp" / "config.toml";
-    const auto top_text = read_own_config(workspace_root, "ulsp.toml");
-    const auto local_text = read_own_config(workspace_root, fs::path(".ulsp") / "config.toml");
+ConfigText ConfigText::read(const fs::path& workspace_root) {
     const fs::path gitattributes = workspace_root / ".gitattributes";
     std::error_code ec;
     const bool linked = fs::is_symlink(fs::symlink_status(gitattributes, ec)); // git reads none
-    const auto attributes =
-        linked ? std::string() : read_config_if_exists(gitattributes).value_or("");
-    if (top_text && local_text) {
+    return {read_own_config(workspace_root, "ulsp.toml"),
+            read_own_config(workspace_root, fs::path(".ulsp") / "config.toml"),
+            linked ? std::string() : read_config_if_exists(gitattributes).value_or("")};
+}
+
+Config Config::load(const fs::path& workspace_root, std::string root_prefix) {
+    return of(ConfigText::read(workspace_root), workspace_root, std::move(root_prefix));
+}
+
+Config Config::of(const ConfigText& text, const fs::path& workspace_root, std::string root_prefix) {
+    const fs::path top = workspace_root / "ulsp.toml";
+    const fs::path local = workspace_root / ".ulsp" / "config.toml";
+    if (text.top && text.local) {
         throw core::ConfigError(std::string(seam),
                                 "both '" + top.string() + "' and '" + local.string() + "' exist",
                                 "keep one: ulsp.toml (committed) or .ulsp/config.toml (local)");
     }
-    if (top_text) {
-        return parse(*top_text, top.string(), std::move(root_prefix), attributes);
+    if (text.top) {
+        return parse(*text.top, top.string(), std::move(root_prefix), text.attributes);
     }
-    if (local_text) {
-        return parse(*local_text, local.string(), std::move(root_prefix), attributes);
+    if (text.local) {
+        return parse(*text.local, local.string(), std::move(root_prefix), text.attributes);
     }
-    return Config(std::move(root_prefix), attributes);
+    return Config(std::move(root_prefix), text.attributes);
 }
 
 bool Config::wants_file(std::string_view path) const {

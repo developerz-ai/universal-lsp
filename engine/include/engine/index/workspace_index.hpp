@@ -212,6 +212,10 @@ public:
     /// Publishes the new pending set; integrates nothing.
     void catch_up();
 
+    /// Has the next `catch_up` look at the directories no event comes from
+    /// (Workspace::look_at_unwatched); how many there are.
+    std::size_t look_at_unwatched();
+
     /// Moves watcher events into the workspace without integrating them;
     /// publishes the new pending set when the disk moved. Drops an undecodable
     /// cache, as `catch_up` does.

@@ -133,8 +133,9 @@ public:
     /// with. Its stat belongs to neither read, so `unchanged` is false until then.
     void read_as(core::FileId file, core::Hash128 content);
 
-    /// Live files at or under `dir` (workspace-relative, trailing '/'; "" = all).
-    std::vector<core::FileId> live_under(std::string_view dir) const;
+    /// Live files under one of `dirs` (workspace-relative, trailing '/'; "" = all): sorted,
+    /// none below another.
+    std::vector<core::FileId> live_under(std::span<const std::string> dirs) const;
 
     std::size_t live_count() const noexcept { return index_.size(); }
 

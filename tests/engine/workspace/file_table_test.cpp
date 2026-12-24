@@ -180,8 +180,8 @@ TEST(EngineFileTable, LiveUnderAndLanguageAndFlags) {
     files.back().flags = file_node_only;
     files.back().language = "cpp";
     static_cast<void>(table.apply(std::move(files), {}, 100 * second));
-    EXPECT_EQ(table.live_under("src/").size(), 2U);
-    EXPECT_EQ(table.live_under("").size(), 3U);
+    EXPECT_EQ(table.live_under(std::vector<std::string>{"src/"}).size(), 2U);
+    EXPECT_EQ(table.live_under(std::vector<std::string>{""}).size(), 3U);
     const FileId x = *table.find("srcx.h");
     EXPECT_EQ(table.language(x), "cpp");
     EXPECT_EQ(table.language(*table.find("src/a.h")), "");

@@ -84,8 +84,12 @@ parsed (`Workspace::read_as`) and the event finds a difference (`read_race_test.
 
 What this does not cover:
 
-- **Degraded watch** (the watch limit is hit): a directory without a watch is seen by
-  the rescan every 30 s (plus one quiet period), and a request does not force one. `status` names the problem.
+- **Degraded watch** (the watch limit is hit): a directory without a watch is looked at by
+  every `settle` and every 30 s (plus one quiet period), not by any other request. `status`
+  names the problem.
+- **A directory that cannot be read**: it becomes readable without an event. The next walk
+  of the workspace finds it; until then `status` counts it as unreadable.
+- **A change made by another machine** on a network mount: the kernel here reports none.
 - **A directory created in a burst, with no request**: inotify reports nothing below it
   until the batch that watches it, so the quiet period counts from its creation and the
   burst can take two or three batches. None is missed: the watch comes before the listing.
@@ -129,7 +133,7 @@ the file the fix belongs in.
 | Case                                                      | Here                                                                                                                                                                                                                                                                                                                                                                                          | Held by                                                                              |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | inotify queue overflow (`IN_Q_OVERFLOW`)                  | One full rescan (watchman's recrawl); `overflows` counted, `watch = degraded`.                                                                                                                                                                                                                                                                                                                | `inotify_bursts_test.cpp` overflows the real queue; `workspace_test.cpp` with a fake |
-| `fs.inotify.max_user_watches` exhausted                   | Degraded, the reason names the sysctl and `ulsp.toml` excludes, a full rescan every 30 s stands in for the missing watches (VS Code falls back to polling the same way).                                                                                                                                                                                                                      | `workspace_test.cpp`                                                                 |
+| `fs.inotify.max_user_watches` exhausted                   | Degraded, the reason names the sysctl and `ulsp.toml` excludes, the directories without a watch are walked every 30 s and by every `settle` (VS Code falls back to polling too).                                                                                                                                                                                                              | `workspace_test.cpp`, `fresh_answers_test.cpp`                                       |
 | A checkout, rebase, merge, pull or hard reset             | A write of `.git/HEAD` or `.git/ORIG_HEAD` is a `subtree` event for the root: one stat walk with the ignore rules read again, and the debouncer drops the storm's per-file events under it. `.git/index` and refs are **not** triggers — `git add`, `status` and `commit` write them between every edit (`watch/vcs_state.hpp`); what the index says is read when it is needed (next row).    | `vcs_state_test.cpp`, `inotify_bursts_test.cpp`                                      |
 | `git add`, `git rm --cached`                              | What git tracks decides what is left out ([config.md](config.md#what-is-left-out)). `.git/index` is stat'ed after each batch and by every `settle`, so by every request, and read when it is another file. Only a tracked file that is not indexed, or an indexed one no longer tracked, costs a walk: most commits cost the read alone. With no request the change waits for the next batch. | `left_out_test.cpp`                                                                  |
 | `.git/info/exclude` or `.git/config` edited               | The same rescan, so the new rules apply. A `.gitignore` edit already did this. A `.git/info` created or replaced after startup gets its watch then, with one rescan for what was written before it.                                                                                                                                                                                           | `inotify_bursts_test.cpp`                                                            |
@@ -167,6 +171,19 @@ reanalysis for the caller's batch of edits have completed.
 This exists because the alternative is an agent sleeping for an arbitrary duration
 and hoping. A deterministic signal that "diagnostics now reflect my edits" is the
 difference between a reliable agent loop and a flaky one.
+
+So it never says "settled" of what it did not look at:
+
+- **Directories without a watch** send no event, so `settle` lists them itself, those and no
+  other: a listing for each, a stat for each file in them (`Workspace::look_at_unwatched`).
+  With no time left for it the answer is "not settled", and says how many directories it
+  still looks at. A watch that can be had by then is taken, and once every directory has one
+  nothing is degraded any more.
+  Counted on 2,041 directories with 40,000 files: 907 stats with 41 of them unwatched, 5,307
+  with 241, 22,907 with 1,041 and 40,045 with all but the root; a full walk is 40,005.
+- **Settings that are not in force.** An edited `ulsp.toml` is applied before the answer
+  ([config.md](config.md#edited-while-it-is-open)). One that is broken is an error naming the
+  line and the fix, with everything else integrated.
 
 One that runs out of time answers from the text before the edit, so it must not look like
 the signal: it is `partial` (LSP: `finished: false`), counts and names the files it does

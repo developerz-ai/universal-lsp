@@ -10,6 +10,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,6 +21,9 @@ namespace ulsp::test {
 struct FakeKernel {
     std::vector<watch::WatchEvent> queued;
     std::vector<std::string> watched;
+    /// Every directory a watch was asked for, each time: the walk lists it next.
+    std::vector<std::string> listed;
+    /// Of different directories: one that is watched already takes no other watch.
     std::size_t watch_limit = std::numeric_limits<std::size_t>::max();
     std::size_t flushes = 0;
     /// Runs as a directory's watch starts: what another process does in that instant.
@@ -44,7 +48,9 @@ public:
     explicit FakeWatcher(FakeKernel& kernel) : kernel_(kernel) {}
 
     watch::AddResult add_directory(std::string_view dir) override {
-        if (kernel_.watched.size() >= kernel_.watch_limit) {
+        kernel_.listed.emplace_back(dir);
+        const std::set<std::string_view> held(kernel_.watched.begin(), kernel_.watched.end());
+        if (held.size() >= kernel_.watch_limit && !held.contains(dir)) {
             return watch::AddResult::limit_reached;
         }
         kernel_.watched.emplace_back(dir);

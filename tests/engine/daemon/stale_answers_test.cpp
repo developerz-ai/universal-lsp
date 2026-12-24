@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <functional>
@@ -147,6 +148,26 @@ TEST_F(StaleAnswersTest, ARequestCutBeforeTheDiskWasReadDoesNotPassForReconciled
     const auto done = lease.host().settle({}, deadline);
     EXPECT_TRUE(finds(done, "freshOne"));
     EXPECT_TRUE(done.snapshot->status().reconciled);
+}
+
+// Diagnostics published from a cut answer are looked at again then, though no file changed.
+TEST_F(StaleAnswersTest, WhoAsksToHearOfACompleteIndexHearsAfterACutToo) {
+    std::atomic<int> told{0};
+    const auto listener =
+        std::make_shared<const session::WorkspaceHost::Listener>([&told] { told.fetch_add(1); });
+    session::WorkspaceRegistry registry(options_);
+    const session::Lease lease = registry.acquire(root());
+    lease.host().when_complete(listener);
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    EXPECT_EQ(told.load(), 1);
+    ASSERT_FALSE(lease.host().prepare({}, {}, deadline).timed_out);
+    EXPECT_EQ(told.load(), 1) << "it was complete all along";
+    polling_.close();
+    ASSERT_TRUE(polling_.holds());
+    ASSERT_TRUE(lease.host().prepare({}, {}, soon).timed_out);
+    EXPECT_EQ(told.load(), 1);
+    polling_.open();
+    EXPECT_TRUE(test::wait_until([&] { return told.load() == 2; }));
 }
 
 TEST_F(StaleAnswersTest, ALongBacklogIsCountedWholeAndNamedInPart) {

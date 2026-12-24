@@ -87,20 +87,14 @@ void WorkspaceHost::log(core::LogLevel level, const std::string& message,
     }
 }
 
-void WorkspaceHost::catch_up(const Looked& looked) {
-    doing("reading what changed on disk");
-    loaded_->index->catch_up();
-    publish_status();
-    looked->store(true); // after it: whoever sees this set sees that count too
-}
-
 WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot,
                                                      const Looked& looked) {
+    const bool walks = !loaded_; // a load looks everywhere
     ensure_loaded();
     background_failed_ = false; // a request retries what the background gave up on
     if (first) {
         follow_lockfile();
-        catch_up(looked);
+        catch_up(looked, walks ? 0 : loaded_->index->look_at_unwatched());
     }
     auto& index = *loaded_->index;
     const auto is_bulk = [&] { return index.pending().size() > options_.integrate_all_below; };
@@ -123,6 +117,9 @@ WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot,
     }
     slot_.reset();
     publish_status();
+    if (const auto& refused = index.workspace()->status().config_refused) {
+        throw core::ConfigError("session::WorkspaceHost", refused->problem, refused->fix);
+    }
     return {index.snapshot(), false};
 }
 
@@ -422,8 +419,9 @@ bool WorkspaceHost::background_step() {
         doing("reading what changed on disk");
         index.pump_events(0ms);
         // Lost events or a new skip change no file: still news.
-        if (const auto now = status(); watch_health() != now.watch || !index.pending().empty() ||
-                                       index.pending().size() != now.files_pending) {
+        if (const auto now = status(); watch_health() != now.watch ||
+                                       config_problem() != now.problem ||
+                                       !index.pending().empty() || now.files_pending != 0) {
             publish_status(); // with files pending also what the next step works on
         } else {
             doing({});

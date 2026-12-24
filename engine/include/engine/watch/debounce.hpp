@@ -59,6 +59,9 @@ public:
     /// `ConfigError` for a non-positive window or max_wait below quiet.
     Debouncer(DebounceConfig config, const core::Clock& clock);
 
+    /// Other windows from now on, for what is pending too. Throws as the constructor does.
+    void configure(DebounceConfig config);
+
     /// `path` is workspace-relative; a subtree is spelled with a trailing '/'.
     void add(std::string_view path, ChangeKind kind, Priority priority);
 

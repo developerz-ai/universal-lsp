@@ -27,6 +27,21 @@ file, the line, the key and the fix, and the workspace does not open. A typo
 never silently means "index everything". Parser: `engine/src/workspace/toml_lite.cpp`;
 schema checks: `engine/src/workspace/config.cpp`.
 
+### Edited while it is open
+
+The next answer has it: a request, or without one the next batch of changes, reads the
+settings again before anything else (`workspace::FollowedConfig`), and what they decide
+differently is indexed, dropped or parsed in its other language. There is no command to run
+and nothing to restart. The same holds for `.gitattributes`.
+
+- **A mistake made then takes no answer away.** The settings from before stay in force,
+  `settle` fails naming the line and the fix, and `status` shows it as `problem:`. To open a
+  workspace, or to load one that was unloaded, the file has to be right.
+- **A document an editor has open** keeps the language it was opened with until it is saved
+  or opened again.
+- **`.ulsp/config.toml`** is in a directory nobody watches: without a request it waits for a
+  change elsewhere.
+
 ### Example
 
 ```toml

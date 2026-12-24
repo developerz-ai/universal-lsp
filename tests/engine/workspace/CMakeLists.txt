@@ -93,6 +93,12 @@ ulsp_add_test(engine_workspace_audit_test
     LINK    ulsp::engine
     LABELS  concurrency)
 
+# `ulsp.toml` edited under an open workspace.
+ulsp_add_test(engine_workspace_config_test
+    SOURCES workspace_config_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+
 # A degraded watcher in the log and in `status` (session/), through a real host.
 ulsp_add_test(engine_watch_health_test
     SOURCES watch_health_test.cpp

@@ -44,8 +44,12 @@ struct Fixture {
     TrackedFiles tracked;
     IgnoreLayer base{nullptr, {}};
 
-    WalkResult run(std::string start = {}) {
-        return walk(WalkSpec{dir.path(), "", std::move(start), &base, &config, &tracked}, pool);
+    WalkResult run(const std::vector<std::string>& dirs = {""}) {
+        std::vector<WalkStart> starts;
+        for (const std::string& start : dirs) {
+            starts.push_back({start, &base});
+        }
+        return walk(WalkSpec{dir.path(), "", std::move(starts), &config, &tracked}, pool);
     }
 
     void file(const std::string& rel, const std::string& text = "x") {
@@ -196,7 +200,7 @@ TEST(EngineWalker, SubtreeWalkStartsBelowTheRoot) {
     fx.file("a/x.c");
     fx.file("a/b/y.c");
     fx.file("c/z.c");
-    const WalkResult result = fx.run("a/");
+    const WalkResult result = fx.run({"a/"});
     EXPECT_EQ(paths_of(result), (std::vector<std::string>{"a/b/y.c", "a/x.c"}));
     EXPECT_EQ(result.dirs, (std::vector<std::string>{"a/", "a/b/"}));
 }
@@ -215,7 +219,7 @@ TEST(EngineWalker, MissingRootIsAProblemNotACrash) {
     const Config config;
     const TrackedFiles tracked;
     const WalkResult result =
-        walk(WalkSpec{"/nonexistent/ulsp/walk/root", "", "", nullptr, &config, &tracked}, pool);
+        walk(WalkSpec{"/nonexistent/ulsp/walk/root", "", {{""}}, &config, &tracked}, pool);
     EXPECT_TRUE(result.files.empty());
     ASSERT_EQ(result.problems.size(), 1U);
 }
@@ -228,14 +232,14 @@ TEST(EngineWalker, StopTokenEndsTheWalkEarly) {
     std::stop_source stop;
     stop.request_stop();
     const WalkResult result =
-        walk(WalkSpec{fx.dir.path(), "", "", &fx.base, &fx.config, &fx.tracked}, fx.pool,
+        walk(WalkSpec{fx.dir.path(), "", {{"", &fx.base}}, &fx.config, &fx.tracked}, fx.pool,
              stop.get_token());
     EXPECT_TRUE(result.files.empty());
 }
 
 TEST(EngineWalker, StartWithoutTrailingSlashIsABug) {
     Fixture fx;
-    EXPECT_THROW(static_cast<void>(fx.run("a")), ulsp::core::InvariantError);
+    EXPECT_THROW(static_cast<void>(fx.run({"a"})), ulsp::core::InvariantError);
 }
 
 } // namespace

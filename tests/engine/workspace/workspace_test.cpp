@@ -8,10 +8,15 @@
 
 #include <chrono>
 #include <filesystem>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -237,7 +242,7 @@ TEST(EngineWorkspace, WatchLimitIsDegradedWithPeriodicRescans) {
     Fixture fx;
     fx.file("a/x.c", "x");
     fx.file("b/y.c", "y");
-    fx.kernel.watch_limit = 2;
+    fx.kernel.watch_limit = 1; // the root
     Workspace ws = fx.open();
     EXPECT_TRUE(ws.status().watch_limit_reached);
     EXPECT_EQ(ws.status().watch, WorkspaceStatus::Watch::degraded);
@@ -251,6 +256,97 @@ TEST(EngineWorkspace, WatchLimitIsDegradedWithPeriodicRescans) {
     fx.clock.advance(ws.config().debounce().quiet);
     ws.pump(0ms);
     EXPECT_TRUE(ws.files().find("b/unwatched.c")) << "the periodic rescan found it";
+}
+
+// Whatever happens below a directory without a watch, no event tells of it.
+TEST(EngineWorkspace, WhereThereIsNoWatchASettleSeesWhatItIsAskedToLookAt) {
+    Fixture fx;
+    for (const char* path : {"a/x.c", "b/edited.c", "b/gone.c", "b/moved/m.c", "b/removed/r.c"}) {
+        fx.file(path, path);
+    }
+    fx.kernel.watch_limit = 1; // the root
+    Workspace ws = fx.open();
+    EXPECT_EQ(ws.look_at_unwatched(), 4U);
+    EXPECT_TRUE(ws.settle().changed.empty()) << "nothing happened yet";
+
+    fx.file("b/edited.c", "another text");
+    fx.file("b/new/deep/n.c", "new");
+    fs::remove(fx.dir.path() / "b/gone.c");
+    fs::remove_all(fx.dir.path() / "b/removed");
+    fs::rename(fx.dir.path() / "b/moved", fx.dir.path() / "a/moved");
+    EXPECT_TRUE(ws.settle().changed.empty()) << "not asked to look";
+    ws.look_at_unwatched();
+    EXPECT_EQ(ws.settle().changed,
+              (std::vector<std::string>{"a/moved/m.c", "b/edited.c", "b/gone.c", "b/moved/m.c",
+                                        "b/new/deep/n.c", "b/removed/r.c"}));
+    EXPECT_EQ(ws.files().live_count(), 4U);
+    EXPECT_EQ(ws.look_at_unwatched(), 5U) << "a, a/moved, b, b/new, b/new/deep";
+    EXPECT_EQ(ws.status().full_rescans, 1U);
+}
+
+// What it costs: the directories without a watch are listed, once each, and no other.
+TEST(EngineWorkspace, ALookListsTheDirectoriesWithoutAWatchAndNoOther) {
+    Fixture fx;
+    for (int i = 0; i < 40; ++i) {
+        fx.file("d" + std::to_string(i / 8) + "/s" + std::to_string(i) + "/f.c", "f");
+    }
+    fx.kernel.watch_limit = 30; // of 46
+    Workspace ws = fx.open();
+    EXPECT_EQ(fx.kernel.listed.size(), 46U);
+    const std::set<std::string> watched(fx.kernel.watched.begin(), fx.kernel.watched.end());
+    fx.kernel.listed.clear();
+    EXPECT_EQ(ws.look_at_unwatched(), 16U);
+    ws.settle();
+    EXPECT_EQ(fx.kernel.listed.size(), 16U);
+    for (const std::string& dir : fx.kernel.listed) {
+        EXPECT_FALSE(watched.contains(dir)) << dir;
+    }
+    EXPECT_EQ(ws.files().live_count(), 40U);
+}
+
+#if !defined(_WIN32)
+TEST(EngineWorkspace, WhatCannotBeReadIsCountedOnceHoweverOftenItIsWalked) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root reads every directory";
+    }
+    Fixture fx;
+    fx.file("shut/a.c", "a");
+    fs::permissions(fx.dir.path() / "shut", fs::perms::none);
+    fx.kernel.watch_limit = 1;
+    Workspace ws = fx.open();
+    EXPECT_EQ(ws.status().problems.size(), 1U);
+    for (int i = 0; i < 3; ++i) {
+        ws.look_at_unwatched();
+        ws.settle();
+    }
+    EXPECT_EQ(ws.status().problems.size(), 1U);
+    fs::permissions(fx.dir.path() / "shut", fs::perms::owner_all);
+    ws.look_at_unwatched();
+    EXPECT_EQ(ws.settle().changed, (std::vector<std::string>{"shut/a.c"}));
+    EXPECT_TRUE(ws.status().problems.empty());
+}
+#endif
+
+TEST(EngineWorkspace, OnceEveryDirectoryHasAWatchAgainNothingIsDegraded) {
+    Fixture fx;
+    fx.file("a/x.c", "x");
+    fx.file("b/y.c", "y");
+    fx.kernel.watch_limit = 1;
+    Workspace ws = fx.open();
+    ASSERT_EQ(ws.status().watch, WorkspaceStatus::Watch::degraded);
+    fx.kernel.watch_limit = 10; // the sysctl was raised
+    EXPECT_EQ(ws.look_at_unwatched(), 2U);
+    ws.settle();
+    EXPECT_EQ(ws.look_at_unwatched(), 0U);
+    EXPECT_FALSE(ws.status().watch_limit_reached);
+    EXPECT_EQ(ws.status().watch, WorkspaceStatus::Watch::ok);
+    EXPECT_EQ(ws.status().degraded_reason, "");
+    fx.kernel.listed.clear();
+    fx.clock.advance(Workspace::degraded_rescan_interval);
+    ws.pump(0ms);
+    fx.clock.advance(ws.config().debounce().quiet);
+    ws.pump(0ms);
+    EXPECT_TRUE(fx.kernel.listed.empty()) << "no rescan every 30 s any more";
 }
 
 TEST(EngineWorkspace, GitignoreEditRescansWithTheNewRules) {

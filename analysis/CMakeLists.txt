@@ -212,6 +212,7 @@ add_library(ulsp_analysis
     src/types/parameters.cpp
     src/types/parts.cpp
     src/types/receiver_methods.cpp
+    src/types/rebinds.cpp
     src/types/render.cpp
     src/types/rule_index.cpp
     src/types/rules.cpp

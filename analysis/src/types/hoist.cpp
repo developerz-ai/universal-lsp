@@ -83,19 +83,15 @@ StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {
         pending.pop_back();
         const auto* r = rule(n);
         const std::string_view type = ts_node_type(n);
-        if (type.starts_with("import")) { // `except ImportError: class Repo: ...`
-            // What it binds alone: `pkg` of `import pkg.sub`, `m` of `import x as m`,
-            // nothing of the `pkg` in `from pkg import f`.
-            const auto from = field(n, "module_name");
-            for (const auto c : named(n)) {
-                if (ts_node_eq(c, from)) {
-                    continue;
-                }
-                const auto alias = field(c, "alias");
-                const auto parts = named(c);
-                add(!ts_node_is_null(alias) ? alias : parts.empty() ? c : parts.front());
+        if (r == nullptr || r->role == Role::declares) {
+            for (const auto name : bound_names(n)) {
+                add(name); // `except ImportError: class Repo: ...`
             }
-        } else if (r == nullptr || r->role == Role::scope) {
+        }
+        if (type.starts_with("import")) {
+            continue;
+        }
+        if (r == nullptr || r->role == Role::scope) {
             const auto inner = named(n);
             pending.insert(pending.end(), inner.begin(), inner.end());
         } else if (r->role == Role::binding) {

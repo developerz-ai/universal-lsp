@@ -139,8 +139,9 @@ return {
       { node = "parenthesized_expression", role = "transparent" },
       { node = "await", role = "await" },
       -- Names a construct binds with no type known here: never an outer one.
-      { node = "for_statement", role = "declares", name = "left", object = "right" },
-      { node = "as_pattern", role = "declares", name = "alias" },
+      { node = "for_statement", role = "declares", name = "left", object = "right", assign = true },
+      { node = "as_pattern", role = "declares", name = "alias", assign = true },
+      { node = "augmented_assignment", role = "declares", name = "left", value = "right", assign = true },
       { node = "list_comprehension", role = "scope", names = "for_in_clause", name = "left" },
       { node = "set_comprehension", role = "scope", names = "for_in_clause", name = "left" },
       { node = "dictionary_comprehension", role = "scope", names = "for_in_clause", name = "left" },

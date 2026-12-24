@@ -9,10 +9,21 @@
 #include "analysis/support/strings.hpp"
 #include "analysis/types/term.hpp"
 
+#include <cstdint>
 #include <utility>
 #include <vector>
 
 namespace ulsp::analysis::types {
+
+class Solver;
+
+/// A member that no declaration types: any code that has the object may write it.
+struct OpenMember {
+    TermId slot = kNoId;
+    /// Whose it is; kNoId: a module's or a table's, of no class.
+    Sym klass = kNoId;
+    Sym name = kNoId;
+};
 
 struct Doubts {
     /// A name, a parameter and a member with no declared type hold anything (Python,
@@ -32,9 +43,35 @@ struct Doubts {
     FlatMap<VarId, VarId> wanted;
     /// A polymorphic function as one use sees it -> as it was generalized.
     FlatMap<TermId, TermId> generalized;
+    /// What the lists written out hold: `[Repo()]`. Anything, once the list is `handed` on:
+    /// `xs.append(x)`, `fill(xs)`.
+    FlatSet<VarId> elements;
+    std::vector<TermId> handed;
     /// By VarId, once Solver::find_doubts() ran: empty before, no doubt is known.
     std::vector<bool> found;
+
+    /// `members` is kept: such a language, but for TypeScript, which checks what is written;
+    /// and Ruby, whose `@api` the class opened again in another file writes too.
+    bool open_members = false;
+    std::vector<OpenMember> members;
+    FlatMap<Sym, std::vector<TermId>> slots; // of `members`, by name
+    /// By VarId, once find_rests() ran: the bit `i % 64` for the member `i` its type rests on.
+    std::vector<std::uint64_t> rests;
+
+    void open_member(TermId slot, Sym klass, Sym name) {
+        if (open_members && opened_.insert(slot).second) {
+            members.push_back({.slot = slot, .klass = klass, .name = name});
+            slots[name].push_back(slot);
+        }
+    }
+
+private:
+    FlatSet<TermId> opened_;
 };
+
+/// After find_doubts(): marks every variable whose type rests on an open member (rests.cpp).
+/// `mangles`: a class's `__api` is another name in every class (Python).
+void find_rests(Solver& solver, bool mangles);
 
 } // namespace ulsp::analysis::types
 

@@ -7,31 +7,6 @@
 
 namespace ulsp::analysis::types::detail {
 
-void Generator::declare_unknown(TSNode pattern) {
-    // Iterative: a name too deep to declare would be read as an outer one's.
-    std::vector<TSNode> pending;
-    if (!ts_node_is_null(pattern)) {
-        pending.push_back(pattern);
-    }
-    while (!pending.empty() && !cancelled()) {
-        const auto n = pending.back();
-        pending.pop_back();
-        const std::string_view type = ts_node_type(n);
-        const auto* r = rule(n);
-        const bool name = r != nullptr && r->role == Role::identifier;
-        if (name || (type.find("identifier") != std::string_view::npos &&
-                     ts_node_named_child_count(n) == 0)) {
-            declare(text(n), {.type = store_.unknown(),
-                              .annotated = true,
-                              .scheme = std::nullopt,
-                              .arity = kNoId});
-            continue;
-        }
-        const auto inner = named(n);
-        pending.insert(pending.end(), inner.rbegin(), inner.rend());
-    }
-}
-
 std::vector<TSNode> Generator::declarators(TSNode n, const NodeRule& r) {
     std::vector<TSNode> out;
     if (!index_.declarator_rows() || r.names.empty() || !r.values.empty()) {
@@ -99,8 +74,10 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
         }
         const auto targets = named(names);
         for (std::size_t i = 0; i < targets.size(); ++i) {
-            (void)bind_target(targets[i], i < vs.size() ? vs[i] : kNoId, kNoId, declares, global,
-                              depth + 1);
+            // Lua `local err, api = far()`: what else a call gives; nil where nothing is given.
+            const bool more = !vs.empty() && holds_anything();
+            const auto value = i < vs.size() ? vs[i] : more ? untyped() : kNoId;
+            (void)bind_target(targets[i], value, kNoId, declares, global, depth + 1);
         }
         return store_.unknown();
     }
@@ -282,6 +259,9 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         } else {
             scopes_.front().names.insert_or_assign(std::string(name), b);
         }
+        if (annotated == kNoId) {
+            new_variable(target, x, declare_it, global);
+        }
         site(target, SiteKind::name, x);
         site(target, SiteKind::def_type, x);
         if (annotated == kNoId) {
@@ -311,12 +291,17 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
     // `list[0] = 1`, Swift's `lines[0] = l` (a call node): an element of what is
     // read, no pattern; declaring its names would hide `list` and `0`'s own.
     if (tr != nullptr && (tr->role == Role::index || tr->role == Role::call)) {
+        if (tr->role == Role::index && holds_anything()) {
+            (void)expr(field(target, tr->object), depth + 1); // read by name: handed on
+        }
         (void)expr(target, depth + 1);
         return kNoId;
     }
-    // A pattern (destructuring, `a, b = ...`): its names, declared or
-    // assigned, have no known type from here on.
-    declare_unknown(target);
+    if (declare_it || !holds_anything()) { // a pattern (destructuring, `a, b = ...`)
+        declare_unknown(target);
+    } else {
+        overwrite_unknown(target, depth);
+    }
     return kNoId;
 }
 

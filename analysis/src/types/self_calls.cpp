@@ -18,9 +18,11 @@ bool listed(const std::vector<std::string>& names, std::string_view name) {
 TermId Generator::member_slot(Sym klass, std::string_view name, bool is_static) {
     auto& info = solver_.klass(klass);
     auto& slots = is_static ? info.statics : info.members;
-    const auto [it, fresh] = slots.emplace(store_.intern(name), kNoId);
+    const auto member = store_.intern(name);
+    const auto [it, fresh] = slots.emplace(member, kNoId);
     if (fresh) {
         it->second = open_slot();
+        solver_.doubts().open_member(it->second, klass, member);
     }
     return it->second;
 }

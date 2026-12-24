@@ -54,6 +54,8 @@ private:
     TSNode element_name(TSNode target);
     /// What the array `subject` holds, read by `n`, an `index` or a loop.
     TermId element_of(TermId subject, TSNode n);
+    /// The value of `n`, read for one of its elements: a list with a name stays its own.
+    TermId read_list(TSNode n, int depth);
     /// A `declares` row with `present` (conditions.cpp): each name of `name`
     /// has the `present` child after it, not null (Swift `if let a = x`).
     void condition_bindings(TSNode n, const NodeRule& r, int depth);
@@ -134,7 +136,6 @@ private:
     /// The type the target holds, with `agreeing_writes`; else kNoId.
     TermId bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
                        int depth);
-    void declare_unknown(TSNode pattern);
     void named_function(TSNode n, const NodeRule& r, int depth);
     TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
                     bool method = false);
@@ -218,8 +219,28 @@ private:
     /// Writes `value` to the name `target`, declaring it when it is new;
     /// returns the name's type.
     TermId write_name(TSNode target, TermId value, TermId annotated, bool constant);
+
+    // rebinds.cpp: names given a value that nothing types.
+    /// A name and a member have no type of their own, and nobody checks what they are
+    /// given: Python, JavaScript, Lua.
+    bool holds_anything() const;
+    /// A value that may be anything there, and so may whatever is said to hold it.
+    TermId untyped();
+    /// Others may have the object: nobody says what a list of it holds from then on.
+    void hand_on(TermId value);
+    /// `x` is the variable that `target` declares, or assigns first.
+    void new_variable(TSNode target, TermId x, bool declares, bool global);
+    /// The names of a pattern, each a new one.
+    void declare_unknown(TSNode pattern);
     /// The names in an assigned pattern hold something, not known what.
     void overwrite_unknown(TSNode pattern, int depth);
+    void overwrite_name(TSNode n, std::string_view name);
+    /// `for x in all`: the name holds `value` from there on; `declares`: it may be a new one.
+    void overwrite_with(TSNode target, TermId value, bool declares, int depth);
+    /// Python: the names an import or a pattern of `case` binds, `n` alone, not what it holds.
+    std::vector<TSNode> bound_names(TSNode n);
+    /// Python: `n` is one of those, or a `global`, and is read.
+    bool rebinds(TSNode n, int depth);
 
     // self_calls.cpp
     TermId member_slot(Sym klass, std::string_view name, bool is_static);
@@ -263,7 +284,8 @@ private:
     /// doc_types.cpp: what the comment above `n` says in `@tag {T}` (of `name`, with one),
     /// or kNoId (TypeRules::doc_types).
     TermId documented(TSNode n, std::string_view tag, int depth, std::string_view name = {});
-    TermId identifier(TSNode n, const NodeRule& r);
+    /// `handed`: whoever reads it may keep the object, and put anything into it if it is a list.
+    TermId identifier(TSNode n, const NodeRule& r, bool handed = true);
     /// The primitive a literal is: the row its prefix picks, else the default.
     std::string_view literal(TSNode n) const;
     /// `gives_object`: called, it gives `object` back unless the type of that
@@ -419,6 +441,8 @@ private:
     parse::TreeCursor& cursor();
     std::optional<parse::TreeCursor> cursor_;
     StringMap<bool> metatable_classes_;
+    /// The names read, not only as `all` of `all[0]`, where nothing around has declared them.
+    FlatSet<std::string_view> unbound_;
     /// A value read through `?.` -> the object that may have been null.
     FlatMap<TermId, TermId> through_;
     /// Path -> type, with TypeRules::nested_types; the paths around the walk.

@@ -130,6 +130,7 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
     }
     const auto& t = snap_.symbols();
     std::set<std::string_view> others;
+    bool mine = false;
     if (const auto node = node_of(scope); node != kNoIndex) {
         for (const QueryEdge& e : snap_.graph().out(node)) {
             const NodeRef& to = snap_.graph().ref(e.node);
@@ -137,6 +138,8 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
                 continue;
             }
             const auto part = subject.part(to.row);
+            out.unsure = out.unsure || !certain(e);
+            mine = mine || (certain(e) && (part || subject.has_node(e.node)));
             if (subject.has_node(e.node)) {
                 out.subject = true;
             } else if (part) {
@@ -154,6 +157,7 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
         }
     }
     out.others = others.size();
+    out.proven = out.others + (mine ? 1 : 0);
     std::set<WrittenWay> ways;
     const auto& refs = facts_->refs;
     for (const auto i : references(subject.name)) {

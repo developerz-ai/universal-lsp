@@ -133,7 +133,9 @@ private:
         bool along = false;     // the subject by another definition (NameVerdict::along)
         bool again = false;     // a definition that may be the subject's
         bool guessed = false;   // edges to others that are not certain
+        bool unsure = false;    // any edge that is not certain
         std::size_t others = 0; // by certain edges
+        std::size_t proven = 0; // the same, with the subject
         std::size_t ways = 0;   // written_way() of its references
     };
 

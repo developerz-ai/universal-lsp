@@ -9,6 +9,9 @@ Numeric targets for spec §13. Pinned 2026-12-07 by
   `bench/baselines/*.json`, same rule as [graph-lite's benchmark](../graph-lite/benchmark.md).
 - The codegraph column is dz fleet evidence as of 2026-12-07, the comparison point
   for the cutover — not a target.
+- These are the product's. A baseline may hold a looser one for its corpus on GitHub's slower kind of
+  runner, and README's ceilings are those: django has 12 s a million lines and 40 ms a save,
+  [with the reasons](#python-parameters-out-of-the-symbol-table-2026-12-12).
 
 | Metric                                     | Target                                                          | codegraph (dz evidence)                                 |
 | ------------------------------------------ | --------------------------------------------------------------- | ------------------------------------------------------- |

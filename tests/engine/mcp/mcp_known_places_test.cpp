@@ -84,8 +84,35 @@ TEST_F(McpKnownPlaces, ASaveParsesTheSavedFileAlone) {
     EXPECT_LE(relations(), 1U);
     EXPECT_NE(said_.find(path(1)), std::string::npos) << said_;
     write_file(path(1), user(1));
-    EXPECT_EQ(relations(), 0U) << "a text it had before is still known";
+    EXPECT_EQ(relations(), 1U) << "a text it had before went with the version that had it";
     EXPECT_EQ(said_.find(path(1)), std::string::npos) << said_;
+}
+
+// An agent that edits one file all day: what the file said before is no file's text any more.
+TEST_F(McpKnownPlaces, AFileSavedManyTimesKeepsWhatItSaysNowAlone) {
+    start_with_users();
+    const auto known = [&]() -> const indexer::ReadPlaces& {
+        return session_->workspace("").latest()->read_places();
+    };
+    (void)relations();
+    (void)explore();
+    const auto texts = known().size();
+    const auto bytes = known().bytes();
+    ASSERT_GE(texts, static_cast<std::size_t>(users));
+    for (int save = 0; save < 40; ++save) {
+        write_file(path(1), user(1) + "# " + std::to_string(100 + save) + "\n");
+        EXPECT_EQ(relations(), 1U);
+        EXPECT_EQ(explore(), 0U);
+        ASSERT_EQ(known().size(), texts) << "after save " << save;
+        ASSERT_EQ(known().bytes(), bytes) << "after save " << save;
+    }
+    // Nor does a file that is gone, or that nobody asks about once it was saved.
+    fs::remove(repo() / path(2));
+    events_->add(repo(), path(2));
+    write_file(path(3), "def other():\n    return 1\n");
+    EXPECT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    EXPECT_EQ(known().size(), texts - 2);
+    EXPECT_LT(known().bytes(), bytes);
 }
 
 // An answer that is about more than the uses parses 64 KiB of files at most. What it has parsed

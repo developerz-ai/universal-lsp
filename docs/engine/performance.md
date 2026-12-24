@@ -713,9 +713,10 @@ The trees are not kept. They take 20 to 60 times their text; `dev` preset, this 
 | eleven common names, at once |              | 182 MiB     | 857 KiB                |
 | ten of a Rails repository    |              |             | 185 KiB                |
 
-The cap is 4 MiB, an eighth of it for one text. A text with more places than that, one name a
-hundred thousand times in a generated file, is parsed for each question as before and sends
-nothing else away.
+A text goes with the last version of the index that has it, so a file saved all day takes the
+place of one text; undoing a save parses the file once more. The cap is 4 MiB, an eighth of it
+for one text. A text with more places than that, one name a hundred thousand times in a generated
+file, is parsed for each question as before and sends nothing else away.
 
 `relations` over MCP on a release build, load 10 on 8 cores, the slowest symbol of the name:
 

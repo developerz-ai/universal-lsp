@@ -242,8 +242,8 @@ struct SymbolParts::File {
         const auto* language = snap.languages().find(record.language());
         if (language != nullptr && text.present() && core::hash128(text.view()) == record.content) {
             facts = record.extracted->full();
-            syntax.emplace(snap.read_places(), *language, snap.languages(), text.view(),
-                           record.content, *facts, scan.stop);
+            syntax.emplace(snap.read_places(), record.path, *language, snap.languages(),
+                           text.view(), record.content, *facts, scan.stop);
         }
     }
 

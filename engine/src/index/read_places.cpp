@@ -14,18 +14,20 @@ constexpr std::size_t text_bytes = 256;
 
 } // namespace
 
-std::shared_ptr<SyntaxAnswers> ReadPlaces::answers(const analysis::parse::Language& language,
+std::shared_ptr<SyntaxAnswers> ReadPlaces::answers(std::string_view path,
+                                                   const analysis::parse::Language& language,
                                                    const core::Hash128& content) {
-    std::shared_ptr<SyntaxAnswers> said;
-    {
-        const std::scoped_lock lock(mutex_);
-        if (const auto at = where_.find(key_of(language, content)); at != where_.end()) {
-            kept_.splice(kept_.begin(), kept_, at->second);
-            return at->second->said;
-        }
-        said = std::make_shared<SyntaxAnswers>(cap_ / one_text);
+    std::list<Kept> gone; // freed after the lock
+    const std::scoped_lock lock(mutex_);
+    const Key key = key_of(language, content);
+    if (const auto at = where_.find(key); at != where_.end()) {
+        kept_.splice(kept_.begin(), kept_, at->second);
+        return at->second->said;
     }
-    weigh(language, content, said);
+    auto said = std::make_shared<SyntaxAnswers>(cap_ / one_text);
+    kept_.push_front({key, std::string(path), said, 0});
+    where_.emplace(key, kept_.begin());
+    count(kept_.front(), gone);
     return said;
 }
 
@@ -33,22 +35,37 @@ void ReadPlaces::weigh(const analysis::parse::Language& language, const core::Ha
                        const std::shared_ptr<SyntaxAnswers>& said) {
     std::list<Kept> gone; // freed after the lock
     const std::scoped_lock lock(mutex_);
-    const Key key = key_of(language, content);
-    auto at = where_.find(key);
-    if (at == where_.end()) {
-        kept_.push_front({key, said, 0});
-        at = where_.emplace(key, kept_.begin()).first;
-    } else if (at->second->said != said) {
-        return; // these had to go, and others were begun since
+    if (const auto at = where_.find(key_of(language, content));
+        at != where_.end() && at->second->said == said) {
+        count(*at->second, gone);
     }
-    const std::size_t bytes = text_bytes + said->bytes();
-    bytes_ += bytes - at->second->bytes;
-    at->second->bytes = bytes;
+}
+
+void ReadPlaces::keep(const std::function<bool(std::string_view, const core::Hash128&)>& indexed) {
+    std::list<Kept> gone; // freed after the lock
+    const std::scoped_lock lock(mutex_);
+    for (auto at = kept_.begin(); at != kept_.end();) {
+        const auto kept = at++;
+        const core::Hash128 content{.low = std::get<0>(kept->key), .high = std::get<1>(kept->key)};
+        if (!indexed(kept->path, content)) {
+            drop(kept, gone);
+        }
+    }
+}
+
+void ReadPlaces::count(Kept& kept, std::list<Kept>& gone) {
+    const std::size_t bytes = text_bytes + kept.path.size() + kept.said->bytes();
+    bytes_ += bytes - kept.bytes;
+    kept.bytes = bytes;
     while (bytes_.load() > cap_) {
-        bytes_ -= kept_.back().bytes;
-        where_.erase(kept_.back().key);
-        gone.splice(gone.begin(), kept_, std::prev(kept_.end()));
+        drop(std::prev(kept_.end()), gone);
     }
+}
+
+void ReadPlaces::drop(std::list<Kept>::iterator kept, std::list<Kept>& gone) {
+    bytes_ -= kept->bytes;
+    where_.erase(kept->key);
+    gone.splice(gone.begin(), kept_, kept);
 }
 
 std::shared_ptr<const SyntaxText>

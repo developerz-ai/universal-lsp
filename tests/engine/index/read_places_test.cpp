@@ -45,9 +45,10 @@ struct Source {
     }
 
     NameSyntax syntax(ReadPlaces& places, const std::stop_token& stop = {}) const {
-        return {places, language, registry(), text, content, facts, stop};
+        return {places, path, language, registry(), text, content, facts, stop};
     }
 
+    std::string path = "a.py";
     std::string text;
     const analysis::parse::Language& language;
     core::Hash128 content;
@@ -186,6 +187,62 @@ TEST(ReadPlaces, ThoseAskedAboutLeastRecentlyGoFirst) {
     EXPECT_EQ(places.parses(), 200U) << "the one asked about all the time was sent away";
     (void)ask(places, asked_once);
     EXPECT_EQ(places.parses(), 201U);
+}
+
+// Saved while a request reads the text from before: that one is answered to its end, and does
+// not bring back what went.
+TEST(ReadPlaces, WhatItsFileHoldsNoMoreGoesAndStaysGone) {
+    ReadPlaces places;
+    std::vector<Source> sources;
+    for (int i = 0; i < 3; ++i) {
+        sources.emplace_back(program(3, "x" + std::to_string(i) + " = 1\n"));
+        sources.back().path = "f" + std::to_string(i) + ".py";
+        (void)ask(places, sources.back());
+    }
+    const auto all = places.bytes();
+    auto reading = sources[1].syntax(places);
+    places.keep([&](std::string_view path, const core::Hash128& content) {
+        EXPECT_EQ(content, sources.at(static_cast<std::size_t>(path[1] - '0')).content);
+        return path != "f1.py";
+    });
+    EXPECT_EQ(places.size(), 2U);
+    EXPECT_EQ(places.bytes() * 3, all * 2) << "three texts of one size";
+
+    const auto parses = places.parses();
+    EXPECT_EQ(all_places(reading, sources[1].text), ask(places, sources[0]));
+    EXPECT_FALSE(reading.declares("absent"));
+    EXPECT_EQ(places.size(), 2U);
+    EXPECT_EQ(places.bytes() * 3, all * 2);
+    EXPECT_EQ(places.parses(), parses + 1) << "for `absent`";
+    places.keep([](std::string_view, const core::Hash128&) { return false; });
+    EXPECT_EQ(places.size(), 0U);
+    EXPECT_EQ(places.bytes(), 0U);
+}
+
+// The index goes on to new versions while requests ask. Run under ThreadSanitizer too.
+TEST(ReadPlaces, TextsThatGoWhileOthersAskChangeNoAnswer) {
+    ReadPlaces places;
+    const Source source(program(40));
+    ReadPlaces fresh;
+    const auto want = ask(fresh, source);
+    std::array<bool, 4> same{};
+    {
+        std::vector<std::jthread> asking;
+        for (bool& mine : same) {
+            asking.emplace_back([&] {
+                mine = true;
+                for (int i = 0; i < 20; ++i) {
+                    mine = ask(places, source) == want && mine;
+                }
+            });
+        }
+        for (int i = 0; i < 200; ++i) {
+            places.keep([&](std::string_view, const core::Hash128&) { return i % 2 == 0; });
+        }
+    }
+    EXPECT_EQ(same, (std::array<bool, 4>{true, true, true, true}));
+    places.keep([](std::string_view, const core::Hash128&) { return false; });
+    EXPECT_EQ(places.bytes(), 0U);
 }
 
 // A generated file with a hundred thousand places of one name. Its answers would take more than

@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="ulsp logo: the letter u, drawn as three connected graph nodes" width="112">
+  </picture>
+</p>
+
 <h1 align="center">Universal LSP</h1>
 
 <p align="center"><strong>One static binary. Code intelligence for 52 languages. For editors over LSP, for agents over MCP.</strong></p>

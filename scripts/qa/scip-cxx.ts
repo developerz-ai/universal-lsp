@@ -9,7 +9,8 @@
  *     macro's argument is no such use: what the macro makes of it is not in the source.
  *   - `using`: SCIP names the using-declaration it went through, the declaration read in
  *     the source leads to the target, and SCIP's own reference at that name says so too.
- *     The signature hash must agree, so the overload is proven too.
+ *     The signature hash must agree, so the overload is proven too. The source leaves out
+ *     an inline namespace (`using fmt::file` for `fmt/v11/file#`): SCIP's reference has it.
  * Beside them, `macroBody`: every use of the name is in the text of a `#define`. scip-clang
  * records what is in there where the macro is expanded, so mostly nothing for one that is
  * never used: of fmt's 832 names of macros in such text, 268. No rule: an edge it does not
@@ -393,10 +394,12 @@ export class CxxRules {
         .map((s) => `${s}/`)
         .join('')}${inner}`;
       if (!this.scip.defs.has(namespace)) continue;
-      const named = this.scip
-        .onLine(d.path, d.line)
-        .some((o) => !o.def && o.rest === d.rest && o.symbol === `${namespace}${last}`);
-      return named ? `${namespace}${last}` : null;
+      const named = this.scip.onLine(d.path, d.line).find((o) => {
+        if (o.def || o.rest !== d.rest) return false;
+        if (!o.symbol.startsWith(namespace) || !o.symbol.endsWith(last)) return false;
+        return /^(?:\w+\/)*$/.test(o.symbol.slice(namespace.length, -last.length));
+      });
+      return named?.symbol ?? null;
     }
     return null;
   }

@@ -350,6 +350,20 @@ describe('using: SCIP stops at a using-declaration of the target', () => {
     }
   });
 
+  it('follows it into an inline namespace, which only SCIP names', () => {
+    const files = (named: string) => ({
+      'a.h':
+        'namespace $D:n/$n { inline namespace $D:n/v1/$v1 { void $D:n/v1/f(1a).$f(int); } }\n' +
+        'namespace $D:n/old/$old { void $D:n/old/f(1a).$f(int); }\n' +
+        'namespace $D:m/$m { void $D:m/f(1a).$f(int); }',
+      'b.cc': `using n::$D:f(1a).$$R:${named}f(1a).$f;\nvoid g() { $R:f(1a).$f(1); }`,
+    });
+    expect(run(files('n/v1/')).adjusted).toEqual(RIGHT);
+    expect(run(files('n/v1/'), 2).adjusted).toEqual(WRONG); // the other version
+    expect(run(files('m/'), 3).adjusted).toEqual(WRONG); // nothing `n::f` leads to
+    expect(run(files('n/C#'), 1).adjusted).toEqual(WRONG); // a class is no namespace
+  });
+
   it('stays wrong for a declaration of a different target', () => {
     expect(run(files('using out::f;', 'n/', 'n/out/')).adjusted).toEqual(WRONG);
     expect(run(files('using ::in::f;', 'n/', 'in/')).adjusted).toEqual(WRONG);

@@ -266,9 +266,11 @@ target_link_libraries(ulsp_install
 # meet, and the `ulsp` binary links it.
 add_library(ulsp_index
     src/cache/checkpoint.cpp
+    src/cache/checkpoint_dir.cpp
     src/cache/cold_block.cpp
     src/cache/cpp_facts_codec.cpp
     src/cache/facts_codec.cpp
+    src/cache/facts_parts.cpp
     src/cache/facts_store.cpp
     src/cache/location.cpp
     src/cache/marker.cpp

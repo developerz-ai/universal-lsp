@@ -7,7 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -63,6 +66,58 @@ TEST(EngineSteps, ARangeOfALongFileCostsOneReadOfTheFile) {
     };
     (void)cost(50); // compiles the queries
     EXPECT_LE(growth(cost, 150), linear);
+}
+
+// The embedded languages of a file are parsed once a version too, nested ones included: a
+// second range costs what it shows, whatever is embedded around it (#373).
+TEST(EngineSteps, ASecondRangeCostsNothingOfTheEmbeddedTextAroundIt) {
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto repeated = [](int times, std::string_view text) {
+        std::string out;
+        for (int i = 0; i < times; ++i) {
+            out += text;
+        }
+        return out;
+    };
+    const auto script = [&](int n) {
+        return "<script>\n" + repeated(n, "function f(a) { return a + 1; }\n") + "</script>\n";
+    };
+    const auto fence = [&](int n) {
+        return "# T\n\n```python\n" + repeated(n, "def f(a):\n    return a + 1\n") + "```\n";
+    };
+    const auto nested = [&](int n) { // ERB -> HTML -> JavaScript
+        return "<% b = 2 %>\n" + script(n);
+    };
+    const std::vector<std::pair<std::string_view, std::function<std::string(int)>>> files{
+        {"html", script}, {"markdown", fence}, {"erb", nested}};
+    for (const auto& [id, text] : files) {
+        SCOPED_TRACE(id);
+        const auto& language = *registry.find(id);
+        const auto cost = [&](int n) {
+            const std::string source = text(n);
+            const auto tree = analysis::parse::parse({.language = language.ts_language(),
+                                                      .bytes = source,
+                                                      .old_tree = nullptr,
+                                                      .included_ranges = {}},
+                                                     {});
+            const lsp::HighlightScan kept;
+            lsp::HighlightRequest range{.language = &language,
+                                        .registry = &registry,
+                                        .root = ts_tree_root_node(tree.value().get()),
+                                        .source = source,
+                                        .from = 1'000,
+                                        .to = 1'200,
+                                        .stop = {},
+                                        .scan = &kept};
+            const auto first = steps_of([&] { EXPECT_FALSE(lsp::highlight(range).empty()); });
+            range.from = 2'000;
+            range.to = 2'200;
+            const auto second = steps_of([&] { EXPECT_FALSE(lsp::highlight(range).empty()); });
+            EXPECT_LT(second * 5, first) << "the first one parsed it";
+            return second;
+        };
+        EXPECT_LE(growth(cost, 150), 2);
+    }
 }
 
 } // namespace

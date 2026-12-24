@@ -191,18 +191,17 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 
 ## Speed
 
-- **A range request runs the locals and injection queries over the whole
-  file** (`engine/src/lsp/highlight.cpp`). The highlight query itself is run
-  over the range. A name in the range may be declared anywhere in a scope
-  around it, and a combined injection gathers its ranges from the whole file,
-  so neither can be cut to the range without giving a different answer. The
-  cost is linear in the file, once per request. Measured on a debug build under
-  load, a 200-byte range of a Ruby file of 1 000 / 2 000 / 4 000 / 8 000
-  methods: 45 / 92 / 189 / 414 ms (the whole file: 0.4–1.9 s); Python, whose
-  highlights use no locals, 0.4 ms at every size. Answers are right
-  (`ARangeAnswersWhatTheWholeFileDoes`); a range far into a long file is
-  checked against the whole file's answer and bounded in time by
-  `Highlight.ARangeOfALongFileCostsOneReadOfTheFile`.
+- **The first highlight of a document version reads the whole file**
+  (`engine/src/lsp/highlight.cpp`): the locals and injection queries, and one parse of each
+  embedded text the range touches (a `<script>`, a fenced block, all the Ruby of an ERB file). A
+  name in the range may be declared anywhere in a scope around it, a combined injection gathers
+  its ranges from the whole file, and an embedded text is parsed from its start, so none can be
+  cut to the range without giving a different answer. They are kept with the version: the next
+  range costs what it shows (`EngineSteps.ASecondRangeCostsNothingOfTheEmbeddedTextAroundIt`).
+  A change makes a new version, which reads again; an embedded text is not parsed incrementally.
+- **An index killed while it resolves names starts resolving again.** What it had extracted is
+  kept ([cache.md](../engine/cache.md#before-the-first-checkpoint)); resolving and the first
+  checkpoint are a tenth of a cold index, on one thread, and have to fit into one run.
 
 ## Files that are not in the index
 

@@ -167,10 +167,15 @@ std::string asked_again(const Parsed& parsed, std::size_t at, const std::string&
     return out;
 }
 
-VerbFailure no_symbol(const std::string& spec) {
+/// A failure prints no notes under it, so it says itself where it did not look.
+VerbFailure no_symbol(const Session& s, const std::string& spec) {
     const std::string search = "ulsp search -- " + core::shell_word(spec);
+    std::string problem = "no symbol matches \"" + spec + "\"";
+    for (const std::string& note : s.unseen()) {
+        problem += "; " + note;
+    }
     return {Exit::verdict_false,
-            "no symbol matches \"" + spec + "\"",
+            std::move(problem),
             "run `" + search + "` and pass a handle (#xxxxxx)",
             {search}};
 }
@@ -191,7 +196,7 @@ std::vector<indexer::Row> one_symbol(const Session& s, const IndexSnapshot& snap
     const auto& spec = s.args().positional[at];
     auto symbols = indexer::named_symbols(snap, spec);
     if (symbols.empty()) {
-        throw no_symbol(spec);
+        throw no_symbol(s, spec);
     }
     if (symbols.size() > 1) {
         throw several_symbols(s, snap, at, symbols);
@@ -226,7 +231,7 @@ Answer verb_symbol(Session& s) {
                             indexer::unproven_zeroes(*q.snap, listed, true, name_scan(s)), q.out);
     Answer a = from(r, rows.empty() ? Exit::verdict_false : Exit::ok);
     if (rows.empty()) {
-        a.next = no_symbol(spec).next();
+        a.next = no_symbol(s, spec).next();
     }
     return a;
 }
@@ -273,7 +278,7 @@ Answer verb_impact(Session& s) {
     for (const auto& spec : args.positional) {
         const auto symbols = indexer::named_symbols(*q.snap, spec);
         if (symbols.empty()) {
-            throw no_symbol(spec);
+            throw no_symbol(s, spec);
         }
         for (const auto& rows : symbols) {
             for (const auto row : rows) {

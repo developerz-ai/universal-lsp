@@ -82,13 +82,13 @@ StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {
         const auto n = pending.back();
         pending.pop_back();
         const auto* r = rule(n);
-        const std::string_view type = ts_node_type(n);
-        if (r == nullptr || r->role == Role::declares) {
-            for (const auto name : bound_names(n)) {
+        const auto binds = index_.binds(n);
+        if (binds != RuleIndex::Binds::none && (r == nullptr || r->role == Role::declares)) {
+            for (const auto name : bound_names(n, binds)) {
                 add(name); // `except ImportError: class Repo: ...`
             }
         }
-        if (type.starts_with("import")) {
+        if (binds == RuleIndex::Binds::imports) {
             continue;
         }
         if (r == nullptr || r->role == Role::scope) {

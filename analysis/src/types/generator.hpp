@@ -223,11 +223,13 @@ private:
     // rebinds.cpp: names given a value that nothing types.
     /// A name and a member have no type of their own, and nobody checks what they are
     /// given: Python, JavaScript, Lua.
-    bool holds_anything() const;
+    bool holds_anything() const { return holds_anything_; }
+
     /// A value that may be anything there, and so may whatever is said to hold it.
     TermId untyped();
     /// Others may have the object: nobody says what a list of it holds from then on.
     void hand_on(TermId value);
+    void hand_on(Binding& name);
     /// `x` is the variable that `target` declares, or assigns first.
     void new_variable(TSNode target, TermId x, bool declares, bool global);
     /// The names of a pattern, each a new one.
@@ -242,9 +244,9 @@ private:
     /// on; `declares`: it may be a new one.
     void overwrite_with(TSNode target, TermId value, bool declares, int depth);
     /// Python: the names an import or a pattern of `case` binds, `n` alone, not what it holds.
-    std::vector<TSNode> bound_names(TSNode n);
+    std::vector<TSNode> bound_names(TSNode n, RuleIndex::Binds binds);
     /// Python: `n` is one of those, or a `global`, and is read.
-    bool rebinds(TSNode n, int depth);
+    bool rebinds(TSNode n, RuleIndex::Binds binds, int depth);
 
     // self_calls.cpp
     TermId member_slot(Sym klass, std::string_view name, bool is_static);
@@ -405,7 +407,10 @@ private:
     /// Opens a scope declaring `type_params`; returns their terms in order.
     std::vector<TermId> push_scope(TSNode type_params, std::span<const TermId> canonical = {});
 
-    void pop_scope() { scopes_.pop_back(); }
+    void pop_scope() {
+        variables_.resize(scopes_.back().variables);
+        scopes_.pop_back();
+    }
 
     bool cancelled();
 
@@ -429,6 +434,7 @@ private:
     std::vector<Site>& sites_;
     Checks& checks_;
     const std::stop_token& stop_;
+    const bool holds_anything_;
     /// The type the next function's first parameter has (a method's
     /// instance, Python `self`), or kNoId.
     TermId receiver_first_ = kNoId;
@@ -447,6 +453,9 @@ private:
     StringMap<bool> metatable_classes_;
     /// The names read, not only as `all` of `all[0]`, where nothing around has declared them.
     FlatSet<std::string_view> unbound_;
+    /// Python: the variables of the scopes around the walk, a scope's own from
+    /// Scope::variables on. `from lib import *` may bind any of those again.
+    std::vector<TermId> variables_;
     /// A value read through `?.` -> the object that may have been null.
     FlatMap<TermId, TermId> through_;
     /// Path -> type, with TypeRules::nested_types; the paths around the walk.

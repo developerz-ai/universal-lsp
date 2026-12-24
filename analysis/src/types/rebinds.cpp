@@ -30,10 +30,6 @@ bool exported(TSNode target) {
 
 } // namespace
 
-bool Generator::holds_anything() const {
-    return solver_.doubts().dynamic && !rules_.closed_classes;
-}
-
 TermId Generator::untyped() {
     const auto value = store_.fresh_var(solver_.level());
     solver_.open_parameter(value);
@@ -43,6 +39,13 @@ TermId Generator::untyped() {
 void Generator::hand_on(TermId value) {
     if (holds_anything()) {
         solver_.doubts().handed.push_back(value);
+    }
+}
+
+void Generator::hand_on(Binding& name) {
+    if (!name.handed) {
+        name.handed = true;
+        hand_on(name.type);
     }
 }
 
@@ -71,16 +74,13 @@ void Generator::new_variable(TSNode target, TermId x, bool declares, bool global
         solver_.doubts().open_member(x, python ? kNoId : store_.intern(kGlobals),
                                      store_.intern(name));
         hand_on(x);
-    } else if (file && exported(target)) {
-        hand_on(x);
+    } else if ((file && exported(target)) || unbound_.contains(name)) {
+        hand_on(x); // to another file, to a function written above it
     }
-    if (unbound_.contains(name)) {
-        hand_on(x); // to a function written above it
+    if (python) {
+        variables_.push_back(x);
     }
     auto& here = scopes_.back();
-    if (python) {
-        here.variables.push_back(x);
-    }
     if (here.elsewhere.contains(name)) {
         equal(x, untyped(), target, "assignment");
     }
@@ -224,10 +224,10 @@ void Generator::overwrite_unknown(TSNode pattern, int depth) {
     }
 }
 
-std::vector<TSNode> Generator::bound_names(TSNode n) {
-    const std::string_view type = ts_node_type(n);
+std::vector<TSNode> Generator::bound_names(TSNode n, RuleIndex::Binds binds) {
+    using Binds = RuleIndex::Binds;
     std::vector<TSNode> out;
-    if (type.starts_with("import")) {
+    if (binds == Binds::imports) {
         // What it binds alone: `pkg` of `import pkg.sub`, `m` of `import x as m`,
         // nothing of the `pkg` in `from pkg import f`.
         const auto from = field(n, "module_name");
@@ -239,15 +239,14 @@ std::vector<TSNode> Generator::bound_names(TSNode n) {
             const auto parts = named(c);
             out.push_back(!ts_node_is_null(alias) ? alias : parts.empty() ? c : parts.front());
         }
-    } else if (type == "case_pattern" || type == "union_pattern" || type == "keyword_pattern") {
+    } else if (binds == Binds::alone) {
         for (const auto c : named(n)) {
             if (const auto name = sole_name(c); !ts_node_is_null(name)) {
                 out.push_back(name);
             }
         }
-    } else if (type == "splat_pattern" ||
-               (type == "as_pattern" && ts_node_is_null(field(n, "alias")))) {
-        const auto parts = named(n); // `*rest`, `case P() as p:`
+    } else if (binds == Binds::last && ts_node_is_null(field(n, "alias"))) {
+        const auto parts = named(n);
         if (!parts.empty() && std::string_view(ts_node_type(parts.back())) == "identifier") {
             out.push_back(parts.back());
         }
@@ -255,9 +254,8 @@ std::vector<TSNode> Generator::bound_names(TSNode n) {
     return out;
 }
 
-bool Generator::rebinds(TSNode n, int depth) {
-    const std::string_view type = ts_node_type(n);
-    if (type == "global_statement" || type == "nonlocal_statement") {
+bool Generator::rebinds(TSNode n, RuleIndex::Binds binds, int depth) {
+    if (binds == RuleIndex::Binds::scope) {
         for (const auto name : named(n)) {
             scopes_.back().outer.insert(text(name));
             if (const auto* variable = lookup(text(name)); variable != nullptr) {
@@ -266,11 +264,11 @@ bool Generator::rebinds(TSNode n, int depth) {
         }
         return true;
     }
-    const auto names = bound_names(n);
+    const auto names = bound_names(n, binds);
     if (names.empty()) {
         return false;
     }
-    if (!type.starts_with("import")) {
+    if (binds != RuleIndex::Binds::imports) {
         for (const auto name : names) {
             overwrite_name(name, text(name));
         }
@@ -288,8 +286,8 @@ bool Generator::rebinds(TSNode n, int depth) {
     for (const auto bound : names) {
         const auto name = text(bound);
         if (std::string_view(ts_node_type(bound)) == "wildcard_import") {
-            for (const auto variable : here.variables) {
-                equal(variable, untyped(), bound, "assignment"); // any name may be one of its
+            for (auto i = here.variables; i < variables_.size(); ++i) {
+                equal(variables_[i], untyped(), bound, "assignment"); // any may be one of its
             }
         } else if (here.names.contains(name)) {
             overwrite_name(bound, name);

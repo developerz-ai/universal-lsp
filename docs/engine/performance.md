@@ -821,14 +821,14 @@ taken.
 Medians. Instructions are callgrind's, one run each: they do not depend on the machine's load.
 The limit set for 1.0.0 was 1.5 times the CPU of 0.7.0.
 
-| Repository            | Runs | Instructions    |          | User CPU      |          | Wall         | Peak memory      | Cache          |
-| --------------------- | ---- | --------------- | -------- | ------------- | -------- | ------------ | ---------------- | -------------- |
-| private, 24,682 files | 4    | not counted     |          | 242 → 301 s   | **1.24** | 74 → 90 s    | 1,451 → 1,295 MB | 159 → 141 MB   |
-| ripgrep               | 15   | 7.2 → 10.7 G    | **1.49** | 2.67 → 3.92 s | **1.47** | 1.0 → 1.7 s  | 79 → 83 MB       | 1.45 → 1.48 MB |
-| django                | 5    | 52.8 → 72.0 G   | **1.36** | 16 → 24 s     | **1.52** | 4.9 → 7.3 s  | 214 → 220 MB     | 20.7 → 19.4 MB |
-| Penlight (Lua)        | 9    | 8.4 → 9.8 G     | **1.17** | 2.76 → 3.39 s | **1.23** | 1.5 → 1.4 s  | 45 → 45 MB       | 0.53 → 0.60 MB |
-| gson (Java)           | 15   | 5.4 → 7.1 G     | **1.32** | 2.38 → 3.03 s | **1.27** | 0.8 → 1.3 s  | 59 → 60 MB       | 2.19 → 2.07 MB |
-| this repository       | 5    | 71.0 → 106.5 G  | **1.50** | 21 → 34 s     | **1.62** | 7.0 → 12.9 s | 227 → 260 MB     | 13.5 → 15.5 MB |
+| Repository            | Runs | Instructions   |          | User CPU      |          | Wall         | Peak memory      | Cache          |
+| --------------------- | ---- | -------------- | -------- | ------------- | -------- | ------------ | ---------------- | -------------- |
+| private, 24,682 files | 4    | not counted    |          | 242 → 301 s   | **1.24** | 74 → 90 s    | 1,451 → 1,295 MB | 159 → 141 MB   |
+| ripgrep               | 15   | 7.2 → 10.7 G   | **1.49** | 2.67 → 3.92 s | **1.47** | 1.0 → 1.7 s  | 79 → 83 MB       | 1.45 → 1.48 MB |
+| django                | 5    | 52.8 → 72.0 G  | **1.36** | 16 → 24 s     | **1.52** | 4.9 → 7.3 s  | 214 → 220 MB     | 20.7 → 19.4 MB |
+| Penlight (Lua)        | 9    | 8.4 → 9.8 G    | **1.17** | 2.76 → 3.39 s | **1.23** | 1.5 → 1.4 s  | 45 → 45 MB       | 0.53 → 0.60 MB |
+| gson (Java)           | 15   | 5.4 → 7.1 G    | **1.32** | 2.38 → 3.03 s | **1.27** | 0.8 → 1.3 s  | 59 → 60 MB       | 2.19 → 2.07 MB |
+| this repository       | 5    | 71.0 → 106.5 G | **1.50** | 21 → 34 s     | **1.62** | 7.0 → 12.9 s | 227 → 260 MB     | 13.5 → 15.5 MB |
 
 - **The limit is reached, and C++ is over it.** By instructions this repository, mostly C++,
   stands at the limit; of the C++ corpora fmt takes 1.53 times and Redis 1.61 times what it

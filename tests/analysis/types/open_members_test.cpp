@@ -195,7 +195,7 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"LuaLocalCalledLikeTheGlobal", "a.lua",
              kLua + "api = Second.new()\nfunction use() api:run() end\n",
              "a.lua:use -calls[resolved]-> a.lua:Second.run", "b.lua",
-             "local api = make()\nreturn api\n"},
+             "local api = {}\nreturn api\n"},
         // The languages share no object.
         Case{"PythonBesideJavaScript", "a.py", kPythonBox, kPythonEdge, "b.js",
              "export function put(box, other) { box.api = other; }\n"}),

@@ -7,6 +7,7 @@
 #include "engine/index/trace.hpp"
 #include "index/entrypoints.hpp"
 #include "index/name_subject.hpp"
+#include "index/same_name.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
@@ -155,6 +156,11 @@ private:
             for (const auto twin : g_.entity(node)) {
                 held_by(twin, seen_[node], proven_[node]);
             }
+            for (const auto other : maybe_twins(snap_, node)) { // what uses it says so
+                used_[node] = left_[g_.ref(node).file] = true;
+                proven_[node] = true;
+                hold(other, seen_[node]);
+            }
         }
     }
 
@@ -185,26 +191,13 @@ private:
             }
             return;
         }
-        for (const auto part : parts_of(owner)) {
+        for (const auto part : of_the_name(snap_, owner)) {
             if (part != snap_.row_node(owner) && seen_[part] == kNoIndex) {
                 hold(part, depth);
                 proven_[part] = true; // who loads that file has nothing to do with `node`
             }
         }
         hold(snap_.row_node(owner), depth);
-    }
-
-    /// A type or a module, wherever it is opened again.
-    std::vector<std::uint32_t> parts_of(Row type) const {
-        std::vector<std::uint32_t> parts;
-        for (const Row row : snap_.exact(t_.name(type))) {
-            const auto node = snap_.row_node(row);
-            if (node != kNoIndex && t_.qualified_name(row) == t_.qualified_name(type) &&
-                speech(t_.language(row)) == speech(t_.language(type))) {
-                parts.push_back(node);
-            }
-        }
-        return parts;
     }
 
     /// What `row` is declared in, or the type it is a member of from outside.
@@ -376,7 +369,7 @@ private:
         const bool type = analysis::graph::names_type(kind);
         if (used_[node] || is_loaded(ref.file) || kind == NodeKind::module ||
             (owner != SymbolTable::kNoRow && t_.kind[owner] != NodeKind::module) ||
-            (type && std::ranges::any_of(parts_of(ref.row),
+            (type && std::ranges::any_of(of_the_name(snap_, ref.row),
                                          [&](std::uint32_t part) { return used_[part]; }))) {
             return false; // who uses it, loads it or holds it was reached
         }

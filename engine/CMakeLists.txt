@@ -344,6 +344,7 @@ add_library(ulsp_index
     src/index/query_edge.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
+    src/index/same_name.cpp
     src/index/scan_progress.cpp
     src/index/scip_import.cpp
     src/index/site_meanings.cpp

@@ -77,6 +77,8 @@ is listed. From the change, and from everything that depends on it, `affected` f
 - from a method to who has its class: `SyncJob.perform_later` runs `perform`, and a
   `Port` runs the `step` of what implements it, without writing the name;
 - from what nothing proven uses to who loads its file;
+- from a C or C++ function to one of its name that may be it, where the syntax does not say what
+  they take (`int size();` in a header);
 - the test file called after a file.
 
 A test file is one by its path, or one with a test in it that is reached: Rust's `mod tests`.

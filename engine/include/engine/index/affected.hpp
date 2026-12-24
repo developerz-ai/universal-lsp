@@ -11,6 +11,7 @@
 //     its `perform` through `perform_now`, a `Port` runs the `step` of what implements it:
 //     nobody there writes the name of the method;
 //   - who loads the file, for what nothing proven uses;
+//   - the C or C++ function of its name that may be the same one (index/same_name.hpp);
 //   - the test file called after the file (`tests`).
 // Where a route leaves the code (a request, a process, a runner that loads a file) no walk
 // goes on: that is a Doubt.

@@ -43,7 +43,7 @@ describe('CMakePresets.json', () => {
     for (const { name } of file.testPresets) expect((await testPreset(name)).tree).toBe(name);
     expect(await testPreset('tsan')).toEqual({
       tree: 'tsan',
-      environment: { TSAN_OPTIONS: 'halt_on_error=1' },
+      environment: { TSAN_OPTIONS: `halt_on_error=1:suppressions=${REPO_ROOT}/cmake/tsan.supp` },
       jobs: 4,
     });
     await expect(testPreset('nope')).rejects.toThrow("no test preset 'nope'");
@@ -67,6 +67,7 @@ describe('CMakePresets.json', () => {
       [{ filter: { include: { label: 'unit' } } }, '(filter)'],
       [{ execution: { noTestsAction: 'error', timeout: 60 } }, '(timeout)'],
       [{ environment: { HOME: '$env{HOME}' } }, '(environment.HOME)'],
+      [{ environment: { TREE: '$penv{TREE}' } }, '(environment.TREE)'],
       [{ execution: { noTestsAction: 'error', stopOnFailure: true } }, "'dev' says"],
       [{ execution: {} }, "'dev' says"],
     ] as const)

@@ -4,8 +4,10 @@
 #include "lsp/features.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/rename_labels.hpp"
+#include "lsp/rename_macros.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -197,6 +199,7 @@ void check_local_rename(Service& service, const Symbol& symbol, const std::stop_
             unsure.push_back(symbol.view->uri() + ":" + std::to_string(line));
         }
     }
+    std::ranges::move(macros_naming(service, symbol, stop), std::back_inserter(unsure));
     if (!unsure.empty()) {
         refuse_local("rename of `" + name +
                          "` refused: these may mean it or something else of the name (" +

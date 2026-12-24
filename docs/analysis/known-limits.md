@@ -109,6 +109,9 @@ a rename of one does not refuse for it:
   every test file is listed, not those below its directory.
 - **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.
 - **A test that reads a Markdown file is not found when that file changes**, and nothing says so.
+- **`--json` can take a minute** where the text form takes one second: it goes on after the first
+  reason to list every test file, for all the reasons and for `sure`. On a Ruby repository with 572
+  test files, a commit of 9 files took 0.6 s and 36 s, one of 78 files 1.3 s and over 60 s.
 - **`impact` and `explore` call a file a test by its path alone**; `affected` also when a test in it
   is reached (Rust's `mod tests`, gtest's `size_unittest.cc`).
 

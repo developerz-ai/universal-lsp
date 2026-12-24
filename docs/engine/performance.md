@@ -939,3 +939,39 @@ every 10 ms of processor time, at a delay of 100 ms.
   and the read model, the checkpoint its sections, to 1,113 MB. The facts are on disk by then
   ([cache.md](cache.md#before-the-first-checkpoint)), and a record could read them from there as
   after a warm start. Not done: `ReadModel::apply` decodes them for good.
+
+## Measured: the memory of who writes a member, and a command of its own (2026-12-24)
+
+What answers have learned since c3525a72 (who writes a member, what may override a method, 16,000
+more edges on django) took `live_anon_mb_per_mloc` from 146 to 155.7, past its target of 150. The live heap of the committer, by what
+holds it: a sample of one allocation in 8 KiB at the `live_anon` reading, good to 0.1 MB.
+
+| django, MB of live heap                         | before | with the new answers |   now |
+| ----------------------------------------------- | -----: | -------------------: | ----: |
+| Surfaces: what is held of each file's facts     |   19.7 |                 20.4 |  18.3 |
+| Edges and nodes of the graph                    |   21.6 |                 22.5 |  22.5 |
+| `ReverseNames`: the files that asked for a name |    3.7 |                  4.2 |   2.6 |
+| `MemberWrites`: who writes a member             |      0 |                  1.1 |   0.8 |
+| Everything else                                 |   27.0 |                 27.3 |  27.5 |
+| **`live_anon_mb`**                              |   71.8 |                 76.4 |  72.2 |
+| **`live_anon_mb_per_mloc`**                     |  146.2 |                155.7 | 147.2 |
+
+- **A surface kept the names of the references it had left out**, and each definition's name beside
+  the qualified one that ends in it.
+- **It paid for the tables a file does not have**: 24 bytes for each empty column of its routes, its
+  code spans and C++'s two of namespaces, 408 bytes a file. They are one pointer each now.
+- **The two tables of names held a vector for each**, most of them with one file in it: 24 bytes and
+  an allocation. The first rows now stand in the table's own 16 bytes (`ShortList`).
+
+What is written to the cache is byte for byte the same, 800 answers about 200 symbols too. A cold
+index takes the processor time it took (12.56 s before, 12.63 s now, the median of five in turn), and
+so does a save.
+
+A command of its own, `ulsp relations Searcher` on ripgrep, took 15 ms before an answer told what
+else may use a name that has proven callers, then 79 ms, now 47. The import of a name in a file whose
+use of it the answer lists is told by that use and parsed for no more, and Rust's scope query, 14 ms
+to compile, waits until a place needs it. What is left is
+[on the limits page](../analysis/known-limits.md#speed).
+
+Guards: `FactsCodec.ASurfaceKeepsTheTextItNamesAndNoOther`, `ShortList`, `AnImportOfTheName`,
+`LanguageRegistry.WhatOtherLanguageATextIsCompilesNoScopes`, and the gate itself.

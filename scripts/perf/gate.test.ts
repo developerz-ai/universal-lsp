@@ -2,7 +2,15 @@ import { describe, expect, it } from 'bun:test';
 import { readdirSync } from 'node:fs';
 
 import { REPO_ROOT } from '../lib/git.ts';
-import { type Baseline, compare, failed, markdown, PerfGateError, pace, parseBaseline } from './gate.ts';
+import {
+  type Baseline,
+  compare,
+  failed,
+  markdown,
+  PerfGateError,
+  pace,
+  parseBaseline,
+} from './gate.ts';
 
 const baseline: Baseline = {
   corpus: 'ripgrep',
@@ -96,7 +104,14 @@ describe('perf gate', () => {
         [...names, 'cache_mb'].map((n) => [n, { value: 100, tolerance: 0.5, better: 'lower' }]),
       ),
     };
-    const measured = { a_ms: 140, b_ms: 138, c_ms: 420, d_ms_per_mloc: 141, e_ms: 130, cache_mb: 1 };
+    const measured = {
+      a_ms: 140,
+      b_ms: 138,
+      c_ms: 420,
+      d_ms_per_mloc: 141,
+      e_ms: 130,
+      cache_mb: 1,
+    };
     const rows = compare({ corpus: 'ripgrep', metrics: measured }, b);
     expect(pace(rows)).toContain('median of 5 wall-clock rows is +40% against the baseline');
     expect(pace(rows)).toContain('Red rows against that median: c_ms +200%.');

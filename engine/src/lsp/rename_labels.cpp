@@ -310,8 +310,10 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
         return may_be ? Meaning::unproven : Meaning::another;
     };
 
-    std::vector<ViewPtr> views = callers(service, ctx, facts, function, parameter);
-    views.insert(views.begin(), symbol.view);
+    std::vector<ViewPtr> views{symbol.view};
+    for (ViewPtr& caller : callers(service, ctx, facts, function, parameter)) {
+        views.push_back(std::move(caller));
+    }
     std::vector<std::string> unproven;
     for (const ViewPtr& view : views) {
         const auto* names = view->names(stop);

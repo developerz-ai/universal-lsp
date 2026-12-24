@@ -234,7 +234,7 @@ void Solver::watch_term(TermId t, std::uint32_t index, bool shape_only) {
 }
 
 void Solver::wake(Wakeup::Watchers& watchers) {
-    for (const auto [index, park] : watchers) {
+    for (const auto& [index, park] : watchers) {
         if (wakeup_.parks[index] != park) {
             continue; // parked again since, on what it watches now
         }

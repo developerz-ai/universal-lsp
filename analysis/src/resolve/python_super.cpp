@@ -104,12 +104,13 @@ PythonSuper::Order PythonSuper::linearized(SymRef cls) {
     if (written.size() > 1) {
         orders.push_back(written);
     }
-    auto rest = merged(orders, ws_.candidates_examined);
+    const auto rest = merged(orders, ws_.candidates_examined);
     if (!rest) {
         return {.classes = {cls, SymRef{}}, .sure = false};
     }
-    rest->insert(rest->begin(), cls);
-    return {.classes = *std::move(rest), .sure = sure};
+    Order out{.classes = {cls}, .sure = sure};
+    out.classes.insert(out.classes.end(), rest->begin(), rest->end());
+    return out;
 }
 
 const PythonSuper::Selves& PythonSuper::selves(SymRef cls) {

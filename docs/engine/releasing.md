@@ -60,9 +60,9 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    the manifest and adds the new section to its changelog. Edit nothing in it:
    the next push to `main` regenerates it. To change what it says, fix the
    commit subject's source, a PR title, before merging that PR.
-3. **Run the deep checks on `main`**: `heavy bin/check --deep`. Fuzzing, the soak, TSan,
-   SCIP ground truth in six languages and the corpus smoke: no workflow runs them, and
-   this is the only time they run. It names any missing toolchain (Go, a JDK) in its
+3. **Run the deep checks on `main`**: `heavy bin/check --deep`. Fuzzing, the soak, TSan, a build
+   with the oldest GCC that is promised, SCIP ground truth in six languages and the corpus smoke:
+   no workflow runs them, and this is the only time they run. It names any missing toolchain (Go, a JDK) in its
    first step, and goes on after a fix with `--from <step>`. Rust's ground truth is left out,
    as its last lines say: it runs a stranger's build scripts, so `rust-truth.yml` does it at the
    tag. To know before you merge the release PR: `gh workflow run rust-truth.yml --ref main`, and

@@ -350,6 +350,12 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 - **An index killed while it resolves names starts resolving again.** What it had extracted is
   kept ([cache.md](../engine/cache.md#before-the-first-checkpoint)); resolving and the first
   checkpoint are a tenth of a cold index, on one thread, and have to fit into one run.
+- **A file indexed within two seconds of its save is opened by every scan for a name from then
+  on**, as an agent's edits mostly are. Another write in those seconds could leave the same size
+  and mtime, so its stat proves nothing, and nothing checks it later. The answer is right, it
+  only takes longer: `relations` of `code_words` here 8 ms as checked out, 42 ms once each of
+  the 2,620 source files had been saved, and 44 ms 20 s later. It ends for a file when it is read
+  again more than two seconds after its last save: by a rescan, or when a new process starts.
 
 ## Files that are not in the index
 

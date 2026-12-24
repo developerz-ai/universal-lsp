@@ -34,8 +34,8 @@ describe('computeAffected', () => {
     // These are judged by the guards or the deep checks; what a build reads of them is owned
     // file by file.
     const elsewhere =
-      '.claude .devcontainer .dz .github .vscode bench bin docker docs evals packages packaging ' +
-      'scripts tests/corpus tests/qa';
+      '.claude .devcontainer .dz .github .vscode assets bench bin docker docs evals packages ' +
+      'packaging scripts tests/corpus tests/qa';
     const unbuilt = (await trackedFiles())
       .filter((file) => file.includes('/') && !computeAffected([file]).buildNeeded)
       .map((file) => /^(?:tests\/)?[^/]+/.exec(file)?.[0]);

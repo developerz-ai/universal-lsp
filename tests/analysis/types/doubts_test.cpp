@@ -286,6 +286,14 @@ const std::vector<Proof> proven{
      "export function use(xs) {\n  const api = new Second();\n"
      "  for (const api of xs) {}\n  api.run();\n}\n",
      "use"},
+    {"TypeScriptAfterALoopWithItsOwnName", "a.ts",
+     "export function use(xs: First[]) {\n  const api = new Second();\n"
+     "  for (const api of xs) {}\n  api.run();\n}\n",
+     "use"},
+    {"TsxAfterALoopWithItsOwnName", "a.tsx",
+     "export function use(xs: First[]) {\n  const api = new Second();\n"
+     "  for (const api of xs) {}\n  api.run();\n}\n",
+     "use"},
     {"PythonLoopOverAList", "a.py",
      "def use():\n    xs = [Second()]\n    for api in xs:\n        api.run()\n", "use"},
     {"JavaScriptLoopOverAList", "a.js",

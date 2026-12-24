@@ -60,10 +60,11 @@ bool of_one_class(std::string_view language, std::string_view name) {
                                 : name.starts_with('#');
 }
 
-/// `private` keeps a method out of a subclass's sight, but in Python, where it is a habit,
-/// and in C++, where a private virtual function is overridden like any other.
+/// `private` keeps a method out of a subclass's sight, but in Python, where it is a habit, in
+/// C++, where a private virtual function is overridden like any other, and in Ruby, where it says
+/// how the method may be called.
 bool hides_private(std::string_view language) {
-    return language != "python" && language != "cpp";
+    return language != "python" && language != "cpp" && language != "ruby";
 }
 
 bool word(char c) {
@@ -98,8 +99,9 @@ std::string_view take(std::string_view& list) {
         const char c = list[i];
         if (c == '(' || c == '[' || c == '{' || c == '<') {
             ++depth;
-        } else if (c == ')' || c == ']' || c == '}' || (c == '>' && list[i - 1] != '-')) {
-            --depth;
+        } else if (c == ')' || c == ']' || c == '}' ||
+                   (c == '>' && (i == 0 || list[i - 1] != '-'))) {
+            depth = std::max(depth - 1, 0); // broken code closes what it did not open
         }
     }
     const auto first = list.substr(0, i);

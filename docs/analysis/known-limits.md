@@ -150,7 +150,7 @@ and paths. What it cannot find, seen on tokio in 2026-12:
 
 ## Templates and markup
 
-What a page uses of another language is mostly no edge. `relations`, `impact` and `rename` list it
+What a page uses of another language is mostly no edge. `relations`, `symbol` and `rename` list it
 as an unexplained use: a class or an id in an attribute or a string, a script's function in
 `onclick="go()"`, a method in `{{ user.name }}`. What they cannot see:
 

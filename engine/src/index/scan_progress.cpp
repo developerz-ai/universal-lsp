@@ -44,8 +44,9 @@ constexpr std::array kLists{&NameUses::unexplained, &NameUses::along, &NameUses:
 
 ResumedScan::ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                          const NameScan& scan)
-    : progress_(nodes.size() == 1 && scan.most_parsed == NameScan{}.most_parsed ? scan.progress
-                                                                                : nullptr) {
+    : progress_(nodes.size() == 1 && !scan.settled && scan.most_parsed == NameScan{}.most_parsed
+                    ? scan.progress
+                    : nullptr) {
     static_assert(kLists.size() == std::tuple_size_v<decltype(had_)>);
     if (progress_ != nullptr) {
         question_ = {scan.root,  snap.status().epoch, nodes.front(),

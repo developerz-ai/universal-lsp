@@ -57,6 +57,8 @@ not part of it: the path says it.
 - Every tool reads `.`, `::`, `\` and `#` as the same separator, and Lua's `Shape:area`:
   `Shop.Store.find`, `Shop::Store#find` and `Shop::Store::find` name one method.
 - A C or C++ macro is in no scope: `LIMIT`, wherever its `#define` stands.
+- A C++ friend function with a body is named by the class it is written in, `shop::Shape::weight`.
+  To C++ it is the namespace's, but found by no lookup of that name, only by its argument.
 - An alias holds nothing. `typedef struct shape { int id; } shape_t;` is `shape`, `shape.id`
   and the alias `shape_t`; `typedef struct config { … } config;` is `config` once, and a
   `typedef` of a struct with no tag names it.

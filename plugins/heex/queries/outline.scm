@@ -2,7 +2,11 @@
 ; template is made of, its slots, and elements with an id.
 (component (start_component (component_name) @name)) @item
 
+(self_closing_component (component_name) @name) @item
+
 (slot (start_slot (slot_name) @name)) @item
+
+(self_closing_slot (slot_name) @name) @item
 
 (tag
   . (_

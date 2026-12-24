@@ -54,7 +54,8 @@ private:
 };
 
 /// The part of a scan for one symbol that goes on where the last one stopped. Does nothing
-/// for a scan that has no `NameScan::progress`, asks for several, or leaves files out.
+/// for a scan that has no `NameScan::progress`, asks for several, or leaves files or places out:
+/// what it did not judge would be missing from the answer to who wants all of it.
 class ResumedScan {
 public:
     ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,

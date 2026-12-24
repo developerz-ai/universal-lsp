@@ -321,6 +321,22 @@ TEST(NamePagesText, AttributesOfUnparsedMarkup) {
     EXPECT_EQ(of("<a class=\"b\">run</a>"), "");
     EXPECT_EQ(of("<a class=\"b\" run>"), "");
     EXPECT_EQ(of("run"), "");
+    // Code of the template in a value, before the name.
+    EXPECT_EQ(of("<a class=\"b <?= $x ?> run\">"), "class");
+    EXPECT_EQ(of("<a class=\"<?php echo $x[\"a\"]->b ?> run\">"), "class");
+    EXPECT_EQ(of("<a class=\"{{ $a > 1 ? 'x' : 'y' }} run\">"), "class");
+    EXPECT_EQ(of("<a class=\"{!! $a < 1 !!} run\">"), "class");
+    EXPECT_EQ(of("<a class=\"b\"><?= $x ?> run</a>"), "");
+    EXPECT_EQ(of("<?= $x ?> run"), "");
+    EXPECT_EQ(of("<a b=\"{{ x }}\" onclick=\"f({a:{b:1}}); run()\">"), "onclick");
+}
+
+// `<a class="btn <?= $x ?> active">`: the class is written there, whatever PHP adds to it.
+TEST_F(NamePagesScan, AClassBesidePhpInOneValue) {
+    load({{"a.css", ".active { color: red }\n"},
+          {"page.php", "<a class=\"btn <?= $x ?> active\">x</a>\n<a class=\"b\">active</a>\n"},
+          {"b.blade.php", "<a class=\"{{ $n > 1 ? 'x' : 'y' }} active\">x</a>\n"}});
+    EXPECT_EQ(unexplained("a.css:active"), (Places{"b.blade.php:1", "page.php:1"}));
 }
 
 } // namespace

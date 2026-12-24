@@ -293,8 +293,9 @@ return {
       { node = "this", role = "self" },
       { node = "statement_block", role = "scope" },
       { node = "for_statement", role = "scope" },
-      -- `for (const item of items)`: an element of them; `for (const key in items)`: no.
-      { node = "for_in_statement", role = "declares", name = "left", object = "right", field = "operator", operators = { "of" } },
+      -- `for (const item of items)`: an element of them; `for (const key in items)`: no. Without
+      -- a `const`, the name is one there is.
+      { node = "for_in_statement", role = "declares", name = "left", object = "right", field = "operator", operators = { "of" }, modifier = "kind", body = "body" },
       { node = "catch_clause", role = "declares", name = "parameter" },
     },
   },

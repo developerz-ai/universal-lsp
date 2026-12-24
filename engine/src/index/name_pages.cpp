@@ -7,6 +7,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace ulsp::indexer {
 
@@ -154,10 +155,35 @@ bool in_template_code(std::string_view text, std::size_t at, bool in_script) {
     return false;
 }
 
+/// Where the template code that ends at `end` begins, `<?= $a ?>` or Blade's `{{ $a > 1 }}`:
+/// its brackets and quotes are none of the markup around it. `end` when none ends there.
+static std::size_t before_template_code(std::string_view text, std::size_t end) {
+    using Brackets = std::pair<std::string_view, std::string_view>;
+    constexpr std::array<Brackets, 3> code{{{"<?", "?>"}, {"{{", "}}"}, {"{!!", "!!}"}}};
+    const auto from = end - std::min(end, reach_back);
+    const auto before = text.substr(from, end - from);
+    for (const auto& [open, close] : code) {
+        if (!before.ends_with(close)) {
+            continue;
+        }
+        const auto inside = before.substr(0, before.size() - close.size());
+        const auto begin = inside.rfind(open);
+        if (begin != std::string_view::npos &&
+            inside.find(close, begin) == std::string_view::npos) {
+            return from + begin;
+        }
+    }
+    return end;
+}
+
 std::string_view attribute_of_text(std::string_view text, std::size_t at) {
     std::size_t twice = 0; // the double quotes passed
     std::size_t once = 0;
     for (std::size_t i = at; i > 0 && at - i < reach_back; --i) {
+        i = before_template_code(text, i);
+        if (i == 0) {
+            break;
+        }
         const char c = text[i - 1];
         const bool outside = twice % 2 == 0 && once % 2 == 0;
         if (outside &&

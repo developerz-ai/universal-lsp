@@ -302,7 +302,23 @@ TEST(Overrides, RubyAsksItsAncestors) {
          {{"a.rb", "class Port\n  def self.make; end\n  def step; end\nend\n"
                    "class Fake < Port\n  def self.make; end\n  def self.step; end\nend\n"}},
          "Fake::make>Port::make"},
+        // It says how a method may be called, not who sees it.
+        {"a private one",
+         {{"a.rb", "class Port\n  def run; step; end\n  private def step; end\nend\n"
+                   "class Fake < Port\n  private def step; end\nend\n"}},
+         "Fake::step>Port::step"},
     });
+}
+
+// Broken code: a list that begins with what closes one is read from its first byte on.
+TEST(Overrides, AParameterListThatClosesWhatItDidNotOpen) {
+    for (const std::string list : {"> x", ">", "> x, int n", ") x", "->"}) {
+        const auto edges =
+            edges_of({{"p/A.java", "package p;\ninterface Port { void step(int n); }\n"
+                                   "class Fake implements Port { public void step(" +
+                                       list + ") {} }\n"}});
+        EXPECT_EQ(edges.find("[resolved]-> p/A.java:Port.step"), std::string::npos) << edges;
+    }
 }
 
 // `super` runs what the method overrides: two lookups read one order of ancestors, and where the

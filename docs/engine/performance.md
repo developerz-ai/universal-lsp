@@ -64,8 +64,11 @@ What runs today:
   measured frame counts. Instructions are pinned at ±3%, heap allocations (calls and bytes,
   counted by a replaced global allocator) at ±2%, in `bench/baselines/micro.json`. The
   counts are exact run to run (`engine_micro_kernels_test` pins that every kernel is
-  deterministic), so a count that moves either way fails: a regression is fixed, an
-  improvement re-pinned in the PR that made it (the failing log prints the block). Counts
+  deterministic), so a count that moves either way fails: an improvement is re-pinned in the PR
+  that made it (the failing log prints the block), and a regression fixed. One that pays for
+  something is re-pinned too, with what it pays for in the baseline's `box`: `types_python` +7.2%
+  in PR 418, where a loop's variable got a type and a value that others may change lost its
+  certain edges. Counts
   belong to a compiler: the baseline names its toolchain and another is refused, not
   compared — run it where CI does, or `--record` for a local before/after. On a PR it runs
   when the diff reaches a kernel's sources, and then only the kernels it reaches

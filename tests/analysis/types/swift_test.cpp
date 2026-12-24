@@ -1,8 +1,8 @@
 // Swift (plugins/swift/plugin.lua `types`): declared types, a constant's or
 // variable's from its value, members with and without `self`, static members
 // through the type, optionals (`?.`, `!`, `??`, `as?`, `if let`) — and what
-// must stay unknown: literals, whose type follows their use, a name a pattern
-// binds, `try?`, and closures' results.
+// must stay unknown: literals, whose type follows their use, a name that takes
+// a tuple apart, `try?`, and closures' results.
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -87,7 +87,7 @@ TEST(TypesSwift, EveryNameOfADeclarationHasItsOwnValue) {
     EXPECT_EQ(in_method("let a: Cache, b = given\nlet x = a", "x ="), "Cache");
 }
 
-TEST(TypesSwift, ANameAPatternBindsIsUnknown) {
+TEST(TypesSwift, ANameOfATupleIsUnknownAndALoopsIsAnElement) {
     EXPECT_EQ(in_method("let (store, b) = (given, given)\nlet x = store", "x ="), "<none>");
     EXPECT_EQ(in_method("for store in all { let x = store }", "x ="), "Store") << "one of them";
     EXPECT_EQ(in_method("if true { let store = Cache() }\nlet x = store", "x ="), "Store")

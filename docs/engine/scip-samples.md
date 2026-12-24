@@ -20,7 +20,7 @@ templates.
 
 A was read by the author of the C and C++ rules, B (seed 7741, one more for each half) by
 another reader, who wrote the verdicts down before opening A's and then agreed with all 60.
-Four edges are in both samples, so the 140 lines below are 136 edges.
+Four edges are in both samples, so the 140 lines of A and B are 136 edges.
 
 - **Wrong**, B 53: `MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize))`
   declares an overload of its own; the edge goes to the one written out on the next line

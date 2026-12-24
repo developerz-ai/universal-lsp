@@ -73,10 +73,11 @@ tests=$(ulsp affected --diff change.diff)
 After `ulsp init`, in a shell that stops at a failure (`bash -e`, as CI runs one). The diff goes
 through a file for that: of a failed `git diff` in a pipe only "nothing changed" is left.
 
-**What is printed is always a list that is safe to run.** Where the code bounds what the change can
+**What is printed is a list that is safe to run**, but for one kind of test: one that reads a
+changed Markdown file is not seen, and nothing says so. Where the code bounds what the change can
 break, it is those tests, and no other test here can reach the change; one that only may is listed.
 Where nothing bounds it, it is every test file, with one line on stderr that says why. Nothing
-printed and exit 0: no test here can break.
+printed and exit 0: no other test here can break.
 
 From the change, and from everything that depends on it, `affected` follows
 (`engine/include/engine/index/affected.hpp`)
@@ -123,8 +124,8 @@ Run those first, or alone where a quick answer is worth more than a whole one.
 | a changed file that may be a test is not in the index: no plugin reads its language, it is excluded | `tests_not_indexed`   |
 | it should be every test file, and the index knows none                                              | `all`, `total` 0      |
 
-A program reaches its `main` from most of its code, so for one the list is often every test file. A
-changed Markdown file breaks no test: that a test reads a document is not seen.
+A program reaches its `main` from most of its code, so for one the list is often every test file. If
+your tests read documents, run those by name when a Markdown file changes.
 
 `impact --diff` has exit 1 for a path that is not indexed alone. Input that is no diff is exit 2. No
 change at all is exit 0 with nothing printed.

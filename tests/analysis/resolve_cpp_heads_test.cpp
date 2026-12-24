@@ -66,7 +66,24 @@ TEST(CppHeads, ANearerNamespaceHidesAClassFurtherOut) {
 TEST(CppHeads, ATemplateParameterIsNoClassOfItsName) {
     EXPECT_EQ(targets_in("struct T {\n  static void f(); };\n"
                          "template <class T> void run() { T::f(); }\n"),
+              Targets{"? main.cpp:2"}); // never the class
+}
+
+/// Before `::` no variable is looked up, whatever a library's `json` is.
+TEST(CppHeads, AVariableIsNoHeadOfAPath) {
+    EXPECT_EQ(targets_in("struct Use {\n  json::value v;\n  int json;\n"
+                         "  void go() { json::parse(1); }\n};\n",
+                         "main.cpp:Use::go"),
               Targets{});
+    EXPECT_EQ(targets_in("int json;\nvoid run() { json::parse(1); }\n"), Targets{});
+}
+
+/// Nor is the namespace itself used, where it is called what a function in it is.
+TEST(CppHeads, ANamespaceCalledLikeAFunctionIsNoUse) {
+    EXPECT_EQ(targets_in("namespace app {\nnamespace parse {\nint parse(int);\n}\n"
+                         "int run() { return parse::parse(1); }\n}\n",
+                         "main.cpp:app::run"),
+              Targets{"main.cpp:3"});
 }
 
 TEST(CppHeads, AClassNoIncludeShowsIsACandidate) {

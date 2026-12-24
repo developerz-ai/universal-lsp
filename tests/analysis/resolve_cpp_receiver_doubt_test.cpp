@@ -73,7 +73,7 @@ TEST(CppReceiverDoubt, APathIsNotReadThroughANameThatHidesItsHead) {
     EXPECT_EQ(in(inner + "void f() { A::I x; x.m(); }"), "A::I::m");
     EXPECT_EQ(in(inner + "struct B { struct I { void m(); }; };\n"
                          "void f() { using A = B; A::I x; x.m(); }"),
-              "");
+              "B::I::m");
     EXPECT_EQ(in(inner + "template <class A> void f() { auto x = A::make(); x.m(); }"), "");
     const std::string held = "struct H { using P = S*; };\n";
     EXPECT_EQ(in(held + "void f(H::P p) { p->m(); }"), "S::m");

@@ -121,7 +121,9 @@ TEST(ResolveInheritance, CppMemberCallReachesItsDefinitionInTheSameFile) {
     EXPECT_EQ(calls("void step(int);"), "a.cpp -imports[resolved]-> a.hpp\n"
                                         "a.cpp:n::C::go -calls[resolved]-> a.cpp:n::C::step\n"
                                         "a.cpp:n::C::go -defines[resolved]-> a.hpp:n::C::go\n"
-                                        "a.cpp:n::C::step -defines[resolved]-> a.hpp:n::C::step\n");
+                                        "a.cpp:n::C::go -references[resolved]-> a.hpp:n::C\n"
+                                        "a.cpp:n::C::step -defines[resolved]-> a.hpp:n::C::step\n"
+                                        "a.cpp:n::C::step -references[resolved]-> a.hpp:n::C\n");
     EXPECT_EQ(calls("void step(int); void step(long);").find("-calls["), std::string::npos);
 }
 
@@ -135,7 +137,9 @@ TEST(ResolveInheritance, CppMemberCallReachesTheOverloadThatFits) {
     EXPECT_EQ(test::reference_edges(g), "a.cpp -imports[resolved]-> a.hpp\n"
                                         "a.cpp:n::C::go -calls[resolved]-> a.cpp:n::C::step\n"
                                         "a.cpp:n::C::go -defines[resolved]-> a.hpp:n::C::go\n"
-                                        "a.cpp:n::C::step -defines[resolved]-> a.hpp:n::C::step\n");
+                                        "a.cpp:n::C::go -references[resolved]-> a.hpp:n::C\n"
+                                        "a.cpp:n::C::step -defines[resolved]-> a.hpp:n::C::step\n"
+                                        "a.cpp:n::C::step -references[resolved]-> a.hpp:n::C\n");
 }
 
 TEST(ResolveInheritance, CppMemberCallReachesItsDefinitionInTheClasssOwnFile) {
@@ -143,7 +147,8 @@ TEST(ResolveInheritance, CppMemberCallReachesItsDefinitionInTheClasssOwnFile) {
     test::load(g,
                {{"a.cpp", "class C { void go() { step(); } void step(); };\nvoid C::step() {}\n"}});
     EXPECT_EQ(test::reference_edges(g), "a.cpp:C::go -calls[resolved]-> a.cpp:C::step\n"
-                                        "a.cpp:C::step -defines[resolved]-> a.cpp:C::step\n");
+                                        "a.cpp:C::step -defines[resolved]-> a.cpp:C::step\n"
+                                        "a.cpp:C::step -references[resolved]-> a.cpp:C\n");
 }
 
 /// `C(1)` inside C names C, whose constructor is no second function.

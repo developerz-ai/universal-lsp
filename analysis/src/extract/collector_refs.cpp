@@ -11,6 +11,7 @@
 #include "lexical_hints.hpp"
 #include "nested_spans.hpp"
 #include "refs_rows.hpp"
+#include "text_scan.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -362,6 +363,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const std::uint8_t mixin = ruby && (owned || singleton) && r.context == RefContext::inherit
                                        ? ruby_mixin(r.name, source_, singleton)
                                        : std::uint8_t{0};
+        // `Store` of `Store::open()`: before `::` no variable is looked up.
+        const bool path_head =
+            f.language == "cpp" && r.context == RefContext::type && receiver.text.empty() &&
+            source_.substr(skip_fwd(source_, range.bytes.end, space)).starts_with("::");
         const auto count = owned ? owning.count : 1U;
         for (std::uint32_t i = 0; i < count; ++i) {
             f.refs.context.push_back(context);
@@ -376,7 +381,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                 record_keyword_owner(f.refs, r.name, source_, call_refs);
             }
             f.refs.receiver.push_back(receiver_name);
-            f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
+            f.refs.receiver_is_path.push_back(receiver.path || path_head ? 1 : 0);
             f.refs.receiver_type.emplace_back();
             f.refs.receiver_via.push_back(TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.

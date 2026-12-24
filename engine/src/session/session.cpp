@@ -36,8 +36,9 @@ std::string index_lines(const indexer::IndexSnapshot& snap,
                       "  unparsed: " + std::to_string(stats.unparsed) + "\n" +
                       "  failed: " + std::to_string(stats.failed) + "\n" + "  languages:\n";
     for (const auto& [name, l] : stats.languages) {
-        out += "    " + name + ": " + core::count_text(l.files) + " files, " +
-               core::count_text(l.symbols) + " symbols, " + std::to_string(l.parse_errors) +
+        out += "    " + name + ": " + core::count_text(l.files) + " " +
+               core::plural(l.files, "file") + ", " + core::count_text(l.symbols) + " " +
+               core::plural(l.symbols, "symbol") + ", " + std::to_string(l.parse_errors) +
                " with parse errors, " + std::to_string(l.unparsed) + " not parsed, " +
                std::to_string(l.failed) + " failed" +
                (l.tier.empty() ? "" : ", tier " + std::string(l.tier)) + "\n";

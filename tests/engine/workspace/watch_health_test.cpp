@@ -129,7 +129,8 @@ TEST_F(WatchHealthTest, ThePageIsForAPersonToRead) {
     const std::string text = session::render_status(registry, process);
     for (const std::string line :
          {"(daemon, pid 7), up 2h 14m, 1 workspace, 1 session\n", "\nuptime: 2h 14m\n",
-          "\nmemory_budget: 2.0 GiB\n", "\n  last_used: 0s ago\n", "\n  files_done: 3\n"}) {
+          "\nmemory_budget: 2.0 GiB\n", "\n  last_used: 0s ago\n", "\n  files_done: 4\n",
+          "\n    config: 1 file, 0 symbols, ", "\n    typescript: 3 files, 3 symbols, "}) {
         EXPECT_NE(text.find(line), std::string::npos) << line << " in\n" << text;
     }
     EXPECT_TRUE(std::regex_search(text, std::regex("\n  memory: [0-9.]+ [KM]iB\n"))) << text;

@@ -26,10 +26,14 @@ export interface Verdict {
 /** What starts a process: runProcess, or a stand-in. */
 export type Start = (tests: readonly Test[]) => Promise<ProcessResult>;
 
-/** Whether a program that is no gtest, or no recorder's, passed. */
+/** An exit the program chose. Not a signal, nor what Windows has for one: `exit 3221225477`. */
+const CHOSEN = /^exit \d{1,3}$/;
+
+/** Whether a program that is no gtest, or no recorder's, passed: as ctest has it. */
 const said = (test: Test, { died, output }: ProcessResult) =>
   test.passes.length > 0
-    ? test.passes.some((expression) => new RegExp(expression).test(output))
+    ? (died === undefined || CHOSEN.test(died)) &&
+      test.passes.some((expression) => new RegExp(expression).test(output))
     : died === undefined;
 
 /** The verdict on a test that had the process to itself: its exit counts, whatever the test said. */

@@ -162,4 +162,38 @@ TEST(CppOpened, TheMacroSaysWhatItOpens) {
               (Told{"#LIB_BEGIN=", "#LIB_END="}));
 }
 
+/// What comes first behind the macro is read with it, and is behind it all the same: with an
+/// empty line between them or none, and where the macro is the file's own.
+TEST(CppOpened, WhateverComesFirstBehindTheMacroIsInIt) {
+    for (const std::string first :
+         {"int f(int n);", "struct view {};", "template <bool B> using t = int;", "class API box;",
+          "template <class T> int g(T t);", "namespace detail {}", "// a comment"}) {
+        for (const std::string gap : {"\n", "\n\n"}) {
+            const std::string body = "LIB_BEGIN" + gap + first + "\nvoid print(int n);\nLIB_END\n";
+            const std::string main = "#include \"lib.hpp\"\nvoid run() { lib::print(1); }\n";
+            const auto line = [](std::size_t n) { return std::to_string(n); };
+            const Targets apart{"lib.hpp:" + line(4 + gap.size())};
+            EXPECT_EQ(targets(Files{{"base.hpp", kBase},
+                                    {"lib.hpp", "#pragma once\n#include \"base.hpp\"\n" + body},
+                                    {"main.cpp", main}}),
+                      apart)
+                << body;
+            const Targets own{"lib.hpp:" + line(11 + gap.size())};
+            EXPECT_EQ(targets(Files{{"lib.hpp", kBase + body}, {"main.cpp", main}}), own) << body;
+        }
+    }
+}
+
+/// Two headers, each with an overload: a call has both to choose from.
+TEST(CppOpened, EveryFilesOverloadIsSeen) {
+    const Files files{{"base.hpp", kBase + "LIB_BEGIN\nint put(char* p, int f);\nLIB_END\n"},
+                      {"lib.hpp",
+                       "#pragma once\n#include \"base.hpp\"\nLIB_BEGIN\nstruct loc {};\n"
+                       "int put(char* p, loc l);\nint put(char* p, loc l, int f);\nLIB_END\n"},
+                      {"main.cpp", "#include \"lib.hpp\"\nvoid run(char* p) { lib::put(p, 1); }\n"
+                                   "void three(char* p) { lib::put(p, {}, 1); }\n"}};
+    EXPECT_EQ(targets(files), (Targets{"? base.hpp:11", "? lib.hpp:5"}));
+    EXPECT_EQ(targets(files, "main.cpp:three"), Targets{"lib.hpp:6"});
+}
+
 } // namespace

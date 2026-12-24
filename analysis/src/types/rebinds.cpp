@@ -16,6 +16,9 @@ TSNode sole_name(TSNode n) {
                : TSNode{};
 }
 
+/// The table of Lua's global names.
+constexpr std::string_view kGlobals = "_G";
+
 /// `export const all = [...]`, of the name `target`.
 bool exported(TSNode target) {
     auto around = target;
@@ -65,7 +68,8 @@ void Generator::new_variable(TSNode target, TermId x, bool declares, bool global
     // `api = Api()` of a Python module is written as its member (`a.api = other`), a Lua
     // global by its name, from any file.
     if (python ? file : global && !declares) {
-        solver_.doubts().open_member(x, kNoId, store_.intern(name));
+        solver_.doubts().open_member(x, python ? kNoId : store_.intern(kGlobals),
+                                     store_.intern(name));
         hand_on(x);
     } else if (file && exported(target)) {
         hand_on(x);
@@ -87,10 +91,6 @@ void Generator::new_variable(TSNode target, TermId x, bool declares, bool global
     }
 }
 
-void Generator::declare_unknown(TSNode pattern) {
-    // Iterative: a name too deep to declare would be read as an outer one's.
-    std::vector<TSNode> pending;
-    if (!ts_node_is_null(pattern)) {
 bool Generator::writes_var(TSNode target) {
     const auto name = text(target);
     auto at = scopes_.size() - 1;
@@ -112,6 +112,10 @@ bool Generator::writes_var(TSNode target) {
     return true;
 }
 
+void Generator::declare_unknown(TSNode pattern) {
+    // Iterative: a name too deep to declare would be read as an outer one's.
+    std::vector<TSNode> pending;
+    if (!ts_node_is_null(pattern)) {
         pending.push_back(pattern);
     }
     while (!pending.empty() && !cancelled()) {

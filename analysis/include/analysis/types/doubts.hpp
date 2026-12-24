@@ -16,6 +16,7 @@
 namespace ulsp::analysis::types {
 
 class Solver;
+enum class Style : std::uint8_t;
 
 /// A member that no declaration types: any code that has the object may write it.
 struct OpenMember {
@@ -70,8 +71,7 @@ private:
 };
 
 /// After find_doubts(): marks every variable whose type rests on an open member (rests.cpp).
-/// `mangles`: a class's `__api` is another name in every class (Python).
-void find_rests(Solver& solver, bool mangles);
+void find_rests(Solver& solver, Style style);
 
 } // namespace ulsp::analysis::types
 

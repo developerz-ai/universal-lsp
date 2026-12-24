@@ -15,6 +15,7 @@ add_library(ulsp_analysis
     src/extract/collector.cpp
     src/extract/collector_defs.cpp
     src/extract/collector_imports.cpp
+    src/extract/collector_attributes.cpp
     src/extract/collector_locals.cpp
     src/extract/collector_refs.cpp
     src/extract/cpp_access.cpp

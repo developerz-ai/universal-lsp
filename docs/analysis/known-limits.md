@@ -80,13 +80,13 @@ and paths. What it cannot find, seen on tokio in 2026-12:
 
 ## Reads
 
-- **Python: an attribute only ever assigned through `self` is no definition.**
-  `self.side = 1` in `__init__` with no `side` in the class body lists no
-  symbol, so `self.side` reads and writes nothing `relations` can show. Listing
-  them needs one definition per class and name out of many assignments, each
-  file on its own while a base in another may declare it. Tier 3 has their
-  types all the same: `self.repo.find()` resolves. Pinned:
-  `PinnedAPythonAttributeOnlyAssignedIsNoDefinition`.
+- **Python: an attribute assigned through `self` is no definition in a class with a base.**
+  In a class with none, `self.side = 1` declares `side`, at the first assignment in
+  `__init__`, else at the first. With a base, which may be in another file and declare it,
+  a file on its own cannot tell: its uses lead to the base's `side` when that has one, and
+  nowhere when not. Nor is `for self.side in all`, `self.a, self.b = pair` or `setattr` a
+  definition. Tier 3 has the types all the same: `self.repo.find()` resolves. Pinned:
+  `PinnedAPythonAttributeBesideAnUnseenBaseIsNoDefinition`.
 - **JavaScript: a member of a module's default export, of an exported `let` and of
   `require("./store").shared` is a guess.** `import store from './store'` after
   `export default new Store()`: the facts hold no name for the default. A `let` holds what

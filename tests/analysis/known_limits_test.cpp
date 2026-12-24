@@ -221,14 +221,16 @@ void expect_no(const std::string& found, const std::string& part) {
     EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
 }
 
-TEST(KnownLimits, PinnedAPythonAttributeOnlyAssignedIsNoDefinition) {
-    const auto found = edges({{"shop.py", "class Store:\n    def put(self): pass\n\n"
-                                          "class Repo:\n    limit = 1\n"
-                                          "    def __init__(self):\n"
-                                          "        self.store = Store()\n\n"
-                                          "    def run(self):\n"
-                                          "        self.store.put()\n"
-                                          "        return self.limit\n"}});
+TEST(KnownLimits, PinnedAPythonAttributeBesideAnUnseenBaseIsNoDefinition) {
+    // `lib.Base` may declare `store`: whether this one is another is not told by the file.
+    const auto found =
+        edges({{"shop.py", "import lib\n\n\nclass Store:\n    def put(self): pass\n\n"
+                           "class Repo(lib.Base):\n    limit = 1\n"
+                           "    def __init__(self):\n"
+                           "        self.store = Store()\n\n"
+                           "    def run(self):\n"
+                           "        self.store.put()\n"
+                           "        return self.limit\n"}});
     EXPECT_EQ(found.find("shop.py:Repo.store"), std::string::npos) << found;
     // What the class body declares is one, and the attribute's type is known.
     expect(found, "shop.py:Repo.run -reads[resolved]-> shop.py:Repo.limit");

@@ -91,7 +91,7 @@ void Collector::keep_defs(Rows& rows, bool c_family) {
             continue; // an include guard defines nothing anybody uses
         }
         // `attr_accessor :realm` defines `realm` and `realm=` on one name.
-        const auto key = span_key(d.name) | (d.setter ? std::uint64_t{1} << 63U : 0U);
+        const auto key = span_key(d.name) | (d.setter || d.assigned ? std::uint64_t{1} << 63U : 0U);
         const auto [it, inserted] =
             rows.by_name_span.try_emplace(key, static_cast<std::uint32_t>(rows.kept.size()));
         if (inserted) {
@@ -468,7 +468,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             // nothing: see `unnamed`
         } else if (d.member) {
             emit(d.qualifier_more);
-            if (first != defs.size() && parent != around) {
+            if (first != defs.size() && parent != around && !d.assigned) {
                 rows.member_rows.push_back(first);
             }
         } else if (d.targets) {

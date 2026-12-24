@@ -87,7 +87,7 @@ const std::vector<Case>& cases() {
          "class Service:\n    def __init__(self):\n        self.repo = Repo()\n"
          "        self._cache = Repo()\n\n    def run(self):\n        return 1\n\n"
          "def go(service: Service):\n    service.|\n",
-         {"run", "__init__"}, // no fact says that `self.repo = ...` writes a field
+         {"repo", "run", "__init__"},
          ""},
         {"JavaScriptFieldOfTheConstructor",
          "src/f.js",

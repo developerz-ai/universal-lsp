@@ -362,6 +362,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         }
     }
 
+    keep_attributes();
     Rows rows(scratch_);
     rows.macros = macros;
     find_routes();

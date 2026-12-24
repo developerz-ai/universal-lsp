@@ -127,6 +127,10 @@ public:
 private:
     struct Rows;
 
+    // collector_attributes.cpp
+    /// Python: of the `self.side = ...` of a class, the one that is the definition of `side`.
+    /// None where its body or a base may declare it.
+    void keep_attributes();
     // collector_defs.cpp
     void keep_defs(Rows& rows, bool c_family);
     // collector_routes.cpp
@@ -221,6 +225,7 @@ private:
         bool positional = false;         // a C# record parameter: its public property
         bool until = false;              // @definition.<kind>.until: none after `until_`
         std::uint32_t qualifier_end = 0; // past its node: `a::B` of `int a::B::run() {}`
+        bool assigned = false;           // keep_attributes(): its name is a write of it too
     };
 
     struct RawRef {

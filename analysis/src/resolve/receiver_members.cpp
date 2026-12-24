@@ -119,17 +119,6 @@ std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
     return found;
 }
 
-void Lookup::remove_shadowed_java_imports(std::span<const SymRef> named,
-                                          std::vector<SymRef>& on_demand) {
-    // JLS 6.4.1: a single static import shadows on-demand methods of the same signature.
-    std::erase_if(on_demand, [&](SymRef candidate) {
-        return std::ranges::any_of(named, [&](SymRef explicit_import) {
-            return candidate == explicit_import ||
-                   same_java_parameters(explicit_import, candidate) == Tri::yes;
-        });
-    });
-}
-
 Tri Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     ws_.candidates_examined.step(); // asked of every two
     auto left = rec(derived.file).surface().parameters_of(derived.def);

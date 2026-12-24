@@ -4,6 +4,7 @@
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "imports.hpp"
+#include "inherited_types.hpp"
 #include "paths.hpp"
 #include "python_scopes.hpp"
 #include "python_super.hpp"
@@ -261,7 +262,7 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     const auto name = consult(text);
     if (context == RefContext::type || context == RefContext::inherit ||
         context == RefContext::instantiate) {
-        if (auto o = inherited_type(name, context, enclosing); o.certain()) {
+        if (auto o = InheritedTypes(*this).named(text, context, enclosing); o.certain()) {
             return o; // before the file's and the package's
         }
     }

@@ -279,7 +279,14 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             if (self_.language == "java" && spec.starts_with("static ")) {
                 external_static = external_static || (java_call && imp.external);
                 auto on_demand = java_static_members(imp.targets, imp.original, text, context);
-                remove_shadowed_java_imports(std::span(members).first(named_members), on_demand);
+                // JLS 6.4.1: a single static import shadows on-demand methods of its signature.
+                std::erase_if(on_demand, [&](SymRef candidate) {
+                    return std::ranges::any_of(
+                        std::span(members).first(named_members), [&](SymRef by_name) {
+                            return candidate == by_name ||
+                                   same_java_parameters(by_name, candidate) == Tri::yes;
+                        });
+                });
                 members.insert(members.end(), on_demand.begin(), on_demand.end());
                 continue;
             }

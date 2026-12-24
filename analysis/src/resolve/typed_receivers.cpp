@@ -1,6 +1,7 @@
 // Tier 3 receivers: members reached through a type, named or proven by the type engine.
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "inherited_types.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
 
@@ -50,22 +51,8 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
         return std::nullopt;
     }
     provenance = o.provenance;
-    // `Kit` in a class whose base has one, but the type of a value may have been named
-    // elsewhere, where it is another: unless the index has no other.
-    const auto id = consult(name);
-    if (const auto other = inherited_type(id, RefContext::type, enclosing);
-        other.kind != Outcome::Kind::none) {
-        const auto same = [&](SymRef type) { return type == o.targets.front(); };
-        const auto entries = ws_.names.by_name(id);
-        const bool agreed = other.targets.size() == 1 && same(other.targets.front());
-        const bool only =
-            entries.size() <= std::size_t{4} * kCandidateCap &&
-            std::ranges::all_of(entries, [&](const NameEntry& e) {
-                return e.family != self_.family || !extract::names_type(e.kind) || same(e.ref);
-            });
-        if (!agreed || (other.certain() && !only)) {
-            provenance = Provenance::heuristic;
-        }
+    if (InheritedTypes(*this).leaves_doubt(name, o.targets.front(), enclosing)) {
+        provenance = Provenance::heuristic;
     }
     return o.targets.front();
 }
@@ -194,7 +181,8 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
             return o;
         }
     }
-    if (inherited_type(consult(type), RefContext::type, enclosing).kind != Outcome::Kind::none) {
+    if (InheritedTypes(*this).named(type, RefContext::type, enclosing).kind !=
+        Outcome::Kind::none) {
         return {}; // a base may have the type: the file's by its name is a guess
     }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.

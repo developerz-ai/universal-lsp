@@ -171,6 +171,7 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 
 ulsp_add_test(analysis_declaration_order_test
+    LISTED_CASES
     SOURCES declaration_order_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_declaration_order_test PRIVATE

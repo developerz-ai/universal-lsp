@@ -130,6 +130,7 @@ add_library(ulsp_analysis
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
     src/resolve/imports_swift.cpp
+    src/resolve/inherited_types.cpp
     src/resolve/invalidation.cpp
     src/resolve/keyword_args.cpp
     src/resolve/kotlin_members.cpp

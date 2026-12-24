@@ -9,6 +9,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#if defined(interface) // seen here in every Windows build, one with precompiled headers too
+#error "<windows.h> came with COM's macros: WIN32_LEAN_AND_MEAN, cmake/CompilerWarnings.cmake"
+#endif
 
 #include <filesystem>
 #include <system_error>

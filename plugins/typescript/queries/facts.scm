@@ -55,7 +55,7 @@
   (assignment_pattern left: (identifier) @name @reference.write @reference.local)
   (rest_pattern (identifier) @name @reference.write @reference.local)]))
 ; A bare name that no parameter or local of a function declares.
-([(identifier) (shorthand_property_identifier)] @name @reference.read (#is-not? local))
+([(identifier) (shorthand_property_identifier)] @name @reference.read @reference.local)
 
 ; Constants of a module: `const` at its top level, exported or not. Functions
 ; are functions (tags.scm) and `require` is an import.

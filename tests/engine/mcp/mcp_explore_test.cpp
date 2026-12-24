@@ -18,10 +18,11 @@ bool has(const ToolCall& r, std::string_view text) {
     return r.text.find(text) != std::string::npos;
 }
 
-/// `first` is in the answer, and before every `then`.
+/// Both are in the answer, `first` before every `then`.
 testing::AssertionResult leads(const ToolCall& r, std::string_view first, std::string_view then) {
     const auto at = r.text.find(first);
-    if (at == std::string::npos || at > r.text.find(then)) {
+    const auto other = r.text.find(then);
+    if (at == std::string::npos || other == std::string::npos || at > other) {
         return testing::AssertionFailure() << first << " does not come before " << then << " in\n"
                                            << r.text;
     }

@@ -3,6 +3,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
+#include "constructors.hpp"
 #include "def_attributes.hpp"
 #include "engine/core/error.hpp"
 #include "interner.hpp"
@@ -313,9 +314,13 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                           rows.ranges[stack[stack.size() - 2]].bytes.begin)) {
             continue; // no method of a class with a name: what it calls is not known
         }
+        // `super(1)`: a constructor of the base, by no name of its own.
+        const auto made =
+            r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
-        const auto name =
-            super ? f.defs.name[owning.first] : intern(parse::node_text(r.name, source_));
+        const auto name = super               ? f.defs.name[owning.first]
+                          : made.name.empty() ? intern(parse::node_text(r.name, source_))
+                                              : intern(made.name);
         const auto range = range_of(r.name);
         // `T::new()` in `fn f<T>()`: a receiver that names nothing.
         // `store.Find()` where a parameter `store` hides the module `store`: no module's.
@@ -327,7 +332,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                             (parameter_reads_.contains(span) ||
                              (hidden_reads_.contains(span) && !tables.contains(receiver.text))));
         const bool unnamed_receiver = hides || type_parameter(receiver.text, r.name);
-        const auto receiver_name = unnamed_receiver
+        const auto receiver_name = !made.name.empty() ? intern(made.receiver)
+                                   : unnamed_receiver
                                        ? intern("?" + std::string(receiver.text))
                                        : intern(super ? std::string_view{"super"} : receiver.text);
         // Where it is spelled, kept: found again by a search, a long line of

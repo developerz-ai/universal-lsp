@@ -54,6 +54,13 @@
 (delegation_specifier (user_type (type_identifier) @name)) @reference.inherit
 (delegation_specifier
   (constructor_invocation (user_type (type_identifier) @name))) @reference.inherit
+; `: super(1)`, `: this(1)`: a constructor of the base, or of the class itself. In a
+; class's head, `class Child : Base(1)`, the arguments say it.
+(constructor_delegation_call ["super" "this"] @name) @reference.call
+(class_declaration
+  (delegation_specifier (constructor_invocation (value_arguments) @name))) @reference.call
+(object_declaration
+  (delegation_specifier (constructor_invocation (value_arguments) @name))) @reference.call
 ; class Cached(repo: Repo) : Repo by repo
 (delegation_specifier
   (explicit_delegation . (user_type (type_identifier) @name))) @reference.inherit

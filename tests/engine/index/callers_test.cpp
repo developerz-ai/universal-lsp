@@ -115,6 +115,41 @@ TEST_F(Callers, WhatMakesAnInstanceUsesItsConstructor) {
     }
 }
 
+// `super(3)` runs it by no name: a use of it all the same, and a place to show.
+TEST_F(Callers, ASubclassesConstructorUsesItsBases) {
+    constexpr std::array chained{
+        Case{"till/A.java",
+             "class Till {\n  Till(int n) {}\n}\nclass Sub extends Till {\n"
+             "  Sub() {\n    super(3);\n  }\n}\n",
+             "Till.Till", "Sub.Sub"},
+        Case{"till/a.cs",
+             "class Till {\n  public Till(int n) {}\n}\nclass Sub : Till {\n"
+             "  public Sub() : base(3) {}\n}\n",
+             "Till.Till", "Sub.Sub"},
+        Case{"till/a.kt",
+             "open class Till {\n  constructor(n: Int) {}\n}\nclass Sub : Till {\n"
+             "  constructor() : super(3) {}\n}\n",
+             "Till.constructor", "Sub.constructor"},
+        Case{"till/a.ts",
+             "export class Till {\n  constructor(private n: number) {}\n}\n"
+             "export class Sub extends Till {\n  constructor() {\n    super(3);\n  }\n}\n",
+             "Till.constructor", "Sub.constructor"},
+    };
+    for (const auto& c : chained) {
+        spit(repo() / c.path, std::string(c.text));
+    }
+    settle();
+    for (const auto& c : chained) {
+        SCOPED_TRACE(std::string(c.path));
+        const auto seeds = nodes(c.path, c.constructor);
+        ASSERT_FALSE(seeds.empty());
+        EXPECT_EQ(dependents(seeds), std::vector{std::string(c.user)});
+        const auto sites = indexer::construction_sites(*snap_, seeds.front());
+        ASSERT_EQ(sites.size(), 1U);
+        EXPECT_TRUE(sites.front().certain);
+    }
+}
+
 // `start()` after `import { open as start }`: the edge says that `go` calls `open`, and a
 // search of its text for `open` that it does not.
 TEST_F(Callers, AUseByTheNameAnImportGivesIsASite) {

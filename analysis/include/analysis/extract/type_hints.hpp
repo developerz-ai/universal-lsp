@@ -33,6 +33,17 @@ inline constexpr std::string_view kCaseLabel = "?case";
 /// The receiver of a Python `self.side` in a class that assigns it and has a base: the
 /// `side` a base here declares, or the instance's own, and no other class's.
 inline constexpr std::string_view kOwnAttribute = "?own";
+/// The receiver of a keyword that runs a constructor from another one: `super(1)`, C#'s
+/// `: base(1)`; `: this(1)`. How many arguments it gives follows, `?super/1`, unless a
+/// spread one hides it.
+inline constexpr std::string_view kBaseConstructor = "?super";
+inline constexpr std::string_view kOwnConstructor = "?this";
+
+/// Whether `receiver` is one of those two.
+constexpr bool runs_constructor(std::string_view receiver) noexcept {
+    return receiver.starts_with(kBaseConstructor) || receiver.starts_with(kOwnConstructor);
+}
+
 /// The receiver type of a member whose owner the type does not decide: a C++ `#if`
 /// gives the value two, a Kotlin `T?` may take an extension instead.
 inline constexpr std::string_view kUndecided = "?";

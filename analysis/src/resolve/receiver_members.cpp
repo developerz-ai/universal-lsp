@@ -294,6 +294,16 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     return found;
 }
 
+bool Lookup::ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
+                                   std::span<const SymRef> inherited) const {
+    // A later direct base can precede a grandparent in Python's C3 order.
+    return language != "python" || parent_count <= 1 ||
+           std::ranges::all_of(inherited, [&](SymRef member) {
+               return member.file == base.file &&
+                      rec(member.file).surface().defs.parent[member.def] == base.def;
+           });
+}
+
 std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string_view name,
                                                        RefContext context, int depth,
                                                        bool static_only) {

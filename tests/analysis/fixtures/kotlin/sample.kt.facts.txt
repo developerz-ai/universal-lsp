@@ -14,6 +14,7 @@ ref import PI @4:20-4:22 recv=kotlin.math
 ref type Double @7:17-7:23 in=Shape.area
 ref type Double @12:34-12:40 in=Circle.radius
 ref inherit Base @12:44-12:48 in=Circle
+ref call super @12:48-12:50 in=Circle recv=?super/0
 ref inherit Shape @12:52-12:57 in=Circle
 ref type Double @13:26-13:32 in=Circle.area
 ref read PI @13:35-13:37 in=Circle.area

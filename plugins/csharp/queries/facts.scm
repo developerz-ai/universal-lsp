@@ -81,6 +81,12 @@
   type: (qualified_name
     name: [(identifier) @name (generic_name . (identifier) @name)])) @reference.instantiate
 
+; `: base(1)`, `: this(1)`: a constructor of the base, or of the class itself. In a
+; class's head, `class Child(int x) : Base(x)`, the arguments say it.
+(constructor_initializer ["base" "this"] @name) @reference.call
+(base_list (argument_list) @name) @reference.call
+(primary_constructor_base_type (argument_list) @name) @reference.call
+
 ; `repo?.Find()`.
 (invocation_expression
   function: (conditional_access_expression

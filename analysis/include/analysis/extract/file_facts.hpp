@@ -49,7 +49,9 @@ struct Defs {
     /// nominal name the file spells, a path through other files' members
     /// (TypeVia::member_path's), or kSelfType; empty when unknown.
     std::vector<StrRef> type;
-    /// Erased Java static method parameters. Absent for other languages.
+    /// Erased Java static method parameters. In Java, C# and Kotlin, of a constructor how
+    /// many arguments it takes (`1-2`, `1-` with no most), of a type the same of the one its
+    /// head declares, of a Java enum's constant how many it passes. Absent for others.
     std::vector<StrRef> static_parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item

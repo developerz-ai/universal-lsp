@@ -5,13 +5,13 @@
 #include "analysis/parse/time_limit.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
+#include "constructors.hpp"
 #include "cpp_access.hpp"
 #include "cpp_regions.hpp"
 #include "def_attributes.hpp"
 #include "doc_comments.hpp"
 #include "engine/core/one_line.hpp"
 #include "interner.hpp"
-#include "java_parameters.hpp"
 #include "ruby_functions.hpp"
 #include "rust_attributes.hpp"
 #include "rust_macro_items.hpp"
@@ -467,11 +467,11 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : Span{});
-            if (f.language == "java") {
-                defs.static_parameters.push_back(
-                    d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0
-                        ? intern(java_static_parameters(d.node, source_))
-                        : StrRef{});
+            if (counts_parameters(f.language)) {
+                const bool fixed =
+                    d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0;
+                const auto told = parameters_told(f.language, d.node, fixed, source_);
+                defs.static_parameters.push_back(told.empty() ? StrRef{} : intern(told));
             }
         };
         const auto first = static_cast<std::uint32_t>(defs.size());

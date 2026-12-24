@@ -93,6 +93,8 @@
 (switch_label (identifier) @name) @reference.read
 (switch_label (field_access field: (identifier) @name)) @reference.read
 (method_reference . (identifier) @name "::" . "new") @reference.instantiate
+; `super(1)`, `this(1)`: a constructor of the base, or of the class itself.
+(explicit_constructor_invocation constructor: [(super) (this)] @name) @reference.call
 
 ; JUnit.
 (method_declaration

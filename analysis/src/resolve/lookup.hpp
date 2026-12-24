@@ -80,6 +80,10 @@ public:
     /// What that name leads to, the candidates too.
     Outcome types_named(std::string_view name, std::uint32_t enclosing);
 
+    /// Which constructors run with no word said, and from which definition of this file: in
+    /// Java, C# and Kotlin (constructors.cpp).
+    std::vector<std::pair<std::uint32_t, Outcome>> implied_constructors();
+
 private:
     /// Whether a name can mean a definition.
     enum class Reach : std::uint8_t { no, maybe, yes };
@@ -172,6 +176,15 @@ private:
     Outcome php_named(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     std::optional<Outcome> php_member(std::string_view receiver, bool path, std::string_view name,
                                       extract::RefContext context, std::uint32_t enclosing);
+    // constructors.cpp
+    /// `super(1)`, `: base(1)`, `: this()`: `how` is the receiver (extract::runs_constructor).
+    Outcome constructor_call(std::string_view how, std::uint32_t enclosing);
+    /// The constructors `cls` declares itself, wherever its parts are.
+    std::vector<SymRef> declared_constructors(SymRef cls);
+    /// The one that making a `cls` with `passed` arguments runs; `except` is not it.
+    Outcome constructor_of(SymRef cls, std::optional<unsigned> passed, SymRef except);
+    /// The same of the class `cls` extends.
+    Outcome base_constructor(SymRef cls, std::optional<unsigned> passed);
     // imports_swift.cpp
     Outcome swift_module(Sid name, extract::RefContext context);
     /// Of definitions in several modules, those of this file's own, else of
@@ -291,18 +304,7 @@ private:
                                   int depth, bool static_only = false);
 
     bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
-                               std::span<const SymRef> inherited) const {
-        if (language == "python" && parent_count > 1) {
-            // A later direct base can precede a grandparent in Python's C3 order.
-            for (const auto member : inherited) {
-                if (member.file != base.file ||
-                    rec(member.file).surface().defs.parent[member.def] != base.def) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
+                               std::span<const SymRef> inherited) const;
 
     /// nullopt means an unresolved base could supply the member.
     std::optional<std::vector<SymRef>> find_member(SymRef owner, std::string_view name,

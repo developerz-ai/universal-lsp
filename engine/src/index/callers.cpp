@@ -373,7 +373,22 @@ std::vector<QueryEdge> UsesWalk::uses_of(std::uint32_t node, std::uint64_t walks
 
 std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::uint32_t node) {
     std::vector<ReferenceSite> out;
-    for (const std::uint32_t type : types_made_by(snap, node)) {
+    const auto types = types_made_by(snap, node);
+    // `super(1)`, `: base(1)`: the calls of a constructor itself, by no name.
+    const auto runs = [](const FileFacts& facts, std::uint32_t ref) {
+        return analysis::extract::runs_constructor(facts.str(facts.refs.receiver[ref]));
+    };
+    if (!types.empty()) {
+        auto edges = snap.graph().entity_in(node);
+        std::erase_if(edges, [](const QueryEdge& e) { return !is_call(e.kind); });
+        sites_from(
+            snap, edges,
+            [&](std::uint32_t, const FileFacts& facts, std::uint32_t ref) {
+                return runs(facts, ref);
+            },
+            out);
+    }
+    for (const std::uint32_t type : types) {
         Aliases aliases(snap, snap.graph().ref(type).row);
         const auto name = snap.symbols().name(snap.graph().ref(type).row);
         auto edges = snap.graph().entity_in(type);
@@ -381,7 +396,8 @@ std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::ui
         sites_from(
             snap, edges,
             [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
-                return facts.str(facts.refs.name[ref]) == name || aliases.at(file, facts, ref);
+                return facts.str(facts.refs.name[ref]) == name || runs(facts, ref) ||
+                       aliases.at(file, facts, ref);
             },
             out);
     }

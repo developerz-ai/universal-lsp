@@ -98,6 +98,13 @@ require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold n
   `AStructAnotherHeaderCompletesIsFound`, `resolve_c_receivers_test.cpp`, and
   `EveryNameOfADesignatorIsAUse`, `resolve_c_doubt_test.cpp`.
 
+- **A constructor among several that take as many arguments is a candidate.** `super(1)` with
+  `Base(int)` and `Base(String)` leads to both: arguments are counted (Java, C#, Kotlin), their
+  types are not read. Pinned: `OverloadsOfOneArityStayCandidates`, `resolve_constructors_test.cpp`.
+- **Not followed to the base's constructor**: Scala's `class Sub extends Base(1)`, GDScript's
+  `super(1)`, Python's `super().__init__()` (a guess), and `super(1)` in a class without a name
+  (`return class extends Base { ... }`). A Dart constructor marked `const` is no definition.
+
 ## Kinds of a definition
 
 What each construct is: [kinds.md](../plugins/kinds.md).

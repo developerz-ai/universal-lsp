@@ -27,6 +27,7 @@ ref import Config @2:15-2:21
 ref type Shape @9:25-9:30 in=ShapeList
 ref inherit Shape @17:39-17:44 in=Base
 ref inherit Base @22:29-22:33 in=Circle
+ref call super @26:5-26:10 in=Circle.constructor recv=?super/0
 ref write radius @27:10-27:16 in=Circle.constructor recv=this rtype=Circle
 ref read Math @31:12-31:16 in=Circle.area
 ref read PI @31:17-31:19 in=Circle.area recv=Math

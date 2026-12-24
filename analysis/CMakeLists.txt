@@ -36,6 +36,7 @@ add_library(ulsp_analysis
     src/extract/route_routers.cpp
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
+    src/extract/constructors.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
     src/extract/doc_comments.cpp
@@ -93,6 +94,7 @@ add_library(ulsp_analysis
     src/parse/time_limit.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
+    src/resolve/constructors.cpp
     src/resolve/cpp_declarations.cpp
     src/resolve/cpp_directives.cpp
     src/resolve/cpp_answers.cpp

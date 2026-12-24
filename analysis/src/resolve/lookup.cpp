@@ -108,6 +108,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
             return cpp().c_tag(text, site); // `struct node`
         }
     }
+    if (extract::runs_constructor(receiver)) {
+        return constructor_call(receiver, refs.enclosing[ref]);
+    }
     if (!receiver.empty()) {
         // `x.level = v` is the call `x.level=(v)`, never the getter.
         const bool setter = self_.calls_setter(facts_, ref);

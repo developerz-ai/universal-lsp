@@ -67,6 +67,12 @@
 //                                         another pattern reports (Ruby's
 //                                         `x.level += 1` calls `level`, then
 //                                         `level=`)
+//   @reference.call on `super`, `this` or `base`   the keyword that runs a constructor
+//                                         of the base, or of the class (`super(1)`); on
+//                                         the arguments of a class's head (`class Sub :
+//                                         Base(1)`), of the base. Refs::receiver says
+//                                         which, and how many it is given
+//                                         (kBaseConstructor, kOwnConstructor)
 //   @reference.local                      a use that means a local variable of
 //                                         that name when the `locals` query
 //                                         shows one in a function around it: no

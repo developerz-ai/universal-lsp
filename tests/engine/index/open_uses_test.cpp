@@ -255,6 +255,16 @@ TEST_F(AnImportOfTheName, HidesNoOtherUseInItsFile) {
     EXPECT_EQ(open(false), (std::set<std::string>{"src/user.rs:11", "src/user.rs:7"}));
 }
 
+TEST_F(AnImportOfTheName, IsNoneWhereItOnlyLeadsToAnother) {
+    load({{"Cargo.toml", crate},
+          {"src/lib.rs", "pub mod till;\npub mod user;\n"},
+          {"src/till.rs", "pub enum Till {\n    Open,\n    Shut,\n}\n"},
+          {"src/user.rs", "use {crate::till::{Till::{Open}}};\n\n"
+                          "pub fn total(_: crate::till::Till) {}\n"}});
+    ASSERT_EQ(proven(), 1U);
+    EXPECT_EQ(open(true), std::set<std::string>{"src/user.rs:1"});
+}
+
 TEST_F(AnImportOfTheName, OfAFileThatDoesNotUseItIsTold) {
     load_till("pub use {crate::till::{Drawer, Till}};\n");
     ASSERT_EQ(proven(), 0U);

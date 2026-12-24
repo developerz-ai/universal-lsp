@@ -1,6 +1,6 @@
 {
   "corpus": "micro",
-  "box": "GitHub ubuntu-latest, perf preset, run 48199551025 (PR 145); search_build, search_query: run 49445200417 (PR 287: compressed postings, bounded top-k); types_python: PR 247 at e233814, which looks node types and fields up once per file; search_query.allocs, types_python.allocs: counted for 1.0 (a query keeps its plain words, and which of them stand side by side)",
+  "box": "GitHub ubuntu-latest, perf preset, run 48199551025 (PR 145); search_build, search_query: run 49445200417 (PR 287: compressed postings, bounded top-k); types_python: run 51625001613 (PR 418: a loop's variable has a type, and what something else may change gives no certain edge); search_query.allocs: counted for 1.0 (a query keeps its plain words, and which of them stand side by side)",
   "toolchain": "gcc 15.2.0",
   "metrics": {
     "position.instructions": { "value": 211104146, "tolerance": 0.03, "better": "lower" },
@@ -15,8 +15,8 @@
     "search_query.instructions": { "value": 361232708, "tolerance": 0.03, "better": "lower" },
     "search_query.allocs": { "value": 13114, "tolerance": 0.02, "better": "lower" },
     "search_query.alloc_bytes": { "value": 11994634, "tolerance": 0.02, "better": "lower" },
-    "types_python.instructions": { "value": 32983569, "tolerance": 0.03, "better": "lower" },
-    "types_python.allocs": { "value": 12742, "tolerance": 0.02, "better": "lower" },
-    "types_python.alloc_bytes": { "value": 2272073, "tolerance": 0.02, "better": "lower" }
+    "types_python.instructions": { "value": 35367171, "tolerance": 0.03, "better": "lower" },
+    "types_python.allocs": { "value": 12953, "tolerance": 0.02, "better": "lower" },
+    "types_python.alloc_bytes": { "value": 2373851, "tolerance": 0.02, "better": "lower" }
   }
 }

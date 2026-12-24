@@ -76,6 +76,71 @@ TEST_F(LspDiagnostics, AnUnreadableConfigIsSaidAndDiagnosticsGoOn) {
 }
 #endif
 
+/// A folder whose first load is held at its first file, with a rule `src/log.ts` breaks.
+class LspFirstLoad : public LspDiagnostics {
+protected:
+    void SetUp() override {
+        spit(repo() / "ulsp.toml", "[layers.app]\npaths = [\"src/main.ts\"]\nmay_use = [\"util\"]\n"
+                                   "[layers.util]\npaths = [\"src/log.ts\"]\n");
+        extract_fault_ = [held = held_](const std::string&) { held->enter(); };
+        start();
+        ASSERT_TRUE(held_->holds(1, wait_limit));
+    }
+
+    void TearDown() override { held_->open(); }
+
+    /// Layer warnings for `doc_uri` at `version`.
+    static std::function<bool(const rpc::JsonValue&)> with_layers(const std::string& doc_uri,
+                                                                  std::int64_t version) {
+        return [of = diagnostics_of(doc_uri, version)](const rpc::JsonValue& m) {
+            if (!of(m)) {
+                return false;
+            }
+            const auto items = m.require("params").require("diagnostics").elements();
+            return !items.empty() && items[0].require("code").as_string() == "layer";
+        };
+    }
+
+    std::size_t published_times(const std::string& doc_uri, std::int64_t version) {
+        std::size_t n = 0;
+        (void)log_.has([&, of = diagnostics_of(doc_uri, version)](const rpc::JsonValue& m) {
+            n += of(m) ? 1U : 0U;
+            return false;
+        });
+        return n;
+    }
+
+    std::shared_ptr<Gate> held_ = std::make_shared<Gate>();
+    const std::string log_ts_ = uri("src/log.ts");
+};
+
+// What the index has to add follows once it is there, without an edit or a question; a
+// document it has nothing to add to is not published again.
+TEST_F(LspFirstLoad, WhatTheIndexAddsFollowsWhenItIsDone) {
+    const auto broken = uri("pkg/broken.py"); // published before src/log.ts, whichever time
+    open(broken, "x = (1\n", "python");
+    EXPECT_EQ(codes(broken, 1), syntax);
+    open(log_ts_, slurp(repo() / "src/log.ts"), "typescript");
+    EXPECT_EQ(codes(log_ts_, 1), std::vector<std::string>{});
+    held_->open();
+    (void)log_.wait(with_layers(log_ts_, 1), "the layer warnings after the load");
+    EXPECT_EQ(published_times(log_ts_, 1), 2U);
+    EXPECT_EQ(published_times(broken, 1), 1U) << "the index had nothing to add";
+}
+
+// Only the text of now: a version edited since is told with what it says itself.
+TEST_F(LspFirstLoad, AnOlderVersionIsNotPublishedAgain) {
+    const std::string text = slurp(repo() / "src/log.ts");
+    open(log_ts_, text, "typescript");
+    EXPECT_EQ(codes(log_ts_, 1), std::vector<std::string>{});
+    notify("textDocument/didChange", change(log_ts_, 2, text));
+    held_->open();
+    settle_index();
+    clock_.advance(std::chrono::milliseconds{150});
+    (void)log_.wait(with_layers(log_ts_, 2), "the layer warnings of the edit");
+    EXPECT_EQ(published_times(log_ts_, 1), 1U);
+}
+
 TEST_F(LspDiagnostics, NoneOfAClosedDocumentFollowTheEmptyListOfItsClose) {
     const auto computing = std::make_shared<Gate>();
     on_request_ = [computing](std::string_view method, const std::stop_token&) {

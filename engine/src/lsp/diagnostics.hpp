@@ -1,7 +1,9 @@
 // Syntax diagnostics, pushed: a document's ERROR / MISSING nodes are
 // published once its edits go quiet for the configured delay (150 ms by
 // default) — typing does not flash errors at every keystroke, and a burst of
-// edits publishes once, for its last version.
+// edits publishes once, for its last version. What the index has to add waits for
+// no index: published while one is not complete, a document is looked at once more
+// when it is, and told again only if there is more to tell.
 //
 // One owner task (a one-thread BackgroundPool) waits for the earliest due
 // document; time is the injected clock's, so a test advances a FakeClock and
@@ -12,22 +14,31 @@
 #include "engine/core/clock.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "lsp/documents.hpp"
+#include "lsp/features.hpp"
 
 #include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <string>
+#include <vector>
 
 namespace ulsp::lsp::detail {
 
 class DiagnosticsPublisher {
 public:
+    /// What a document was told of its index.
+    using Told = std::vector<IndexDiagnostic>;
+    /// Publishes `view`, and returns what it told of an index that was not complete:
+    /// called again with that as `before` once one has become so. nullopt: all there was.
     /// `stop` fires when the publisher is being destroyed: give up any wait. Must not
     /// throw: every document of the session is published from the one thread.
-    using Publish = std::function<void(const DocView& view, const std::stop_token& stop)>;
+    using Publish = std::function<std::optional<Told>(const DocView& view, const Told* before,
+                                                      const std::stop_token& stop)>;
 
     DiagnosticsPublisher(const core::Clock& clock, std::chrono::milliseconds delay,
                          Publish publish);
@@ -44,10 +55,23 @@ public:
     /// The document closed: nothing pending for it is published.
     void forget(const std::string& uri);
 
+    /// To be called from any thread, also when the publisher is gone, when an index has
+    /// become complete.
+    std::function<void()> index_completed() const;
+
 private:
     struct Pending {
         ViewPtr view;
         std::chrono::steady_clock::time_point due;
+        std::optional<Told> before;
+    };
+
+    /// What wakes the owner; it outlives the publisher in `index_completed`.
+    struct Wake {
+        std::mutex mutex; // guards all that is pending or owed too
+        std::condition_variable_any changed;
+        std::uint64_t generation = 0; // bumped by every schedule and completion
+        std::uint64_t completions = 0;
     };
 
     void run(const std::stop_token& stop);
@@ -55,10 +79,11 @@ private:
     const core::Clock& clock_;
     std::chrono::milliseconds delay_;
     Publish publish_;
-    std::mutex mutex_;
-    std::condition_variable_any wake_;
+    const std::shared_ptr<Wake> wake_ = std::make_shared<Wake>();
     std::map<std::string, Pending, std::less<>> pending_;
-    std::uint64_t generation_ = 0;  // bumped by every schedule: wakes the owner
+    /// Told while an index was not complete.
+    std::map<std::string, Pending, std::less<>> owed_;
+    std::uint64_t completions_ = 0; // up to where `owed_` was looked at again
     core::BackgroundPool owner_{1}; // last: stopped and joined first
     core::TaskHandle task_;
 };

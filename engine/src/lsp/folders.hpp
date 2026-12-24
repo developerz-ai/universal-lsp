@@ -23,6 +23,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -63,6 +64,12 @@ class Folders {
 public:
     explicit Folders(session::WorkspaceRegistry& workspaces) : workspaces_(workspaces) {}
 
+    /// Called on a host's thread whenever a folder's index has become complete. Set
+    /// before the first `add`.
+    void when_complete(session::WorkspaceHost::Listener then) {
+        complete_ = std::make_shared<const session::WorkspaceHost::Listener>(std::move(then));
+    }
+
     void add(const WorkspaceFolder& folder);
     void remove(std::string_view uri);
 
@@ -83,6 +90,7 @@ private:
     FolderPtr open(const std::string& uri) const;
 
     session::WorkspaceRegistry& workspaces_;
+    std::shared_ptr<const session::WorkspaceHost::Listener> complete_;
     mutable std::mutex mutex_;
     std::vector<FolderPtr> folders_;
 };

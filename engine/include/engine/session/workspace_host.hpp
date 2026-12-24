@@ -247,6 +247,13 @@ public:
 
     HostStatus status() const;
 
+    /// Runs `*then` on the host thread whenever the index has become complete, or is found so
+    /// again after an answer that was cut short, for as long as the caller keeps it. One call
+    /// may still be under way when it lets go, so `*then` owns what it uses; it is quick, and
+    /// does not throw.
+    using Listener = std::function<void()>;
+    void when_complete(const std::shared_ptr<const Listener>& then);
+
     /// The newest published snapshot; null before the first load and after eviction.
     indexer::SnapshotPtr latest() const;
 
@@ -439,6 +446,9 @@ private:
     HostStatus status_;
     indexer::SnapshotPtr latest_;
     Backlog backlog_;
+    std::vector<std::weak_ptr<const Listener>> listeners_;
+    /// An answer was cut short since they were last told.
+    mutable std::atomic<bool> cut_since_{false};
     ChangeLog changes_;
 
     mutable std::mutex queue_mutex_;

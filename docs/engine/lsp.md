@@ -54,6 +54,12 @@ through its watcher; editors and agents that write files see changes without any
 `didChange` ([filesystem-changes.md](filesystem-changes.md)).
 `workspace/didChangeWatchedFiles` is a hint that asks each index to integrate now.
 
+Diagnostics do not wait for an index. What only the index knows, the
+[layer warnings](config.md#layers), is missing from those published while it was not complete:
+the first load, a reload, a large checkout. Such a document is looked at once more when the
+index is complete, and published again for the same version only if there is something to add
+or to take back.
+
 ### What a request waits for
 
 A document's messages run in the order they came, so a request always has the text of the

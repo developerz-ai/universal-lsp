@@ -76,8 +76,13 @@ TEST(RustNames, ATraitsAssociatedTypeIsNotItsOwnBound) {
         has(all, "src/lib.rs:Matcher::Captures -references[resolved]-> src/lib.rs:Captures"))
         << all;
     EXPECT_TRUE(has(all, "src/lib.rs:Groups -extends[resolved]-> src/lib.rs:Captures")) << all;
-    EXPECT_EQ(all.find("-> src/lib.rs:Matcher::Captures"), std::string::npos) << all;
+    EXPECT_EQ(all.find("-references[resolved]-> src/lib.rs:Matcher::Captures"), std::string::npos)
+        << all;
     EXPECT_EQ(all.find("-> src/lib.rs:Regex::Captures"), std::string::npos) << all;
+    EXPECT_TRUE(has(all, "src/lib.rs:Regex::Captures -overrides[resolved]-> "
+                         "src/lib.rs:Matcher::Captures"))
+        << "the type an `impl` gives is the one its trait asks for\n"
+        << all;
 }
 
 TEST(RustNames, AnImplsItemIsNoItemOfItsModule) {

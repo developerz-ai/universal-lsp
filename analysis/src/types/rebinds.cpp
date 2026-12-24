@@ -237,6 +237,9 @@ bool Generator::rebinds(TSNode n, int depth) {
     if (type == "global_statement" || type == "nonlocal_statement") {
         for (const auto name : named(n)) {
             scopes_.back().outer.insert(text(name));
+            if (const auto* variable = lookup(text(name)); variable != nullptr) {
+                site(name, SiteKind::name, variable->type);
+            }
         }
         return true;
     }

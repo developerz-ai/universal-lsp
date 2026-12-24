@@ -234,6 +234,13 @@ TEST(CppDoubt, ASystemHeaderIsNotTheWorkspacesCopy) {
     // One an include directory or the file's own holds is what is read.
     EXPECT_EQ(targets({{"include/sys/types.h", "void f();\n"}, {"main.cpp", include}}),
               Targets{"include/sys/types.h:1"});
+    // The system has no `net/lobby.hpp`: a directory of that name is the workspace's.
+    EXPECT_EQ(targets({{"src/net/lobby.hpp", "void f();\n"},
+                       {"main.cpp", "#include \"net/lobby.hpp\"\nvoid run() { f(); }\n"}}),
+              Targets{"src/net/lobby.hpp:1"});
+    EXPECT_EQ(targets({{"src/net/if.h", "void f();\n"},
+                       {"main.cpp", "#include <net/if.h>\nvoid run() { f(); }\n"}}),
+              Targets{"? src/net/if.h:1"});
 }
 
 TEST(CppDoubt, AMemberOfAnotherBranchHidesNothing) {

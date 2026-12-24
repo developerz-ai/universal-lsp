@@ -45,7 +45,7 @@ enum class Block : std::uint8_t {
 
 class Scan {
 public:
-    explicit Scan(Text source) : tokens_(source) {
+    explicit Scan(Text source) : source_(source), tokens_(source) {
         for (auto& token : read_) {
             token = tokens_.next();
         }
@@ -69,6 +69,7 @@ public:
                 if (quoted_head()) {
                     texts(ahead(1).at.begin);
                 }
+                headed_ = !in_class() && block() == Block::declarations;
             }
             if (typed_by_capitals()) {
                 see(t);
@@ -117,6 +118,20 @@ private:
         name_ = {};
         called_ = false;
         based_ = false;
+        headed_ = false;
+    }
+
+    /// Whether the token after ahead(0) is on another line.
+    bool ends_line() const {
+        const auto end = ahead(0).at.end;
+        return source_.substr(end, ahead(1).at.begin - end).find('\n') != Text::npos;
+    }
+
+    /// `LIB_END` on a line of its own, outside classes, above `TEST(a, b) {` or `LIB_API int f();`.
+    /// A type may be there, `BOOL` above `WINAPI f(int)`: few have a `_`.
+    bool above_capitals() const {
+        return !in_class() && block() == Block::declarations &&
+               ahead(0).text.find('_') != Text::npos && capitals(ahead(1)) && ends_line();
     }
 
     /// Whether the name in capitals at ahead(0) is no part of the declaration's grammar.
@@ -134,6 +149,9 @@ private:
         if (next.text.empty() || next.first || next.text == "}") {
             // Alone: `FMT_END_NAMESPACE`. In a body it may be a statement.
             return block() == Block::declarations && (next.first || next.text.empty());
+        }
+        if (above_capitals()) {
+            return true;
         }
         if (next.text == "{") { // `API_TRY { f(); }`: a statement, and what stands before it
             return block() == Block::body;
@@ -256,7 +274,7 @@ private:
     /// constructor, `API INLINE X(int)`, both are macros.
     bool typed_by_capitals() const {
         return at_start_ && key_.empty() && capitals(ahead(0)) && capitals(ahead(1)) &&
-               ahead(2).word && ahead(3).text == "(" && !around(ahead(2).text);
+               ahead(2).word && ahead(3).text == "(" && !around(ahead(2).text) && !above_capitals();
     }
 
     /// `enum API E : unsigned char {`, where `enum COLOR c : 2;` is a field of two bits.
@@ -309,6 +327,9 @@ private:
             called_ = true;
         } else if (t.text == ")") {
             parentheses_ -= parentheses_ > 0 ? 1 : 0;
+            if (headed_ && parentheses_ == 0 && ends_line()) {
+                start(); // `PRAGMA(push)` on a line of its own, and no `;`
+            }
         } else if (t.text == "{") {
             open(t);
             return;
@@ -397,6 +418,7 @@ private:
     /// `f([&] {`: a body inside parentheses.
     bool called_lambda() const { return previous_ == "]"; }
 
+    Text source_;
     Tokens tokens_;
     std::array<Token, 8> read_; // from at_ on, round
     std::size_t at_ = 0;
@@ -417,6 +439,7 @@ private:
     bool at_start_ = true;
     bool called_ = false; // a `(` in the declaration
     bool based_ = false;  // past its `:` or `=`
+    bool headed_ = false; // it starts with a call of a name in capitals
 };
 
 } // namespace

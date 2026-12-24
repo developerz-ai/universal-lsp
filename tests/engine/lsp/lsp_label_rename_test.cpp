@@ -129,6 +129,14 @@ const std::vector<Program>& programs() {
           {"p7/make.py", "def make_seven(kind):\n    return kind(price=3)\n"}},
          {},
          "p7/make.py:2"},
+        {"PythonConstructorHeldByAField",
+         "python",
+         {{"p12/crate.py", "class CrateTwelve:\n    def __init__(self, |price):\n"
+                           "        self.p = price\n"},
+          {"p12/make.py", "class Maker:\n    crate_class = None\n\n    def go(self):\n"
+                          "        return self.crate_class(price=3)\n"}},
+         {},
+         "p12/make.py:5"},
         {"CSharpConstructorWithoutItsName",
          "csharp",
          {{"c7/Crate.cs",

@@ -1,8 +1,7 @@
 #include "lsp/rename_labels.hpp"
 
 #include "analysis/extract/code_words.hpp"
-#include "analysis/resolve/family.hpp"
-#include "lsp/type_imports.hpp"
+#include "lsp/rename_callers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,8 +19,6 @@ using analysis::extract::names_type;
 using analysis::extract::Span;
 using analysis::graph::EdgeKind;
 using analysis::parse::LocalNames;
-
-using Names = std::set<std::string, std::less<>>;
 
 /// The function or method that `variable` is a parameter of, the type whose constructor its
 /// head declares (Kotlin's `class Cart(size: Int)`), or kNone: a lambda's is not one of the
@@ -49,29 +46,12 @@ std::uint32_t function_of(const FileFacts& facts, const LocalNames& names,
     return !itself && around.begin <= range.begin && range.end <= around.end ? innermost : kNone;
 }
 
-/// What a language calls a function that makes an object.
-bool constructor_name(std::string_view name) {
-    constexpr std::array<std::string_view, 6> names{"__init__",    "__new__",     "initialize",
-                                                    "constructor", "__construct", "init"};
-    return std::ranges::find(names, name) != names.end();
-}
-
 /// What stands for a function without its name: `super(size: 1)`, C#'s `Cart c = new(size: 1)`,
 /// Ruby's `cart_class.new(size: 1)`.
 bool unnamed_call(std::string_view word) {
     constexpr std::array<std::string_view, 6> words{"new", "this", "super", "base", "self", "cls"};
     return std::ranges::find(words, word) != words.end();
 }
-
-/// What a rename asks of the function whose parameter it renames.
-struct Function {
-    std::uint32_t def = kNone;
-    std::uint32_t type = kNone; // the one it is declared in, or makes
-    bool constructs = false;
-    Names called;           // what a call of it can be written with
-    Names heirs;            // the types that have its constructor of theirs
-    bool ambiguous = false; // another function of its name takes a parameter of this one's
-};
 
 bool constructs(const FileFacts& facts, std::uint32_t def) {
     const auto owner = facts.defs.parent[def];
@@ -234,124 +214,6 @@ Names names_here(const FileFacts& facts, const Names& called) {
     return out;
 }
 
-/// What hands on a table, whose keys are labels: `total(**opts)`, PHP's `total(...$opts)`.
-std::string_view table_token(std::string_view language) {
-    const auto speech = analysis::resolve::program_of(language);
-    return speech == "python" || speech == "ruby" ? "**" : speech == "php" ? "..." : "";
-}
-
-/// Where `view` hands on a table as arguments of a call.
-std::vector<std::uint32_t> tables_given(const DocView& view, std::string_view language) {
-    std::vector<std::uint32_t> out;
-    const auto token = table_token(language);
-    const auto tree = view.tree();
-    const std::string_view text = view.text();
-    for (auto at = token.empty() ? text.npos : text.find(token); at != text.npos;
-         at = text.find(token, at + token.size())) {
-        const auto begin = static_cast<std::uint32_t>(at);
-        TSNode node = ts_node_named_descendant_for_byte_range(ts_tree_root_node(tree.get()), begin,
-                                                              begin + 1);
-        const std::string_view type = ts_node_type(node);
-        if (type != "dictionary_splat" && type != "hash_splat_argument" &&
-            type != "variadic_unpacking") {
-            continue;
-        }
-        node = ts_node_parent(node);
-        node = std::string_view(ts_node_type(node)) == "argument" ? ts_node_parent(node) : node;
-        const std::string_view around = ts_node_type(node); // not of `{**a, **b}`
-        if (around.ends_with("arguments") || around.ends_with("argument_list")) {
-            out.push_back(begin);
-        }
-    }
-    return out;
-}
-
-/// `code` names an argument `name`: `size: 1`, `size=1`.
-bool names_argument(std::string_view code, std::string_view name) {
-    for (auto at = code.find(name); at != std::string_view::npos; at = code.find(name, at + 1)) {
-        const auto after = code.find_first_not_of(" \t", at + name.size());
-        if ((at == 0 || !name_byte(code[at - 1])) && after != std::string_view::npos &&
-            (code[after] == ':' || code[after] == '=') &&
-            !code.substr(after + 1).starts_with('=') && !code.substr(after + 1).starts_with(':')) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/// A file may call a function through a value that holds it, or the class it makes an object
-/// of, and name neither: `kind.new(size: 1)`, `Take(new(size: 1))`, `$kind(size: 1)`.
-bool calls_a_value(std::string_view language, std::string_view code, bool constructs) {
-    const auto has = [&](std::string_view part) { return code.find(part) != code.npos; };
-    const auto speech = analysis::resolve::program_of(language);
-    return (speech == "ruby" && constructs && has(".new")) ||
-           (speech == "csharp" && constructs && (has("new(") || has("new ("))) ||
-           (speech == "php" && has("$"));
-}
-
-/// Python: the same, `kind(size=1)`, told by the facts: the label is of no call that they know.
-bool labels_a_value(const FileFacts& facts, std::string_view parameter) {
-    const auto& refs = facts.refs;
-    for (std::size_t k = 0; k < refs.keyword_labels.size(); ++k) {
-        if (refs.keyword_calls[k] == kNone &&
-            facts.str(refs.name[refs.keyword_labels[k]]) == parameter) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/// The files that may call `function` and name `parameter`, by the words of their code: an
-/// edge to the function is only there where the index placed the call.
-std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFacts& facts,
-                             const Function& function, std::string_view parameter) {
-    std::vector<ViewPtr> views;
-    if (!ctx.snap) {
-        return views;
-    }
-    const auto family = [](std::string_view language) {
-        return analysis::resolve::family(analysis::resolve::program_of(language));
-    };
-    for (const auto& record : ctx.snap->files()) {
-        if (record->is_config() || record->path == ctx.relative ||
-            family(record->extracted->summary().language) != family(facts.language)) {
-            continue;
-        }
-        const auto words = record->extracted->beside().words;
-        const auto has_one = [&](const Names& names) {
-            return std::ranges::any_of(names, [&](const std::string& name) {
-                return analysis::extract::may_have(words, name);
-            });
-        };
-        if (!analysis::extract::may_have(words, parameter)) {
-            // Its name may stand in a table that is made elsewhere. Every file of a language
-            // may say `__init__`: the type's name counts.
-            const auto token = table_token(facts.language);
-            const bool calls = std::ranges::any_of(function.called, [&](const std::string& name) {
-                return !constructor_name(name) && analysis::extract::may_have(words, name);
-            });
-            auto view = calls && !token.empty() ? source_view(service, ctx, record->path) : nullptr;
-            if (view && view->text().find(token) != std::string::npos) {
-                views.push_back(std::move(view));
-            }
-            continue;
-        }
-        const auto& extracted = *record->extracted;
-        const bool named = has_one(function.called) || has_one(function.heirs) ||
-                           (facts.language == "python" && extracted.failure.empty() &&
-                            labels_a_value(*extracted.full(), parameter));
-        if (!named && facts.language == "python") {
-            continue;
-        }
-        auto view = source_view(service, ctx, record->path);
-        if (view && (named || (names_argument(view->text(), parameter) &&
-                               calls_a_value(facts.language, view->text(), function.constructs)))) {
-            views.push_back(std::move(view));
-        }
-    }
-    return views;
-}
-
 /// The name at `at` is a variable of the file, not what a definition or an import calls so.
 bool holds_a_value(const FileFacts& facts, const LocalNames& names, std::uint32_t at) {
     const auto* use = names.at(at);
@@ -360,9 +222,14 @@ bool holds_a_value(const FileFacts& facts, const LocalNames& names, std::uint32_
     }
     const auto declared = names.variables()[use->variable].position;
     const auto covers = [&](Span span) { return span.begin <= declared && declared < span.end; };
-    return std::ranges::none_of(facts.defs.name_range,
-                                [&](const auto& range) { return covers(range.bytes); }) &&
-           std::ranges::none_of(facts.imports.range,
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if ((analysis::extract::callable(defs.kind[d]) || names_type(defs.kind[d])) &&
+            covers(defs.name_range[d].bytes)) {
+            return false;
+        }
+    }
+    return std::ranges::none_of(facts.imports.range,
                                 [&](const auto& range) { return covers(range.bytes); });
 }
 
@@ -382,6 +249,10 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
     const Context ctx = context_of(service, own, stop);
     ask_index(ctx, facts, function);
 
+    std::optional<Holders> holds;
+    if (ctx.snap && facts.language == "python") {
+        holds.emplace(*ctx.snap, facts.language);
+    }
     const auto is_own = [&](const Symbol& target) {
         const auto def = place(places, target, stop);
         return def && def->text.uri == own.uri() &&
@@ -423,13 +294,18 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             return !constant || function.heirs.contains(word_at(*type)) ? Meaning::unproven
                                                                         : Meaning::another;
         }
-        const bool may_be =
-            (function.constructs && unnamed_call(word)) ||
-            (function.type != kNone && word == "super") || function.heirs.contains(word) ||
-            // `kind(size=1)` of a parameter `kind`
-            (call.name && holds_a_value(view->facts(stop), names, call.name->begin)) ||
-            // `partial(total, items=all)`, `total.delay(items=all)`
-            spells_one(text.substr(call.begin, label - call.begin), called);
+        const bool may_be = (function.constructs && unnamed_call(word)) ||
+                            (function.type != kNone && word == "super") ||
+                            function.heirs.contains(word) ||
+                            // `kind(size=1)` of a parameter `kind`. A delegate, a closure and a
+                            // lambda have labels of their own, or none.
+                            (call.name && !table_token(facts.language).empty() &&
+                             holds_a_value(view->facts(stop), names, call.name->begin)) ||
+                            // `self.form_class(size=1)`
+                            (call.name && holds && call.name->begin > 0 &&
+                             text[call.name->begin - 1] == '.' && (*holds)(word)) ||
+                            // `partial(total, items=all)`, `total.delay(items=all)`
+                            spells_one(text.substr(call.begin, label - call.begin), called);
         return may_be ? Meaning::unproven : Meaning::another;
     };
 

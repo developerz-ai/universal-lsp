@@ -282,6 +282,11 @@ INSTANTIATE_TEST_SUITE_P(
                 "p2/V.kt:V.g -calls_candidate[heuristic of 2]-> p3/Base.kt:make",
                 "p2/V.kt:V.i -calls_candidate[heuristic of 2]-> p1/Base.kt:make",
                 "p2/V.kt:V.i -calls_candidate[heuristic of 2]-> p3/Base.kt:make"}),
+        // PINNED (known-limits.md): one package, two languages, and no import.
+        Paths{"a class of Java beside it",
+              {{"p1/Base.java", kBase}, {"p1/V.kt", "package p1\nclass V : Base()\n"}},
+              "p1/V.kt",
+              {}},
         Paths{"a class of Java",
               {{"p1/Base.java", kBase},
                {"p2/V.kt", "package p2\nclass V : p1.Base() { fun c() = p1.Base.make() }\n"}},
@@ -289,6 +294,46 @@ INSTANTIATE_TEST_SUITE_P(
               {"p2/V.kt:V -extends[resolved]-> p1/Base.java:Base",
                "p2/V.kt:V.c -references[resolved]-> p1/Base.java:Base",
                "p2/V.kt:V.c -calls[resolved]-> p1/Base.java:Base.make"}}));
+
+/// `Cert` of the packages `a` and `a.b`, used in `a.b` behind `import a.*`: the package's own is
+/// meant (JLS 6.4.1), which no import on demand hides, and the import's where it has none.
+Paths on_demand(std::string what, const std::string& ext, const std::string& own,
+                const std::string& code, std::vector<std::string> edges) {
+    return {
+        std::move(what),
+        {{"a/Cert." + ext, ext == "java" ? "package a;\npublic class Cert { }\n"
+                                         : "package a\nopen class Cert\nfun make(s: String) {}\n"
+                                           "fun far() {}\n"},
+         {"a/b/Own." + ext, own},
+         {"a/b/X." + ext, code}},
+        "a/b/X." + ext,
+        std::move(edges)};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OnDemand, PackagePaths,
+    ::testing::Values(
+        on_demand("Java, the package's own", "java", "package a.b;\nclass Cert { }\n",
+                  "package a.b;\nimport a.*;\nclass X extends Cert { Cert f; }\n",
+                  {"a/b/X.java:X -extends[resolved]-> a/b/Own.java:Cert",
+                   "a/b/X.java:X.f -references[resolved]-> a/b/Own.java:Cert"}),
+        on_demand("Java, none of its own", "java", "package a.b;\nclass Other { }\n",
+                  "package a.b;\nimport a.*;\nclass X extends Cert { }\n",
+                  {"a/b/X.java:X -extends[resolved]-> a/Cert.java:Cert"}),
+        on_demand("Java, imported by its name", "java", "package a.b;\nclass Cert { }\n",
+                  "package a.b;\nimport a.Cert;\nclass X extends Cert { }\n",
+                  {"a/b/X.java:X -extends[resolved]-> a/Cert.java:Cert"}),
+        on_demand("Kotlin, the package's own", "kt",
+                  "package a.b\nopen class Cert\nfun make(n: Int) {}\n",
+                  "package a.b\nimport a.*\nclass X : Cert() { fun c() { far() } }\n",
+                  {"a/b/X.kt:X -extends[resolved]-> a/b/Own.kt:Cert",
+                   "a/b/X.kt:X.c -calls[resolved]-> a/Cert.kt:far"}),
+        // The import's takes the call where the package's cannot.
+        on_demand("Kotlin, a function of both", "kt",
+                  "package a.b\nopen class Cert\nfun make(n: Int) {}\n",
+                  "package a.b\nimport a.*\nclass X { fun c() { make(\"s\") } }\n",
+                  {"a/b/X.kt:X.c -calls_candidate[heuristic of 2]-> a/Cert.kt:make",
+                   "a/b/X.kt:X.c -calls_candidate[heuristic of 2]-> a/b/Own.kt:make"})));
 
 // What a file adds, moves or takes away is seen by those that name it in full.
 TEST(PackagePathUpdates, FollowThePackage) {

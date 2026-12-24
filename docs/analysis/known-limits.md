@@ -49,11 +49,12 @@ the behaviour changes, so that change updates it and this page.
   see, and the call is still read as the class's.
   Pinned: `PinnedAFieldAnExternalBaseMayDeclareIsNotSeen`.
 - **A type written by a path in Java, C#, Kotlin and Swift gives guesses.** `Outer.Inner s`
-  then `s.run()`: Tier 3 reads the one name of a type, not a path of them. `Inner s`, in
+  or `p1.Base s`, then `s.run()`: the type is certain, the member is not, for Tier 3 reads the one
+  name of a type, not a path of them. `Inner s`, in
   `Outer` where the name means it, is certain, and so is what a method that returns it
   gives, in any file. Two nested types of one qualified name in a file (the parts of a
   partial class, two local classes of one method) are told apart by nothing. Pinned:
-  `NestedTypes`.
+  `NestedTypes`, `PackagePaths`.
 
 - **TypeScript, JavaScript and Rust: a member of a call's result can be a guess where the class
   stands below the use.** `async function run() { (await load()).area() }`, then `load`, then
@@ -67,9 +68,10 @@ the behaviour changes, so that change updates it and this page.
   Kotlin, C#, PHP, Swift, Go, Rust, Python, TypeScript, C++, Ruby and Elixir have the edge, but
   for a few forms that are unexplained: TypeScript's `import('./base').Base`, Elixir's
   `P1.Base.t()`. Pinned: `QualifiedUses`.
-- **Java and Kotlin: a member of a value typed by a full name is a guess.** `int a(p1.Base x) {
-  return x.go(); }`: `p1.Base` is certain, `x.go()` is a guess at the right `go`; after
-  `import p1.Base` it is certain. Tier 3 reads a type of one name. Pinned: `PackagePaths`.
+- **A Java file and a Kotlin file of one package do not see each other without an import.**
+  `class K : Jay()` beside a `Jay.java` of the same package has no edge; behind `import p.Jay`, or
+  as `p.Jay`, it has. The uses are listed as unexplained, and a rename refuses. Pinned:
+  `PackagePaths`.
 - **A member of a value of a type that a base declares is a guess, in Java, C#, Kotlin and
   Swift.** `class Base { static class Kit {} }`, `class Spec extends Base { int run(Kit k) {
   return k.size(); } }`: `Kit` is certain for `Base.Kit`, `k.size()` is not. Tier 3 has a type of

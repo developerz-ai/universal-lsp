@@ -267,6 +267,15 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         return detail::csharp_visible_type(ws_, self_, text, context, enclosing);
     }
     const auto named_members = members.size();
+    // What the package itself declares, no import on demand hides (JLS 6.4.1). In Kotlin one may
+    // still have the function that takes a call the package's cannot.
+    const bool jvm = self_.language == "java" || self_.language == "kotlin";
+    const auto own =
+        jvm && !self_.wildcard_imports.empty() ? same_module(name, context) : Outcome{};
+    const bool overloads =
+        self_.language == "kotlin" && own.found() &&
+        !extract::names_type(
+            rec(own.targets.front().file).surface().defs.kind[own.targets.front().def]);
     std::vector<FileId> wild;
     for (const auto i : self_.wildcard_imports) {
         const auto& imp = self_.imports[i];
@@ -274,8 +283,11 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             !seen.empty() && (place(enclosing) < seen.begin || place(enclosing) >= seen.end)) {
             continue;
         }
-        if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
-            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
+        const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
+        if (own.found() && !overloads && !spec.starts_with("static ")) {
+            continue;
+        }
+        if (jvm && !imp.original.empty()) {
             if (self_.language == "java" && spec.starts_with("static ")) {
                 external_static = external_static || (java_call && imp.external);
                 auto on_demand = java_static_members(imp.targets, imp.original, text, context);
@@ -316,10 +328,14 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         return static_import_outcome(std::move(members), external_static, missing);
     }
     auto exported = in_exports(wild, text, context);
-    if (members.empty() || exported.kind == Outcome::Kind::over_cap) {
+    if ((members.empty() && !(overloads && exported.found())) ||
+        exported.kind == Outcome::Kind::over_cap) {
         return exported;
     }
     members.insert(members.end(), exported.targets.begin(), exported.targets.end());
+    if (overloads) {
+        members.insert(members.end(), own.targets.begin(), own.targets.end());
+    }
     return Outcome::of(std::move(members), graph::Provenance::resolved);
 }
 

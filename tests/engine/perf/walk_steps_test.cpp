@@ -145,7 +145,7 @@ TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
         EXPECT_TRUE(found.files.empty());
         return taken;
     };
-    EXPECT_LE(growth(cost, 100), linear);
+    EXPECT_LE(growth(cost, 100), in_order);
 }
 
 } // namespace

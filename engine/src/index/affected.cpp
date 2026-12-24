@@ -12,9 +12,9 @@
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <deque>
+#include <functional>
 #include <map>
 #include <set>
 #include <tuple>
@@ -115,10 +115,9 @@ private:
         if (inside(user, node)) {
             return; // recursion, and a job that starts itself again
         }
-        // `x.run` in the program runs a test's `run` where a test hands it one, and that test
-        // says which class it is of.
-        if (!proven && of_a_test(node) && !tests_.either(g_.ref(user).file)) {
-            return;
+        if (!proven && of_a_test(node) &&
+            (is_member(g_.ref(node).row) || !tests_.either(g_.ref(user).file))) {
+            return; // read_names() says why
         }
         used_[node] = true;
         if (g_.ref(user).file != g_.ref(node).file) {
@@ -204,6 +203,9 @@ private:
     }
 
     bool is_member(Row row) const {
+        if (row == kNoIndex) {
+            return false;
+        }
         const Row owner = owner_of(row);
         return owner != SymbolTable::kNoRow &&
                (analysis::graph::names_type(t_.kind[owner]) || t_.kind[row] == NodeKind::method);
@@ -217,32 +219,41 @@ private:
 
     /// The places that spell the name of what was reached since the last time, where no edge
     /// says what they mean. Whether they lead on.
+    ///
+    /// A test's own is asked of tests alone, and its members of nobody: `x.calls` is the `calls`
+    /// of a class in a test where somebody has one, who wrote the name of that class (held_by()).
     bool read_names() {
-        std::array<std::vector<std::uint32_t>, 4> asked;
+        std::vector<std::uint32_t> members;
+        std::vector<std::uint32_t> others;
+        std::vector<std::uint32_t> of_tests;
         for (; read_ < reached_.size(); ++read_) {
             const auto node = reached_[read_];
-            if (const Row row = g_.ref(node).row; row != kNoIndex) {
-                asked[(of_a_test(node) ? 2U : 0U) + (is_member(row) ? 1U : 0U)].push_back(node);
+            const Row row = g_.ref(node).row;
+            if (row == kNoIndex) {
+                continue;
+            }
+            if (!of_a_test(node)) {
+                (is_member(row) ? members : others).push_back(node);
+            } else if (!is_member(row)) {
+                of_tests.push_back(node);
             }
         }
-        for (std::size_t kind = 0; kind < asked.size(); ++kind) {
-            look(asked[kind], kind % 2 == 1, kind >= 2);
-        }
+        look(others, [](std::uint32_t, std::uint32_t) { return false; });
+        look(of_tests, [&](std::uint32_t file, std::uint32_t) { return !tests_.either(file); });
+        // Hundreds of classes have a `setup`: of a member all that counts is where its name
+        // leads, and a place in what was reached leads nowhere new.
+        look(members, [&](std::uint32_t file, std::uint32_t begin) {
+            const auto node = around(file, begin);
+            return node != kNoIndex && seen_[node] != kNoIndex;
+        });
         return !queue_.empty();
     }
 
-    /// Hundreds of classes have a `setup`: of `members` all that counts is where their name
-    /// leads, and a place in what was reached leads nowhere new. `of_tests`: used_by().
-    void look(const std::vector<std::uint32_t>& asked, bool members, bool of_tests) {
+    void look(const std::vector<std::uint32_t>& asked,
+              const std::function<bool(std::uint32_t, std::uint32_t)>& settled) {
         // To the end, however long it takes: no deadline.
-        NameScan scan{.root = root_, .limit = most_uses, .indexed_words = true};
-        scan.settled = [&](std::uint32_t file, std::uint32_t begin) {
-            if (of_tests && !tests_.either(file)) {
-                return true;
-            }
-            const auto node = members ? around(file, begin) : kNoIndex;
-            return node != kNoIndex && seen_[node] != kNoIndex;
-        };
+        const NameScan scan{
+            .root = root_, .limit = most_uses, .indexed_words = true, .settled = settled};
         const auto uses = unexplained_uses(snap_, asked, scan);
         for (std::size_t i = 0; i < asked.size(); ++i) {
             const auto file = g_.ref(asked[i]).file;

@@ -1,20 +1,19 @@
-import { open } from 'node:fs/promises';
 import { availableParallelism, loadavg } from 'node:os';
-import { join } from 'node:path';
-import { track } from './cmd.ts';
-import { scratchDir } from './scratch.ts';
+
+import { measured } from './measured.ts';
 
 /**
- * The per-test wall-time budget: no test in the dev suite may take longer than
+ * The per-test budget: no test in the dev suite may cost more than
  * BUDGET_SECONDS, unless EXEMPT below names it and says why.
  *
- * WHY: ctest runs one process per test across every core, so the suite's wall
- * time is bounded below by its slowest test, and one 25 s test idles the other
- * cores for most of it. A budget checked on every run is what stops the next
- * one landing unnoticed: green is green, and nobody reads the timings.
+ * WHY: a test is never split, so the suite's wall time is bounded below by its
+ * slowest one, and one 25 s test idles the other cores for most of it. A budget
+ * checked on every run is what stops the next one landing unnoticed: green is
+ * green, and nobody reads the timings.
  *
- * Read from the gate's own ctest run (scripts/ctest.ts): its tests, their
- * wall times, and the CPU each burned in it (ctest-cpu.ts).
+ * Read from the gate's own run (scripts/ctest.ts): the CPU each test burned in
+ * it, whichever tests it shared its process with. What a suite sets up is in the
+ * first of its tests (tests/support/test_record.cpp).
  *
  * JUDGED ON CPU TIME: a suite run's wall time is the test's own work plus
  * whatever it waited on — cores its siblings held at -j nproc, another
@@ -51,61 +50,9 @@ export const EXEMPT: Record<string, string> = {
     'a leak is found by its span: 180 rounds of the whole tool mix put a 16 KiB retained allocation under the 256 B a round it must catch',
 };
 
-export interface TestCommand {
-  argv: string[];
-  cwd: string;
-  /** PASS_REGULAR_EXPRESSION: its output must match one, whatever its exit. */
-  passes: RegExp[];
-}
-
-/** Whether ctest would call this run of `command` passed. */
-export function passed(command: TestCommand, code: number, output: string): boolean {
-  if (command.passes.length === 0) return code === 0;
-  return command.passes.some((expression) => expression.test(output));
-}
-
-/**
- * The command and directory ctest has REGISTERED for `name`, from the output
- * of `ctest --show-only=json-v1`: what the build defined, never what a test's
- * output could imitate. Undefined when ctest lists no such test.
- *
- * A test with no directory of its own gets the one of the CTestTestfile.cmake that
- * names it. Listed from a `copy` of those files, that is mapped back to `build`.
- */
-export function registeredCommand(
-  showOnly: unknown,
-  name: string,
-  copy: string,
-  build: string,
-): TestCommand | undefined {
-  const tests = (showOnly as { tests?: unknown })?.tests;
-  if (!Array.isArray(tests)) {
-    throw new Error(
-      'ctest --show-only=json-v1 printed no `tests` array: is this a configured build?',
-    );
-  }
-  const test = tests.find((t) => (t as { name?: unknown })?.name === name) as
-    | { command?: unknown; properties?: Array<{ name: string; value: unknown }> }
-    | undefined;
-  if (test === undefined) return undefined;
-  const argv = test.command;
-  const property = (key: string) => test.properties?.find((p) => p.name === key)?.value;
-  const cwd = property('WORKING_DIRECTORY');
-  if (!Array.isArray(argv) || argv.length === 0 || typeof cwd !== 'string') {
-    throw new Error(`ctest registers no command or WORKING_DIRECTORY for '${name}'`);
-  }
-  const inCopy = cwd === copy || cwd.startsWith(`${copy}/`);
-  const expressions = (property('PASS_REGULAR_EXPRESSION') ?? []) as string[];
-  return {
-    argv: argv as string[],
-    cwd: inCopy ? build + cwd.slice(copy.length) : cwd,
-    passes: expressions.map((expression) => new RegExp(expression)),
-  };
-}
-
 export interface Overrun {
   name: string;
-  /** Its CPU in the suite run; its wall time there for a test whose CPU no one recorded. */
+  /** Its CPU in the suite run. */
   seconds: number;
 }
 
@@ -162,24 +109,17 @@ export function describeOverrun(
  * time or over the wall hang guard. Slowest in the
  * suite first. Only suite overruns are re-run, so `times` must bound each
  * test's CPU from above: the CPU it burned in the suite, never its wall time,
- * which bounds no CPU for a test on several threads. A test whose CPU in the
- * suite is unknown is named in `unmeasured`, with its suite wall time: each is
- * run alone whatever that was.
+ * which bounds no CPU for a test on several threads.
  */
 export async function overBudgetAlone(
   times: Map<string, number>,
   measure: (name: string) => Promise<Measurement>,
   exempt: Record<string, string> = EXEMPT,
   budget: number = BUDGET_SECONDS,
-  unmeasured: Map<string, number> = new Map(),
 ): Promise<AloneOverrun[]> {
   const over: AloneOverrun[] = [];
-  const candidates = [
-    ...overBudget(times, exempt, budget),
-    ...overBudget(unmeasured, exempt, Number.NEGATIVE_INFINITY),
-  ];
   // One at a time: two re-runs side by side would be the load again.
-  for (const { name, seconds } of candidates) {
+  for (const { name, seconds } of overBudget(times, exempt, budget)) {
     let best: Measurement | undefined;
     let stopped = false;
     // A CPU overrun is measured again, up to ALONE_RUNS times, and judged by its cheapest
@@ -200,58 +140,22 @@ export async function overBudgetAlone(
   return over;
 }
 
-/**
- * Run `argv` in `cwd` and measure it: wall seconds, and the CPU seconds the
- * process (all its threads) used, from its rusage.
- */
+/** Run `argv` in `cwd` and measure it; throws a WallGuardError when it had to be stopped. */
 export async function measureCommand(
   argv: string[],
   cwd: string,
   deadlineSeconds = WALL_GUARD_SECONDS,
 ): Promise<Measurement & { code: number; stdout: string }> {
-  using scratch = scratchDir('ulsp-test-measure-');
-  const outputPath = join(scratch.dir, 'output');
-  // A descendant can inherit the output descriptor. Wait only for the test
-  // process to exit, so an inherited descriptor cannot extend the deadline.
-  const output = await open(outputPath, 'w');
-  try {
-    const started = performance.now();
-    const windows = process.platform === 'win32';
-    const proc = Bun.spawn(argv, {
-      cwd,
-      env: process.env,
-      detached: !windows,
-      stdout: output.fd,
-      stderr: output.fd,
-    });
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      if (windows) {
-        const kill = Bun.spawnSync(['taskkill', '/PID', String(proc.pid), '/T', '/F'], {
-          stdout: 'ignore',
-          stderr: 'ignore',
-        });
-        if (kill.exitCode !== 0) proc.kill('SIGKILL');
-      } else {
-        try {
-          process.kill(-proc.pid, 'SIGKILL');
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') proc.kill('SIGKILL');
-        }
-      }
-    }, deadlineSeconds * 1000);
-    const code = await track(proc, proc.exited).finally(() => clearTimeout(timer));
-    const wall = (performance.now() - started) / 1000;
-    const usage = proc.resourceUsage();
-    if (usage === undefined) throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
-    const cpu = Number(usage.cpuTime.total) / 1e6;
-    if (timedOut) throw new WallGuardError(argv.join(' '), deadlineSeconds, { wall, cpu });
-    const stdout = await Bun.file(outputPath).text();
-    return { wall, cpu, code, stdout };
-  } finally {
-    await output.close();
-  }
+  const { wall, cpu, code, output, stopped } = await measured(
+    argv,
+    cwd,
+    process.env,
+    (seconds) => seconds > deadlineSeconds,
+    Math.min(1, deadlineSeconds / 4),
+  );
+  if (cpu === undefined) throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
+  if (stopped) throw new WallGuardError(argv.join(' '), deadlineSeconds, { wall, cpu });
+  return { wall, cpu, code, stdout: output };
 }
 
 /** Every unexempt test over the budget, slowest first. */

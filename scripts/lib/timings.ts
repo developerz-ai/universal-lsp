@@ -8,6 +8,8 @@
  * a cold setup and PR CI are timed where they run (`time heavy bin/check`, the
  * CI run page, `scripts/ci-minutes.ts`).
  */
+import { TESTS } from './gate.ts';
+
 export interface Loop {
   /** The Loop cell of the dev-loop table, verbatim: its budget is read from there. */
   loop: string;
@@ -26,7 +28,7 @@ export const LOOPS: Loop[] = [
     argv: [
       ['touch', ONE_CPP],
       ['cmake', '--build', '--preset', 'dev', '--target', 'engine_error_test'],
-      ['ctest', '--preset', 'dev', '-R', '^engine_error_test\\.'],
+      [...TESTS, '--preset', 'dev', '-R', '^engine_error_test\\.'],
     ],
   },
   {

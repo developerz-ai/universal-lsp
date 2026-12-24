@@ -11,6 +11,7 @@ import { Glob } from 'bun';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { attach, run, runOrThrow } from './lib/cmd.ts';
 import { fuzzTargets } from './lib/fuzz.ts';
+import { TESTS } from './lib/gate.ts';
 import { REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import { planEnv, planWorkers } from './lib/mem-budget.ts';
@@ -80,7 +81,7 @@ const compile = (preset: string, held: TreeLock, targets: string[] = [], ninja: 
 
 /**
  * Build what `regex` selects (scripts/lib/test-targets.ts), then run it; returns
- * ctest's exit code. `golden` selects every suite that can rewrite its expectations, and
+ * the run's exit code. `golden` selects every suite that can rewrite its expectations, and
  * lists what changed while the tree was ours: another run's changes are not this one's.
  */
 async function test(preset: string, regex: string | undefined, golden = false): Promise<number> {
@@ -112,7 +113,7 @@ async function test(preset: string, regex: string | undefined, golden = false): 
   }
   await compile(preset, held, targets);
   const code = await attach(
-    ['ctest', '--preset', preset, ...(pattern === undefined ? [] : ['-R', pattern])],
+    [...TESTS, '--preset', preset, ...(pattern === undefined ? [] : ['-R', pattern])],
     REPO_ROOT,
   );
   if (before !== undefined) await listChanges(before);

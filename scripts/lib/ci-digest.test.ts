@@ -4,11 +4,11 @@ import {
   bunTest,
   cleanLog,
   compiler,
-  ctest,
   digest,
   fallback,
   gate,
   perfGate,
+  tests,
 } from './ci-digest.ts';
 import { REPO_ROOT } from './git.ts';
 
@@ -27,34 +27,34 @@ describe('cleanLog', () => {
   });
 });
 
-describe('ctest', () => {
-  it('keeps the failed test, its gtest block with the daemon.log section, and the summary', async () => {
-    const found = ctest(await lines('ctest-macos')).lines;
-    expect(found[0]).toContain('Test  #563: engine_daemon_process_test');
-    expect(found[0]).toContain('***Failed');
+describe('tests', () => {
+  it('keeps the failed test, what it printed with the daemon.log section, and the count', async () => {
+    const found = tests(await lines('tests-macos')).lines;
+    expect(found[0]).toStartWith('✖  test engine_daemon_process_test.DaemonProcessTest.AnAbrupt');
+    expect(found[0]).toEndWith(': failed');
     expect(found).toContain(
       '  [ RUN      ] DaemonProcessTest.AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses',
     );
     expect(found).toContain('  tests/engine/daemon/process.hpp:308: Failure');
     expect(found).toContain('  --- daemon.log ---');
     expect(found).toContain('  --- end daemon.log ---');
-    expect(found).toContain('99% tests passed, 1 tests failed out of 4126');
-    expect(found.at(-1)).toContain('563 - engine_daemon_process_test');
-    // A skipped test is not a failure, and a passing one prints nothing.
-    expect(found.join('\n')).not.toContain('Skipped');
-    expect(found.join('\n')).not.toContain('UniqueFdSaysWhetherTheCloseFailed');
+    expect(found.at(-1)).toStartWith('✖  1 of 4126 tests failed');
+    // A suite that passed is one line, and none of these.
+    expect(found.join('\n')).not.toContain('engine_handles_test');
   });
 
   it('caps a long failure but keeps the end of a diagnostic section', () => {
     const block = [
-      '[ RUN      ] S.T',
-      ...Array.from({ length: 100 }, (_, i) => `failure ${i}`),
-      '--- why_alive ---',
-      ...Array.from({ length: 100 }, (_, i) => `alive ${i}`),
-      '--- end why_alive ---',
-      '[  FAILED  ] S.T (5 ms)',
+      '✖  test a_test.S.T: failed',
+      '   [ RUN      ] S.T',
+      ...Array.from({ length: 100 }, (_, i) => `   failure ${i}`),
+      '   --- why_alive ---',
+      ...Array.from({ length: 100 }, (_, i) => `   alive ${i}`),
+      '   --- end why_alive ---',
+      '   [  FAILED  ] S.T (5 ms)',
+      '✔  b_test: 1 test, 0.1 s in 1 process',
     ];
-    const found = ctest(block).lines;
+    const found = tests(block).lines;
     expect(found.length).toBeLessThan(70);
     expect(found).toContain('  … 76 more line(s)');
     expect(found).toContain('  alive 99');
@@ -62,22 +62,13 @@ describe('ctest', () => {
     expect(found.at(-1)).toBe('  [  FAILED  ] S.T (5 ms)');
   });
 
-  it('ignores a summary with no failed test, so the fallback shows the real error', () => {
-    const log = ['100% tests passed, 0 tests failed out of 12', 'boom', '##[error]exit 1'];
-    expect(ctest(log).lines).toEqual([]);
+  it('finds nothing in a run that passed, so the fallback shows the real error', () => {
+    const log = ['✔  12 tests passed in 1 s', 'boom', '##[error]exit 1'];
+    expect(tests(log).lines).toEqual([]);
     expect(digest(log.join('\n')).lines.slice(0, 3)).toEqual([
       '── last lines before the error',
-      '100% tests passed, 0 tests failed out of 12',
+      '✔  12 tests passed in 1 s',
       'boom',
-    ]);
-  });
-
-  it('says so when a test never printed its end', () => {
-    const found = ctest(['[ RUN      ] S.T', 'boom', '  Start  12: next.Test']).lines;
-    expect(found).toEqual([
-      '  [ RUN      ] S.T',
-      '  boom',
-      '  (the test printed no end: it crashed or was killed)',
     ]);
   });
 });
@@ -203,7 +194,7 @@ describe('digest', () => {
   });
 
   it('names each recognizer that found something', async () => {
-    const found = digest(await capture('ctest-macos')).lines;
-    expect(found.filter((line) => line.startsWith('── '))).toEqual(['── ctest', '── gate']);
+    const found = digest(await capture('tests-macos')).lines;
+    expect(found.filter((line) => line.startsWith('── '))).toEqual(['── tests', '── gate']);
   });
 });

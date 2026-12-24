@@ -136,7 +136,8 @@ if(NOT WIN32)
     # POSIX destination-directory policy under the distribution-default umask.
     ulsp_add_test(graph_lite_persistence_permissions_test
         SOURCES persistence_permissions_test.cpp
-        LINK graph-lite::graph-lite)
+        LINK graph-lite::graph-lite
+        ISOLATED "its tests set the umask and the working directory")
     target_include_directories(graph_lite_persistence_permissions_test PRIVATE
         ${CMAKE_SOURCE_DIR}/graph-lite/src)
 endif()
@@ -156,12 +157,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # label is fixed. Same registration otherwise.
     add_executable(graph_lite_persistence_big_file_test persistence_big_file_test.cpp)
     target_link_libraries(graph_lite_persistence_big_file_test PRIVATE graph-lite::graph-lite
-        graph_lite_xxhash GTest::gtest_main ulsp_test_cpu_record ulsp_warnings ulsp_sanitizers)
+        graph_lite_xxhash GTest::gtest_main ulsp_test_record ulsp_warnings ulsp_sanitizers)
     gtest_discover_tests(graph_lite_persistence_big_file_test
         TEST_PREFIX "graph_lite_persistence_big_file_test."
         PROPERTIES LABELS "integration"
-            ENVIRONMENT
-            "ULSP_TEST_CPU_DIR=${CMAKE_BINARY_DIR}/Testing/cpu/graph_lite_persistence_big_file_test"
         DISCOVERY_TIMEOUT 30)
 
     # Crash consistency: kill a save at every filesystem step, expect old-or-new.

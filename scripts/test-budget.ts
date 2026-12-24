@@ -1,90 +1,54 @@
 #!/usr/bin/env bun
-import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
-
-import { run } from './lib/cmd.ts';
-import { recordedRun, suiteCpu } from './lib/ctest-cpu.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
-import { scratchDir } from './lib/scratch.ts';
 import {
   BUDGET_SECONDS,
   describeOverrun,
   type Measurement,
-  measureCommand,
   overBudget,
   overBudgetAlone,
-  passed,
-  registeredCommand,
-  type TestCommand,
   WALL_GUARD_SECONDS,
+  WallGuardError,
 } from './lib/test-budget.ts';
 import { assertCpuAccounting } from './lib/test-cpu.ts';
-
-const build = `${REPO_ROOT}/build/dev`;
-
-/**
- * What ctest registered for `name`. `ctest --show-only` rewrites the
- * LastTest.log of the tree it runs in, so it runs in a scratch copy of the
- * build's CTestTestfile.cmake files: their includes name the build's own
- * discovery files by absolute path, so the copy lists the same tests.
- */
-async function registered(name: string): Promise<TestCommand> {
-  using scratch = scratchDir('ulsp-test-budget-');
-  for await (const file of new Bun.Glob('**/CTestTestfile.cmake').scan({ cwd: build })) {
-    await Bun.write(join(scratch.dir, file), Bun.file(join(build, file)));
-  }
-  const exact = `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
-  const listed = await run([
-    'ctest',
-    '--test-dir',
-    scratch.dir,
-    '--show-only=json-v1',
-    '-R',
-    exact,
-  ]);
-  if (listed.code !== 0) throw new Error(`ctest --show-only failed: ${listed.stderr.trim()}`);
-  const command = registeredCommand(
-    JSON.parse(listed.stdout),
-    name,
-    realpathSync(scratch.dir), // As ctest prints it.
-    build,
-  );
-  if (command === undefined) throw new Error(`ctest registers no test named '${name}'`);
-  return command;
-}
-
-/** One test run again by itself, with its registered command: wall and CPU time. It must pass. */
-async function alone(name: string): Promise<Measurement> {
-  const command = await registered(name);
-  step(`re-running alone: ${name}`);
-  const result = await measureCommand(command.argv, command.cwd);
-  if (!passed(command, result.code, result.stdout)) {
-    throw new Error(
-      `'${name}' did not pass when re-run alone (exit ${result.code}):\n${result.stdout}`,
-    );
-  }
-  return result;
-}
+import { runProcess } from './lib/test-process.ts';
+import { lastRun } from './lib/test-run.ts';
+import { verdictAlone } from './lib/test-runner.ts';
 
 async function main(): Promise<number> {
-  // Windows records no test's CPU (tests/support/cpu_record.cpp): refused, never half-judged.
+  // Windows cannot tell a test's CPU: refused, never half-judged.
   assertCpuAccounting();
-  // The run scripts/ctest.ts started: what it ran, its report and its records, never the
-  // tree's LastTest.log, which any plain ctest rewrites.
-  const { wall, commands, read } = recordedRun(build);
+  const ran = lastRun(`${REPO_ROOT}/build/dev`);
   // CPU, not wall: wall time bounds no CPU, as a test may run a pool on every core.
-  const { cpu, unrecorded } = suiteCpu(wall, commands, read);
-  const unmeasured = new Map(unrecorded.map((name) => [name, wall.get(name) ?? 0]));
-  const over = await overBudgetAlone(cpu, alone, undefined, undefined, unmeasured);
+  const cpu = new Map<string, number>();
+  for (const { test, cpu: used } of ran) {
+    if (used === undefined) throw new Error(`the run says no CPU of '${test.name}'`);
+    cpu.set(test.name, used);
+  }
+  const tests = new Map(ran.map(({ test }) => [test.name, test]));
+
+  /** One test run again by itself: wall and CPU time. It must pass. */
+  const alone = async (name: string): Promise<Measurement> => {
+    const test = tests.get(name);
+    if (test === undefined) throw new Error(`the run has no '${name}'`);
+    step(`re-running alone: ${name}`);
+    const result = await runProcess([test], {}, [], WALL_GUARD_SECONDS);
+    const { wall, cpu = Number.NaN } = result;
+    if (result.hung) throw new WallGuardError(name, WALL_GUARD_SECONDS, { wall, cpu });
+    const { outcome, why } = verdictAlone(test, result);
+    if (outcome === 'failed')
+      throw new Error(`'${name}' did not pass when re-run alone (${why}):\n${result.output}`);
+    return { wall, cpu };
+  };
+
+  const over = await overBudgetAlone(cpu, alone);
   if (over.length === 0) {
     const costliest = Math.max(...cpu.values());
     const rerun = overBudget(cpu).length;
     const note = rerun > 0 ? `; ${rerun} over it in the suite were within it alone` : '';
     ok(
-      `${wall.size} tests within ${BUDGET_SECONDS}s CPU each (costliest ` +
-        `${costliest.toFixed(2)}s CPU in the suite${note}; ${unrecorded.length} not gtests, ` +
-        'measured alone)',
+      `${ran.length} tests within ${BUDGET_SECONDS}s CPU each (costliest ` +
+        `${costliest.toFixed(2)}s CPU in the suite${note})`,
     );
     return 0;
   }

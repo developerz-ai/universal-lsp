@@ -2,8 +2,8 @@
 // to run before the first answer, a third of a warm query
 // (docs/engine/performance.md, "Lazy loading"). A process pays for the languages
 // whose files it extracts, and one that answers from a cache for none. Each test
-// is its own process (ctest runs one test per process), so the load counter starts
-// at zero in each.
+// is its own process (ISOLATED in CMakeLists.txt), so the load counter starts at zero
+// in each.
 #include "../core/temp_dir.hpp"
 #include "../daemon/repo_fixture.hpp"
 #include "engine/cache/location.hpp"

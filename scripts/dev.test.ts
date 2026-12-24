@@ -28,7 +28,8 @@ const YIELDS = `-- -l ${availableParallelism()}`;
 /**
  * bin/dev and bin/check themselves, in a copy of this checkout that has never been
  * built, with a cmake and a ctest that record how they were called. The stub cmake
- * configures as the real one does: it leaves a build.ninja and a compile database.
+ * configures as the real one does: it leaves a build.ninja and a compile database. The stub
+ * ctest lists one test, the program `suite`.
  */
 describe('a fresh checkout', () => {
   let root: string;
@@ -55,7 +56,9 @@ describe('a fresh checkout', () => {
          echo '${JSON.stringify(database)}' > "${root}/build/$2/compile_commands.json" ;;
        esac`,
     );
-    stub('ctest', `[ -n "$ULSP_UPDATE_GOLDEN" ] && echo new > "${root}/tests/golden/moves.txt"; :`);
+    const tests = [{ name: 'suite', command: [join(root, 'stubs/suite')] }];
+    stub('ctest', `echo '${JSON.stringify({ tests })}'`);
+    stub('suite', `[ -n "$ULSP_UPDATE_GOLDEN" ] && echo new > "${root}/tests/golden/moves.txt"; :`);
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -111,10 +114,15 @@ describe('a fresh checkout', () => {
       'cmake --preset dev',
       'cmake --build --preset dev --target build.ninja',
       `cmake --build --preset dev --target a_test ${YIELDS}`,
-      'ctest --preset dev -R Store',
+      'ctest --preset dev -R Store --show-only=json-v1',
+      'suite ',
     ]);
     const second = await command(['bin/dev', 'test']);
-    expect(second.calls).toEqual([`cmake --build --preset dev ${YIELDS}`, 'ctest --preset dev']);
+    expect(second.calls).toEqual([
+      `cmake --build --preset dev ${YIELDS}`,
+      'ctest --preset dev --show-only=json-v1',
+      'suite ',
+    ]);
     // Ninja re-runs cmake for every file cmake read, and cmake does not report this one.
     const later = new Date(Date.now() + 60_000);
     utimesSync(join(root, 'CMakePresets.json'), later, later);
@@ -129,8 +137,10 @@ describe('a fresh checkout', () => {
   });
 
   it('hands on the exit code of a failed configure, build or test', async () => {
-    stub('ctest', 'exit 8');
-    expect((await command(['bin/dev', 'test'])).code).toBe(8);
+    stub('suite', 'echo why; exit 8');
+    const red = await command(['bin/dev', 'test']);
+    expect(red.code).toBe(1);
+    expect(red.stderr).toContain('✖  test suite: exit 8\n   why\n');
     stub('cmake', 'echo "CMake Error: why"; exit 3');
     const failed = await command(['bin/dev', 'build']);
     expect(failed).toMatchObject({ code: 3, calls: ['cmake --preset dev'] });
@@ -141,9 +151,10 @@ describe('a fresh checkout', () => {
     await run(['git', 'init', '-q'], root);
     const golden = await command(['bin/dev', 'golden']);
     expect(golden).toMatchObject({ code: 0, stderr: '' });
-    expect(golden.calls.slice(-2)).toEqual([
+    expect(golden.calls.slice(-3)).toEqual([
       `cmake --build --preset dev --target a_test ${YIELDS}`,
-      'ctest --preset dev -R ^(a_test)\\.',
+      'ctest --preset dev -R ^(a_test)\\. --show-only=json-v1',
+      'suite ',
     ]);
     expect(golden.stdout).toContain('1 file(s) changed under tests/');
     expect(golden.stdout).toContain('   tests/golden/moves.txt\n');
@@ -151,7 +162,7 @@ describe('a fresh checkout', () => {
     expect((await command(['bin/dev', 'golden'])).stdout).toContain('nothing changed');
   });
 
-  it('hands the worker plan to cmake and ctest, what the caller set kept one by one', async () => {
+  it('hands the worker plan to cmake and the tests, what the caller set kept one by one', async () => {
     const levels = async (env: Record<string, string>) =>
       [...new Set((await command(['bin/dev', 'asan'], env)).levels)].map(
         (call) => /\[(.*)\]/.exec(call)?.[1],
@@ -223,7 +234,7 @@ describe('a fresh checkout', () => {
     const slow =
       `: > "${root}/reading"; while [ ! -e "${go}" ]; do sleep 0.05; done; ` +
       `test -e "${root}/build/dev/build.ninja"`;
-    stub('ctest', slow);
+    stub('suite', slow);
     for (const argv of [['test'], ['run', 'tool', 'secret-token']]) {
       configured('dev');
       write('build/dev/build.ninja', '');

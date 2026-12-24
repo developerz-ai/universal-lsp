@@ -44,7 +44,16 @@ describe('the deep run', () => {
     const order = [
       'cmake --preset tsan',
       'cmake --build --preset tsan',
-      'ctest --preset tsan -L concurrency',
+      'bun run scripts/ctest.ts --preset tsan -L concurrency',
+    ].map(at);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('proves on the dev build that the tests of one process do not lean on each other', () => {
+    const order = [
+      'cmake --preset dev',
+      'cmake --build --preset dev',
+      'bun run scripts/ctest.ts --preset dev --shuffle 3',
     ].map(at);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });

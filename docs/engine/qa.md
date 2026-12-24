@@ -119,6 +119,12 @@ reported, not gated.
   the level after each pass. Measured on 2026-12-24 over 30 minutes from the bulk index,
   slope of the floor by ten minutes: 4.7, 1.1, -0.6 MiB/min.
 
+- **The live heap beside it.** RSS also moves with what the allocator does about freed
+  pages. So the bytes of the blocks in use are read before and after the storm, from
+  mimalloc's own pages by a debugger (`scripts/qa/lib/live-heap.ts`), and held to the same
+  1 MiB/min. RSS that grows over a flat live heap is holes or a purge delay; both growing is
+  a leak. Without Linux, gdb, passwordless sudo and symbols the check is a gap, not a pass.
+
 A leak the soak would miss for being slow is the in-process guard's job:
 `engine_mcp_memory_test` drives the soak's op mix and holds the live heap and the
 checkpoint cadence on every PR.

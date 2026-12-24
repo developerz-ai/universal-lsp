@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { ok, step, warn } from '../lib/log.ts';
 import { resolveTarget } from './corpus.ts';
 import { intFlag, minutesArg, parseArgs } from './lib/args.ts';
+import { type LiveHeap, liveHeapOf } from './lib/live-heap.ts';
 import { reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { memoryOf } from './lib/proc.ts';
 import { floors, percentile, QaError, slope } from './lib/stats.ts';
@@ -76,6 +77,9 @@ export interface SoakMeasure {
   warmup: number[];
   /** How many files a warm-up pass saves. */
   passFiles: number;
+  /** The heap as the storm begins and after it, settled; null where nothing can read it. */
+  heapBefore: LiveHeap | null;
+  heapAfter: LiveHeap | null;
   protocolErrors: string[];
   syncProblems: string[];
   edits: number;
@@ -100,6 +104,24 @@ export function passBudgetMib(files: number): number {
 export function levelSettled(levels: number[], files: number): boolean {
   const [before, after] = levels.slice(-2);
   return before !== undefined && after !== undefined && after - before <= passBudgetMib(files);
+}
+
+/**
+ * RSS moves with what the allocator does about freed pages (holes, a purge delay); the
+ * bytes of the blocks in use do not. Held to the same limit, over the whole run.
+ */
+function liveHeapCheck(m: SoakMeasure): Check {
+  const name = `live heap flat (≤ ${SOAK_BUDGET.rssSlopeMibPerMin} MiB/min over the run)`;
+  if (!m.heapBefore || !m.heapAfter) {
+    return { name, verdict: 'gap', detail: 'not readable: needs Linux, gdb, sudo and symbols' };
+  }
+  const grown = m.heapAfter.usedMib - m.heapBefore.usedMib;
+  const text = (h: LiveHeap) => `${h.usedMib.toFixed(1)} in ${h.areaMib.toFixed(0)} MiB of pages`;
+  return {
+    name,
+    verdict: grown <= SOAK_BUDGET.rssSlopeMibPerMin * m.minutes ? 'pass' : 'fail',
+    detail: `${text(m.heapBefore)} → ${text(m.heapAfter)}`,
+  };
 }
 
 export function soakChecks(m: SoakMeasure): Check[] {
@@ -129,6 +151,7 @@ export function soakChecks(m: SoakMeasure): Check[] {
         : `${drift.toFixed(3)} MiB/min over ${floor.length} floors of ${steady.length} samples` +
             ` (all-samples VmRSS ${slope(m.rss.slice(Math.floor(m.rss.length * SOAK_BUDGET.warmupShare))).toFixed(3)} MiB/min)`,
     ),
+    liveHeapCheck(m),
     add(
       'zero protocol errors',
       m.protocolErrors.length === 0,
@@ -255,6 +278,8 @@ export async function soakMain(args: string[]): Promise<number> {
     callMs: [],
     warmup: [],
     passFiles: 0,
+    heapBefore: null,
+    heapAfter: null,
     protocolErrors: [],
     syncProblems: [],
     edits: 0,
@@ -285,6 +310,7 @@ export async function soakMain(args: string[]): Promise<number> {
   step(`${target.name}: warm-up — ${sources.length} files saved until the memory settles`);
   m.passFiles = sources.length;
   m.warmup = await warmUp(c, root, sources);
+  m.heapBefore = await liveHeapOf(c.pid);
 
   const started = performance.now();
   const deadline = started + minutes * 60_000;
@@ -341,6 +367,10 @@ export async function soakMain(args: string[]): Promise<number> {
   clearInterval(sampler);
   clearInterval(storm);
   m.hostLoad = loadavg()[0] ?? 0;
+  if (!m.exitedEarly) {
+    await settleAll(c);
+    m.heapAfter = await liveHeapOf(c.pid);
+  }
   if (c.unparsable.length) m.protocolErrors.push(`${c.unparsable.length} non-JSON stdout lines`);
 
   const checks = soakChecks(m);

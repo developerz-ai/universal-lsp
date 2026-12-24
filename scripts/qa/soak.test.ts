@@ -19,6 +19,8 @@ const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   callMs: Array.from({ length: 100 }, () => 10),
   warmup: [220, 250, 251],
   passFiles: 2400,
+  heapBefore: { usedMib: 150, areaMib: 270 },
+  heapAfter: { usedMib: 151, areaMib: 290 },
   protocolErrors: [],
   syncProblems: [],
   edits: 10,
@@ -86,6 +88,14 @@ describe('soak verdicts', () => {
 
   it('needs at least two steady floor windows', () => {
     expect(verdict(measure({ anon: [[0, 1]] }), 'anon RSS floor')).toBe('fail');
+  });
+
+  it('holds the live heap to the same limit, and says when it could not be read', () => {
+    // A minute and 40 s of run allow 1.7 MiB; the RSS is flat all the while.
+    const at = (usedMib: number) => measure({ heapAfter: { usedMib, areaMib: 270 } });
+    expect(verdict(at(151.5), 'live heap')).toBe('pass');
+    expect(verdict(at(155), 'live heap')).toBe('fail');
+    expect(verdict(measure({ heapAfter: null }), 'live heap')).toBe('gap');
   });
 
   it('fails on p99, protocol errors, sync problems and an early exit', () => {

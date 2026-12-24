@@ -40,8 +40,9 @@ writing one cache twice.
 
 ## Consequences
 
-- No `init` is required to ask a question; `init` remains the way to build the full
-  index ahead of time and to write the dz marker.
+- No `init` is required to ask a question over MCP; `init` remains the way to build the
+  full index ahead of time and to write the dz marker. A shell command indexes nothing:
+  before `init`, or an MCP server's first answer there, it exits 3 and names `ulsp init`.
 - The first answer on a cold repo is partial by design and says so; agents that need
   a complete view call `settle`.
 - Answers in a reader process can lag the writer's checkpoint, never the disk: a

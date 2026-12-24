@@ -93,8 +93,10 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
     }
     std::optional<SymRef> best;
     int best_rank = 0;
+    bool space = false;
     for (const auto& e : ws_.names.by_qname(*sid)) {
         ws_.candidates_examined.step();
+        space = space || (e.kind == DefKind::module && in_unit(e.ref.file));
         if (e.family != rec(root_).family || !extract::names_type(e.kind) ||
             (e.file_local && e.ref.file != root_ && !unit_->tu.first(e.ref.file, 0))) {
             continue;
@@ -111,7 +113,9 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
             best_rank = rank;
         }
     }
-    return best;
+    // `int test::open() {` with a `namespace test` here is of no class another program has.
+    constexpr int seen_rank = 3;
+    return space && best_rank < seen_rank ? std::nullopt : best;
 }
 
 std::optional<SymRef> CppLookup::defined_here(std::span<const SymRef> members) const {
@@ -173,6 +177,8 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
     if (context != RefContext::call && cpp_accepts(context, facts.defs.kind[cls.def]) &&
         facts.str(facts.defs.name[cls.def]) == name) {
         add_target(out, cls, at); // inside a class its own name is the class
+        // `int Store::size() {`, and no include shows a `Store`: a class of that name is one.
+        out.uncertain = out.uncertain || !in_unit(cls.file);
         return out;
     }
     auto members = lookup_.member_of(cls, name, context, 0);

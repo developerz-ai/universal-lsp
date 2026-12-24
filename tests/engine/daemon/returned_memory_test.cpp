@@ -6,8 +6,10 @@
 // counted in bytes, over saves of every file.
 #include "../core/temp_dir.hpp"
 #include "../perf/heap_owners.hpp"
+#include "engine/cache/location.hpp"
 #include "engine/core/clock.hpp"
 #include "engine/core/thread_pool.hpp"
+#include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "repo_fixture.hpp"
 
@@ -57,7 +59,8 @@ protected:
     static constexpr int files = 300; // more than a request integrates by itself: bulk work
     static_assert(files > static_cast<int>(indexer::WorkspaceIndex::bulk_batch));
     static constexpr int functions = 20;
-    /// Measured with two threads a pool: 0 to 0.4 MiB. Without a return 5 to 7 MiB.
+    /// Measured, in five runs of each: at most 104 B. Without WorkspaceHost::return_memory()
+    /// 5.2 to 7.6 MB after the saves, 3.0 to 4.0 MB after the reader's reopening.
     static constexpr std::int64_t budget = std::int64_t{1} << 20;
 
     fs::path repo() const { return scratch_.path() / "repo"; }
@@ -78,8 +81,8 @@ protected:
 
     /// Files as they are, with a few dozen functions each: their facts outweigh whatever
     /// else a save allocates.
-    void write_files() const {
-        for (int file = 0; file < files; ++file) {
+    void write_files(int count) const {
+        for (int file = 0; file < count; ++file) {
             std::string text;
             for (int i = 0; i < functions; ++i) {
                 const std::string name = "f" + std::to_string(file) + "_" + std::to_string(i);
@@ -110,7 +113,7 @@ protected:
 };
 
 TEST_F(ReturnedMemoryTest, SavingEveryFileOnceLeavesNothingWithTheThreadsThatIndexedThem) {
-    write_files();
+    write_files(files);
     session::WorkspaceHost host(fs::canonical(repo()), options());
     ASSERT_FALSE(host.settle({}, 60s).timed_out);
     constexpr int at_once = 75; // enough for the host to act on after each
@@ -123,22 +126,29 @@ TEST_F(ReturnedMemoryTest, SavingEveryFileOnceLeavesNothingWithTheThreadsThatInd
     EXPECT_TRUE(given_back());
 }
 
+// The writer is gone before anything is saved and its checkpoint is published a second time
+// by hand: a writer that lived on would index every save as well, for nothing seen here.
 TEST_F(ReturnedMemoryTest, AReaderThatReopensTheCacheGivesBackTheIndexItHad) {
-    write_files();
+    constexpr int saved = 120;
+    write_files(saved);
     const fs::path root = fs::canonical(repo());
-    session::WorkspaceHost writer(root, options());
-    ASSERT_FALSE(writer.settle({}, 60s).timed_out);
+    {
+        session::WorkspaceHost writer(root, options());
+        ASSERT_FALSE(writer.settle({}, 60s).timed_out);
+    }
+    const fs::path cache = cache::cache_dir_for(root, options().cache_env);
+    session::CacheWriterLock lock(cache);
+    ASSERT_TRUE(lock.try_acquire());
     session::WorkspaceHost reader(root, options());
-    ASSERT_FALSE(reader.settle({}, 60s).timed_out);
-    ASSERT_EQ(reader.status().role, session::CacheRole::reader);
-    for (int file = 0; file < files; ++file) {
+    for (int file = 0; file < saved; ++file) {
         save(file);
     }
     ASSERT_FALSE(reader.settle({}, 60s).timed_out); // facts of its own, on its own threads
-    ASSERT_FALSE(writer.settle({}, 60s).timed_out);
-    const std::uint64_t reloads = reader.status().reloads;
-    clock_.advance(indexer::WorkspaceIndex::checkpoint_interval + 1s);
-    ASSERT_TRUE(wait_until([&] { return reader.status().reloads > reloads; }));
+    ASSERT_EQ(reader.status().role, session::CacheRole::reader);
+    write_files(saved); // as the checkpoint has them: nothing is indexed after it is reopened
+    fs::copy_file(cache / cache::index_file, cache / "again");
+    fs::rename(cache / "again", cache / cache::index_file);
+    ASSERT_TRUE(wait_until([&] { return reader.status().reloads == 1; }));
     EXPECT_TRUE(given_back());
 }
 

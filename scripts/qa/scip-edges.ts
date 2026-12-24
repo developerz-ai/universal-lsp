@@ -302,7 +302,7 @@ function linesOf(scip: ScipText, from: GraphNode, to: GraphNode, name: string): 
 /**
  * Whether SCIP's silence about what the method `from` overrides says nothing: it does not
  * define `from`, or is no scip-clang, or is one and a class of the two is a template's. Of
- * the methods of plain classes scip-clang has every relation (fmt 49 of 49, railroads 25).
+ * the methods of plain classes scip-clang has every relation (fmt 49 of 49, one of ours 25).
  */
 function unrelated(scip: ScipText, cxx: CxxRules, from: GraphNode, to: GraphNode): boolean {
   const own = scip.symbolsOf(from);

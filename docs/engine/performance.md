@@ -832,10 +832,10 @@ The limit set for 1.0.0 was 1.5 times the CPU of 0.7.0.
 
 - **The limit is reached, and C++ can be well over it.** By instructions this repository, mostly
   C++, stands at the limit; Redis takes 1.61 times what it did. Four corpora counted again on
-  2026-12-24 with one worker, 0.7.0 against `2ea1bb48`: fmt 12.0 → 17.1 G, 1.43; railroads, a
-  C++ game of 90,000 lines, 14.2 → 27.8 G, **1.97**; django 52.9 → 77.4 G, 1.46; zod
+  2026-12-24 with one worker, 0.7.0 against `2ea1bb48`: fmt 12.0 → 17.1 G, 1.43; a
+  C++ repository of 90,000 lines, 14.2 → 27.8 G, **1.97**; django 52.9 → 77.4 G, 1.46; zod
   22.0 → 27.0 G, 1.22. An earlier series of five gave django 21 → 26 s, 1.25.
-- **On railroads it is the reading of the tree that stands out.** A file is parsed once, 10.7 G of
+- **On that repository it is the reading of the tree that stands out.** A file is parsed once, 10.7 G of
   the 27.8; the queries and the walks over the parsed tree take 8.0. For the whole, 94% of the
   definitions are found where it was 52%, and 2.7 times the certain edges are confirmed.
 - **Count C++ with cachegrind (`--cache-sim=no`), not callgrind.** A file may take 10 s of

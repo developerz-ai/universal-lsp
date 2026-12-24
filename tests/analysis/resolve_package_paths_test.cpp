@@ -349,6 +349,32 @@ TEST(PackagePathUpdates, FollowThePackage) {
     EXPECT_EQ(edges_of(g, "p2/V.java"), std::vector<std::string>{});
     test::load(g, {{"com/Base.java", "package com.acme;\npublic class Base {}\n"}});
     EXPECT_EQ(edges_of(g, "p2/V.java"), both);
+    // A type of that name in view hides the package, for as long as it is there.
+    test::load(g, {{"p2/Com.java", "package p2;\nclass com {}\n"}});
+    EXPECT_EQ(edges_of(g, "p2/V.java").size(), 2U);
+    EXPECT_NE(edges_of(g, "p2/V.java"), both) << "`com` is the class, and has no `acme`";
+    test::load(g, {{"p2/Com.java", "package p2;\nclass other {}\n"}});
+    EXPECT_EQ(edges_of(g, "p2/V.java"), both);
+}
+
+// `W` names neither `Low` nor its package: they stand in the head of `V`, in another file, and
+// `Inner` in a third, so what `Low` does is all that tells.
+TEST(PackagePathUpdates, ReachThroughAnotherFilesBase) {
+    const std::string low = "public class Low extends p1.Base { }\n";
+    const std::vector<std::string> inherited{
+        "p2/W.java:W -extends[resolved]-> p2/V.java:V",
+        "p2/W.java:W.c -calls[resolved]-> p1/Base.java:Base.Inner.deep"};
+    graph::CodeGraph g{parse::LanguageRegistry::builtin(), test::kFixtureRoot};
+    test::load(g,
+               {{"p1/Base.java", kBase},
+                {"com/Low.java", "package com.acme;\n" + low},
+                {"p2/V.java", "package p2;\nclass V extends com.acme.Low.Inner { }\n"},
+                {"p2/W.java", "package p2;\nclass W extends V { int c() { return deep(); } }\n"}});
+    EXPECT_EQ(edges_of(g, "p2/W.java"), inherited);
+    test::load(g, {{"com/Low.java", "package com.other;\n" + low}});
+    EXPECT_NE(edges_of(g, "p2/W.java"), inherited);
+    test::load(g, {{"com/Low.java", "package com.acme;\n" + low}});
+    EXPECT_EQ(edges_of(g, "p2/W.java"), inherited);
 }
 
 } // namespace

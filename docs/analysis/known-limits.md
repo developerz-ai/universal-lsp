@@ -55,6 +55,13 @@ the behaviour changes, so that change updates it and this page.
   `switch (lamp.state()) { case ON -> }` is no certain `Lamp.State.ON`.
   Pinned: `PinnedJavaLabelsOverANestedEnumAMethodReturnsAreCandidates`.
 
+## Bases
+
+- **A member more than 64 classes up is a guess** (`kDeepestBase`, `resolve/asked.hpp`). Each
+  class is asked once however many ways lead to it, so depth costs no work; the number bounds the
+  stack a lookup stands on. Tested: `AChainNobodyWritesEndsInAGuess`,
+  `resolve_deep_bases_test.cpp`.
+
 ## What plain words miss
 
 A question in words (`search`, `explore`) is answered from names, holders, doc comments

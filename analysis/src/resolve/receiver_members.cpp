@@ -286,6 +286,18 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     return out_of_line;
 }
 
+// A later direct base can precede a grandparent in Python's C3 order.
+bool Lookup::ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
+                                   std::span<const SymRef> inherited) const {
+    return language != "python" || parent_count < 2 ||
+           std::ranges::all_of(
+               inherited,
+               [&](SymRef member) {
+                   return member.file == base.file &&
+                          rec(member.file).surface().defs.parent[member.def] == base.def;
+               });
+}
+
 std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
                                       int depth, bool static_only) {
     auto found =
@@ -307,9 +319,9 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
 std::optional<std::vector<SymRef>>
 Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int depth,
                     bool static_only, Asked<std::optional<std::vector<SymRef>>>& asked) {
-    // Bound long inheritance chains and cycles in incomplete source.
-    constexpr int kMaxDepth = 4;
-    if (depth > kMaxDepth) {
+    const OpenClass open(ws_.classes_open);
+    if (depth > kDeepestBase || open.too_deep()) {
+        ++ws_.base_cycles;
         return std::nullopt;
     }
     ws_.candidates_examined.step(); // a class asked
@@ -357,7 +369,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
         const auto of_base = [&] {
             return find_member(base, name, context, depth + 1, static_only, asked);
         };
-        auto inherited = base != owner ? once(asked, base, depth + 1, of_base) : std::nullopt;
+        auto inherited = base != owner ? once(asked, base, {}, of_base) : std::nullopt;
         if (!inherited) {
             // An unavailable ancestor cannot erase the Java overloads we know.
             // For ordered lookup, an unknown earlier base may shadow later ones.

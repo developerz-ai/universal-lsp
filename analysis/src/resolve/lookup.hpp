@@ -147,7 +147,7 @@ private:
     /// has a member `name`: a bare `name` in `cls` may be that one.
     /// `bare`: not the bases a template's parameter decides (Refs::guarded).
     bool base_may_have(SymRef cls, Sid name, bool bare);
-    bool base_may_have(SymRef cls, Sid name, bool bare, int depth, Asked<bool>& asked);
+    bool base_may_have(SymRef cls, Sid name, bool bare, Asked<bool>& asked);
     /// `found`, what a bare `name` in class template `cls` is by its bases, without what
     /// only a base that a parameter decides has.
     std::vector<SymRef> cpp_independent(SymRef cls, std::string_view name,
@@ -290,19 +290,9 @@ private:
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth, bool static_only = false);
 
+    /// What `base`, one of `parent_count`, gives is what Python finds first.
     bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
-                               std::span<const SymRef> inherited) const {
-        if (language == "python" && parent_count > 1) {
-            // A later direct base can precede a grandparent in Python's C3 order.
-            for (const auto member : inherited) {
-                if (member.file != base.file ||
-                    rec(member.file).surface().defs.parent[member.def] != base.def) {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
+                               std::span<const SymRef> inherited) const;
 
     /// nullopt means an unresolved base could supply the member.
     std::optional<std::vector<SymRef>> find_member(SymRef owner, std::string_view name,
@@ -379,7 +369,7 @@ private:
     std::optional<CppValue> cpp_base(std::string_view base, std::uint32_t enclosing);
     std::optional<CppValue> cpp_step(const CppValue& on, std::string_view step);
     std::optional<CppValue> cpp_field(SymRef cls, std::string_view name);
-    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name, int depth,
+    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name,
                                       Asked<std::optional<CppValue>>& asked);
     std::optional<CppValue> cpp_value_of(std::span<const SymRef> targets, bool call);
     std::vector<SymRef> cpp_members(SymRef cls, std::string_view name, extract::RefContext context,
@@ -395,10 +385,10 @@ private:
     struct CppSupplyAsked;
     using CppSupplied = std::shared_ptr<const CppMembers>;
     CppSupplied cpp_supplied(SymRef cls, std::string_view name, extract::RefContext context,
-                             int depth, CppSupplyAsked& asked);
+                             CppSupplyAsked& asked);
     bool cpp_free_address();
     bool cpp_plain_address(SymRef cls);
-    bool cpp_plain_address(SymRef cls, int depth, Asked<bool>& asked);
+    bool cpp_plain_address(SymRef cls, Asked<bool>& asked);
     bool cpp_standard(const CppValue& value);
     /// `std`, named at `at` in `file`, is the standard library's namespace.
     bool cpp_std_at(FileId file, std::uint32_t at, std::uint32_t enclosing);

@@ -309,9 +309,8 @@ TEST(CppReceiverDoubt, ANameTwoBasesSupplyIsNotCertain) {
     EXPECT_EQ(in(unseen + "void r(D d) { d.m(); }"), "");
 }
 
-// Past the depth bases are asked to, one may have the name: what a shallower
-// base has is not the answer.
-TEST(CppReceiverDoubt, ABaseTooDeepToAskMayHaveTheName) {
+// A base far up may have the name too: what a shallower one has is not the answer.
+TEST(CppReceiverDoubt, ABaseFarUpMayHaveTheName) {
     std::string chain = "struct A { S f; S g(); void m(); };\n"
                         "struct B : virtual A { T f; T g(); void m(); };\nstruct L5 : B {};\n";
     for (int i = 4; i >= 1; --i) {

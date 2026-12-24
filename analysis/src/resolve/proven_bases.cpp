@@ -52,13 +52,16 @@ private:
 
 std::optional<SymRef> Lookup::proven_base(BaseRow at) {
     ws_.candidates_examined.step(); // a base asked
-    const auto key = (std::uint64_t{file_} << 32U) | static_cast<std::uint32_t>(at);
-    const auto known = ws_.bases_proven.find({key, member_depth_});
+    // Java alone finds a base through the members of another class (a nested type a static
+    // import names), which are looked for only so far up.
+    const std::pair key{(std::uint64_t{file_} << 32U) | static_cast<std::uint32_t>(at),
+                        self_.language == "java" ? member_depth_ : 0};
+    const auto known = ws_.bases_proven.find(key);
     if (known != ws_.bases_proven.end()) {
         return known->second;
     }
     // The one place a cycle of classes and bases has to come back to, in every language.
-    const OpenBase open(ws_.bases_open, key);
+    const OpenBase open(ws_.bases_open, key.first);
     if (!open.entered()) {
         ++ws_.base_cycles;
         return std::nullopt;
@@ -75,7 +78,7 @@ std::optional<SymRef> Lookup::proven_base(BaseRow at) {
     }
     // Cut short at one that is open further out, it is an answer to that one alone.
     if (ws_.base_cycles == cycles || ws_.bases_open.size() == 1) {
-        ws_.bases_proven.emplace(std::pair{key, member_depth_}, base);
+        ws_.bases_proven.emplace(key, base);
     }
     return base;
 }

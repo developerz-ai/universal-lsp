@@ -103,17 +103,20 @@ std::vector<SymRef> Lookup::cpp_independent(SymRef cls, std::string_view name,
 
 bool Lookup::base_may_have(SymRef cls, Sid name, bool bare) {
     Asked<bool> asked;
-    return base_may_have(cls, name, bare, 0, asked);
+    return base_may_have(cls, name, bare, asked);
 }
 
-bool Lookup::base_may_have(SymRef cls, Sid name, bool bare, int depth, Asked<bool>& asked) {
-    constexpr int max_bases = 4;
+bool Lookup::base_may_have(SymRef cls, Sid name, bool bare, Asked<bool>& asked) {
     const auto& record = rec(cls.file);
     const auto bases = record.bases.find(cls.def);
-    if (bases.empty() || depth > max_bases) {
+    if (bases.empty()) {
         return false;
     }
-    return once(asked, cls, depth, [&] {
+    return once(asked, cls, false, [&] {
+        const OpenClass open(ws_.classes_open);
+        if (open.too_deep()) {
+            return true; // not asked: it may
+        }
         Lookup there(ws_, cls.file, record.surface(), consulted_, stems_);
         return std::ranges::any_of(bases, [&](BaseRow ref) {
             ws_.candidates_examined.step();
@@ -122,7 +125,7 @@ bool Lookup::base_may_have(SymRef cls, Sid name, bool bare, int depth, Asked<boo
                 return false;
             }
             if (const auto base = there.proven_base(ref)) {
-                return *base != cls && base_may_have(*base, name, false, depth + 1, asked);
+                return *base != cls && base_may_have(*base, name, false, asked);
             }
             const auto spelled = written.name;
             consult(spelled);

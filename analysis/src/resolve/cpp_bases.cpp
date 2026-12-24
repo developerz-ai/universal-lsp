@@ -29,12 +29,10 @@ struct Lookup::CppMembers {
     }
 };
 
-/// One lookup's answers: by (class, depth), and each class's own members by
-/// class alone, whatever depth it is asked from.
+/// One lookup's answers.
 struct Lookup::CppSupplyAsked {
     bool bare;
-    Asked<CppSupplied> by_depth;
-    std::map<std::pair<FileId, std::uint32_t>, CppSupplied> own;
+    Asked<CppSupplied> supplied;
     CppSupplied none;
 };
 
@@ -43,13 +41,12 @@ struct Lookup::CppSupplyAsked {
 /// empty `text`.
 std::optional<Lookup::CppValue> Lookup::cpp_field(SymRef cls, std::string_view name) {
     Asked<std::optional<CppValue>> asked;
-    return cpp_field(cls, name, 0, asked);
+    return cpp_field(cls, name, asked);
 }
 
-std::optional<Lookup::CppValue> Lookup::cpp_field(SymRef cls, std::string_view name, int depth,
+std::optional<Lookup::CppValue> Lookup::cpp_field(SymRef cls, std::string_view name,
                                                   Asked<std::optional<CppValue>>& asked) {
-    return once(asked, cls, depth, [&]() -> std::optional<CppValue> {
-        constexpr int max_depth = 4;
+    return once(asked, cls, std::optional(CppValue{}), [&]() -> std::optional<CppValue> {
         ++ws_.candidates_examined; // a class asked
         const auto& record = rec(cls.file);
         const auto& facts = record.surface();
@@ -86,7 +83,8 @@ std::optional<Lookup::CppValue> Lookup::cpp_field(SymRef cls, std::string_view n
         if (out || bases.empty()) {
             return out;
         }
-        if (depth > max_depth) {
+        const OpenClass open(ws_.classes_open);
+        if (open.too_deep()) {
             return CppValue{}; // a base not asked may have it, and hide a shallower one's
         }
         // Every base is asked: which of two dominates is not worked out.
@@ -99,7 +97,7 @@ std::optional<Lookup::CppValue> Lookup::cpp_field(SymRef cls, std::string_view n
                 unseen = true; // what it has is not known
                 continue;
             }
-            auto from = cpp_field(*base, name, depth + 1, asked);
+            auto from = cpp_field(*base, name, asked);
             if (!from) {
                 continue;
             }
@@ -145,31 +143,25 @@ std::vector<SymRef> Lookup::cpp_members(SymRef cls, std::string_view name, RefCo
 std::optional<std::vector<SymRef>> Lookup::cpp_supplied(SymRef cls, std::string_view name,
                                                         RefContext context, bool bare) {
     CppSupplyAsked asked{.bare = bare,
-                         .by_depth = {},
-                         .own = {},
+                         .supplied = {},
                          .none = std::make_shared<const CppMembers>(
                              CppMembers{.members = {}, .examined = &ws_.candidates_examined})};
-    const auto found = cpp_supplied(cls, name, context, 0, asked);
+    const auto found = cpp_supplied(cls, name, context, asked);
     return found ? std::optional(found->members) : std::nullopt;
 }
 
 /// Shared, not copied: a class every route reaches gives each the one answer.
 Lookup::CppSupplied Lookup::cpp_supplied(SymRef cls, std::string_view name, RefContext context,
-                                         int depth, CppSupplyAsked& asked) {
-    return once(asked.by_depth, cls, depth, [&]() -> CppSupplied {
-        constexpr int max_depth = 4;
+                                         CppSupplyAsked& asked) {
+    return once(asked.supplied, cls, CppSupplied{}, [&]() -> CppSupplied {
         ++ws_.candidates_examined; // a class asked
-        if (depth > max_depth) {
+        const OpenClass open(ws_.classes_open);
+        if (open.too_deep()) {
             return nullptr;
         }
-        auto& own = asked.own[{cls.file, cls.def}];
-        if (!own) {
-            own = std::make_shared<const CppMembers>(
-                CppMembers{.members = direct_members(cls, name, context, false),
-                           .examined = &ws_.candidates_examined});
-        }
-        if (!own->members.empty()) {
-            return own;
+        if (auto own = direct_members(cls, name, context, false); !own.empty()) {
+            return std::make_shared<const CppMembers>(
+                CppMembers{.members = std::move(own), .examined = &ws_.candidates_examined});
         }
         const auto& record = rec(cls.file);
         Lookup there(ws_, cls.file, record.surface(), consulted_, stems_);
@@ -179,8 +171,7 @@ Lookup::CppSupplied Lookup::cpp_supplied(SymRef cls, std::string_view name, RefC
                 continue;
             }
             const auto base = there.proven_base(r);
-            auto from = base && *base != cls ? cpp_supplied(*base, name, context, depth + 1, asked)
-                                             : nullptr;
+            auto from = base && *base != cls ? cpp_supplied(*base, name, context, asked) : nullptr;
             if (!from) {
                 return nullptr; // out of sight
             }
@@ -228,15 +219,15 @@ bool Lookup::cpp_free_address() {
 /// otherwise. A base out of sight may, unless it is the standard library's.
 bool Lookup::cpp_plain_address(SymRef cls) {
     Asked<bool> asked;
-    return cpp_plain_address(cls, 0, asked);
+    return cpp_plain_address(cls, asked);
 }
 
-bool Lookup::cpp_plain_address(SymRef cls, int depth, Asked<bool>& asked) {
-    return once(asked, cls, depth, [&] {
-        constexpr int max_depth = 4;
+bool Lookup::cpp_plain_address(SymRef cls, Asked<bool>& asked) {
+    return once(asked, cls, false, [&] {
         ++ws_.candidates_examined; // a class asked
         const auto& record = rec(cls.file);
-        if (depth > max_depth ||
+        const OpenClass open(ws_.classes_open);
+        if (open.too_deep() ||
             !ws_.cpp_names
                  .by_name(consult("&"), CppName::Kind::hidden, cls.file, record.def_qname[cls.def])
                  .empty()) {
@@ -246,7 +237,7 @@ bool Lookup::cpp_plain_address(SymRef cls, int depth, Asked<bool>& asked) {
         Lookup there(ws_, cls.file, facts, consulted_, stems_);
         return std::ranges::all_of(record.bases.find(cls.def), [&](BaseRow r) {
             if (const auto base = there.proven_base(r)) {
-                return *base != cls && cpp_plain_address(*base, depth + 1, asked);
+                return *base != cls && cpp_plain_address(*base, asked);
             }
             const auto written = record.base(r);
             return written.receiver == "std" &&

@@ -83,10 +83,12 @@ struct Workspace {
     /// scope names its bases. Meeting one again is a cycle, with no answer
     /// (Lookup::proven_base). Innermost last.
     std::vector<std::uint64_t> bases_open;
-    /// Cycles met.
+    /// Cycles met, and walks cut short: an answer worked out meanwhile may be of its place alone.
     std::uint64_t base_cycles = 0;
-    /// What each base reference was proven to name, by the depth of the member lookup that
-    /// asked: for one file's references, which depend on all the names it took.
+    /// Classes being asked for a member, one inside another (OpenClass).
+    int classes_open = 0;
+    /// What each base reference was proven to name, in Java by the depth of the member lookup
+    /// that asked: for one file's references, which depend on all the names it took.
     std::map<std::pair<std::uint64_t, int>, std::optional<SymRef>> bases_proven;
 
     /// C#, for the same batch: (file << 32 | namespace) -> whether a global using of it

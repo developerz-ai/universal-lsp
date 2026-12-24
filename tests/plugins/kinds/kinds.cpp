@@ -42,7 +42,9 @@ public:
     struct Options { // defs: struct shop::Shape::Options
         enum class Kind { Plain }; // defs: enum shop::Shape::Options::Kind | enum_member shop::Shape::Options::Kind::Plain
     };
-    friend void swap(Shape& a, Shape& b); // defs: function shop::Shape::swap
+    // Only made a friend: `shop::swap`, declared elsewhere, and never a `Shape::swap`.
+    friend void swap(Shape& a, Shape& b);
+    friend int weight(const Shape&) { return 1; } // defs: function shop::Shape::weight
 };
 
 template <typename T>

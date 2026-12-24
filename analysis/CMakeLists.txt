@@ -135,6 +135,7 @@ add_library(ulsp_analysis
     src/resolve/kotlin_members.cpp
     src/resolve/extensions.cpp
     src/resolve/lookup.cpp
+    src/resolve/lookup_nested.cpp
     src/resolve/outcome.cpp
     src/resolve/paths.cpp
     src/resolve/cargo_crates.cpp

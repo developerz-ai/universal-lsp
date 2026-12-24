@@ -169,7 +169,7 @@ private:
     /// The verdict for such a subject.
     NameVerdict by_page(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
     NameVerdict class_or_id(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
-    NameVerdict guest(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+    NameVerdict guest(std::string_view language, std::uint32_t begin, std::uint32_t end);
     bool reads_a_sheet(std::uint32_t begin) const;
     /// What markup makes of a place in a page of the subject's own languages: nothing where
     /// the rules for code tell.
@@ -234,6 +234,15 @@ private:
     std::optional<SpansAt> names_;      // of the definitions
     std::optional<SpansAt> heads_;      // of the callable ones, to the end of the name
     std::optional<SpansAt> parameters_; // of FileFacts::params
+
+    struct Guest {
+        std::uint32_t begin;
+        std::uint32_t end;
+        std::string language;
+        NameVerdict verdict;
+    };
+
+    std::optional<Guest> guest_; // what guest() said last
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
 };

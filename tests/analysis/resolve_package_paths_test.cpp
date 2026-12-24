@@ -77,6 +77,10 @@ INSTANTIATE_TEST_SUITE_P(
              "class V { p1.Base f; p1.Base a(p1.Base x) { return x; } }\n",
              {"p2/V.java:V.f -references[resolved]-> p1/Base.java:Base",
               "p2/V.java:V.a -references[resolved]-> p1/Base.java:Base"}),
+        // PINNED: which `go` is known, that `x` is a `p1.Base` is not read by Tier 3.
+        java("a member of a value of the type", "class V { int a(p1.Base x) { return x.go(); } }\n",
+             {"p2/V.java:V.a -references[resolved]-> p1/Base.java:Base",
+              "p2/V.java:V.a -calls[heuristic]-> p1/Base.java:Base.go"}),
         java("new", "class V { Object b() { return new p1.Base(); } }\n",
              {"p2/V.java:V.b -instantiates[resolved]-> p1/Base.java:Base"}),
         java("a static method", "class V { int c() { return p1.Base.make(); } }\n",
@@ -104,6 +108,27 @@ INSTANTIATE_TEST_SUITE_P(
               "p2/V.java",
               {"p2/V.java:V.k -references[resolved]-> p1/Low.java:Low",
                "p2/V.java:V.k -references[resolved]-> p1/Base.java:Base.Inner"}},
+        Paths{"a base that is nested, of a class in view",
+              {{"p1/Keys.java", "package p1;\npublic class Keys { public int all() { return 1; }\n"
+                                "  public static class Key { public int one() { return 1; } } }\n"},
+               {"p2/V.java", "package p2;\nimport p1.Keys;\nclass V extends Keys.Key {\n"
+                             "  int a() { return one(); }\n  int b() { return all(); }\n}\n"}},
+              "p2/V.java",
+              {"p2/V.java:V -extends[resolved]-> p1/Keys.java:Keys.Key",
+               "p2/V.java:V -references[resolved]-> p1/Keys.java:Keys",
+               "p2/V.java:V.a -calls[resolved]-> p1/Keys.java:Keys.Key.one"}},
+        // In the head of `Low`, `Prim` is the one beside it: what `Kit.Low` hands down is not seen.
+        Paths{"a base called as what another base hands down",
+              {{"u/Kit.java", "package u;\npublic interface Kit { interface Prim extends Kit {}\n"
+                              "  interface Low extends Prim {} }\n"},
+               {"u/V.java", "package u;\nclass V {\n  static class Prim { Prim(int a) { } }\n"
+                            "  static class Low extends Prim implements Kit.Low {\n"
+                            "    Low(int a) { super(a); }\n  }\n}\n"}},
+              "u/V.java",
+              {"u/V.java:V.Low -extends[resolved]-> u/V.java:V.Prim",
+               "u/V.java:V.Low -extends[resolved]-> u/Kit.java:Kit.Low",
+               "u/V.java:V.Low -references[resolved]-> u/Kit.java:Kit",
+               "u/V.java:V.Low.Low -calls[resolved]-> u/V.java:V.Prim.Prim"}},
         Paths{"catch, and annotations",
               {{"p1/Oops.java", "package p1;\npublic class Oops extends RuntimeException {}\n"},
                {"p1/Mark.java", "package p1;\npublic @interface Mark {}\n"},
@@ -233,7 +258,19 @@ INSTANTIATE_TEST_SUITE_P(
                 "p2/V.kt:V.j -references[resolved]-> p1/Base.kt:Base",
                 "p2/V.kt:V.j -calls[resolved]-> p1/Base.kt:Base.of"}),
         kotlin("a nested type", "class V { val k: p1.Base.Inner? = null }\n",
-               {"p2/V.kt:V.k -references[resolved]-> p1/Base.kt:Base.Inner"}),
+               {"p2/V.kt:V.k -references[resolved]-> p1/Base.kt:Base",
+                "p2/V.kt:V.k -references[resolved]-> p1/Base.kt:Base.Inner"}),
+        // Built on the nested class, and not on the one around it.
+        Paths{
+            "a base that is nested",
+            {{"p1/Keys.kt", "package p1\nopen class Keys {\n  fun all(): Int { return 1 }\n"
+                            "  open class Key { fun one(): Int { return 1 } }\n}\n"},
+             {"p2/V.kt", "package p2\nimport p1.Keys\nclass V : Keys.Key() {\n"
+                         "  fun a(): Int { return one() }\n  fun b(): Int { return all() }\n}\n"}},
+            "p2/V.kt",
+            {"p2/V.kt:V -extends[resolved]-> p1/Keys.kt:Keys.Key",
+             "p2/V.kt:V -references[resolved]-> p1/Keys.kt:Keys",
+             "p2/V.kt:V.a -calls[resolved]-> p1/Keys.kt:Keys.Key.one"}},
         kotlin("a package that is not here",
                "class V { val a = ext.Base(); val b: ext.Base? = null }\n", {}),
         kotlin("what is in scope called as the package",

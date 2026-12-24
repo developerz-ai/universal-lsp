@@ -6,6 +6,7 @@
 #include "lookup.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace ulsp::analysis::resolve {
@@ -23,6 +24,11 @@ public:
 
     /// The type the whole of `path` is, in the same way.
     Outcome type(std::string_view path, std::uint32_t enclosing);
+
+    /// The class `name` behind `path` that another one is built on, proven: `p1.Base`, or
+    /// `Outer.Inner` of a class in view.
+    std::optional<SymRef> base(std::string_view path, std::string_view name,
+                               std::uint32_t enclosing);
 
 private:
     /// What the files of `package` declare at their top as `name`.

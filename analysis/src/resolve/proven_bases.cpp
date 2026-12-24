@@ -93,9 +93,12 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     if (qualifier.empty()) {
         auto provenance = graph::Provenance::resolved;
         at_ = ref.begin;
-        // A C++ base is named from the scope around the class: looked up
-        // inside it, finding the base would need the base.
-        const bool outside = self_.language == "cpp" && enclosing != extract::kNone;
+        // A base is named from the scope around the class: in C++, looked up inside it, finding
+        // the base would need the base; in the others what a class inherits is not seen in its
+        // own head.
+        const bool outside = enclosing != extract::kNone &&
+                             (self_.language == "cpp" || self_.language == "java" ||
+                              self_.language == "kotlin" || self_.language == "csharp");
         const auto base =
             type_named(name, outside ? facts.defs.parent[enclosing] : enclosing, provenance);
         // A Ruby constant is one name in the whole program: the only class
@@ -120,12 +123,11 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
                    : std::nullopt;
     }
     if (self_.language == "java" || self_.language == "kotlin") {
-        // `extends p1.Base`; what a class is built on is named from outside it.
+        // What a class is built on is named from outside it.
         at_ = ref.begin;
-        const auto o = PackagePaths(*this).member(
-            qualifier, name, extract::RefContext::inherit,
-            enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing]);
-        return o.certain() ? std::optional(o.targets.front()) : std::nullopt;
+        return PackagePaths(*this).base(qualifier, name,
+                                        enclosing == extract::kNone ? enclosing
+                                                                    : facts.defs.parent[enclosing]);
     }
     if (!sees_by_import()) {
         return std::nullopt;

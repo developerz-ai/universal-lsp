@@ -283,8 +283,9 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
             break;
         }
         case RefContext::type: {
-            if (rust && starts_value(names[i])) {
-                break;
+            if ((rust && starts_value(names[i])) ||
+                (f.language == "kotlin" && source.substr(range.end).starts_with('.'))) {
+                break; // `x: acme.Shape` is no `acme`
             }
             std::string type(f.str(f.refs.name[i])); // outlives add()s that grow f.strings
             // `x: Foo`, or a qualified `x: a.b.Foo`: the annotation starts

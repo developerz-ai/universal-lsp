@@ -193,4 +193,29 @@ Outcome PackagePaths::type(std::string_view path, std::uint32_t enclosing) {
                : member(path.substr(0, dot), path.substr(dot + 1), RefContext::type, enclosing);
 }
 
+std::optional<SymRef> PackagePaths::base(std::string_view path, std::string_view name,
+                                         std::uint32_t enclosing) {
+    const auto o = member(path, name, RefContext::inherit, enclosing);
+    if (o.kind != Outcome::Kind::none) {
+        return o.certain() ? std::optional(o.targets.front()) : std::nullopt;
+    }
+    const auto outer = in_.by_name(first_of(path), RefContext::type, enclosing);
+    if (!outer.certain() || outer.provenance != Provenance::resolved) {
+        return std::nullopt;
+    }
+    auto at = outer.targets.front();
+    const auto step = [&](std::string_view next) {
+        in_.consult(next);
+        const auto found = in_.member_of(at, next, RefContext::type, 0);
+        at = found.size() == 1 ? found.front() : at;
+        return found.size() == 1;
+    };
+    for (auto rest = after_first(path); !rest.empty(); rest = after_first(rest)) {
+        if (!step(first_of(rest))) {
+            return std::nullopt;
+        }
+    }
+    return step(name) ? std::optional(at) : std::nullopt;
+}
+
 } // namespace ulsp::analysis::resolve

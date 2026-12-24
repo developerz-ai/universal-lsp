@@ -80,9 +80,8 @@
     (navigation_suffix (simple_identifier) @name) .)) @reference.call
 
 ; Types in annotations (`order: Order`), annotations, and plain writes.
-; A qualified type (`a.b.Shape`) is a reference to its last name only.
-(user_type (type_identifier) @name .) @reference.type
-(user_type (type_identifier) @name . (type_arguments)) @reference.type
+; Every name of a qualified type: in `Outer.Inner` each is a type, and a package is none.
+(user_type (type_identifier) @name) @reference.type
 (annotation (user_type (type_identifier) @name .)) @reference.decorate
 (annotation
   (constructor_invocation (user_type (type_identifier) @name .))) @reference.decorate

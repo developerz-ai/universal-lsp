@@ -60,6 +60,16 @@ the behaviour changes, so that change updates it and this page.
   `class Circle`: the engine asks for `area` before it has read `Circle`, and gives up. With
   `Circle` above, the same call is certain. It is never certain for another class's. Pinned:
   `DeclarationOrder`, `known()`.
+- **Scala, Dart, Haskell, Perl, Julia and Erlang: a name written behind its package, module or
+  prefix often has no edge.** `class Ext extends p1.Base`, Dart's `p1.Base` after
+  `import 'base.dart' as p1`, Haskell's `P1.Base.top`, Julia's `x::P1.Base`, Erlang's
+  `fun base:top/0`. The use is listed as unexplained, never as none, and a rename refuses. Java,
+  Kotlin, C#, PHP, Swift, Go, Rust, Python, TypeScript, C++, Ruby and Elixir have the edge, but
+  for a few forms that are unexplained: TypeScript's `import('./base').Base`, Elixir's
+  `P1.Base.t()`. Pinned: `QualifiedUses`.
+- **Java and Kotlin: a member of a value typed by a full name is a guess.** `int a(p1.Base x) {
+  return x.go(); }`: `p1.Base` is certain, `x.go()` is a guess at the right `go`; after
+  `import p1.Base` it is certain. Tier 3 reads a type of one name. Pinned: `PackagePaths`.
 - **A member of a value of a type that a base declares is a guess, in Java, C#, Kotlin and
   Swift.** `class Base { static class Kit {} }`, `class Spec extends Base { int run(Kit k) {
   return k.size(); } }`: `Kit` is certain for `Base.Kit`, `k.size()` is not. Tier 3 has a type of

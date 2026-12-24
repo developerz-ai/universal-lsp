@@ -130,3 +130,16 @@ default QoS class, which is lower CPU priority and unthrottled I/O; `pool_test.c
 macOS. The launchd plist said the same twice (`ProcessType Background`, `LowPriorityIO`) and no
 longer does.
 _(2026-12)_
+
+---
+
+### Only Windows fails to link a test: `/failifmismatch: mismatch detected for '_ITERATOR_DEBUG_LEVEL'`
+
+**Cause:** the objects of one program were compiled for two ABIs of the standard library.
+graph-lite's allocation suites take the release one in a debug build, and something they link did
+not. No other STL has the two, so Linux and macOS link it.
+**Fix:** say the ABI where the library is made, `ulsp_stl_abi(<target> <abi>)`
+(`tests/CMakeLists.txt`): CMake then refuses the mix on every system, as `ULSP_STL_ABI`.
+`ulsp_test_objects()` makes what every suite links once for each ABI, and
+`scripts/lint/stl-abi.ts` bans the macros anywhere else.
+_(2026-12)_

@@ -207,10 +207,6 @@ void expect(const std::string& found, const std::string& line) {
     EXPECT_NE(found.find(line + "\n"), std::string::npos) << line << "\n in\n" << found;
 }
 
-void expect_no(const std::string& found, const std::string& part) {
-    EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
-}
-
 TEST(KnownLimits, PinnedAPythonAttributeBesideAnUnseenBaseIsNoDefinition) {
     // `lib.Base` may declare `store`: whether this one is another is not told by the file.
     const auto found =

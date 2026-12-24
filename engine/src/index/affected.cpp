@@ -4,13 +4,16 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
-#include "engine/index/trace.hpp"
 #include "index/entrypoints.hpp"
+#include "index/innermost_rows.hpp"
 #include "index/name_subject.hpp"
 #include "index/same_name.hpp"
+#include "index/test_files.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <deque>
 #include <map>
 #include <set>
@@ -30,10 +33,6 @@ using analysis::index::SymbolTable;
 
 /// Places of one name that are followed. A name with more is a doubt.
 constexpr std::size_t most_uses = 200;
-
-bool is_test_path(std::string_view path) {
-    return (analysis::index::path_flags(path) & analysis::index::symbol_flags::test) != 0;
-}
 
 bool holds_value(NodeKind kind) {
     const auto def = analysis::graph::def_kind(kind);
@@ -60,7 +59,7 @@ class AffectedWalk {
 public:
     AffectedWalk(const IndexSnapshot& snap, std::uint32_t depth, const std::filesystem::path& root)
         : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), depth_(depth),
-          uses_(snap), entrypoints_(snap.languages()), seen_(g_.size(), kNoIndex),
+          uses_(snap), entrypoints_(snap.languages()), tests_(snap), seen_(g_.size(), kNoIndex),
           used_(g_.size(), false), proven_(g_.size(), false), touched_(snap.files().size(), false),
           left_(snap.files().size(), false), paired_(snap.files().size(), false) {}
 
@@ -73,16 +72,17 @@ public:
                 }
             }
         }
+        AffectedTests out;
         do {
             follow();
+            out.files = list();
+            if (every_test_is_listed()) {
+                return out; // nothing can be missing from that
+            }
         } while (read_names());
-        AffectedTests out;
-        out.files = list();
         out.deeper = deeper_;
         find_doubts(changed);
-        if (!doubts_.empty() && !every_test_is_listed()) {
-            out.doubts = std::move(doubts_);
-        }
+        out.doubts = std::move(doubts_);
         return out;
     }
 
@@ -110,10 +110,15 @@ private:
         }
     }
 
-    /// From `node`, which is `depth` hops away, to one that uses it.
-    void used_by(std::uint32_t node, std::uint32_t user, std::uint32_t depth) {
+    /// From `node`, which is `depth` hops away, to one that uses it, `proven` or by its name.
+    void used_by(std::uint32_t node, std::uint32_t user, std::uint32_t depth, bool proven = false) {
         if (inside(user, node)) {
             return; // recursion, and a job that starts itself again
+        }
+        // `x.run` in the program runs a test's `run` where a test hands it one, and that test
+        // says which class it is of.
+        if (!proven && of_a_test(node) && !tests_.either(g_.ref(user).file)) {
+            return;
         }
         used_[node] = true;
         if (g_.ref(user).file != g_.ref(node).file) {
@@ -151,7 +156,7 @@ private:
             for (const QueryEdge& e : uses_.uses_of(node)) {
                 if (is_dependency(e.kind)) {
                     proven_[node] = proven_[node] || (certain(e) && !inside(e.node, node));
-                    used_by(node, e.node, seen_[node]);
+                    used_by(node, e.node, seen_[node], certain(e));
                 }
             }
             for (const auto twin : g_.entity(node)) {
@@ -181,10 +186,7 @@ private:
             return;
         }
         const Row owner = owner_of(ref.row);
-        const bool member =
-            owner != SymbolTable::kNoRow &&
-            (analysis::graph::names_type(t_.kind[owner]) || t_.kind[ref.row] == NodeKind::method);
-        if (!member) {
+        if (!is_member(ref.row)) {
             if (!proven) { // of a function in a function, that one runs it
                 const bool in_scope =
                     owner != SymbolTable::kNoRow && t_.kind[owner] != NodeKind::module;
@@ -201,6 +203,12 @@ private:
         hold(snap_.row_node(owner), depth);
     }
 
+    bool is_member(Row row) const {
+        const Row owner = owner_of(row);
+        return owner != SymbolTable::kNoRow &&
+               (analysis::graph::names_type(t_.kind[owner]) || t_.kind[row] == NodeKind::method);
+    }
+
     /// What `row` is declared in, or the type it is a member of from outside.
     Row owner_of(Row row) const {
         const Row type = member_of(snap_, row);
@@ -210,77 +218,91 @@ private:
     /// The places that spell the name of what was reached since the last time, where no edge
     /// says what they mean. Whether they lead on.
     bool read_names() {
-        std::vector<std::uint32_t> asked;
+        std::array<std::vector<std::uint32_t>, 4> asked;
         for (; read_ < reached_.size(); ++read_) {
-            if (g_.ref(reached_[read_]).row != kNoIndex) {
-                asked.push_back(reached_[read_]);
+            const auto node = reached_[read_];
+            if (const Row row = g_.ref(node).row; row != kNoIndex) {
+                asked[(of_a_test(node) ? 2U : 0U) + (is_member(row) ? 1U : 0U)].push_back(node);
             }
         }
+        for (std::size_t kind = 0; kind < asked.size(); ++kind) {
+            look(asked[kind], kind % 2 == 1, kind >= 2);
+        }
+        return !queue_.empty();
+    }
+
+    /// Hundreds of classes have a `setup`: of `members` all that counts is where their name
+    /// leads, and a place in what was reached leads nowhere new. `of_tests`: used_by().
+    void look(const std::vector<std::uint32_t>& asked, bool members, bool of_tests) {
         // To the end, however long it takes: no deadline.
-        const auto uses = unexplained_uses(
-            snap_, asked, {.root = root_, .limit = most_uses, .indexed_words = true});
+        NameScan scan{.root = root_, .limit = most_uses, .indexed_words = true};
+        scan.settled = [&](std::uint32_t file, std::uint32_t begin) {
+            if (of_tests && !tests_.either(file)) {
+                return true;
+            }
+            const auto node = members ? around(file, begin) : kNoIndex;
+            return node != kNoIndex && seen_[node] != kNoIndex;
+        };
+        const auto uses = unexplained_uses(snap_, asked, scan);
         for (std::size_t i = 0; i < asked.size(); ++i) {
-            const NodeKind kind = t_.kind[g_.ref(asked[i]).row];
+            const auto file = g_.ref(asked[i]).file;
             if (uses[i].more || !uses[i].complete) {
-                if (unread_.insert(g_.ref(asked[i]).file).second) {
+                if (unread_.insert(file).second) {
                     doubts_.push_back({asked[i], DoubtKind::unread_uses}); // one says it
                 }
-                hold(snap_.file_node(g_.ref(asked[i]).file), seen_[asked[i]]);
+                hold(snap_.file_node(file), seen_[asked[i]]);
             }
             for (const auto* places : {&uses[i].unexplained, &uses[i].along, &uses[i].aliases}) {
                 used_at(asked[i], *places);
             }
             // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it.
-            if (!proven_[asked[i]] && !holds_value(kind)) {
+            if (!proven_[asked[i]] && !holds_value(t_.kind[g_.ref(asked[i]).row])) {
                 used_at(asked[i], uses[i].quoted);
             }
         }
-        return !queue_.empty();
     }
 
     void used_at(std::uint32_t node, const std::vector<NameUse>& places) {
         for (const auto& use : places) {
-            const auto [it, fresh] = around_.try_emplace({use.file, use.begin}, kNoIndex);
-            if (fresh) {
-                const auto row = enclosing_definition(snap_, use.file, use.line, use.begin);
-                it->second = row ? snap_.row_node(*row) : snap_.file_node(use.file);
-            }
-            if (it->second != kNoIndex) {
-                used_by(node, it->second, seen_[node]);
+            if (const auto user = around(use.file, use.begin); user != kNoIndex) {
+                used_by(node, user, seen_[node]);
             }
         }
     }
 
-    /// Whether a test of the file, which its path does not call one, was reached.
-    bool runs_a_test(std::uint32_t file) const {
-        const auto& record = *snap_.files()[file];
-        if (record.is_config()) {
-            return false;
-        }
-        const auto& tests = record.extracted->surface().tests;
-        return std::ranges::any_of(tests.def, [&](std::uint32_t def) {
-            if (def == kNone) {
-                return true; // `it("reads", () => ...)`: nothing says which of them it is
+    /// What the code at `begin` is in.
+    std::uint32_t around(std::uint32_t file, std::uint32_t begin) {
+        const auto row = rows_in_.try_emplace(file, snap_, file).first->second.at(begin);
+        return row ? snap_.row_node(*row) : snap_.file_node(file);
+    }
+
+    /// Whether a place outside a changed file, reached or not, may use a member of it.
+    bool leaves(std::uint32_t file) {
+        std::vector<std::uint32_t> members;
+        for (const auto node : reached_) {
+            const NodeRef& ref = g_.ref(node);
+            if (ref.file == file && ref.row != kNoIndex && is_member(ref.row)) {
+                members.push_back(node);
             }
-            const auto node = snap_.row_node(snap_.rows_of_file(file)[def]);
-            return node != kNoIndex && seen_[node] != kNoIndex;
+        }
+        const auto uses = unexplained_uses(
+            snap_, members, {.root = root_, .limit = most_uses, .indexed_words = true});
+        return std::ranges::any_of(uses, [&](const NameUses& each) {
+            return std::ranges::any_of(each.unexplained,
+                                       [&](const NameUse& use) { return use.file != file; });
         });
+    }
+
+    bool of_a_test(std::uint32_t node) const {
+        const auto file = g_.ref(node).file;
+        return tests_.by_path(file) && tests_.has(file);
     }
 
     /// Whether `row` is a test, or has one in it: a runner starts it, and its file is listed.
     bool is_a_test(Row row) const {
-        const auto file = snap_.row_file(row);
-        const auto& tests = snap_.files()[file]->extracted->surface().tests;
-        return std::ranges::any_of(tests.def, [&](std::uint32_t def) {
-            const auto node =
-                def == kNone ? kNoIndex : snap_.row_node(snap_.rows_of_file(file)[def]);
-            return node != kNoIndex && inside(node, snap_.row_node(row));
+        return tests_.any(snap_.row_file(row), [&](std::uint32_t test) {
+            return test != kNoIndex && inside(test, snap_.row_node(row));
         });
-    }
-
-    bool has_tests(std::uint32_t file) const {
-        const auto& record = *snap_.files()[file];
-        return !record.is_config() && record.extracted->surface().tests.size() != 0;
     }
 
     std::vector<std::string> list() {
@@ -288,7 +310,10 @@ private:
         std::vector<std::string> out;
         for (std::uint32_t file = 0; file < touched_.size(); ++file) { // in the order of paths
             const auto& path = snap_.files()[file]->path;
-            listed_[file] = touched_[file] && (is_test_path(path) || runs_a_test(file));
+            listed_[file] = touched_[file] &&
+                            (tests_.by_path(file) || tests_.any(file, [&](std::uint32_t test) {
+                                return test == kNoIndex || seen_[test] != kNoIndex;
+                            }));
             if (listed_[file]) {
                 out.push_back(path);
             }
@@ -298,9 +323,7 @@ private:
 
     bool every_test_is_listed() const {
         for (std::uint32_t file = 0; file < listed_.size(); ++file) {
-            const auto& record = *snap_.files()[file];
-            if (!listed_[file] && !record.is_config() &&
-                (is_test_path(record.path) || has_tests(file))) {
+            if (!listed_[file] && !snap_.files()[file]->is_config() && tests_.either(file)) {
                 return false;
             }
         }
@@ -332,21 +355,6 @@ private:
             }
         }
         return false;
-    }
-
-    /// Whether a plugin's `entrypoints.files` has `path`, in a repository of several projects
-    /// below the directory of one: `rails/app/controllers/`.
-    bool entry_file(std::string_view language, std::string_view path) {
-        for (;;) {
-            if (entrypoints_.file(language, path)) {
-                return true;
-            }
-            const auto slash = path.find('/');
-            if (slash == std::string_view::npos) {
-                return false;
-            }
-            path.remove_prefix(slash + 1);
-        }
     }
 
     /// A route, or the `main` of a program.
@@ -387,7 +395,7 @@ private:
             return false; // who uses it, loads it or holds it was reached
         }
         // A plain function that nothing names is one that nothing calls.
-        return (type || holds_value(kind) || entry_file(language, record.path) ||
+        return (type || holds_value(kind) || entrypoints_.file_below(language, record.path) ||
                 decorated(ref.row)) &&
                !is_a_test(ref.row);
     }
@@ -399,8 +407,8 @@ private:
             reached_, [&](std::uint32_t node) { return g_.ref(node).row != kNoIndex; });
         for (const auto node : reached_) {
             const auto file = g_.ref(node).file;
-            const bool beside_tests = is_test_path(snap_.files()[file]->path);
-            if (beside_tests && has_tests(file)) {
+            const bool beside_tests = tests_.by_path(file);
+            if (beside_tests && tests_.has(file)) {
                 continue; // it is listed, and a runner starts the tests in it
             }
             if (!(g_.ref(node).row == kNoIndex && doubted[file]) && started_outside(node)) {
@@ -411,12 +419,12 @@ private:
         }
         for (const auto node : changed) {
             const auto file = node == kNoIndex ? kNoIndex : g_.ref(node).file;
-            if (file == kNoIndex || doubted[file] || left_[file] || has_tests(file) ||
-                analysis::index::is_document(snap_.files()[file]->language())) {
+            if (file == kNoIndex || doubted[file] || left_[file] || tests_.has(file) ||
+                analysis::index::is_document(snap_.files()[file]->language()) || leaves(file)) {
                 continue;
             }
             doubted[file] = true;
-            doubts_.push_back({snap_.file_node(file), is_test_path(snap_.files()[file]->path)
+            doubts_.push_back({snap_.file_node(file), tests_.by_path(file)
                                                           ? DoubtKind::test_support
                                                           : DoubtKind::unused_file});
         }
@@ -435,6 +443,7 @@ private:
     std::uint32_t depth_;
     UsesWalk uses_;
     Entrypoints entrypoints_;
+    TestFiles tests_;
     std::vector<std::uint32_t> seen_; // by node: how far from the change
     std::vector<bool> used_;          // by node reached: something but itself uses it
     std::vector<bool> proven_;        // of those, by a certain edge
@@ -442,12 +451,11 @@ private:
     std::vector<bool> left_;          // by file: something of another file uses it
     std::vector<bool> paired_;        // by file: its `tests` edges were followed
     std::vector<bool> listed_;        // by file
+    std::map<std::uint32_t, InnermostRows> rows_in_; // by file asked of
     std::deque<std::uint32_t> queue_;
     std::vector<std::uint32_t> reached_; // in the order they were
     std::size_t read_ = 0;               // of those, whose name was looked for
-    /// What each place found is in: one use of many.
-    std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> around_;
-    std::set<std::uint32_t> unread_; // the files with a name whose places were not all read
+    std::set<std::uint32_t> unread_;     // the files with a name whose places were not all read
     std::vector<Doubt> doubts_;
     bool deeper_ = false;
 };

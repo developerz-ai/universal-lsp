@@ -326,7 +326,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             std::optional<FileNames> names; // read only when a word is found
             const auto found = [&](std::size_t w, std::uint32_t begin) {
                 auto& asking = wanted[w].subjects;
-                if (asking.empty() || expired()) {
+                if (asking.empty() || expired() || (scan.settled && scan.settled(file, begin))) {
                     return;
                 }
                 if (!names) {

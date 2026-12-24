@@ -113,6 +113,24 @@ TEST_F(CliAffectedWhole, ANameNoEdgeExplainsIsFollowedFromEveryHop) {
     expect_whole(affected(files, "pkg/leaf.py"), "tests/test_late.py\n");
 }
 
+// A test's own `run` is what no `x.run()` of the program means, and following it there was
+// following it to every test there is. What helps the tests is used by its name.
+TEST_F(CliAffectedWhole, ANameInATestLeadsToTestsAlone) {
+    const Files files{
+        {"lib/pool.rb", "class Pool\n  def drain(job)\n    job.run_one\n  end\nend\n"},
+        {"lib/base.rb", "class Base\n  def run_one\n  end\nend\n"},
+        {"test/setup_test.rb", "class SetupTest < Minitest::Test\n  def run_one\n    1\n  end\n\n"
+                               "  def test_it\n    assert run_one\n  end\nend\n"},
+        {"test/pool_test.rb", "class PoolTest < Minitest::Test\n  def test_it\n"
+                              "    assert Pool.new.drain(Base.new)\n  end\nend\n"},
+        {"test/support/jobs.rb", "class FakeJob\n  def run_one\n    2\n  end\nend\n"},
+        {"test/fake_test.rb", "class FakeTest < Minitest::Test\n  def test_it\n"
+                              "    assert FakeJob.new\n  end\nend\n"}};
+    expect_whole(affected(files, "test/setup_test.rb"), "test/setup_test.rb\n");
+    EXPECT_NE(run({"affected", "test/support/jobs.rb"}).out.find("test/pool_test.rb"),
+              std::string::npos);
+}
+
 // Rust's tests stand in the file they test, and GoogleTest's where the project puts them.
 TEST_F(CliAffectedWhole, AFileWithATestInItIsATestFile) {
     const Files rust{{"Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\n"},

@@ -95,14 +95,20 @@ public:
     NameSyntax& operator=(NameSyntax&&) = delete;
 
     /// The place of the name spelled at bytes [begin, end).
-    NamePlace at(std::uint32_t begin, std::uint32_t end) {
-        Tree* tree = covering(begin);
-        NamePlace place = tree == nullptr ? NamePlace{} : read(*tree, begin, end);
-        place.language = tree == nullptr ? nullptr : tree->language;
-        place.loaded = (place.shorthand || place.kind == NamePlace::Kind::key ||
-                        place.kind == NamePlace::Kind::member) &&
-                       beside_import(*tree, begin, end);
-        return place;
+    const NamePlace& at(std::uint32_t begin, std::uint32_t end) {
+        // Each symbol of one name asks it of the same place, one after the other.
+        if (!last_ || begin != last_begin_ || end != last_end_) {
+            Tree* tree = covering(begin);
+            NamePlace place = tree == nullptr ? NamePlace{} : read(*tree, begin, end);
+            place.language = tree == nullptr ? nullptr : tree->language;
+            place.loaded = (place.shorthand || place.kind == NamePlace::Kind::key ||
+                            place.kind == NamePlace::Kind::member) &&
+                           beside_import(*tree, begin, end);
+            last_ = std::move(place);
+            last_begin_ = begin;
+            last_end_ = end;
+        }
+        return *last_;
     }
 
     /// What the grammar calls the innermost node around a place and the one above it, and the
@@ -168,6 +174,9 @@ private:
     std::stop_token stop_;
     std::deque<Tree> trees_; // the file's own first
     bool embedded_ = false;
+    std::optional<NamePlace> last_; // what at() was asked last
+    std::uint32_t last_begin_ = 0;
+    std::uint32_t last_end_ = 0;
 };
 
 } // namespace ulsp::indexer

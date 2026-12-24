@@ -158,6 +158,7 @@ target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE
 ulsp_add_test(engine_changed_seeds_test
     SOURCES changed_seeds_test.cpp
     LINK    ulsp::index)
+target_include_directories(engine_changed_seeds_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 ulsp_add_test(engine_name_uses_test

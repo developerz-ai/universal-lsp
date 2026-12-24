@@ -259,6 +259,19 @@ export class CxxRules {
     }
   }
 
+  /** Whether a class around `node` is a template, a full specialisation (`template <>`) not. */
+  inTemplate(node: GraphNode): boolean {
+    const file: GraphNode = { ...node, line: 0, end_line: Number.POSITIVE_INFINITY };
+    const { lines } = this.codeOf(node.path);
+    for (const c of this.between(node, file)) {
+      let first = c.line - 1; // up to where the statement before it ends
+      while (first > 0 && !/[;{}:]\s*$|^\s*(?:#|$)/.test(lines[first - 1] ?? '')) first--;
+      const head = lines.slice(first, c.line).join(' ').split('{', 1)[0] ?? '';
+      if (/\btemplate\s*<\s*[^>\s]/.test(head)) return true;
+    }
+    return false;
+  }
+
   private codeOf(path: string): Code {
     let code = this.code.get(path);
     if (!code) {

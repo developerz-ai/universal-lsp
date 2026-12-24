@@ -110,10 +110,10 @@ export class ScipText {
   }
 
   /**
-   * Whether `node` implements or overrides one of `targets`, itself or through another; null
-   * where SCIP says nothing of it (scip-clang: a member of a template).
+   * Whether `node` implements or overrides one of `targets`, itself or through another, as
+   * SCIP says it: `silent` where it defines `node` and has no such relation of it.
    */
-  implementsOne(node: GraphNode, targets: ReadonlySet<string>): boolean | null {
+  implementsOne(node: GraphNode, targets: ReadonlySet<string>): boolean | 'silent' {
     const open = [...this.symbolsOf(node)];
     const seen = new Set<string>();
     for (let s = open.pop(); s !== undefined; s = open.pop()) {
@@ -123,7 +123,7 @@ export class ScipText {
         seen.add(up);
       }
     }
-    return seen.size === 0 ? null : false;
+    return seen.size === 0 ? 'silent' : false;
   }
 
   /** Every occurrence inside `node`'s lines; the whole file for a file node. */

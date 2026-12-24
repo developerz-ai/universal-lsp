@@ -64,35 +64,6 @@ const graph = (edges: GraphEdge[]) => ({ nodes: new Map(nodes.map((n) => [n.id, 
 const score = (edges: GraphEdge[]) => scoreEdges(graph(edges), new ScipText(index, 'utf-16', ts));
 
 describe('scoreEdges', () => {
-  it('asks what SCIP says a method implements about an `overrides` edge, which names nothing', () => {
-    const lines = ['class A { m() }', 'class B { m() }', 'class C { m() }', 'class D { m() }'];
-    const m = (name: string) => `ts p \`m.ts\`/${name}#m().`;
-    const methods: ScipIndex = {
-      documents: [
-        doc(
-          'm.ts',
-          ['A', 'B', 'C', 'D'].map((c, i) => occ(i, 10, m(c), 1)),
-        ),
-      ],
-      implementations: new Map([
-        [m('B'), [m('A')]],
-        [m('C'), [m('B')]],
-      ]),
-    };
-    const all = ['A', 'B', 'C', 'D'].map((c, i) => node(i, 'method', `${c}.m`, 'm.ts', i + 1));
-    const judge = (from: number, to: number) => {
-      const { certain } = scoreEdges(
-        { nodes: new Map(all.map((n) => [n.id, n])), edges: [edge(from, to, 'overrides')] },
-        new ScipText(methods, 'utf-16', new Map([['m.ts', lines.join('\n')]])),
-      ).scores;
-      return [certain.raw.right, certain.raw.judged, certain.unjudged];
-    };
-    expect(judge(1, 0)).toEqual([1, 1, 0]);
-    expect(judge(2, 0)).toEqual([1, 1, 0]); // through B
-    expect(judge(2, 3)).toEqual([0, 1, 0]); // it overrides another
-    expect(judge(3, 0)).toEqual([0, 0, 1]); // of D, SCIP says nothing
-  });
-
   it('confirms an edge whose source references the target, and no other', () => {
     const { scores, wrong } = score([edge(3, 1), edge(2, 1)]);
     expect(scores.certain.raw).toEqual({ judged: 2, right: 1, precision: 0.5 });

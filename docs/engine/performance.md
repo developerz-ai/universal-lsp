@@ -105,7 +105,7 @@ What runs today:
   that an edit's checkpoint rewrites the read-model columns' touched segments, not the
   columns.
 - **Binary size**: `scripts/lint/binary-size.ts` reads the cap from
-  [ADR 0011](../architecture/decisions/0011-vendored-dependency-set.md) (100 MB: 52
+  [ADR 0011](../architecture/decisions/0011-vendored-dependency-set.md) (100 MB: 53
   grammars' parse tables are ~68 MB of demand-paged `.rodata`; RSS does not grow with
   them) and checks the stripped release binary in `release.yml`. In `bin/check` it checks
   only that the ADR still states a readable cap.

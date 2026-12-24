@@ -590,7 +590,7 @@ differs from it (it reads through `gh api` and writes nothing).
 
 ```json
 {
-  "description": "Code intelligence for AI agents (MCP) and editors (LSP) in one static binary: definitions, callers, call paths and the impact of a change, in 52 languages. No language servers needed, no telemetry. Ships graph-lite, an embeddable graph library with a C ABI. Maintained by developerz.ai.",
+  "description": "Code intelligence for AI agents (MCP) and editors (LSP) in one static binary: definitions, callers, call paths and the impact of a change, in 53 languages. No language servers needed, no telemetry. Ships graph-lite, an embeddable graph library with a C ABI. Maintained by developerz.ai.",
   "homepage": "https://www.developerz.ai",
   "topics": [
     "ai-agents",

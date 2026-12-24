@@ -129,14 +129,25 @@ const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const BUILTIN_TYPE =
   /^(?:bool|char|char8_t|char16_t|char32_t|wchar_t|short|int|long|signed|unsigned|float|double|void|auto)$/;
 
+/** Keywords whose parentheses are syntax, not a call with a droppable argument. */
+const KEYWORD =
+  /^(?:sizeof|alignof|typeid|decltype|noexcept|if|for|while|switch|catch|return|static_assert)$/;
+
 /**
  * Whether the text before a name leaves it inside the parentheses of a macro, whose argument
  * need not be a type, nor even be read: one the source defines (`macros`), a name in capitals,
  * or one called where a statement starts (which a constructor's is too: it stays wrong when
  * nothing but the name is in it) or inside an expression, where no declaration can be
- * (`x = ignore(C)`, `return drop(1, C)`).
+ * (`x = ignore(C)`, `return drop(1, C)`). The argument need not stand alone either:
+ * `ignore(C + 1)`, `drop(C * 2, 1)` and `ignore(1 + C)` drop it just as much. A callee
+ * declared as a function is no macro: its argument is read (`functions`).
  */
-function macroArgument(before: string, after: string, macros: ReadonlySet<string>): boolean {
+function macroArgument(
+  before: string,
+  after: string,
+  macros: ReadonlySet<string>,
+  functions: ReadonlySet<string>,
+): boolean {
   let depth = 0;
   for (let i = before.length - 1; i >= 0; i--) {
     if (before[i] === ')') depth++;
@@ -146,12 +157,19 @@ function macroArgument(before: string, after: string, macros: ReadonlySet<string
     if (!callee || BUILTIN_TYPE.test(callee)) continue; // `bool(sizeof(C))` casts, no macro
     if (macros.has(callee)) return true;
     if (/^[A-Z_][A-Z0-9_]*$/.test(callee) && /[A-Z].*[A-Z]/.test(callee)) return true;
+    if (functions.has(callee) || KEYWORD.test(callee)) continue;
     const head = before.slice(0, i);
-    const starts = /(?:^|[;{}])\s*\w+\s*$/.test(head);
+    // A call after a control-flow condition starts a statement too: `if (x) ignore(C + 1)`.
+    const starts =
+      /(?:^|[;{}])\s*\w+\s*$/.test(head) ||
+      /\b(?:if|for|while|switch|catch)\s*\([^)]*\)\s*\w+\s*$/.test(head);
     const operand = /(?:[=(,!?]|&&|\|\||\breturn)\s*\w+\s*$/.test(head);
-    const keyword = /^(?:sizeof|alignof|typeid|decltype|noexcept)$/.test(callee);
     const alone = /[(,]\s*$/.test(before) && /^\s*[,)]/.test(after);
-    if ((starts || (operand && !keyword)) && alone) return true;
+    if ((starts || operand) && alone) return true;
+    // A lower-case, undefined callee is a macro whose argument need not be read; the class
+    // name may be anywhere in a compound argument (`ignore(C + 1)`, `drop(C * 2, 1)`).
+    // Uppercase names stay on the `alone` path: a constructor's own name is no macro.
+    if (/^[a-z]\w*$/.test(callee) && (starts || operand)) return true;
   }
   return false;
 }
@@ -164,6 +182,7 @@ export class CxxRules {
   private readonly code = new Map<string, Code>();
   private readonly classes: Map<string, Classes>;
   private defined: ReadonlySet<string> | undefined;
+  private called: ReadonlySet<string> | undefined;
 
   constructor(
     nodes: Iterable<GraphNode>,
@@ -191,6 +210,26 @@ export class CxxRules {
       this.defined = names;
     }
     return this.defined;
+  }
+
+  /** Functions declared in the indexed source: their calls read their arguments. */
+  private functions(): ReadonlySet<string> {
+    if (!this.called) {
+      const names = new Set<string>();
+      for (const path of this.scip.byPath.keys())
+        for (const line of this.scip.lines(path)) {
+          // A function declaration (`int ignore(int);`) reads its argument; so does an
+          // object macro (`#define ignore 0`), which cannot be called with one at all.
+          const declared = /^\s*[\w:<>,*&~]+(?:\s+[\w:<>,*&~]+)*\s+(\w+)\s*\([^)]*\)\s*[;{]/.exec(
+            line,
+          )?.[1];
+          const objectMacro = /^\s*#\s*define\s+(\w+)(?!\s*\()/.exec(line)?.[1];
+          if (declared) names.add(declared);
+          if (objectMacro) names.add(objectMacro);
+        }
+      this.called = names;
+    }
+    return this.called;
   }
 
   /** The classes around the lines of `inner` and inside those of `outer`, both included. */
@@ -281,7 +320,7 @@ export class CxxRules {
         let before = line.slice(0, m.index); // and the lines its statement began on
         for (let j = i - 1; j >= to.line - 1 && !/[;{}]/.test(before); j--)
           before = `${lines[j]}\n${before}`;
-        if (macroArgument(before, after, this.macros())) continue;
+        if (macroArgument(before, after, this.macros(), this.functions())) continue;
         if (!this.another(from.path, i, m.index, name, target)) return true;
       }
     }

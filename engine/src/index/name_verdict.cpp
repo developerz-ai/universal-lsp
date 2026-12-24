@@ -165,6 +165,16 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
     return out;
 }
 
+/// `export const { run } = till;` defines `run` and reads the member: only the syntax tells
+/// it from `run` after a comma of another kind.
+bool FileNames::may_take_a_member(const NameSubject& subject, std::uint32_t begin) const {
+    if (!subject.member || speech(language_->id()) != speech("javascript")) {
+        return false;
+    }
+    const auto before = text_.substr(0, begin).find_last_not_of(" \t\r\n");
+    return before != std::string_view::npos && (text_[before] == '{' || text_[before] == ',');
+}
+
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
                                                     std::uint32_t begin) const {
     const auto inside = [&](analysis::extract::Span span) {
@@ -204,6 +214,9 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             std::ranges::any_of(subject.nodes, [&](std::uint32_t from) {
                 return overrides(from, [&](std::uint32_t to) { return to == node; });
             });
+        if (!linked && may_take_a_member(subject, begin)) {
+            return std::nullopt;
+        }
         return linked ? NameVerdict::open : NameVerdict::explained;
     }
     return std::ranges::any_of(facts_->params.span, inside) ? std::optional(NameVerdict::explained)
@@ -238,8 +251,8 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
             }
             return false;
         };
-        const bool ours =
-            *call == kNone || related(facts_->str(refs.name[*call]), subject) || through_ours();
+        const bool ours = *call == kNone || related(facts_->str(refs.name[*call]), subject) ||
+                          through_ours() || sets_fields(facts_->str(refs.name[*call]));
         return parameter || !ours ? NameVerdict::explained : NameVerdict::open;
     }
     if (refs.context[ref] == RefContext::import) {

@@ -4,6 +4,8 @@
 #include "engine/index/queries.hpp"
 #include "index/workspace_words.hpp"
 
+#include <algorithm>
+
 namespace ulsp::indexer {
 
 using analysis::graph::names_type;
@@ -43,8 +45,6 @@ bool enforces_private(std::string_view language) {
            language == "kotlin" || language == "csharp";
 }
 
-namespace {
-
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     const auto type = apart ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
@@ -55,6 +55,8 @@ bool crowded_name(const IndexSnapshot& snap, std::string_view name) {
     return snap.exact(name).size() > analysis::resolve::kCandidateCap;
 }
 
+namespace {
+
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow) {
@@ -62,6 +64,16 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     }
     return t.kind[row] == NodeKind::method ? std::string(owner_part(t.qualified_name(row)))
                                            : std::string{};
+}
+
+/// `Box.prototype.run = function () {}`, `api.run = () => {}`: the function is reached through
+/// what is written before its name, and in no definition of another kind is anything read there.
+bool assigned_to_an_object(const analysis::extract::FileFacts& facts, std::uint32_t def) {
+    const auto begin = facts.defs.range[def].bytes.begin;
+    const auto end = facts.defs.name_range[def].bytes.begin;
+    return std::ranges::any_of(facts.refs.range, [&](const analysis::extract::Range& r) {
+        return begin <= r.bytes.begin && r.bytes.begin < end;
+    });
 }
 
 } // namespace
@@ -90,6 +102,7 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     name = std::string(t.name(row));
     qualified = std::string(t.qualified_name(row));
     language = std::string(t.language(row));
+    crowded = crowded_name(snap, name);
     nodes = snap.graph().entity(node);
     for (const auto n : nodes) {
         files.push_back(snap.graph().ref(n).file);
@@ -102,10 +115,12 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     nested = !member && !owner.empty();
     type = names_type(kind);
     if (!member && owner.empty() && owner_part(t.qualified_name(row)) != std::string_view{} &&
-    crowded = crowded_name(snap, name);
         t.parent[row] == analysis::index::SymbolTable::kNoRow) {
         nested = true; // Lua `function M.run()`, JavaScript `exports.run = ...`
         owner = std::string(owner_part(t.qualified_name(row)));
+    }
+    if (kind == NodeKind::function && !nested && speech(language) == speech("javascript")) {
+        nested = assigned_to_an_object(all_parts.facts(snap.row_file(row)), snap.row_def(row));
     }
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
                                           (kind == NodeKind::function || names_type(kind)) &&

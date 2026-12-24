@@ -323,6 +323,13 @@ NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
         if (names_a_label(above, tree.language->id())) {
             return {Kind::other_name, {}, false};
         }
+        if (const auto called = labelled_call(text_, node)) {
+            return {Kind::label, *called, false};
+        }
+        // Python's `case Till(run=1):`; what stands behind the `=` is a pattern.
+        if (above == "keyword_pattern" && ts_node_start_byte(parent) == begin) {
+            return {Kind::key, {}, false};
+        }
         // Lua's `{ run = 1 }`; `{ [run] = 1 }` and `{ run }` read the variable.
         if (above == "field" && tree.language->id() == "lua" &&
             ts_node_start_byte(parent) == begin &&

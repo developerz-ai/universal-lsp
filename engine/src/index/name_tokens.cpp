@@ -1,18 +1,89 @@
-// The places whose grammar node does not say what the name is there: a string that the
-// language reads names from.
+// The places whose grammar node does not say what the name is there: the label of an
+// argument, and a string that the language reads names from.
 #include "analysis/parse/format_names.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "index/name_syntax.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ulsp::indexer {
 
 using analysis::parse::node_text;
 using analysis::parse::parent_of;
 
+namespace {
+
+constexpr std::string_view kBlank = " \t\r\n";
+
+/// `"run"` of Python's `__all__ = ["run"]` and `__all__ += ("run",)`: what a file that
+/// imports `*` gets.
+bool listed_in_all(TSNode node, std::string_view text) {
+    for (TSNode at = node; !ts_node_is_null(at); at = parent_of(at)) {
+        const std::string_view type = ts_node_type(at);
+        if (type == "assignment" || type == "augmented_assignment") {
+            const TSNode left = ts_node_child_by_field_name(at, "left", 4);
+            return !ts_node_is_null(left) && node_text(left, text) == "__all__" &&
+                   ts_node_end_byte(left) <= ts_node_start_byte(node);
+        }
+        if (type.ends_with("_statement") || type.ends_with("_definition")) {
+            return false;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool sets_fields(std::string_view called) {
+    constexpr std::array<std::string_view, 15> names{
+        "replace",          "_replace", "copy",   "evolve", "assoc", "filter",
+        "exclude",          "get",      "create", "update", "alter", "get_or_create",
+        "update_or_create", "acreate",  "aget"};
+    return std::ranges::find(names, called) != names.end();
+}
+
+std::optional<std::string_view> labelled_call(std::string_view text, TSNode name) {
+    const TSNode argument = parent_of(name);
+    if (ts_node_is_null(argument) || ts_node_start_byte(argument) != ts_node_start_byte(name)) {
+        return std::nullopt;
+    }
+    const std::string_view type = ts_node_type(argument);
+    const bool attribute = type == "attribute_argument"; // C#'s `[Till(Run = 1)]`
+    if (type != "argument" && type != "value_argument" && !attribute) {
+        return std::nullopt;
+    }
+    const auto next = text.find_first_not_of(kBlank, ts_node_end_byte(name));
+    const auto sign = next == std::string_view::npos ? std::string_view{} : text.substr(next, 2);
+    const bool label = (sign.starts_with('=') && sign != "==") ||
+                       (sign.starts_with(':') && sign != "::"); // Kotlin's; C#'s and PHP's
+    const TSNode list = parent_of(argument);
+    if (!label || ts_node_is_null(list)) {
+        return std::nullopt;
+    }
+    if (attribute) {
+        return "new";
+    }
+    // The word before the list, `<T>` skipped: `Till(run = 1)`, `new Till<int>(run: 1)`.
+    std::size_t end = ts_node_start_byte(list);
+    int depth = 0;
+    while (end > 0 && (depth > 0 || text[end - 1] == '>' ||
+                       kBlank.find(text[end - 1]) != std::string_view::npos)) {
+        depth += text[end - 1] == '>' ? 1 : text[end - 1] == '<' ? -1 : 0;
+        --end;
+    }
+    std::size_t begin = end;
+    while (begin > 0 && name_byte(text[begin - 1])) {
+        --begin;
+    }
+    return text.substr(begin, end - begin);
+}
+
 std::optional<NamePlace> NameSyntax::read_by_a_string(Tree& tree, TSNode node, std::uint32_t begin,
                                                       std::string_view name) {
+    if (tree.language->id() == "python" && listed_in_all(node, text_)) {
+        return NamePlace{NamePlace::Kind::plain, {}, false};
+    }
     if (tree.language->id() != "rust") {
         return std::nullopt;
     }

@@ -92,6 +92,11 @@ and paths. What it cannot find, seen on tokio in 2026-12:
   `export default new Store()`: the facts hold no name for the default. A `let` holds what
   it was given last. An exported `const` with a proven type is certain, by `import` or by
   `const { shared } = require(...)`. Pinned: `ImportedValues`.
+- **A loop gives its name a type over arrays only.** `for _, it := range items` with
+  `items []Item`, `for (const it of items)`, Python's `for it in items`, Swift's: certain.
+  Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`), what a method
+  of another file returns (`range s.All()`), and in Java, C# and Kotlin a loop variable with
+  no type written. Pinned: `LoopElements`.
 - **Lua: a module's table under another name is a guess.** After `local data =
 require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
   `return d`, which would say that the table is `d`. Under its own name it is

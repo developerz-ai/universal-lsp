@@ -47,9 +47,13 @@ private:
     /// A `scope` row: `value` read before it opens, what follows `body` after
     /// it closes, `name` (or each `names` child's) declared with no type.
     void scope(TSNode n, const NodeRule& r, int depth);
-    /// A `declares` row: `value` read first; the names typed by `annotation`
-    /// or not at all; with `body`, in force there only.
+    /// A `declares` row: `value` read first; the names typed by `annotation`, as an element
+    /// of `object`, or not at all; with `body`, in force there only.
     void declares(TSNode n, const NodeRule& r, int depth);
+    /// The one name of a loop's `target` that is given an element; null for a pattern.
+    TSNode element_name(TSNode target);
+    /// What the array `subject` holds, read by `n`, an `index` or a loop.
+    TermId element_of(TermId subject, TSNode n);
     /// A `declares` row with `present` (conditions.cpp): each name of `name`
     /// has the `present` child after it, not null (Swift `if let a = x`).
     void condition_bindings(TSNode n, const NodeRule& r, int depth);

@@ -214,7 +214,7 @@ TEST(TypesGo, ARangesIterableIsReadBeforeItsNamesExist) {
                              "}\n";
     const auto in = test::infer_text("go", text);
     EXPECT_EQ(test::type_at(in, text, "x.All() {"), "Store"); // the parameter, not the loop's x
-    EXPECT_EQ(test::type_at(in, text, "inLoop :="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "inLoop :="), "Store"); // one of them
     EXPECT_EQ(test::type_at(in, text, "afterLoop :="), "Store");
 }
 

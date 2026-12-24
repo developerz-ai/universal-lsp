@@ -89,7 +89,7 @@ TEST(TypesSwift, EveryNameOfADeclarationHasItsOwnValue) {
 
 TEST(TypesSwift, ANameAPatternBindsIsUnknown) {
     EXPECT_EQ(in_method("let (store, b) = (given, given)\nlet x = store", "x ="), "<none>");
-    EXPECT_EQ(in_method("for store in all { let x = store }", "x ="), "<none>");
+    EXPECT_EQ(in_method("for store in all { let x = store }", "x ="), "Store") << "one of them";
     EXPECT_EQ(in_method("if true { let store = Cache() }\nlet x = store", "x ="), "Store")
         << "a name ends with its block";
 }

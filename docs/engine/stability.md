@@ -105,7 +105,9 @@ tested. Raising a minimum is a minor release, named in its notes.
    wrote up to date, `--dry-run` shows the diff. Restart the client.
 3. `ulsp sync` in each repository, or nothing: a daemon indexes what it is asked about. Every
    version keeps a cache of its own, so the first `sync` builds the index anew. The old one goes
-   a day after its last use.
+   a day after its last use. That first index costs more than it did, for the edges and
+   definitions it finds: 1.2 to 1.5 times the work of 0.7.0, about twice for a large C++ project
+   ([measured](performance.md#measured-a-cold-index-2026-12-24)).
 4. Read the table below if you script the CLI, call MCP tools yourself, or write a plugin.
 
 | Was in 0.x                                                                                                              | Is in 1.0                                                                                                                                               |

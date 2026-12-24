@@ -23,6 +23,7 @@ add_library(ulsp_analysis
     src/extract/cpp_given.cpp
     src/extract/cpp_locals.cpp
     src/extract/cpp_macro_bodies.cpp
+    src/extract/cpp_macro_use.cpp
     src/extract/cpp_preprocessor.cpp
     src/extract/cpp_regions.cpp
     src/extract/cpp_receivers.cpp

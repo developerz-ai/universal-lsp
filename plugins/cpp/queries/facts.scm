@@ -16,6 +16,10 @@
 ; `EACH(x, xs) {` in a function: a macro's (tags.scm).
 (compound_statement (function_definition !type
   declarator: (function_declarator declarator: (identifier) @name)) @reference.call)
+; `NO_COPY(Store);` in a class, read as a function without a return type. Where it is one, a
+; constructor, its name is no use (cpp_macro_use, analysis/src/extract/cpp_macro_use.cpp).
+(declaration !type
+  declarator: (function_declarator declarator: (identifier) @name)) @reference.call
 ; `int (next)(state* s);`: a function too (plugins/c/queries/facts.scm).
 (function_declarator
   declarator: (parenthesized_declarator (identifier) @name)) @definition.function

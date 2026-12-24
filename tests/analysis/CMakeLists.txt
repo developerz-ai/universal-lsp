@@ -63,7 +63,7 @@ target_compile_definitions(analysis_python_comment_run_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 ulsp_add_test(analysis_bindings_test
-    SOURCES bindings_test.cpp cpp_access_test.cpp
+    SOURCES bindings_test.cpp cpp_access_test.cpp cpp_not_functions_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test

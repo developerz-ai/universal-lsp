@@ -9,6 +9,7 @@ import {
   type SoakMeasure,
   settleVerdict,
   soakChecks,
+  toolRows,
 } from './soak.ts';
 
 const flat = Array.from({ length: 20 }, (_, i) => [i / 12, 50] as [number, number]);
@@ -16,7 +17,7 @@ const flat = Array.from({ length: 20 }, (_, i) => [i / 12, 50] as [number, numbe
 const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   rss: flat,
   anon: flat,
-  callMs: Array.from({ length: 100 }, () => 10),
+  callMs: { search: Array.from({ length: 100 }, () => 10) },
   warmup: [220, 250, 251],
   passFiles: 2400,
   heapBefore: { usedMib: 150, areaMib: 270 },
@@ -99,11 +100,38 @@ describe('soak verdicts', () => {
   });
 
   it('fails on p99, protocol errors, sync problems and an early exit', () => {
-    const slow = measure({ callMs: [...Array.from({ length: 98 }, () => 10), 900, 900] });
+    const slow = measure({
+      callMs: { search: [...Array.from({ length: 98 }, () => 10), 900, 900] },
+    });
     expect(verdict(slow, 'tool-call p99')).toBe('fail');
     expect(verdict(measure({ protocolErrors: ['x'] }), 'zero protocol')).toBe('fail');
     expect(verdict(measure({ syncProblems: ['x'] }), 'every sync')).toBe('fail');
     expect(verdict(measure({ exitedEarly: true }), 'server alive')).toBe('fail');
+  });
+});
+
+describe('calls by tool', () => {
+  const callMs = {
+    search: Array.from({ length: 60 }, () => 5),
+    map: Array.from({ length: 60 }, () => 250),
+    relations: [...Array.from({ length: 50 }, () => 20), ...Array.from({ length: 10 }, () => 480)],
+  };
+
+  it('puts the tool with the most calls over the budget first', () => {
+    // `map` has the highest median, and no part in the tail.
+    expect(toolRows(callMs)).toEqual([
+      { tool: 'relations', calls: 60, p50: 20, p99: 480, max: 480, over: 10 },
+      { tool: 'map', calls: 60, p50: 250, p99: 250, max: 250, over: 0 },
+      { tool: 'search', calls: 60, p50: 5, p99: 5, max: 5, over: 0 },
+    ]);
+    expect(toolRows({})).toEqual([]);
+  });
+
+  it('judges the p99 over all of them and names whose the tail is', () => {
+    const check = soakChecks(measure({ callMs })).find((c) => c.name.startsWith('tool-call p99'));
+    expect(check?.verdict).toBe('fail');
+    expect(check?.detail).toContain('most by relations (p99 480 ms)');
+    expect(verdict(measure({ callMs: {} }), 'tool-call p99')).toBe('fail');
   });
 });
 

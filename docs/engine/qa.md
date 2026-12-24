@@ -125,6 +125,10 @@ reported, not gated.
   1 MiB/min. RSS that grows over a flat live heap is holes or a purge delay; both growing is
   a leak. Without Linux, gdb, passwordless sudo and symbols the check is a gap, not a pass.
 
+The p99 is judged over all calls, and a second table has it by tool, with each tool's calls
+over the 300 ms: the clients ask every read-only tool in turn, so one slow tool of twelve is
+the whole tail. The JSON has what each call took under its tool (`callMs`).
+
 A leak the soak would miss for being slow is the in-process guard's job:
 `engine_mcp_memory_test` drives the soak's op mix and holds the live heap and the
 checkpoint cadence on every PR.

@@ -72,7 +72,8 @@ export interface SoakMeasure {
   rss: Array<[number, number]>;
   /** [minutes since start, RssAnon MiB]: the heap and stacks, gated by its floor. */
   anon: Array<[number, number]>;
-  callMs: number[];
+  /** What each call took, by the tool that was asked. */
+  callMs: Record<string, number[]>;
   /** The resting RssAnon, MiB, before the first warm-up pass and after each. */
   warmup: number[];
   /** How many files a warm-up pass saves. */
@@ -124,13 +125,39 @@ function liveHeapCheck(m: SoakMeasure): Check {
   };
 }
 
+export interface ToolRow {
+  tool: string;
+  calls: number;
+  p50: number;
+  p99: number;
+  max: number;
+  /** Calls over the p99 budget: whose they are is who makes the tail. */
+  over: number;
+}
+
+/** One row per tool, the most calls over the budget first, then the slowest. */
+export function toolRows(callMs: SoakMeasure['callMs']): ToolRow[] {
+  return Object.entries(callMs)
+    .map(([tool, took]) => ({
+      tool,
+      calls: took.length,
+      p50: percentile(took, 50),
+      p99: percentile(took, 99),
+      max: percentile(took, 100),
+      over: took.filter((t) => t > SOAK_BUDGET.callP99Ms).length,
+    }))
+    .sort((a, b) => b.over - a.over || b.p99 - a.p99);
+}
+
 export function soakChecks(m: SoakMeasure): Check[] {
   // Samples the sampler took after the deadline, while a call finished, are not the run.
   const run = m.anon.filter(([t]) => t <= m.minutes);
   const steady = run.slice(Math.floor(run.length * SOAK_BUDGET.warmupShare));
   const floor = floors(steady, SOAK_BUDGET.floorWindowMin, steady[0]?.[0] ?? 0, m.minutes);
   const drift = slope(floor);
-  const p99 = m.callMs.length ? percentile(m.callMs, 99) : null;
+  const callMs = Object.values(m.callMs).flat();
+  const p99 = callMs.length ? percentile(callMs, 99) : null;
+  const [slowest] = toolRows(m.callMs);
   const add = (name: string, pass: boolean, detail: string): Check => ({
     name,
     verdict: pass ? 'pass' : 'fail',
@@ -155,14 +182,14 @@ export function soakChecks(m: SoakMeasure): Check[] {
     add(
       'zero protocol errors',
       m.protocolErrors.length === 0,
-      m.protocolErrors.slice(0, 3).join('; ') || `${m.callMs.length} calls`,
+      m.protocolErrors.slice(0, 3).join('; ') || `${callMs.length} calls`,
     ),
     add(
       `tool-call p99 ≤ ${SOAK_BUDGET.callP99Ms} ms`,
       p99 !== null && p99 <= SOAK_BUDGET.callP99Ms,
       p99 === null
         ? 'no calls'
-        : `${ms(p99)}, host load ${m.hostLoad.toFixed(0)} on ${availableParallelism()} cores`,
+        : `${ms(p99)}, most by ${slowest?.tool} (p99 ${ms(slowest?.p99 ?? null)}), host load ${m.hostLoad.toFixed(0)} on ${availableParallelism()} cores`,
     ),
     add(
       'every sync during the storm clean',
@@ -275,7 +302,7 @@ export async function soakMain(args: string[]): Promise<number> {
   const m: SoakMeasure = {
     rss: [],
     anon: [],
-    callMs: [],
+    callMs: {},
     warmup: [],
     passFiles: 0,
     heapBefore: null,
@@ -350,7 +377,9 @@ export async function soakMain(args: string[]): Promise<number> {
         m.protocolErrors.push(`${t.name}: no response in 30 s`);
         continue;
       }
-      m.callMs.push(r.ms);
+      const took = m.callMs[t.name];
+      if (took) took.push(r.ms);
+      else m.callMs[t.name] = [r.ms];
       const problems = [...responseProblems(r.msg, r.id), ...toolResultProblems(resultOf(r.msg))];
       if (problems.length) m.protocolErrors.push(`${t.name}: ${problems.join(', ')}`);
     }
@@ -379,15 +408,29 @@ export async function soakMain(args: string[]): Promise<number> {
     join(out, `soak-${target.name}.json`),
     `${JSON.stringify({ repo: target.name, minutes, clients, checks, ...m }, null, 2)}\n`,
   );
-  const p50 = m.callMs.length ? percentile(m.callMs, 50) : null;
+  const callMs = Object.values(m.callMs).flat();
+  const p50 = callMs.length ? percentile(callMs, 50) : null;
   console.log(
-    `\n**soak — ${target.name}** (${minutes} min, ${clients} clients, ${m.callMs.length} calls, p50 ${ms(p50)}, ${m.edits} edits, ${m.syncs} syncs)\n`,
+    `\n**soak — ${target.name}** (${minutes} min, ${clients} clients, ${callMs.length} calls, p50 ${ms(p50)}, ${m.edits} edits, ${m.syncs} syncs)\n`,
   );
   console.log(
     markdownTable(
       ['check', 'verdict', 'detail'],
       checks.map((x) => [x.name, x.verdict, x.detail]),
     ),
+  );
+  console.log(
+    `\n${markdownTable(
+      ['tool', 'calls', 'p50', 'p99', 'max', `over ${SOAK_BUDGET.callP99Ms} ms`],
+      toolRows(m.callMs).map((r) => [
+        r.tool,
+        String(r.calls),
+        ms(r.p50),
+        ms(r.p99),
+        ms(r.max),
+        String(r.over),
+      ]),
+    )}`,
   );
   const failed = checks.filter((x) => x.verdict === 'fail').length;
   if (failed) warn(`${failed} soak checks failed — JSON in ${out}`);

@@ -289,12 +289,12 @@ describe('the checked-in baseline', () => {
     expect(java).toEqual({
       refs: 2000,
       definitions: { recall: 0.982, precision: 0.97 },
-      references: { recall: 0.949, precision: 0.963 },
-      certain: { raw: 0.992, adjusted: 0.992 },
+      references: { recall: 0.952, precision: 0.966 },
+      certain: { raw: 0.994, adjusted: 0.994, confirmed: 1770 },
     });
   });
 
-  // Run 49778201697 scored ripgrep against 2,000 references and printed this entry.
+  // Run 51643109136 scored ripgrep against 2,000 references and printed this entry.
   it('records the measured ripgrep run, so the Rust run has a baseline to gate against', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     const rust = base.ripgrep as Baseline | null;
@@ -316,14 +316,14 @@ describe('the checked-in baseline', () => {
         extra: [],
       },
       definitions: { recall: 0.844, precision: 0.974 },
-      references: { recall: 0.88, precision: 0.913 },
-      certain: { raw: 0.965, adjusted: 0.99 },
+      references: { recall: 0.941, precision: 0.977 },
+      certain: { raw: 0.985, adjusted: 0.997, confirmed: 10016 },
     });
   });
 
-  // That run's own counts: they pass the pin, and they failed the one before it, whose raw
-  // precision predates the edges Rust type inference added (#287, #288).
-  it('gates the recorded ripgrep run against its pin, and fails it against the one before', async () => {
+  // The counts of that run and of the one the row held before (49778201697): the first passes the
+  // pin, the second would be a regression by now. What the gate does not read is 0.
+  it('gates the recorded ripgrep run against its pin, and fails the run before it', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     const pinned = base.ripgrep as Baseline;
     // The run's own counts and coverage, not the pin's: the gate sees what it saw.
@@ -336,50 +336,48 @@ describe('the checked-in baseline', () => {
       precision: matched / answered,
     });
     const of = (judged: number, right: number) => ({ judged, right, precision: right / judged });
-    const scored = {
+    const scored = (matched: number, byPlace: number) => ({
       byKind: {},
       definitionsByKind: {},
       definitions: part(4990, 4323, 4213),
-      references: part(2000, 1927, 1761),
-      byPlace: 0,
+      references: part(2000, 1927, matched),
+      byPlace,
       atName: null,
-    };
-    const measured = {
-      certain: {
-        raw: of(4315, 4167),
-        adjusted: of(4315, 4272),
-        outsideMacros: of(4315, 4167),
-        opinion: null,
-        adjustments: {
-          constructor: 0,
-          module_function: 0,
-          inherited_ivar: 0,
-          local_member: 0,
-          own_class: 0,
-          using: 0,
-          impl: 105,
+    });
+    const measured = (judged: number, raw: number, impl: number) =>
+      ({
+        certain: {
+          raw: of(judged, raw),
+          adjusted: of(judged, raw + impl),
+          outsideMacros: of(judged, raw),
+          opinion: null,
+          adjustments: {
+            constructor: 0,
+            module_function: 0,
+            inherited_ivar: 0,
+            local_member: 0,
+            own_attribute: 0,
+            own_class: 0,
+            using: 0,
+            impl,
+          },
+          unseen: 0,
+          macroBody: 0,
+          macroConfirmed: 0,
+          silent: 0,
+          noAnswer: 0,
+          unjudged: 0,
         },
-        unseen: 0,
-        macroBody: 0,
-        macroConfirmed: 0,
-        silent: 8,
-        noAnswer: 4,
-        unjudged: 1,
-      },
-      candidate: of(12281, 1441),
-    } satisfies EdgeScores;
-    expect(gate(scored, measured, coverage, pinned)).toEqual([]);
-    const stale = {
-      ...pinned,
-      definitions: { recall: 0.79, precision: 0.973 },
-      references: { recall: 0.82, precision: 0.891 },
-      certain: { raw: 0.988, adjusted: 0.988 },
-    };
-    const failures = gate(scored, measured, coverage, stale);
-    expect(failures).toContainEqual(expect.stringContaining('certain.raw'));
+        candidate: of(0, 0),
+      }) satisfies EdgeScores;
+    const run = measured(10163, 10016, 117);
+    expect(gate(scored(1883, 21), run, coverage, pinned)).toEqual([]);
+    const before = gate(scored(1761, 0), measured(4315, 4167, 105), coverage, pinned);
+    for (const metric of ['references.recall', 'certain.raw', 'certain.confirmed'])
+      expect(before).toContainEqual(expect.stringContaining(metric));
     // Without the `impl` rule the same run falls under the new pin.
-    const unruled = { ...measured, certain: { ...measured.certain, adjusted: of(4315, 4167) } };
-    expect(gate(scored, unruled, coverage, pinned)).toEqual([
+    const unruled = { ...run, certain: { ...run.certain, adjusted: of(10163, 10016) } };
+    expect(gate(scored(1883, 21), unruled, coverage, pinned)).toEqual([
       expect.stringContaining('certain.adjusted'),
     ]);
   });

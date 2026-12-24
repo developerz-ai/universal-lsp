@@ -198,6 +198,13 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         if (same_template(facts_->str(facts_->defs.qualified_name[d]), subject)) {
             return NameVerdict::open;
         }
+        // Ruby's `def total=(v)`: who writes `till.total = 1` calls it beside `total`.
+        if (const auto types = types_around(begin);
+            language_->id() == "ruby" && subject.member && !types.empty() &&
+            types.front() == subject.owner &&
+            facts_->str(facts_->defs.name[d]) == subject.name + "=") {
+            return NameVerdict::open;
+        }
         // An override answers for the method it overrides, and the other way round; not
         // every language's are edges.
         const auto overrides = [&](std::uint32_t from, auto&& to) {

@@ -276,10 +276,12 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
             return NameVerdict::open;
         }
         if (types.empty()) {
-            // Ruby evaluates a block for another object (`configure { run 1 }`), and Scala
-            // imports an object's members (`import shop.Till.{run => go}`).
-            return spoken.id() == "ruby" || spoken.id() == "scala" ? NameVerdict::open
-                                                                   : NameVerdict::explained;
+            // Ruby evaluates a block for another object (`configure { run 1 }`), as Kotlin does
+            // (`till.apply { run(1) }`, `fun Till.more() = run(1)`), and Scala imports an
+            // object's members (`import shop.Till.{run => go}`).
+            return spoken.id() == "ruby" || spoken.id() == "kotlin" || spoken.id() == "scala"
+                       ? NameVerdict::open
+                       : NameVerdict::explained;
         }
         const bool own_name = std::ranges::any_of(subject.namesakes(), [&](const auto& n) {
             return !n.second.empty() && std::ranges::find(types, n.second) != types.end();

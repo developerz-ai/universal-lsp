@@ -69,6 +69,22 @@ TEST_F(NameMembers, LabelsOfAConstructorThatDeclaresProperties) {
     EXPECT_EQ(told("Till.drawer"), (Lines{"use.php:3"}));
 }
 
+// A block or a function whose object is another's: the name has nothing before it.
+TEST_F(NameMembers, KotlinReceiversThatGoUnsaid) {
+    load({{"Till.kt", "class Till {\n    var drawer = 1\n}\n"},
+          {"Use.kt", "fun use(t: Till, x: Int) {\n    t.apply { drawer = 3 }\n"
+                     "    with(t) { println(drawer) }\n}\n"
+                     "fun Till.more() = drawer + 1\nfun other(drawer: Int) = drawer\n"}});
+    EXPECT_EQ(told("Till.drawer"), (Lines{"Use.kt:2", "Use.kt:3", "Use.kt:5"}));
+}
+
+TEST_F(NameMembers, ARubyWriterBesideItsReader) {
+    load({{"till.rb", "class Till\n  def drawer\n    @d\n  end\n\n"
+                      "  def drawer=(value)\n    @d = value\n  end\nend\n\n"
+                      "class Box\n  def drawer=(value)\n    @d = value\n  end\nend\n"}});
+    EXPECT_EQ(told("Till#drawer"), (Lines{"till.rb:6"}));
+}
+
 // `from till import *` brings what `__all__` spells.
 TEST_F(NameMembers, PythonNamesAFileExports) {
     load({{"till.py", "__all__ = [\"shut\"]\n\n\ndef shut():\n    return 1\n\n\n"

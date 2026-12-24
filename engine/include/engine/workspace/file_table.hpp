@@ -30,9 +30,9 @@
 namespace ulsp::workspace {
 
 enum FileFlag : std::uint8_t {
-    file_deleted = 1U << 0,       // a tombstone
-    file_node_only = 1U << 1,     // too large to parse, or minified
-    file_deprioritized = 1U << 2, // config `deprioritize`: background even when changed
+    file_deleted = 1U << 0,   // a tombstone
+    file_node_only = 1U << 1, // too large to parse, or minified
+    // 1U << 2 is reserved: caches of 0.x store it for a setting that is gone.
 };
 
 struct Content {
@@ -63,7 +63,7 @@ struct ObservedFile {
     std::string path;
     FileStat stat;
     Content content;
-    std::uint8_t flags = 0;    // file_node_only / file_deprioritized
+    std::uint8_t flags = 0;    // file_node_only
     std::string_view language; // config override, "" for none
 };
 

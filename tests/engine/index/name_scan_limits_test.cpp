@@ -134,17 +134,16 @@ TEST_F(NameUses, AScanAskedAgainGoesOnWhereItStopped) {
 // A scan that leaves places out keeps nothing for one that wants them all.
 TEST_F(NameUses, AScanThatLeavesPlacesOutIsNotGoneOnFrom) {
     load({{"app/box.py", "class Box:\n    def error(self):\n        return 1\n"},
-          {"app/a.py", "def g(x):\n    return x.error\n"}});
-    indexer::ScanProgress progress;
-    const auto none = [](std::uint32_t, std::uint32_t) { return true; };
+          {"app/a.py", "HOOK = 'error'\nLATER = 'error'\n"}});
     const auto box = node("Box.error");
-    EXPECT_TRUE(indexer::unexplained_uses(*snap_, box,
-                                          {.root = repo(), .settled = none, .progress = &progress})
-                    .unexplained.empty());
-    EXPECT_EQ(progress.files(), 0U);
-    EXPECT_EQ(indexer::unexplained_uses(*snap_, box, {.root = repo(), .progress = &progress})
-                  .unexplained.size(),
-              1U);
+    const auto quoted = [&](const indexer::NameScan& scan) {
+        return indexer::unexplained_uses(*snap_, box, scan).quoted.size();
+    };
+    const auto first = [](std::uint32_t, std::uint32_t begin) { return begin < 10; };
+    ASSERT_EQ(quoted({.root = repo()}), 2U);
+    indexer::ScanProgress progress;
+    EXPECT_EQ(quoted({.root = repo(), .settled = first, .progress = &progress}), 1U);
+    EXPECT_EQ(quoted({.root = repo(), .progress = &progress}), 2U);
 }
 
 /// Says what the test wrote, as the kernel would.

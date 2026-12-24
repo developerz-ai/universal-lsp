@@ -235,9 +235,7 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
         return in;
     }
     // `Shop::Cache . new()~.`: what another file's members give, walked from
-    // where the definition is. A path may lead through definitions whose
-    // types are paths again: a few deep, then unknown, never a cycle.
-    constexpr std::uint8_t kMaxWalks = 4;
+    // where the definition is.
     if (walks_ >= kMaxWalks || type.substr(0, type.find(' ')).ends_with("()")) {
         return std::nullopt; // a callee's result: looked up only where it is called
     }
@@ -283,6 +281,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const auto name = called ? member.substr(0, member.size() - 2) : member;
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
     there.at_ = in.at;
+    there.walks_ = walks_;
     there.rust_value_ = !in.itself && there.self_.language == "rust";
     const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
                                         in.enclosing);

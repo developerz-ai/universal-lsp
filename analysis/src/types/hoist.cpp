@@ -59,6 +59,16 @@ bool Generator::callable_companion(TSNode n, const NodeRule& r) {
     return false;
 }
 
+bool Generator::required_module(TSNode n, const NodeRule& r) {
+    if (rules_.style != Style::typescript || r.assign || scopes_.size() != 1) {
+        return false;
+    }
+    const auto value = field(n, r.value);
+    const auto* call = ts_node_is_null(value) ? nullptr : rule(value);
+    return call != nullptr && call->role == Role::call &&
+           text(field(value, call->callee)) == "require" && lookup("require") == nullptr;
+}
+
 StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {
     StringMap<std::uint32_t> out;
     const auto add = [&](TSNode target) {

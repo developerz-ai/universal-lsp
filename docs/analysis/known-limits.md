@@ -85,6 +85,11 @@ and paths. What it cannot find, seen on tokio in 2026-12:
   file on its own while a base in another may declare it. Tier 3 has their
   types all the same: `self.repo.find()` resolves. Pinned:
   `PinnedAPythonAttributeOnlyAssignedIsNoDefinition`.
+- **JavaScript: a member of a module's default export, of an exported `let` and of
+  `require("./store").shared` is a guess.** `import store from './store'` after
+  `export default new Store()`: the facts hold no name for the default. A `let` holds what
+  it was given last. An exported `const` with a proven type is certain, by `import` or by
+  `const { shared } = require(...)`. Pinned: `ImportedValues`.
 - **Lua: a module's table under another name is a guess.** After `local data =
 require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
   `return d`, which would say that the table is `d`. Under its own name it is

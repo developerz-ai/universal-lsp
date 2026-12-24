@@ -99,8 +99,7 @@ private:
     bool cpp_unheard(Sid name) const;
     bool cpp_plain(std::uint32_t function);
     bool cpp_undeclared_in(std::uint32_t function, Sid name) const;
-    /// A name, the function around the use, and what it is used as.
-    /// and the arguments a call passes (kAnyArity: unknown).
+    /// A name, the function around, what it is used as, what a call passes (kAnyArity: unknown).
     using CppQuestion = std::tuple<Sid, std::uint32_t, extract::RefContext, std::uint8_t, bool>;
     Outcome cpp_bare(std::string_view text, extract::RefContext context, std::uint32_t enclosing,
                      std::uint32_t call);
@@ -217,8 +216,7 @@ private:
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
                       std::uint32_t depth, std::vector<std::pair<FileId, Sid>>& visited,
                       Workspace::ExportWalk& out);
-    /// This file's answer depends on the files a statement (file << 32 | import)
-    /// of another names.
+    /// This file's answer depends on the files statement (file << 32 | import) names.
     void follow(std::uint64_t statement);
 
     FlatMap<CppQuestion, Outcome> cpp_answers_;
@@ -334,8 +332,7 @@ private:
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
 
-    /// `o` without free functions where a value's member is never one
-    /// (FileRecord::members_only).
+    /// `o` without free functions where members_only says a value's member is never one.
     Outcome members(Outcome o) const;
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
@@ -366,6 +363,8 @@ private:
     /// Member `name` of `item`, which import `row` takes from its module.
     Outcome item_member(std::uint32_t row, std::string_view item, std::string_view name,
                         extract::RefContext context);
+    /// Member `name` of what `value`, a variable of another module, holds; none: not proven.
+    Outcome held_member(const Outcome& value, std::string_view name, extract::RefContext context);
     /// The imports binding `name` that `enclosing` sees: those of the innermost
     /// scope that has one, kept in `held`.
     std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,
@@ -374,8 +373,7 @@ private:
     std::uint32_t place(std::uint32_t enclosing) const;
     // cpp_receivers.cpp, cpp_bases.cpp
     struct CppValue;
-    /// Member `name` of what `expression` (extract/cpp_types.hpp) gives; kind
-    /// `none` when its class is not proven.
+    /// Member `name` of what `expression` (extract/cpp_types.hpp) gives; none: class unproven.
     Outcome cpp_typed(std::string_view expression, std::string_view name,
                       extract::RefContext context, std::uint32_t enclosing);
     std::optional<CppValue> cpp_base(std::string_view base, std::uint32_t enclosing);
@@ -491,7 +489,9 @@ private:
     /// The member asked for is a value's: `x.len` is the field, `x.len()` the method.
     bool rust_value_ = false;
     std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
-    /// Definitions whose type is a path, walked one inside another (type_of).
+    /// Definitions whose type leads through others, one inside another (type_of,
+    /// held_member): a few deep, then unknown, never a cycle.
+    static constexpr std::uint8_t kMaxWalks = 4;
     std::uint8_t walks_ = 0;
 };
 

@@ -68,6 +68,9 @@ private:
     /// its last such binding. A class or function of that name is not what the
     /// name is wherever it is read.
     StringMap<std::uint32_t> assigned_names(TSNode block);
+    /// `const { Till } = require("./till")` at the top of a file (JavaScript): an import, whose
+    /// names are the resolver's to know, as those of an `import` statement are.
+    bool required_module(TSNode n, const NodeRule& r);
     /// `class A` has a companion that can be called (Kotlin).
     bool callable_companion(TSNode n, const NodeRule& r);
     Sym declare_class(TSNode n, const NodeRule& r);

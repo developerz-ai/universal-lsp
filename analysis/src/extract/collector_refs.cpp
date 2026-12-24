@@ -156,22 +156,38 @@ bool implicit_member(TSNode name, std::string_view source) {
     return type(around) != "consume_expression";
 }
 
+bool ecmascript(std::string_view language) {
+    return language == "javascript" || language == "typescript" || language == "tsx";
+}
+
 } // namespace
 
 std::pmr::unordered_set<std::string_view>
 Collector::shadowed_imports(std::string_view language) const {
     std::pmr::unordered_set<std::string_view> out(scratch_);
-    if (language != "python" && language != "go") {
-        return out; // an import binds no module
+    const bool script = ecmascript(language);
+    if (language != "python" && language != "go" && !script) {
+        return out; // an import binds no name that has members
     }
+    std::pmr::unordered_set<std::string_view> inner(scratch_);
+    const auto top = [](TSNode statement) {
+        const auto around = parse::parent_of(statement);
+        return !ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "program";
+    };
     for (const auto& i : imports_) {
-        if (!ts_node_is_null(i.name)) {
+        if (script && !ts_node_is_null(i.name) && !top(i.statement)) {
+            // `const api = require("./api")` in a function is a local there, and an import.
+            inner.insert(parse::node_text(i.name, source_).substr(i.name_at));
+        } else if (!ts_node_is_null(i.name)) {
             out.insert(parse::node_text(i.name, source_).substr(i.name_at));
         } else if (language == "go" && !ts_node_is_null(i.source)) {
             // `import "shop/store"` binds `store`, the last part most likely.
             const auto spec = unquote(parse::node_text(i.source, source_));
             out.insert(spec.substr(spec.rfind('/') + 1));
         }
+    }
+    for (const auto name : inner) {
+        out.erase(name);
     }
     return out;
 }
@@ -248,6 +264,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const auto modules = shadowed_imports(f.language);
     const auto names = nameable(f.language, rows);
     const bool lua = f.language == "lua" || f.language == "luau";
+    // ECMAScript: where a name an import binds is read. It is no local's there, which
+    // leaves no reference (facts.scm).
+    const bool script = ecmascript(f.language);
+    std::pmr::unordered_set<std::uint32_t> imported_at(scratch_);
     std::pmr::unordered_set<std::string_view> tables(scratch_); // `t` of `function t.go()`
     for (const RawDef* d : rows.kept) {
         if (lua && !ts_node_is_null(d->qualifier)) {
@@ -322,15 +342,24 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                           : made.name.empty() ? intern(parse::node_text(r.name, source_))
                                               : intern(made.name);
         const auto range = range_of(r.name);
+        if (script && receiver.text.empty() && modules.contains(f.str(name))) {
+            imported_at.insert(at);
+        }
         // `T::new()` in `fn f<T>()`: a receiver that names nothing.
         // `store.Find()` where a parameter `store` hides the module `store`: no module's.
         const auto spelled = spelled_at(receiver.text, source_, at);
         const auto span = (std::uint64_t{spelled} << 32U) | (spelled + receiver.text.size());
-        const bool hides = (modules.contains(receiver.text) && hidden_reads_.contains(span)) ||
-                           // Nor is Lua's `d.names` the field of a table `d` somewhere.
-                           (lua && receiver.text != "self" &&
-                            (parameter_reads_.contains(span) ||
-                             (hidden_reads_.contains(span) && !tables.contains(receiver.text))));
+        const auto first = receiver.text.substr(0, receiver.text.find('.'));
+        const bool of_value = r.context != RefContext::type && r.context != RefContext::inherit;
+        const bool hides =
+            (!script && modules.contains(receiver.text) && hidden_reads_.contains(span)) ||
+            // `function f(api) { api.load() }` beside `import * as api`.
+            (script && of_value && !first.empty() && modules.contains(first) &&
+             !imported_at.contains(spelled)) ||
+            // Nor is Lua's `d.names` the field of a table `d` somewhere.
+            (lua && receiver.text != "self" &&
+             (parameter_reads_.contains(span) ||
+              (hidden_reads_.contains(span) && !tables.contains(receiver.text))));
         const bool unnamed_receiver = hides || type_parameter(receiver.text, r.name);
         const auto receiver_name = !made.name.empty() ? intern(made.receiver)
                                    : unnamed_receiver

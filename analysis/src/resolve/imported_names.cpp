@@ -393,7 +393,9 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
     const auto type = in_exports(targets, item, extract::RefContext::type);
     if (!type.found()) {
-        return {}; // a value, or a module's re-export: what the name alone says
+        // `export const shared = new Store()`: where it is written says what it holds. Else a
+        // value, or a module's re-export: what the name alone says.
+        return held_member(in_exports(targets, item, extract::RefContext::read), name, context);
     }
     std::vector<SymRef> members;
     for (const auto owner : type.targets) {

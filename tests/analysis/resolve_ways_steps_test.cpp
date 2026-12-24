@@ -169,4 +169,40 @@ TEST(ResolveWays, OneNameDefinedOverAndOver) {
     EXPECT_LE(ulsp::test::growth(cost, kFew), ulsp::test::linear);
 }
 
+// Two bases a class, each a class of both of the layer above: twice the ways up a layer, and a
+// layer more is two classes more. Who has the member is asked, and what the method overrides.
+TEST(ResolveWays, BasesInLayersThatShareTheLayerAbove) {
+    const auto cost = [](const std::string& language, const std::string& open,
+                         const std::string& body, const std::string& user, int layers) {
+        std::string text = "class L0" + body + "class R0" + body;
+        for (int i = 1; i < layers; ++i) {
+            const auto above = std::to_string(i - 1);
+            for (const std::string side : {"L", "R"}) {
+                std::string bases = open;
+                bases.replace(bases.find('#'), 1, above).replace(bases.find('#'), 1, above);
+                text += "class " + side + std::to_string(i) + bases + body;
+            }
+        }
+        std::string last = user;
+        last.replace(last.find('#'), 1, std::to_string(layers - 1));
+        return steps_to_resolve(language, {{"a", text + last}});
+    };
+    const auto python = [&](int layers) {
+        return cost("python", "(L#, R#)", ":\n    def own(self): ...\n",
+                    "class U(L#):\n    def go(self):\n        self.hit()\n"
+                    "    def hit2(self): ...\n"
+                    "class V:\n    def hit(self): ...\n    def hit2(self): ...\n",
+                    layers);
+    };
+    const auto cpp = [&](int layers) {
+        return cost("cpp", " : public L#, public R#", " { void own(); };\n",
+                    "class U : L# { void go() { hit(); } void hit2(); };\n"
+                    "class V { virtual void hit(); virtual void hit2(); };\n",
+                    layers);
+    };
+    constexpr int kLayers = 7; // eight times as many are still a chain that is walked
+    EXPECT_LE(ulsp::test::growth(python, kLayers), 2 * ulsp::test::linear);
+    EXPECT_LE(ulsp::test::growth(cpp, kLayers), 2 * ulsp::test::linear);
+}
+
 } // namespace

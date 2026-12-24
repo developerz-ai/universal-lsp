@@ -3,7 +3,6 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
-#include "java_parameters.hpp"
 
 #include <optional>
 #include <utility>
@@ -153,10 +152,9 @@ ConstructorCall constructor_call(TSNode name) {
     return {.name = head ? std::string_view{"super"} : type, .receiver = std::move(receiver)};
 }
 
-std::string parameters_told(std::string_view language, TSNode node, bool fixed,
-                            std::string_view source) {
-    return fixed && language == "java" ? java_static_parameters(node, source)
-                                       : constructor_takes(node);
+std::string arguments_told(std::string_view language, TSNode node) {
+    const bool several = language == "java" || language == "csharp" || language == "kotlin";
+    return several ? constructor_takes(node) : std::string{};
 }
 
 } // namespace ulsp::analysis::extract::detail

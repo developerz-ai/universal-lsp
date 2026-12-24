@@ -104,6 +104,7 @@ literal env_var "SHOP_REGION" @32:52-32:65
 Orders.swift -references[resolved]-> Orders.swift:Order
 Orders.swift:FlatPricer -extends[resolved]-> Orders.swift:Pricer
 Orders.swift:FlatPricer.price -calls[resolved]-> Orders.swift:Order.region
+Orders.swift:FlatPricer.price -overrides[resolved]-> Orders.swift:Pricer.price
 Orders.swift:FlatPricer.price -references[resolved]-> Orders.swift:Order
 Orders.swift:Order.add -reads[resolved]-> Orders.swift:Order.lines
 Orders.swift:Order.add -references[resolved]-> Orders.swift:Line

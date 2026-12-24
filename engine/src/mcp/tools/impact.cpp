@@ -68,7 +68,7 @@ std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::
     }
     const std::size_t shown = render::guesses_shown(zeroes);
     for (const auto& zero : zeroes) {
-        named += zero.uses.none() ? 0U : 1U;
+        named += zero.uses.unnamed() ? 0U : 1U;
         const std::string symbol = "- " + detail::node_line(*env.snap, zero.node);
         const bool room = out.size() < cap / 4; // the tests and the files come after
         out += zero.guesses.empty()
@@ -115,7 +115,7 @@ std::string verdict(const ToolEnv& env, const indexer::Impact& im, const std::st
                     std::size_t& unproven) {
     std::string out = "changed (" + std::to_string(im.seeds.size()) + "):\n";
     for (const auto s : im.seeds) {
-        out += "- " + detail::node_line(*env.snap, s) + "\n";
+        out += "- " + detail::node_line(*env.snap, s) + "\n" + render::overrides(*env.snap, s);
     }
     out += several;
     out += "\nrisk: " + indexer::risk(*env.snap, im).describe() + "\n";

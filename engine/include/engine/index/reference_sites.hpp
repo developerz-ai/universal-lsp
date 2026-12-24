@@ -41,7 +41,8 @@ struct ReferenceSite {
 analysis::extract::Span identifier_in(std::string_view text, analysis::extract::Span span,
                                       std::string_view name);
 
-/// Edges a change propagates along (not structure, not history).
+/// Edges of code that uses what they lead to (not structure, not history). A method that
+/// overrides another does not: nothing in it names that one.
 bool is_dependency(analysis::graph::EdgeKind kind) noexcept;
 
 /// A parameter: row `parameter` of FileFacts::params of snapshot file `file`.

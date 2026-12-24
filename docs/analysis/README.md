@@ -367,6 +367,23 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   macro of the name that an `#if` may define, a statement inside `#if`, an include closure past
   `TranslationUnit::kMaxInclusions` — gives candidates, as does a bare name no
   included file shows.
+- **The type a C++ path leads through** is a use of it: `Store` of `Store::open()`, `Store::kMax`
+  and `int Store::size() {`, an enum's and an alias's too. A namespace is none, and where a class
+  and a namespace have the name, the class is certain only when the path leads to it
+  (`CppLookup::leads_to`).
+- **A path through a type alias** (`resolve/cpp_aliases.cpp`): `K::Fire` with `using K = Kind;`
+  is `Kind::Fire`, looked up where the alias is written; one in a function counts to the end of
+  its block. An alias of a template with a specialization gives a candidate.
+- **Argument-dependent lookup** (`resolve/cpp_associated.cpp`): the namespaces of the arguments'
+  types, their bases, what an alias stands for, the arguments a template is given and those its
+  parameters default to (`Box<>` with `template <class V = N::T> struct Box`). An argument whose
+  type is not told may be of any namespace: the function in view is certain only when no other
+  namespace shows one that takes the call. Of two that take it, both are candidates.
+- **Namespaces a macro opens** (`resolve/cpp_opened.cpp`): a file is read without what its macros
+  stand for ([ADR 0029](../architecture/decisions/0029-macros-before-a-declaration-are-blanked.md)),
+  so what stands between `LIB_BEGIN` and `LIB_END` is filed as if in no namespace, and its
+  qualified name lacks `lib::`. The `#define` says which namespaces the macro opens
+  (`NamespaceAliases`), so `lib::f` finds the `f` behind a use of it, and no other `f`.
 - **C++ overloads** (`resolve/cpp_overloads.cpp`): of several functions, those
   that take as many arguments as the call passes stay, defaults and variadics
   counted (`CppArity`); one left is certain. Types are not compared: two that
@@ -375,6 +392,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
   a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+- **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
+  `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
+  what another scope defines, where no ordinary lookup finds it. A friend with a body is defined
+  there. `rename` lists a friend declaration as a place it cannot prove.
 - **C++ receivers** (`extract/cpp_types.hpp`, `resolve/cpp_receivers.cpp`):
   `s_.parts().front().f()` is kept as that expression, a local variable replaced
   by what it was declared or initialized with. The resolver follows it step by
@@ -393,13 +414,14 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `std::forward<S>(v)`, `std::move<S&>(v)`, `std::as_const<S>(v)` are an `S`.
   `std` is the standard library's only where no nearer namespace or alias is
   called that; a member of such a value is the library's and gets no candidates.
-  `class X;` is indexed too: a member is looked for in the one definition with a
-  body.
+  `class X;` is indexed too, and is the one definition with a body (below).
 - **C/C++ declaration and definition** (`resolve/cpp_entities.cpp`,
   [ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
   functions that share the qualified name, the linkage and the parameter types as
   spelled are one entity when exactly one has a body, and so are `extern int x;` and
-  `int x = 0;`. Parameter names, defaults,
+  `int x = 0;`, `class X;` and `class X {`. A use of a class lands on the one that is
+  written out, wherever that is; of two (two programs, two platforms) each is a candidate.
+  Parameter names, defaults,
   attributes and export macros do not count; a member's `const` and `&` do. The
   call is certain and lands on what its file has: its own definition, else the
   declaration. The definition's file owns a `defines` edge to each declaration,
@@ -424,6 +446,20 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `def self.f` the first, `Rec.new.call` and one in a `def f` the second. `Request.load` is certain
   for `def self.load` and for what `module_function` or `extend self` exposes, not for an instance
   method. `x.level = v` calls `level=`.
+- <a id="what-overrides-what"></a>**What overrides what** (`resolve/overrides.cpp`, an `overrides`
+  edge from a method to the nearest one of its name on each way up its class's bases, 64 deep at
+  most). In Python, Ruby, PHP, Dart, GDScript and JavaScript a class has one method of a name, so a
+  proven base is proof. In Java, C#, Kotlin, Swift and C++ the parameters have to be the same types,
+  each as its own file names it (`Defs::parameters`, C++'s `CppArity`): other types are no
+  override, a type parameter or an alias leaves a `heuristic` edge, unless `override` is written,
+  every base is known and one method can be meant. A Rust method overrides the item of the trait its
+  `impl` is of. A Go type overrides an interface's methods where it has all of them, embedded ones
+  too, with the same types by package (`resolve/go_interfaces.cpp`). Private, `final` and static
+  methods and constructors override nothing where the language says so. Of any other language the
+  edge is `heuristic`, but where the word `override` proves it.
+- **Python's `super().f()`** (`resolve/python_super.cpp`) is the first class behind the one it is
+  written in that has `f`, in Python's order (C3), of that class and of every class built on it with
+  several bases: one method from all of them is certain, two are candidates.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
   around a reference does not hold is looked for in the ancestors of the class around it (included
   modules before the superclass, as `RubyLookup::member` orders them), then at the top level, for a bare

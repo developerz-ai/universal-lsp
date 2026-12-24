@@ -346,12 +346,33 @@ std::vector<QueryEdge> gathered(const IndexSnapshot& snap, std::uint32_t node,
     return out;
 }
 
+/// Adds to `out` the uses `edges` of a method that `node` overrides: which of the two each of
+/// them runs, the value decides. But for its own `super.step()`, which never runs itself.
+void add_through(const QueryGraph& g, std::uint32_t node, const std::vector<QueryEdge>& edges,
+                 std::vector<QueryEdge>& out) {
+    std::set<std::pair<std::uint32_t, EdgeKind>> has;
+    for (const QueryEdge& e : out) {
+        has.emplace(e.node, e.kind);
+    }
+    for (QueryEdge e : edges) {
+        if (is_dependency(e.kind) && g.canonical(e.node) != g.canonical(node) &&
+            has.emplace(e.node, e.kind).second) {
+            e.provenance = analysis::graph::Provenance::heuristic;
+            out.push_back(e);
+        }
+    }
+}
+
 } // namespace
 
 std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node) {
     Constructors constructors(snap);
-    return gathered(snap, node, constructors,
-                    [&](std::uint32_t n) { return snap.graph().entity_in(n); });
+    auto out = gathered(snap, node, constructors,
+                        [&](std::uint32_t n) { return snap.graph().entity_in(n); });
+    for (const auto base : overridden_by(snap, node)) {
+        add_through(snap.graph(), node, snap.graph().entity_in(base), out);
+    }
+    return out;
 }
 
 std::vector<QueryEdge> UsesWalk::uses_of(std::uint32_t node, std::uint64_t walks) {
@@ -366,6 +387,13 @@ std::vector<QueryEdge> UsesWalk::uses_of(std::uint32_t node, std::uint64_t walks
         if ((walks & ~given_[set]) != 0) {
             given_[set] |= walks;
             g.put_back_in(set, out);
+        }
+    }
+    for (const auto base : overridden_by(snap_, node)) {
+        auto& given = through_[g.canonical(base)];
+        if ((walks & ~given) != 0) {
+            given |= walks;
+            add_through(g, node, g.entity_in(base), out);
         }
     }
     return out;

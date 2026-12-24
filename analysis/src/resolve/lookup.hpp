@@ -43,6 +43,7 @@ namespace ulsp::analysis::resolve {
 
 class CppLookup;
 class RubyLookup;
+class PythonSuper;
 
 class Lookup {
 public:
@@ -80,10 +81,6 @@ public:
     /// What that name leads to, the candidates too.
     Outcome types_named(std::string_view name, std::uint32_t enclosing);
 
-    /// Which constructors run with no word said, and from which definition of this file: in
-    /// Java, C# and Kotlin (constructors.cpp).
-    std::vector<std::pair<std::uint32_t, Outcome>> implied_constructors();
-
 private:
     /// Whether a name can mean a definition.
     enum class Reach : std::uint8_t { no, maybe, yes };
@@ -94,9 +91,11 @@ private:
     /// (cpp_lookup.hpp); there, what the name alone suggests.
     Outcome chain(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
     // cpp_answers.cpp
-    /// No file here defines, imports by using or hides `name` (`push_back`,
-    /// `EXPECT_EQ`): no C++ scope can have it.
+    /// No file here defines, imports by using or hides `name`: no C++ scope can have it.
     bool cpp_unheard(Sid name) const;
+    Workspace::CppCalled cpp_called(Sid name) const;
+    /// `io` of `io::f()` is the class `target`, no nearer namespace.
+    bool cpp_leads(std::uint32_t ref, SymRef target);
     bool cpp_plain(std::uint32_t function);
     bool cpp_undeclared_in(std::uint32_t function, Sid name) const;
     /// A name, the function around, what it is used as, what a call passes (kAnyArity: unknown).
@@ -134,6 +133,7 @@ private:
     Outcome cpp_macro_body(std::uint32_t ref);
     CppLookup& cpp();
     RubyLookup& ruby();
+    PythonSuper& python_super();
     // cpp_overloads.cpp
     /// The C++ call being resolved can mean `target`, by the number of its
     /// arguments; true when either count is unknown or `target` is no function.
@@ -149,7 +149,7 @@ private:
     /// has a member `name`: a bare `name` in `cls` may be that one.
     /// `bare`: not the bases a template's parameter decides (Refs::guarded).
     bool base_may_have(SymRef cls, Sid name, bool bare);
-    bool base_may_have(SymRef cls, Sid name, bool bare, int depth, Asked<bool>& asked);
+    bool base_may_have(SymRef cls, Sid name, bool bare, Asked<bool>& asked);
     /// `found`, what a bare `name` in class template `cls` is by its bases, without what
     /// only a base that a parameter decides has.
     std::vector<SymRef> cpp_independent(SymRef cls, std::string_view name,
@@ -174,15 +174,6 @@ private:
     Outcome php_named(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     std::optional<Outcome> php_member(std::string_view receiver, bool path, std::string_view name,
                                       extract::RefContext context, std::uint32_t enclosing);
-    // constructors.cpp
-    /// `super(1)`, `: base(1)`, `: this()`: `how` is the receiver (extract::runs_constructor).
-    Outcome constructor_call(std::string_view how, std::uint32_t enclosing);
-    /// The constructors `cls` declares itself, wherever its parts are.
-    std::vector<SymRef> declared_constructors(SymRef cls);
-    /// The one that making a `cls` with `passed` arguments runs; `except` is not it.
-    Outcome constructor_of(SymRef cls, std::optional<unsigned> passed, SymRef except);
-    /// The same of the class `cls` extends.
-    Outcome base_constructor(SymRef cls, std::optional<unsigned> passed);
     // imports_swift.cpp
     Outcome swift_module(Sid name, extract::RefContext context);
     /// Of definitions in several modules, those of this file's own, else of
@@ -197,6 +188,9 @@ private:
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false,
                    std::uint32_t enclosing = extract::kNone);
+    /// The members of the name, but for those of `owner`: `super.f()` is none of its own.
+    Outcome global_past(SymRef owner, Sid name, extract::RefContext context,
+                        std::uint32_t enclosing);
     // imports_elixir.cpp
     /// `text` is how Elixir spells a module.
     bool elixir_module_name(std::string_view text) const;
@@ -300,6 +294,7 @@ private:
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth, bool static_only = false);
 
+    /// What `base`, one of `parent_count`, gives is what Python finds first.
     bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
                                std::span<const SymRef> inherited) const;
 
@@ -314,7 +309,7 @@ private:
                                        extract::RefContext context, bool static_only);
     void remove_shadowed_java_imports(std::span<const SymRef> named,
                                       std::vector<SymRef>& on_demand);
-    bool same_java_parameters(SymRef derived, SymRef inherited);
+    Tri same_java_parameters(SymRef derived, SymRef inherited);
     /// The class a `self`/`this` inside `enclosing` means: a class-like
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).
@@ -377,7 +372,7 @@ private:
     std::optional<CppValue> cpp_base(std::string_view base, std::uint32_t enclosing);
     std::optional<CppValue> cpp_step(const CppValue& on, std::string_view step);
     std::optional<CppValue> cpp_field(SymRef cls, std::string_view name);
-    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name, int depth,
+    std::optional<CppValue> cpp_field(SymRef cls, std::string_view name,
                                       Asked<std::optional<CppValue>>& asked);
     std::optional<CppValue> cpp_value_of(std::span<const SymRef> targets, bool call);
     std::vector<SymRef> cpp_members(SymRef cls, std::string_view name, extract::RefContext context,
@@ -393,17 +388,17 @@ private:
     struct CppSupplyAsked;
     using CppSupplied = std::shared_ptr<const CppMembers>;
     CppSupplied cpp_supplied(SymRef cls, std::string_view name, extract::RefContext context,
-                             int depth, CppSupplyAsked& asked);
+                             CppSupplyAsked& asked);
     bool cpp_free_address();
     bool cpp_plain_address(SymRef cls);
-    bool cpp_plain_address(SymRef cls, int depth, Asked<bool>& asked);
+    bool cpp_plain_address(SymRef cls, Asked<bool>& asked);
     bool cpp_standard(const CppValue& value);
     /// `std`, named at `at` in `file`, is the standard library's namespace.
     bool cpp_std_at(FileId file, std::uint32_t at, std::uint32_t enclosing);
     bool cpp_specialized(std::string_view whole);
     bool cpp_hidden_head(std::string_view path);
     CppValue cpp_unaliased(CppValue value);
-    bool cpp_alias(SymRef def) const;
+    std::optional<CppName> cpp_alias(SymRef def) const; // its row of CppFacts::hidden
     /// The alias hidden name `e` is, is a definition too, found as one.
     bool cpp_alias_row(const CppName& e) const;
     SymRef cpp_definition(SymRef cls) const;
@@ -438,6 +433,8 @@ private:
                                 extract::RefContext context);
     /// `member` is of an `impl` for `type`, not for one called the same.
     bool rust_impl_of(SymRef member, SymRef type);
+    /// Of one type's methods of a name, its own and not a trait's, where rustc takes that.
+    void prefer_inherent(std::vector<SymRef>& found) const;
     /// The type the `impl` around definition `def` of this file is for, whose qualified
     /// name is `name`.
     std::optional<SymRef> rust_impl_type(std::uint32_t def, std::string_view name);
@@ -466,6 +463,9 @@ private:
 
     friend class CppLookup;
     friend class RubyLookup;
+    friend class PythonSuper;
+    friend class Overrides;
+    friend class Constructors;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -474,12 +474,12 @@ private:
     FileId file_;
     const FileRecord& self_;
     const extract::FileFacts& facts_;
-    /// Byte offset lookups are made from; kNone: the end of the file.
-    std::uint32_t at_ = extract::kNone;
+    std::uint32_t at_ = extract::kNone; // offset looked up from; kNone: the file's end
     /// What the C++ call being resolved passes; empty: no call, or unknown.
     std::optional<std::uint8_t> passed_;
     std::unique_ptr<CppLookup> cpp_;
     std::unique_ptr<RubyLookup> ruby_;
+    std::unique_ptr<PythonSuper> python_super_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.

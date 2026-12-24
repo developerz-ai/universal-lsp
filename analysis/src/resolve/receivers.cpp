@@ -196,6 +196,18 @@ Outcome Lookup::members(Outcome o) const {
     return Outcome::of(std::move(o.targets), o.provenance);
 }
 
+Outcome Lookup::global_past(SymRef owner, Sid name, RefContext context, std::uint32_t enclosing) {
+    auto o = global(name, context, true, false, enclosing);
+    if (o.found()) {
+        std::erase_if(o.targets, [&](SymRef r) {
+            return r.file == owner.file && rec(r.file).surface().defs.parent[r.def] == owner.def;
+        });
+        o = Outcome::of(std::move(o.targets), Provenance::heuristic);
+        o.demote();
+    }
+    return o.kind == Outcome::Kind::none ? Outcome::park() : o;
+}
+
 Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
                        RefContext context, std::uint32_t enclosing, const TypeHint& hint) {
     const auto name_sid = consult(name);
@@ -309,6 +321,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                     o.demote();
                 }
                 return o;
+            }
+            if (receiver == "super") {
+                return global_past(*owner, name_sid, context, enclosing);
             }
         }
         return global(name_sid, context, true, false, enclosing);

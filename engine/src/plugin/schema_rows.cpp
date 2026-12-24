@@ -26,7 +26,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"languages[].extensions[]", string, false, "An extension.", {}},
     {"languages[].shared_extensions", list, false, "Extensions another language claims, e.g. `.h`: such a file is this language when its text holds one of `content_markers`, whatever the name says.", {}},
     {"languages[].shared_extensions[]", string, false, "An extension.", {}},
-    {"languages[].content_markers", list, false, "Constructs no valid file of the other language holds, as tokens with one space between them, the first a word; `*` is any one word, `...` any tokens but `;`, `{` and `}`: `class * {`, `class * : * < ... > {`. Comments, strings, preprocessor directives and `[[attributes]]` are not searched.", {}},
+    {"languages[].content_markers", list, false, "Constructs no valid file of the other language holds, as tokens with one space between them, the first a word; `*` is any one word, `...` any tokens but `;`, `{` and `}` whose brackets close: `class * {`, `class * ... : ... * {`. Comments, strings, preprocessor directives and `[[attributes]]` are not searched.", {}},
     {"languages[].content_markers[]", string, false, "A token sequence.", {}},
     {"languages[].filenames", list, false, "Exact file names, e.g. `Makefile`.", {}},
     {"languages[].filenames[]", string, false, "A file name.", {}},

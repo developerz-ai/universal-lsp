@@ -26,6 +26,9 @@ public:
     Interner(std::string& out, std::pmr::memory_resource* scratch) : out_(out), map_(scratch) {}
 
     StrRef operator()(std::string_view s) {
+        if (s.empty()) {
+            return {};
+        }
         if (const auto it = map_.find(s); it != map_.end()) {
             return it->second;
         }

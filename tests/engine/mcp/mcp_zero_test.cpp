@@ -50,6 +50,13 @@ protected:
         spit(repo() / "pkg/till.ts",
              "export class Drawer {\n  constructor(n: number) {}\n}\n\n"
              "export function openDrawer() {\n  return new Drawer(3);\n}\n");
+        spit(repo() / "ui/ahead.hpp", "#pragma once\nnamespace ui {\nclass Widget;\n"
+                                      "void draw(const Widget& w);\n}\n");
+        spit(repo() / "ui/widget.hpp", "#pragma once\nnamespace ui {\n"
+                                       "class Widget { public: int size() const { return 1; } };\n"
+                                       "}\n");
+        spit(repo() / "ui/keep.cpp", "#include \"ahead.hpp\"\n"
+                                     "void keep(const ui::Widget& w) { ui::draw(w); }\n");
         spit(repo() / "web/store.js", "export default function createStore(n) {\n"
                                       "  return n;\n}\n");
         spit(repo() / "web/boot.js", "import make from './store';\n"
@@ -66,6 +73,16 @@ constexpr std::string_view used = "unexplained: 1 use of the name: pkg/late.py:2
 constexpr std::string_view unused = "unexplained: none found in the indexed files";
 constexpr std::string_view spelled =
     "unexplained: none, but 1 string spells the name: pkg/names.py:1";
+
+/// `class Widget;` is all its users see of it.
+TEST_F(EngineMcpZero, AClassThatIsOnlyDeclaredWhereItIsUsedHasItsUsers) {
+    for (const std::string_view handle : {"ui/widget.hpp:ui::Widget", "ui::Widget"}) {
+        const auto r = call("relations", R"({"handle":")" + std::string(handle) + "\"}");
+        EXPECT_FALSE(has(r, unused)) << r.text;
+        EXPECT_TRUE(has(r, "ui/keep.cpp:2")) << r.text;
+        EXPECT_TRUE(has(r, "ui/ahead.hpp:4")) << r.text;
+    }
+}
 
 TEST_F(EngineMcpZero, RelationsSaysWhatAZeroLeavesOpen) {
     const auto spare = call("relations", R"({"handle":"pkg/tools.py:_spare"})");

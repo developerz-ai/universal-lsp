@@ -41,6 +41,10 @@ void CppLookup::Scopes::add(Scopes other) {
     }
 }
 
+bool CppLookup::Scopes::several() const {
+    return std::ranges::count_if(found, [](const Scope& s) { return !s.opener; }) > 1;
+}
+
 CppScope CppLookup::scope_kind(const CppName& entry) const {
     const auto& facts = ws_.records[entry.file].surface();
     switch (entry.kind) {
@@ -228,8 +232,7 @@ CppFound CppLookup::introduced(const CppName& entry, std::string_view name, RefC
     const auto& facts = rec(entry.file).surface();
     const auto path = facts.str(facts.cpp->usings.path[entry.row]);
     const auto look = [&](const Scope& scope, const From& here) {
-        merge(out, scope.type.empty() ? in_namespace(scope.space, name, context, here)
-                                      : class_level(scope.type.front(), name, context, here));
+        merge(out, in_scope(scope, name, context, here));
     };
     const bool global = path.starts_with("::") && path.rfind("::") == 0; // `using ::memcpy;`
     const auto around = global ? path.substr(0, 2) : cpp_parent(path);
@@ -279,7 +282,16 @@ CppLookup::Scopes CppLookup::alias_target(const CppName& entry, const From& at) 
         return {};
     }
     const auto& facts = rec(entry.file).surface();
-    auto out = resolve_path(facts.str(facts.namespace_aliases.target[entry.row]), *from);
+    const auto target = facts.str(facts.namespace_aliases.target[entry.row]);
+    if (target.starts_with('#')) {
+        // Which `#if` branch defines the macro is no question: whoever names the namespace
+        // has it.
+        Scopes opened;
+        opened.add(Scope{.space = {}, .type = {}, .opener = lookup_.consult(target)});
+        opened.uncertain = unit_->opaque;
+        return opened;
+    }
+    auto out = resolve_path(target, *from);
     out.uncertain = out.uncertain || unit_->opaque || in_conditional(entry.file, from->offset, at);
     return out;
 }
@@ -293,7 +305,7 @@ CppLookup::Scopes CppLookup::scope_in(const std::string& space, std::string_view
             const auto& defs = rec(e.ref.file).surface().defs;
             if (e.kind == DefKind::module && rec(e.ref.file).language == "cpp" &&
                 shown(e.ref.file, defs.name_range[e.ref.def].bytes.end, at)) {
-                out.add(Scope{.space = path, .type = {}});
+                out.add(Scope{.space = path, .type = {}, .opener = {}});
                 out.conditional = in_conditional(e.ref.file, defs.range[e.ref.def].bytes.begin, at);
                 if (!out.conditional) {
                     break;
@@ -329,7 +341,7 @@ CppLookup::Scopes CppLookup::scope_in(const std::string& space, std::string_view
                          : declared(space, name, RefContext::type, at);
         out.uncertain = out.uncertain || types.uncertain;
         for (const auto type : outcome(std::move(types), RefContext::type).targets) {
-            out.add(Scope{.space = {}, .type = {type}});
+            out.add(Scope{.space = {}, .type = {type}, .opener = {}});
         }
     }
     if (out.found.empty() && through_directives) {
@@ -375,6 +387,16 @@ CppLookup::Scopes CppLookup::first_segment(std::string_view name, const From& at
         return alias_target(*local, at);
     }
     Scopes out;
+    if (at.file == root_ && at.offset != extract::kNone) { // `using K = Kind; K::Fire`, `struct K`
+        const auto block = block_level(name, RefContext::type, at, 0, extract::kNone);
+        for (const auto type : block.targets) {
+            out.add(Scope{.space = {}, .type = {type}, .opener = {}});
+        }
+        if (!out.found.empty()) {
+            out.uncertain = block.hidden || block.uncertain || block.conditional;
+            return out;
+        }
+    }
     for (std::string_view space = at.owner;; space = cpp_parent(space)) {
         auto found = scope_in(std::string(space), name, at, true);
         // What an inner one found under an `#if` does not answer for this one.
@@ -413,18 +435,20 @@ CppLookup::Scopes CppLookup::resolve_path(std::string_view path, const From& at)
         }
         for (const auto& scope : out.found) {
             if (scope.type.empty()) {
-                next.add(member_scope({{.space = scope.space, .unsure = false}}, {}, segment, at));
+                auto in = member_scope({{.space = scope.space, .unsure = false}}, {}, segment, at);
+                next.add(scope.opener ? behind(std::move(in), *scope.opener) : std::move(in));
                 continue;
             }
-            for (const auto type :
-                 class_level(scope.type.front(), segment, RefContext::type, at).targets) {
-                next.add(Scope{.space = {}, .type = {type}});
+            const auto found = in_type(scope.type.front(), segment, RefContext::type, at);
+            next.uncertain = next.uncertain || (found.uncertain && !found.targets.empty());
+            for (const auto type : found.targets) {
+                next.add(Scope{.space = {}, .type = {type}, .opener = {}});
             }
         }
         if (next.found.empty()) {
             return next;
         }
-        next.uncertain = next.uncertain || next.found.size() > 1;
+        next.uncertain = next.uncertain || next.several();
         out = std::move(next);
     }
     return out;

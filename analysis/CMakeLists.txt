@@ -24,6 +24,8 @@ add_library(ulsp_analysis
     src/extract/cpp_given.cpp
     src/extract/cpp_locals.cpp
     src/extract/cpp_macro_bodies.cpp
+    src/extract/cpp_macro_use.cpp
+    src/extract/cpp_type_defaults.cpp
     src/extract/cpp_preprocessor.cpp
     src/extract/cpp_regions.cpp
     src/extract/cpp_receivers.cpp
@@ -57,6 +59,7 @@ add_library(ulsp_analysis
     src/extract/rust_macro_names.cpp
     src/extract/rust_path_refs.cpp
     src/extract/rust_tokens.cpp
+    src/extract/signatures.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
@@ -109,12 +112,16 @@ add_library(ulsp_analysis
     src/resolve/cpp_macros.cpp
     src/resolve/c_scopes.cpp
     src/resolve/cpp_names.cpp
+    src/resolve/cpp_opened.cpp
+    src/resolve/cpp_aliases.cpp
+    src/resolve/cpp_associated.cpp
     src/resolve/cpp_overloads.cpp
     src/resolve/cpp_bases.cpp
     src/resolve/cpp_receivers.cpp
     src/resolve/cpp_standard.cpp
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
+    src/resolve/go_interfaces.cpp
     src/resolve/imported_names.cpp
     src/resolve/imports.cpp
     src/resolve/imports_csharp.cpp
@@ -141,7 +148,10 @@ add_library(ulsp_analysis
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp
     src/resolve/module_names.cpp
+    src/resolve/override_rules.cpp
+    src/resolve/overrides.cpp
     src/resolve/proven_bases.cpp
+    src/resolve/python_super.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
     src/resolve/reexports.cpp

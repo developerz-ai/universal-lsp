@@ -115,16 +115,6 @@ TEST(KnownLimits, ADefaultValueTemplateArgumentAssociatesNoNamespace) {
     }
 }
 
-// Pinned, docs/analysis/known-limits.md: `Box<>` is `Box<N::T>`, whose `N` is not
-// asked, so a `g` in view that takes one argument is the only one seen.
-TEST(KnownLimits, PinnedADefaultTypeTemplateArgumentAssociatesNoNamespace) {
-    EXPECT_EQ(test::targets_in("namespace N { struct T {}; }\n"
-                               "template <class V = N::T> struct Box {};\n"
-                               "namespace N { void g(Box<>); }\nvoid g(int);\n"
-                               "void run() { Box<> b; g(b); }\n"),
-              (test::Targets{"main.cpp:2", "main.cpp:4"}));
-}
-
 // #256: a module the class includes stands before its superclass, so what is
 // unknown among the superclass's ancestors puts no doubt on the module's answer.
 TEST(KnownLimits, AModulesAnswerIsNotDoubtedForTheSuperclasses) {

@@ -66,6 +66,9 @@ public:
         for (const auto node : changed) {
             if (node != kNoIndex) {
                 reach(node, 0);
+                for (const QueryEdge& e : overriders_of(snap_, node)) {
+                    reach(e.node, 0); // it has to change along
+                }
             }
         }
         do {

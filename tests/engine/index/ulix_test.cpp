@@ -363,7 +363,7 @@ TEST(EngineFactsCodec, JavaStaticSignaturesSurviveCheckpointEncoding) {
     const auto defs = facts.value().defs.size();
     const indexer::Extracted ex(analysis::extract::facts_key(*java, text), std::move(facts).value(),
                                 std::vector<indexer::DefDigest>(defs));
-    const auto& signatures = ex.facts().defs.static_parameters;
+    const auto& signatures = ex.facts().defs.parameters;
     ASSERT_EQ(
         std::ranges::count_if(signatures, [&](auto s) { return ex.facts().str(s) == "(int)"; }), 1);
     cache::ByteWriter writer;
@@ -373,9 +373,9 @@ TEST(EngineFactsCodec, JavaStaticSignaturesSurviveCheckpointEncoding) {
     const auto restored = cache::decode_extracted(reader, bytes);
     EXPECT_TRUE(reader.done());
     const auto& surface = restored->surface();
-    ASSERT_EQ(surface.defs.static_parameters.size(), signatures.size());
+    ASSERT_EQ(surface.defs.parameters.size(), signatures.size());
     for (std::uint32_t row = 0; row < signatures.size(); ++row) {
-        EXPECT_EQ(surface.static_parameters(row), ex.facts().static_parameters(row));
+        EXPECT_EQ(surface.parameters_of(row), ex.facts().parameters_of(row));
     }
 }
 

@@ -83,6 +83,71 @@ TEST(PrefixMacros, AWordADeclarationDoesWithoutIsOne) {
     EXPECT_EQ(macros("LONG WINAPI f(int);"), Words{"WINAPI"}) << "the first is its type";
 }
 
+// `Q_PROPERTY(...)` in a class has no `;`: read with what follows, it takes that apart.
+TEST(PrefixMacros, ACallInAClassWithoutASemicolonIsOne) {
+    for (const std::string_view after :
+         {"};", " public: int n; };", " int n; };", " Foo f; };", " ns::Foo f(); };",
+          " Foo* f(); };", " std::vector<int> f(); };", " ~X(); };", " X(int n); };",
+          " API void f(); };", "\n#if A\n int n;\n#endif\n};"}) {
+        for (const std::string call : {"CALL(int size READ size)", "CALL(\"a\", \"b\")", "CALL(A)",
+                                       "CALL((a), b)", "CALL()"}) {
+            const auto source = "class X { " + call + std::string(after);
+            const auto found = macros(source);
+            ASSERT_FALSE(found.empty()) << source;
+            EXPECT_EQ(found.front(), call) << source;
+            EXPECT_TRUE(parses(source)) << source;
+        }
+    }
+    EXPECT_EQ(macros("class X { Q_OBJECT CALL(int a B c)\n CALL(A) CALL(1) public: int n; };"),
+              (Words{"Q_OBJECT", "CALL(int a B c)", "CALL(A)", "CALL(1)"}));
+    EXPECT_TRUE(parses("class X {\n  CALL(int a\n       READ b)\n  int n;\n};"));
+}
+
+TEST(PrefixMacros, ACallThatMayDeclareStays) {
+    for (const std::string_view source :
+         {"class X { CALL(int n); };", "class X { CALL(int n) const; };",
+          "class X { CALL(int n) noexcept; };", "class X { CALL(int n) override { } };",
+          "class X { CALL(int n) { } };", "class CALL { CALL(int n) : n_(n) {} int n_; };",
+          "class CALL { CALL(int n) noexcept; };", "class X { TYPE(int) f(int n); };",
+          "class X { CALL(a) CALL(b); };", "class X { CALL(a };", "class X { CALL(a; int n; };",
+          "namespace a { CALL(int) void f(); }", "void f() { CALL(1) return; }",
+          "struct X { int CALL(int n); };"}) {
+        EXPECT_EQ(macros(source), Words{}) << source;
+    }
+}
+
+// doctest and Catch2 name a test by a text, where a function has parameters.
+TEST(PrefixMacros, ATextAmongParametersIsNotShown) {
+    EXPECT_EQ(macros("TEST_CASE(\"a b\") { run(); }"), Words{"\"a b\""});
+    EXPECT_EQ(macros("TEST_CASE(\"a\", \"[b]\") {}"), (Words{"\"a\",", " \"[b]\""}));
+    EXPECT_EQ(macros("TEST_CASE_FIXTURE(ns::Fix, \"a\") {}"), Words{", \"a\""});
+    EXPECT_EQ(macros("TEST_CASE_METHOD(Fix<int, 3>, \"a\", \"[b]\") {}"),
+              (Words{", \"a\"", ", \"[b]\""}));
+    EXPECT_EQ(macros("TEMPLATE_TEST_CASE(\"a\", \"[b]\", int, ns::T<2>) {}"),
+              (Words{"\"a\",", " \"[b]\","}));
+    EXPECT_EQ(macros("TEST_CASE(\"a\" * doctest::skip(true)) {}"),
+              Words{"\"a\" * doctest::skip(true)"});
+    for (
+        const std::string_view source :
+        {"TEST_CASE(\"a b\") { run(); }", "TEST_CASE(\"a\", \"[b]\") {}",
+         "TEST_CASE_FIXTURE(ns::Fix, \"a\") {}", "TEST_CASE_METHOD(Fix<int, 3>, \"a\", \"[b]\") {}",
+         "TEMPLATE_TEST_CASE(\"a\", \"[b]\", int, ns::T<2>) {}",
+         "TEST_CASE(\"a\" * doctest::skip(true)) {}",
+         "SCENARIO(\"a\") { GIVEN(\"b\") { WHEN(\"c\") { run(); } } }",
+         "TEST_CASE(\"a\") {\n  int n = 1;\n  SECTION(\"b\") { run(n); }\n  CHECK(n == 1);\n}\n"}) {
+        EXPECT_TRUE(parses(source)) << source;
+    }
+}
+
+TEST(PrefixMacros, ATextThatIsAnArgumentStays) {
+    for (const std::string_view source :
+         {"void f() { LOG(\"a\"); }", "void f() { CHECK(a, \"b\"); }", "void f() { LOG(\"a\") }",
+          "void f() { if (IS(\"a\")) {} }", "int n = LEN(\"a\");", "TEST(A, B) {}",
+          "void f(const char* s = \"a\") {}", "void f() { log(\"a\"); { } }"}) {
+        EXPECT_EQ(macros(source), Words{}) << source;
+    }
+}
+
 TEST(PrefixMacros, WhatMayBeATypeANameOrAValueStays) {
     for (const std::string_view source : {"DWORD f(int);",
                                           "FILE* f();",

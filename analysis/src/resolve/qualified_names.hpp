@@ -60,7 +60,7 @@ struct Extensions {
     std::vector<SymRef> any;
 };
 
-/// A Ruby reference that includes or inherits a module or class.
+/// A Ruby or Python reference that includes or inherits a module or class.
 struct Inclusion {
     FileId file = 0;
     BaseRow base{};
@@ -80,10 +80,13 @@ public:
     std::span<const SymRef> global_constants(Sid family, Sid name) const;
     /// The extensions called `name`, or null.
     const Extensions* extensions(Sid name) const;
-    /// Those of something called `name`.
-    std::span<const Inclusion> included(Sid name) const;
+    /// Those of something called `name`, by the files of `family`.
+    std::span<const Inclusion> included(Sid family, Sid name) const;
     /// The bases of what is called `name`, in all its bodies (FileRecord::mixed_into).
     std::span<const Inclusion> mixed_into(Sid name) const;
+    /// The methods called `name` that interfaces of a family's files ask for: Go's, whose
+    /// types name no interface they implement.
+    std::span<const SymRef> interface_methods(Sid family, Sid name) const;
     /// `qname` names a namespace and no class.
     bool is_namespace(Sid qname) const;
     /// The files of `family` with a project-wide import of `spec` (C# `global using`),
@@ -94,9 +97,10 @@ private:
     FlatMap<Sid, NameEntries> names_;
     FlatMap<Sid, NameEntries> qnames_;
     FlatMap<Sid, std::vector<FileId>> packages_;
-    FlatMap<std::uint64_t, std::vector<SymRef>> constants_; // family << 32 | name
+    FlatMap<std::uint64_t, std::vector<SymRef>> constants_;         // family << 32 | name
+    FlatMap<std::uint64_t, std::vector<SymRef>> interface_methods_; // family << 32 | name
     FlatMap<Sid, Extensions> extensions_;
-    FlatMap<Sid, std::vector<Inclusion>> included_;
+    FlatMap<std::uint64_t, std::vector<Inclusion>> included_; // family << 32 | name
     FlatMap<Sid, std::vector<Inclusion>> mixed_into_;
     FlatMap<std::uint64_t, std::vector<FileId>> project_usings_; // family << 32 | spec
 };

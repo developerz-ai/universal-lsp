@@ -11,6 +11,7 @@
 #include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
 #include "nested_spans.hpp"
+#include "python_super.hpp"
 #include "refs_rows.hpp"
 
 #include <algorithm>
@@ -270,6 +271,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
                               .global = f.language == "cpp" || f.language == "rust"};
+    // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
+    // member.
+    auto type_syntax = syntax;
+    type_syntax.arrow = syntax.arrow && f.language != "cpp";
     std::ranges::sort(skips_, {}, &Span::begin);
     auto skip = skips_.begin();
     std::uint32_t next_def = 0;
@@ -332,7 +337,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             : kotlin && r.context == RefContext::read && bare_reference(r.name) ? Receiver{}
             : stated ? stated_receiver(r.owner, source_, rust, r.context == RefContext::call)
             : kotlin ? on_value(receiver_before(source_, r.name, syntax))
-                     : receiver_before(source_, r.name, syntax);
+                     : receiver_before(source_, r.name,
+                                       r.context == RefContext::type ? type_syntax : syntax);
         // `N` of Rust's `fn f<const N: usize>()` is read as a value is.
         if ((r.context == RefContext::type || (rust && r.context == RefContext::read)) &&
             receiver.text.empty() && type_parameter(parse::node_text(r.name, source_), r.name)) {
@@ -347,6 +353,15 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto owning = stack.empty() ? Owning{} : name_owning(rows, runs, stack.back(), at);
         const auto around = owning.row;
         const bool super = ruby && std::string_view(ts_node_type(r.name)) == "super";
+        const auto class_around = [&] {
+            const auto cls = std::ranges::find_if(stack.rbegin(), stack.rend(), [&](auto row) {
+                return rows.kept[row]->kind == DefKind::class_;
+            });
+            return cls == stack.rend() ? std::string_view{}
+                                       : parse::node_text(rows.kept[*cls]->name, source_);
+        };
+        const bool past_class = super || (python && receiver.text == "?" &&
+                                          of_python_super(r.name, class_around(), source_));
         if (super && (stack.size() < 2 || rows.kept[around]->kind != DefKind::method ||
                       other_self.innermost(at, ts_node_end_byte(r.name)).value_or(Span{}).begin >
                           rows.ranges[stack[stack.size() - 2]].bytes.begin)) {
@@ -379,10 +394,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
              (parameter_reads_.contains(span) ||
               (hidden_reads_.contains(span) && !tables.contains(receiver.text))));
         const bool unnamed_receiver = hides || type_parameter(receiver.text, r.name);
-        const auto receiver_name = !made.name.empty() ? intern(made.receiver)
-                                   : unnamed_receiver
-                                       ? intern("?" + std::string(receiver.text))
-                                       : intern(super ? std::string_view{"super"} : receiver.text);
+        const auto receiver_name =
+            !made.name.empty() ? intern(made.receiver)
+            : unnamed_receiver ? intern("?" + std::string(receiver.text))
+                               : intern(past_class ? std::string_view{"super"} : receiver.text);
         // Where it is spelled, kept: found again by a search, a long line of
         // calls is read once per call (libc++'s rfind scans from the start).
         const auto receiver_at = unnamed_receiver ? at : spelled;

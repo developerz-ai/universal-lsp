@@ -65,7 +65,7 @@ inline bool append_type(std::string& out, TSNode node, std::string_view source) 
 
 /// Erased parameter spellings. Generic methods can bind type variables with
 /// different bounds, so leave their signatures unproven.
-inline std::string java_static_parameters(TSNode method, std::string_view source) {
+inline std::string java_parameters(TSNode method, std::string_view source) {
     const auto parameters = ts_node_child_by_field_name(method, "parameters", 10);
     if (ts_node_is_null(parameters) || ts_node_has_error(parameters) ||
         !ts_node_is_null(ts_node_child_by_field_name(method, "type_parameters", 15))) {

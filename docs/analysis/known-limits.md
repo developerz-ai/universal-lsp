@@ -24,25 +24,21 @@ the behaviour changes, so that change updates it and this page.
   `ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase`,
   `resolve_csharp_records_test.cpp`.
 
-- **C++: a type a template's parameter defaults to brings in no namespace.** With
-  `template <class V = N::T> struct Box`, a bare `g(b)` on a `Box<> b` looks `g` up in
-  `N` too; here only the arguments a use spells are asked, so a `g` in view that takes
-  the call is taken for the one meant. A value parameter's default brings in none, and
-  that is right. Reading defaults needs the template's own facts at every such call,
-  for a call with a namesake in both places. Pinned:
-  `PinnedADefaultTypeTemplateArgumentAssociatesNoNamespace`.
+- **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
+  view and one in the namespace of `b`'s type has two candidates. So has a call that is given what
+  nobody tells the type of (`g(x.y)`), where another namespace has a `g` that takes as many.
 - **C++: a member that a macro makes is not seen.** Beside gmock's
   `MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize))`, a call of `xsputn`
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is
   the name in the macro itself, which declares the other one: a wrong edge of its own (`:143`).
   Pinned: `PinnedAMemberAMacroMakesIsNotSeen`, `resolve_cpp_overloads_test.cpp`.
-- **C++: a macro in a class body whose arguments are no C++ can close the namespace early.**
-  After `FMT_PRAGMA_CLANG(diagnostic ignored "-Wundefined-inline")` in `fmt`'s `base.h` the
-  parser ends `detail` with the class the line is in, 25 lines before its end, with or
-  without a `;` behind the macro. What is declared there is filed outside, so two calls of
-  `detail::vformat_to` (`format-inl.h:1444`, `format.h:4127`) go to the template in
-  `format.h`, not to the function in `base.h:2389`. It takes the whole file: in a small one
-  the same lines read well, so no test pins it.
+- **C++: a member with a `const` twin is a candidate.** Of `Row& row();` and
+  `const Row& row() const;` the object's own `const` decides, and a type here is kept without
+  it (`extract/cpp_types.hpp`). It is the most frequent reason for a guess in application code:
+  1 802 of 88 286 references of one repository of 90 000 lines, 41 of `fmt`'s 24 004.
+- **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
+  answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
+  namespace.
 - **Java, Kotlin: a field an unindexed base may declare is not seen.**
   `Repo.create()` names the class `Repo` only where no variable `Repo` is in scope.
   Locals, fields, indexed bases and Java static imports are checked
@@ -64,6 +60,34 @@ the behaviour changes, so that change updates it and this page.
   file mixes in (`class C; prepend P; end`, `C.prepend(P)`, `C.extend(P)`) makes both candidates.
 - **Ruby: `::Rec.call`, with the leading `::`, stays a candidate** where `Rec` has a `def self.call`
   and a `def call`; `Rec.call` is certain.
+
+## Bases
+
+- **A member more than 64 classes up is a guess** (`kDeepestBase`, `resolve/asked.hpp`). Each
+  class is asked once however many ways lead to it, so depth costs no work; the number bounds the
+  stack a lookup stands on. Tested: `AChainNobodyWritesEndsInAGuess`,
+  `resolve_deep_bases_test.cpp`.
+
+- **A base that is computed is not seen**: Python's `class A(make_base(B))` and
+  `class A(*bases)`, a mixin applied by a call in JavaScript, `type("A", (B,), {})`. `super().f()`
+  in such a class is a guess; behind another base that is written out, the other's.
+
+## What overrides what
+
+Where no `overrides` edge is made, `impact` of the base's method does not reach the other one, and
+a rename of one does not refuse for it:
+
+- **A method that a class inherits implements no interface.** `class Fake : Base, IPort` with
+  `Step` in Base: Base's `Step` runs for `port.Step()`, and Base names no `IPort`. The same of a Go
+  type that gets a method from an embedded one, a mixin of Scala or a prepended Ruby module.
+- **An object without a class has none**: a Java anonymous class, an object literal in TypeScript,
+  Kotlin's `object : Port { }`, a lambda for an interface of one method.
+- **A Swift type that conforms in an extension in another file** (`extension Fake: Port {}`): only
+  what names the protocol in the type's own file counts.
+- **A C# class or base in `partial` parts, and a type parameter's method** (`Save(T)` and
+  `Save(User)` without `override`) are guesses. Which `T` stands for what is not worked out.
+- **PHP's names in another case** (`function STEP()`), a Go interface among more than 256 that ask
+  for the method, and Dart's `_name` across the files of one library.
 
 ## What has no edge
 
@@ -176,8 +200,7 @@ require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold n
   `Base(int)` and `Base(String)` leads to both: arguments are counted (Java, C#, Kotlin), their
   types are not read. Pinned: `OverloadsOfOneArityStayCandidates`, `resolve_constructors_test.cpp`.
 - **Not followed to the base's constructor**: Scala's `class Sub extends Base(1)`, GDScript's
-  `super(1)`, Python's `super().__init__()` (a guess), and `super(1)` in a class without a name
-  (`return class extends Base { ... }`). A Dart constructor marked `const` is no definition.
+  `super(1)`, and `super(1)` in a class without a name (`return class extends Base { ... }`). A Dart constructor marked `const` is no definition.
 
 ## Kinds of a definition
 
@@ -233,9 +256,10 @@ What a request about one place leaves out. Each answers less, never something wr
   file than the type, and extension functions (`fun Store.size()`). Nothing is
   listed for a receiver whose type Tier 3 does not know and no declaration spells.
   No fact says that Python's `self.repo = ...` makes a field, in a class with no base.
-- **Go's `implementation` and `typeHierarchy` follow what a type names**: an
+- **Go's `implementation` and `typeHierarchy` of a type follow what it names**: an
   embedded struct or interface. A type that satisfies an interface by its methods
-  alone has no edge to it, so an interface nothing embeds answers nothing.
+  alone has no edge to it, so an interface nothing embeds answers nothing. Of a method
+  they answer: it has an edge to the interface's.
 - **A local is renamed only where every use is proven.** Go's `sizes{total: 1}` is
   a member or a map key by the type of `sizes`: where that type is not in the
   workspace, a local `total` in scope there is not renamed, and the refusal names
@@ -290,8 +314,10 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   alias of what is no path (`type P = &'static Kind`) end where they stand.
 - **`#[path]` in an inline module** (`mod a { #[path = "x.rs"] mod b; }`) leads to the file, but the
   file itself does not know whose module it is: its `super` is a guess, and a candidate.
-- **Which `impl` is a trait's** is not told: where a type and a trait it has both have a `load`, a
-  call of it has two candidates, though rustc takes the type's own.
+- **A type's own method and a trait's of the same name** are two candidates where they take `self`
+  differently (`&self` and `self`: which rustc tries first depends on the value), where the type's
+  own is for some of its values (`impl Store<u8>`), under an `#[cfg]` or private to another module.
+  Else the type's own is the answer, as for rustc. A trait implemented for `&Store` is not read.
 - **`extern crate self as app;`** is no syntax the grammar knows: `app::f()` after it finds
   nothing, `crate::f()` does.
 

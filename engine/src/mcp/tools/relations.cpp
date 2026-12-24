@@ -28,6 +28,8 @@ struct Reached {
     indexer::QueryEdge edge;
     /// No route of certain edges reaches it within the depth.
     bool uncertain = false;
+    /// `overrides` goes both ways: this one is overridden, by the one it is reached from.
+    bool base = false;
 };
 
 bool wanted(std::string_view direction, EdgeKind kind) {
@@ -107,6 +109,17 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
     };
     mark(start);
     std::deque<std::pair<std::uint32_t, std::uint32_t>> queue{{start, 0}};
+    if (direction == "tests") { // one of what overrides a method is of what that promises
+        for (const auto& e : indexer::overriders_of(snap, start)) {
+            if (certain_only && !indexer::certain(e)) {
+                guessed.insert(e.node);
+                continue;
+            }
+            mark(e.node);
+            out.push_back({e.node, 1, e, false});
+            queue.emplace_back(e.node, 1);
+        }
+    }
     const bool in = incoming(direction);
     indexer::UsesWalk uses(snap);
     while (!queue.empty()) {
@@ -117,11 +130,13 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         }
         const bool both = direction == "overrides";
         auto edges = in || both ? uses.uses_of(n) : g.entity_out(n);
+        const std::size_t ins = edges.size();
         if (both) {
             const auto outgoing = g.entity_out(n);
             edges.insert(edges.end(), outgoing.begin(), outgoing.end());
         }
-        for (const auto& e : edges) {
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            const auto& e = edges[i];
             if (!wanted(direction, e.kind) || seen[e.node]) {
                 continue;
             }
@@ -130,7 +145,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
                 continue;
             }
             mark(e.node);
-            out.push_back({e.node, d + 1, e, false});
+            out.push_back({e.node, d + 1, e, false, both && i >= ins});
             queue.emplace_back(e.node, d + 1);
         }
     }
@@ -143,8 +158,16 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
     return {std::move(out), unseen.size()};
 }
 
+/// What the line of `r` says it is to the one it is reached from.
+std::string relation(std::string_view direction, const Reached& r) {
+    return direction == "overrides" && !r.base
+               ? "overridden_by"
+               : std::string(analysis::graph::to_string(r.edge.kind));
+}
+
 /// The line `unexplained: …` of `start`, and `summary` with its counts. Empty where the code
-/// has nothing the edges do not say, but beside a `zero`, which is a claim to be checked.
+/// has nothing the edges do not say, but beside a `zero`, which is a claim to be checked. Before
+/// it, why the guesses listed under a zero are some.
 std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::string_view direction,
                              bool zero, std::string& summary) {
     const auto& snap = *env.snap;
@@ -152,7 +175,9 @@ std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::strin
     indexer::NameUses uses;
     if (zero) {
         uses = indexer::unexplained_uses(snap, start, scan);
-        indexer::drop_guessed(snap, start, uses);
+        if (direction != "tests") { // which lists no guess outside them
+            indexer::drop_guessed(snap, start, uses);
+        }
     } else if (auto open = indexer::open_uses(snap, std::span(&start, 1), direction == "callers",
                                               scan, scan.most_parsed);
                !open.empty()) {
@@ -177,7 +202,9 @@ std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::strin
     summary += renamed == 0 ? ""
                             : "; " + std::to_string(renamed) + " import" +
                                   (renamed == 1 ? "" : "s") + " under another name";
-    return "unexplained: " + render::unexplained(snap, uses) + "\n";
+    const auto why = zero ? render::guessed_through(snap, uses) : "";
+    return why + (why.empty() ? "" : "\n") + "unexplained: " + render::unexplained(snap, uses) +
+           "\n";
 }
 
 struct RelationsParams {
@@ -283,8 +310,8 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         const auto v = indexer::view(snap, r.node);
         const std::string line =
             (v.path == current ? "" : "\n" + v.path + "\n") + "  " + std::to_string(r.depth) + " " +
-            std::string(analysis::graph::to_string(r.edge.kind)) + "  " +
-            detail::node_line(snap, r.node) + render::provenance(r.edge) +
+            relation(p.direction, r) + "  " + detail::node_line(snap, r.node) +
+            render::provenance(r.edge) +
             (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") + "\n";
         if (!pg.takes(i, f, line)) {
             break;

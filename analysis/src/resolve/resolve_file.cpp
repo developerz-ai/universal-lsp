@@ -1,10 +1,12 @@
 // One file's references as edges: each looked up, and what it finds kept with how sure it
 // is. Also the edges no reference spells: what contains what, what a test is of, routes.
 #include "analysis/resolve/resolver.hpp"
+#include "constructors.hpp"
 #include "cpp_entities.hpp"
 #include "imports.hpp"
 #include "keyword_args.hpp"
 #include "lookup.hpp"
+#include "overrides.hpp"
 #include "records.hpp"
 #include "synthesize.hpp"
 
@@ -91,6 +93,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     }
     FlatSet<Sid> consulted;
     ws.bases_proven.clear(); // each file consults what they took itself
+    ws.asking = file;
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
     const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o) {
@@ -150,13 +153,14 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             }
             take(facts.refs.enclosing[r], *kind, lookup.resolve(r));
         }
-        for (const auto& [from, runs] : lookup.implied_constructors()) {
+        for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {
                 take(from, EdgeKind::calls, runs);
             }
         }
         synthesize_tests(ws, file, lookup, edges);
         synthesize_routes(file, facts, lookup, edges);
+        Overrides(ws, file, lookup, edges).add();
     } catch (const core::Cancelled&) { // parse::TimeLimit, in a lookup or between two
         rec.over_cap += static_cast<std::uint32_t>(facts.refs.size()) - r;
         cut_short_.push_back(file);

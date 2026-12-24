@@ -59,21 +59,22 @@ What the edges leave open ([mcp.md](mcp.md#what-a-zero-says)). One per symbol of
 no proven edge reaches; in `symbol` and `relations` also one per other symbol whose name the code has
 where no edge says why, or whose files were not all read.
 
-| Field           | Type                | Meaning                                                                                                                                                          |
-| --------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `symbol`        | [symbol](#symbol)   | the one asked about; in `impact`, one no proven dependency reaches                                                                                               |
-| `uses`          | array               | places in the code that spell its name and that no edge explains, a guess neither, at most 20                                                                    |
-| `uses[]`        | [use](#use)         | -                                                                                                                                                                |
-| `aliases`       | array               | imports that give it another name, at most 20                                                                                                                    |
-| `aliases[]`     | [use](#use)         | -                                                                                                                                                                |
-| `strings`       | array               | strings that spell it: a framework may look it up by one                                                                                                         |
-| `strings[]`     | [use](#use)         | -                                                                                                                                                                |
-| `more`          | boolean             | there are more `uses` than listed                                                                                                                                |
-| `complete`      | boolean             | false: the search stopped early, so an empty `uses` says nothing                                                                                                 |
-| `unread_files`  | integer             | the files it did not read, or not to the end: 0 when `complete`                                                                                                  |
-| `guesses`       | array               | where nothing is proven, edges to it that are only guesses, 20 for all the symbols of the answer; empty with `--allow-heuristic`, which has them among its edges |
-| `guesses[]`     | [related](#related) | -                                                                                                                                                                |
-| `total_guesses` | integer             | how many there are                                                                                                                                               |
+| Field                | Type                | Meaning                                                                                                                                                          |
+| -------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `symbol`             | [symbol](#symbol)   | the one asked about; in `impact`, one no proven dependency reaches                                                                                               |
+| `uses`               | array               | places in the code that spell its name and that no edge explains, a guess neither, at most 20                                                                    |
+| `uses[]`             | [use](#use)         | -                                                                                                                                                                |
+| `aliases`            | array               | imports that give it another name, at most 20                                                                                                                    |
+| `aliases[]`          | [use](#use)         | -                                                                                                                                                                |
+| `strings`            | array               | strings that spell it: a framework may look it up by one                                                                                                         |
+| `strings[]`          | [use](#use)         | -                                                                                                                                                                |
+| `through_overridden` | integer             | how many use a method that it overrides, and may run this one; those among the guesses too                                                                       |
+| `more`               | boolean             | there are more `uses` than listed                                                                                                                                |
+| `complete`           | boolean             | false: the search stopped early, so an empty `uses` says nothing                                                                                                 |
+| `unread_files`       | integer             | the files it did not read, or not to the end: 0 when `complete`                                                                                                  |
+| `guesses`            | array               | where nothing is proven, edges to it that are only guesses, 20 for all the symbols of the answer; empty with `--allow-heuristic`, which has them among its edges |
+| `guesses[]`          | [related](#related) | -                                                                                                                                                                |
+| `total_guesses`      | integer             | how many there are                                                                                                                                               |
 
 ### use
 

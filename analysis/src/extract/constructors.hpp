@@ -22,16 +22,10 @@ struct ConstructorCall {
 
 ConstructorCall constructor_call(TSNode name);
 
-/// Defs::static_parameters of the definition at `node`: a Java static method's (`fixed`)
-/// erased ones, else what tells constructors apart. Empty: not told.
-std::string parameters_told(std::string_view language, TSNode node, bool fixed,
-                            std::string_view source);
-
-/// The languages whose facts say it (Defs::static_parameters): a class of theirs may have
-/// several constructors.
-inline bool counts_parameters(std::string_view language) noexcept {
-    return language == "java" || language == "csharp" || language == "kotlin";
-}
+/// How many arguments the constructor at `node` takes, or the enum's constant passes
+/// (FileFacts::arguments_of), where a class may have several constructors: Java, C#, Kotlin.
+/// Empty: not told, or neither.
+std::string arguments_told(std::string_view language, TSNode node);
 
 } // namespace ulsp::analysis::extract::detail
 

@@ -5,6 +5,9 @@
 #include "paths.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <map>
+#include <string_view>
 
 namespace ulsp::analysis::resolve {
 
@@ -20,7 +23,8 @@ const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view l
 /// and whether a Rust module is a file.
 static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     namespace m = extract::modifier;
-    constexpr std::uint32_t read = m::static_ | m::final_ | m::handed | m::inert;
+    constexpr std::uint32_t read =
+        m::static_ | m::final_ | m::handed | m::inert | m::virtual_ | m::abstract_ | m::override_;
     constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported;
     constexpr std::uint32_t out_of_line = 1U << 16U; // past every modifier
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
@@ -39,6 +43,21 @@ static std::uint64_t around(const extract::Defs& defs, std::uint32_t def) {
                             static_cast<std::uint64_t>(defs.visibility[p])) +
                            1U; // one more level is another value, whatever it is
         out = (out ^ level) * fnv_prime;
+    }
+    return out;
+}
+
+/// `Base as B`: what a file calls B its module calls Base. `class C(B)` is built on that.
+static std::multimap<std::string_view, std::string_view>
+renamed_imports(const extract::FileFacts& facts) {
+    std::multimap<std::string_view, std::string_view> out;
+    const auto& im = facts.imports;
+    for (std::size_t k = 0; k < im.exported_names.size(); ++k) {
+        const auto there = facts.str(im.exported_names[k]);
+        const auto here = facts.str(im.bound_names[k]);
+        if (!there.empty() && there != here) {
+            out.emplace(here, there);
+        }
     }
     return out;
 }
@@ -66,13 +85,22 @@ std::vector<Entry> entries(const FileRecord& r) {
             }
         }
     }
+    for (std::uint32_t d = 0; r.language == "go" && d < defs.size(); ++d) {
+        // What an interface asks for: a method more, and a type has not all of them.
+        if (const auto p = defs.parent[d];
+            p != kNone && defs.kind[p] == extract::DefKind::interface) {
+            takes[p] =
+                (takes[p] + std::hash<std::string_view>{}(r.surface().str(defs.name[d]))) * 31U +
+                std::hash<std::string_view>{}(r.surface().parameters_of(d));
+        }
+    }
     const bool cpp = r.language == "cpp";
     const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
         // Which block of a C++ namespace is which, nobody asks (entries_seen).
         const bool block = cpp && defs.kind[d] == extract::DefKind::module;
         out.emplace_back(name, qname, defs.kind[d], r.def_type[d], read_elsewhere(r, d),
                          defs.visibility[d] == extract::Visibility::file,
-                         r.surface().static_parameters(d), defs.visibility[d], r.script, takes[d],
+                         r.surface().called_with(d), defs.visibility[d], r.script, takes[d],
                          (defs.modifiers[d] & extract::modifier::receiver) != 0,
                          r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d));
     };
@@ -132,14 +160,24 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     const auto& defs = r.surface().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     std::vector<std::pair<Sid, std::uint32_t>> exports;
-    if (r.language == "ruby") {
+    if (r.language == "ruby" || r.language == "python") {
         const auto& refs = r.surface().refs;
+        const auto renamed = renamed_imports(r.surface());
         for (std::uint32_t i = 0; i < refs.size(); ++i) {
-            if (refs.context[i] == extract::RefContext::inherit) {
-                r.mixins.emplace_back(ws.strings.intern(r.surface().str(refs.name[i])), BaseRow{i});
-                if (const auto holder = ruby_holder(r.surface(), i); !holder.empty()) {
-                    r.mixed_into.emplace_back(ws.strings.intern(holder), BaseRow{i});
-                }
+            if (refs.context[i] != extract::RefContext::inherit) {
+                continue;
+            }
+            const auto written = r.surface().str(refs.name[i]);
+            r.mixins.emplace_back(ws.strings.intern(written), BaseRow{i});
+            const auto [first, last] = renamed.equal_range(written);
+            for (auto it = first; it != last; ++it) {
+                r.mixins.emplace_back(ws.strings.intern(it->second), BaseRow{i});
+            }
+            if (r.language == "python") {
+                continue; // a class has one body
+            }
+            if (const auto holder = ruby_holder(r.surface(), i); !holder.empty()) {
+                r.mixed_into.emplace_back(ws.strings.intern(holder), BaseRow{i});
             }
         }
     }

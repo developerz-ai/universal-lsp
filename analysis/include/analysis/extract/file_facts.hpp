@@ -49,17 +49,21 @@ struct Defs {
     /// nominal name the file spells, a path through other files' members
     /// (TypeVia::member_path's), or kSelfType; empty when unknown.
     std::vector<StrRef> type;
-    /// Erased Java static method parameters. In Java, C# and Kotlin, of a constructor how
-    /// many arguments it takes (`1-2`, `1-` with no most), of a type the same of the one its
-    /// head declares, of a Java enum's constant how many it passes. Absent for others.
-    std::vector<StrRef> static_parameters;
+    /// What tells a definition from another of its name by how it is called. A method's
+    /// parameter types as spelled, `(int,String)`: Java (erased), C#, Kotlin, Swift with its
+    /// labels, Go with its results behind them. Of a Rust method how it takes `self`, `(&self)`.
+    /// In Java, C# and Kotlin, of a constructor how many arguments it takes (`1-2`, `1-` with no
+    /// most), of a type the same of the one its head declares, of a Java enum's constant how
+    /// many it passes. Empty when that is not plainly said; absent when it is for all.
+    std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
     /// in no block but the function's body; absent when every one is.
     std::vector<Span> block;
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
     /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's
-    /// `#[path]` names (modifier::relocated). Else empty; absent when all are.
+    /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
+    /// of `impl Load for Store`. Else empty; absent when all are.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }
@@ -312,9 +316,21 @@ struct FileFacts {
         return defs.receiver.empty() ? std::string_view{} : str(defs.receiver[def]);
     }
 
-    std::string_view static_parameters(std::uint32_t def) const {
-        return defs.static_parameters.empty() ? std::string_view{}
-                                              : str(defs.static_parameters[def]);
+    /// Defs::parameters of `def`, whichever it says; empty when it is not told.
+    std::string_view called_with(std::uint32_t def) const {
+        return defs.parameters.empty() ? std::string_view{} : str(defs.parameters[def]);
+    }
+
+    /// The types of a method's parameters, in brackets.
+    std::string_view parameters_of(std::uint32_t def) const {
+        const auto said = called_with(def);
+        return said.starts_with('(') ? said : std::string_view{};
+    }
+
+    /// How many arguments a constructor takes, or an enum's constant passes.
+    std::string_view arguments_of(std::uint32_t def) const {
+        const auto said = called_with(def);
+        return said.starts_with('(') ? std::string_view{} : said;
     }
 
     /// The language of what is at byte `at`: its snippet's, or the file's own.

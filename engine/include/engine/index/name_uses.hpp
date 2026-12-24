@@ -80,6 +80,16 @@ struct NameUses {
     /// Strings that spell the name (`"app.tasks.run"`), which a framework may
     /// look it up by. No use by themselves; at most NameScan::limit.
     std::vector<NameUse> quoted;
+    /// The methods it overrides (overridden_by, callers.hpp), as dense nodes, and how many
+    /// definitions and files use those: each may run this one, and none says so.
+    std::vector<std::uint32_t> overridden;
+    std::size_t through = 0;
+    /// Of what is told of the name, what the answer has among its guesses (drop_guessed): there
+    /// are some, and how many of `through`.
+    bool guessed = false;
+    std::size_t through_guessed = 0;
+    /// It is said to override one, and none is here: a library's, which calls it.
+    bool overrides_unseen = false;
     /// Every file that can spell the name was read. False when the deadline
     /// stopped the scan, one file alone took too long to search, or
     /// NameScan::most_parsed was used up: an empty `unexplained` then proves nothing.
@@ -91,9 +101,18 @@ struct NameUses {
     /// All of those were left for NameScan::most_parsed: a scan without it reads them.
     bool left = false;
 
-    /// Nothing in the code uses it that the index does not know of.
-    bool none() const noexcept { return unexplained.empty() && aliases.empty(); }
+    /// Nothing in the code spells it that the index does not know of.
+    bool unnamed() const noexcept { return unexplained.empty() && aliases.empty(); }
+
+    /// Nor may anything run it through a method it overrides, that no guess tells of.
+    bool none() const noexcept {
+        return unnamed() && through == through_guessed && !overrides_unseen;
+    }
 };
+
+/// Fills in what may run `node` by the name of a method it overrides: NameUses::overridden,
+/// through and overrides_unseen.
+void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out);
 
 struct NameScan {
     std::filesystem::path root;
@@ -203,8 +222,9 @@ std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
                                       const NameScan& scan);
 
 /// Leaves out of `node`'s `uses` each place of a guess that the answer lists or counts, so that
-/// none is told twice. Of a guess it does not tell the place stays. For an answer alone: who
-/// writes on the strength of it asks unexplained_uses.
+/// none is told twice, and says so (NameUses::guessed, through_guessed). Of a guess it does not
+/// tell the place stays. For an answer alone: who writes on the strength of it asks
+/// unexplained_uses.
 void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses);
 
 /// Leaves out of `node`'s NameUses::aliases what is no other name: `import createStore from

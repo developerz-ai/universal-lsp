@@ -330,11 +330,13 @@ Constructs.kt:Shape.doubled -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Shape.doubled -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -extends[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -references[resolved]-> Constructs.kt:Square
+Constructs.kt:Square.area -overrides[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Square.area -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.compareTo -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.compareTo -references[resolved]-> Constructs.kt:Square
 Constructs.kt:Square.fits -reads[resolved]-> Constructs.kt:Square.side
 Constructs.kt:Square.fits -references[resolved]-> Constructs.kt:Square
+Constructs.kt:Square.name -overrides[resolved]-> Constructs.kt:Shape.name
 Constructs.kt:Square.plus -calls[resolved]-> Constructs.kt:Square
 Constructs.kt:Square.plus -reads[resolved]-> Constructs.kt:Square.name
 Constructs.kt:Square.plus -reads[resolved]-> Constructs.kt:Square.side

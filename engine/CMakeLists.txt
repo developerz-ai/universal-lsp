@@ -333,6 +333,7 @@ add_library(ulsp_index
     src/index/name_uses.cpp
     src/index/name_verdict.cpp
     src/index/open_uses.cpp
+    src/index/override_uses.cpp
     src/index/path_scope.cpp
     src/index/paths.cpp
     src/index/queries.cpp

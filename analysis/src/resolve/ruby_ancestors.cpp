@@ -310,4 +310,37 @@ Outcome RubyLookup::super_call(SymRef owner, std::string_view name, bool on_clas
     return o; // none: a method of a class that is not here, never any other of the name
 }
 
+std::vector<std::pair<SymRef, bool>> RubyLookup::overridden(SymRef owner, std::string_view name,
+                                                            bool on_class) {
+    std::vector<std::pair<SymRef, bool>> out;
+    if (on_class) {
+        const auto o = super_call(owner, name, true);
+        std::ranges::transform(o.targets, std::back_inserter(out),
+                               [&](SymRef m) { return std::pair(m, o.certain()); });
+        return out;
+    }
+    const auto& order = ancestors(owner);
+    const auto at = std::ranges::find(order, owner, &RubyAncestor::ref);
+    for (auto each = at; each != order.end(); ++each) {
+        if (each == at || !each->known()) {
+            continue;
+        }
+        auto found = lookup_.direct_members(each->ref, name, RefContext::call, false);
+        const bool again = found.empty();
+        if (again) {
+            found = opened_again(each->ref, name, RefContext::call);
+        }
+        std::erase_if(found, [&](SymRef m) { return rec(m.file).is_static(m.def); });
+        // `include M if x`, a body in another file: it may not be there, and what is behind
+        // it is overridden with it or without.
+        const bool sure = !each->maybe && !again;
+        std::ranges::transform(found, std::back_inserter(out),
+                               [&](SymRef m) { return std::pair(m, sure); });
+        if (sure && !found.empty()) {
+            break;
+        }
+    }
+    return out;
+}
+
 } // namespace ulsp::analysis::resolve

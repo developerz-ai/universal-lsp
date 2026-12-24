@@ -47,7 +47,7 @@ ulsp_add_test(analysis_file_facts_golden_test
 
 ulsp_add_test(analysis_file_facts_test
     SOURCES file_facts_test.cpp written_types_test.cpp code_spans_test.cpp injections_test.cpp
-            nested_spans_test.cpp
+            nested_spans_test.cpp signatures_test.cpp
     LINK    ulsp::analysis)
 
 # Ordinary Swift compiler-directive inputs at the scanner's keyword boundary.
@@ -63,7 +63,7 @@ target_compile_definitions(analysis_python_comment_run_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 ulsp_add_test(analysis_bindings_test
-    SOURCES bindings_test.cpp cpp_access_test.cpp
+    SOURCES bindings_test.cpp cpp_access_test.cpp cpp_not_functions_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test
@@ -119,7 +119,9 @@ ulsp_add_test(analysis_resolve_test
     SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
             resolve_cpp_using_test.cpp resolve_cpp_using_extra_test.cpp resolve_cpp_lookup_test.cpp
             resolve_cpp_overloads_test.cpp resolve_cpp_entity_test.cpp
-            resolve_cpp_class_names_test.cpp
+            resolve_cpp_class_names_test.cpp resolve_cpp_classes_test.cpp
+            resolve_cpp_opened_test.cpp resolve_cpp_heads_test.cpp
+            resolve_cpp_aliases_test.cpp resolve_cpp_associated_test.cpp
             resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
             resolve_cpp_includes_test.cpp resolve_cpp_scopes_test.cpp resolve_inheritance_test.cpp
             resolve_c_uses_test.cpp resolve_c_receivers_test.cpp resolve_c_doubt_test.cpp
@@ -134,7 +136,9 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_constants_test.cpp resolve_ruby_sides_test.cpp
-            resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
+            resolve_inherited_test.cpp
+            resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
+            resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
             resolve_swift_values_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
@@ -267,6 +271,7 @@ ulsp_add_test(analysis_hostile_text_test
 ulsp_add_test(analysis_robustness_test
     LISTED_CASES
     SOURCES robustness_test.cpp scope_walks_test.cpp time_limit_test.cpp project_config_test.cpp
+            resolve_deep_bases_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;
 # a leading run of siblings is read off the tree, not matched: same matches;
@@ -362,7 +367,8 @@ if(ULSP_COUNT_STEPS)
         src/resolve/cpp_lookup.cpp src/resolve/cpp_macros.cpp src/resolve/cpp_names.cpp
         src/resolve/cpp_overloads.cpp src/resolve/cpp_receivers.cpp src/resolve/imports.cpp
         src/resolve/invalidation.cpp src/resolve/lookup.cpp
-        src/resolve/proven_bases.cpp src/resolve/qualified_names.cpp
+        src/resolve/go_interfaces.cpp src/resolve/override_rules.cpp src/resolve/overrides.cpp
+        src/resolve/proven_bases.cpp src/resolve/python_super.cpp src/resolve/qualified_names.cpp
         src/resolve/receiver_members.cpp src/resolve/receivers.cpp
         src/resolve/resolve_file.cpp src/resolve/resolver.cpp
         src/resolve/rust_layout.cpp src/resolve/rust_modules.cpp src/resolve/rust_moved.cpp

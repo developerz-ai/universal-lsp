@@ -84,8 +84,8 @@ def module shop @10:1-159:2 name@10:11-10:15 sig="namespace shop"
     def method shop::Shape::Shape @39:5-39:23 name@39:5-39:10 vis=public sig="Shape() = default;"
     def method shop::Shape::Shape#1 @41:5-41:60 name@41:14-41:19 vis=public sig="explicit Shape(string name) : name_(std::move(name))"
     def method shop::Shape::Shape#2 @44:5-44:34 name@44:5-44:10 vis=public sig="Shape(const Shape&) = delete;"
-    def method shop::Shape::area @46:20-46:32 name@46:20-46:24 vis=public sig="area() const"
-    def method shop::Shape::scale @47:18-47:38 name@47:18-47:23 vis=public sig="scale(double factor)"
+    def method shop::Shape::area @46:20-46:32 name@46:20-46:24 vis=public mods=virtual sig="area() const"
+    def method shop::Shape::scale @47:18-47:38 name@47:18-47:23 vis=public mods=virtual sig="scale(double factor)"
     def method shop::Shape::name @49:5-49:58 name@49:19-49:23 vis=public mods=const type=string sig="const string& name() const noexcept"
     def method shop::Shape::count @51:5-51:42 name@51:16-51:21 vis=public mods=static sig="static int count()"
     def struct shop::Shape::Options @57:5-59:6 name@57:12-57:19 vis=public sig="struct Options"
@@ -99,8 +99,8 @@ def module shop @10:1-159:2 name@10:11-10:15 sig="namespace shop"
     def field shop::Shape::cache_ @68:5-68:31 name@68:20-68:26 vis=private sig="mutable double cache_ = 0;"
   def class shop::Square @71:1-83:2 name@71:7-71:13 sig="class Square final : public Shape, private Point"
     def method shop::Square::Square @75:5-75:58 name@75:5-75:11 vis=public sig="Square(double side) : Shape(\"square\"), side_(side)"
-    def method shop::Square::area @77:5-77:59 name@77:12-77:16 vis=public sig="double area() const override"
-    def method shop::Square::scale @79:10-79:39 name@79:10-79:15 vis=public sig="scale(double factor) override"
+    def method shop::Square::area @77:5-77:59 name@77:12-77:16 vis=public mods=override sig="double area() const override"
+    def method shop::Square::scale @79:10-79:39 name@79:10-79:15 vis=public mods=override sig="scale(double factor) override"
     def field shop::Square::side_ @82:5-82:18 name@82:12-82:17 vis=private sig="double side_;"
   def class shop::Stack @86:1-96:2 name@86:7-86:12 sig="class Stack"
     def method shop::Stack::push @88:5-88:61 name@88:10-88:14 vis=public sig="void push(T item)"
@@ -271,8 +271,10 @@ constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Point
 constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Square -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Square::Square -writes[resolved]-> constructs.cpp:shop::Square::side_
+constructs.cpp:shop::Square::area -overrides[resolved]-> constructs.cpp:shop::Shape::area
 constructs.cpp:shop::Square::area -reads[resolved]-> constructs.cpp:shop::Square::side_
 constructs.cpp:shop::Square::scale -defines[resolved]-> constructs.cpp:shop::Square::scale
+constructs.cpp:shop::Square::scale -overrides[resolved]-> constructs.cpp:shop::Shape::scale
 constructs.cpp:shop::Square::scale -writes[resolved]-> constructs.cpp:shop::Square::side_
 constructs.cpp:shop::Stack::push -reads[resolved]-> constructs.cpp:shop::Stack::items_
 constructs.cpp:shop::Stack<T, N>::pop -reads[resolved]-> constructs.cpp:shop::Stack::items_

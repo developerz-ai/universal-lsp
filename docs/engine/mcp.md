@@ -209,7 +209,7 @@ The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: tru
 preview and apply print the same diff; every call writes one `audit` line to the
 cache directory's log (`tool=… target=… apply=… result=…`).
 
-A C or C++ function declared in a header and defined once is one symbol to
+A C or C++ function, or a C++ class, declared in a header and defined once is one symbol to
 `relations`, `impact`, `explore`, `path`, `trace_to_symbols` and `rename`
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
 either handle lists every caller, each once. `path` shows the step from the
@@ -264,6 +264,14 @@ names. A constructor (`__init__`, `initialize`, `constructor`, `Till.Till`: the 
 says which, `receivers.constructors`) therefore has the callers of its class, whichever of
 its overloads each of them runs, and those of every subclass that declares none of its own.
 
+A method that overrides or implements another (an `overrides` edge, [analysis](../analysis/README.md#what-overrides-what))
+has the callers of that one too, as guesses: `port.step()` names the interface's method and may
+run any that implements it. They are uncertain: listed where nothing is proven, with that as the
+reason, else counted, and followed with `allow_heuristic`.
+The other way round the edge is certain: `impact` of `Port.step` reaches `Fake.step` and who
+calls that, and `impact` of `Fake.step` says `overrides Port.step (…): a call of that may run
+this one`. `relations` with `overrides` lists both, `overrides` and `overridden_by`.
+
 ### What a zero says
 
 An edge is a use the index recorded and resolved. "0 callers" is therefore a claim about
@@ -281,6 +289,8 @@ unexplained: none found in the indexed files
 unexplained: none, but 1 string spells the name: app/conf.py:1
 unexplained: unknown, the deadline stopped the search for the name: 312 files were not read
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
+unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
+unexplained: it overrides a method that is not indexed, and may be called through that
 ```
 
 Asked again in the session, the search goes on where the deadline stopped it: the files judged
@@ -313,9 +323,11 @@ uncertain (1, none proven):
 unexplained: 1 use of the name: app/b.py:9
 ```
 
-`relations` pages them as its list, one hop away, unless `allow_heuristic` asks for more. Beside
-a proven caller they are a number. A guess that is no call (`on(x.fetch)`) is no caller either:
-`relations` and `explore` say `+1 uncertain other use`, and `references` lists it.
+The last line is about what is not listed: when it finds nothing it says `unexplained: no other
+use found in the indexed files`. `relations` pages the guesses as its list, one hop away, unless
+`allow_heuristic` asks for more. Beside a proven caller they are a number. A guess that is no call
+(`on(x.fetch)`) is no caller either: `relations` and `explore` say `+1 uncertain other use`, and
+`references` lists it.
 
 Every answer has one order: what is proven, what may be, what no edge explains; and each place
 once: one with a guessed edge is not unexplained. A list ends early enough to leave room for the

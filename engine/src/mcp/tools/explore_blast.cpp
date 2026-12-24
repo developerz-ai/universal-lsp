@@ -81,7 +81,9 @@ std::string blast_line(const IndexSnapshot& snap, Row row, const Callers& caller
                (callers.nodes.size() == 1 ? " caller in " : " callers in ") +
                backticked(callers.files, caller_files_shown);
         if (callers.uncertain != 0) {
-            out += " (" + std::to_string(callers.uncertain) + " uncertain)";
+            const auto why = render::guessed_through(snap, uses);
+            out += " (" + std::to_string(callers.uncertain) + " uncertain" +
+                   (why.empty() ? "" : "; ") + why + ")";
         }
         if (!uses.none() || !uses.complete) { // one caller proven says nothing of the others
             out += "; unexplained: " + render::unexplained(snap, uses, caller_files_shown);

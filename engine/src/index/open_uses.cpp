@@ -61,27 +61,44 @@ bool claims_zero(const IndexSnapshot& snap, std::uint32_t node, bool calls_only)
 } // namespace
 
 void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses) {
-    if (uses.unexplained.empty()) {
-        return;
+    if (snap.graph().ref(node).row == kNoIndex) {
+        return; // a file has no name to look for
     }
+    const auto& g = snap.graph();
     std::set<std::uint32_t> open;
     for (const NameUse& use : uses.unexplained) {
         open.insert(use.file);
     }
-    const auto name = snap.symbols().name(snap.graph().ref(node).row);
+    const auto name = snap.symbols().name(g.ref(node).row);
     const ProvenUses proven = proven_uses(snap, node);
-    std::vector<ReferenceSite> guessed;
+    std::set<std::uint32_t> told; // who uses it, proven or a guess
+    std::vector<ReferenceSite> sites;
     for (const QueryEdge& e : uses_of(snap, node)) {
-        if (e.node != node && told_as_guess(proven, e) &&
-            open.contains(snap.graph().ref(e.node).file)) {
-            sites_in_source(snap, e.node, name, false, guessed);
+        const bool guess = told_as_guess(proven, e);
+        if (e.node == node || !is_dependency(e.kind) || (!guess && !certain(e))) {
+            continue;
+        }
+        told.insert(e.node);
+        uses.guessed = uses.guessed || guess;
+        if (guess && open.contains(g.ref(e.node).file)) {
+            sites_in_source(snap, e.node, name, false, sites);
         }
     }
     std::erase_if(uses.unexplained, [&](const NameUse& use) {
-        return std::ranges::any_of(guessed, [&](const ReferenceSite& site) {
+        return std::ranges::any_of(sites, [&](const ReferenceSite& site) {
             return site.file == use.file && site.begin <= use.begin && use.begin < site.end;
         });
     });
+    std::set<std::uint32_t> left;
+    for (const auto base : uses.overridden) {
+        for (const QueryEdge& e : g.entity_in(base)) {
+            if (is_dependency(e.kind) && g.canonical(e.node) != g.canonical(node) &&
+                !told.contains(e.node)) {
+                left.insert(e.node);
+            }
+        }
+    }
+    uses.through_guessed = uses.through - left.size();
 }
 
 void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases) {

@@ -51,7 +51,7 @@ FileFacts sample_facts() {
     f.defs.parent = {kNone, 0};
     f.defs.ordinal = {2, 0};
     f.defs.type = {label, {}};
-    f.defs.static_parameters = {label, {}};
+    f.defs.parameters = {label, {}};
     f.defs.block = {scope, {}};
     f.defs.receiver = {label, {}};
 

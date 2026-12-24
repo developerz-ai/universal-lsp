@@ -20,6 +20,8 @@ namespace {
 namespace shape = extract::cpp_shape;
 
 struct Row {
+    /// Of a class or an enum, declared any number of times too.
+    bool type;
     /// kUnknownParameters when an `#if` or a C `f()` leaves them open.
     std::uint32_t parameters;
     std::uint8_t shape;
@@ -30,6 +32,7 @@ struct Key {
     /// The file it is internal to.
     FileId file;
     bool local;
+    bool type;
     std::uint32_t parameters;
 
     auto operator<=>(const Key&) const = default;
@@ -48,26 +51,42 @@ bool linked(DefKind kind) {
     return extract::callable(kind) || kind == DefKind::variable || kind == DefKind::constant;
 }
 
+/// `class X;` in one place, `class X {` in another. An alias is never the half of anything.
+bool tagged(DefKind kind) {
+    return extract::names_type(kind) && kind != DefKind::type;
+}
+
+/// `class X {`, and a concept, which has no other form.
+bool written_out(const extract::FileFacts& facts, std::uint32_t def) {
+    return cpp_has_body(facts, def) || facts.defs.kind[def] == DefKind::interface;
+}
+
 /// Empty when the file's syntax does not say.
 std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
-    const auto& arity = ws.records[ref.file].surface().cpp->arity;
+    const auto& facts = ws.records[ref.file].surface();
+    if (tagged(facts.defs.kind[ref.def])) {
+        return Row{.type = true,
+                   .parameters = extract::kUnknownParameters + 1,
+                   .shape = written_out(facts, ref.def) ? shape::body : std::uint8_t{0}};
+    }
+    const auto& arity = facts.cpp->arity;
     const auto at = std::ranges::lower_bound(arity.function, ref.def);
     if (at == arity.function.end() || *at != ref.def) {
         return std::nullopt;
     }
     const auto i = static_cast<std::size_t>(at - arity.function.begin());
-    return Row{arity.parameters[i], arity.shape[i]};
+    return Row{.type = false, .parameters = arity.parameters[i], .shape = arity.shape[i]};
 }
 
 } // namespace
 
-/// The C/C++ functions or variables of one qualified name: its rows read once, grouped.
+/// The C/C++ functions, variables or types of one qualified name: its rows read once, grouped.
 class CppFunctions {
 public:
     CppFunctions(const Workspace& ws, SymRef any) : ws_(ws) {
         const auto& record = ws.records[any.file];
         for (const auto& e : ws.names.by_qname(record.def_qname[any.def])) {
-            if (e.family != record.family || !e.global || !linked(e.kind)) {
+            if (e.family != record.family || !e.global || !(linked(e.kind) || tagged(e.kind))) {
                 continue;
             }
             const auto row = row_of(ws, e.ref);
@@ -77,7 +96,8 @@ public:
                 open_in_.insert(e.ref.file);
             } else if (row->parameters != extract::kUnknownParameters) {
                 members_.push_back({key(*row, e.ref, e.file_local), !body, e.ref});
-                in_file_.push_back({{e.ref.file, e.file_local, row->parameters}, !body, e.ref});
+                in_file_.push_back(
+                    {{e.ref.file, e.file_local, row->type, row->parameters}, !body, e.ref});
             }
         }
         const auto grouped = [](const Member& m) { return std::tuple{m.key, m.declared}; };
@@ -103,7 +123,18 @@ public:
         // one of them both declares and defines is still one function there.
         return open_in_.contains(ref.file)
                    ? std::span<const Member>{}
-                   : defined_once(in_file_, {ref.file, local, row->parameters});
+                   : defined_once(in_file_, {ref.file, local, row->type, row->parameters});
+    }
+
+    /// The types written out that `ref` sees, by whatever file.
+    std::vector<SymRef> written(SymRef ref) const {
+        std::vector<SymRef> out;
+        for (const auto& m : members_) {
+            if (m.key.type && !m.declared && (m.key.file == anywhere || m.key.file == ref.file)) {
+                out.push_back(m.ref);
+            }
+        }
+        return out;
     }
 
 private:
@@ -121,7 +152,7 @@ private:
 
     static Key key(Row row, SymRef ref, bool local) {
         const bool internal = (row.shape & shape::internal) != 0;
-        return {local || internal ? ref.file : anywhere, local, row.parameters};
+        return {local || internal ? ref.file : anywhere, local, row.type, row.parameters};
     }
 
     const Workspace& ws_;
@@ -149,9 +180,16 @@ const CppFunctions& functions_of(Workspace& ws, SymRef any) {
 } // namespace
 
 void merge_cpp_entities(Workspace& ws, FileId root, std::vector<SymRef>& targets) {
-    // Used above its definition, a function is shown by a header: it is this file's own.
+    // Used above its definition, a function is shown by a header: it is this file's own. And
+    // whoever names a class means the one that is written out, wherever that is.
     for (auto& t : targets) {
-        if (t.file != root && linked(ws.records[t.file].surface().defs.kind[t.def])) {
+        const auto& facts = ws.records[t.file].surface();
+        const auto kind = facts.defs.kind[t.def];
+        if (tagged(kind)) {
+            const auto type =
+                written_out(facts, t.def) ? std::span<const Member>{} : functions_of(ws, t).of(t);
+            t = type.empty() ? t : type[0].ref;
+        } else if (t.file != root && linked(kind)) {
             const auto function = functions_of(ws, t).of(t);
             t = !function.empty() && function[0].ref.file == root ? function[0].ref : t;
         }
@@ -170,6 +208,13 @@ void merge_cpp_entities(Workspace& ws, FileId root, std::vector<SymRef>& targets
         const auto function = functions_of(ws, t).of(t);
         return !function.empty() && !kept.emplace(function[0].ref.file, function[0].ref.def).second;
     });
+}
+
+std::vector<SymRef> cpp_written_out(Workspace& ws, SymRef declared) {
+    const auto& facts = ws.records[declared.file].surface();
+    return tagged(facts.defs.kind[declared.def]) && !written_out(facts, declared.def)
+               ? functions_of(ws, declared).written(declared)
+               : std::vector<SymRef>{};
 }
 
 bool Lookup::cpp_entities(std::vector<SymRef>& targets) {
@@ -194,16 +239,12 @@ bool Lookup::cpp_entities(std::vector<SymRef>& targets) {
 void cpp_definition_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
                           std::vector<ResolvedEdge>& out) {
     const auto& record = ws.records[file];
-    const auto& arity = record.surface().cpp->arity;
-    for (std::size_t i = 0; i < arity.function.size(); ++i) {
-        const SymRef self{file, arity.function[i]};
-        if ((arity.shape[i] & shape::body) == 0) {
-            continue;
-        }
+    const auto& facts = record.surface();
+    const auto declared = [&](SymRef self) {
         const auto name = record.def_qname[self.def];
         consulted.insert(name);
         if (ws.names.by_qname(name).size() < 2) {
-            continue;
+            return;
         }
         for (const auto& m : functions_of(ws, self).of(self)) {
             if (m.ref != self) {
@@ -213,6 +254,17 @@ void cpp_definition_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
                                .provenance = graph::Provenance::resolved,
                                .candidates = 0});
             }
+        }
+    };
+    const auto& arity = facts.cpp->arity;
+    for (std::size_t i = 0; i < arity.function.size(); ++i) {
+        if ((arity.shape[i] & shape::body) != 0) {
+            declared({file, arity.function[i]});
+        }
+    }
+    for (std::uint32_t d = 0; record.language == "cpp" && d < facts.defs.size(); ++d) {
+        if (tagged(facts.defs.kind[d]) && cpp_has_body(facts, d) && !nested_in_body(facts, d)) {
+            declared({file, d});
         }
     }
 }

@@ -81,6 +81,26 @@ TEST_F(CliAffectedWhole, AnInterfaceOfALibraryRunsItsMethod) {
                  "src/test/java/shop/PoolTest.java\n");
 }
 
+// In Go nothing says which types an interface is of. Its method changes along with theirs, and
+// who calls the interface's runs them.
+TEST_F(CliAffectedWhole, AnOverriddenMethodAndWhatOverridesItAreReachedFromEachOther) {
+    const Files files{
+        {"go.mod", "module m\n"},
+        {"move/mover.go", "package move\n\ntype Mover interface {\n\tMove(n int)\n}\n"},
+        {"move/drive.go", "package move\n\nfunc Drive(m Mover) {\n\tm.Move(1)\n}\n"},
+        {"move/robot.go", "package move\n\ntype Robot struct{}\n\nfunc (r Robot) Move(n int) {}\n"},
+        {"move/drive_test.go", "package move\n\nimport \"testing\"\n\n"
+                               "func TestDrive(t *testing.T) {\n\tDrive(nil)\n}\n"},
+        {"move/robot_test.go", "package move\n\nimport \"testing\"\n\n"
+                               "func TestRobot(t *testing.T) {\n\tRobot{}.Move(1)\n}\n"},
+        {"count/count.go", "package count\n\nfunc Count() int {\n\treturn 1\n}\n"},
+        {"count/count_test.go", "package count\n\nimport \"testing\"\n\n"
+                                "func TestCount(t *testing.T) {\n\tCount()\n}\n"}};
+    const std::string both = "move/drive_test.go\nmove/robot_test.go\n";
+    EXPECT_EQ(affected(files, "move/mover.go").out, both);
+    EXPECT_EQ(affected(files, "move/robot.go").out, both);
+}
+
 // A call past the candidates one reference may have is no edge, however far from the change.
 TEST_F(CliAffectedWhole, ANameNoEdgeExplainsIsFollowedFromEveryHop) {
     Files files = python("pkg/all.py", "def serve_all():\n    return leaf()\n");

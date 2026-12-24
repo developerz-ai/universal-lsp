@@ -2,7 +2,8 @@
 // (`ulsp affected`). A pipeline runs these tests and no other, so what may be missing from
 // the list is told, never left to be found out.
 //
-// A route from the change to a test is an edge, certain or guessed, or one of these, where
+// It starts at the change and at what overrides a changed method. A route from there to a test
+// is an edge, certain or guessed, a call of a method that one overrides, or one of these, where
 // no edge can say it:
 //   - a place that spells the name of what was reached, and that nothing explains
 //     (engine/index/name_uses.hpp);

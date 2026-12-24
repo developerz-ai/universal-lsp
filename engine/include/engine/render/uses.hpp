@@ -14,6 +14,15 @@
 //   unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the
 //     name: 312 files were not read
 //
+// A method that overrides another may run where that one is called, so its zero is no "none":
+//
+//   unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
+//   unexplained: it overrides a method that is not indexed, and may be called through that
+//
+// The line is about what the answer does not list as a guess: beside guesses it says
+//
+//   unexplained: no other use found in the indexed files
+//
 // An answer about more than the zero (`explore`) parses a few files for it and leaves the rest:
 //
 //   unexplained: unknown, 12 files that may use the name were not read: `relations` reads all
@@ -33,6 +42,7 @@
 #include "engine/render/answers.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,6 +55,14 @@ inline constexpr std::size_t uses_shown = 5;
 /// The words after `unexplained: `, at most `shown` places named.
 std::string unexplained(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses,
                         std::size_t shown = uses_shown);
+
+/// `  overrides Port.step (src/port.ts:3): a call of that may run this one`, a line; "" for a
+/// method that overrides none.
+std::string overrides(const indexer::IndexSnapshot& snap, std::uint32_t node);
+
+/// `4 users of Port.step (src/port.ts:3), which it overrides, may call it`: why the guesses an
+/// answer tells of are some (indexer::NameUses::through_guessed); "" when that is not why.
+std::string guessed_through(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses);
 
 /// The line of an answer that did not look for the uses of `names` changed names, `other` than
 /// those it tells of; empty for none. `impact` answers in the time of a few reads of the index,
@@ -85,13 +103,16 @@ struct OpenStyle {
 ///   - calls_candidate function guess (pkg/a.py:12) #1f0c2a (candidate 1 of 2)
 ///   - +1 more
 ///   unexplained: 1 use of the name: app/b.py:9
+///
+/// Of a method that overrides another the first line says why: `uncertain (4, none proven; 4 users
+/// of Port.step (src/port.ts:3), which it overrides, may call it):`.
 std::string open_lines(const indexer::IndexSnapshot& snap, const indexer::Unproven& open,
                        const OpenStyle& style);
 
 /// The CLI's part: open_lines() per symbol under `answer`, which name it when there are
 /// several, and `data.unexplained_uses`: [{symbol, uses: [{path,
-/// line, code}], aliases: […], strings: […], more, complete, unread_files, guesses: [an edge
-/// as in `relations`], total_guesses}].
+/// line, code}], aliases: […], strings: […], through_overridden, more, complete, unread_files,
+/// guesses: [an edge as in `relations`], total_guesses}].
 void add_unexplained(Rendered& answer, const indexer::IndexSnapshot& snap,
                      const std::vector<indexer::Unproven>& open, JsonOut out);
 

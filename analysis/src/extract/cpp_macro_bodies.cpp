@@ -210,6 +210,7 @@ public:
             }
         }
         makes();
+        spaces();
         return std::move(out_);
     }
 
@@ -293,6 +294,36 @@ private:
                     out_.handed.push_back({static_cast<std::uint8_t>(k), to.callee, to.index});
                 }
             }
+        }
+    }
+
+    /// MacroBody::opens and closes.
+    void spaces() {
+        const auto braces = [&](Text b) { return std::ranges::count(tokens_, b, &Token::text); };
+        const auto left = braces("{") - braces("}");
+        out_.closes = left < 0;
+        for (std::size_t i = 0; left > 0;) {
+            const bool transparent = text(i) == "inline";
+            i += transparent ? 1U : 0U;
+            if (text(i) != "namespace" || (transparent && out_.opens.empty())) {
+                return;
+            }
+            const auto had = out_.opens.size();
+            do { // `namespace lib::inline v1`
+                i += text(i + 1) == "inline" ? 2U : 1U;
+                if (i >= tokens_.size() || !tokens_[i].name || reserved(text(i)) ||
+                    parameter(text(i))) {
+                    out_.opens.resize(had);
+                    return;
+                }
+                out_.opens.push_back(text(i));
+                ++i;
+            } while (text(i) == "::");
+            if (text(i) != "{") { // `namespace JOIN(lib, 1) {`, `namespace a = b;`
+                out_.opens.resize(had);
+                return;
+            }
+            ++i;
         }
     }
 

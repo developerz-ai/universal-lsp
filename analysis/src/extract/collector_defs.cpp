@@ -15,6 +15,7 @@
 #include "ruby_functions.hpp"
 #include "rust_attributes.hpp"
 #include "rust_macro_items.hpp"
+#include "signatures.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -149,7 +150,7 @@ static void with_macros(Range& at, std::span<const parse::MacroSpan> macros,
             return; // nearly always, at once: the macro may be the whole file away
         }
         const auto lines = std::ranges::count(between, '\n');
-        if (lines > 1) {
+        if (lines > (macro.kind == parse::MacroSpan::Kind::word ? 1 : 0)) {
             return;
         }
         const auto line = source.substr(0, macro.begin).rfind('\n');
@@ -357,6 +358,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         auto head = head_attributes(d.node, d.name, source_, *d.rules);
         if (f.language == "cpp" && parent != kNone && owns_members(defs.kind[parent])) {
             head.visibility = access.of(d.node);
+            if (kind == DefKind::method) {
+                head.modifiers |= cpp_virtual(d.node, source_);
+            }
         }
         if (f.language == "ruby") {
             if (d.kind == DefKind::module) {
@@ -447,21 +451,20 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::receiver);
             }
-            defs.receiver.push_back(moved ? intern(*moved)
-                                    : ts_node_is_null(d.receiver)
-                                        ? StrRef{}
-                                        : intern(parse::node_text(d.receiver, source_)));
+            defs.receiver.push_back(
+                moved ? intern(*moved)
+                      : intern(receiver_of(f.language, d.node, d.receiver, source_)));
             const auto outer = parent == kNone ? TSNode{} : rows.def_nodes[parent];
             defs.block.push_back(f.language == "rust" ? rust_item_block(d.node, outer)
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : Span{});
-            if (counts_parameters(f.language)) {
-                const bool fixed =
-                    d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0;
-                const auto told = parameters_told(f.language, d.node, fixed, source_);
-                defs.static_parameters.push_back(told.empty() ? StrRef{} : intern(told));
+            auto called = kind == DefKind::method ? parameters_of(f.language, d.node, source_)
+                                                  : std::string{};
+            if (called.empty()) {
+                called = arguments_told(f.language, d.node);
             }
+            defs.parameters.push_back(intern(called));
         };
         const auto first = static_cast<std::uint32_t>(defs.size());
         if (unnamed[i]) {

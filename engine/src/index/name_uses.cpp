@@ -258,6 +258,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         if (row == kNoIndex) {
             continue;
         }
+        through_bases(snap, nodes[i], out[i]);
         if (scan.expired && scan.expired()) {
             out[i].complete = false; // nothing was looked for
             out[i].unread = files_of(speech(snap.symbols().language(row)));

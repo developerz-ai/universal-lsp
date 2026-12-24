@@ -131,6 +131,12 @@ public:
     /// An `#if` around `offset` that does not hold `at` too decides whether it is read.
     bool conditional(FileId file, std::uint32_t offset, std::uint32_t at) const;
 
+    /// An alias in this unit gives a namespace the name.
+    bool names_space(Sid name) const;
+
+    /// `path` leads to `target` at `site`, and to nothing else.
+    bool leads_to(std::string_view path, SymRef target, Site site);
+
     /// `std` means the standard library's namespace at `site`, not one of its own.
     bool standard(Site site) { return standard(from(site)); }
 
@@ -166,6 +172,9 @@ private:
     struct Scope {
         std::string space;
         std::vector<SymRef> type;
+        /// `#LIB_BEGIN` for a namespace a macro opens: what is in it is filed as if in none,
+        /// so of `space` only what stands behind that macro is meant (cpp_opened.cpp).
+        std::optional<Sid> opener;
 
         friend bool operator==(const Scope&, const Scope&) = default;
     };
@@ -179,6 +188,8 @@ private:
 
         void add(Scope scope);
         void add(Scopes other);
+        /// Two scopes a name may mean; one namespace, written out and by a macro, is not two.
+        bool several() const;
     };
 
     /// A namespace to search.
@@ -221,12 +232,6 @@ private:
     /// `qualified`: not beyond one that has it.
     CppFound in_namespaces(std::vector<Nominated> spaces, Spaces seen, std::string_view name,
                            extract::RefContext context, const From& at, bool qualified);
-    void associated(CppFound& found, std::uint32_t call, std::string_view name, const From& at);
-    /// The functions `name` of every namespace, as far as `at` has read them.
-    std::vector<SymRef> in_some_namespace(std::string_view name, const From& at) const;
-    /// `asked`: the (class, depth)s asked before.
-    void associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown, int depth,
-                           std::set<std::tuple<FileId, std::uint32_t, int>>& asked);
     std::optional<SymRef> class_named(const std::string& qualified, const From& at) const;
 
     // cpp_declarations.cpp
@@ -253,6 +258,58 @@ private:
     std::optional<From> read_from(const CppName& entry, const From& at) const;
     extract::CppScope scope_kind(const CppName& entry) const;
     void add_target(CppFound& found, SymRef target, const From& at) const;
+
+    // cpp_aliases.cpp
+    /// The type an alias stands for, as written, and where it is.
+    struct Spelled {
+        std::string_view type;
+        From at;
+    };
+
+    /// Empty when `alias` is none, or not told.
+    std::optional<Spelled> spelled(SymRef alias, const From& at) const;
+    /// `name` in a class or an enum, or in the one an alias `type` stands for.
+    CppFound in_type(SymRef type, std::string_view name, extract::RefContext context,
+                     const From& at);
+
+    // cpp_associated.cpp
+    /// The namespaces the arguments of a call associate.
+    struct Associated {
+        std::vector<std::string> spaces;
+        /// An argument's type, or a base of it, is not told.
+        bool unknown = false;
+        /// It is one of these files', or nobody knows whose.
+        bool open = false;
+        /// The (class, depth)s asked before.
+        std::set<std::tuple<FileId, std::uint32_t, int>> asked;
+        /// The aliases, and the templates with how many arguments they are given.
+        std::set<std::tuple<FileId, std::uint32_t, std::uint32_t>> read;
+    };
+
+    /// Argument-dependent lookup of `name`, called by reference `call`.
+    void associated(CppFound& found, std::uint32_t call, std::string_view name, const From& at);
+    void associate(std::string_view type, const From& at, Associated& out);
+    /// What the parameters of the template `cls` default to that `given` arguments leave out.
+    void associate_defaults(SymRef cls, std::uint32_t given, const From& at, Associated& out);
+    void associate_class(SymRef type, int depth, Associated& out);
+    /// The functions `name` outside classes that take what the call passes, as far as `at` has
+    /// read them. Empty when the name has too many definitions to look at.
+    std::optional<std::vector<SymRef>> free_functions(std::string_view name, const From& at) const;
+
+    // cpp_opened.cpp
+    /// `name` in `scope`, a namespace or a class.
+    CppFound in_scope(const Scope& scope, std::string_view name, extract::RefContext context,
+                      const From& at);
+    /// Of `scopes`, what stands behind `opener`.
+    Scopes behind(Scopes scopes, Sid opener) const;
+    bool behind(SymRef def, Sid opener) const;
+
+    /// What another file says is asked of the unit's alone: whoever includes one is resolved
+    /// again when it changes.
+    bool in_unit(FileId file) const { return unit_->tu.first(file, 0).has_value(); }
+
+    /// A `#define` of the macro `use` (`#X`) opens a namespace (`does`: `{`) or ends one (`}`).
+    bool macro_does(std::string_view use, char does) const;
 
     // cpp_blocks.cpp
     /// A definition in a function's body, and where the scope it is seen in opens.

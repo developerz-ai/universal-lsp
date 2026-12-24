@@ -20,7 +20,6 @@
   ],
   "packages": {
     ".": {
-      "release-as": "1.0.0",
       "component": "ulsp",
       "include-component-in-tag": false,
       "exclude-paths": ["graph-lite", "tests/graph-lite", "docs/graph-lite"],

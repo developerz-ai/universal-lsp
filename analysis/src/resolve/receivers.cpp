@@ -111,7 +111,8 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
             for (const auto& e : ws_.names.by_qname(*qsid)) {
                 ++ws_.candidates_examined;
                 if (e.family == self_.family && e.global && reachable(e) &&
-                    accepts(context, e.kind)) {
+                    accepts(context, e.kind) &&
+                    !constructor_unmeant(rec(e.ref.file), e.ref.def, context)) {
                     found.push_back(e.ref);
                 }
             }

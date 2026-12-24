@@ -46,7 +46,7 @@ TEST_F(EngineFairQueue, OneKeyIsFirstInFirstOut) {
     for (const char* name : {"a1", "a2", "a3"}) {
         push(queue, "a", name);
     }
-    EXPECT_EQ(start(queue), "broken on purpose");
+    EXPECT_EQ(start(queue), "a1");
     EXPECT_EQ(start(queue), "a2");
     EXPECT_EQ(start(queue), "a3");
     EXPECT_EQ(start(queue), "");

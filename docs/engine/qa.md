@@ -120,14 +120,20 @@ reported, not gated.
   slope of the floor by ten minutes: 4.7, 1.1, -0.6 MiB/min.
 
 - **The live heap beside it.** RSS also moves with what the allocator does about freed
-  pages. So the bytes of the blocks in use are read before and after the storm, from
+  pages. So the bytes of the blocks in use are read before and after the storm, each time
+  right after a checkpoint that has the last save, and once every question of the storm was
+  asked: replaced rows gather until the next checkpoint (2 to 4 MiB in one of its 5 minutes'
+  cycles here), and the first answer of each tool makes what stays (5 MiB). That takes up to
+  5 minutes more at each end. They are read from
   mimalloc's own pages by a debugger (`scripts/qa/lib/live-heap.ts`), and held to the same
   1 MiB/min. RSS that grows over a flat live heap is holes or a purge delay; both growing is
   a leak. Without Linux, gdb, passwordless sudo and symbols the check is a gap, not a pass.
 
 The p99 is judged over all calls, and a second table has it by tool, with each tool's calls
 over the 300 ms: the clients ask every read-only tool in turn, so one slow tool of twelve is
-the whole tail. The JSON has what each call took under its tool (`callMs`).
+the whole tail. They ask about two names in turn, the first source's own and one that one
+source in ten writes (`scripts/qa/lib/questions.ts`): what has to look at 260 files costs
+otherwise than what looks at 20. The JSON has what each call took under its tool (`callMs`).
 
 A leak the soak would miss for being slow is the in-process guard's job:
 `engine_mcp_memory_test` drives the soak's op mix and holds the live heap and the

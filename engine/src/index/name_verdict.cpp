@@ -11,6 +11,7 @@
 
 namespace ulsp::indexer {
 
+using analysis::extract::DefKind;
 using analysis::extract::FileFacts;
 using analysis::extract::kNone;
 using analysis::extract::RefContext;
@@ -221,7 +222,10 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             std::ranges::any_of(subject.nodes, [&](std::uint32_t from) {
                 return overrides(from, [&](std::uint32_t to) { return to == node; });
             });
-        if (!linked && may_take_a_member(subject, begin)) {
+        // The method in `class Till { shut() {} }` stands behind a `{` too.
+        const auto kind = facts_->defs.kind[d];
+        if (!linked && (kind == DefKind::constant || kind == DefKind::variable) &&
+            may_take_a_member(subject, begin)) {
             return std::nullopt;
         }
         return linked ? NameVerdict::open : NameVerdict::explained;

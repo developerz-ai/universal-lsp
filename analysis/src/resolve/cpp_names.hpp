@@ -119,7 +119,11 @@ std::optional<std::uint32_t> c_struct_in(const extract::FileFacts& facts, std::u
 
 /// `class X { ... }`, not the forward declaration `class X;`.
 inline bool cpp_has_body(const extract::FileFacts& facts, std::uint32_t def) {
-    return facts.defs.range[def].bytes.end > facts.defs.name_range[def].bytes.end;
+    const auto& defs = facts.defs;
+    if (defs.kind[def] == extract::DefKind::enum_) { // `enum class Kind : int;` has none
+        return def + 1 < defs.size() && defs.parent[def + 1] == def;
+    }
+    return defs.range[def].bytes.end > defs.name_range[def].bytes.end;
 }
 
 /// The last segment of a `::` path.

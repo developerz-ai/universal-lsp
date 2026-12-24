@@ -307,6 +307,8 @@ export class TidyCache {
   private byName: Map<string, string[]> | undefined;
   /** Every file replayed this run, with the paths its verdict depends on. */
   private readonly hits = new Map<string, string[]>();
+  /** The paths staleHits found changed, for the driver to name. */
+  readonly moved: string[] = [];
 
   constructor(private readonly options: TidyCacheOptions) {}
 
@@ -380,13 +382,18 @@ export class TidyCache {
     if (this.hits.size === 0) return [];
     if (treeMoved) return [...this.hits.keys()];
     for (const input of this.options.inputs) {
-      if (await this.unstable(input)) return [...this.hits.keys()];
+      if (!(await this.unstable(input))) continue;
+      this.moved.push(input);
+      return [...this.hits.keys()];
     }
     const moved = new Map<string, boolean>();
     const stale: string[] = [];
     for (const [file, deps] of this.hits) {
       for (const dep of deps) {
-        if (!moved.has(dep)) moved.set(dep, await this.unstable(dep));
+        if (!moved.has(dep)) {
+          moved.set(dep, await this.unstable(dep));
+          if (moved.get(dep)) this.moved.push(dep);
+        }
         if (moved.get(dep)) {
           stale.push(file);
           break;

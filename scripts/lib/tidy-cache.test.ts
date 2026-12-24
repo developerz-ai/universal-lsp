@@ -427,6 +427,7 @@ describe('TidyCache', () => {
     // The header was edited after its digest was memoised by the lookup above.
     changed['inc/a.hpp'] = 150;
     expect(await run.staleHits(false)).toEqual(['src/a.cpp']);
+    expect(run.moved).toEqual([join(root, 'inc/a.hpp')]);
   });
 
   it('staleHits names every replayed file when the tree moved during the run', async () => {

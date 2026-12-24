@@ -31,7 +31,7 @@ ref call expect @26:5-26:11
 ref constant Shapes @26:12-26:18
 ref constant Circle @26:20-26:26 recv=Shapes
 ref call unit @26:27-26:31 recv=Shapes::Circle
-ref call area @26:32-26:36 recv=Shapes::Circle.unit rpath=held:::Shapes::Circle.unit;::Shapes::Circle . new()~.
+ref call area @26:32-26:36 recv=Shapes::Circle.unit rpath=::Shapes::Circle . new()~.
 ref call to @26:38-26:40 recv=? rcall=expect
 ref call be @26:41-26:43
 ref constant Minitest @30:20-30:28 in=CircleTest

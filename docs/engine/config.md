@@ -57,9 +57,6 @@ include = ["src/", "tools/*.py"]
 # When set, only files with one of these suffixes are indexed. Include the dot.
 extensions = [".c", ".h", ".py"]
 
-# Indexed, but their changes always take the background lane — even while open.
-deprioritize = ["src/generated/"]
-
 [languages]
 # Pattern = plugin id. Overrides detection by name and content; last match wins.
 "*.h" = "cpp"
@@ -77,7 +74,6 @@ max_wait = "10s"     # never wait longer than this from a batch's first event
 | `index.exclude`         | array of strings | `[]`     | `!` allowed; empty strings and comments are not            |
 | `index.include`         | array of strings | `[]`     | positive patterns only                                     |
 | `index.extensions`      | array of strings | `[]`     | each starts with `.`, no `/`                               |
-| `index.deprioritize`    | array of strings | `[]`     | positive patterns only                                     |
 | `languages.<glob>`      | string           | none     | lowercase id: `[a-z0-9_+-]+`                               |
 | `watch.quiet`           | duration         | `2500ms` | `1ms` to `1m`; at most `max_wait` when only that is set    |
 | `watch.max_wait`        | duration         | `10s`    | `1ms` to `1m`, no less than `quiet`                        |

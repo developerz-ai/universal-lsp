@@ -279,7 +279,7 @@ void Workspace::commit(const watch::Batch& batch) {
             continue;
         }
         if (watched_path || !id || !table_.unchanged(*id, stat) ||
-            (settings_moved_ && set_otherwise(*id, prefix_ + path))) {
+            (settings_moved_ && table_.language(*id) != config_->language(prefix_ + path))) {
             paths.push_back(path);
             sizes.push_back(stat.size);
         }
@@ -311,9 +311,6 @@ void Workspace::commit(const watch::Batch& batch) {
         std::uint8_t flags = 0;
         if (depth_for_size(stat.size) == IndexDepth::file_only || reads[i].content->minified) {
             flags |= file_node_only;
-        }
-        if (config_->deprioritized(git_path)) {
-            flags |= file_deprioritized;
         }
         observed.push_back({path, stat, *reads[i].content, flags, config_->language(git_path)});
     }

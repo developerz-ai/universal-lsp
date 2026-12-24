@@ -27,7 +27,7 @@ struct Known {
 const std::vector<Known>& schema() {
     static const std::vector<Known> known = {
         {"", {}},
-        {"index", {"include", "exclude", "extensions", "deprioritize"}},
+        {"index", {"include", "exclude", "extensions"}},
         {"languages", {}},
         {"watch", {"quiet", "max_wait"}},
     };
@@ -77,6 +77,7 @@ public:
                     const std::vector<std::string_view>& keys) const {
         for (const auto& [key, entry] : table.entries) {
             if (std::find(keys.begin(), keys.end(), key) == keys.end()) {
+                refuse_deprioritize(name, key, entry);
                 refuse_milliseconds(name, key, entry, keys);
                 std::string list;
                 for (const std::string_view k : keys) {
@@ -89,6 +90,15 @@ public:
                 fix.append(name).append("]: ").append(list);
                 error(entry.line, problem, fix);
             }
+        }
+    }
+
+    /// `index.deprioritize`, a 0.x key nothing read.
+    void refuse_deprioritize(std::string_view table, std::string_view key,
+                             const toml::Entry& entry) const {
+        if (table == "index" && key == "deprioritize") {
+            error(entry.line, "key 'index.deprioritize' is not read any more",
+                  "it had no effect: delete the line");
         }
     }
 
@@ -144,19 +154,17 @@ private:
     std::string_view source_;
 };
 
-std::vector<PathPattern> patterns(const Reader& reader, std::string_view key,
-                                  const std::string& prefix) {
+std::vector<PathPattern> included(const Reader& reader, const std::string& prefix) {
     std::vector<PathPattern> out;
-    const auto* list = reader.get<std::vector<std::string>>("index", key);
+    const auto* list = reader.get<std::vector<std::string>>("index", "include");
     if (list == nullptr) {
         return out;
     }
     for (const std::string& text : *list) {
         auto pattern = PathPattern::parse(text, prefix);
         if (!pattern || pattern->negated()) {
-            reader.error(reader.line("index", key),
-                         "index." + std::string(key) + " entry '" + text +
-                             "' is not a positive pattern",
+            reader.error(reader.line("index", "include"),
+                         "index.include entry '" + text + "' is not a positive pattern",
                          "use gitignore syntax without '!' or '#'; negation belongs in "
                          "index.exclude");
         }
@@ -282,8 +290,7 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
             config.exclude_.add(std::move(*pattern));
         }
     }
-    config.include_ = patterns(reader, "include", prefix);
-    config.deprioritize_ = patterns(reader, "deprioritize", prefix);
+    config.include_ = included(reader, prefix);
     if (const auto* extensions = reader.get<std::vector<std::string>>("index", "extensions")) {
         for (const std::string& ext : *extensions) {
             if (ext.size() < 2 || ext.front() != '.' || ext.find('/') != std::string::npos) {
@@ -368,11 +375,6 @@ bool Config::wants_file(std::string_view path) const {
     const std::string_view name = path.substr(path.rfind('/') + 1);
     return std::any_of(extensions_.begin(), extensions_.end(),
                        [&](const std::string& ext) { return name.ends_with(ext); });
-}
-
-bool Config::deprioritized(std::string_view path) const {
-    return std::any_of(deprioritize_.begin(), deprioritize_.end(),
-                       [&](const PathPattern& p) { return p.covers(path); });
 }
 
 const Layer* Config::layer_of(std::string_view path) const {

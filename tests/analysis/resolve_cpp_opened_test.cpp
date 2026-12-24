@@ -222,4 +222,18 @@ TEST(CppOpened, AClassIsNotItsOwnBase) {
               (Targets{"base.hpp:6", "lib.hpp:5"}));
 }
 
+/// fmt's: a pragma's macro without a `;` above the opener, and a test under the end. Not seen,
+/// the first hides `lib::print`, and the second leaves everything behind it in `lib`.
+TEST(CppOpened, WhatStandsAroundTheMacrosDoesNotHideThem) {
+    const Files files{
+        {"lib.hpp", kBase + "#define PRAGMA(x)\nPRAGMA(diagnostic push)\n\nLIB_BEGIN\n"
+                            "template <class T> struct facet {};\nvoid print(int n);\nLIB_END\n"},
+        {"main.cpp", "#include \"lib.hpp\"\n#define TEST(a, b) void a##b()\nLIB_BEGIN\n"
+                     "template <> struct facet<char> {};\nLIB_END\n\n"
+                     "TEST(a, b) { lib::print(1); }\n"
+                     "struct facet : lib::facet<int> {\n  int put(); };\n"}};
+    EXPECT_EQ(targets(files, "main.cpp:facet"), Targets{"lib.hpp:14"});
+    EXPECT_EQ(targets(files, "main.cpp:TEST"), Targets{"lib.hpp:15"});
+}
+
 } // namespace

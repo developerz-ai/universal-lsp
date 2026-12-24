@@ -162,8 +162,6 @@ private:
     void rebuild_ignores();
     /// True when `ulsp.toml` asks for something else than it did: a walk has to follow.
     bool follow_config();
-    /// The settings give `file` another language or lane than the table has.
-    bool set_otherwise(core::FileId file, std::string_view git_path) const;
     /// Reads `.git/index` if it is another file than the one read last. What it tracked
     /// before; nullopt when it was not read, or could not be.
     std::optional<TrackedFiles> refresh_tracked();

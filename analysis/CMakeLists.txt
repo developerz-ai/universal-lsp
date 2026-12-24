@@ -107,6 +107,7 @@ add_library(ulsp_analysis
     src/resolve/c_scopes.cpp
     src/resolve/cpp_names.cpp
     src/resolve/cpp_opened.cpp
+    src/resolve/cpp_aliases.cpp
     src/resolve/cpp_overloads.cpp
     src/resolve/cpp_bases.cpp
     src/resolve/cpp_receivers.cpp

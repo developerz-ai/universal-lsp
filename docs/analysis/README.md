@@ -374,6 +374,9 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   and `int Store::size() {`, an enum's and an alias's too. A namespace is none, and where a class
   and a namespace have the name, the class is certain only when the path leads to it
   (`CppLookup::leads_to`).
+- **A path through a type alias** (`resolve/cpp_aliases.cpp`): `K::Fire` with `using K = Kind;`
+  is `Kind::Fire`, looked up where the alias is written; one in a function counts to the end of
+  its block. An alias of a template with a specialization gives a candidate.
 - **Namespaces a macro opens** (`resolve/cpp_opened.cpp`): a file is read without what its macros
   stand for ([ADR 0029](../architecture/decisions/0029-macros-before-a-declaration-are-blanked.md)),
   so what stands between `LIB_BEGIN` and `LIB_END` is filed as if in no namespace, and its

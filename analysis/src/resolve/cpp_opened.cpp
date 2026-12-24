@@ -16,7 +16,7 @@ using extract::RefContext;
 CppFound CppLookup::in_scope(const Scope& scope, std::string_view name, RefContext context,
                              const From& at) {
     if (!scope.type.empty()) {
-        return class_level(scope.type.front(), name, context, at);
+        return in_type(scope.type.front(), name, context, at);
     }
     auto found = in_namespace(scope.space, name, context, at);
     if (scope.opener) {

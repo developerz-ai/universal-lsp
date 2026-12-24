@@ -407,7 +407,7 @@ private:
     bool cpp_specialized(std::string_view whole);
     bool cpp_hidden_head(std::string_view path);
     CppValue cpp_unaliased(CppValue value);
-    bool cpp_alias(SymRef def) const;
+    std::optional<CppName> cpp_alias(SymRef def) const; // its row of CppFacts::hidden
     /// The alias hidden name `e` is, is a definition too, found as one.
     bool cpp_alias_row(const CppName& e) const;
     SymRef cpp_definition(SymRef cls) const;

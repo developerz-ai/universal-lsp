@@ -387,6 +387,16 @@ CppLookup::Scopes CppLookup::first_segment(std::string_view name, const From& at
         return alias_target(*local, at);
     }
     Scopes out;
+    if (at.file == root_ && at.offset != extract::kNone) { // `using K = Kind; K::Fire`, `struct K`
+        const auto block = block_level(name, RefContext::type, at, 0, extract::kNone);
+        for (const auto type : block.targets) {
+            out.add(Scope{.space = {}, .type = {type}, .opener = {}});
+        }
+        if (!out.found.empty()) {
+            out.uncertain = block.hidden || block.uncertain || block.conditional;
+            return out;
+        }
+    }
     for (std::string_view space = at.owner;; space = cpp_parent(space)) {
         auto found = scope_in(std::string(space), name, at, true);
         // What an inner one found under an `#if` does not answer for this one.
@@ -429,8 +439,9 @@ CppLookup::Scopes CppLookup::resolve_path(std::string_view path, const From& at)
                 next.add(scope.opener ? behind(std::move(in), *scope.opener) : std::move(in));
                 continue;
             }
-            for (const auto type :
-                 class_level(scope.type.front(), segment, RefContext::type, at).targets) {
+            const auto found = in_type(scope.type.front(), segment, RefContext::type, at);
+            next.uncertain = next.uncertain || (found.uncertain && !found.targets.empty());
+            for (const auto type : found.targets) {
                 next.add(Scope{.space = {}, .type = {type}, .opener = {}});
             }
         }

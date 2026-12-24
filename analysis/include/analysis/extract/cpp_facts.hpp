@@ -78,9 +78,9 @@ struct HiddenNames {
     std::vector<std::uint32_t> at;
     std::vector<Span> scope;
     std::vector<CppScope> scope_kind;
-    /// `=` with the type an alias outside functions stands for, as
-    /// src/extract/cpp_types.hpp spells it, alone for a template parameter and an
-    /// alias that is not told; empty for the other names.
+    /// `=` with the type an alias stands for, as src/extract/cpp_types.hpp spells it,
+    /// alone for a template parameter and an alias that is not told; empty for the other
+    /// names.
     std::vector<StrRef> type;
 
     std::size_t size() const noexcept { return name.size(); }

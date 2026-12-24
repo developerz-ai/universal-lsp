@@ -265,6 +265,19 @@ private:
     extract::CppScope scope_kind(const CppName& entry) const;
     void add_target(CppFound& found, SymRef target, const From& at) const;
 
+    // cpp_aliases.cpp
+    /// The type an alias stands for, as written, and where it is.
+    struct Spelled {
+        std::string_view type;
+        From at;
+    };
+
+    /// Empty when `alias` is none, or not told.
+    std::optional<Spelled> spelled(SymRef alias, const From& at) const;
+    /// `name` in a class or an enum, or in the one an alias `type` stands for.
+    CppFound in_type(SymRef type, std::string_view name, extract::RefContext context,
+                     const From& at);
+
     // cpp_opened.cpp
     /// `name` in `scope`, a namespace or a class.
     CppFound in_scope(const Scope& scope, std::string_view name, extract::RefContext context,

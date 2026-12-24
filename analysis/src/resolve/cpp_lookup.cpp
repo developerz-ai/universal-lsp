@@ -409,7 +409,7 @@ CppFound CppLookup::qualified(std::string_view path, std::string_view name, RefC
     CppFound out;
     for (const auto& scope : scopes.found) {
         if (!scope.type.empty()) {
-            merge(out, class_level(scope.type.front(), name, context, at));
+            merge(out, in_type(scope.type.front(), name, context, at));
             continue;
         }
         auto found = in_scope(scope, name, context, at);

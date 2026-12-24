@@ -222,9 +222,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         break;
     case Act::type_alias:
         hide(field_of(node, Field::name), ts_node_end_byte(node), "?",
-             scopes_.back().kind == CppScope::block
-                 ? "="
-                 : "=" + cpp_type_text(text(field_of(node, Field::type))));
+             "=" + cpp_type_text(text(field_of(node, Field::type))));
         break;
     case Act::space_alias:
         if (const auto [name, target] = alias_parts(node);

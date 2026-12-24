@@ -214,7 +214,8 @@ public:
     Answerable prepare_if_loaded(const Demand& demand, const std::stop_token& stop,
                                  std::chrono::milliseconds deadline);
 
-    /// Integrates everything pending (`timed_out` when `deadline` passes first).
+    /// Integrates everything pending (`timed_out` when `deadline` passes first), with
+    /// what changed where the watcher has no watch.
     Answerable settle(const std::stop_token& stop, std::chrono::milliseconds deadline);
 
     /// Starts loading without waiting (an editor opened this folder); the
@@ -368,8 +369,9 @@ private:
     /// nothing is pending afterwards. `first` takes in what changed on disk.
     SettleStep settle_step(bool first, bool has_slot, const Looked& looked);
     /// Takes in what changed on disk, and publishes how much of it is not indexed yet:
-    /// what an answer cut short from here on says.
-    void catch_up(const Looked& looked);
+    /// what an answer cut short from here on says. `unwatched`: how many directories
+    /// without a watch it looks at on the way.
+    void catch_up(const Looked& looked, std::size_t unwatched = 0);
     /// Tells who is cut short meanwhile what the host is at.
     void doing(std::string what);
     /// The background may integrate one more chunk of `pending` files: it holds a

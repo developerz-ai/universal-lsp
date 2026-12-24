@@ -62,8 +62,8 @@ std::string skip_reason(const SkippedFile& file);
 struct WorkspaceStatus {
     enum class Watch : std::uint8_t { ok, degraded };
 
-    /// Degraded is sticky: events were lost at least once (rescanned), or the
-    /// watch limit is hit (rescanned periodically). Never silent.
+    /// Events were lost at least once (rescanned; this stays), or some directories have
+    /// no watch while the watch limit is hit (rescanned periodically). Never silent.
     Watch watch = Watch::ok;
     std::string degraded_reason;
     std::uint64_t overflows = 0;    // lost-event rescans
@@ -78,7 +78,7 @@ struct WorkspaceStatus {
 
 class Workspace {
 public:
-    /// Rescan cadence while the watch limit is exhausted.
+    /// How often the directories without a watch are looked at while there are any.
     static constexpr std::chrono::seconds degraded_rescan_interval{30};
     static constexpr std::size_t max_problems = 256;
     /// What to change when the watcher loses events, for this platform's
@@ -106,8 +106,13 @@ public:
 
     /// Takes every event already queued, commits it without waiting out the
     /// debounce, and reports what changed since `since` (default: since the
-    /// epoch when this call started).
+    /// epoch when this call started). A directory without a watch sends no event:
+    /// only after `look_at_unwatched` does this hold what changed there.
     SettleResult settle(std::optional<Epoch> since = std::nullopt);
+
+    /// Has the next commit list every directory that has no watch, and nothing else
+    /// again; how many there are. A watch it can have by then is taken.
+    std::size_t look_at_unwatched();
 
     /// A client opened (`true`) or closed a file: its changes take the
     /// interactive lane, and background work on it is superseded now.
@@ -158,8 +163,10 @@ private:
     void note_left_out(std::string entry);
     /// Drops what was left out at `path` and below it.
     void forget_left_out(std::string_view path);
-    void walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan,
-                   bool tracked_only = false);
+    void walk_into(std::vector<WalkStart> starts, Scan& scan);
+    void forget_unwatched(std::string_view dir);
+    /// The watch limit was reached, or is no longer: what `status` says, and the rescans.
+    void follow_coverage();
     void check_path(const std::string& path, Scan& scan);
     void skip(const std::string& path, SkippedFile file, Scan& scan);
     /// Drops the skip records at `path` and below `path + "/"`; of those below a
@@ -197,7 +204,10 @@ private:
     core::FileGenerations generations_;
     std::set<std::string, std::less<>> interactive_;
     SkipMap skipped_;
+    /// Directories, with their '/', the watch limit left without a watch.
+    std::set<std::string, std::less<>> unwatched_;
     WorkspaceStatus status_;
+    std::string lost_events_; // the last loss of events, "" for none
     std::optional<std::chrono::steady_clock::time_point> next_degraded_rescan_;
     std::vector<watch::WatchEvent> events_; // reused poll buffer
 };

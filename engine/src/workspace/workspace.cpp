@@ -9,6 +9,7 @@
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -67,6 +68,18 @@ core::Result<std::optional<detail::PathInfo>> stat_beneath(const fs::path& root,
     return detail::stat_path(root / relative);
 }
 
+/// Of directories with their trailing '/', those that are below no other; sorted.
+void keep_outermost(std::vector<std::string>& dirs) {
+    std::ranges::sort(dirs);
+    std::vector<std::string> kept;
+    for (std::string& dir : dirs) {
+        if (kept.empty() || !dir.starts_with(kept.back())) {
+            kept.push_back(std::move(dir));
+        }
+    }
+    dirs = std::move(kept);
+}
+
 void throw_if_stopped(const std::stop_token& stop) {
     if (stop.stop_requested()) {
         throw core::Cancelled("workspace::Workspace", "stopped while reading the disk",
@@ -89,6 +102,8 @@ std::string skip_reason(const SkippedFile& file) {
 struct Workspace::Scan {
     std::map<std::string, FileStat, std::less<>> candidates;
     std::set<std::string, std::less<>> gone;
+    /// A file below one of these is a candidate, or gone. Sorted, none below another,
+    /// once the walk begins.
     std::vector<std::string> subtrees;
 };
 
@@ -109,7 +124,7 @@ Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const cor
 void Workspace::pump(std::chrono::milliseconds max_wait) {
     const auto now = clock_.now();
     if (next_degraded_rescan_ && now >= *next_degraded_rescan_) {
-        debouncer_.add("", watch::ChangeKind::subtree, watch::Priority::background);
+        look_at_unwatched();
         next_degraded_rescan_ = now + degraded_rescan_interval;
     }
     auto wait = max_wait;
@@ -199,9 +214,12 @@ void Workspace::commit(const watch::Batch& batch) {
     if (full) {
         rebuild_ignores();
         scan = Scan{};
-        walk_into("", above_root_, scan);
+        scan.subtrees = {""};
+        walk_into({{"", above_root_}}, scan);
         ++status_.full_rescans;
     } else {
+        keep_outermost(scan.subtrees);
+        std::vector<WalkStart> starts;
         for (const std::string& dir : scan.subtrees) {
             const IgnoreLayer* parent = ignores_->layer_for_dir(prefix_ + parent_dir(dir));
             const auto info = stat_beneath(root_, dir.substr(0, dir.size() - 1));
@@ -220,12 +238,16 @@ void Workspace::commit(const watch::Batch& batch) {
             }
             if (verdict == Verdict::left_out || verdict == Verdict::ignored) {
                 forget_skipped(path);
-                for (const core::FileId id : table_.live_under(dir)) {
-                    scan.gone.insert(table_.path(id));
-                }
+                forget_unwatched(dir);
                 continue;
             }
-            walk_into(dir, parent, scan, verdict == Verdict::take_tracked);
+            starts.push_back({dir, parent, verdict == Verdict::take_tracked});
+        }
+        walk_into(std::move(starts), scan);
+    }
+    for (const core::FileId id : table_.live_under(scan.subtrees)) {
+        if (!scan.candidates.contains(table_.path(id))) {
+            scan.gone.insert(table_.path(id));
         }
     }
 
@@ -323,7 +345,7 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
         forget_skipped(path);
         forget_left_out(path);
         scan.gone.insert(path);
-        for (const core::FileId id : table_.live_under(path + "/")) {
+        for (const core::FileId id : table_.live_under(std::array{path + "/"})) {
             scan.gone.insert(table_.path(id)); // a removed directory (backends that cannot tell)
         }
         return;
@@ -349,29 +371,22 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     scan.candidates.insert_or_assign(path, present->stat);
 }
 
-void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan,
-                          bool tracked_only) {
+void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
     // Watch, then list: a file created in between is listed or reported, never
     // neither. The walk calls this from pool threads; the watcher has one owner.
     std::mutex watching;
-    std::optional<std::string> over_limit;
     const auto watch = [&](std::string_view listed) {
         const std::scoped_lock lock(watching);
-        if (watcher_->add_directory(listed) == watch::AddResult::limit_reached && !over_limit) {
-            over_limit = std::string(listed);
+        if (watcher_->add_directory(listed) == watch::AddResult::limit_reached) {
+            unwatched_.emplace(listed);
         }
     };
-    WalkResult result =
-        walk(WalkSpec{root_, prefix_, dir, parent, &config_, &tracked_, tracked_only, watch}, pool_,
-             stop_);
-    if (over_limit && !status_.watch_limit_reached) {
-        status_.watch_limit_reached = true;
-        next_degraded_rescan_ = clock_.now() + degraded_rescan_interval;
-        degrade("watch limit reached at '" + *over_limit +
-                "' (raise fs.inotify.max_user_watches, or exclude directories in "
-                "ulsp.toml); rescanning every " +
-                std::to_string(degraded_rescan_interval.count()) + " s");
+    for (const WalkStart& start : starts) {
+        forget_unwatched(start.dir);
     }
+    const WalkSpec spec{root_, prefix_, std::move(starts), &config_, &tracked_, watch};
+    WalkResult result = walk(spec, pool_, stop_);
+    follow_coverage();
     throw_if_stopped(stop_); // a stopped walk is partial: what it missed is not gone
     for (auto& layer : result.owned_layers) {
         ignores_->adopt(std::move(layer));
@@ -382,22 +397,22 @@ void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Sca
     for (WalkedFile& file : result.files) {
         scan.candidates.insert_or_assign(std::move(file.path), file.stat);
     }
-    // `dir` is a directory now: a skip record at its own path is of a file
-    // that was replaced, and one below it stays only if the walk listed it.
-    const std::string_view path =
-        dir.empty() ? std::string_view() : std::string_view(dir).substr(0, dir.size() - 1);
-    forget_skipped(path, &scan);
-    forget_left_out(path);
-    std::ranges::for_each(result.left_out,
-                          [this](std::string& entry) { note_left_out(std::move(entry)); });
-    for (const core::FileId id : table_.live_under(dir)) {
-        if (!scan.candidates.contains(table_.path(id))) {
-            scan.gone.insert(table_.path(id));
+    for (const auto& [dir, layer, tracked_only] : spec.starts) {
+        // `dir` is a directory now: a skip record at its own path is of a file
+        // that was replaced, and one below it stays only if the walk listed it.
+        const std::string_view path =
+            dir.empty() ? std::string_view() : std::string_view(dir).substr(0, dir.size() - 1);
+        forget_skipped(path, &scan);
+        forget_left_out(path);
+        std::erase_if(status_.problems, [&dir](const WalkProblem& p) {
+            return p.path.starts_with(dir); // the walk met what is still wrong again
+        });
+        if (dir.empty()) {
+            status_.symlinks_skipped = result.symlinks_skipped;
         }
     }
-    if (dir.empty()) {
-        status_.symlinks_skipped = result.symlinks_skipped;
-    }
+    std::ranges::for_each(result.left_out,
+                          [this](std::string& entry) { note_left_out(std::move(entry)); });
     report(std::move(result.problems));
 }
 
@@ -440,7 +455,8 @@ std::string_view Workspace::lost_events_advice() noexcept {
 
 void Workspace::lost_events(std::string what) {
     ++status_.overflows;
-    degrade(std::move(what) + ". If it recurs: " + std::string(lost_events_advice()));
+    lost_events_ = std::move(what) + ". If it recurs: " + std::string(lost_events_advice());
+    degrade(lost_events_);
 }
 
 void Workspace::degrade(std::string reason) {

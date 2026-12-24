@@ -17,6 +17,17 @@ void WorkspaceHost::doing(std::string what) {
     backlog_.doing = std::move(what);
 }
 
+void WorkspaceHost::catch_up(const Looked& looked, std::size_t unwatched) {
+    doing(unwatched == 0 ? "reading what changed on disk"
+                         : "looking at " + std::to_string(unwatched) +
+                               (unwatched == 1 ? " directory" : " directories") +
+                               " without a watch (the watch limit is reached; `status` says how "
+                               "to raise it)");
+    loaded_->index->catch_up();
+    publish_status();
+    looked->store(true); // after it: whoever sees this set sees that count too
+}
+
 WatchHealth WorkspaceHost::watch_health() const {
     return watch_health_of(loaded_ && loaded_->index ? loaded_->index->workspace() : nullptr);
 }

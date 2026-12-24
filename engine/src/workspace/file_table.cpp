@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <type_traits>
@@ -238,10 +239,12 @@ TableDelta FileTable::apply(std::vector<ObservedFile> present, std::span<const s
     return delta;
 }
 
-std::vector<core::FileId> FileTable::live_under(std::string_view dir) const {
+std::vector<core::FileId> FileTable::live_under(std::span<const std::string> dirs) const {
     std::vector<core::FileId> out;
     for (const auto& [path, id] : index_) {
-        if (path.starts_with(dir)) {
+        // The last one not after `path` is the only one that can be above it.
+        const auto after = std::ranges::upper_bound(dirs, path);
+        if (after != dirs.begin() && path.starts_with(*std::prev(after))) {
             out.push_back(id);
         }
     }

@@ -203,10 +203,12 @@ WalkResult walk(const WalkSpec& spec, core::BackgroundPool& pool, std::stop_toke
                                    "pass the workspace's; the defaults are Config{} and "
                                    "TrackedFiles{}");
     }
-    if (!spec.start.empty() && !spec.start.ends_with('/')) {
-        throw core::InvariantError("workspace::walk",
-                                   "WalkSpec::start '" + spec.start + "' lacks a trailing '/'",
-                                   "directories are spelled \"dir/\"; the root is \"\"");
+    for (const WalkStart& start : spec.starts) {
+        if (!start.dir.empty() && !start.dir.ends_with('/')) {
+            throw core::InvariantError("workspace::walk",
+                                       "WalkStart::dir '" + start.dir + "' lacks a trailing '/'",
+                                       "directories are spelled \"dir/\"; the root is \"\"");
+        }
     }
     auto root = RootHandle::open(spec.root);
     if (!root) {
@@ -215,7 +217,9 @@ WalkResult walk(const WalkSpec& spec, core::BackgroundPool& pool, std::stop_toke
         return failed;
     }
     WalkState state(spec, std::move(root).value(), pool, std::move(stop));
-    state.schedule({spec.start, spec.layer, spec.tracked_only});
+    for (const WalkStart& start : spec.starts) {
+        state.schedule({start.dir, start.layer, start.tracked_only});
+    }
     WalkResult result = state.wait();
     std::sort(result.files.begin(), result.files.end(),
               [](const WalkedFile& a, const WalkedFile& b) { return a.path < b.path; });

@@ -87,20 +87,14 @@ void WorkspaceHost::log(core::LogLevel level, const std::string& message,
     }
 }
 
-void WorkspaceHost::catch_up(const Looked& looked) {
-    doing("reading what changed on disk");
-    loaded_->index->catch_up();
-    publish_status();
-    looked->store(true); // after it: whoever sees this set sees that count too
-}
-
 WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot,
                                                      const Looked& looked) {
+    const bool walks = !loaded_; // a load looks everywhere
     ensure_loaded();
     background_failed_ = false; // a request retries what the background gave up on
     if (first) {
         follow_lockfile();
-        catch_up(looked);
+        catch_up(looked, walks ? 0 : loaded_->index->look_at_unwatched());
     }
     auto& index = *loaded_->index;
     const auto is_bulk = [&] { return index.pending().size() > options_.integrate_all_below; };

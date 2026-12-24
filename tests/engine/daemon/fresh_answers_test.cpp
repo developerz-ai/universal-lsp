@@ -2,6 +2,7 @@
 // watcher's debounce still has to run (docs/engine/filesystem-changes.md). The
 // clock stands still and the watcher is the platform's own: no debounce ever
 // elapses here, so whatever an answer holds, the request itself took in.
+#include "../core/hold.hpp"
 #include "../core/temp_dir.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/session/workspace_registry.hpp"
@@ -10,10 +11,15 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
+#include <future>
+#include <iterator>
 #include <memory>
+#include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -91,6 +97,85 @@ TEST_F(FreshAnswersTest, AfterAHugeBurstItSeesWhatItAskedForAndSaysWhatIsLeft) {
     EXPECT_FALSE(indexer::resolve_symbol(*answer.snapshot, "freshFn73").empty());
     EXPECT_GT(answer.snapshot->status().pending, 50U);
     EXPECT_EQ(lease.host().state(), session::HostState::indexing);
+}
+
+/// The platform's watcher with room for `room` directories, as with fs.inotify.max_user_watches
+/// used up: a change in any other is no event. `look` is passed before a directory is listed.
+class CrampedWatcher final : public watch::Watcher {
+public:
+    CrampedWatcher(std::unique_ptr<watch::Watcher> native, std::size_t room,
+                   std::shared_ptr<test::Hold> look)
+        : native_(std::move(native)), room_(room), look_(std::move(look)) {}
+
+    watch::AddResult add_directory(std::string_view dir) override {
+        look_->pass();
+        if (!watched_.contains(dir) && watched_.size() >= room_) {
+            return watch::AddResult::limit_reached;
+        }
+        watched_.emplace(dir);
+        return native_->add_directory(dir);
+    }
+
+    void poll(std::chrono::milliseconds timeout, std::vector<watch::WatchEvent>& out) override {
+        std::vector<watch::WatchEvent> all; // FSEvents and Windows watch the whole tree
+        native_->poll(timeout, all);
+        std::ranges::copy_if(all, std::back_inserter(out), [this](const watch::WatchEvent& event) {
+            const auto end = event.path.empty() ? std::string::npos
+                                                : event.path.rfind('/', event.path.size() - 2);
+            return watched_.contains(end == std::string::npos ? std::string()
+                                                              : event.path.substr(0, end + 1));
+        });
+    }
+
+    void flush() override { native_->flush(); }
+
+private:
+    std::unique_ptr<watch::Watcher> native_;
+    std::size_t room_;
+    std::shared_ptr<test::Hold> look_;
+    std::set<std::string, std::less<>> watched_;
+};
+
+/// A workspace of four directories, of which the root alone has a watch.
+class CrampedTest : public FreshAnswersTest {
+protected:
+    CrampedTest() {
+        options_.host.watcher = [look = look_](const fs::path& opened) {
+            return std::make_unique<CrampedWatcher>(watch::make_native_watcher(opened), 1, look);
+        };
+    }
+
+    std::shared_ptr<test::Hold> look_ = std::make_shared<test::Hold>();
+};
+
+TEST_F(CrampedTest, ASettleLooksWhereThereIsNoWatch) {
+    session::WorkspaceRegistry registry(options_);
+    const session::Lease lease = registry.acquire(root());
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    ASSERT_TRUE(lease.host().status().watch.degraded);
+    write_new(3);
+    fs::remove(root() / "src/d1/alpha_19.ts");
+    const auto answer = lease.host().settle({}, deadline);
+    ASSERT_FALSE(answer.timed_out);
+    EXPECT_EQ(found(*answer.snapshot, 3), 3);
+    EXPECT_TRUE(indexer::resolve_symbol(*answer.snapshot, "alphaFn19").empty());
+}
+
+TEST_F(CrampedTest, ASettleThatHasNoTimeToLookSaysSo) {
+    session::WorkspaceRegistry registry(options_);
+    const session::Lease lease = registry.acquire(root());
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    write_new(1);
+    look_->close();
+    auto asked = std::async(std::launch::async, [&] { return lease.host().settle({}, 2s); });
+    EXPECT_TRUE(look_->holds());
+    const auto cut = asked.get();
+    look_->open();
+    ASSERT_TRUE(cut.timed_out);
+    EXPECT_FALSE(cut.snapshot->status().reconciled);
+    EXPECT_EQ(cut.backlog.doing, "looking at 3 directories without a watch (the watch limit is "
+                                 "reached; `status` says how to raise it)");
+    EXPECT_EQ(found(*lease.host().settle({}, deadline).snapshot, 1), 1);
 }
 
 /// The platform's watcher, with a writer at work whenever the host looks for

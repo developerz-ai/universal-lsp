@@ -8,8 +8,10 @@
  * Why the base: a run chooses its lanes from its diff, and the same tree over another base is
  * another diff. A push of a Windows change and then a docs-only merge ends on the tree the
  * docs PR tested, but over a base without the Windows change: that run never ran Windows. Over
- * the same base the two diffs are one, so the lanes the PR's green run passed are the lanes
- * the push would plan (ci-plan.ts takes only what a pull request does not run).
+ * the same base the two diffs are one. The PR's last run may have run fewer lanes than that diff
+ * asks for: the others passed in an earlier run of the PR over this base (judged-tree.ts), on a
+ * tree that differs in nothing the lanes skipped here look at. What may differ for macOS and
+ * Windows, a source all systems share, the push runs itself (ci-plan.ts).
  *
  * FAIL-SAFE: the proof is believed only when every link holds, and everything else (no such
  * artifact, a red or unfinished run, an API error) is "not proven", which runs every lane.

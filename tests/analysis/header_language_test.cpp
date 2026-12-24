@@ -41,6 +41,45 @@ TEST(HeaderLanguage, ATemplatedBaseWithAnyArgumentsIsCpp) {
     }
 }
 
+/// Whatever stands around the name and the base: no C struct has a `:` before its `{`.
+TEST(HeaderLanguage, ABaseIsCppHoweverTheHeadIsWritten) {
+    for (const std::string_view text :
+         {"struct D final : Base<4> { int v; };\n", "class D final : private Base<4> {\n};\n",
+          "struct D : private Base<4> {\n};\n", "struct D : virtual Base<4>, Other<5> {\n};\n",
+          "struct D : ::ns::Base<4> {\n};\n", "struct D : Base<4>::Inner {\n};\n",
+          "struct D : Base<N{3}> {\n};\n", "struct EXPORT_API D : Base<4> {\n};\n",
+          "struct alignas(8) D : Base<4> {\n};\n",
+          "struct __attribute__((packed)) D : Base<4> {\n};\n", "struct D<3> : Base<4> {\n};\n",
+          "struct D : Base<(1 > 0)> {\n};\n", "struct D : Base<'x'> {\n};\n",
+          "struct D final : Base {\n};\n", "struct D : private Base {\n};\n",
+          "class API D final : protected virtual a::B, C {\n};\n"}) {
+        EXPECT_EQ(header(text), "cpp") << text;
+    }
+}
+
+/// What C has a `struct`, a `:` and a `{` in, in this order.
+TEST(HeaderLanguage, AColonOfAnotherStatementStaysC) {
+    for (const std::string_view text :
+         {"struct s { unsigned a : 4; };\n", "struct s { struct t *p; unsigned a : 4; } x = {0};\n",
+          "static int f(int n) { switch (n) { case sizeof(struct s): do { n--; } while (n); } }\n",
+          "static struct s f(int c, struct s a) { return c ? a : (struct s){0}; }\n",
+          "static void f(int c) { struct s x = c ? g() : (struct s){0}; }\n",
+          "static void f(void) { struct s a, b; again: do { g(&a); } while (b.n); }\n",
+          "#define F(x) 0\nstatic int f(void) { if (_Generic(x, struct s: 1, default: 0)) { } }\n",
+          "static int f(int n) { return n ? sizeof(struct s) : n; }\nstruct t { int a; };\n"}) {
+        EXPECT_EQ(header(text), "c") << text;
+    }
+}
+
+/// Starts of a marker and nothing else: read once, not once for each start.
+TEST(HeaderLanguage, AFileOfStructHeadsIsReadInTime) {
+    std::string text;
+    for (int i = 0; i < 20'000; ++i) {
+        text += "struct a : b : ";
+    }
+    EXPECT_EQ(header(text), "c");
+}
+
 // A bit-field's width may compare: `class x : N < M;` is C.
 TEST(HeaderLanguage, ABitFieldThatComparesStaysC) {
     for (const std::string_view text :

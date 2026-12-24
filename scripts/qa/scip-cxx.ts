@@ -374,9 +374,9 @@ export class CxxRules {
   }
 
   /**
-   * The symbol the using-declaration at `d` names: its qualifier, looked up outwards. The
-   * source alone cannot say which namespaces are declared by then, so SCIP has to record a
-   * reference to that symbol at `d` too, which also tells `d` from its neighbours.
+   * The symbol the using-declaration at `d` names: the one SCIP refers to at that very name,
+   * where the qualifier in the source, looked up from a scope around `d`, leads to it. The
+   * source alone cannot say which namespaces are declared by then, nor names an inline one.
    */
   private declared(d: Occ, name: string): string | null {
     const line = this.codeOf(d.path).lines[d.line] ?? '';
@@ -386,21 +386,15 @@ export class CxxRules {
     );
     if (!using || !symbol) return null;
     const [, head, scope, last] = symbol as unknown as [string, string, string, string];
-    const inner = (using[2] as string).replaceAll('::', '/');
+    const inner = (using[2] as string).replaceAll('::', '/(?:\\w+/)*');
     const scopes = using[1] ? [] : scope.split('/').slice(0, -1);
-    for (let n = scopes.length; n >= 0; n--) {
-      const namespace = `${head}${scopes
-        .slice(0, n)
-        .map((s) => `${s}/`)
-        .join('')}${inner}`;
-      if (!this.scip.defs.has(namespace)) continue;
-      const named = this.scip.onLine(d.path, d.line).find((o) => {
-        if (o.def || o.rest !== d.rest) return false;
-        if (!o.symbol.startsWith(namespace) || !o.symbol.endsWith(last)) return false;
-        return /^(?:\w+\/)*$/.test(o.symbol.slice(namespace.length, -last.length));
-      });
-      return named?.symbol ?? null;
-    }
-    return null;
+    const around = scopes.map((_, n) => `${scopes.slice(0, n + 1).join('/')}/`);
+    const path = new RegExp(`^(?:${around.join('|')})?${inner}$`);
+    const named = this.scip.onLine(d.path, d.line).find((o) => {
+      if (o.def || o.rest !== d.rest) return false;
+      if (!o.symbol.startsWith(head) || !o.symbol.endsWith(last)) return false;
+      return path.test(o.symbol.slice(head.length, -last.length));
+    });
+    return named?.symbol ?? null;
   }
 }

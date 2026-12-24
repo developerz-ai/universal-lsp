@@ -242,10 +242,12 @@ std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFac
     if (!ctx.snap) {
         return views;
     }
-    const auto family = analysis::resolve::family(facts.language);
+    const auto family = [](std::string_view language) {
+        return analysis::resolve::family(language == "erb" ? "ruby" : language);
+    };
     for (const auto& record : ctx.snap->files()) {
         if (record->is_config() || record->path == ctx.relative ||
-            analysis::resolve::family(record->extracted->summary().language) != family) {
+            family(record->extracted->summary().language) != family(facts.language)) {
             continue;
         }
         const auto words = record->extracted->beside().words;
@@ -333,7 +335,11 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
     for (const ViewPtr& view : views) {
         const auto* names = view->names(stop);
         if (names == nullptr) {
-            continue; // of a language whose calls name no parameter
+            // A template, or a file too large for its scopes: it has both words.
+            const auto at = view->text().find(parameter);
+            unproven.push_back(line_in(
+                places.doc(view), at == std::string::npos ? 0 : static_cast<std::uint32_t>(at)));
+            continue;
         }
         const auto called = names_here(view->facts(stop), function.called);
         const auto tree = view->tree();

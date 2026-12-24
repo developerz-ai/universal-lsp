@@ -54,6 +54,13 @@ const std::vector<Program>& programs() {
            "class SmallCrate < CrateThree\nend\nSmallCrate.new(price: 3)\n"}},
          {},
          "r4/crate.rb:8"},
+        // No scopes are read of a template.
+        {"RubyCallInAView",
+         "ruby",
+         {{"r5/bill.rb", "def bill_view(|price:)\n  price\nend\n"},
+          {"r5/show.html.erb", "<p>x</p>\n<%= bill_view(price: 3) %>\n"}},
+         {},
+         "r5/show.html.erb:2"},
         // `Cart(size=1)` is of the constructor, whose parameter keeps its name.
         {"PythonMethodBesideAConstructor",
          "python",

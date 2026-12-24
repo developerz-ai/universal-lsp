@@ -9,12 +9,13 @@
 
 namespace ulsp::indexer {
 
-NameSyntax::NameSyntax(ReadPlaces& places, const analysis::parse::Language& language,
+NameSyntax::NameSyntax(ReadPlaces& places, std::string_view path,
+                       const analysis::parse::Language& language,
                        const analysis::parse::LanguageRegistry& languages, std::string_view text,
                        const core::Hash128& content, const analysis::extract::FileFacts& facts,
                        std::stop_token stop)
     : places_(places), language_(language), languages_(languages), text_(text), content_(content),
-      facts_(facts), stop_(std::move(stop)), answers_(places_.answers(language, content)) {}
+      facts_(facts), stop_(std::move(stop)), answers_(places_.answers(path, language, content)) {}
 
 const SyntaxText& NameSyntax::parsed() {
     if (text_read_ == nullptr) {

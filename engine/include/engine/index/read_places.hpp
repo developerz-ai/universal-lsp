@@ -17,11 +17,13 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <list>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <stop_token>
+#include <string>
 #include <string_view>
 #include <tuple>
 
@@ -47,14 +49,20 @@ public:
 
     explicit ReadPlaces(std::size_t cap = default_cap) : cap_(cap) {}
 
-    /// What was said of the text with the hash `content`, read as `language`, and is added to
-    /// there. Never null.
-    std::shared_ptr<SyntaxAnswers> answers(const analysis::parse::Language& language,
+    /// What was said of the text with the hash `content`, which `path` holds, read as
+    /// `language`, and is added to there. Never null.
+    std::shared_ptr<SyntaxAnswers> answers(std::string_view path,
+                                           const analysis::parse::Language& language,
                                            const core::Hash128& content);
 
-    /// `said`, of answers(), was given one more.
+    /// `said`, of answers(), was given one more. What went since stays gone.
     void weigh(const analysis::parse::Language& language, const core::Hash128& content,
                const std::shared_ptr<SyntaxAnswers>& said);
+
+    /// Lets go of every text that its file, by `indexed(path, content)`, does not hold now: a
+    /// file saved all day has as many as saves. Of two files with one text the one that asked
+    /// first counts: when that is changed, the other is parsed once more.
+    void keep(const std::function<bool(std::string_view, const core::Hash128&)>& indexed);
 
     /// `text`, whose hash is `content`, parsed as `language`. While somebody holds a text it is
     /// the same for all: of several who ask at once one parses and the others wait for it. When
@@ -78,6 +86,7 @@ private:
 
     struct Kept {
         Key key;
+        std::string path;
         std::shared_ptr<SyntaxAnswers> said;
         std::size_t bytes = 0; // as counted in bytes_
     };
@@ -94,6 +103,9 @@ private:
         return {content.low, content.high, &language};
     }
 
+    /// Counts what `kept` takes now, and moves what is over the cap to `gone`. Under the lock.
+    void count(Kept& kept, std::list<Kept>& gone);
+    void drop(std::list<Kept>::iterator kept, std::list<Kept>& gone);
     void finish(Parse& parse, const std::shared_ptr<const SyntaxText>& text);
 
     std::size_t cap_;

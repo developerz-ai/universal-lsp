@@ -79,10 +79,18 @@ IndexSnapshot::make(std::shared_ptr<const ReadModel> model, IndexStatus status,
     snap->status_ = std::move(status);
     auto body = std::make_shared<Body>();
     body->model = std::move(model);
-    // A tree is the text's and its language's: no change of the index makes another of it.
-    body->read_places = previous != nullptr && previous->body_->languages == languages
-                            ? previous->body_->read_places
-                            : std::make_shared<ReadPlaces>();
+    // What the syntax says is the text's and its language's: true of every version of the index
+    // that has the text, and of no use once none does.
+    if (previous != nullptr && previous->body_->languages == languages) {
+        body->read_places = previous->body_->read_places;
+        body->read_places->keep(
+            [&model = *body->model](std::string_view path, const core::Hash128& content) {
+                const auto file = model.file_index(path);
+                return file && model.records()[*file]->content == content;
+            });
+    } else {
+        body->read_places = std::make_shared<ReadPlaces>();
+    }
     body->languages = std::move(languages);
     if (previous != nullptr && previous->model().lineage == body->model->lineage) {
         // Rows only grow within a lineage: indexes stay valid below their `upto`.

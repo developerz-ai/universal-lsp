@@ -44,8 +44,8 @@ bool sets_fields(std::string_view called);
 /// its tree, which is parsed for the first question that is not. Borrows all it is given.
 class NameSyntax {
 public:
-    /// `content` is the hash of `text`, and `facts` are the text's.
-    NameSyntax(ReadPlaces& places, const analysis::parse::Language& language,
+    /// `path` holds `text`, `content` is its hash, and `facts` are the text's.
+    NameSyntax(ReadPlaces& places, std::string_view path, const analysis::parse::Language& language,
                const analysis::parse::LanguageRegistry& languages, std::string_view text,
                const core::Hash128& content, const analysis::extract::FileFacts& facts,
                std::stop_token stop);

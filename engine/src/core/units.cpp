@@ -131,4 +131,33 @@ std::string size_text(std::uint64_t bytes) {
     return out.data();
 }
 
+std::string elapsed_text(std::chrono::seconds span) {
+    struct Step {
+        std::int64_t seconds;
+        const char* name;
+    };
+
+    constexpr std::array<Step, 4> steps{{{86'400, "d"}, {3'600, "h"}, {60, "m"}, {1, "s"}}};
+    auto left = std::max<std::int64_t>(span.count(), 0);
+    std::size_t at = 0;
+    while (at + 1 < steps.size() && left < steps.at(at).seconds) {
+        ++at;
+    }
+    std::string out = std::to_string(left / steps.at(at).seconds) + steps.at(at).name;
+    left %= steps.at(at).seconds;
+    if (at + 1 < steps.size() && left >= steps.at(at + 1).seconds) {
+        out += " " + std::to_string(left / steps.at(at + 1).seconds) + steps.at(at + 1).name;
+    }
+    return out;
+}
+
+std::string count_text(std::uint64_t n) {
+    std::string out = std::to_string(n);
+    for (std::size_t at = out.size(); at > 3;) {
+        at -= 3;
+        out.insert(at, 1, ',');
+    }
+    return out;
+}
+
 } // namespace ulsp::core

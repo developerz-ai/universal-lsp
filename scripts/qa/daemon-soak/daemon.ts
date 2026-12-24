@@ -38,13 +38,14 @@ export function parseWorkspaces(status: string): WorkspaceRow[] {
   const rows: WorkspaceRow[] = [];
   for (const block of status.split(/^- root: /m).slice(1)) {
     const field = (name: string) => new RegExp(`^  ${name}: (.*)$`, 'm').exec(block)?.[1] ?? '';
+    const count = (name: string) => Number(field(name).replaceAll(',', '') || 0);
     rows.push({
       root: block.split('\n', 1)[0]?.trim() ?? '',
       state: field('state'),
       role: field('cache_role'),
-      pending: Number(field('files_pending') || 0),
-      sessions: Number(field('sessions') || 0),
-      reloads: Number(field('reloads') || 0),
+      pending: count('files_pending'),
+      sessions: count('sessions'),
+      reloads: count('reloads'),
     });
   }
   return rows;

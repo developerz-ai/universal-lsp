@@ -1,6 +1,7 @@
 #ifndef ULSP_ENGINE_DAEMON_CONTROL_RESPONSE_HPP
 #define ULSP_ENGINE_DAEMON_CONTROL_RESPONSE_HPP
 
+#include "engine/core/units.hpp"
 #include "engine/rpc/json.hpp"
 #include "transport/stream_connection.hpp"
 
@@ -44,14 +45,27 @@ std::string control_text(std::string_view command, F&& make) {
 /// `ulsp daemon stats`: a number or a yes/no each, in this order.
 using Stats = std::vector<std::pair<std::string, std::variant<std::int64_t, bool>>>;
 
+/// The line of `n` for a person: a size and a time with their unit, which `--json` leaves out.
+inline std::string stat_line(const std::string& key, std::int64_t n) {
+    if (key == "anon_rss" || key == "mapped_rss") {
+        return key + ": " + core::size_text(static_cast<std::uint64_t>(n)) + "\n";
+    }
+    if (key == "idle_exit_ms") {
+        return "idle_exit: " +
+               (n == 0 ? "never" : core::duration_text(std::chrono::milliseconds(n))) + "\n";
+    }
+    if (key == "context_switches") {
+        return key + ": " + core::count_text(static_cast<std::uint64_t>(n)) + "\n";
+    }
+    return key + ": " + std::to_string(n) + "\n";
+}
+
 inline std::string stats_text(const Stats& stats) {
     std::string out;
     for (const auto& [key, value] : stats) {
         const auto* flag = std::get_if<bool>(&value);
-        out += key + ": " +
-               (flag != nullptr ? (*flag ? "true" : "false")
-                                : std::to_string(std::get<std::int64_t>(value))) +
-               "\n";
+        out += flag != nullptr ? key + ": " + (*flag ? "true" : "false") + "\n"
+                               : stat_line(key, std::get<std::int64_t>(value));
     }
     return out;
 }

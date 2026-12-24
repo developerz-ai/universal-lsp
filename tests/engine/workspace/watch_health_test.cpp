@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -113,6 +114,25 @@ TEST_F(WatchHealthTest, AHealthyWatchSaysOkAndCountsNothingSkipped) {
         << text;
     EXPECT_EQ(text.find("skipped_files"), std::string::npos) << text;
     EXPECT_EQ(warnings(), 0U);
+}
+
+// Sizes and times with their unit: nobody reads 2147483648.
+TEST_F(WatchHealthTest, ThePageIsForAPersonToRead) {
+    test::make_chain_repo(repo(), "alpha", 3);
+    auto o = options();
+    o.memory_budget = std::uint64_t{2} << 30;
+    session::WorkspaceRegistry registry(o);
+    const session::Lease lease = registry.acquire(repo());
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+
+    const session::ProcessInfo process{"daemon", 7, clock_.now() - 2h - 14min, &clock_};
+    const std::string text = session::render_status(registry, process);
+    for (const std::string line :
+         {"(daemon, pid 7), up 2h 14m, 1 workspace, 1 session\n", "\nuptime: 2h 14m\n",
+          "\nmemory_budget: 2.0 GiB\n", "\n  last_used: 0s ago\n", "\n  files_done: 3\n"}) {
+        EXPECT_NE(text.find(line), std::string::npos) << line << " in\n" << text;
+    }
+    EXPECT_TRUE(std::regex_search(text, std::regex("\n  memory: [0-9.]+ [KM]iB\n"))) << text;
 }
 
 TEST_F(WatchHealthTest, LostEventsAreLoggedOnceAndShownWithTheReasonAndTheFix) {

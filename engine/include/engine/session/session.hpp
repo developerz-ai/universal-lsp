@@ -75,7 +75,7 @@ private:
 
 /// The `status` text: the process, then one block per workspace it hosts —
 /// with its index (epoch, symbols, edges, files per language) when loaded.
-/// Starts `status: ok` and carries `uptime_s:` (both pinned by the smoke test).
+/// Starts `status: ok` and carries `uptime:` (both pinned by the smoke test).
 /// `only`: that workspace's block alone, the process as ever.
 std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process,
                           const WorkspaceHost* only = nullptr);

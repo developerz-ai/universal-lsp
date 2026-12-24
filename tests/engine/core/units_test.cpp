@@ -83,6 +83,22 @@ TEST(EngineUnits, SizesAreBinaryAndNameTheSetting) {
     EXPECT_EQ(core::size_text(std::uint64_t{3} << 29), "1.5 GiB");
 }
 
+TEST(EngineUnits, WhatAPersonReadsHasItsLargestUnitsAndItsThousands) {
+    EXPECT_EQ(core::elapsed_text(0s), "0s");
+    EXPECT_EQ(core::elapsed_text(59s), "59s");
+    EXPECT_EQ(core::elapsed_text(60s), "1m");
+    EXPECT_EQ(core::elapsed_text(200s), "3m 20s");
+    EXPECT_EQ(core::elapsed_text(2h + 14min + 9s), "2h 14m");
+    EXPECT_EQ(core::elapsed_text(1h + 5s), "1h") << "a unit left out in between is no unit";
+    EXPECT_EQ(core::elapsed_text(24h * 400 + 3h), "400d 3h");
+    EXPECT_EQ(core::elapsed_text(-5s), "0s");
+    EXPECT_EQ(core::count_text(0), "0");
+    EXPECT_EQ(core::count_text(999), "999");
+    EXPECT_EQ(core::count_text(1'000), "1,000");
+    EXPECT_EQ(core::count_text(46'217), "46,217");
+    EXPECT_EQ(core::count_text(18'446'744'073'709'551'615U), "18,446,744,073,709,551,615");
+}
+
 TEST(EngineNearest, ATypoFindsItsWordAndANonsenseWordFindsNone) {
     constexpr std::array<std::string_view, 6> verbs{"search", "symbol", "relations",
                                                     "impact", "settle", "status"};

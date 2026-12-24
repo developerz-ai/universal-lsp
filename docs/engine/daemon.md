@@ -67,7 +67,8 @@ protocol may change with any release.
 
 `ulsp daemon status` prints every workspace; `ulsp daemon stats` the footprint (threads,
 anon/mapped RSS, context switches, loaded workspaces, `at_rest`); `ulsp daemon stop`
-drains.
+drains. Both pages give sizes and times with their unit; `--json` has bytes, seconds and
+milliseconds.
 
 ### How it stops
 

@@ -170,6 +170,13 @@ if(NOT BUILD_SHARED_LIBS)
     add_test(NAME analysis_one_definition COMMAND analysis_one_definition_test)
 endif()
 
+ulsp_add_test(analysis_declaration_order_test
+    LISTED_CASES
+    SOURCES declaration_order_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_declaration_order_test PRIVATE
+    ULSP_TESTS="${PROJECT_SOURCE_DIR}/tests")
+
 ulsp_add_test(analysis_resolve_imports_test
     SOURCES resolve_imports_test.cpp resolve_go_imports_test.cpp
     LINK    ulsp::analysis)

@@ -3,7 +3,9 @@
 #include "analysis/parse/ts_handles.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -205,15 +207,23 @@ void reference_subscripts(const FileTypes& types, extract::FileFacts& facts, Com
 /// The types declared in a class, a function or a namespace.
 class LocalTypes {
 public:
-    LocalTypes(const TypeRules& rules, const extract::FileFacts& facts) : facts_(facts) {
+    LocalTypes(const TypeRules& rules, const extract::FileFacts& facts)
+        : facts_(facts), in_classes_(classes_scope_types(rules.style)) {
         const bool c = facts.language == "c";
         const auto& defs = facts.defs;
         StringMap<std::uint32_t> named;
         for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            if (defs.parent[d] == extract::kNone || !extract::names_type(defs.kind[d])) {
+            if (!extract::names_type(defs.kind[d])) {
                 continue;
             }
             const std::string name(facts.str(defs.name[d]));
+            if (defs.parent[d] == extract::kNone ||
+                defs.kind[defs.parent[d]] == extract::DefKind::module) {
+                top_.insert(name);
+            }
+            if (defs.parent[d] == extract::kNone) {
+                continue;
+            }
             // Ruby's names say their module. A class of a C# or PHP namespace is the file's.
             const auto parent = defs.parent[d];
             if (c ||
@@ -243,16 +253,22 @@ public:
     }
 
     /// `hint`, whose first name is that of a type no scope declares, for a lookup from byte
-    /// `at`: the file's (kFileType) where one of these has the name.
+    /// `at`: the file's (kFileType) where one of these has the name. In a class that has a
+    /// type of the name, and a file that has none, kUndecided: another file's, or this one.
     std::string seen_from(std::uint32_t at, std::string hint) const {
-        const auto hides = hides_.find(std::string_view(hint).substr(0, hint.find(' ')));
+        const auto name = std::string_view(hint).substr(0, hint.find(' '));
+        const auto hides = hides_.find(name);
         bool hidden = false;
         if (hides != hides_.end()) {
             const auto after =
                 std::ranges::upper_bound(hides->second, at, {}, &extract::Span::begin);
             hidden = after != hides->second.begin() && at < std::prev(after)->end;
         }
-        return hidden ? std::string(extract::kFileType) + hint : std::move(hint);
+        if (!hidden) {
+            return hint;
+        }
+        return in_classes_ && !top_.contains(name) ? std::string(extract::kUndecided)
+                                                   : std::string(extract::kFileType) + hint;
     }
 
 private:
@@ -269,6 +285,8 @@ private:
     const extract::FileFacts& facts_;
     FlatMap<std::uint32_t, std::uint32_t> at_; // by where their names stand
     StringMap<std::vector<extract::Span>> hides_;
+    std::set<std::string, std::less<>> top_; // the types of the file or of a namespace in it
+    bool in_classes_;
 };
 
 } // namespace
@@ -354,16 +372,21 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto seen = [&](std::string hint) {
             return c ? hint : locals.seen_from(d.name_range[i].bytes.begin, std::move(hint));
         };
+        const auto say = [&](std::uint32_t row, const Site& site, std::string hint) {
+            if (hint != extract::kUndecided) {
+                d.type[row] = add(held(site, std::move(hint)));
+            }
+        };
         if (types.is_self(type) && !once) {
             d.type[i] = add(extract::kSelfType);
         } else if (auto name = types.nominal_name(type); !name.empty()) {
-            d.type[i] = add(held(*it->second, seen(std::move(name))));
+            say(i, *it->second, seen(std::move(name)));
         } else if (const auto local = c ? std::string{} : locals.hint(types, type);
                    !local.empty()) {
             d.type[i] = add(held(*it->second, local));
         } else if (auto path = types.foreign_path(type); !path.empty()) {
             // Another file's members: the resolver walks them.
-            d.type[i] = add(held(*it->second, seen(std::move(path))));
+            say(i, *it->second, seen(std::move(path)));
         }
     }
     const auto shadowed = shadowed_values(types.rules(), facts);

@@ -1,6 +1,7 @@
 // Tier 3 receivers: members reached through a type, named or proven by the type engine.
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "inherited_types.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
 
@@ -50,6 +51,9 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
         return std::nullopt;
     }
     provenance = o.provenance;
+    if (InheritedTypes(*this).leaves_doubt(name, o.targets.front(), enclosing)) {
+        provenance = Provenance::heuristic;
+    }
     return o.targets.front();
 }
 
@@ -176,6 +180,10 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
         if (auto o = module_member(type, name, context, enclosing); o.certain()) {
             return o;
         }
+    }
+    if (InheritedTypes(*this).named(type, RefContext::type, enclosing).kind !=
+        Outcome::Kind::none) {
+        return {}; // a base may have the type: the file's by its name is a guess
     }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
     if (auto o = qualified(type, name, context, enclosing); o.certain() && !unimported(o)) {

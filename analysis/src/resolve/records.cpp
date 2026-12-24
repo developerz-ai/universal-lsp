@@ -282,6 +282,16 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             }
         }
     }
+    if (r.language == "swift") {
+        // `extension Square: Comparable`, above the class or below it, adds a protocol: the
+        // superclass is among those the class itself names, which are asked first.
+        const auto& ranges = r.surface().defs.range;
+        std::ranges::stable_partition(bases, [&](const auto& base) {
+            const auto own = ranges[base.first].bytes;
+            const auto at = refs.range[static_cast<std::uint32_t>(base.second)].bytes.begin;
+            return own.begin <= at && at < own.end;
+        });
+    }
     r.bases = RowsOf<BaseRow>(std::move(bases));
     r.extends = RowsOf<BaseRow>(std::move(extends));
     r.speech = speech_of(ws.strings, r);

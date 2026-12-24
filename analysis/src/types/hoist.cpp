@@ -184,4 +184,29 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
     }
 }
 
+void Generator::hoist_types(std::span<const TSNode> members, int depth) {
+    constexpr int kWrapped = 2; // Java's `enum_body_declarations`, Kotlin's `companion object`
+    if (!classes_scope_types(rules_.style) || depth > kWrapped) {
+        return;
+    }
+    for (const auto m : members) {
+        const auto* r = rule(m);
+        const auto name = r == nullptr ? TSNode{} : field(m, r->name);
+        if (r == nullptr || (r->role == Role::class_ && ts_node_is_null(name))) {
+            hoist_types(named(m), depth + 1);
+            continue;
+        }
+        if (r->role != Role::class_ || alias(m, *r) || scopes_.back().names.contains(text(name))) {
+            continue;
+        }
+        const auto type = store_.statics(declare_class(m, *r));
+        declare(text(name), {.type = type,
+                             .annotated = true,
+                             .scheme = std::nullopt,
+                             .arity = kNoId,
+                             .constant = true,
+                             .overloaded = callable_companion(m, *r)});
+    }
+}
+
 } // namespace ulsp::analysis::types::detail

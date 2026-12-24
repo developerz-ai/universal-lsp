@@ -307,8 +307,6 @@ private:
                 bool static_only, Asked<std::optional<std::vector<SymRef>>>& asked);
     std::vector<SymRef> direct_members(SymRef owner, std::string_view name,
                                        extract::RefContext context, bool static_only);
-    void remove_shadowed_java_imports(std::span<const SymRef> named,
-                                      std::vector<SymRef>& on_demand);
     Tri same_java_parameters(SymRef derived, SymRef inherited);
     /// The class a `self`/`this` inside `enclosing` means: a class-like
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
@@ -466,6 +464,7 @@ private:
     friend class PythonSuper;
     friend class Overrides;
     friend class Constructors;
+    friend class InheritedTypes;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }

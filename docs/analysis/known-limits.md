@@ -55,6 +55,16 @@ the behaviour changes, so that change updates it and this page.
   partial class, two local classes of one method) are told apart by nothing. Pinned:
   `NestedTypes`.
 
+- **TypeScript, JavaScript and Rust: a member of a call's result can be a guess where the class
+  stands below the use.** `async function run() { (await load()).area() }`, then `load`, then
+  `class Circle`: the engine asks for `area` before it has read `Circle`, and gives up. With
+  `Circle` above, the same call is certain. It is never certain for another class's. Pinned:
+  `DeclarationOrder`, `known()`.
+- **A member of a value of a type that a base declares is a guess, in Java, C#, Kotlin and
+  Swift.** `class Base { static class Kit {} }`, `class Spec extends Base { int run(Kit k) {
+  return k.size(); } }`: `Kit` is certain for `Base.Kit`, `k.size()` is not. Tier 3 has a type of
+  another file by its name alone, and one that a method elsewhere returned may be another `Kit`.
+  The same in a Swift extension of the class that declares it. Pinned: `NestedTypes`.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as
@@ -170,13 +180,18 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 
 ## Reads
 
-- **Python: an attribute assigned through `self` is no definition in a class with a base.**
-  In a class with none, `self.side = 1` declares `side`, at the first assignment in
-  `__init__`, else at the first. With a base, which may be in another file and declare it,
-  a file on its own cannot tell: its uses lead to the base's `side` when that has one, and
-  nowhere when not. Nor is `for self.side in all`, `self.a, self.b = pair` or `setattr` a
-  definition. Tier 3 has the types all the same: `self.repo.find()` resolves. Pinned:
+- **Python: an attribute assigned through `self` without a type is no definition in a class
+  with a base.** In a class with none, `self.side = 1` declares `side`, at the first assignment
+  in `__init__`, else at the first; `self.side: int = 1` declares it in any class. Without a
+  type a base, which may be in another file, may declare it, and a file on its own cannot tell:
+  its uses lead to the base's `side` when that has one, and nowhere when not. Nor is
+  `for self.side in all`, `self.a, self.b = pair` or `setattr` a definition. Tier 3 has the
+  types all the same: `self.repo.find()` resolves. Pinned:
   `PinnedAPythonAttributeBesideAnUnseenBaseIsNoDefinition`.
+- **Python: `self.kind` is the nearest class's `kind`, with a type or without.** With `kind: Kind`
+  in a base and `kind = Kind.path` in the class, a method of the class reads the latter, which
+  is the one Python finds. Pyright and scip-python go to the base's, the one that says a type.
+  Pinned: `PythonAttributes`.
 - **JavaScript: a member of a module's default export, of an exported `let` and of
   `require("./store").shared` is a guess.** `import store from './store'` after
   `export default new Store()`: the facts hold no name for the default. A `let` holds what

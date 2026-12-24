@@ -321,6 +321,7 @@ add_library(ulsp_index
     src/index/held_files.cpp
     src/index/live_index.cpp
     src/index/name_exports.cpp
+    src/index/name_pages.cpp
     src/index/name_places.cpp
     src/index/name_subject.cpp
     src/index/name_syntax.cpp

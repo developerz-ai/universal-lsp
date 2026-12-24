@@ -76,6 +76,23 @@ and paths. What it cannot find, seen on tokio in 2026-12:
 - **Another word for the same thing finds nothing** (`start` for `spawn`), unless a comment
   has both. There is no list of synonyms.
 
+## Templates and markup
+
+What a page uses of another language is mostly no edge. `relations`, `impact` and `rename` list it
+as an unexplained use: a class or an id in an attribute or a string, a script's function in
+`onclick="go()"`, a method in `{{ user.name }}`. What they cannot see:
+
+- **A class name put together at run time**: `"btn-" + size`, `btn-{{ size }}`.
+- **A CSS module's class by its camel-case name**: `styles.cardTitle` for `.card-title`.
+- **A component by its other spelling**: Vue's `<my-widget>` for `MyWidget` (its import is listed),
+  Angular's `<app-cart>` for the class whose selector that is.
+- **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
+  in the index, so "none found in the indexed files" is not about it.
+- **A name in a data file**: `handler: src/index.run` in YAML names a function. It is not looked for.
+- **A script's function in a string of a program**: `onclick: "go()"` is found in ERB, HEEx, Elixir
+  and PHP, not in a `.rb` or `.py` file, and nor is markup in a script's string (Angular's
+  `template: "..."`).
+
 ## Reads
 
 - **Python: an attribute only ever assigned through `self` is no definition.**

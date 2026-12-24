@@ -40,14 +40,19 @@ constexpr bool name_byte(char c) noexcept {
 /// Whether a grammar gives comments, strings or a document's text this node type.
 bool is_prose(std::string_view type);
 
+/// A file of markup: what its grammar calls prose names things of other languages, in an
+/// attribute (`onclick="go()"`, `class="btn"`) and in a template's braces. PHP's is what stands
+/// outside its tags.
+bool is_page(std::string_view language);
+
 /// `"run"`, `"app.tasks.run"`, `"Tasks::run"`: a string that spells the name at `at` where a
 /// framework looks it up, not a sentence that has the word in it.
 bool names_it(std::string_view text, std::size_t at, std::size_t length);
 
-/// The words of `text`: those outside prose, those of a string that is a name (names_it), and
-/// the names `facts` have, wherever they stand (YAML keeps its keys in strings). `root` is its tree
-/// and `guests` the spans another language reads, sorted: what is prose there, its own grammar
-/// says, so every word of one counts. Never empty.
+/// The words of `text`: those outside prose, those of a string that is a name (names_it), all of
+/// a page's markup (is_page), and the names `facts` have, wherever they stand (YAML keeps its keys
+/// in strings). `root` is its tree and `guests` the spans another language reads, sorted: what is
+/// prose there, its own grammar says, so every word of one counts. Never empty.
 std::string code_words(const FileFacts& facts, TSNode root, std::string_view text,
                        std::span<const Span> guests);
 

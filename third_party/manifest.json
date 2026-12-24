@@ -1085,6 +1085,26 @@
       ]
     },
     {
+      "name": "grammar-heex",
+      "url": "https://github.com/phoenixframework/tree-sitter-heex",
+      "tag": "v0.9.0",
+      "commit": "5842537f734d7c12685bf27d6005313e3e5a47a0",
+      "archive": "https://github.com/phoenixframework/tree-sitter-heex/archive/5842537f734d7c12685bf27d6005313e3e5a47a0.tar.gz",
+      "sha256": "ea6d91cfc8db1e6cee48c4a9ed65af1a2b0b5c2dcc339142c982c7cd51e7de70",
+      "spdx": "MIT",
+      "license": "LICENSE.md",
+      "languages": [
+        {
+          "id": "heex",
+          "symbol": "tree_sitter_heex",
+          "src": "src",
+          "tags": [
+            "plugins/heex/queries/tags.scm"
+          ]
+        }
+      ]
+    },
+    {
       "name": "grammar-solidity",
       "url": "https://github.com/JoranHonig/tree-sitter-solidity",
       "tag": "v1.2.13",

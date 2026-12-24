@@ -2,7 +2,7 @@
 
 # Languages
 
-52 languages and formats ship in the binary: a grammar row in `third_party/manifest.json` plus `plugins/<id>/`. How to write or promote a plugin: [authoring.md](authoring.md).
+53 languages and formats ship in the binary: a grammar row in `third_party/manifest.json` plus `plugins/<id>/`. How to write or promote a plugin: [authoring.md](authoring.md).
 
 Tier is how deep a language goes ([tiers.md](../architecture/tiers.md)), and what `ulsp status` reports. `syntax`: highlighting, outline, symbols, and definitions and references by name, so an edge is a candidate. `structure`: lexical scopes too. `semantics`: type rules too.
 
@@ -20,7 +20,7 @@ Imports: `native` means the engine resolves them the way the language's own tool
 | `css`        | syntax    | `.css`                                                                                    | tags, highlights, folds, outline, facts                     | relative                 | —     | —                  | —              |
 | `dart`       | syntax    | `.dart`                                                                                   | tags, highlights, folds, outline, facts                     | relative                 | yes   | env_var            | —              |
 | `dockerfile` | syntax    | `.dockerfile`, `Dockerfile`, `Containerfile`                                              | tags, highlights, folds, outline, facts                     | —                        | —     | env_var            | —              |
-| `elixir`     | structure | `.ex`, `.exs`, `mix.lock`                                                                 | tags, locals, highlights, folds, outline, facts             | native                   | yes   | env_var, sql_table | —              |
+| `elixir`     | structure | `.ex`, `.exs`, `mix.lock`                                                                 | tags, locals, highlights, folds, outline, injections, facts | native                   | yes   | env_var, sql_table | —              |
 | `elm`        | syntax    | `.elm`                                                                                    | tags, highlights, folds, outline, facts                     | module                   | yes   | —                  | —              |
 | `erb`        | syntax    | `.erb`                                                                                    | tags, highlights, outline, injections                       | —                        | —     | —                  | —              |
 | `erlang`     | syntax    | `.erl`, `.hrl`, `.escript`, `rebar.config`, `rebar.lock`                                  | tags, highlights, folds, outline, facts                     | relative, rooted         | yes   | env_var            | —              |
@@ -29,6 +29,7 @@ Imports: `native` means the engine resolves them the way the language's own tool
 | `graphql`    | syntax    | `.graphql`, `.gql`, `.graphqls`                                                           | tags, highlights, folds, outline                            | —                        | —     | —                  | —              |
 | `haskell`    | syntax    | `.hs`                                                                                     | tags, highlights, folds, outline, facts                     | module                   | yes   | env_var            | —              |
 | `hcl`        | syntax    | `.hcl`, `.tf`, `.tfvars`                                                                  | tags, highlights, folds, outline, facts                     | relative                 | —     | —                  | —              |
+| `heex`       | syntax    | `.heex`, `.leex`, `.eex`                                                                  | tags, highlights, folds, outline, injections                | —                        | —     | —                  | —              |
 | `html`       | syntax    | `.html`, `.htm`, `.xhtml`                                                                 | tags, highlights, folds, outline, injections, facts         | relative, rooted         | —     | —                  | —              |
 | `java`       | semantics | `.java`                                                                                   | tags, locals, highlights, folds, outline, facts             | native                   | yes   | env_var, sql_table | —              |
 | `javascript` | semantics | `.js`, `.mjs`, `.cjs`, `.jsx`                                                             | tags, locals, highlights, folds, outline, injections, facts | native                   | yes   | env_var, sql_table | —              |

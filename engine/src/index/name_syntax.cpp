@@ -451,6 +451,9 @@ NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
         if (accessor.kind == Accessor::Kind::path) {
             return {Kind::path, receiver, false};
         }
+        if (above == "component_name") {
+            return {Kind::plain, {}, false}; // HEEx's `<.card>`, `<Layouts.app>`
+        }
         return {receiver.empty() ? Kind::key : Kind::member, receiver, false};
     }
     // Rust's `Till { run }` has the name in a node of its own.

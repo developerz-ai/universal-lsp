@@ -84,6 +84,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 
 - **A class name put together at run time**: `"btn-" + size`, `btn-{{ size }}`.
 - **A CSS module's class by its camel-case name**: `styles.cardTitle` for `.card-title`.
+- **HEEx: where a `<.card>` comes from.** One of the same module, and `<Layouts.app>` through an
+  `alias` in view, are certain edges. What `use ShopWeb, :html` imports or aliases is a macro's:
+  such a component is a candidate, or an unexplained use. So is a call in the braces of a `~H`
+  (`{fmt(@x)}`), whose Elixir is not read a second time; in a `.heex` file it is.
 - **What a view's helper or local is.** `Invoice.total_all` in ERB is a certain edge, as in Ruby.
   `price_label(product)` is an unexplained use: which helpers a view has is Rails' setting, and
   a bare word may be a local its partial is given.

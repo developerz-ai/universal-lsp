@@ -1,6 +1,6 @@
 <h1 align="center">Universal LSP</h1>
 
-<p align="center"><strong>One static binary. Code intelligence for 52 languages. For editors over LSP, for agents over MCP.</strong></p>
+<p align="center"><strong>One static binary. Code intelligence for 53 languages. For editors over LSP, for agents over MCP.</strong></p>
 
 <p align="center">
   <a href="docs/spec.md">spec</a> ·
@@ -18,7 +18,7 @@
   <a href="https://github.com/developerz-ai/universal-lsp/releases/latest"><img alt="ulsp release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=v*&label=ulsp"></a>
   <a href="https://github.com/developerz-ai/universal-lsp/releases?q=graph-lite"><img alt="graph-lite release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=graph-lite-v*&label=graph-lite"></a>
   <a href="https://github.com/developerz-ai/universal-lsp/pkgs/container/ulsp"><img alt="Container image on GHCR" src="https://img.shields.io/badge/ghcr.io-developerz--ai%2Fulsp-blue?logo=docker&logoColor=white"></a>
-  <a href="docs/plugins/languages.md"><img alt="52 languages" src="https://img.shields.io/badge/languages-52-blue"></a>
+  <a href="docs/plugins/languages.md"><img alt="53 languages" src="https://img.shields.io/badge/languages-53-blue"></a>
   <a href="LICENSE"><img alt="Engine license: Apache-2.0" src="https://img.shields.io/badge/engine-Apache--2.0-green"></a>
   <a href="graph-lite/LICENSE"><img alt="graph-lite license: MIT" src="https://img.shields.io/badge/graph--lite-MIT-green"></a>
 </p>
@@ -287,13 +287,13 @@ why C: [ADR 0004](docs/architecture/decisions/0004-graph-lite-c-abi.md).
 
 <!-- languages: made of docs/plugins/languages.md by scripts/readme.test.ts -->
 
-52 languages and formats are compiled into the binary:
+53 languages and formats are compiled into the binary:
 
-| Tier        | Adds                                                              | Count | Languages                                                                                                                                                                                                                                              |
-| ----------- | ----------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `semantics` | types: `x.m()` through what `x` is                                | 14    | c, csharp, go, java, javascript, kotlin, lua, php, python, ruby, rust, swift, tsx, typescript                                                                                                                                                          |
-| `structure` | lexical scopes and imports                                        | 2     | cpp, elixir                                                                                                                                                                                                                                            |
-| `syntax`    | symbols, outline, highlighting; references by name, as candidates | 36    | astro, bash, clojure, cmake, css, dart, dockerfile, elm, erb, erlang, gdscript, graphql, haskell, hcl, html, json, julia, luau, make, markdown, nix, objc, ocaml, perl, powershell, proto, r, scala, scss, solidity, sql, svelte, toml, vue, yaml, zig |
+| Tier        | Adds                                                              | Count | Languages                                                                                                                                                                                                                                                    |
+| ----------- | ----------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `semantics` | types: `x.m()` through what `x` is                                | 14    | c, csharp, go, java, javascript, kotlin, lua, php, python, ruby, rust, swift, tsx, typescript                                                                                                                                                                |
+| `structure` | lexical scopes and imports                                        | 2     | cpp, elixir                                                                                                                                                                                                                                                  |
+| `syntax`    | symbols, outline, highlighting; references by name, as candidates | 37    | astro, bash, clojure, cmake, css, dart, dockerfile, elm, erb, erlang, gdscript, graphql, haskell, hcl, heex, html, json, julia, luau, make, markdown, nix, objc, ocaml, perl, powershell, proto, r, scala, scss, solidity, sql, svelte, toml, vue, yaml, zig |
 
 Diagnostics, each only where it is certain: syntax errors in every language; a call with the wrong
 number of arguments in python, tsx, typescript; a member the class does not have in tsx, typescript.

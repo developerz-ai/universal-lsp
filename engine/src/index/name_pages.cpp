@@ -344,11 +344,6 @@ std::optional<NameVerdict> FileNames::in_markup(const NameSubject& subject, cons
     if (node.language == "heex") { // `<.card>`, `<Layouts.app>`
         return node.above == "component_name" ? std::optional(NameVerdict::open) : std::nullopt;
     }
-    // `Layouts.app(assigns)` after `use ShopWeb, :html`, which brings the alias.
-    if (speech(here) == speech("elixir") && place.kind == Place::Kind::member &&
-        !place.receiver.empty() && last_part(place.receiver) == owner_part(subject.qualified)) {
-        return NameVerdict::open;
-    }
     const bool php = here == "php" && node.type == "text";
     if (!php && speech(here) != speech("typescript")) {
         return std::nullopt; // the markup of an ERB view has no Ruby in it

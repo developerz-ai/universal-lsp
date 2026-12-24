@@ -50,7 +50,7 @@ PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
     const auto kind = t.kind[row];
     const bool sheet = speech(t.language(row)) == speech("css");
     const bool page = analysis::extract::is_page(t.language(row));
-    if (kind == NodeKind::section && page) {
+    if (kind == NodeKind::section && (page || t.language(row) == "elixir")) { // in a `~H`
         return PageName::element;
     }
     if (!sheet && !page) {

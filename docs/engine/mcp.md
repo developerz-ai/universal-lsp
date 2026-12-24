@@ -209,7 +209,7 @@ The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: tru
 preview and apply print the same diff; every call writes one `audit` line to the
 cache directory's log (`tool=… target=… apply=… result=…`).
 
-A C or C++ function declared in a header and defined once is one symbol to
+A C or C++ function, or a C++ class, declared in a header and defined once is one symbol to
 `relations`, `impact`, `explore`, `path`, `trace_to_symbols` and `rename`
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
 either handle lists every caller, each once. `path` shows the step from the

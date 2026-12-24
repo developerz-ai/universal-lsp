@@ -454,6 +454,12 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
         std::ranges::any_of(found.targets, bodied)) {
         std::erase_if(found.targets, [&](SymRef t) { return !bodied(t); });
     }
+    // `class X;`, and two are written out, for two programs or two platforms: it is one of them.
+    for (std::size_t i = 0, declared = found.targets.size(); i < declared; ++i) {
+        const auto written = cpp_written_out(ws_, found.targets[i]);
+        found.targets.insert(found.targets.end(), written.begin(), written.end());
+        found.uncertain = found.uncertain || !written.empty();
+    }
     // The one its arguments leave may be the one an `#if` holds.
     const auto at = from({.offset = lookup_.at_});
     const auto doubtful = [&](SymRef t) {

@@ -3,6 +3,14 @@
 **Status:** Accepted
 **Date:** 2026-12-15
 
+> **Amended 2026-12-24**: classes, structs and enums too. `class X;` and `class X { … }` of one
+> qualified name are one entity when exactly one is written out. A header that declares a class
+> above its uses made each of them end at `class X;`, or at a guess between two such lines, and
+> the class itself listed no user. Unlike a call's, a use's edge goes to the definition: whoever
+> names a class means what is written out, and `class X;` says nothing of it. The `defines` edges
+> are the same. Where two are written out and a file sees only `class X;`, both and the declaration
+> are candidates: neither may be told that nobody uses it.
+
 ## Context
 
 - A function declared in a header and defined in a source file is two definition

@@ -396,13 +396,14 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `std::forward<S>(v)`, `std::move<S&>(v)`, `std::as_const<S>(v)` are an `S`.
   `std` is the standard library's only where no nearer namespace or alias is
   called that; a member of such a value is the library's and gets no candidates.
-  `class X;` is indexed too: a member is looked for in the one definition with a
-  body.
+  `class X;` is indexed too, and is the one definition with a body (below).
 - **C/C++ declaration and definition** (`resolve/cpp_entities.cpp`,
   [ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
   functions that share the qualified name, the linkage and the parameter types as
   spelled are one entity when exactly one has a body, and so are `extern int x;` and
-  `int x = 0;`. Parameter names, defaults,
+  `int x = 0;`, `class X;` and `class X {`. A use of a class lands on the one that is
+  written out, wherever that is; of two (two programs, two platforms) each is a candidate.
+  Parameter names, defaults,
   attributes and export macros do not count; a member's `const` and `&` do. The
   call is certain and lands on what its file has: its own definition, else the
   declaration. The definition's file owns a `defines` edge to each declaration,

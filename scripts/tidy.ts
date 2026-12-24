@@ -38,7 +38,7 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 
 import { usageExit, wantsHelp } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
-import { fileChangedAt, standingAbove } from './lib/file-changed.ts';
+import { fileChangedAt, standingAbove, startAfter } from './lib/file-changed.ts';
 import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
 import { planWorkers } from './lib/mem-budget.ts';
@@ -124,7 +124,7 @@ if (!plan)
 // header under that parent would then never be cached.
 if (!plan && extra.length === 0) mkdirSync(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, { recursive: true });
 // Before anything is read: an input changed after this is not cached (tidy-cache.ts).
-const began = Date.now();
+const began = plan ? Date.now() : await startAfter(`${REPO_ROOT}/${database}`);
 
 const planted = entriesInTree(tree);
 if (planted.length > 0) {

@@ -14,6 +14,7 @@
 #include "index/name_pages.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
+#include "index/spans_at.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
@@ -142,14 +143,21 @@ private:
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;
     const Reach& reach(const NameSubject& subject, std::uint32_t scope);
-    /// The references that spell `name`, by row.
-    const std::vector<std::uint32_t>& references(const std::string& name);
+
+    /// The references that spell one name, looked for once: a file may have as many places as it
+    /// has functions, and each is asked of.
+    struct Spelled {
+        std::map<std::uint32_t, std::uint32_t> at; // the first at each place, by where it begins
+        std::map<std::uint32_t, std::vector<std::uint32_t>> in; // by the definition around it
+    };
+
+    const Spelled& references(const std::string& name);
     std::optional<std::uint32_t> reference(const NameSubject& subject, std::uint32_t begin);
-    std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin) const;
+    std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
     bool may_take_a_member(const NameSubject& subject, std::uint32_t begin) const;
     /// The name of a constructor or destructor, and the types before that of a member
     /// defined outside them: `ns::Gate::Gate(int n)`.
-    std::optional<NameVerdict> by_head(const NameSubject& subject, std::uint32_t begin) const;
+    std::optional<NameVerdict> by_head(const NameSubject& subject, std::uint32_t begin);
     std::optional<NameVerdict> by_reference(const NameSubject& subject, std::uint32_t ref);
     NameVerdict by_place(const NameSubject& subject, const Place& place, std::uint32_t begin,
                          std::uint32_t end);
@@ -220,7 +228,10 @@ private:
     bool unread_ = false;
     /// The parse, made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
-    std::map<std::string, std::vector<std::uint32_t>> references_;
+    std::map<std::string, Spelled> references_;
+    std::optional<SpansAt> names_;      // of the definitions
+    std::optional<SpansAt> heads_;      // of the callable ones, to the end of the name
+    std::optional<SpansAt> parameters_; // of FileFacts::params
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
 };

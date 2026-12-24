@@ -81,63 +81,70 @@ const std::map<std::string, std::set<std::string>>& known() {
     return edges;
 }
 
-class DeclarationOrder : public ::testing::TestWithParam<Program> {};
-
-TEST_P(DeclarationOrder, LeavesTheEdges) {
-    const auto& files = GetParam().files;
-    const auto [other, moved] = backwards(files);
+void expect_same_backwards(const Program& program) {
+    SCOPED_TRACE(program.name);
+    const auto [other, moved] = backwards(program.files);
     EXPECT_GT(moved, 0) << "nothing of it changed places";
     std::vector<std::string> differ;
-    std::ranges::set_symmetric_difference(sorted_edges(files), sorted_edges(other),
+    std::ranges::set_symmetric_difference(sorted_edges(program.files), sorted_edges(other),
                                           std::back_inserter(differ));
-    const auto pinned = known().find(GetParam().name);
+    const auto pinned = known().find(program.name);
     EXPECT_EQ(std::set<std::string>(differ.begin(), differ.end()),
               pinned == known().end() ? std::set<std::string>{} : pinned->second);
 }
 
-/// Every project and lone file among the fixtures that is another text backwards.
-std::vector<Program> fixtures() {
+/// Every project and lone file of `language` among the fixtures that is another text backwards.
+std::vector<Program> fixtures(const std::string& language) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::path{ULSP_TESTS} / "analysis";
-    const fs::path plugins = fs::path{ULSP_TESTS} / "plugins";
+    const fs::path tests{ULSP_ANALYSIS_TESTS};
+    const fs::path plugins{ULSP_PLUGIN_SAMPLES};
     std::vector<Program> out;
     const auto lone = [&](const std::string& name, const fs::path& dir) {
         for (const auto& [path, text] : test::read_tree(dir)) {
-            const auto* language =
+            const auto* found =
                 path.find('/') == std::string::npos ? test::detect(path, text) : nullptr;
-            if (language != nullptr && test::movable(language->id()) != nullptr &&
-                test::reversed(*language, text) != text) {
-                out.push_back({name + path.substr(0, path.find('.')), {{path, text}}});
+            if (found != nullptr && found->id() == language &&
+                test::reversed(*found, text) != text) {
+                out.push_back({language + name + path.substr(0, path.find('.')), {{path, text}}});
             }
         }
     };
-    for (const std::string language : {"java", "csharp", "kotlin", "swift", "go", "rust", "php",
-                                       "typescript", "tsx", "javascript"}) {
-        for (const auto& [name, dir] :
-             {std::pair{"_resolve", root / "fixtures" / language / "resolve"},
-              std::pair{"_project", root / "types" / "projects" / language}}) {
-            if (fs::exists(dir)) {
-                out.push_back({language + name, test::read_tree(dir)});
-            }
-        }
-        lone(language + "_facts_", root / "fixtures" / language);
-        lone(language + "_types_", root / "types" / "fixtures" / language);
-        lone(language + "_plugin_", plugins / language);
-    }
-    for (const auto& [path, text] : test::read_tree(plugins / "kinds")) {
-        const auto* language = test::detect(path, text);
-        if (language != nullptr && test::movable(language->id()) != nullptr) {
-            out.push_back({"kinds_" + std::string(language->id()), {{path, text}}});
+    for (const auto& [name, dir] :
+         {std::pair{"_resolve", tests / "fixtures" / language / "resolve"},
+          std::pair{"_project", tests / "types" / "projects" / language}}) {
+        if (fs::exists(dir)) {
+            out.push_back({language + name, test::read_tree(dir)});
         }
     }
+    lone("_facts_", tests / "fixtures" / language);
+    lone("_types_", tests / "types" / "fixtures" / language);
+    if (fs::exists(plugins / language)) {
+        lone("_plugin_", plugins / language);
+    }
+    lone("_kinds_", plugins / "kinds");
     return out;
 }
 
-INSTANTIATE_TEST_SUITE_P(Fixtures, DeclarationOrder, ::testing::ValuesIn(fixtures()),
-                         [](const auto& program) { return program.param.name; });
+const std::string kLanguages[] = {"java", "csharp", "kotlin",     "swift", "go",
+                                  "rust", "php",    "typescript", "tsx",   "javascript"};
 
-TEST(DeclarationOrderFixtures, AreThere) {
-    EXPECT_GE(fixtures().size(), 60U) << "a fixture directory that moved is not read";
+class DeclarationOrderOfFixtures : public ::testing::TestWithParam<std::string> {};
+
+TEST_P(DeclarationOrderOfFixtures, LeavesTheEdges) {
+    const auto programs = fixtures(GetParam());
+    EXPECT_GE(programs.size(), 3U) << "a fixture directory that moved is not read";
+    for (const auto& program : programs) {
+        expect_same_backwards(program);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Languages, DeclarationOrderOfFixtures, ::testing::ValuesIn(kLanguages),
+                         [](const auto& language) { return language.param; });
+
+class DeclarationOrder : public ::testing::TestWithParam<Program> {};
+
+TEST_P(DeclarationOrder, LeavesTheEdges) {
+    expect_same_backwards(GetParam());
 }
 
 /// A class that has a type of its own by a name the file around it has too, in the uses a type

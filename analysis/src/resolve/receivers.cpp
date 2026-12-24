@@ -2,6 +2,7 @@
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "lookup.hpp"
+#include "package_paths.hpp"
 #include "ruby_lookup.hpp"
 
 #include <algorithm>
@@ -329,6 +330,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         }
         return global(name_sid, context, true, false, enclosing);
     }
+    if (auto o = PackagePaths(*this).member(receiver, name, context, enclosing);
+        o.kind != Outcome::Kind::none) {
+        return o; // `p1.Base`, `p1.Base.make()`
+    }
     if (const auto cut = receiver.find_last_of(".>"); !path && cut != std::string_view::npos) {
         // A chain of names (`other.repo.m`, `data.aws_ami.m`): not a local,
         // an import or self. Only its last name may still be a qualified
@@ -341,8 +346,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (auto o = members(qualified(receiver.substr(cut + 1), name, context, extract::kNone));
             o.kind != Outcome::Kind::none) {
             // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
+            // In Java and Kotlin a class stands there behind its package alone (PackagePaths).
             if (o.certain() &&
-                (unimported(o) ||
+                (self_.language == "java" || self_.language == "kotlin" || unimported(o) ||
                  held_in_function(receiver.substr(0, receiver.find_first_of(".-?!&")),
                                   enclosing))) {
                 o.demote();
@@ -377,6 +383,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return kotlin_qualified_member(type, name, context, enclosing);
         }
         if (self_.language == "java" && type.find('.') != std::string_view::npos) {
+            if (auto o = PackagePaths(*this).type(type, enclosing); o.kind != Outcome::Kind::none) {
+                return o.certain() ? with(member_of(o.targets.front(), name, context, 0),
+                                          Provenance::heuristic)
+                                   : Outcome::park();
+            }
             // `Lamp.State s`: the nested type of a class this file resolves. Else the
             // receiver heuristics use the simple class name.
             if (auto o = nested_type_member(type, name, context, enclosing);

@@ -4,6 +4,7 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "package_paths.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -117,6 +118,14 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         return o.certain() && o.provenance == graph::Provenance::resolved
                    ? std::optional(o.targets.front())
                    : std::nullopt;
+    }
+    if (self_.language == "java" || self_.language == "kotlin") {
+        // `extends p1.Base`; what a class is built on is named from outside it.
+        at_ = ref.begin;
+        const auto o = PackagePaths(*this).member(
+            qualifier, name, extract::RefContext::inherit,
+            enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing]);
+        return o.certain() ? std::optional(o.targets.front()) : std::nullopt;
     }
     if (!sees_by_import()) {
         return std::nullopt;

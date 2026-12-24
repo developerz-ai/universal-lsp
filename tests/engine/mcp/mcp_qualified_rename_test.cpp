@@ -39,11 +39,11 @@ const std::vector<QualifiedRename>& qualified_renames() {
                             "  Object h() { return shop.Till.class; }\n"
                             "  java.util.function.Supplier<Object> j() { return shop.Till::new; }\n"
                             "  shop.Till.Slip k;\n}\n"}},
-         false},
+         true},
         {"JavaAnnotation",
          {{"shop/Till.java", "package shop;\npublic @interface Till {}\n"},
           {"desk/Use.java", "package desk;\n@shop.Till\nclass Use {\n  @shop.Till() int a;\n}\n"}},
-         false},
+         true},
         {"Kotlin",
          {{"shop/Till.kt", "package shop\nopen class Till\n"},
           {"desk/Use.kt", "package desk\nclass Ext : shop.Till()\nclass Use {\n"
@@ -51,11 +51,11 @@ const std::vector<QualifiedRename>& qualified_renames() {
                           "  fun b(o: Any): Boolean { return o is shop.Till }\n"
                           "  fun c(): List<shop.Till>? { return null }\n"
                           "  fun g(): Any { return shop.Till::class }\n}\n"}},
-         false},
+         true},
         {"KotlinAnnotation",
          {{"shop/Till.kt", "package shop\nannotation class Till\n"},
           {"desk/Use.kt", "package desk\n@shop.Till\nclass Use {\n  @shop.Till() val a = 1\n}\n"}},
-         false},
+         true},
         {"Dart",
          {{"lib/till.dart", "class Till {}\n"},
           {"lib/use.dart", "import 'till.dart' as shop;\nclass Ext extends shop.Till {}\n"

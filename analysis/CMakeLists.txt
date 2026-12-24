@@ -49,6 +49,7 @@ add_library(ulsp_analysis
     src/extract/file_facts.cpp
     src/extract/import_scopes.cpp
     src/extract/java_switch.cpp
+    src/extract/jvm_receiver.cpp
     src/extract/nested_spans.cpp
     src/extract/lexical_hints.cpp
     src/extract/line_comments.cpp
@@ -138,6 +139,7 @@ add_library(ulsp_analysis
     src/resolve/lookup.cpp
     src/resolve/lookup_nested.cpp
     src/resolve/outcome.cpp
+    src/resolve/package_paths.cpp
     src/resolve/paths.cpp
     src/resolve/cargo_crates.cpp
     src/resolve/cargo_manifest.cpp

@@ -75,4 +75,34 @@ TEST(CppHeads, AClassNoIncludeShowsIsACandidate) {
     EXPECT_FALSE(holds(found, "store.hpp:1")) << testing::PrintToString(found);
 }
 
+// --- `-> Store`, `using Local = Store;`
+
+TEST(CppHeads, ATrailingReturnTypeIsAUse) {
+    EXPECT_EQ(targets_in("struct Row {\n};\nauto run() -> Row;\n"), Targets{"main.cpp:1"});
+    EXPECT_EQ(targets_in("struct Row {\n};\nauto run(int a) noexcept -> const Row&;\n"),
+              Targets{"main.cpp:1"});
+    EXPECT_EQ(targets_in("namespace app {\nstruct Row {\n};\n}\nauto run() -> app::Row*;\n"),
+              Targets{"main.cpp:2"});
+    EXPECT_EQ(targets_in("struct Box {\n  using Row = int;\n  auto run() const -> Row;\n};\n",
+                         "main.cpp:Box::run"),
+              Targets{"main.cpp:2"});
+    // Behind an object's arrow it is a member still.
+    EXPECT_EQ(targets_in("struct Row {\n  int id;\n};\nstruct id {\n};\n"
+                         "int run(Row* row) { return row->id; }\n"),
+              (Targets{"main.cpp:1", "main.cpp:2"}));
+}
+
+TEST(CppHeads, AnAliasInAFunctionIsUsedThere) {
+    EXPECT_EQ(targets_in("struct Row {\n};\nvoid run() {\n  using Local = Row;\n"
+                         "  Local x; }\n"),
+              Targets{"main.cpp:4"});
+}
+
+TEST(CppHeads, AnAliasOfAnotherBlockIsNotMeant) {
+    const auto found = targets_in("struct Local {\n};\nstruct Row {\n};\nvoid run() {\n"
+                                  "  {\n    using Local = Row; }\n  Local x; }\n");
+    EXPECT_TRUE(holds(found, "main.cpp:1")) << testing::PrintToString(found);
+    EXPECT_FALSE(holds(found, "main.cpp:7")) << testing::PrintToString(found);
+}
+
 } // namespace

@@ -43,6 +43,13 @@ the behaviour changes, so that change updates it and this page.
   `detail::vformat_to` (`format-inl.h:1444`, `format.h:4127`) go to the template in
   `format.h`, not to the function in `base.h:2389`. It takes the whole file: in a small one
   the same lines read well, so no test pins it.
+- **C++: a member with a `const` twin is a candidate.** Of `Row& row();` and
+  `const Row& row() const;` the object's own `const` decides, and a type here is kept without
+  it (`extract/cpp_types.hpp`). It is the most frequent reason for a guess in application code:
+  1 802 of 88 286 references of one repository of 90 000 lines, 41 of `fmt`'s 24 004.
+- **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
+  answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
+  namespace.
 - **Java, Kotlin: a field an unindexed base may declare is not seen.**
   `Repo.create()` names the class `Repo` only where no variable `Repo` is in scope.
   Locals, fields, indexed bases and Java static imports are checked

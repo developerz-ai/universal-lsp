@@ -237,6 +237,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
                               .global = f.language == "cpp" || f.language == "rust"};
+    // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
+    // member.
+    auto type_syntax = syntax;
+    type_syntax.arrow = syntax.arrow && f.language != "cpp";
     std::ranges::sort(skips_, {}, &Span::begin);
     auto skip = skips_.begin();
     std::uint32_t next_def = 0;
@@ -293,7 +297,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             selector ? *selector
             : wanted ? Receiver{.text = kCaseLabel, .path = false}
             : stated ? stated_receiver(r.owner, source_, rust, r.context == RefContext::call)
-                     : receiver_before(source_, r.name, syntax);
+                     : receiver_before(source_, r.name,
+                                       r.context == RefContext::type ? type_syntax : syntax);
         // `N` of Rust's `fn f<const N: usize>()` is read as a value is.
         if ((r.context == RefContext::type || (rust && r.context == RefContext::read)) &&
             receiver.text.empty() && type_parameter(parse::node_text(r.name, source_), r.name)) {

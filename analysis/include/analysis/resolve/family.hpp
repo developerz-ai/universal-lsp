@@ -21,6 +21,11 @@ constexpr std::string_view family(std::string_view language) noexcept {
     return language;
 }
 
+/// The language whose rules the names of a file follow: an ERB template is written in Ruby.
+constexpr std::string_view program_of(std::string_view language) noexcept {
+    return language == "erb" ? "ruby" : language;
+}
+
 } // namespace ulsp::analysis::resolve
 
 #endif // ULSP_ANALYSIS_RESOLVE_FAMILY_HPP

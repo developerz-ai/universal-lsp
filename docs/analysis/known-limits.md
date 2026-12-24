@@ -84,6 +84,9 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 
 - **A class name put together at run time**: `"btn-" + size`, `btn-{{ size }}`.
 - **A CSS module's class by its camel-case name**: `styles.cardTitle` for `.card-title`.
+- **What a view's helper or local is.** `Invoice.total_all` in ERB is a certain edge, as in Ruby.
+  `price_label(product)` is an unexplained use: which helpers a view has is Rails' setting, and
+  a bare word may be a local its partial is given.
 - **A component by its other spelling**: Vue's `<my-widget>` for `MyWidget` (its import is listed),
   Angular's `<app-cart>` for the class whose selector that is.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not

@@ -37,4 +37,16 @@ bool cpp_macro_use(TSNode name, std::string_view source) {
     return ts_node_is_null(cls) || parse::node_text(cls, source) != parse::node_text(name, source);
 }
 
+bool cpp_befriended(TSNode name) {
+    const auto type = [](TSNode n) { return std::string_view(ts_node_type(n)); };
+    auto up = parse::parent_of(name);
+    while (!ts_node_is_null(up) && type(up) != "declaration") {
+        if (!type(up).ends_with("_declarator") && type(up) != "qualified_identifier") {
+            return false; // a body, a parameter
+        }
+        up = parse::parent_of(up);
+    }
+    return !ts_node_is_null(up) && type(parse::parent_of(up)) == "friend_declaration";
+}
+
 } // namespace ulsp::analysis::extract::detail

@@ -1,4 +1,4 @@
-// What the C++ grammar reads as a function's declaration and is none.
+// What the C++ grammar reads as a function's declaration and is none: a macro, a friend.
 #include "cpp_targets.hpp"
 #include "support.hpp"
 
@@ -46,6 +46,32 @@ TEST(CppNotFunctions, AConstructorIsAMethodAndNoUseOfItsClass) {
     EXPECT_EQ(definitions("template <class T> struct Box {\n};\nBox(int) -> Box<int>;\n").size(),
               2U);
     EXPECT_EQ(targets_in("class Store {\n  Store();\n};\n", "main.cpp:Store"), Targets{});
+}
+
+// --- `friend int scale(const Dec& d);`
+
+TEST(CppNotFunctions, AFriendIsDeclaredElsewhere) {
+    EXPECT_EQ(definitions("namespace s {\nstruct Other {\n  int run(int);\n};\nclass Dec {\n"
+                          "  friend int scale(int m, const Dec& d);\n"
+                          "  friend Dec& next(Dec& d);\n  friend int Other::run(int);\n"
+                          "  friend bool operator==(const Dec&, const Dec&);\n"
+                          "  template <class U> friend void swap(U& a, Dec& b);\n};\n"
+                          "int scale(int m, const Dec& d);\n}\n"),
+              (std::vector<std::string>{"s", "s::Other", "s::Other::run", "s::Dec", "s::scale"}));
+}
+
+TEST(CppNotFunctions, AFriendWithABodyIsDefinedThere) {
+    EXPECT_EQ(definitions("class Dec {\n  friend int inner(const Dec& d) { return 1; }\n};\n"),
+              (std::vector<std::string>{"Dec", "Dec::inner"}));
+}
+
+/// The one function, whatever class it is a friend of.
+TEST(CppNotFunctions, ACallMeansTheFunctionAndNotTheFriend) {
+    EXPECT_EQ(targets_in("namespace s {\nclass Dec {\n  friend int scale(int m, const Dec& d);\n"
+                         "};\nint scale(int m, const Dec& d);\n"
+                         "int run(const Dec& d) { return scale(2, d); }\n}\n",
+                         "main.cpp:s::run"),
+              (Targets{"main.cpp:2", "main.cpp:5"}));
 }
 
 } // namespace

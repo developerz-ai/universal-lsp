@@ -1,10 +1,12 @@
 // A C++ class declared in one place and written out in another: who names either uses the
 // one class (ADR 0020).
 #include "cpp_targets.hpp"
+#include "support.hpp"
 
 #include <gtest/gtest.h>
 
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -81,6 +83,35 @@ TEST(CppClasses, WithoutItsDefinitionTheDeclarationIsWhatIsNamed) {
     EXPECT_EQ(targets(g), Targets{"forward.hpp:2"});
     test::load(g, {{"store.hpp", kStore}});
     EXPECT_EQ(targets(g), Targets{"store.hpp:2"});
+}
+
+// --- `struct Job::State {`
+
+const std::string kJob = "namespace app {\nclass Job {\n  struct State;\n  enum class Mode;\n"
+                         "  State* s;\n  int go();\n};\nstruct Job::State {\n  int req;\n"
+                         "  int run();\n  int own() { return req; }\n};\n"
+                         "enum class Job::Mode {\n  slow };\n"
+                         "int Job::State::run() { return req; }\n"
+                         "int Job::go() { return s->run(); }\n}\n";
+
+TEST(CppClasses, OneWrittenOutsideItsClassIsNamedByIt) {
+    const auto f = test::extract("cpp", kJob);
+    std::vector<std::string> names;
+    for (const auto name : f.defs.qualified_name) {
+        names.emplace_back(f.str(name));
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"app", "app::Job", "app::Job::s", "app::Job::go",
+                                               "app::Job::State", "app::Job::State::req",
+                                               "app::Job::State::run", "app::Job::State::own",
+                                               "app::Job::Mode", "app::Job::Mode::slow",
+                                               "app::Job::State::run", "app::Job::go"}));
+}
+
+TEST(CppClasses, WhatIsWrittenOutsideItsClassIsFound) {
+    EXPECT_EQ(targets_in(kJob, "main.cpp:app::Job::State::own"), Targets{"main.cpp:9"});
+    EXPECT_EQ(targets_in(kJob, "main.cpp:app::Job::State::run"),
+              (Targets{"main.cpp:2", "main.cpp:8", "main.cpp:9"}));
+    EXPECT_EQ(targets_in(kJob, "main.cpp:app::Job::go"), (Targets{"main.cpp:15", "main.cpp:2", "main.cpp:5"}));
 }
 
 } // namespace

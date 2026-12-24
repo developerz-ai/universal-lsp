@@ -124,6 +124,18 @@
 (struct_specifier name: (qualified_identifier scope: (_) @qualifier
     name: (template_type name: (type_identifier) @name arguments: (_) @name.arguments))
   body: (_)) @definition.struct
+; `struct Job::State {`: written out outside the class that declares it.
+(class_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: [(type_identifier) (qualified_identifier name: (type_identifier))] @name)
+  body: (_)) @definition.class
+([(struct_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: [(type_identifier) (qualified_identifier name: (type_identifier))] @name) body: (_))
+  (union_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: [(type_identifier) (qualified_identifier name: (type_identifier))] @name) body: (_))
+  ] @definition.struct)
+(enum_specifier name: (qualified_identifier scope: (_) @qualifier
+    name: [(type_identifier) (qualified_identifier name: (type_identifier))] @name)
+  body: (_)) @definition.enum
 (namespace_definition name: (namespace_identifier) @name) @definition.module
 ; C++17 `namespace a::b::c {`: a module per segment, each nested in the one before.
 (namespace_definition name: (nested_namespace_specifier) @name.path) @definition.module

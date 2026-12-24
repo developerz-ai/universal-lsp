@@ -146,10 +146,14 @@ describe('scripts/ctest.ts', () => {
     expect(got.stderr).toContain('Pool.minds: failed, and PASSES ALONE');
     expect(got.stderr).toContain('(--gtest_shuffle --gtest_random_seed=2)');
     expect(got.stderr).toContain('   left behind\n');
+    // Not --rerun-failed: a shuffle leaves no run behind, and the test passes alone.
+    expect(got.stderr).not.toContain('--rerun-failed');
+    expect(got.stderr).toEndWith("--shuffle 2 -R '^(engine_pool_test)\\.'\n");
   });
 
   it('refuses to be green over nothing, and arguments it does not know', async () => {
     expect(await drive([])).toMatchObject({ code: 1 });
+    expect(await drive(['Pool.one'], ['--shuffle', '1'])).toMatchObject({ code: 1 });
     expect(await drive(['Pool.one'], ['--output-on-failure'])).toMatchObject({ code: 2 });
     expect(await drive(['Pool.one'], ['-j', '0'])).toMatchObject({ code: 2 });
     expect(await drive(['Pool.one'], ['--rerun-failed', '-R', 'x'])).toMatchObject({ code: 2 });

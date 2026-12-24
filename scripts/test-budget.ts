@@ -7,6 +7,7 @@ import {
   type Measurement,
   overBudget,
   overBudgetAlone,
+  suiteCpu,
   WALL_GUARD_SECONDS,
   WallGuardError,
 } from './lib/test-budget.ts';
@@ -19,12 +20,7 @@ async function main(): Promise<number> {
   // Windows cannot tell a test's CPU: refused, never half-judged.
   assertCpuAccounting();
   const ran = lastRun(`${REPO_ROOT}/build/dev`);
-  // CPU, not wall: wall time bounds no CPU, as a test may run a pool on every core.
-  const cpu = new Map<string, number>();
-  for (const { test, cpu: used } of ran) {
-    if (used === undefined) throw new Error(`the run says no CPU of '${test.name}'`);
-    cpu.set(test.name, used);
-  }
+  const cpu = suiteCpu(ran);
   const tests = new Map(ran.map(({ test }) => [test.name, test]));
 
   /** One test run again by itself: wall and CPU time. It must pass. */

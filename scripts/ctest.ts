@@ -160,6 +160,10 @@ async function main(): Promise<number> {
     const shared = batchesOf(tests, times, Number.POSITIVE_INFINITY).filter(
       (batch) => batch.tests.length > 1,
     );
+    if (shared.length === 0) {
+      fail('--shuffle: each of these tests has a process of its own, so none leans on another');
+      return 1;
+    }
     for (let seed = 1; seed <= orders; seed++) {
       step(`${count(shared.length, 'suite')}, each whole in one process, in order ${seed}`);
       const report = reporter(
@@ -188,9 +192,15 @@ async function main(): Promise<number> {
   }
   fail(`${failed.length} of ${count(verdicts.length, 'test')} failed ${summary}`);
   for (const { test } of failed) console.error(`   ${test.name}`);
+  const script = `bun run scripts/ctest.ts --preset ${name}`;
+  if (orders !== undefined) {
+    // Alone they may well pass, and a shuffle leaves no run behind to take them from.
+    const suites = [...new Set(failed.map(({ test }) => test.suite))].sort().join('|');
+    console.error(`Again, in the same orders: ${script} --shuffle ${orders} -R '^(${suites})\\.'`);
+    return 1;
+  }
   const pattern = `^${failed[0]?.test.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
   const again = COMMANDS[name];
-  const script = `bun run scripts/ctest.ts --preset ${name}`;
   console.error(`One of them alone: ${again ?? `${script} -R`} '${pattern}'`);
   console.error(`All of them: ${again ?? script} --rerun-failed`);
   return 1;

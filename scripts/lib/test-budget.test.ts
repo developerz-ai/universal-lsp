@@ -11,8 +11,10 @@ import {
   measureCommand,
   overBudget,
   overBudgetAlone,
+  suiteCpu,
   WALL_GUARD_SECONDS,
 } from './test-budget.ts';
+import type { Ran } from './test-run.ts';
 
 describe('test budget', () => {
   it('flags a test over budget, slowest first, and spares an exempt one', () => {
@@ -70,6 +72,24 @@ describe('test budget', () => {
       },
       { name: 'cpu.T.burnsTheCore', seconds: 14, wall: 12.6, cpu: 12.5, ...ran },
     ]);
+  });
+
+  // The reproducer of issue #393: N threads spinning for B/N + 1 s each passed a wall screen.
+  it('screens a multithreaded test by the CPU it burned, not its wall time', async () => {
+    const threads = 4;
+    const wall = BUDGET_SECONDS / threads + 1;
+    const ran = (name: string, cost: Omit<Ran, 'test'>) => ({ test: { name }, ...cost }) as Ran;
+    const spins = ran('engine_pool_test.Pool.Spins', { wall, cpu: threads * wall });
+    const cpu = suiteCpu([spins, ran('engine_pool_test.Pool.Idles', { wall: 0.2, cpu: 0.1 })]);
+    const measured: string[] = [];
+    const over = await overBudgetAlone(cpu, async (name) => {
+      measured.push(name);
+      return { wall, cpu: threads * wall };
+    });
+    expect(measured).toEqual(Array<string>(ALONE_RUNS).fill('engine_pool_test.Pool.Spins'));
+    expect(over.map((o) => o.name)).toEqual(['engine_pool_test.Pool.Spins']);
+    // Not known is not within it.
+    expect(() => suiteCpu([ran('a.A.t', { wall })])).toThrow("no CPU of 'a.A.t'");
   });
 
   it('judges a CPU overrun by its cheapest run alone: a neighbour inflates one sample, not all', async () => {

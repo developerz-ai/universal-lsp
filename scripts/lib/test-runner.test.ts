@@ -165,6 +165,11 @@ describe('a batch of tests in one process', () => {
     expect(await one({ argv: [] }, {})).toEqual(['failed', 'its program is not built']);
     expect(await one({}, {})).toEqual(['passed', undefined]);
     expect(await one({}, { died: 'exit 2' })).toEqual(['failed', 'exit 2']);
+    // gtest is green over a filter that matches nothing: a gtest says that it ran, or did not.
+    expect(await one({ filter: 'A.gone' }, {})).toEqual([
+      'failed',
+      expect.stringContaining('recorded no test'),
+    ]);
     // engine_cli_smoke.utf8 is a refusal, exit 2, that must name the path as it was given.
     const passes = ["'[^?]*' is not a directory", '^fine\n$'];
     const refusal = { died: 'exit 2', output: "ulsp: '/b/中' is not a directory\n" };

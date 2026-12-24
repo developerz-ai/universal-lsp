@@ -132,7 +132,7 @@ inline std::string_view sample_for(const parse::Language& language) {
     return it == samples().end() ? kPolyglot : std::string_view(it->second);
 }
 
-/// One test per language: each is its own ctest process, small enough for the
+/// One test per language: each has its own line in ctest's list, small enough for the
 /// per-test budget, and a grammar that misbehaves is named by the test's name.
 class EachLanguage : public ::testing::TestWithParam<std::string> {
 protected:

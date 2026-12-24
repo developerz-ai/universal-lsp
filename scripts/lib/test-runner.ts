@@ -37,11 +37,18 @@ export function verdictAlone(test: Test, result: ProcessResult): Verdict {
   const ended = result.ended.get(test.filter ?? '');
   const { wall, cpu, died, hung, open, output } = result;
   const cost = { wall, ...(cpu === undefined ? {} : { cpu }) };
-  if (said(test, result) && open === undefined && ended?.outcome !== 'failed')
+  // gtest exits 0 when it has no test of that name.
+  const unseen =
+    test.filter !== undefined && ended === undefined && open === undefined && died === undefined;
+  if (said(test, result) && !unseen && open === undefined && ended?.outcome !== 'failed')
     return { test, outcome: ended?.outcome ?? 'passed', ...cost };
   let why = 'failed';
   if (hung) why = `stopped: silent for ${Math.round(wall)} s`;
   else if (open !== undefined) why = died ?? 'ended the process, with exit 0';
+  else if (unseen)
+    why =
+      'exit 0, and it recorded no test: gone since the build listed it (bin/dev build), or its ' +
+      'suite is not registered with ulsp_add_test (tests/CMakeLists.txt)';
   else if (ended === undefined) why = died ?? 'printed something else';
   else if (ended.outcome !== 'failed') why = `${died} after the test had ${ended.outcome}`;
   return { test, outcome: 'failed', ...cost, why, output };

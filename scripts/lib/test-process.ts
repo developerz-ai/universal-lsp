@@ -38,13 +38,23 @@ export interface Recorded {
   open?: string;
 }
 
+const OUTCOMES: readonly unknown[] = ['passed', 'failed', 'skipped'];
+const isSeconds = (word: string | undefined) => Number.isFinite(Number(word));
+
+/** Throws for a line it cannot read whole: an unknown outcome would pass, and so would no cost. */
 export function parseRecord(text: string): Recorded {
   const ended = new Map<string, Ended>();
   let begun: string | undefined;
   for (const line of text.split('\n').filter(Boolean)) {
     const [verb, name = '', outcome, wall, cpu] = line.split(' ');
     if (verb === 'begin' && begun === undefined) begun = name;
-    else if (verb === 'end' && begun === name && Number.isFinite(Number(wall))) {
+    else if (
+      verb === 'end' &&
+      begun === name &&
+      OUTCOMES.includes(outcome) &&
+      isSeconds(wall) &&
+      (cpu === '-' || isSeconds(cpu))
+    ) {
       ended.set(name, {
         outcome: outcome as Ended['outcome'],
         wall: Number(wall),

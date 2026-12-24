@@ -43,7 +43,14 @@ export async function testPreset(name: string, root: string = REPO_ROOT): Promis
     stopOnFailure = false,
     ...more
   } = execution as Record<string, unknown>;
-  const unknown = [...Object.keys(others), ...Object.keys(more)];
+  const unknown = [
+    ...Object.keys(others),
+    ...Object.keys(more),
+    // `$env{X}`, `${sourceDir}`: CMake's to expand, and a null unsets.
+    ...Object.entries(environment as object)
+      .filter(([, value]) => typeof value !== 'string' || value.includes('$'))
+      .map(([key]) => `environment.${key}`),
+  ];
   if (unknown.length > 0 || JSON.stringify([output, noTestsAction, stopOnFailure]) !== EVERY_RUN)
     throw new PresetError(
       `CMakePresets.json: scripts/ctest.ts does not run by all that test preset '${name}' says` +

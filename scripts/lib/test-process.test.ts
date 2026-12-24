@@ -67,7 +67,13 @@ describe('a process of tests', () => {
       outcome: 'skipped',
       wall: 1.5,
     });
-    for (const bad of ['end A.t passed 1 1\n', 'begin A.t\nbegin A.u\n', 'begin A.t\nend A.t\n'])
+    for (const bad of [
+      'end A.t passed 1 1\n',
+      'begin A.t\nbegin A.u\n',
+      'begin A.t\nend A.t\n',
+      'begin A.t\nend A.t broken 1 1\n',
+      'begin A.t\nend A.t passed 1\n',
+    ])
       expect(() => parseRecord(bad)).toThrow('test_record.cpp');
   });
 

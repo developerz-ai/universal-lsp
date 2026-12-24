@@ -1,6 +1,7 @@
 import { availableParallelism, loadavg } from 'node:os';
 
 import { measured } from './measured.ts';
+import type { Ran } from './test-run.ts';
 
 /**
  * The per-test budget: no test in the dev suite may cost more than
@@ -156,6 +157,19 @@ export async function measureCommand(
   if (cpu === undefined) throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
   if (stopped) throw new WallGuardError(argv.join(' '), deadlineSeconds, { wall, cpu });
   return { wall, cpu, code, stdout: output };
+}
+
+/**
+ * Test name → the CPU it burned in the suite, never its wall time, which bounds no CPU: a test
+ * may run a pool on every core (issue #393). Throws for a test whose CPU is not known.
+ */
+export function suiteCpu(ran: readonly Ran[]): Map<string, number> {
+  return new Map(
+    ran.map(({ test, cpu }) => {
+      if (cpu === undefined) throw new Error(`the run says no CPU of '${test.name}'`);
+      return [test.name, cpu];
+    }),
+  );
 }
 
 /** Every unexempt test over the budget, slowest first. */

@@ -167,6 +167,12 @@ const std::vector<Program> doubtful{
     {"JavaScriptLoopNameAssignedInTheLoop", "a.js",
      "export function use() {\n  for (let api of [new Second()]) { api = make(api); api.run(); }\n"
      "}\n"},
+    {"JavaScriptVarInABlock", "a.js",
+     "export function use(c) {\n  var api = new Second();\n  if (c) { var api = make(); }\n"
+     "  api.run();\n}\n"},
+    {"JavaScriptVarPatternInABlock", "a.js",
+     "export function use(c) {\n  var api = new Second();\n  if (c) { var { api } = c; }\n"
+     "  api.run();\n}\n"},
     {"JavaScriptLoopOverAVar", "a.js",
      "export function use(xs) {\n  var api = new Second();\n"
      "  while (xs) { api.run(); for (var api of xs) {} }\n}\n"},
@@ -268,6 +274,15 @@ const std::vector<Proof> proven{
     {"JavaScriptLoopOverAList", "a.js",
      "export function use() {\n  const xs = [new Second()];\n"
      "  for (const api of xs) { api.run(); }\n}\n",
+     "use"},
+    // A `var` is the function's, not the block's: here no `First` is meant.
+    {"JavaScriptVarReadPastItsBlock", "a.js",
+     "const api = new First();\nexport function use(c) {\n  if (c) { var api = new Second(); }\n"
+     "  api.run();\n}\n",
+     "use"},
+    {"TypeScriptVarReadPastItsBlock", "a.ts",
+     "const api = new First();\nexport function use(c: any) {\n"
+     "  if (c) { var api = new Second(); }\n  api.run();\n}\n",
      "use"},
     {"JavaScriptListOnlyRead", "a.js",
      "export function use() { const xs = [new Second()]; xs[0].run(); }\n", "use"},

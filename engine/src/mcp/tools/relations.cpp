@@ -72,7 +72,7 @@ std::string other_uses(const indexer::IndexSnapshot& snap, std::uint32_t node) {
         if (indexer::certain(e)) {
             ++kinds[e.kind];
             ++total;
-        } else {
+        } else if (indexer::guesses_other_use(e)) {
             ++guessed;
         }
     }

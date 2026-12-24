@@ -29,6 +29,12 @@ testing::AssertionResult leads(const ToolCall& r, std::string_view first, std::s
     return testing::AssertionSuccess();
 }
 
+/// `first` is in the answer, and `other` is absent or later.
+testing::AssertionResult leads_or_stands_alone(const ToolCall& r, std::string_view first,
+                                               std::string_view other) {
+    return has(r, other) ? leads(r, first, other) : leads(r, first, "\nnext: ");
+}
+
 class EngineMcpExplore : public ulsp::test::McpFixture {
 protected:
     void SetUp() override {
@@ -71,7 +77,11 @@ TEST_F(EngineMcpExplore, TheNameTwoWordsSpellComesFirst) {
         SCOPED_TRACE(query);
         const auto r = call("explore", R"({"query":")" + query + R"("})");
         EXPECT_TRUE(has(r, "status: ok")) << r.text;
-        EXPECT_TRUE(leads(r, "- `SessionManager` (app/session_manager.py:1)", "- `Request"));
+        EXPECT_TRUE(
+            leads(r, "- `SessionManager` (app/session_manager.py:1)", "**`app/request.py`**"));
+        // `Session Manager` names the fields `session` and `manager` too, the other three do not.
+        EXPECT_TRUE(leads_or_stands_alone(r, "- `SessionManager` (app/session_manager.py:1)",
+                                          "- `Request"));
         EXPECT_TRUE(has(r, "1\tclass SessionManager:")) << r.text;
     }
     EXPECT_TRUE(leads(call("explore", R"({"query":"worker pool"})"), "- `worker_pool` (",

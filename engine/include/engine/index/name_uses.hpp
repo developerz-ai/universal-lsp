@@ -203,6 +203,10 @@ struct ProvenUses {
 
 ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node);
 
+/// Whether `e` guesses that something uses a symbol and does not call it: `on(x.fetch)`. A test
+/// named after what it tests (`tests`) is none: its call or its read has an edge of its own.
+bool guesses_other_use(const QueryEdge& e) noexcept;
+
 /// What may use a symbol that no certain call reaches: its uncertain edges, by place. The
 /// calls alone where something else is certain. Empty where a certain call reaches it.
 std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, std::uint32_t node);

@@ -3,6 +3,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "def_attributes.hpp"
 
 #include <optional>
 #include <utility>
@@ -148,7 +149,19 @@ ConstructorCall constructor_call(TSNode name) {
         receiver += '/';
         receiver += std::to_string(*count);
     }
-    return {.name = head ? std::string_view{"super"} : type, .receiver = std::move(receiver)};
+    return {.name = head ? std::string_view{"super"} : type,
+            .receiver = std::move(receiver),
+            .head = head};
+}
+
+Range place_of(const ConstructorCall& call, TSNode name) {
+    auto range = range_of(name);
+    if (call.head) {
+        range.bytes.end = range.bytes.begin + 1;
+        range.end_line = range.start_line;
+        range.end_col = range.start_col + 1;
+    }
+    return range;
 }
 
 std::string arguments_told(std::string_view language, TSNode node) {

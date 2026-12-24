@@ -16,6 +16,9 @@ TSNode sole_name(TSNode n) {
                : TSNode{};
 }
 
+/// The table of Lua's global names.
+constexpr std::string_view kGlobals = "_G";
+
 /// `export const all = [...]`, of the name `target`.
 bool exported(TSNode target) {
     auto around = target;
@@ -65,7 +68,8 @@ void Generator::new_variable(TSNode target, TermId x, bool declares, bool global
     // `api = Api()` of a Python module is written as its member (`a.api = other`), a Lua
     // global by its name, from any file.
     if (python ? file : global && !declares) {
-        solver_.doubts().open_member(x, kNoId, store_.intern(name));
+        solver_.doubts().open_member(x, python ? kNoId : store_.intern(kGlobals),
+                                     store_.intern(name));
         hand_on(x);
     } else if (file && exported(target)) {
         hand_on(x);
@@ -85,6 +89,27 @@ void Generator::new_variable(TSNode target, TermId x, bool declares, bool global
             scope.elsewhere.insert(name); // the variable is one that is declared below
         }
     }
+}
+
+bool Generator::writes_var(TSNode target) {
+    const auto name = text(target);
+    auto at = scopes_.size() - 1;
+    while (at > 0 && !scopes_[at].function && !scopes_[at].names.contains(name)) {
+        --at;
+    }
+    if (scopes_[at].names.contains(name)) {
+        return true;
+    }
+    const auto body = scopes_[at].function ? at + 1 : at;
+    if (scopes_.size() - 1 <= body) {
+        return false;
+    }
+    const auto x = store_.fresh_var(solver_.level()); // in a block, and read past it too
+    scopes_[at].names.emplace(
+        std::string(name),
+        Binding{.type = x, .annotated = false, .scheme = std::nullopt, .arity = kNoId});
+    new_variable(target, x, true, false);
+    return true;
 }
 
 void Generator::declare_unknown(TSNode pattern) {
@@ -141,7 +166,7 @@ void Generator::overwrite_with(TSNode target, TermId value, bool declares, int d
     const auto& here = scopes_.back();
     const bool python = rules_.style == Style::python;
     if (here.names.contains(name) || here.outer.contains(name) ||
-        (!python && !declares && lookup(name) != nullptr)) {
+        (!python && (declares ? writes_var(target) : lookup(name) != nullptr))) {
         (void)bind_target(target, value, kNoId, false, false, depth + 1);
         return;
     }

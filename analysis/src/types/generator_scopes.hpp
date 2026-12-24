@@ -47,6 +47,8 @@ struct Scope {
     std::vector<TermId> variables;
     /// The local names around it are not seen from inside.
     bool isolated = false;
+    /// A function's, with its parameters: its body is the next one.
+    bool function = false;
     /// A class's, holding its members' names.
     bool members = false;
     /// `self` is another object here: no member around it is meant.

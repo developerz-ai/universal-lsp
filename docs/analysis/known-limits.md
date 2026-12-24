@@ -288,7 +288,8 @@ file, and no class that may share an object with its own, writes one of that nam
 Then:
 
 - **More is uncertain than has to be.** A `None` or a test's fake written into `box.api` makes every
-  `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again.
+  `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a
+  `local api = make()` of another file counts as a write of the global `api`.
 - **A write that names no member** is not seen, and the edge stays certain: `setattr(box, name, x)`,
   `box.__dict__`, `mock.patch.object`, `Object.assign(box, all)`, `instance_variable_set`.
 - **A class whose base is a value** (`class Low(make_base())`, a base imported and then given another

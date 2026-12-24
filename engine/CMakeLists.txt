@@ -380,6 +380,7 @@ add_library(ulsp_index
     src/lsp/type_imports_jvm.cpp
     src/lsp/references.cpp
     src/lsp/rename.cpp
+    src/lsp/rename_callers.cpp
     src/lsp/rename_labels.cpp
     src/lsp/rename_macros.cpp
     src/lsp/rename_local.cpp

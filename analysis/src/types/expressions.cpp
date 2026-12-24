@@ -251,12 +251,16 @@ TermId Generator::receiver(TSNode n, int depth) {
     }
     const auto* bound = lookup(name);
     if (bound == nullptr) {
+        if (holds_anything()) {
+            unbound_.insert(name);
+        }
         return solver_.foreign_class(store_.intern(name));
     }
     if (r->constant || bound->scheme || depth > kMaxExprDepth || too_deep(depth) || cancelled()) {
         return expr(n, depth);
     }
-    site(n, SiteKind::name, bound->type); // what identifier() does with it
+    hand_on(bound->type); // what identifier() does with it: `xs.append(x)`
+    site(n, SiteKind::name, bound->type);
     return bound->type;
 }
 

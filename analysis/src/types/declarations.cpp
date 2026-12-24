@@ -171,6 +171,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     }
     const auto type_params = push_scope(field(n, r.type_parameters));
     scopes_.back().isolated = r.isolated;
+    scopes_.back().function = true;
     for (const auto& g : given) {
         if (g.shared) {
             declare(text(g.name), *g.shared);

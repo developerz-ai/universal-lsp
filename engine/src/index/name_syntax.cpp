@@ -443,7 +443,9 @@ NamePlace NameSyntax::read(Tree& tree, std::uint32_t begin, std::uint32_t end) {
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), from, from + 1);
         return ts_node_is_null(at) || !is_prose(ts_node_type(at));
     };
-    if (accessor.kind != Accessor::Kind::none && !returned && written()) {
+    // SCSS's `tokens.$gap` is `$gap`, whatever the file calls the module it is from.
+    const bool sheet = tree.language->id() == "scss" || tree.language->id() == "css";
+    if (accessor.kind != Accessor::Kind::none && !returned && !sheet && written()) {
         auto receiver = receiver_before(text_, accessor.begin, rules);
         if (receiver.starts_with('@') && tree.language->id() != "ruby") {
             receiver.remove_prefix(1); // a decorator: `@module.run`

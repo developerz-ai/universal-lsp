@@ -273,6 +273,20 @@ TEST_F(NamePagesScan, AMixinIsNoClass) {
     EXPECT_TRUE(scan("a.scss:card").none());
 }
 
+// `@use` gives a sheet's names a prefix, and any word may be it.
+TEST_F(NamePagesScan, ASheetsNamesBehindAModule) {
+    load({{"_tokens.scss", "$gap: 8px;\n@mixin card { color: red }\n$unused: 1px;\n"},
+          {"a.scss", "@use 'tokens' as t;\n@use 'tokens';\n.a {\n  padding: t.$gap;\n"
+                     "  margin: tokens.$gap;\n  @include t.card;\n}\n"}});
+    auto gap = listed("$gap");
+    gap.merge(unexplained("$gap"));
+    EXPECT_EQ(gap, (Places{"a.scss:4", "a.scss:5"}));
+    auto card = listed("card");
+    card.merge(unexplained("card"));
+    EXPECT_EQ(card, Places{"a.scss:6"});
+    EXPECT_TRUE(scan("$unused").none());
+}
+
 TEST(NamePagesText, TemplateCode) {
     const auto in = [](std::string_view text, bool in_script = false) {
         return indexer::in_template_code(text, text.find("run"), in_script);

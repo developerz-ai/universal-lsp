@@ -93,6 +93,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   a bare word may be a local its partial is given.
 - **A component by its other spelling**: Vue's `<my-widget>` for `MyWidget` (its import is listed),
   Angular's `<app-cart>` for the class whose selector that is.
+- **SCSS: a media range with a call in it** (`@media (width < map.get($m, md))`) and a list as an
+  argument (`@include fade((opacity, color))`) are parse errors: the names beside them are read.
+  Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
+  before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
+- **SCSS: `@use 'tokens'` for `_tokens.scss`** names no file, a partial's `_` being no suffix a
+  plugin can declare: what is used through it is a candidate or an unexplained use.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
   in the index, so "none found in the indexed files" is not about it.
 - **A name in a data file**: `handler: src/index.run` in YAML names a function. It is not looked for.

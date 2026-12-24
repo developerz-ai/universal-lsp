@@ -114,7 +114,7 @@ TEST(CppClasses, WhatIsWrittenOutsideItsClassIsFound) {
     EXPECT_EQ(targets_in(kJob, "main.cpp:app::Job::State::run"),
               (Targets{"main.cpp:2", "main.cpp:8", "main.cpp:9"}));
     EXPECT_EQ(targets_in(kJob, "main.cpp:app::Job::go"),
-              (Targets{"main.cpp:15", "main.cpp:2", "main.cpp:5"}));
+              (Targets{"main.cpp:10", "main.cpp:2", "main.cpp:5"}));
 }
 
 /// Two classes with a `State` each: a member is its own `State`'s, never the other's.

@@ -196,12 +196,26 @@ private:
     /// `TEST_CASE("reads a frame") {`, `SECTION("empty") {`, `TEST_CASE_FIXTURE(Fix, "x") {`:
     /// the head of a function, but for a text among its parameters.
     bool quoted_head() const {
-        std::size_t i = 2;
-        while (i + 2 < read_.size() && ahead(i).word && ahead(i + 1).text == "::") {
-            i += 2;
+        constexpr int longest = 32; // tokens of a type in front, `ns::Fix<int, 3>`
+        auto rest = tokens_.from(ahead(1).at.end);
+        auto t = rest.next();
+        for (int i = 0, angles = 0; t.text != "\""; ++i, t = rest.next()) {
+            if (t.text == "," && angles <= 0) {
+                t = rest.next();
+                break;
+            }
+            angles += t.text == "<" ? 1 : t.text == ">" ? -1 : 0;
+            if (i == longest ||
+                !(t.word || t.text == "::" || t.text == ">" || (angles > 0 && !ends(t.text)))) {
+                return false;
+            }
         }
-        const bool second = i + 2 < read_.size() && ahead(i).word && ahead(i + 1).text == ",";
-        return ahead(second ? i + 2 : i).text == "\"" && call(ahead(1).at.begin).after.text == "{";
+        return t.text == "\"" && call(ahead(1).at.begin).after.text == "{";
+    }
+
+    /// No type goes on behind it.
+    static bool ends(Text token) {
+        return token.empty() || token == ";" || token == "{" || token == "}";
     }
 
     /// Of the arguments that open at `at`, those that name no type, each with a comma beside

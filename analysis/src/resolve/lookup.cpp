@@ -77,9 +77,26 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (o.certain() && !takes_arguments(o.targets.front())) {
         o.demote(); // some overload this lookup did not see
     }
-    if (self_.language == "cpp" && facts_.refs.context[ref] == RefContext::type && o.certain() &&
-        at_ != extract::kNone && !cpp_leads(ref, o.targets.front())) {
-        o.demote();
+    if (self_.language == "cpp" && facts_.refs.context[ref] == RefContext::type) {
+        // A namespace is no use. `json::value v;` beside a variable `json` does not mean that.
+        const bool head =
+            facts_.refs.receiver_is_path[ref] != 0 && facts_.refs.receiver[ref].length == 0;
+        const auto other = [&](SymRef t) {
+            const auto kind = rec(t.file).surface().defs.kind[t.def];
+            return kind == DefKind::module || (head && !extract::names_type(kind));
+        };
+        if (std::ranges::any_of(o.targets, other)) {
+            const bool certain = o.certain();
+            std::erase_if(o.targets, other);
+            o = o.targets.empty() ? Outcome::park()
+                                  : Outcome::of(std::move(o.targets), Provenance::resolved);
+            if (!certain) {
+                o.demote();
+            }
+        }
+        if (o.certain() && at_ != extract::kNone && !cpp_leads(ref, o.targets.front())) {
+            o.demote();
+        }
     }
     if (self_.language == "rust" && facts_.refs.guarded[ref] != 0) {
         o.demote(); // a macro decides what becomes of the name

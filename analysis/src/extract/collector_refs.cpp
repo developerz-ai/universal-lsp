@@ -13,6 +13,7 @@
 #include "nested_spans.hpp"
 #include "python_super.hpp"
 #include "refs_rows.hpp"
+#include "text_scan.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -431,6 +432,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                        : std::uint8_t{0};
         const auto mixed_into =
             ts_node_is_null(into) ? StrRef{} : intern(parse::node_text(into, source_));
+        // `Store` of `Store::open()`: before `::` no variable is looked up.
+        const bool path_head =
+            f.language == "cpp" && r.context == RefContext::type && receiver.text.empty() &&
+            source_.substr(skip_fwd(source_, range.bytes.end, space)).starts_with("::");
         const auto count = owned ? owning.count : 1U;
         for (std::uint32_t i = 0; i < count; ++i) {
             f.refs.context.push_back(context);
@@ -445,7 +450,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                 record_keyword_owner(f.refs, r.name, source_, call_refs);
             }
             f.refs.receiver.push_back(receiver_name);
-            f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
+            f.refs.receiver_is_path.push_back(receiver.path || path_head ? 1 : 0);
             f.refs.receiver_type.push_back(mixed_into);
             f.refs.receiver_via.push_back(TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.

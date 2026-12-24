@@ -24,7 +24,7 @@ const SyntaxText& NameSyntax::parsed() {
 }
 
 template <class Read>
-auto NameSyntax::said(Question question, const Read& read) -> decltype(read()) {
+auto NameSyntax::said(const Question& question, const Read& read) -> decltype(read()) {
     using Said = decltype(read());
     if (auto known = answers_->find(question, text_)) {
         return std::get<Said>(std::move(*known));
@@ -32,7 +32,7 @@ auto NameSyntax::said(Question question, const Read& read) -> decltype(read()) {
     Said now = read();
     // Read half way, a text says less than it holds.
     if (parsed().whole() && !stop_.stop_requested() && !analysis::parse::TimeLimit::reached()) {
-        answers_->add(std::move(question), now, text_);
+        answers_->add(question, now, text_);
         places_.weigh(language_, content_, answers_);
     }
     return now;

@@ -33,8 +33,9 @@ std::optional<SyntaxAnswers::Answer> SyntaxAnswers::find(const Question& questio
         return std::nullopt;
     }
     Answer answer = it->second.answer;
-    if (auto* view = view_in(answer); view != nullptr && it->second.at) {
-        *view = text.substr(*it->second.at, view->size());
+    const auto at = it->second.at;
+    if (auto* view = view_in(answer); view != nullptr && at) {
+        *view = text.substr(*at, view->size());
     }
     return answer;
 }

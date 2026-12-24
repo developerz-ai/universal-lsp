@@ -82,7 +82,7 @@ private:
 
     /// What is known to `question`, else what `read` says, known from then on.
     template <class Read>
-    auto said(Question question, const Read& read) -> decltype(read());
+    auto said(const Question& question, const Read& read) -> decltype(read());
 
     /// The text parsed, once for each of these.
     const SyntaxText& parsed();

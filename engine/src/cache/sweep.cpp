@@ -1,14 +1,12 @@
 #include "engine/cache/sweep.hpp"
 
 #include "engine/cache/checkpoint.hpp"
-#include "engine/cache/location.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/units.hpp"
 #include "engine/session/cache_writer.hpp"
 
 #include <algorithm>
 #include <cerrno>
-#include <charconv>
-#include <limits>
 #include <system_error>
 #include <utility>
 
@@ -28,12 +26,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using std::chrono::seconds;
-
-bool cache_shaped(const std::string& name) {
-    return name.size() == 16 && std::all_of(name.begin(), name.end(), [](char c) {
-               return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-           });
-}
 
 std::uint64_t dir_bytes(const fs::path& dir) {
     std::uint64_t total = 0;
@@ -87,10 +79,9 @@ std::string unsafe(const fs::path& path, std::optional<std::uint32_t> owner) {
 #endif
 }
 
-/// The workspace root, last use and verdict of one cache directory of ours.
-CacheEntry inspect(const fs::path& dir, const SweepPolicy& policy) {
-    CacheEntry e;
-    e.dir = dir;
+/// Fills in the workspace root, last use and verdict of `e.dir`, a cache of ours.
+void inspect(CacheEntry& e, const SweepPolicy& policy) {
+    const fs::path& dir = e.dir;
     e.bytes = dir_bytes(dir);
     const UsageRead read = read_usage(dir);
     std::optional<RootIdentity> recorded;
@@ -120,12 +111,12 @@ CacheEntry inspect(const fs::path& dir, const SweepPolicy& policy) {
             if (!now_there) {
                 e.state = CacheState::orphaned;
                 e.reason = "its workspace root " + e.root + " is gone";
-                return e;
+                return;
             }
             if (recorded && *recorded != *now_there) {
                 e.state = CacheState::replaced;
                 e.reason = "another tree now sits at " + e.root;
-                return e;
+                return;
             }
         } catch (const core::IoError& unknown) {
             // Cannot tell whether the root is there: never read as gone, so age decides.
@@ -143,7 +134,32 @@ CacheEntry inspect(const fs::path& dir, const SweepPolicy& policy) {
                    : read.problem.empty() ? "in use within the TTL"
                                           : read.problem;
     }
-    return e;
+}
+
+/// Marks what an upgrade or a downgrade left behind: a cache within the TTL that
+/// nothing used for `superseded_after`, while another version's cache of the same
+/// workspace was used later. A disk would otherwise hold every version of a TTL.
+void mark_superseded(std::vector<CacheEntry>& entries, const SweepPolicy& policy) {
+    if (policy.ttl == seconds{0}) {
+        return; // age alone never makes a cache go
+    }
+    for (CacheEntry& e : entries) {
+        if (e.state != CacheState::fresh || !e.last_used ||
+            policy.now - *e.last_used <= superseded_after) {
+            continue;
+        }
+        const auto later = std::ranges::find_if(entries, [&](const CacheEntry& other) {
+            return other.name.root == e.name.root && other.state == CacheState::fresh &&
+                   other.last_used && *other.last_used > *e.last_used;
+        });
+        if (later != entries.end()) {
+            e.state = CacheState::superseded;
+            e.reason =
+                "unused for " +
+                short_duration(std::chrono::duration_cast<seconds>(policy.now - *e.last_used)) +
+                "; " + later->dir.filename().string() + " is the workspace's cache now";
+        }
+    }
 }
 
 /// Deletes `dir` while `lock` (its writer.lock) is held: everything else
@@ -202,45 +218,8 @@ void collect(CacheEntry& e, SweepReport& report, const SweepPolicy& policy) {
 } // namespace
 
 seconds parse_ttl(std::string_view text, std::string_view what) {
-    const auto reject = [&] {
-        return core::ConfigError(
-            "cache TTL", std::string(what) + "='" + std::string(text) + "' is not a duration",
-            "write a whole number and a unit (s, m, h, d, w), e.g. 7d, or 0 for never");
-    };
-    if (text == "0") {
-        return seconds{0};
-    }
-    if (text.size() < 2) {
-        throw reject();
-    }
-    std::int64_t unit = 0;
-    switch (text.back()) {
-    case 's':
-        unit = 1;
-        break;
-    case 'm':
-        unit = 60;
-        break;
-    case 'h':
-        unit = 3600;
-        break;
-    case 'd':
-        unit = 86'400;
-        break;
-    case 'w':
-        unit = 604'800;
-        break;
-    default:
-        throw reject();
-    }
-    std::uint64_t n = 0;
-    const std::string_view digits = text.substr(0, text.size() - 1);
-    const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), n);
-    const auto most = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max() / unit);
-    if (ec != std::errc{} || end != digits.data() + digits.size() || n == 0 || n > most) {
-        throw reject();
-    }
-    return seconds{static_cast<std::int64_t>(n) * unit};
+    return std::chrono::duration_cast<seconds>(
+        core::parse_duration(text, what, {.min = seconds{1}, .zero = "never"}));
 }
 
 std::string short_duration(seconds span) {
@@ -267,6 +246,8 @@ std::string_view to_string(CacheState state) noexcept {
         return "fresh";
     case CacheState::stale:
         return "stale";
+    case CacheState::superseded:
+        return "superseded";
     case CacheState::orphaned:
         return "orphaned";
     case CacheState::replaced:
@@ -290,20 +271,19 @@ SweepReport sweep(const fs::path& base, const SweepPolicy& policy) {
         return report;
     }
     for (fs::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
-        if (!cache_shaped(it->path().filename().string())) {
+        auto name = parse_cache_name(it->path().filename().string());
+        if (!name) {
             continue; // daemon.log, the sweep stamp, anything not a cache
         }
         CacheEntry e;
-        if (std::string why = unsafe(it->path(), policy.owner); !why.empty()) {
-            e.dir = it->path();
+        e.dir = it->path();
+        e.name = std::move(*name);
+        if (std::string why = unsafe(e.dir, policy.owner); !why.empty()) {
             e.state = CacheState::skipped;
             e.reason = why;
             report.warnings.push_back(std::move(why));
         } else {
-            e = inspect(it->path(), policy);
-            if (e.state != CacheState::fresh) {
-                collect(e, report, policy);
-            }
+            inspect(e, policy);
         }
         report.entries.push_back(std::move(e));
     }
@@ -313,6 +293,12 @@ SweepReport sweep(const fs::path& base, const SweepPolicy& policy) {
     }
     std::sort(report.entries.begin(), report.entries.end(),
               [](const CacheEntry& a, const CacheEntry& b) { return a.dir < b.dir; });
+    mark_superseded(report.entries, policy);
+    for (CacheEntry& e : report.entries) {
+        if (e.state != CacheState::fresh && e.state != CacheState::skipped) {
+            collect(e, report, policy);
+        }
+    }
     return report;
 }
 

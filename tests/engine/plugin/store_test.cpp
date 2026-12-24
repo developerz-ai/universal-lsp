@@ -153,7 +153,7 @@ TEST(EnginePluginStore, APinUnderAnotherNameIsRefused) {
 
 TEST(EnginePluginStore, AnInstalledPluginCannotShadowAnOfficialOne) {
     const test::TempDir dir;
-    const std::string shadow = "return { name = \"toy\", version = \"0.1.0\", engine = \">=0.0\",\n"
+    const std::string shadow = "return { name = \"toy\", version = \"0.1.0\", engine = \">=1.0\",\n"
                                "  languages = { { id = \"toy\", extensions = { \".lua\" } } },\n"
                                "  grammar = { official = \"lua\" } }\n";
     const std::string content = content_hash({{"plugin.lua", shadow}});

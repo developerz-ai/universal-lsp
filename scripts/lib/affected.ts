@@ -37,6 +37,7 @@ export const MACOS_SOURCES = [
   'engine/src/cache/marker',
   'engine/src/cache/usage.cpp',
   'engine/src/crash/',
+  'engine/src/core/environment.cpp',
   'engine/src/core/owned_dir_posix.cpp',
   'engine/src/core/private_',
   'engine/src/core/stdio.cpp',
@@ -153,6 +154,7 @@ const DEPENDENTS: Record<Subsystem, Subsystem[]> = {
  * proves nothing. Guard: affected.test.ts walks ci.yml and the imports.
  */
 export const BUILD_LANE_SCRIPTS = [
+  'scripts/binary-smoke.ts',
   'scripts/ci/apt-install.sh',
   'scripts/ci/ccache-install.sh',
   'scripts/ci/compile-objects.ts',
@@ -189,6 +191,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/portable-change.ts',
   'scripts/lib/prereqs.ts',
   'scripts/lib/verified-tree.ts',
+  'scripts/lib/windows-throws.ts',
   'scripts/perf/query-growth.ts',
   'scripts/release/native-build.ts',
   'scripts/sanitizer-commands.ts',
@@ -234,6 +237,8 @@ const FULL_GATE_PATHS = [
 const OWNERS: Array<[string, Subsystem]> = [
   ['graph-lite/', 'graph-lite'],
   ['tests/graph-lite/', 'graph-lite'],
+  // Its bindings: the release lane runs their tests (tests/graph-lite/bindings/run.sh).
+  ['bindings/', 'graph-lite'],
   ['engine/', 'engine'],
   ['tests/engine/', 'engine'],
   ['analysis/', 'analysis'],
@@ -247,8 +252,12 @@ const OWNERS: Array<[string, Subsystem]> = [
   ['bindings/', 'graph-lite'],
   ['docs/engine/cli.md', 'engine'],
   ['docs/engine/dz-cutover.md', 'engine'],
+  ['docs/engine/cli-json.md', 'engine'],
+  ['docs/engine/config.md', 'engine'],
+  ['docs/engine/stability.md', 'engine'],
   ['docs/plugins/schema.md', 'engine'],
   ['docs/plugins/languages.md', 'plugins'],
+  ['docs/plugins/kinds.md', 'plugins'],
   ['docs/plugins/examples/', 'plugins'],
   ['packaging/agents/', 'engine'],
   ['packaging/launchd/', 'engine'],

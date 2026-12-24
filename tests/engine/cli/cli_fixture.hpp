@@ -6,6 +6,7 @@
 #include "../index/index_fixture.hpp"
 #include "engine/cli/cli.hpp"
 #include "engine/rpc/json.hpp"
+#include "next_commands.hpp"
 
 #include <cstdlib>
 #include <sstream>
@@ -30,9 +31,9 @@ protected:
 
     fs::path xdg() const { return scratch_.path() / "xdg"; }
 
-    cache::CacheEnv cache_env() const {
-        return {xdg().string(), (scratch_.path() / "home").string(), std::nullopt};
-    }
+    cache::CacheEnv cache_env() const { return {xdg().string(), home().string(), std::nullopt}; }
+
+    fs::path home() const { return scratch_.path() / "home"; }
 
     fs::path cache_dir() const { return cache::cache_dir_for(repo(), cache_env()); }
 
@@ -41,11 +42,21 @@ protected:
         std::istringstream in(stdin_text);
         std::ostringstream out;
         std::ostringstream err;
-        const cli::CliEnv env{cwd.empty() ? repo() : cwd, cache_env(), in, out, err, clock_};
+        const cli::CliEnv env{
+            cwd.empty() ? repo() : cwd, cache_env(), in, out, err, *told_, {}, {home(), {}}};
         CliRun r;
         r.exit = cli::run(args, env);
         r.out = out.str();
         r.err = err.str();
+        if (r.exit == cli::Exit::verdict_false) { // a script reads `help --json` for what 1 says
+            const auto* command = cli::parse(args).command;
+            EXPECT_NE(command->verdict, "") << command->name() << " says it never exits 1";
+        }
+        if (r.out.starts_with(R"({"status":)")) {
+            for (const auto& next : r.json().root().require("next").elements()) {
+                expect_runnable(std::string(next.as_string()));
+            }
+        }
         return r;
     }
 
@@ -61,6 +72,7 @@ protected:
     }
 
     core::SystemClock clock_;
+    const core::Clock* told_ = &clock_; // what `run` hands in
     TempDir scratch_;
 };
 

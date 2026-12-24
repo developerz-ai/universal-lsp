@@ -25,6 +25,23 @@ describe('computeAffected', () => {
     );
   });
 
+  it('treats a language binding as graph-lite: the release lane alone runs its tests', () => {
+    expect(computeAffected(['bindings/ruby/lib/graph_lite.rb']).subsystems).toContain('graph-lite');
+  });
+
+  it('knows of every directory whether a build lane tests it', async () => {
+    // `bindings/` was in neither list, so a broken binding merged with no lane having run it.
+    // These are judged by the guards or the deep checks; what a build reads of them is owned
+    // file by file.
+    const elsewhere =
+      '.claude .devcontainer .dz .github .vscode bench bin docker docs evals packages packaging ' +
+      'scripts tests/corpus tests/qa';
+    const unbuilt = (await trackedFiles())
+      .filter((file) => file.includes('/') && !computeAffected([file]).buildNeeded)
+      .map((file) => /^(?:tests\/)?[^/]+/.exec(file)?.[0]);
+    expect([...new Set(unbuilt)].sort()).toEqual(elsewhere.split(' '));
+  });
+
   it('treats an analysis test change as an analysis change', () => {
     expect(computeAffected(['tests/analysis/grammar_registry_test.cpp']).subsystems).toEqual([
       'analysis',

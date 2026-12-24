@@ -105,6 +105,43 @@ TEST(EnginePluginSandbox, CFunctionsTheHookCannotSeeAreBounded) {
     EXPECT_TRUE(truthy("table.move({1, 2, 3}, 1, 3, 2)[3] == 2"));
 }
 
+// Each of these ran for hours inside one C call, where no instruction is counted.
+TEST(EnginePluginSandbox, TableFunctionsRefuseALengthNoTableHas) {
+    // 63 entries whose border (`#t`) is 2^62, without a metatable: one constructor, so
+    // that they stay in the hash part.
+    const std::string sparse =
+        "local s = 'return {' for k = 62, 0, -1 do s = s .. '[1 << ' .. k .. \"]='x',\" end\n"
+        "local t = load(s .. '}')() assert(#t == 1 << 62)\n";
+    const std::string made_up =
+        "local t = setmetatable({}, { __len = function() return 1 << 30 end })\n";
+    for (const std::string& table : {sparse, made_up}) {
+        for (const char* use :
+             {"table.insert(t, 2, 'y')", "table.remove(t, 2)", "table.sort(t, tonumber)",
+              "return table.concat(t)", "return table.unpack(t)"}) {
+            EXPECT_NE(refused(table + use).find("table."), std::string::npos) << use;
+        }
+    }
+    // An endless list of "" that costs no memory.
+    EXPECT_NE(refused("local t = setmetatable({}, { __index = getmetatable, __metatable = '' })\n"
+                      "return table.concat(t, '', 1, math.maxinteger)")
+                  .find("table.concat"),
+              std::string::npos);
+    EXPECT_TRUE(truthy("(function() local t = {3, 1, 2} table.sort(t) table.insert(t, 1, 0) "
+                       "return table.remove(t) == 3 and table.concat(t, ',') == '0,1,2' and "
+                       "select('#', table.unpack(t)) == 3 end)()"));
+}
+
+TEST(EnginePluginSandbox, ALongPatternCostsItsLengthToo) {
+    EXPECT_NE(refused("return string.find(string.rep('a', 4 << 20), string.rep('a', 2 << 20) .. "
+                      "'b')")
+                  .find("pattern too costly"),
+              std::string::npos);
+    EXPECT_NE(refused("return string.find(string.rep('b', 4 << 20), '[' .. string.rep('a', 2 << "
+                      "20) .. ']')")
+                  .find("pattern too costly"),
+              std::string::npos);
+}
+
 TEST(EnginePluginSandbox, PluginLuaTopLevelIsSandboxedToo) {
     EXPECT_NO_THROW((void)from_source(
         test::manifest("t", "  description = (io == nil and os.execute == nil) and 'ok' or "

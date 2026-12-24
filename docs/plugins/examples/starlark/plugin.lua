@@ -5,12 +5,12 @@
 -- Walkthrough: docs/plugins/authoring.md#a-community-plugin-end-to-end.
 --
 -- Starlark is a dialect of Python, so it rides the Python grammar the engine
--- ships (a plugin cannot bring its own grammar yet). Every key:
+-- ships (a plugin brings no grammar of its own). Every key:
 -- docs/plugins/schema.md.
 return {
   name = "starlark",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Starlark (Bazel BUILD files and .bzl extensions), example community plugin",
 
   languages = {

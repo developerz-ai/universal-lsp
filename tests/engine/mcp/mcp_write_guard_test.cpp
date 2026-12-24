@@ -1,0 +1,123 @@
+// A write that would leave the code naming nothing, or rename what it cannot
+// prove, is refused and lists where: `rename` over candidate and unexplained
+// uses, `edit_symbol` over the uses of a name it takes away. `keep` and
+// `allow_heuristic` are the caller's word for each of them.
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using ulsp::test::slurp;
+using ulsp::test::spit;
+using ulsp::test::ToolCall;
+
+bool has(const ToolCall& r, std::string_view text) {
+    return r.text.find(text) != std::string::npos;
+}
+
+class EngineMcpWriteGuard : public ulsp::test::McpFixture {
+protected:
+    /// `open_store` on a value nothing types, which may be the module: a guess at best.
+    void SetUp() override {
+        spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin.open_store()\n");
+        spit(repo() / "pkg/names.py", "FACTORY = \"pkg.store.open_store\"\n");
+        start();
+    }
+
+    std::string late() { return slurp(repo() / "pkg/late.py"); }
+
+    std::string service() { return slurp(repo() / "pkg/service.py"); }
+};
+
+TEST_F(EngineMcpWriteGuard, RenameRefusesWhileAUseIsNotProven) {
+    const std::string before = service();
+    const auto r =
+        call("rename", R"({"handle":"open_store","new_name":"make_store","apply":true})");
+    EXPECT_FALSE(r.is_error) << r.text;
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_TRUE(has(r, "- pkg/late.py:2  return plugin.open_store()\n")) << r.text;
+    EXPECT_TRUE(has(r, "nothing was written")) << r.text;
+    EXPECT_TRUE(has(r, "fix: ")) << r.text;
+    EXPECT_TRUE(has(r, R"("keep":["pkg/late.py:2"])")) << r.text;
+    EXPECT_EQ(service(), before);
+}
+
+TEST_F(EngineMcpWriteGuard, APreviewShowsTheDiffAndWhatApplyWouldRefuse) {
+    const std::string before = service();
+    const auto r = call("rename", R"({"handle":"open_store","new_name":"make_store"})");
+    EXPECT_TRUE(r.text.starts_with("status: preview\n")) << r.text;
+    EXPECT_TRUE(has(r, "+    store = make_store() or None")) << r.text;
+    EXPECT_TRUE(has(r, "- pkg/late.py:2  return plugin.open_store()\n")) << r.text;
+    EXPECT_FALSE(has(r, "+    return plugin.make_store()")) << r.text;
+    EXPECT_TRUE(has(r, "apply is refused")) << r.text;
+    EXPECT_EQ(service(), before);
+}
+
+TEST_F(EngineMcpWriteGuard, AStringThatSpellsTheNameIsShownAndDoesNotRefuse) {
+    const auto r = call(
+        "rename",
+        R"({"handle":"open_store","new_name":"make_store","keep":["pkg/late.py:2"],"apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_TRUE(has(r, "- pkg/names.py:1  FACTORY = \"pkg.store.open_store\"\n")) << r.text;
+    EXPECT_NE(service().find("store = make_store()"), std::string::npos) << service();
+    EXPECT_NE(late().find("plugin.open_store()"), std::string::npos) << "kept as it is";
+}
+
+TEST_F(EngineMcpWriteGuard, KeepTakesADirectoryAndAllowHeuristicRenamesTheRest) {
+    const auto kept =
+        call("rename", R"({"handle":"open_store","new_name":"make_store","keep":["pkg/"]})");
+    EXPECT_FALSE(has(kept, "apply is refused")) << kept.text;
+    const auto all = call(
+        "rename",
+        R"({"handle":"open_store","new_name":"make_store","allow_heuristic":true,"apply":true})");
+    EXPECT_TRUE(all.text.starts_with("status: applied\n")) << all.text;
+    EXPECT_NE(late().find("plugin.make_store()"), std::string::npos) << late();
+}
+
+TEST_F(EngineMcpWriteGuard, RenameRefusesOnACandidateReference) {
+    const std::string before = service();
+    const auto r = call("rename", R"({"handle":"Store.get","new_name":"fetch","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_TRUE(has(r, "- pkg/service.py:6  return store.get(\"k\")\n")) << r.text;
+    EXPECT_EQ(service(), before);
+    const auto allowed =
+        call("rename", R"({"handle":"Store.get","new_name":"fetch","allow_heuristic":true})");
+    EXPECT_TRUE(allowed.text.starts_with("status: preview\n")) << allowed.text;
+    EXPECT_TRUE(has(allowed, "+    return store.fetch(\"k\")")) << allowed.text;
+}
+
+TEST_F(EngineMcpWriteGuard, ADeleteRefusesWhileTheNameIsUsed) {
+    const std::string before = slurp(repo() / "pkg/store.py");
+    const auto preview = call("edit_symbol", R"({"handle":"open_store","op":"delete"})");
+    EXPECT_TRUE(preview.text.starts_with("status: preview\n")) << preview.text;
+    EXPECT_TRUE(has(preview, "-def open_store():")) << preview.text;
+    EXPECT_TRUE(has(preview, "- pkg/service.py:5  store = open_store() or None\n")) << preview.text;
+    EXPECT_TRUE(has(preview, "apply is refused")) << preview.text;
+    const auto r = call("edit_symbol", R"({"handle":"open_store","op":"delete","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_TRUE(has(r, "- pkg/service.py:5  ")) << r.text;
+    EXPECT_TRUE(has(r, "- pkg/late.py:2  return plugin.open_store()  (uncertain)\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), before);
+    const auto kept = call(
+        "edit_symbol",
+        R"({"handle":"open_store","op":"delete","keep":["pkg/service.py","pkg/late.py:2"],"apply":true})");
+    EXPECT_TRUE(kept.text.starts_with("status: applied\n")) << kept.text;
+}
+
+TEST_F(EngineMcpWriteGuard, AnEditThatKeepsTheNameAsksNothing) {
+    const auto body = call(
+        "edit_symbol",
+        R"({"handle":"open_store","op":"replace_body","text":"def open_store():\n    return Store()  # one","apply":true})");
+    EXPECT_TRUE(body.text.starts_with("status: applied\n")) << body.text;
+}
+
+TEST_F(EngineMcpWriteGuard, ABodyThatDeclaresAnotherNameIsADelete) {
+    const auto r = call(
+        "edit_symbol",
+        R"j({"handle":"open_store","op":"replace_body","text":"def make_store():\n    return Store()","apply":true})j");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_TRUE(has(r, "pkg/service.py:5")) << r.text;
+}
+
+} // namespace

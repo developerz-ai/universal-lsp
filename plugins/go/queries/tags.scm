@@ -27,16 +27,19 @@
     (parenthesized_expression (selector_expression field: (field_identifier) @name))
   ]) @reference.call
 
+; Changed: what a type is made of says its kind; `type Celsius float64` is a type.
 (type_spec
   name: (type_identifier) @name) @definition.type
+(type_spec
+  name: (type_identifier) @name
+  type: (struct_type)) @definition.struct
+(type_spec
+  name: (type_identifier) @name
+  type: (interface_type)) @definition.interface
 
 (type_identifier) @name @reference.type
 
 (package_clause "package" (package_identifier) @name)
-
-(type_declaration (type_spec name: (type_identifier) @name type: (interface_type)))
-
-(type_declaration (type_spec name: (type_identifier) @name type: (struct_type)))
 
 (import_declaration (import_spec) @name)
 

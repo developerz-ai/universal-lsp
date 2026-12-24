@@ -13,7 +13,7 @@ using namespace ulsp::analysis;
 using Files = std::map<std::string, std::string>;
 
 std::string edges(Files files) {
-    files.emplace("Cargo.toml", "[package]\nname = \"app\"\n");
+    files.emplace("Cargo.toml", "[package]\nname = \"app\"\nedition = \"2021\"\n");
     graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, files);
     return test::reference_edges(g);

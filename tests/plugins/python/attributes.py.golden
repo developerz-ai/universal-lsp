@@ -27,6 +27,8 @@ ref call load @19:22-19:26 in=Tagged.shout recv=self rtype=Tagged
 ref call upper @20:22-20:27 in=Tagged.shout recv=title
 bind title: str in=Tagged.__init__
 bind count: int in=Tagged.__init__
+bind title: str in=Tagged
+bind count: int in=Tagged
 
 ## edges
 attributes.py:Tagged.shout -calls[resolved]-> attributes.py:Tagged.load

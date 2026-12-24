@@ -41,6 +41,20 @@ bool has_ancestor(TSNode node, const TextSet& types) {
     return false;
 }
 
+/// has_ancestor() of the nearest one alone: one step, whatever the depth.
+bool has_parent(TSNode node, const TextSet& types) {
+    const TSNode up = parent_of(node);
+    return !ts_node_is_null(up) && types.contains(std::string_view(ts_node_type(up)));
+}
+
+/// What `(node field: (_))` asks, once the node's other parts have matched.
+bool has_field(TSNode node, const TextSet& fields) {
+    return std::ranges::any_of(fields, [&](const std::string& field) {
+        return !ts_node_is_null(ts_node_child_by_field_name(
+            node, field.data(), static_cast<std::uint32_t>(field.size())));
+    });
+}
+
 /// The first token of `node`'s last child: what tells a nesting apart where the
 /// grammar names two in one type (Swift's `a[0]` and `a()` are both a
 /// `call_expression`; `[` and `(` open their suffixes). Empty for a leaf.
@@ -93,13 +107,21 @@ bool satisfies(const Predicate& p, std::span<const Capture> captures, std::strin
         return true;
     }
     if (p.op == PredicateOp::has_ancestor || p.op == PredicateOp::not_has_ancestor) {
-        for (const auto& c : captures) {
-            if (c.id == p.capture &&
-                has_ancestor(c.node, p.literals) != (p.op == PredicateOp::has_ancestor)) {
-                return false;
-            }
-        }
-        return true;
+        return std::ranges::all_of(captures, [&](const Capture& c) {
+            return c.id != p.capture ||
+                   has_ancestor(c.node, p.literals) == (p.op == PredicateOp::has_ancestor);
+        });
+    }
+    if (p.op == PredicateOp::has_parent || p.op == PredicateOp::not_has_parent) {
+        return std::ranges::all_of(captures, [&](const Capture& c) {
+            return c.id != p.capture ||
+                   has_parent(c.node, p.literals) == (p.op == PredicateOp::has_parent);
+        });
+    }
+    if (p.op == PredicateOp::has_field) {
+        return std::ranges::all_of(captures, [&](const Capture& c) {
+            return c.id != p.capture || has_field(c.node, p.literals);
+        });
     }
     if (p.op == PredicateOp::has_ancestor_through) {
         return std::ranges::all_of(captures, [&](const Capture& c) {

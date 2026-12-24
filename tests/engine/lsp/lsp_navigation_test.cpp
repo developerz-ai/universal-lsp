@@ -102,6 +102,43 @@ TEST_F(LspNavigation, RenameRefusesWhenAReferenceIsOnlyACandidate) {
         << from_definition.message();
 }
 
+class LspRenameGuard : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin.open_store()\n");
+        // Past the 32 candidates a reference may have, so that no edge records the call.
+        for (int i = 0; i < 40; ++i) {
+            spit(repo() / ("many/m" + std::to_string(i) + ".py"),
+                 "def open_store():\n    return 1\n");
+        }
+        LspNavigation::SetUp();
+    }
+
+    Reply rename_open_store() {
+        const auto store = uri("pkg/store.py");
+        open(store, slurp(repo() / "pkg/store.py"), "python");
+        return request("textDocument/rename", R"({"textDocument":{"uri":")" + store +
+                                                  R"("},"position":)" + position(5, 5) +
+                                                  R"(,"newName":"make_store"})");
+    }
+};
+
+// Index and text disagree: the text names it where no edge does, so an edit
+// would leave that line calling nothing.
+TEST_F(LspRenameGuard, RenameRefusesWhileAUseIsUnexplained) {
+    const Reply r = rename_open_store();
+    EXPECT_EQ(r.error(), -32803);
+    EXPECT_NE(r.message().find("1 use of the name: pkg/late.py:2"), std::string::npos)
+        << r.message();
+    EXPECT_NE(r.message().find("nothing was changed"), std::string::npos) << r.message();
+}
+
+TEST_F(LspRenameGuard, AnOpenBufferIsReadInsteadOfTheDisk) {
+    open(uri("pkg/late.py"), "def late(plugin):\n    return plugin.run()\n", "python");
+    const Reply r = rename_open_store();
+    EXPECT_EQ(r.error(), 0) << r.message();
+}
+
 TEST_F(LspNavigation, RenameRejectsABadName) {
     const Reply r =
         request("textDocument/rename", R"({"textDocument":{"uri":")" + main_ + R"("},"position":)" +
@@ -253,6 +290,14 @@ TEST_F(LspNavigation, ImpactFollowsGuessesOnlyWithAllowHeuristic) {
     for (const auto& item : wide.result().require("items").elements()) {
         EXPECT_TRUE(item.require("heuristic").as_bool()) << dump(wide);
     }
+}
+
+TEST_F(LspNavigation, ImpactOfADiffNamesTheFilesItDoesNotKnow) {
+    const Reply r = request(
+        "ulsp/impact", R"({"diff":"--- a/no/such.ts\n+++ b/no/such.ts\n@@ -1 +1 @@\n-x\n+y\n"})");
+    ASSERT_EQ(r.error(), 0) << r.message();
+    ASSERT_EQ(r.result().require("notIndexed").elements().size(), 1U);
+    EXPECT_EQ(r.result().require("notIndexed").elements()[0].as_string(), "no/such.ts");
 }
 
 TEST_F(LspNavigation, ExtensionsAnswerLikeTheMcpTools) {

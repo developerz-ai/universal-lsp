@@ -28,6 +28,19 @@ TEST(HeaderLanguage, ATemplatedBaseIsCpp) {
     }
 }
 
+// #385: the arguments may be values, calls and templates of their own.
+TEST(HeaderLanguage, ATemplatedBaseWithAnyArgumentsIsCpp) {
+    for (const std::string_view text :
+         {"struct D : Base<4> {\n};\n", "class D : Base<16> {};\n", "struct D : Base<T, 4> {};\n",
+          "struct D : Base<0x10, 1'000> {};\n", "struct D : Base<4>, Other {};\n",
+          "class D : Base<T, 4>, Other {};\n", "struct D : Base<-1> {};\n",
+          "struct D : Base<sizeof(int)> {};\n", "struct D : Base<Pair<A, B>, 2> {};\n",
+          "struct D : Base<A, B, C> {};\n", "struct D : Base<> {};\n",
+          "struct D : Base<(N > 1)> {};\n", "struct D : Base<T*, const U&> {};\n"}) {
+        EXPECT_EQ(header(text), "cpp") << text;
+    }
+}
+
 // A bit-field's width may compare: `class x : N < M;` is C.
 TEST(HeaderLanguage, ABitFieldThatComparesStaysC) {
     for (const std::string_view text :
@@ -35,7 +48,10 @@ TEST(HeaderLanguage, ABitFieldThatComparesStaysC) {
           "enum { N, M };\ntypedef unsigned class; struct S { class x : N < M; };\n",
           "typedef unsigned class; struct S { class x : N < M, y : 1; };\n",
           "typedef unsigned class; struct S { class x : N < M > K; };\n",
-          "typedef unsigned class; struct S { class x : N < M, y, z; };\n"}) {
+          "typedef unsigned class; struct S { class x : N < M, y, z; };\n",
+          "typedef unsigned class; struct S { class x : N < 4; };\nstruct T { int y; };\n",
+          "typedef unsigned class; struct S { class x : 1 < 2 > 0, y : 1; };\n",
+          "typedef unsigned class; struct S { class x : N < (M > 1), y : 1; };\n"}) {
         EXPECT_EQ(header(text), "c") << text;
     }
 }
@@ -219,6 +235,24 @@ TEST(ContentMarkers, AMarkerIsTwoOrMoreTokensStartingWithAWord) {
         << "`*` is a word, not a number";
     EXPECT_FALSE(ContentMarkers({"class * {"}).found_in("class * {")) << "nor a star";
     EXPECT_FALSE(ContentMarkers({"class {"}).found_in("class \"\" {")) << "a literal is a token";
+}
+
+TEST(ContentMarkers, ThreeDotsAreTheRestOfAStatement) {
+    const ContentMarkers markers({"class < ... > {"});
+    for (const std::string text : {"class < > {", "class < 4 > {", "class < a < b > , 'c' > {"}) {
+        EXPECT_TRUE(markers.found_in(text)) << text;
+    }
+    for (const std::string text :
+         {"class < 4 > ;", "class < 4 ; > {", "class < { } > {", "class < } > {", "class < 4"}) {
+        EXPECT_FALSE(markers.found_in(text)) << text;
+    }
+    EXPECT_THROW(ContentMarkers({"class ..."}), ulsp::core::ConfigError);
+    // Nothing but starts of a marker: each looks ahead a bounded way.
+    std::string starts;
+    for (int i = 0; i < 20'000; ++i) {
+        starts += "class < ";
+    }
+    EXPECT_FALSE(markers.found_in(starts));
 }
 
 } // namespace

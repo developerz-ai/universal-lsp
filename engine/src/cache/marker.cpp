@@ -2,11 +2,10 @@
 
 #include "cache/marker_files.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/owned_file.hpp"
 #include "engine/rpc/json.hpp"
 
-#include <fstream>
 #include <random>
-#include <sstream>
 #include <stdexcept>
 #include <system_error>
 
@@ -53,14 +52,14 @@ void write_marker(const fs::path& root, const Marker& marker) {
 
 MarkerRead read_marker(const fs::path& root) {
     const fs::path path = marker_path(root);
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
+    constexpr std::size_t max_marker = std::size_t{64} << 10U; // one line of five fields
+    // The repository's to write, too: nothing that is no plain file is opened to read.
+    const auto text = core::read_regular_file(path, max_marker, core::Part::head);
+    if (!text) {
         return {std::nullopt, "no index marker at " + path.string() + " (run `ulsp init`)"};
     }
-    std::ostringstream text;
-    text << in.rdbuf();
     try {
-        const auto doc = rpc::JsonDoc::parse(text.str());
+        const auto doc = rpc::JsonDoc::parse(*text);
         const auto json = doc.root();
         Marker m;
         m.format = static_cast<std::uint32_t>(json.require("format").as_int());
@@ -73,6 +72,12 @@ MarkerRead read_marker(const fs::path& root) {
         return {std::nullopt, "index marker " + path.string() + " is unreadable: " + e.what() +
                                   " (run `ulsp init` to repair)"};
     }
+}
+
+std::string other_writer(const Marker& marker, const fs::path& cache_dir) {
+    return marker.cache_dir == cache_dir.string() ? std::string()
+                                                  : ", written by ulsp " + marker.engine_version +
+                                                        " for the cache " + marker.cache_dir;
 }
 
 } // namespace ulsp::cache

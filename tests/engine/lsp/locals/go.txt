@@ -1,0 +1,41 @@
+package sample
+
+import "fmt"
+
+type point struct{ x, total int }
+
+func (‹s›p *point) sum(‹p›items []int, ‹q›start int) (‹r›total int, ‹e›err error) {
+	‹r›total = ‹q›start + ‹s›p.total
+	for ‹i›i, ‹v›v := range ‹p›items {
+		‹r›total += ‹v›v * ‹i›i
+	}
+	for ‹k›k := 0; ‹k›k < 3; ‹k›k++ {
+		‹r›total += ‹k›k
+	}
+	‹f›add := func(‹n›n int) { ‹r›total += ‹n›n }
+	‹f›add(1)
+	{
+		‹o›total := ‹r›total + 1
+		fmt.Println(‹o›total)
+	}
+	if ‹w›v, ‹k2›ok := lookup(‹r›total); ‹k2›ok {
+		fmt.Println(‹w›v)
+	} else {
+		fmt.Println(‹w›v)
+	}
+	‹a›a, ‹e›err := first(‹e›err)
+	‹b›b, ‹e›err := first(‹a›a)
+	‹l›here := point{x: ‹b›b, total: ‹r›total}
+	‹m›names := map[int]int{‹a›a: ‹b›b}
+	fmt.Println(‹l›here.total, ‹m›names)
+	switch ‹t›t := any(‹l›here).(type) {
+	case point:
+		fmt.Println(‹t›t.x)
+	}
+	var ‹c›count, ‹d›depth = 1, 2
+	const ‹z›size = 4
+	goto done
+done:
+	fmt.Println(‹c›count, ‹d›depth, ‹z›size)
+	return ‹r›total, ‹e›err
+}

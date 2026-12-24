@@ -119,6 +119,7 @@ private:
 
     resolve::MovedRows moved_rows(resolve::FileId file, std::span<const GraphId> before) const;
     NodeKind kind_of(const extract::FileFacts& facts, std::uint32_t def) const;
+    void own(GraphId node, resolve::SymRef ref);
     void write_restored_nodes();
 
     GraphSink& sink_;
@@ -126,7 +127,9 @@ private:
     /// Nodes restored but not yet written: a kind can depend on a later file.
     std::vector<std::pair<GraphId, NodeKind>> restored_;
     std::vector<FileNodes> files_;
-    FlatMap<GraphId, resolve::SymRef> owner_;
+    /// What each node stands for, by id: ids are small and never reused, and a hash table
+    /// of them took four times the bytes. No file: no node of that id now.
+    std::vector<resolve::SymRef> owner_;
     FlatSet<resolve::FileId> cut_;
     MaterializeStats stats_;
 };

@@ -24,8 +24,30 @@
   declarator: (pointer_declarator
     declarator: (function_declarator declarator: (identifier) @name))) @definition.function
 
-(type_definition declarator: (type_identifier) @name) @definition.type
-(enumerator name: (identifier) @name) @definition.constant
+; The C part, as plugins/c/queries/tags.scm: a struct is a struct and an enum an enum,
+; whether the tag or a `typedef` names it.
+(struct_specifier name: (type_identifier) @name body: (_)) @definition.struct
+(union_specifier name: (type_identifier) @name body: (_)) @definition.struct
+(enum_specifier name: (type_identifier) @name body: (_)) @definition.enum
+(type_definition
+  type: [
+    (primitive_type) (sized_type_specifier) (type_identifier) (macro_type_specifier)
+    (struct_specifier !body) (union_specifier !body) (enum_specifier !body)]
+  declarator: (type_identifier) @name) @definition.type
+((type_definition
+  type: [
+    (struct_specifier name: (type_identifier) @_tag body: (_))
+    (union_specifier name: (type_identifier) @_tag body: (_))
+    (enum_specifier name: (type_identifier) @_tag body: (_))]
+  declarator: (type_identifier) @name) @definition.type
+  (#not-eq? @name @_tag))
+(type_definition
+  type: [(struct_specifier !name body: (_)) (union_specifier !name body: (_))]
+  declarator: (type_identifier) @name) @definition.struct
+(type_definition
+  type: (enum_specifier !name body: (_))
+  declarator: (type_identifier) @name) @definition.enum
+(enumerator name: (identifier) @name) @definition.enum_member
 
 (class_interface superclass: (identifier) @name) @reference.inherit
 

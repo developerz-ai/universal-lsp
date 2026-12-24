@@ -16,6 +16,7 @@
 //   ulsp init <root> && engine_mcp_bench <root> [samples]
 #include "analysis/parse/language_registry.hpp"
 #include "engine/cache/location.hpp"
+#include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/rpc/dispatcher.hpp"
@@ -58,7 +59,9 @@ void pass(Tool& tool) {
         ulsp::rpc::RequestContext ctx(ulsp::rpc::Protocol::mcp, std::int64_t{1}, doc.root(), {},
                                       sink);
         const auto start = Clock::now();
-        const auto result = tool.entry->spec.handler(doc.root().field("arguments"), ctx);
+        const mcp::ToolSpec& spec = tool.entry->spec;
+        const mcp::ToolArgs args(doc.root().field("arguments"), spec.name, spec.arguments);
+        const auto result = spec.handler(args, ctx);
         const double took = ms(Clock::now() - start);
         tool.times[i] = std::min(tool.times[i], took);
         if (tool.first.size() < tool.calls.size()) {
@@ -112,19 +115,22 @@ int main(int argc, char** argv) {
     }
     const auto registry = mcp::code_tools(session, clock);
 
-    // Symbols that have dependents, spread evenly over the table.
+    // Symbols with proven callers, spread evenly over the table. The others are asked
+    // apart: a zero is checked against the text of every file (index/name_uses.hpp).
     std::vector<ulsp::indexer::Row> rows;
+    std::vector<ulsp::indexer::Row> uncalled;
     for (ulsp::indexer::Row r = 0; r < snap->symbols().size(); ++r) {
         if (!snap->symbols().live(r)) {
             continue; // tombstoned by an edit since the last compaction
         }
         const auto node = snap->row_node(r);
-        if (node != ulsp::indexer::kNoIndex && !snap->graph().in(node).empty()) {
-            rows.push_back(r);
+        if (node != ulsp::indexer::kNoIndex) {
+            const bool called = ulsp::indexer::proven_uses(*snap, node).calls != 0;
+            (called ? rows : uncalled).push_back(r);
         }
     }
     if (rows.empty()) {
-        std::cerr << "no symbols with dependents in " << args[1] << "\n";
+        std::cerr << "no symbols with callers in " << args[1] << "\n";
         return 1;
     }
 
@@ -135,6 +141,7 @@ int main(int argc, char** argv) {
     Tool relations{registry.find("relations"), {}, {}, {}, 0};
     Tool impact{registry.find("impact"), {}, {}, {}, 0};
     Tool explore{registry.find("explore"), {}, {}, {}, 0};
+    Tool zero{registry.find("relations"), {}, {}, {}, 0};
     // Evenly spread over every eligible row, the last ones included.
     const std::size_t taken = std::min(samples, rows.size());
     for (std::size_t n = 0; n < taken; ++n) {
@@ -147,18 +154,26 @@ int main(int argc, char** argv) {
         const std::string other(snap->symbols().name(rows[(i + rows.size() / 2) % rows.size()]));
         explore.calls.push_back(R"({"query":)" + ulsp::render::quote(name + " " + other) + "}");
     }
+    for (std::size_t n = 0; n < std::min(samples, uncalled.size()); ++n) {
+        const auto row = uncalled[n * uncalled.size() / std::min(samples, uncalled.size())];
+        zero.calls.push_back(R"({"handle":")" + ulsp::indexer::symbol_handle(*snap, row) + R"("})");
+    }
     for (int n = 0; n < kPasses; ++n) {
         pass(relations);
         pass(impact);
         pass(explore);
+        pass(zero);
     }
     const double relations_p99 = report("relations depth 5", relations);
     const double impact_p99 = report("impact depth 5", impact);
     const double explore_p99 = report("explore", explore);
+    const std::size_t errors = relations.errors + impact.errors + explore.errors + zero.errors;
+    if (!zero.calls.empty()) {
+        report("relations, a zero", zero);
+    }
     // One machine-readable line for bench/index_bench.ts (scripts/perf/gate.ts).
     std::printf("json {\"relations_p99_ms\":%.2f,\"impact_p99_ms\":%.2f,\"explore_p99_ms\":%.2f,"
                 "\"tool_errors\":%zu}\n",
-                relations_p99, impact_p99, explore_p99,
-                relations.errors + impact.errors + explore.errors);
+                relations_p99, impact_p99, explore_p99, errors);
     return 0;
 }

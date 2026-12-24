@@ -87,8 +87,9 @@ figure. Peak RSS of the whole bench, which counts everything, fell 173 MB.
   history, and symmetric nodes would stop tying exactly. Every run starts cold;
   `SearchQuality.PageRankGivesIndistinguishableNodesIdenticalScores` pins the ties.
 - **WAND / MaxScore for BM25.** After the change a question's cost is its name
-  candidates (up to 4,000 fuzzy matches per word), not BM25: `Bm25Index::score` is 4% of
-  the bench's instructions. Not built.
+  candidates (up to 4,000 fuzzy matches per word; the `search` tool and `ulsp search`, which
+  filter and give a total, look at all of them), not BM25: `Bm25Index::score` is 4% of the
+  bench's instructions. Not built.
 - **A different list coding (bit-packed blocks, bitmaps).** The saved format is a
   persistence contract the engine cache pins; it is byte-identical before and after.
 

@@ -1,7 +1,7 @@
 #include "../rpc/harness.hpp"
+#include "bare_tool.hpp"
 #include "engine/crash/activity.hpp"
 #include "engine/mcp/server.hpp"
-#include "engine/mcp/tools.hpp"
 #include "engine/version.h"
 
 #include <gtest/gtest.h>
@@ -15,11 +15,11 @@ namespace {
 
 using ulsp::core::InvariantError;
 using ulsp::mcp::McpServer;
+using ulsp::mcp::ToolArgs;
 using ulsp::mcp::ToolRegistry;
 using ulsp::mcp::ToolResult;
 using ulsp::mcp::ToolSpec;
 using ulsp::rpc::ErrorCode;
-using ulsp::rpc::JsonValue;
 using ulsp::rpc::Protocol;
 using ulsp::rpc::RequestContext;
 using ulsp::test::error_code;
@@ -34,10 +34,10 @@ ToolSpec failing_tool() {
     return ToolSpec{
         .name = "fails",
         .description = "always fails",
-        .input_schema = R"({"type":"object"})",
+        .arguments = {},
         .read_only = true,
         .destructive = false,
-        .handler = [](const JsonValue&, RequestContext&) -> ToolResult {
+        .handler = [](const ToolArgs&, RequestContext&) -> ToolResult {
             throw ulsp::core::IoError("test tool", "index missing", "run `ulsp index`");
         },
         .meta = {},
@@ -48,7 +48,7 @@ ToolSpec failing_tool() {
 ToolSpec broken_tool() {
     ToolSpec spec = failing_tool();
     spec.name = "broken";
-    spec.handler = [](const JsonValue&, RequestContext&) -> ToolResult {
+    spec.handler = [](const ToolArgs&, RequestContext&) -> ToolResult {
         throw InvariantError("test tool", "doing " + std::string(ulsp::crash::activity.request),
                              "a fix");
     };
@@ -57,11 +57,11 @@ ToolSpec broken_tool() {
 
 struct Session {
     explicit Session(std::vector<ToolSpec> more = {})
-        : server(h.dispatcher, tools(h.clock, std::move(more))) {}
+        : server(h.dispatcher, tools(std::move(more))) {}
 
-    static ToolRegistry tools(const ulsp::core::Clock& clock, std::vector<ToolSpec> more) {
+    static ToolRegistry tools(std::vector<ToolSpec> more) {
         ToolRegistry registry;
-        registry.add(ulsp::mcp::status_tool(clock));
+        registry.add(ulsp::test::echo_tool());
         registry.add(failing_tool());
         for (ToolSpec& spec : more) {
             registry.add(std::move(spec));
@@ -115,25 +115,22 @@ TEST(EngineMcpServer, ToolsListCarriesSchemaAndHints) {
     const auto doc = parse(s.call(R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})"));
     const auto tools = doc.root().require("result").require("tools").elements();
     ASSERT_EQ(tools.size(), 2U);
-    EXPECT_EQ(tools[0].require("name").as_string(), "status");
+    EXPECT_EQ(tools[0].require("name").as_string(), "echo");
     EXPECT_EQ(tools[0].require("inputSchema").require("type").as_string(), "object");
     EXPECT_TRUE(tools[0].require("annotations").require("readOnlyHint").as_bool());
     EXPECT_FALSE(tools[0].require("annotations").require("destructiveHint").as_bool());
 }
 
-TEST(EngineMcpServer, StatusReportsVersionAndUptime) {
+TEST(EngineMcpServer, AnAnswerIsOneTextBlock) {
     Session s;
-    s.h.clock.advance(std::chrono::seconds{90});
     const auto doc = parse(s.call(
-        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{}}})"));
+        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"echo","arguments":{"text":"hi"}}})"));
     const auto result = doc.root().require("result");
     EXPECT_FALSE(result.require("isError").as_bool());
     const auto content = result.require("content").elements();
     ASSERT_EQ(content.size(), 1U);
     EXPECT_EQ(content[0].require("type").as_string(), "text");
-    const std::string_view text = content[0].require("text").as_string();
-    EXPECT_NE(text.find("uptime_s: 90\n"), std::string::npos) << text;
-    EXPECT_NE(text.find(std::string("version: ") + ulsp::version_string()), std::string::npos);
+    EXPECT_EQ(content[0].require("text").as_string(), "hi");
 }
 
 TEST(EngineMcpServer, AFailingToolIsAnIsErrorResultWithTheFix) {
@@ -163,28 +160,21 @@ TEST(EngineMcpServer, ABrokenInvariantNamesTheReportAndACrashWouldNameTheTool) {
 TEST(EngineMcpServer, NonObjectArgumentsAreAToolError) {
     Session s;
     const auto doc = parse(s.call(
-        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":[1]}})"));
+        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"echo","arguments":[1]}})"));
     EXPECT_TRUE(doc.root().require("result").require("isError").as_bool());
 }
 
-TEST(EngineMcpServer, AnUnknownArgumentIsAToolErrorWhenTheSchemaIsClosed) {
+// A bad argument is answered like any other failed call: the frame every tool uses.
+TEST(EngineMcpServer, ABadArgumentIsAnErrorFrameWithCauseAndFix) {
     Session s;
     const auto doc = parse(s.call(
-        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{"bogus":1}}})"));
+        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"echo","arguments":{"txt":1}}})"));
     const auto result = doc.root().require("result");
     EXPECT_TRUE(result.require("isError").as_bool());
-    const std::string_view text =
-        result.require("content").elements()[0].require("text").as_string();
-    EXPECT_NE(text.find("unknown argument 'bogus'"), std::string::npos) << text;
-}
-
-TEST(EngineMcpServer, AnOpenSchemaAcceptsAnyArgument) {
-    Session s; // `fails` has no additionalProperties: its handler runs (and fails on its own)
-    const auto doc = parse(s.call(
-        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"fails","arguments":{"x":1}}})"));
-    const std::string_view text =
-        doc.root().require("result").require("content").elements()[0].require("text").as_string();
-    EXPECT_NE(text.find("index missing"), std::string::npos) << text;
+    EXPECT_EQ(result.require("content").elements()[0].require("text").as_string(),
+              "status: error\nsummary: unknown argument 'txt'; did you mean text?\n\n"
+              "cause: unknown argument 'txt'; did you mean text?\n"
+              "fix: pass only these arguments: text\nretry: after the fix, same call\n");
 }
 
 TEST(EngineMcpServer, AnUnknownToolIsInvalidParams) {
@@ -200,16 +190,10 @@ TEST(EngineMcpServer, BadToolDefinitionsAreBugs) {
     spec.name = "has space";
     EXPECT_THROW(registry.add(spec), InvariantError);
     spec = failing_tool();
-    spec.input_schema = R"({"type":"string"})";
+    spec.arguments = {ulsp::mcp::arg::text("twice"), ulsp::mcp::arg::text("twice")};
     EXPECT_THROW(registry.add(spec), InvariantError);
     spec = failing_tool();
-    spec.input_schema = "not json";
-    EXPECT_THROW(registry.add(spec), InvariantError);
-    spec = failing_tool();
-    spec.input_schema = R"({"type":"object","additionalProperties":"no"})";
-    EXPECT_THROW(registry.add(spec), InvariantError);
-    spec = failing_tool();
-    spec.input_schema = R"({"type":"object","properties":[],"additionalProperties":false})";
+    spec.meta = "not json";
     EXPECT_THROW(registry.add(spec), InvariantError);
     registry.add(failing_tool());
     EXPECT_THROW(registry.add(failing_tool()), InvariantError);

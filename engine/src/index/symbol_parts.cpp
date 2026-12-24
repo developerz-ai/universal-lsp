@@ -1,0 +1,384 @@
+#include "engine/index/symbol_parts.hpp"
+
+#include "analysis/extract/vocabulary.hpp"
+#include "engine/core/error.hpp"
+#include "engine/core/hash.hpp"
+#include "engine/index/queries.hpp"
+#include "index/file_text.hpp"
+#include "index/name_verdict.hpp"
+
+#include <algorithm>
+#include <array>
+#include <map>
+
+namespace ulsp::indexer {
+namespace {
+
+using analysis::extract::Defs;
+using analysis::extract::KindRole;
+using analysis::extract::UnseenNames;
+using analysis::graph::NodeKind;
+using analysis::index::SymbolTable;
+namespace modifier = analysis::extract::modifier;
+
+/// Functions of one name and scope are several there, told apart by their parameters.
+bool overloads(std::string_view language) {
+    constexpr std::array<std::string_view, 9> languages{
+        "cpp", "objc", "java", "kotlin", "scala", "csharp", "swift", "solidity", "sql"};
+    return std::ranges::find(languages, language) != languages.end();
+}
+
+/// A name of a scope means one thing there, whatever defines it again. In neither list:
+/// the languages whose clauses, instances or blocks may give it several meanings (Elixir,
+/// Haskell, Terraform), which nobody can tell from here.
+bool one_meaning(std::string_view language) {
+    constexpr std::array<std::string_view, 12> languages{"python", "ruby", "php",      "lua",
+                                                         "luau",   "dart", "gdscript", "c",
+                                                         "go",     "bash", "css",      "scss"};
+    return speech(language) == speech("typescript") ||
+           std::ranges::find(languages, language) != languages.end();
+}
+
+/// The words one of which stands before the name of each part; none where it needs none.
+std::vector<std::string_view> part_words(std::string_view language, KindRole role) {
+    if (language == "csharp" && role != KindRole::space) {
+        return {"partial"};
+    }
+    return language == "kotlin" && role == KindRole::callable
+               ? std::vector<std::string_view>{"expect", "actual"}
+               : std::vector<std::string_view>{};
+}
+
+KindRole role(const SymbolTable& t, Row row) {
+    const auto kind = analysis::graph::def_kind(t.kind[row]);
+    if (!kind) {
+        throw core::InvariantError("indexer::SymbolParts", "a row of the table is no definition",
+                                   "put nothing but definitions into the symbol table");
+    }
+    return analysis::extract::role_of(*kind);
+}
+
+/// A type or a module: what others are declared in, and what can be opened again.
+bool scope(KindRole role) {
+    return role == KindRole::type || role == KindRole::space;
+}
+
+/// In a type, a module or the file: a name there has one owner. What a function or a value
+/// holds does not (`[{ run() {} }, { run() {} }]`).
+bool owned(const SymbolTable& t, Row row) {
+    if (const Row up = t.parent[row]; up != SymbolTable::kNoRow) {
+        return scope(role(t, up));
+    }
+    const bool member = t.kind[row] == NodeKind::method || t.kind[row] == NodeKind::field;
+    return !member || t.qualified_name(row) != t.name(row);
+}
+
+} // namespace
+
+/// What kin() has to know of one definition: worked out once, it is compared with every
+/// other of its name.
+struct SymbolParts::Traits {
+    Traits(const IndexSnapshot& snap, Row row) {
+        const auto& t = snap.symbols();
+        const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
+        const auto def = snap.row_def(row);
+        const auto modifiers = facts.defs.modifiers[def];
+        language = t.language(row);
+        group = speech(language);
+        role = indexer::role(t, row);
+        kind_type = t.kind[row] == NodeKind::type;
+        fixed = (modifiers & modifier::static_) != 0;
+        conditional = (modifiers & modifier::conditional) != 0;
+        internal = facts.defs.visibility[def] == analysis::extract::Visibility::file;
+        owned = indexer::owned(t, row);
+        has_words = !part_words(language, role).empty();
+        overloads = indexer::overloads(language);
+        one_meaning = indexer::one_meaning(language);
+        example = !facts.snippets.empty();
+    }
+
+    friend bool operator==(const Traits&, const Traits&) = default;
+
+    /// A type that is declared without its body.
+    bool declarable() const {
+        return role == KindRole::type && (language == "c" || language == "cpp");
+    }
+
+    std::string_view language;
+    std::string_view group; // speech()
+    KindRole role = KindRole::type;
+    bool kind_type = false;
+    bool fixed = false; // `static`
+    bool conditional = false;
+    bool internal = false; // no other file can name it
+    bool owned = false;
+    bool has_words = false; // part_words()
+    bool overloads = false;
+    bool one_meaning = false;
+    bool example = false; // of a document
+};
+
+namespace {
+
+/// Whether what two definitions define can be one thing.
+bool compatible(const auto& a, const auto& b) {
+    const auto named = [](KindRole r) { return r != KindRole::section && r != KindRole::route; };
+    if (!named(a.role) || !named(b.role) ||
+        (!scope(a.role) && !scope(b.role) && a.fixed != b.fixed)) {
+        return false;
+    }
+    // TypeScript merges an interface with a class, a function with a namespace.
+    return a.group == speech("typescript") || (a.role == b.role && a.kind_type == b.kind_type);
+}
+
+/// Whether one qualified name means one thing in both files: what the plugin says of a name
+/// its file neither declares nor imports.
+bool shared(const IndexSnapshot& snap, Row a, Row b, const auto& of_a) {
+    const auto& t = snap.symbols();
+    if (!scope(of_a.role) && of_a.language != "go" && !of_a.has_words && of_a.group != "css" &&
+        t.qualified_name(a) == t.name(a)) {
+        return false; // each script has a `main`
+    }
+    const auto* known = snap.languages().find(of_a.language);
+    if (known == nullptr) {
+        return false;
+    }
+    if (of_a.group == "css") {
+        return true; // a page has all its style sheets
+    }
+    const auto& rules = known->rules().receivers;
+    if (rules.directory_package) {
+        const auto package = [&](Row row) -> const std::string& {
+            return snap.files()[snap.row_file(row)]->extracted->surface().package;
+        };
+        const auto directory = [&](Row row) {
+            const auto path = t.path(row);
+            return path.substr(0, path.rfind('/') + 1);
+        };
+        return package(a) == package(b) &&
+               (of_a.language == "go" ? directory(a) == directory(b) : !package(a).empty());
+    }
+    return rules.unseen_names == UnseenNames::workspace ||
+           rules.unseen_names == UnseenNames::namespace_ ||
+           (rules.unseen_names == UnseenNames::linker && scope(of_a.role));
+}
+
+enum class Kin : std::uint8_t {
+    none,
+    likely, // may be parts of one symbol
+    beside, // are, when one scope of their file has both
+};
+
+/// What the index says of two definitions.
+Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& of_b) {
+    const auto& t = snap.symbols();
+    if (a == b || t.qname_sid[a] != t.qname_sid[b] || of_a.group != of_b.group || !of_a.owned ||
+        !of_b.owned || !compatible(of_a, of_b)) {
+        return Kin::none;
+    }
+    const bool here = snap.row_file(a) == snap.row_file(b);
+    if (here ? of_a.internal != of_b.internal
+             : of_a.internal || of_b.internal || !shared(snap, a, b, of_a)) {
+        return Kin::none;
+    }
+    const bool one_owner = here && t.parent[a] == t.parent[b];
+    if (!scope(of_a.role)) {
+        // `X::run` of two traits; of one, each is built under its own condition.
+        const bool rust_apart = of_a.language == "rust" && !(of_a.conditional && of_b.conditional);
+        const bool apart = of_a.role == KindRole::callable ? !of_a.has_words : !one_owner;
+        if (rust_apart || (of_a.overloads && apart)) {
+            return Kin::none;
+        }
+    }
+    if (here && of_a.example) {
+        return Kin::none;
+    }
+    const bool one =
+        scope(of_a.role) || of_a.one_meaning || (of_a.overloads && of_a.role != KindRole::callable);
+    return one && one_owner ? Kin::beside : Kin::likely;
+}
+
+bool has_word(std::string_view text, std::string_view word) {
+    for (auto at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
+        if (whole_word(text, at, at + word.size())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// SymbolParts::says_part of each definition of `file`; none once it is another than was
+/// indexed.
+std::vector<bool> say_part(const IndexSnapshot& snap, const NameScan& scan, std::uint32_t file) {
+    const auto& record = *snap.files()[file];
+    const FileText held(scan, record.path);
+    if (!held.present() || core::hash128(held.view()) != record.content) {
+        return {};
+    }
+    const auto& t = snap.symbols();
+    const auto& defs = record.extracted->surface().defs;
+    std::vector<bool> out(defs.size(), true);
+    for (const Row row : snap.rows_of_file(file)) {
+        const auto def = snap.row_def(row);
+        const auto words = part_words(t.language(row), role(t, row));
+        const auto whole = defs.range[def].bytes;
+        const auto end = words.empty() ? whole.end : defs.name_range[def].bytes.begin;
+        const auto text = held.view().substr(whole.begin, end - whole.begin);
+        out[def] = words.empty() ? text.find('{') == std::string_view::npos
+                                 : std::ranges::any_of(words, [&](std::string_view word) {
+                                       return has_word(text, word);
+                                   });
+    }
+    return out;
+}
+
+} // namespace
+
+/// A file as it was indexed, and the scope of each definition asked about.
+struct SymbolParts::File {
+    File(const IndexSnapshot& snap, const NameScan& scan, std::uint32_t file)
+        : index(file), text(scan, snap.files()[file]->path) {
+        const auto& record = *snap.files()[file];
+        const auto* language = snap.languages().find(record.language());
+        if (language != nullptr && text.present() && core::hash128(text.view()) == record.content) {
+            facts = record.extracted->full();
+            syntax.emplace(*language, snap.languages(), text.view(), *facts, scan.stop);
+        }
+    }
+
+    std::uint32_t index;
+    FileText text;
+    std::shared_ptr<const analysis::extract::FileFacts> facts;
+    std::optional<NameSyntax> syntax;
+    analysis::FlatMap<std::uint32_t, std::optional<NameSyntax::Scope>> scopes; // by definition
+};
+
+SymbolParts::SymbolParts(const IndexSnapshot& snap, const NameScan& scan)
+    : snap_(snap), scan_(scan) {}
+
+SymbolParts::~SymbolParts() = default;
+
+bool SymbolParts::says_part(Row row) {
+    const auto [it, fresh] = said_.try_emplace(snap_.row_file(row));
+    if (fresh && !(scan_.expired && scan_.expired())) {
+        it->second = say_part(snap_, scan_, it->first);
+    }
+    return it->second.empty() || it->second[snap_.row_def(row)];
+}
+
+const SymbolParts::Traits& SymbolParts::traits(Row row) {
+    auto& known = traits_[row];
+    if (!known) {
+        known = std::make_unique<const Traits>(snap_, row);
+    }
+    return *known;
+}
+
+bool SymbolParts::written_so(Row a, Row b, const Traits& of_a) {
+    if (of_a.has_words) {
+        return says_part(a) && says_part(b);
+    }
+    // `class Till;` declares what another file defines. Two bodies are two programs' types.
+    return !of_a.declarable() || snap_.row_file(a) == snap_.row_file(b) || says_part(a) ||
+           says_part(b);
+}
+
+std::optional<bool> SymbolParts::one_scope(Row a, Row b) {
+    const auto file = snap_.row_file(a);
+    const auto def_a = snap_.row_def(a);
+    const auto def_b = snap_.row_def(b);
+    const auto same = [&] {
+        const auto& one = file_->scopes.at(def_a);
+        const auto& other = file_->scopes.at(def_b);
+        return one && other ? std::optional(*one == *other) : std::nullopt;
+    };
+    if (file_ && file_->index == file) { // before any clock: a thousand ask of a thousand
+        if (!file_->syntax) {
+            return std::nullopt;
+        }
+        if (file_->scopes.contains(def_a) && file_->scopes.contains(def_b)) {
+            return same();
+        }
+    }
+    if (scan_.expired && scan_.expired()) {
+        return std::nullopt;
+    }
+    const analysis::parse::TimeLimit limit(kNamesTime);
+    if (!file_ || file_->index != file) {
+        file_ = std::make_unique<File>(snap_, scan_, file);
+    }
+    File& held = *file_;
+    if (!held.syntax) {
+        return std::nullopt;
+    }
+    for (const auto def : {def_a, def_b}) {
+        if (const auto [it, fresh] = held.scopes.try_emplace(def); fresh) {
+            const auto at = held.facts->defs.range[def].bytes;
+            it->second = held.syntax->scope_of(at.begin, at.end);
+        }
+    }
+    if (analysis::parse::TimeLimit::reached()) {
+        held.syntax.reset(); // read half way, it says nothing, and would take as long again
+        return std::nullopt;
+    }
+    return same();
+}
+
+bool SymbolParts::as_last(Row row) {
+    if (last_ == SymbolTable::kNoRow) {
+        return false;
+    }
+    const auto found = std::ranges::lower_bound(*family_.parts, row, {}, &SymbolPart::row);
+    // Proven: of one scope of one file. What else may tell the two apart is their traits,
+    // and for a type of C whether it has a body.
+    return found != family_.parts->end() && found->row == row && found->proven &&
+           traits(row) == traits(last_) &&
+           (!traits(row).declarable() || says_part(row) == says_part(last_));
+}
+
+const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& called) {
+    if (as_last(row)) {
+        return family_;
+    }
+    const Traits& subject = traits(row);
+    std::vector<SymbolPart> parts;
+    std::vector<Namesake> others;
+    for (const Namesake& namesake : *called) {
+        const Row other = namesake.first;
+        const Kin what = kin(snap_, row, other, subject, traits(other));
+        bool part = row == other;
+        bool proven = part;
+        if (what != Kin::none && written_so(row, other, subject)) {
+            const auto together = what == Kin::beside ? one_scope(row, other) : std::nullopt;
+            // Two callbacks each have a `class Till` of their own. No block of Ruby's does.
+            part = together.value_or(true) || subject.language == "ruby";
+            proven = together.value_or(false);
+        }
+        if (part) {
+            parts.push_back({other, proven});
+        } else {
+            others.push_back(namesake);
+        }
+    }
+    last_ = row;
+    family_.parts = std::make_shared<const std::vector<SymbolPart>>(std::move(parts));
+    // Most symbols are defined once: they share the list of the name.
+    family_.others = family_.parts->size() <= 1
+                         ? called
+                         : std::make_shared<const std::vector<Namesake>>(std::move(others));
+    return family_;
+}
+
+std::vector<SymbolPart> other_parts(const IndexSnapshot& snap, Row row, const NameScan& scan) {
+    const auto& t = snap.symbols();
+    NamesakeLists lists;
+    SymbolParts parts(snap, scan);
+    auto out = *parts.of(row, lists.of(snap, t.name(row), speech(t.language(row)))).parts;
+    const auto entity = snap.graph().entity(snap.row_node(row));
+    std::erase_if(out, [&](const SymbolPart& part) {
+        return std::ranges::find(entity, snap.row_node(part.row)) != entity.end();
+    });
+    return out;
+}
+
+} // namespace ulsp::indexer

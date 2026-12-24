@@ -20,6 +20,8 @@
 ## Decision
 
 - **Symbol key** = `path-id ⟂ qualified-name ⟂ kind ⟂ sibling-ordinal`.
+  - `kind` is one of a closed list, the same idea in every language
+    ([0025](0025-one-closed-vocabulary-of-kinds.md)).
   - `sibling-ordinal` disambiguates same-name, same-kind siblings (overloads,
     redeclarations) by declaration order within the parent.
   - **No range, no line, no byte offset** in the key.
@@ -31,8 +33,21 @@
     with a new id. The key, and the handle made from it, stay as they were, and
     the edges of both ends are written again in the same settle.
 - **Wire identity**: MCP and CLI expose `path:line`, qualified names and a short
-  **handle** (`#` + 6 hex, derived from the key hash, lengthened on collision).
-  Every tool accepts a handle where it accepts a name.
+  **handle** (`#` + the first hex digits of the key hash: 6, or as many more as no
+  other symbol of the index shares). Every tool accepts a handle where it accepts a name.
+  - One function makes it (`indexer::symbol_handle`), for MCP, the CLI, the hook, the
+    exports and `ulsp/explore`. Six digits alone are not enough: some pair of symbols
+    shares them from about 5,000 symbols on, and 300 pairs do in 100,000 (counted,
+    2026-12-22). Until that day every place printed six digits, and a question about one
+    symbol of a pair was answered for the other.
+  - A handle printed once stays good for as long as the symbol exists: any longer
+    beginning of the hash names the symbol too, whether or not it is still needed.
+  - **A clash that comes later is said, never resolved.** When a new symbol comes to share
+    the digits of a handle already printed, that handle names both: a question about one
+    symbol answers with the two and their longer handles, and nothing is written.
+  - What is left: the handle of a symbol that is gone names nothing, unless a symbol made
+    since begins with the same six digits, 1 chance in 16.7 million for each. The write
+    tools therefore name the target, its path and its line in every preview.
 - **graph-lite ids never appear on the wire.** They are an in-process detail.
 - Cross-workspace references use SCIP-style moniker strings built from the key,
   never ids.

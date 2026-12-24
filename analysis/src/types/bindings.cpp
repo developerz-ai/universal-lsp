@@ -1,5 +1,6 @@
 // Declarations and assignments: names bound to values, annotations, or
 // nothing known (patterns, loop variables).
+#include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -52,7 +53,7 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
     if (const auto name = factory_class(n); !ts_node_is_null(name)) {
         // `Point = Struct.new(:x) do ... end`: a class, its body another file's
         // business as much as this one's.
-        const auto sym = declare_nominal(name);
+        const auto sym = declare_nominal(text(name), ts_node_start_byte(name));
         bodies_.push_back({.klass = sym, .self = store_.unknown()});
         self_.push_back(store_.unknown());
         (void)expr(field(n, r.value), depth + 1);
@@ -62,7 +63,7 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
         return store_.statics(sym);
     }
     const auto under_local = [&] {
-        const auto parent = ts_node_parent(n); // a walk down from the root
+        const auto parent = parse::parent_of(n);
         return !ts_node_is_null(parent) && ts_node_type(parent) == r.local_under;
     };
     const bool declares = !r.assign || (!r.local_under.empty() && under_local());
@@ -119,7 +120,7 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
     const auto target = field(n, r.name);
     const auto note = field(n, r.annotation);
     const auto annotated = inherited != kNoId      ? inherited
-                           : ts_node_is_null(note) ? kNoId
+                           : ts_node_is_null(note) ? documented(n, "type", depth)
                                                    : annotation(note, depth + 1);
     const auto value = field(n, r.value);
     if (ts_node_is_null(target)) { // `var (x, y) = f()`: a pattern, its row says
@@ -292,10 +293,10 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         const auto object = expr(field(target, tr->object), depth + 1);
         const auto property = field(target, tr->property);
         const auto name = store_.intern(text(property));
-        if (value != kNoId) {
+        if (const auto written = annotated != kNoId ? annotated : value; written != kNoId) {
             solver_.add({.kind = ConstraintKind::member_write,
                          .a = object,
-                         .b = value,
+                         .b = written,
                          .member = name,
                          .first = 0,
                          .count = 0,

@@ -1,0 +1,1 @@
+,[{"directory":"/ws","file":"a.c","command":"cc -Iinc -I \"a b\" -c a.c"}]

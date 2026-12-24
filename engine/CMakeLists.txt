@@ -8,9 +8,11 @@
 # (analysis/CMakeLists.txt, ulsp_language_table); it depends on nothing above core/.
 add_library(ulsp_plugin
     src/core/allowlist.cpp
+    src/core/beneath.cpp
     src/core/error.cpp
     src/core/handles.cpp
     src/core/mapped_file.cpp
+    src/core/thread_time.cpp
     src/plugin/budget.cpp
     src/plugin/compile_rules.cpp
     src/plugin/content_markers.cpp
@@ -30,8 +32,17 @@ target_link_libraries(ulsp_plugin
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::lua)
 
 add_library(ulsp_engine
+    src/cli/answer.cpp
+    src/cli/command.cpp
+    src/cli/commands_checks.cpp
+    src/cli/commands_index.cpp
+    src/cli/commands_questions.cpp
+    src/cli/commands_setup.cpp
+    src/cli/completions.cpp
+    src/cli/help.cpp
     src/core/arena.cpp
     src/core/cancel.cpp
+    src/core/environment.cpp
     src/core/fair_queue.cpp
     src/core/hash.cpp
     src/core/heap.cpp
@@ -41,6 +52,7 @@ add_library(ulsp_engine
     src/core/private_publish.cpp
     src/core/shell_word.cpp
     src/core/metrics.cpp
+    src/core/nearest.cpp
     src/core/owned_dir_posix.cpp
     src/core/owned_dir_win.cpp
     src/core/owned_file.cpp
@@ -48,6 +60,7 @@ add_library(ulsp_engine
     src/core/strand.cpp
     src/core/string_store.cpp
     src/core/thread_pool.cpp
+    src/core/units.cpp
     src/crash/build.cpp
     src/crash/fields.cpp
     src/crash/files.cpp
@@ -57,7 +70,7 @@ add_library(ulsp_engine
     src/lsp/server.cpp
     src/lsp/uri.cpp
     src/mcp/server.cpp
-    src/mcp/tools/status.cpp
+    src/mcp/tool_args.cpp
     src/plugin/lockfile.cpp
     src/plugin/registry.cpp
     src/plugin/sha256.cpp
@@ -67,9 +80,9 @@ add_library(ulsp_engine
     src/rpc/envelope.cpp
     src/rpc/json.cpp
     src/rpc/message.cpp
+    src/rpc/message_order.cpp
     src/rpc/request_context.cpp
     src/rpc/session.cpp
-    src/runner/command_line.cpp
     src/runner/parent_watch.cpp
     src/runner/runner.cpp
     src/text/line_index.cpp
@@ -81,11 +94,15 @@ add_library(ulsp_engine
     src/workspace/config.cpp
     src/workspace/defaults.cpp
     src/workspace/file_table.cpp
+    src/workspace/git_index.cpp
     src/workspace/gitignore.cpp
+    src/workspace/left_out.cpp
     src/workspace/settle.cpp
     src/workspace/toml_lite.cpp
+    src/workspace/verdict.cpp
     src/workspace/walker.cpp
     src/workspace/workspace.cpp
+    src/workspace/workspace_rules.cpp
     src/workspace/worktree.cpp)
 add_library(ulsp::engine ALIAS ulsp_engine)
 
@@ -186,6 +203,7 @@ add_library(ulsp_update
     src/update/replace.cpp
     src/update/self_update.cpp
     src/update/socket.cpp
+    src/update/start_check.cpp
     src/update/stream.cpp
     src/update/trust_store.cpp
     src/update/verify.cpp)
@@ -249,6 +267,7 @@ target_link_libraries(ulsp_install
 add_library(ulsp_index
     src/cache/checkpoint.cpp
     src/cache/cold_block.cpp
+    src/cache/cpp_facts_codec.cpp
     src/cache/facts_codec.cpp
     src/cache/facts_store.cpp
     src/cache/location.cpp
@@ -262,7 +281,7 @@ add_library(ulsp_index
     src/cache/ulix.cpp
     src/cache/usage.cpp
     src/cache/view_codec.cpp
-    src/cli/args.cpp
+    src/cache/workspace_root.cpp
     src/cli/cli.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
@@ -273,6 +292,7 @@ add_library(ulsp_index
     src/cli/verbs_hook.cpp
     src/cli/verbs_index.cpp
     src/cli/verbs_mcp.cpp
+    src/cli/verbs_path.cpp
     src/cli/verbs_query.cpp
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
@@ -280,18 +300,34 @@ add_library(ulsp_index
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
     src/index/architecture.cpp
+    src/index/candidate_sets.cpp
+    src/index/changed_seeds.cpp
     src/index/def_shape.cpp
     src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
+    src/index/twin_files.cpp
     src/index/export.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp
+    src/index/files_ahead.cpp
+    src/index/known_words.cpp
     src/index/history.cpp
     src/index/history_parse.cpp
+    src/index/callers.cpp
     src/index/impact.cpp
+    src/index/handles.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
+    src/index/held_files.cpp
     src/index/live_index.cpp
+    src/index/name_exports.cpp
+    src/index/name_places.cpp
+    src/index/name_subject.cpp
+    src/index/name_syntax.cpp
+    src/index/name_types.cpp
+    src/index/name_uses.cpp
+    src/index/name_verdict.cpp
+    src/index/path_scope.cpp
     src/index/paths.cpp
     src/index/queries.cpp
     src/index/read_model.cpp
@@ -302,16 +338,21 @@ add_library(ulsp_index
     src/index/query_graph.cpp
     src/index/repo_map.cpp
     src/index/scip_import.cpp
+    src/index/site_meanings.cpp
     src/index/structural.cpp
     src/index/structural_rules.cpp
     src/index/symbol_diff.cpp
+    src/index/symbol_parts.cpp
+    src/index/symbol_spec.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp
     src/index/trace_location.cpp
     src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
     src/index/workspace_integrate.cpp
+    src/index/workspace_words.cpp
     src/lsp/assist.cpp
+    src/lsp/completion.cpp
     src/lsp/diagnostics.cpp
     src/lsp/documents.cpp
     src/lsp/extensions.cpp
@@ -319,25 +360,31 @@ add_library(ulsp_index
     src/lsp/hierarchy.cpp
     src/lsp/highlight.cpp
     src/lsp/index_backend.cpp
+    src/lsp/kinds.cpp
     src/lsp/links.cpp
+    src/lsp/locals.cpp
+    src/lsp/members.cpp
     src/lsp/navigation.cpp
     src/lsp/navigation_methods.cpp
+    src/lsp/owners.cpp
+    src/lsp/patterns.cpp
     src/lsp/type_imports.cpp
     src/lsp/type_imports_jvm.cpp
     src/lsp/references.cpp
     src/lsp/rename.cpp
+    src/lsp/rename_local.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
     src/lsp/syntax.cpp
     src/lsp/types.cpp
     src/lsp/wire.cpp
     src/mcp/code_tools.cpp
-    src/mcp/tool_args.cpp
     src/mcp/tool_env.cpp
     src/mcp/tools/changes.cpp
     src/mcp/tools/common.cpp
     src/mcp/tools/edit_symbol.cpp
     src/mcp/tools/explore.cpp
+    src/mcp/tools/explore_blast.cpp
     src/mcp/tools/explore_sites.cpp
     src/mcp/tools/impact.cpp
     src/mcp/tools/map.cpp
@@ -352,18 +399,23 @@ add_library(ulsp_index
     src/mcp/tools/write_plan.cpp
     src/render/answers.cpp
     src/render/budget.cpp
+    src/render/left_out.cpp
     src/render/source_block.cpp
+    src/render/stats.cpp
     src/render/text_frame.cpp
+    src/render/uses.cpp
     src/report/redactor.cpp
     src/report/report.cpp
     src/session/cache_writer.cpp
     src/session/change_log.cpp
     src/session/demand.cpp
     src/session/federation.cpp
+    src/session/host_publish.cpp
     src/session/host_requests.cpp
     src/session/host_state.cpp
     src/session/index_slots.cpp
     src/session/memory_budget.cpp
+    src/session/serve_settings.cpp
     src/session/session.cpp
     src/session/workspace_host.cpp
     src/session/workspace_languages.cpp
@@ -390,11 +442,13 @@ endif()
 # a connection's protocol front-end (session/front_end), and the shared per-user
 # daemon, its shim and the `ulsp` entry (daemon/). Both binaries link it.
 add_library(ulsp_daemon
+    src/daemon/cache_sweeper.cpp
     src/daemon/entry.cpp
     src/daemon/footprint.cpp
     src/daemon/protocol.cpp
     src/daemon/server.cpp
     src/daemon/service.cpp
+    src/daemon/sessions.cpp
     src/daemon/shim.cpp
     src/daemon/socket.cpp
     src/daemon/socket_activation.cpp

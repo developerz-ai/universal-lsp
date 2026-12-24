@@ -60,7 +60,7 @@
       "query": "resolve_symbol",
       "grep": "\\bresolve_symbol\\b",
       "expect": [
-        "engine/src/index/queries.cpp",
+        "engine/src/index/symbol_spec.cpp",
         "std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec)",
         "engine/src/cli/verbs_query.cpp",
         "indexer::resolve_symbol(snap, spec)"
@@ -88,11 +88,11 @@
       "expect": ["engine/src/index/impact.cpp", "Impact impact(const IndexSnapshot& snap"]
     },
     {
-      "id": "def-parse-args",
+      "id": "def-parse-duration",
       "kind": "definition",
-      "query": "parse_args",
-      "grep": "\\bparse_args\\b",
-      "expect": ["engine/src/cli/args.cpp", "core::Result<Parsed> parse_args("]
+      "query": "parse_duration",
+      "grep": "\\bparse_duration\\b",
+      "expect": ["engine/src/core/units.cpp", "milliseconds parse_duration("]
     },
     {
       "id": "def-job-arena",

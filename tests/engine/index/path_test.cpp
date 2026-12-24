@@ -162,13 +162,13 @@ TEST_F(DependencyPath, PrefersALongerCertainRouteOverAShorterGuess) {
 }
 
 TEST_F(DependencyPath, ImpactCountsGuessedDependentsWithoutFollowingThem) {
-    const auto certain_only = indexer::impact(*snap_, {node("Alpha.fetch")}, 3, 100, false);
+    const auto certain_only = indexer::impact(*snap_, {node("Alpha.fetch")}, 3, false);
     EXPECT_TRUE(certain_only.items.empty()); // `guess`, `helper`, `typed` only maybe call it
     EXPECT_EQ(certain_only.uncertain, 3U);
 
     // Opted in, every dependent is uncertain: `sure` reaches it over a
     // certain call to `helper`, but `helper`'s own call is a guess.
-    const auto all = indexer::impact(*snap_, {node("Alpha.fetch")}, 3, 100, true);
+    const auto all = indexer::impact(*snap_, {node("Alpha.fetch")}, 3, true);
     std::vector<std::string> reached;
     for (const auto& item : all.items) {
         EXPECT_TRUE(item.heuristic) << indexer::view(*snap_, item.node).name;
@@ -183,7 +183,7 @@ TEST_F(DependencyPath, ImpactCallsADependentCertainWhenACertainRouteReachesIt) {
     // `sure` -> `helper` is certain; seen from `helper`, `sure` is certain
     // whichever walk reaches it.
     for (const bool allow : {false, true}) {
-        const auto im = indexer::impact(*snap_, {node("helper")}, 3, 100, allow);
+        const auto im = indexer::impact(*snap_, {node("helper")}, 3, allow);
         ASSERT_EQ(im.items.size(), 1U) << allow;
         EXPECT_EQ(indexer::view(*snap_, im.items[0].node).name, "sure");
         EXPECT_FALSE(im.items[0].heuristic) << allow;
@@ -198,61 +198,62 @@ TEST_F(DependencyPath, ImpactGivesAProvenDependentItsCertainRoute) {
         return it == im.items.end() ? indexer::ImpactItem{} : *it;
     };
     // Depth 1: only the guess reaches `both`.
-    const auto shallow = indexer::impact(*snap_, {node("Gamma.load")}, 1, 100, true);
+    const auto shallow = indexer::impact(*snap_, {node("Gamma.load")}, 1, true);
     EXPECT_FALSE(item(shallow, "direct").heuristic);
     EXPECT_TRUE(item(shallow, "both").heuristic);
     // Depth 2: the certain route through `direct` proves it; its depth and
     // edge are that route's, not the guess's.
-    const auto deep = indexer::impact(*snap_, {node("Gamma.load")}, 2, 100, true);
+    const auto deep = indexer::impact(*snap_, {node("Gamma.load")}, 2, true);
     const auto both = item(deep, "both");
     EXPECT_FALSE(both.heuristic);
     EXPECT_EQ(both.depth, 2U);
     EXPECT_EQ(both.via, analysis::graph::EdgeKind::calls);
 }
 
-TEST_F(DependencyPath, ImpactWithHeuristicsDropsAGuessAtTheLimitAndReportsTruncation) {
-    // Two certain dependents fill the limit; `indirect` is eligible under the
-    // wider walk but cannot be added. Its omission must be reported.
-    const auto im = indexer::impact(*snap_, {node("Gamma.load")}, 2, 2, true);
-    ASSERT_EQ(im.items.size(), 2U);
-    std::vector<std::string> reached;
-    for (const auto& item : im.items) {
-        EXPECT_FALSE(item.heuristic) << indexer::view(*snap_, item.node).name;
-        reached.push_back(indexer::view(*snap_, item.node).name);
-    }
-    std::ranges::sort(reached);
-    EXPECT_EQ(reached, (std::vector<std::string>{"both", "direct"}));
-    EXPECT_TRUE(im.truncated);
-}
-
-TEST_F(DependencyPath, ImpactWithHeuristicsClearsStaleTruncationWhenTheWideWalkFits) {
+TEST_F(DependencyPath, ImpactIsDeeperOnlyWhenAFollowedRouteGoesOn) {
     // The guess reaches `both` at depth 1, where the certain route through
     // `direct` would otherwise make the certain walk appear incomplete.
-    const auto certain = indexer::impact(*snap_, {node("Gamma.load")}, 1, 100, false);
+    const auto certain = indexer::impact(*snap_, {node("Gamma.load")}, 1, false);
     ASSERT_EQ(certain.items.size(), 1U);
     EXPECT_EQ(indexer::view(*snap_, certain.items[0].node).name, "direct");
-    EXPECT_TRUE(certain.truncated);
+    EXPECT_TRUE(certain.deeper);
 
-    const auto wide = indexer::impact(*snap_, {node("Gamma.load")}, 1, 100, true);
+    const auto wide = indexer::impact(*snap_, {node("Gamma.load")}, 1, true);
     std::vector<std::string> reached;
     for (const auto& item : wide.items) {
         reached.push_back(indexer::view(*snap_, item.node).name);
     }
     std::ranges::sort(reached);
     EXPECT_EQ(reached, (std::vector<std::string>{"both", "direct", "indirect"}));
-    EXPECT_FALSE(wide.truncated);
+    EXPECT_FALSE(wide.deeper);
 }
 
-TEST_F(DependencyPath, ImpactReportsGuessOmittedByMergeLimit) {
-    const auto im = indexer::impact(*snap_, {node("Gamma.load")}, 1, 2, true);
-    ASSERT_EQ(im.items.size(), 2U);
-    EXPECT_TRUE(im.truncated);
-}
-
-TEST_F(DependencyPath, ImpactReportsIncompleteProbeAtDepthLimit) {
-    const auto im = indexer::impact(*snap_, {node("Gamma.chain")}, 1, 1, true);
+TEST_F(DependencyPath, ImpactIsDeeperAlongAGuessItFollows) {
+    // chain_leaf... calls `chain_mid` through an untyped receiver, two hops away.
+    EXPECT_FALSE(indexer::impact(*snap_, {node("Gamma.chain")}, 1, false).deeper);
+    EXPECT_FALSE(indexer::impact(*snap_, {node("Gamma.chain")}, 1, false).cut);
+    const auto im = indexer::impact(*snap_, {node("Gamma.chain")}, 1, true);
     ASSERT_EQ(im.items.size(), 1U);
-    EXPECT_TRUE(im.truncated);
+    EXPECT_TRUE(im.deeper);
+}
+
+// A walk its caller stops keeps what it reached and says that it stopped.
+TEST_F(DependencyPath, AStoppedImpactSaysSo) {
+    const auto whole = indexer::impact(*snap_, {node("Gamma.load")}, 2, true);
+    ASSERT_FALSE(whole.items.empty());
+    EXPECT_FALSE(whole.cut);
+    const auto none = indexer::impact(*snap_, {node("Gamma.load")}, 2, true, [] { return true; });
+    EXPECT_TRUE(none.cut);
+    EXPECT_TRUE(none.items.empty());
+    int left = 1;
+    const auto some =
+        indexer::impact(*snap_, {node("Gamma.load")}, 2, true, [&] { return left-- <= 0; });
+    EXPECT_TRUE(some.cut);
+    EXPECT_LE(some.items.size(), whole.items.size());
+    const std::vector asked{node("Gamma.load")};
+    const auto tests = indexer::tests_reaching(*snap_, asked, 2, [] { return false; });
+    EXPECT_EQ(tests.front().files, whole.tests);
+    EXPECT_FALSE(tests.front().cut);
 }
 
 TEST_F(DependencyPath, RelationsCountGuessedEdgesWithoutListingThem) {

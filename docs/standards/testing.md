@@ -77,6 +77,20 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
   Guard: `scripts/lint/no-test-sleep.ts`, with a path-pinned allowlist for the
   two waits that have no event (another process's state; the idle daemon's
   quiet window, which is the measurement).
+- **Count the work, do not time it.** A time says who else was using the machine: at a load of
+  30 on 8 cores, processor-time ratios that are 8 alone read 23 and 29, and a p99 was 6 ms or
+  190. What a time stood for can be counted, and is then the same on every run:
+  - _how it grows_: `growth()`, the steps the code takes for eight times the input, against
+    `linear` (`tests/support/steps.hpp`; the suite names the sources it counts to
+    `ulsp_count_steps()`, `tests/CMakeLists.txt`);
+  - _how soon it stops_: `AtStep` asks for the stop at any step of the work, and the steps
+    after it are what still ran (`tests/analysis/stop_steps_test.cpp`);
+  - _whether it waited_: `thread_waits()` (`tests/support/waits.hpp`), or hold the work it must
+    not wait for behind a `Gate` and ask (`tests/engine/core/gate.hpp`).
+
+  How fast it is belongs to the benches ([performance](../engine/performance.md)). Break the
+  code once to see the count fail. Guard: `scripts/lint/no-clock-budget.ts`, which pins the
+  files that may read a clock, to give up on a hang or to print.
 - **No test over 10 s of CPU in the dev build.** ctest runs one process per test on
   every core, so the slowest test bounds the suite's wall time. `bin/check` and
   CI's build job run the suite through `scripts/ctest.ts`, then
@@ -133,6 +147,7 @@ Each layer has one home, cheapest first:
 | The suites that may differ on macOS and Windows                        | `ci.yml` `portability` (`native-build.ts … platform I/N`)      | a PR that names that system's code         |
 | The whole suite on macOS (`native-build.ts --macos-dev`)               | `ci.yml` `portability`; `release.yml` `macos`                  | such a PR's merge to main; every release   |
 | The whole suite on Windows (`native-build.ts --windows-dev`)           | `ci.yml` `portability`, `dev` preset on `windows-2025`         | main                                       |
+| The five release binaries, smoked and installed (`install-smoke.ts`)   | `release-build.yml`                                            | a PR changing its recipe; every release    |
 | Smoke on any repo, MCP session, codegraph differential, sandbox, evals | `bin/qa …` on a dev box ([docs/engine/qa.md](../engine/qa.md)) | before a perf/behaviour PR, before cutover |
 
 Nothing under `bin/qa` is a PR gate: it needs the network, docker, codegraph or a

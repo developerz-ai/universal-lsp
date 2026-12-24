@@ -78,6 +78,28 @@ std::string Collector::import_spec(TSNode prefix, TSNode source) const {
            spec;
 }
 
+bool Collector::exports_own(TSNode statement) {
+    return std::string_view(ts_node_type(statement)) == "export_statement" &&
+           ts_node_is_null(ts_node_child_by_field_name(statement, "source", 6));
+}
+
+/// `export { make, make as open };`: no import. What it bound from `first` on are names
+/// other files know the module's own by, and those it imports.
+void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t first) {
+    auto& im = f.imports;
+    const auto at = range_of(statement).bytes;
+    const bool top = std::string_view(ts_node_type(parse::parent_of(statement))) == "program";
+    for (auto k = first; top && k < im.bound_names.size(); ++k) {
+        f.namespace_aliases.name.push_back(im.bound_names[k]);
+        f.namespace_aliases.target.push_back(im.exported_names[k]);
+        f.namespace_aliases.statement.push_back(at);
+        f.namespace_aliases.scope.push_back(at);
+        f.namespace_aliases.scope_kind.push_back(CppScope::file);
+    }
+    im.bound_names.resize(first);
+    im.exported_names.resize(first);
+}
+
 void Collector::add_imports(FileFacts& f, Interner& intern) {
     PythonDeclarations python(source_);
     std::ranges::stable_sort(imports_, {},
@@ -107,6 +129,10 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             }
         }
         const auto statement = imports_[i - 1].statement;
+        if (reexport && exports_own(statement)) {
+            exported_aliases(f, statement, first);
+            continue;
+        }
         if (std::string_view(ts_node_type(statement)) == "import_declaration") {
             for (const TSNode token : parse::children(statement)) {
                 if (std::string_view(ts_node_type(token)) == "static") {

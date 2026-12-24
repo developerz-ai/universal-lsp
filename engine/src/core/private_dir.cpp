@@ -277,6 +277,32 @@ bool owner_controls_recovery(void* handle, bool directory) {
 }
 #endif
 
+bool owned_by_user(const fs::path& dir) {
+#if defined(_WIN32)
+    const WinHandle held = own_handle(::CreateFileW(
+        dir.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    alignas(TOKEN_USER) UserSid user{};
+    PSID owner = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!held || !read_user_sid(user) ||
+        ::GetSecurityInfo(held.get(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr,
+                          nullptr, nullptr, &descriptor) != ERROR_SUCCESS) {
+        return false;
+    }
+    const WinLocal owned_descriptor(descriptor);
+    const auto sid = reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid;
+    // What an elevated account creates belongs to the Administrators group.
+    return owner != nullptr &&
+           (::EqualSid(owner, sid) != 0 || detail::enabled_administrator_owner(owner));
+#else
+    struct stat info {};
+
+    return ::lstat(dir.c_str(), &info) == 0 && info.st_uid == ::geteuid();
+#endif
+}
+
 PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
     std::error_code ec;
     const auto base = fs::canonical(parent, ec);

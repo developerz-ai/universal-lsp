@@ -93,6 +93,13 @@ What runs today:
   anon RSS — `live_anon_mb_per_mloc`; on-disk index — `cache_ratio`; binary —
   `binary_mb` (the stripped cap is `scripts/lint/binary-size.ts`); graph-lite rows —
   `graph-lite/bench/` ([benchmark.md](../graph-lite/benchmark.md)).
+- **What a save costs (every PR)**: `engine_save_growth_test` runs the same edits in a
+  generated workspace of 160 files and in one of 1,600, and counts: files parsed, resolved
+  again and written anew, rows the next search indexes, bytes allocated. The first four must
+  be equal; the bytes may grow by what a version copies per file. A step that starts to
+  visit every file fails there. What a host adds around the index — going live, checkpoints,
+  the search — is `engine_save_bench <root> <body file> <export file> <exported name>`, by
+  hand: it drives the `WorkspaceHost` a client talks to and prints CPU and wall per phase.
 - **Deterministic counters**: `engine_memory_test` pins heap bytes per warm-start phase and
   per checkpoint (allocation counting, polyglot fixture); `engine_read_model_test` pins
   that an edit's checkpoint rewrites the read-model columns' touched segments, not the
@@ -128,9 +135,10 @@ Corpus: developerz.ai, 22.6k indexed files, 365k symbols. Before = `feat/indexer
 
 What moved it:
 
-- **Warm answers never load the graph.** The read model is persisted (VIEW) and mapped
+- **No warm answer waits for the graph.** The read model is persisted (VIEW) and mapped
   zero-copy; the search postings persist (SEARCH). graph-lite v1 load (~1.3–1.6 s) now
-  happens only when a process integrates a change — the _graph share_ of the edit
+  happens only behind the answers of a daemon that writes the cache, and in any other
+  process when it integrates a change — the _graph share_ of the edit
   `sync`; v2 (#64, mmap) removes it.
 - **Incremental read model.** Copy-on-write columns, append + tombstone rows, adjacency
   rewritten only where it changed: a save costs O(change), not O(symbols).
@@ -333,9 +341,11 @@ What moved it:
   reads each facts entry's header only; references, imports and literals stay in the
   mapped segment until a consumer reads them. This was 60% of a warm `ulsp search` on
   developerz.ai and 210 MB of the answers-only heap.
-- **Handle lookup by index** (`IndexSnapshot::with_handle`): `#3fa9…` specs hashed every
-  key per lookup (~170 ms at 373k symbols); now one sorted index per read-model lineage,
-  extended by the rows appended since, like the name index.
+- **Handles without hashing** (`engine/index/handles.hpp`): `#3fa9…` specs hashed every
+  key per lookup (~170 ms at 373k symbols). The first 8 digits of each symbol's hash are a
+  column of the symbol table now, written when the file is indexed and mapped from the
+  cache: a lookup is a pass over 4 bytes per symbol, and which printed handles need more
+  than 6 digits is one such pass per published version, never one per handle.
 - **`relations` sort keys built once per node**, not per comparison (440 ms → 17 ms p99
   on django's hubs, measured under load).
 
@@ -637,3 +647,197 @@ Where the rest goes: a cold index is 65% tree-sitter parsing and queries and 20%
 the queries; the new warm `search` is 20% Zstandard, 10% gitignore patterns and 9%
 `QueryGraph::adopt`, which checks every edge; `FuzzyPattern::match` is 38% of the
 `search_query` kernel.
+
+## Measured: the search for uses no edge explains (2026-12-22)
+
+`rename`, `edit_symbol` and every answer that says zero read the text of the indexed
+files for the name ([ADR 0028](../architecture/decisions/0028-a-zero-is-checked-against-the-text.md)).
+Only files of the symbol's own languages are read, on one thread, until the request's
+deadline; a file is parsed only when the name is in it. Since the day after, an answer opens
+only the files whose code may have the name
+([below](#measured-explore-and-the-memory-of-more-edges-2026-12-23)); `rename` and
+`edit_symbol` still read them all, which is what the numbers here are of.
+
+The read alone (`mmap` and `std::string_view::find`, `-O3`, best of 5, 8 cores at load
+average 31, so an upper bound):
+
+| Files                   | Size    | Name                     | Time       |
+| ----------------------- | ------- | ------------------------ | ---------- |
+| django, 2,788 `.py`     | 17.4 MB | `get_queryset`, 252 hits | 95 ms      |
+| django, 2,788 `.py`     | 17.4 MB | `email`, 1,329 hits      | 180 ms     |
+| 20,000 TypeScript files | 140 MB  | a rare and a common name | 350–740 ms |
+
+A whole `rename` preview over MCP, 40 symbols taken at random per language, on the `dev`
+preset (`-O0`, assertions) at the same load. These are no targets: a release build has not
+been measured. "Unproven" is how many of the 40 have a use no edge explains, which `apply`
+refuses.
+
+| Corpus   | Language | Unproven | p50    | max    |
+| -------- | -------- | -------- | ------ | ------ |
+| rack     | Ruby     | 7 of 40  | 245 ms | 3.9 s  |
+| chi      | Go       | 23 of 40 | 260 ms | 1.5 s  |
+| javapoet | Java     | 15 of 40 | 252 ms | 1.5 s  |
+| hono     | TS       | 12 of 40 | 322 ms | 5.6 s  |
+| ripgrep  | Rust     | 33 of 40 | 1.62 s | 4.4 s  |
+| fmt      | C++ `.h` | 30 of 40 | 4.1 s  | 11.5 s |
+| django   | Python   | 23 of 40 | 0.63 s | 18.6 s |
+
+Read by hand, most of what is listed is a use the index does not record yet: a read of a package
+variable, a field or a constant, a call through a trait or a template, code in a README.
+Each one a plugin learns to record leaves the list. The slow ones are names a language
+uses everywhere (`format`, `each`): the time goes to the files that have to be parsed.
+
+`explore` lists guessed uses as "(uncertain)" and reads no file to settle them. While it
+did, `QuerySet.filter` on django (2,600 uses, all but four guessed) took 14.2 s and
+`Model.save` 9.7 s; without, 1.6 s and 1.1 s, same preset and load.
+
+## Measured: explore, and the memory of more edges (2026-12-23)
+
+The zero check above and 60,000 more certain edges on django put several gated rows over their
+limits. Latency as CI's runner reads it (`perf.yml`, before and after); size and memory with the
+same command on one development machine, which reads the base within 1% of CI.
+
+| Metric                         | before | after | Bound   |
+| ------------------------------ | -----: | ----: | ------- |
+| django `explore_p99_ms`        | 393.55 | 60.93 | ≤ 80.4  |
+| django `impact_p99_ms`         |    2.9 |  1.02 | ≤ 1.95  |
+| ripgrep `explore_p99_ms`       |    165 | 15.79 | ≤ 33    |
+| django `live_anon_mb_per_mloc` |  164.9 |   147 | ≤ 150   |
+| django `cache_mb`              |  21.09 | 19.01 | ≤ 20.87 |
+| ripgrep `cache_ratio`          |  0.587 | 0.490 | ≤ 0.5   |
+| ripgrep `answers_anon_mb`      |    1.6 |   1.5 | ≤ 1.56  |
+
+Where the time went, and what was done:
+
+- **Files opened to find that they do not have a name.** A file's facts carry a filter of the
+  words of its code, a byte a word (+1% of a cache). A file it rules out stays closed if a stat
+  shows that it is still the file that was indexed: 2.1 µs a file with the inodes in memory,
+  15 ms for django's 6,824 files.
+- **Files parsed to tell what a common word means there.** `explore` parses 64 KiB of them and
+  says how many it left; `relations` has no such bound.
+- **`impact` asked every definition of a file whether it is a class's constructor, for every
+  subclass in the file**: 74% of the slowest call. Now once a file. A set of candidates is put
+  back once a walk and not once a member.
+- **The first question of a process compiled the queries of the whole extraction**, 410 million
+  instructions, to find a file's scopes.
+
+Where the memory went (`heaptrack` of `engine_settle_bench`, stopped at the `live_anon` sample):
+the resolver's own copy of the edges (16 bytes each, now about 3 for most), two hash maps over
+node ids that are dense, a view a string of a table that is mapped anyway, and two empty vectors
+for each of nine name indexes a file.
+
+Guards: `engine_steps_test` (`WalkSteps`), `engine_name_uses_test` (`NameWords`),
+`engine_mcp_zero_test`, `analysis_packed_edges_test`, `engine_cache_test` (`DigestCodec`,
+`AFirstCheckpointStaysWithinItsSizeBudget`), and the gate itself.
+
+## Measured: one save on a large repository (2026-12-23)
+
+The tag `v0.7.0` built here, and `f81dd4dc`, which has
+[ADR 0032](../architecture/decisions/0032-whole-index-work-behind-answers.md), both `release`
+builds of one compiler, on a private repository of 24,682 files (450,697 symbols, TypeScript
+for the most part). The two took turns on 8 cores. **CPU of the whole process is what counts**;
+wall time is an observation. A cell is the median of eight saves with the largest in brackets,
+or a single run; the two turns stand side by side.
+
+`engine_save_bench`, the host a client talks to, load 2.5 to 2.9:
+
+| Phase                               | 0.7.0, CPU                   | After, CPU                           |
+| ----------------------------------- | ---------------------------- | ------------------------------------ |
+| body-only save                      | 69 (183) and 90 (168) ms     | 173 (1,670) and 80 (131) ms          |
+| first search after a save           | 2,078 and 1,928 ms           | 247 and 149 ms                       |
+| rename of an export, ~310 importers | 646 (1,558) and 634 (737) ms | **916 (1,226) and 1,013 (1,691) ms** |
+| a file added or removed             | 566 (952) and 666 (1,178) ms | 113 (210) and 103 (209) ms           |
+| save with a checkpoint due          | 4,488 and 4,125 ms           | 65 and 36 ms                         |
+| the checkpoint, behind the answer   | 23 and 57 ms                 | 4,044 and 3,179 ms                   |
+
+Through `ulsp serve --mcp --no-daemon`, each save followed by `settle`, load 3.9 to 6.5. In
+the second turn files had changed since the process before, so the first answer waited for a
+live index, in both versions:
+
+| Phase                         | 0.7.0, CPU                     | After, CPU                       |
+| ----------------------------- | ------------------------------ | -------------------------------- |
+| first answer after the start  | 1,430 and 10,510 ms            | 4,140 and 10,960 ms              |
+| first save, at once           | 6,890 and 150 ms               | 8,200 and 100 ms                 |
+| body-only save                | 170 (540) and 80 (300) ms      | 320 (4,510) and 80 (240) ms      |
+| first search after a save     | 2,070 and 2,350 ms             | 70 and 200 ms                    |
+| rename of an export           | 650 (770) and 690 (1,530) ms   | 1,060 (1,650) and 850 (1,410) ms |
+| a file added or removed       | 620 (1,150) and 700 (2,250) ms | 80 (310) and 40 (140) ms         |
+| `partial` answers to `settle` | 0 and 0                        | 0 and 0                          |
+
+The same through `452a273e` a day later, 20 saves a turn, load 1 to 5: a body-only save 180 and
+180 → 60 and 40 ms, the first search after a save 2,210 and 2,430 → 30 and 20 ms, a file added or
+removed 770 and 640 → 100 and 70 ms, 50 new files at once 370 and 310 → 480 and 610 ms.
+
+Memory once live is 610 to 690 MB, against 570 to 630 MB; it is held from the load on, not
+from the first save.
+
+Against what was asked for:
+
+- **A body-only edit under 0.5 s of CPU: met** by the median once a workspace is live, but no
+  cheaper than in 0.7.0, and not by every save (below). Not met by the first save of a process.
+- **An edit of an exported signature follows its dependents: met, and dearer than in 0.7.0**,
+  by 1.2 to 1.6 times in the tables. Both versions resolve the same 359 files again, with the
+  same references and candidates to within 1% (counted on the 6,981 files that can have a part
+  in it). Two later steps cost the rest. Each candidate's file was asked for its language, which
+  a name's entry now says by itself: in turns of 40 renames at load 13 to 18, 995 and 1,051 ms
+  became 912 and 945, against 736 and 788 in 0.7.0. And the sets of candidates that a
+  checkpoint stores once are put back for every node a commit touches, about 0.1 s here: the
+  price of the smaller cache. About 40% of the resolving is `Lookup::walk_exports`, following
+  re-exports (`index.ts`): a batch walks each name once and shares it, the next starts over.
+- **`settle` answers `ok` inside its 8 s: met for a live workspace.** In an earlier run at load
+  28 the save made right after the start was cut short once, and said so: `loading the code
+  graph, then indexing 1 file`.
+
+Of 32 body-only saves two were far above the rest, 1.7 s and 4.5 s of CPU. That is the size of
+work behind an answer, a checkpoint for one, but neither was traced. In six earlier runs with
+420 body-only saves a few took 100 to 650 ms, and no function stood out in the one profile
+taken.
+
+### Known limits
+
+- **What needs a live index within seconds of a start waits for it.** Going live restores the
+  resolver, the graph and the scores: 7.3 s of CPU on one thread for 450,696 symbols, about
+  5.5 s of wall at load 10 and 12 to 22 s at load 23 to 30. It starts by itself when the
+  workspace is loaded. Two things can come sooner: a save right after the first answer, and
+  **the first question when files changed since the last process** — a branch switched, an
+  edit while no daemon ran. That one took 9 to 12 s of CPU and 8 to 10 s of wall, as in 0.7.0. Past the deadline
+  the answer comes from the last checkpoint, says `partial`, and names the files it lacks.
+- **It cannot be skipped.** Half of it (3.6 s) reads every file's definitions back into the
+  resolver and builds its name tables, which any commit asks. To commit without them they
+  would have to be stored in a form that is searched as it lies on disk: a format of its own.
+- **Nothing is loaded before somebody asks** (ADR 0015). An editor's folders load at
+  `initialize`, where questions are sure to come. An MCP client lists the tools in every
+  session, and most sessions never ask about most repositories: 600 MB and 7 s of CPU are not
+  spent on a guess.
+- **The first save of a process costs about 0.7 s more than the next**, live or not: 0.5 s
+  compiles the language's queries, whatever the size of the repository, and 0.2 s builds the
+  map of the read model's strings, which does grow with it.
+- **Each version copies the list of files, and a file added or removed renumbers those sorted
+  after it**: 40 to 130 bytes a file for each save, which `engine_save_growth_test` bounds.
+
+## Measured: a cold index (2026-12-24)
+
+`ulsp init` with an empty cache, the published 0.7.0 against `452a273e`, in turns, load 1 to 5.
+Medians. Instructions are callgrind's, one run each: they do not depend on the machine's load.
+The limit set for 1.0.0 was 1.5 times the CPU of 0.7.0.
+
+| Repository            | Runs | Instructions   |          | User CPU      |          | Wall         | Peak memory      | Cache          |
+| --------------------- | ---- | -------------- | -------- | ------------- | -------- | ------------ | ---------------- | -------------- |
+| private, 24,682 files | 4    | not counted    |          | 242 → 301 s   | **1.24** | 74 → 90 s    | 1,451 → 1,295 MB | 159 → 141 MB   |
+| ripgrep               | 15   | 7.2 → 10.7 G   | **1.49** | 2.67 → 3.92 s | **1.47** | 1.0 → 1.7 s  | 79 → 83 MB       | 1.45 → 1.48 MB |
+| django                | 5    | 52.8 → 72.0 G  | **1.36** | 16 → 24 s     | **1.52** | 4.9 → 7.3 s  | 214 → 220 MB     | 20.7 → 19.4 MB |
+| Penlight (Lua)        | 9    | 8.4 → 9.8 G    | **1.17** | 2.76 → 3.39 s | **1.23** | 1.5 → 1.4 s  | 45 → 45 MB       | 0.53 → 0.60 MB |
+| gson (Java)           | 15   | 5.4 → 7.1 G    | **1.32** | 2.38 → 3.03 s | **1.27** | 0.8 → 1.3 s  | 59 → 60 MB       | 2.19 → 2.07 MB |
+| this repository       | 5    | 71.0 → 106.5 G | **1.50** | 21 → 34 s     | **1.62** | 7.0 → 12.9 s | 227 → 260 MB     | 13.5 → 15.5 MB |
+
+- **The limit is reached, and C++ is over it.** By instructions this repository, mostly C++,
+  stands at the limit; of the C++ corpora fmt takes 1.53 times and Redis 1.61 times what it
+  did, for more than twice the certain edges. An earlier series of five gave django 21 → 26 s, 1.25.
+- **4 to 5% of it is the filter for names** and what the cache of format 31 works out before it
+  writes: the price of an `explore` that leaves files closed, and of a smaller cache.
+- **System time is left out.** It says more about the machine: one binary on one small
+  repository took between 0.2 and 17 s of it.
+- **Some of it is more work done.** The graph of django has 49% more edges, and this repository's
+  index has 20% more symbols.
+- **Compiling the languages' queries is a fixed cost**, about 8 of 39 s of CPU on this
+  repository, which has many languages, and nearly the same before.

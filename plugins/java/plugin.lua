@@ -7,7 +7,7 @@
 return {
   name = "java",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Java 21 (JUnit, Spring)",
 
   languages = {
@@ -36,37 +36,9 @@ return {
     },
   },
 
-  scopes = {
-    scopes = {
-      "program", "class_body", "interface_body", "enum_body", "record_declaration",
-      "method_declaration", "constructor_declaration", "compact_constructor_declaration",
-      "lambda_expression", "block", "for_statement", "enhanced_for_statement", "catch_clause",
-      "try_with_resources_statement", "switch_rule", "switch_block_statement_group",
-    },
-    definitions = {
-      { node = "class_declaration", kind = "class" },
-      { node = "interface_declaration", kind = "interface" },
-      { node = "enum_declaration", kind = "enum" },
-      { node = "record_declaration", kind = "class" },
-      { node = "annotation_type_declaration", kind = "class" },
-      { node = "method_declaration", kind = "method" },
-      { node = "constructor_declaration", kind = "method" },
-      { node = "compact_constructor_declaration", kind = "method" },
-      { node = "enum_constant", kind = "enum_member" },
-    },
-    references = { "identifier", "type_identifier" },
-  },
-
-  imports = { nodes = { "import_declaration" } },
-
   receivers = {
+    constructors = { "@type" },
     declarations = "type_name", implicit_self = true, directory_package = true, unseen_names = "package",
-  },
-
-  -- JUnit 4/5, TestNG.
-  test_markers = {
-    files = { "src/test/**/*.java", "**/*Test.java", "**/*Tests.java", "**/*IT.java" },
-    annotations = { "Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate" },
   },
 
   entrypoints = {
@@ -88,11 +60,6 @@ return {
       { label = "main", body = "public static void main(String[] args) {\n\t$0\n}" },
       { label = "test", body = "@Test\nvoid ${1:name}() {\n\t$0\n}" },
     },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "System.getenv" } },
-    -- `@Table(name = "users")` is an annotation, matched in facts.scm.
   },
 
   -- Tier 3: the declared types of locals, fields, parameters and results;

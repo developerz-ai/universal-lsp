@@ -14,6 +14,7 @@ import {
   measureCommand,
   overBudget,
   overBudgetAlone,
+  passed,
   registeredCommand,
   type TestCommand,
   WALL_GUARD_SECONDS,
@@ -58,7 +59,7 @@ async function alone(name: string): Promise<Measurement> {
   const command = await registered(name);
   step(`re-running alone: ${name}`);
   const result = await measureCommand(command.argv, command.cwd);
-  if (result.code !== 0) {
+  if (!passed(command, result.code, result.stdout)) {
     throw new Error(
       `'${name}' did not pass when re-run alone (exit ${result.code}):\n${result.stdout}`,
     );

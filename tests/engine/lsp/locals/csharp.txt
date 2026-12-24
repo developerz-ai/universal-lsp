@@ -1,0 +1,50 @@
+using System;
+using System.Collections.Generic;
+
+namespace Shop
+{
+    class Cart
+    {
+        private int total;
+
+        int Sum(List<Item> ‹p›items, int ‹q›start, params int[] ‹r›rest)
+        {
+            int ‹t›total = ‹q›start;
+            foreach (var ‹i›item in ‹p›items)
+            {
+                ‹t›total += ‹i›item.total;
+            }
+            for (int ‹k›i = 0; ‹k›i < ‹r›rest.Length; ‹k›i++)
+            {
+                ‹t›total = ‹t›total + ‹k›i;
+            }
+            Func<int, int> ‹f›add = ‹n›n => ‹n›n + ‹t›total;
+            ‹f›add(this.total);
+            Func<int, int, int> ‹g›pair = (‹x›x, ‹y›y) => ‹x›x * ‹y›y;
+            foreach (var (‹key›key, ‹val›val) in Pairs())
+            {
+                Console.WriteLine($"{‹key›key}: {‹val›val}");
+            }
+            var (‹l›left, ‹h›right) = Split(‹g›pair(1, 2));
+            if (Lookup(‹l›left, out var ‹o›found) && ‹o›found is Item ‹m›match)
+            {
+                Console.WriteLine(‹m›match.total + ‹h›right);
+            }
+            foreach (var ‹j›item in ‹p›items)
+            {
+                Console.WriteLine(‹j›item);
+            }
+            try
+            {
+                Local(‹t›total);
+            }
+            catch (Exception ‹e›error)
+            {
+                throw new InvalidOperationException(‹e›error.Message, ‹e›error);
+            }
+            return ‹t›total;
+
+            int Local(int ‹v›value) => ‹v›value + ‹t›total;
+        }
+    }
+}

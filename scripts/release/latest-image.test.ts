@@ -4,6 +4,7 @@ import { REPO_ROOT } from '../lib/git.ts';
 import {
   type Api,
   PUBLISH_JOB,
+  placements,
   promotionTarget,
   publishedByRelease,
   type Release,
@@ -55,6 +56,31 @@ describe('the release latest moves to', () => {
     expect(
       await promotionTarget([draft('v1.0.0'), pre('v1.1.0-rc.1')], verified([])),
     ).toBeUndefined();
+  });
+});
+
+describe('the names a promotion places', () => {
+  const releases = [out('v1.0.0'), out('v1.1.0'), draft('v1.2.0'), out('v0.9.0')];
+  const published = async (tag: string) => tag !== 'v0.9.0';
+  const place = (own: string | undefined, of = releases) =>
+    placements(of, own, published, async (tag) => `commit-of-${tag}`);
+
+  it('are latest and its version on the newest published release', async () => {
+    expect(await place('v1.1.0')).toEqual(['v1.1.0 commit-of-v1.1.0 latest']);
+    expect(await place(undefined)).toEqual(['v1.1.0 commit-of-v1.1.0 latest']);
+  });
+
+  it('are the version of the release that asks too: a newer one may have taken its turn', async () => {
+    expect(await place('v1.0.0')).toEqual([
+      'v1.0.0 commit-of-v1.0.0',
+      'v1.1.0 commit-of-v1.1.0 latest',
+    ]);
+  });
+
+  it('are none of a draft, or of a release that release.yml did not publish', async () => {
+    for (const own of ['v1.2.0', 'v0.9.0', 'main'])
+      expect(await place(own)).toEqual(['v1.1.0 commit-of-v1.1.0 latest']);
+    expect(await place('v1.2.0', [draft('v1.2.0')])).toEqual([]);
   });
 });
 

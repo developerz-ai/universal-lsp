@@ -40,6 +40,9 @@ struct RootHandle {
     static core::Result<RootHandle> open(const std::filesystem::path& root);
 };
 
+/// `stat_path` of the workspace-relative `rel`: what a walk that comes by there gets of it.
+core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel);
+
 class DirReader {
 public:
     /// `rel` is workspace-relative with a trailing '/' ("" for the root).

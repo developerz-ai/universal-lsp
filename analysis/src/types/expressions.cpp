@@ -418,6 +418,10 @@ bool Generator::trailing(TSNode n, const NodeRule& r, std::string_view callee, i
     };
     if (std::ranges::find(rules_.rebinds_self, callee) != rules_.rebinds_self.end()) {
         on_other_self(walk);
+    } else if (std::ranges::find(rules_.library_self, callee) != rules_.library_self.end()) {
+        self_.push_back(store_.unknown()); // `this`; a bare name stays the class's
+        walk();
+        self_.pop_back();
     } else {
         walk();
     }
@@ -440,6 +444,18 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
         }
     }
     const auto* cr = rule(callee);
+    if (cr != nullptr && cr->role == Role::member) {
+        // `new api.Store()`: a class of what `api` is, which this file does not say.
+        auto head = callee;
+        for (const auto* hr = cr; hr != nullptr && hr->role == Role::member; hr = rule(head)) {
+            head = field(head, hr->object);
+        }
+        const auto* hr = rule(head);
+        if (hr != nullptr && hr->role == Role::identifier && lookup(text(head)) == nullptr &&
+            text(callee).find_first_of(" \t\r\n?") == std::string_view::npos) {
+            return store_.nominal(store_.intern(text(callee)));
+        }
+    }
     if (cr == nullptr || cr->role != Role::identifier) {
         (void)expr(callee, depth + 1);
         return store_.unknown();

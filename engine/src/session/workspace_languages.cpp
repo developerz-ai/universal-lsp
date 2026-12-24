@@ -41,7 +41,8 @@ std::shared_ptr<const analysis::parse::LanguageRegistry>
 load_workspace_languages(const std::filesystem::path& root, const std::filesystem::path& store,
                          const analysis::parse::LanguageRegistry& base) {
     const std::filesystem::path lockfile = root / plugin::lockfile_name;
-    return languages_from(lockfile, workspace::read_text_if_exists(lockfile), store, base);
+    return languages_from(lockfile, workspace::read_own_config(root, plugin::lockfile_name), store,
+                          base);
 }
 
 WorkspaceLanguages::WorkspaceLanguages(const std::filesystem::path& root,
@@ -56,7 +57,8 @@ std::shared_ptr<const analysis::parse::LanguageRegistry> WorkspaceLanguages::cur
     if (current_ != nullptr && now == seen_) {
         return current_; // the one stat a call costs
     }
-    std::optional<std::string> bytes = workspace::read_text_if_exists(lockfile_);
+    std::optional<std::string> bytes =
+        workspace::read_own_config(lockfile_.parent_path(), lockfile_.filename());
     if (current_ != nullptr && bytes == bytes_) {
         seen_ = now; // touched, or written again with the same pins
         return current_;

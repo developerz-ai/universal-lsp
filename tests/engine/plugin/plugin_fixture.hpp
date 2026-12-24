@@ -33,7 +33,7 @@ inline std::string manifest(const std::string& name, const std::string& extra = 
     return "return {\n"
            "  name = \"" +
            name +
-           "\", version = \"0.1.0\", engine = \">=0.0\",\n"
+           "\", version = \"0.1.0\", engine = \">=1.0\",\n"
            "  languages = { { id = \"" +
            name + "\", extensions = { \"." + name +
            "\" } } },\n"

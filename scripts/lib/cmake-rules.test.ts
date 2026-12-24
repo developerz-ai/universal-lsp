@@ -25,7 +25,6 @@ describe('how a CMakeLists.txt builds, whatever it builds', () => {
   it('is unchanged by a source, a suite, a comment or the layout', () => {
     expect(same(BASE.replace('    src/b.cpp)', '    src/b.cpp\n    src/new/c.cpp)'))).toBe(true);
     expect(same(BASE.replace('    src/a.cpp   # one\n', ''))).toBe(true);
-    expect(same(`${BASE}\nulsp_add_test(engine_new_test SERIAL\n  SOURCES n.cpp)\n`)).toBe(true);
     expect(same(`${BASE}\nulsp_add_test(engine_new_test LISTED_CASES\n  SOURCES n.cpp)\n`)).toBe(
       true,
     );
@@ -37,7 +36,7 @@ describe('how a CMakeLists.txt builds, whatever it builds', () => {
     const added = (rest: string) => same(`${BASE}ulsp_add_test(engine_new_test ${rest})\n`);
     for (const rest of [
       'SOURCES n_test.cpp LINK ulsp::engine vendor::asio graph-lite::graph-lite ulsp_micro_kernels',
-      'SERIAL SOURCES n_test.cpp PROCESSORS 4 LABELS concurrency integration LINK ulsp::index',
+      'LISTED_CASES SOURCES n_test.cpp PROCESSORS 4 LABELS concurrency integration LINK ulsp::index',
     ])
       expect({ rest, same: added(rest) }).toEqual({ rest, same: true });
     const variable = '$' + '{chosen_elsewhere}';
@@ -62,7 +61,7 @@ describe('how a CMakeLists.txt builds, whatever it builds', () => {
     expect(same(BASE.replace('SOURCES a_test.cpp', 'SOURCES a_test.cpp b_test.cpp'))).toBe(true);
     for (const [from, to] of [
       ['LINK    ulsp::engine)', 'LINK    ulsp::engine ws2_32)'],
-      ['engine_a_test\n', 'engine_a_test SERIAL\n'],
+      ['engine_a_test\n', 'engine_a_test LISTED_CASES\n'],
     ] as const)
       expect({ to, same: same(BASE.replace(from, to)) }).toEqual({ to, same: false });
   });

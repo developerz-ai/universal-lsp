@@ -1,7 +1,7 @@
 // packaging/agents/ names tools and verbs in prose an agent reads. A rename
 // that leaves a pack pointing at a dead name would teach every agent a call
 // that fails, so every name is checked against the real tool registry and the
-// real CLI help, and every config file must parse and say what we install.
+// real command table, and every config file must parse and say what we install.
 #include "analysis/parse/language_registry.hpp"
 #include "cli_fixture.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -42,14 +42,10 @@ protected:
         return out;
     }
 
-    /// `ulsp <word>` heads of the help text: the verbs plus serve, hook, --version.
-    std::set<std::string> cli_words() {
-        const auto help = run({"--help"});
+    static std::set<std::string> cli_words() {
         std::set<std::string> out;
-        const std::regex head(R"(^  ulsp (\S+))", std::regex::multiline);
-        for (auto it = std::sregex_iterator(help.out.begin(), help.out.end(), head);
-             it != std::sregex_iterator(); ++it) {
-            out.insert((*it)[1]);
+        for (const cli::Command& c : cli::commands()) {
+            out.emplace(c.verb);
         }
         return out;
     }

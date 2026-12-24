@@ -1,4 +1,4 @@
--- The official GDScript plugin (Godot 3 and 4). Level: T1+tags (ADR 0005):
+-- The official GDScript plugin (Godot 3 and 4). Tier: syntax (ADR 0005):
 -- highlights, folds, outline, and definitions/references from
 -- queries/tags.scm. Every query is authored here: the grammar ships none.
 -- preload/load/extends with a path name a file.
@@ -6,7 +6,7 @@
 return {
   name = "gdscript",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "GDScript (Godot)",
 
   languages = {
@@ -24,7 +24,7 @@ return {
   },
 
   -- A bare `helper()` or `count` in a method is the class's own (implicit `self`).
-  receivers = { implicit_self = true, unseen_names = "candidates" },
+  receivers = { constructors = { "_init" }, implicit_self = true, unseen_names = "candidates" },
 
   extraction = {
     keywords = { { token = "static", modifiers = { "static" } } },
@@ -35,20 +35,8 @@ return {
   -- project root) is extracted and stays unresolved: no table can strip the
   -- scheme, and an official plugin has no callbacks.
   imports = {
-    calls = { "preload", "load" },
-    nodes = { "extends_statement" },
     resolvers = {
       { kind = "relative", suffixes = { ".gd" } },
     },
-  },
-
-  -- GUT / gdUnit4.
-  test_markers = {
-    files = { "test/**/test_*.gd", "tests/**/test_*.gd", "**/*_test.gd" },
-    function_prefixes = { "test_" },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "OS.get_environment", "OS.has_environment" } },
   },
 }

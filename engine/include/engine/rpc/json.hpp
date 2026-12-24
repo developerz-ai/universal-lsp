@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <memory_resource>
 #include <string>
@@ -148,6 +149,8 @@ public:
     MutVal object();
     MutVal array();
     MutVal string(std::string_view text);
+    /// A path of this machine as it writes them, in UTF-8 whatever the code page is.
+    MutVal path(const std::filesystem::path& path);
     MutVal integer(std::int64_t number);
     MutVal number(double number);
     MutVal boolean(bool value);

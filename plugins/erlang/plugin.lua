@@ -1,4 +1,4 @@
--- The official Erlang plugin. Level: T1+tags. Definitions and references come
+-- The official Erlang plugin. Tier: syntax. Definitions and references come
 -- from queries/tags.scm, authored here (tree-sitter-erlang ships none).
 -- -include("x.hrl") resolves from the including file's dir, then include/
 -- and src/. Exports are a separate attribute, so visibility is not derived.
@@ -6,7 +6,7 @@
 return {
   name = "erlang",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Erlang/OTP (EUnit)",
 
   languages = {
@@ -32,18 +32,9 @@ return {
   receivers = { unseen_names = "candidates" },
 
   imports = {
-    nodes = { "pp_include" },
     resolvers = {
       { kind = "relative" },
       { kind = "rooted", roots = { "include", "src", "" } },
     },
-  },
-
-  test_markers = {
-    files = { "test/**/*_tests.erl", "test/**/*_SUITE.erl", "**/*_tests.erl" },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "os:getenv" } },
   },
 }

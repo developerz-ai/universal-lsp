@@ -4,6 +4,8 @@
 (call
   method: (identifier) @_m (#any-of? @_m "require" "require_relative" "load")
   arguments: (argument_list . (string (string_content) @import.source))) @import
+; `super`, `super(1)`: the next method of the name of the one it is in (extraction).
+(super) @name @reference.call
 (class superclass: (superclass (constant) @name)) @reference.inherit
 (class superclass: (superclass (scope_resolution name: (constant) @name))) @reference.inherit
 ; `include Comparable` as a statement of a class or module body: the includer
@@ -255,11 +257,11 @@
   !receiver
   method: (identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options")
   arguments: (argument_list
-    . (comment)* . (string (string_content) @route.path (#match? @route.path "^/")))
+    . (comment)* . (string . (string_content) @route.path (#match? @route.path "^/")))
   block: (_) @definition.route
   (#set! route.text "get|post|put|patch|delete|head|options '/ \"/ ('/ (\"/"))
 (call
   !receiver
   method: (identifier) @_n (#eq? @_n "namespace")
-  arguments: (argument_list . (comment)* . (string (string_content) @route.path (#match? @route.path "^/")))
+  arguments: (argument_list . (comment)* . (string . (string_content) @route.path (#match? @route.path "^/")))
   block: (_) @route.prefix)

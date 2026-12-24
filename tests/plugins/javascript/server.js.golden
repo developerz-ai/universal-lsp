@@ -14,7 +14,7 @@ language javascript
 def constant app @4:7-4:22 name@4:7-4:10 mods=const sig="app = express()"
 def constant port @5:7-5:38 name@5:7-5:11 mods=const sig="port = process.env.PORT || 3000"
 def constant secret @6:7-6:45 name@6:7-6:13 mods=const sig="secret = process.env[\"SESSION_SECRET\"]"
-def function loadUser @9:8-11:2 name@9:23-9:31 mods=async,export sig="async function loadUser(id)" doc="/** Loads one user. */"
+def function loadUser @9:8-11:2 name@9:23-9:31 mods=async,export type=Promise sig="async function loadUser(id)" doc="/** Loads one user. */"
 def class UserRoutes @13:8-17:2 name@13:14-13:24 mods=export sig="class UserRoutes extends Router"
   def method UserRoutes.mount @14:3-16:4 name@14:10-14:15 mods=static sig="static mount(router)"
     def route POST /users @15:16-15:36 name@15:18-15:24 sig="router.post(\"/users\", loadUser);"
@@ -25,11 +25,11 @@ ref import query @2:10-2:15
 ref call express @4:13-4:20 in=app
 ref read process @5:14-5:21 in=port
 ref read env @5:22-5:25 in=port recv=process
-ref read PORT @5:26-5:30 in=port recv=process.env
+ref read PORT @5:26-5:30 in=port recv=process.env rpath=process . env
 ref read process @6:16-6:23 in=secret
 ref read env @6:24-6:27 in=secret recv=process
 ref call knex @10:10-10:14 in=loadUser
-ref call where @10:24-10:29 in=loadUser recv=?
+ref call where @10:24-10:29 in=loadUser recv=? rcall=knex
 ref inherit Router @13:33-13:39 in=UserRoutes
 ref call post @15:12-15:16 in=UserRoutes.mount recv=router
 ref call loadUser @15:27-15:35 in=POST /users

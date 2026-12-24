@@ -1,8 +1,7 @@
 // Every official plugin (plugins/<dir>/, compiled in) loads through the plugin
 // system against the grammars this binary ships, and every query it declares
 // compiles against its grammar — a capture or node name that drifted from the
-// vendored grammar fails here, not in a user's editor. And the rule tables agree
-// with the queries that implement them.
+// vendored grammar fails here, not in a user's editor.
 #include "analysis/grammars.hpp"
 #include "analysis/parse/route_patterns.hpp"
 #include "engine/plugin/official.hpp"
@@ -61,8 +60,7 @@ TEST_P(PluginQueries, EveryQueryCompilesAgainstItsGrammar) {
         plugins, [&](const plugin::Plugin& p) { return p.origin == "plugins/" + GetParam(); });
     ASSERT_NE(it, plugins.end()) << GetParam();
     const plugin::Plugin& p = *it;
-    const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar);
-    const analysis::Grammar* g = analysis::find_grammar(grammar.id);
+    const analysis::Grammar* g = analysis::find_grammar(p.manifest.grammar);
     ASSERT_NE(g, nullptr) << p.origin;
     for (std::size_t k = 0; k < plugin::query_kind_names.size(); ++k) {
         const std::string& text = p.manifest.queries[k];
@@ -90,57 +88,6 @@ INSTANTIATE_TEST_SUITE_P(Official, PluginQueries, ::testing::ValuesIn(official_d
 
 TEST(PluginsOfficial, EveryPluginGetsAQueryTest) {
     EXPECT_GE(official_dirs().size(), 50U) << "the parameterised suite above would run nothing";
-}
-
-// The `scopes` table names node types and fields as strings; one the grammar
-// does not have would be a rule that never matches, silently.
-TEST(PluginsOfficial, EveryScopeRuleNamesWhatItsGrammarHas) {
-    for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
-        const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar);
-        const TSLanguage* language = analysis::find_grammar(grammar.id)->language;
-        const auto has_node = [&](const std::string& type) {
-            return ts_language_symbol_for_name(language, type.data(),
-                                               static_cast<std::uint32_t>(type.size()), true) != 0;
-        };
-        const auto& scopes = p.rules.scopes;
-        for (const auto& type : scopes.scope_nodes) {
-            EXPECT_TRUE(has_node(type)) << p.origin << ": scopes.scopes names " << type;
-        }
-        for (const auto& type : scopes.reference_nodes) {
-            EXPECT_TRUE(has_node(type)) << p.origin << ": scopes.references names " << type;
-        }
-        for (const auto& def : scopes.definitions) {
-            EXPECT_TRUE(has_node(def.node))
-                << p.origin << ": scopes.definitions names " << def.node;
-            EXPECT_NE(
-                ts_language_field_id_for_name(language, def.name_field.data(),
-                                              static_cast<std::uint32_t>(def.name_field.size())),
-                0)
-                << p.origin << ": scopes.definitions[" << def.node << "] reads field '"
-                << def.name_field << "', which the grammar does not have";
-        }
-    }
-}
-
-bool has_capture(const std::string& query, std::string_view capture) {
-    return query.find("@" + std::string(capture) + ")") != std::string::npos ||
-           query.find("@" + std::string(capture) + " ") != std::string::npos ||
-           query.find("@" + std::string(capture) + "\n") != std::string::npos;
-}
-
-// A table and the query that implements it are two spellings of one rule: a
-// `string_literals` kind with no `@literal.<kind>` capture in facts.scm would be
-// a rule nothing extracts.
-TEST(PluginsOfficial, EveryDeclaredLiteralKindIsExtracted) {
-    for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
-        const auto& facts = p.manifest.query(plugin::QueryKind::facts);
-        for (const auto& rule : p.rules.string_literals) {
-            const auto kind = plugin::literal_kind_names[static_cast<std::size_t>(rule.kind)];
-            EXPECT_TRUE(has_capture(facts, "literal." + std::string(kind)))
-                << p.origin << ": string_literals declares " << kind
-                << " but queries/facts.scm has no @literal." << kind;
-        }
-    }
 }
 
 // A route pattern that does not say what text it needs is run on every file, and

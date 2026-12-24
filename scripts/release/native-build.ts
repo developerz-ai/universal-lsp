@@ -38,6 +38,7 @@ import { OWN_GROUP, run, track } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok, step } from '../lib/log.ts';
 import { scratchDir } from '../lib/scratch.ts';
+import { expectWholeThrows } from '../lib/windows-throws.ts';
 
 export const NATIVE_TARGETS = ['darwin-arm64', 'darwin-x64', 'windows-x64'] as const;
 export type NativeTarget = (typeof NATIVE_TARGETS)[number];
@@ -249,7 +250,11 @@ async function buildTarget(target: NativeTarget): Promise<void> {
 }
 
 async function buildGraphLite(): Promise<void> {
-  const env = await toolchain();
+  const env = graphLiteEnvironment(
+    await toolchain(),
+    process.platform,
+    Bun.which('ccache') !== null,
+  );
   const dir = 'build/graph-lite-standalone';
   await stream(
     ['cmake', '-S', 'graph-lite', '-B', dir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release'],
@@ -259,14 +264,28 @@ async function buildGraphLite(): Promise<void> {
   ok(`graph-lite standalone builds on ${process.platform}/${process.arch}`);
 }
 
+/**
+ * No debug info in the Windows cells: nobody opens a debugger there, and with it lld writes a PDB
+ * beside each of 85 test binaries. CMake's own switch, which it keeps from a project that asks
+ * for no more than 3.24 (policy CMP0141).
+ */
+export const WINDOWS_DEV_OPTIONS = [
+  '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW',
+  '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=',
+];
+
 export function windowsDevEnvironment(
   env: Record<string, string>,
   workers: number,
 ): Record<string, string> {
+  // A runner's own temporary directory is on C:, its slow disk; RUNNER_TEMP is beside the
+  // checkout. The suites make their source trees and caches there.
+  const temp = env.RUNNER_TEMP;
   // CMake places the graph-lite DLL in its target's subdirectory. Both
   // GoogleTest discovery during the build and CTest need it on the DLL path.
   return {
     ...prependPath(env, join(REPO_ROOT, 'build', 'dev', 'graph-lite')),
+    ...(temp ? { TEMP: temp, TMP: temp } : {}),
     CTEST_PARALLEL_LEVEL: String(workers),
   };
 }
@@ -276,10 +295,22 @@ export function windowsDevEnvironment(
  * when the Xcode behind it changes, so ccache asks the compiler it is about to run which one it
  * is: ~20 ms a compile, and true of any other compiler CC and CXX name.
  */
+const MACOS_CCACHE = { CCACHE_COMPILERCHECK: '%compiler% --version' };
 export const macosDevEnvironment = (env: Record<string, string | undefined>, workers: number) => ({
   ...env,
-  CCACHE_COMPILERCHECK: '%compiler% --version',
+  ...MACOS_CCACHE,
   CTEST_PARALLEL_LEVEL: String(workers),
+});
+
+/** graph-lite on its own has no ccache in its CMake files, which are an embedder's: from here. */
+export const graphLiteEnvironment = (
+  env: Record<string, string | undefined>,
+  platform: NodeJS.Platform,
+  ccache: boolean,
+) => ({
+  ...env,
+  ...(platform === 'darwin' ? MACOS_CCACHE : {}),
+  ...(ccache ? { CMAKE_CXX_COMPILER_LAUNCHER: 'ccache' } : {}),
 });
 
 /** The environment of the `dev` preset's build and suite on this machine. */
@@ -309,7 +340,8 @@ async function devSuite(kind: 'windows-dev' | 'macos-dev', parts: Part[]): Promi
     const driver = ['bun', 'run', 'scripts/suite-shard.ts', phase, 'dev', shard];
     if (suite === 'platform') driver.push('--platform');
     if (phase === 'build') {
-      await stream(['cmake', '--preset', 'dev'], env);
+      const options = kind === 'windows-dev' ? WINDOWS_DEV_OPTIONS : [];
+      await stream(['cmake', '--preset', 'dev', ...options], env);
       const registered = await Bun.file(
         join(REPO_ROOT, 'build/dev/tests/graph-lite/CTestTestfile.cmake'),
       ).text();
@@ -319,6 +351,10 @@ async function devSuite(kind: 'windows-dev' | 'macos-dev', parts: Part[]): Promi
       driver.push('--keep-going');
     }
     await stream(driver, env);
+    if (kind === 'windows-dev' && phase === 'build') {
+      const objects = await expectWholeThrows(join(REPO_ROOT, 'build/dev'));
+      ok(`every exception ${objects} objects throw can be copied`);
+    }
   }
 }
 

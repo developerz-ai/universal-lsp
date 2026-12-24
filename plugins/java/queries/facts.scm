@@ -3,10 +3,10 @@
 
 (constructor_declaration name: (identifier) @name) @definition.method
 (compact_constructor_declaration name: (identifier) @name) @definition.method
-(enum_declaration name: (identifier) @name) @definition.class
-(enum_constant name: (identifier) @name) @definition.constant
-; An annotation type is a class, as Kotlin spells it: a decorator names it.
-(annotation_type_declaration name: (identifier) @name) @definition.class
+(enum_declaration name: (identifier) @name) @definition.enum
+(enum_constant name: (identifier) @name) @definition.enum_member
+; `@interface Audited` is an interface (JLS 9.6), which a decorator names.
+(annotation_type_declaration name: (identifier) @name) @definition.interface
 (annotation_type_element_declaration name: (identifier) @name) @definition.method
 ; A record's components are its fields.
 (record_declaration name: (identifier) @name) @definition.class
@@ -18,8 +18,15 @@
     (spread_parameter
       (variable_declarator name: (identifier) @name)) @definition.field))
 (constant_declaration
-  declarator: (variable_declarator name: (identifier) @name)) @definition.field
+  declarator: (variable_declarator name: (identifier) @name)) @definition.constant
 (field_declaration declarator: (variable_declarator name: (identifier) @name)) @definition.field
+; `static final int LIMIT = 8;`, in either order: one value, the class's.
+(field_declaration
+  (modifiers "static" "final")
+  declarator: (variable_declarator name: (identifier) @name)) @definition.constant
+(field_declaration
+  (modifiers "final" "static")
+  declarator: (variable_declarator name: (identifier) @name)) @definition.constant
 (import_declaration (scoped_identifier) @import.source) @import
 (import_declaration (scoped_identifier name: (identifier) @import.name) .) @import
 (import_declaration [(scoped_identifier) (identifier)] @import.source
@@ -29,6 +36,16 @@
 (assignment_expression left: (identifier) @name) @reference.write
 ; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
 (assignment_expression left: (identifier) @reference.local)
+; `side++`.
+(update_expression (identifier) @name) @reference.write
+(update_expression (identifier) @reference.local)
+; A name where a value stands: a field, a constant, the class of `Color.RED`. None where a
+; parameter or a local has the name; one in any other place is no value.
+((identifier) @name @reference.read @reference.local
+  (#not-has-parent? @name
+    scoped_identifier package_declaration import_declaration module_declaration
+    labeled_statement break_statement continue_statement element_value_pair))
+(element_value_pair value: (identifier) @name @reference.read @reference.local)
 (assignment_expression
   left: (field_access object: (this) field: (identifier) @name)) @reference.write
 ; `var c = new Circle()`: `var` is no type.

@@ -15,7 +15,7 @@ L42 func showsAUser
 language swift
 def class UserRepo @4:1-8:2 name@4:13-4:21 mods=final sig="final class UserRepo"
   def method UserRepo.find @5:5-7:6 name@5:10-5:14 type=User sig="func find(_ id: Int) -> User"
-def type User @10:1-12:2 name@10:8-10:12 sig="struct User"
+def struct User @10:1-12:2 name@10:8-10:12 sig="struct User"
   def field User.id @11:5-11:16 name@11:9-11:11 type=Int sig="let id: Int"
 def class UserController @14:1-32:2 name@14:13-14:27 mods=final sig="final class UserController"
   def field UserController.repo @15:5-15:31 name@15:17-15:21 vis=private type=UserRepo sig="private let repo: UserRepo"
@@ -39,6 +39,7 @@ ref type Int @21:21-21:24 in=UserController.show
 ref type User @21:29-21:33 in=UserController.show
 ref call UserRepo @22:21-22:29 in=UserController.show
 ref call find @23:19-23:23 in=UserController.show recv=fresh rtype=UserRepo
+ref read repo @24:16-24:20 in=UserController.show
 ref call find @24:21-24:25 in=UserController.show recv=repo rtype=UserRepo
 ref type User @27:24-27:28 in=UserController.audit
 ref call show @30:13-30:17 in=UserController.audit
@@ -85,6 +86,7 @@ Routes.swift:UserController.init -writes[resolved]-> Routes.swift:UserController
 Routes.swift:UserController.repo -references[resolved]-> Routes.swift:UserRepo
 Routes.swift:UserController.show -calls[resolved]-> Routes.swift:UserRepo
 Routes.swift:UserController.show -calls[resolved]-> Routes.swift:UserRepo.find
+Routes.swift:UserController.show -reads[resolved]-> Routes.swift:UserController.repo
 Routes.swift:UserController.show -references[resolved]-> Routes.swift:User
 Routes.swift:UserRepo.find -calls[resolved]-> Routes.swift:User
 Routes.swift:UserRepo.find -references[resolved]-> Routes.swift:User

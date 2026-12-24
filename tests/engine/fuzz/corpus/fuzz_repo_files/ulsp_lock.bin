@@ -1,0 +1,8 @@
+version = 1
+
+[[plugin]]
+name = "zig"
+git = "https://github.com/o/r"
+ref = "v1"
+commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+hash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

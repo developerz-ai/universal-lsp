@@ -1,0 +1,48 @@
+count = 0
+
+class A:
+    x = 1
+    def g(self, ‹dd›date: date = count) -> date:
+        return ‹dd›date
+
+def f(‹a›a, ‹b›b=a, *, ‹c›c: int = a) -> a:
+    global count
+    count = 1
+    match ‹a›a:
+        case {"k": ‹v›v, **‹kw›kw}:
+            print(‹v›v, ‹kw›kw)
+        case Point(‹px›px, y=‹py›py):
+            print(‹px›px, ‹py›py)
+        case A.B | None | ‹n›n:
+            print(A, ‹n›n)
+        case (‹p›p, ‹q›q) as ‹w›whole:
+            print(‹p›p, ‹q›q, ‹w›whole)
+    with g() as (‹m›m, ‹o›o), h() as ‹k›k:
+        print(‹m›m, ‹o›o, ‹k›k)
+    [‹y›y := ‹i›i for ‹i!›i in ‹a›a]
+    print(‹y›y, ‹b›b, ‹c›c)
+    (‹d›d, ‹e›e) = 1, 2
+    ‹h›items = [1]
+    ‹h›items = [‹j›items for ‹j!›items in ‹h›items]
+    [‹d›d, *‹e›e] = ‹h›items
+
+def outer(‹oa›limit):
+    def ‹oh›helper(‹ox›x):
+        return ‹ox›x and ‹oh›helper(‹oa›limit)
+    class ‹oc›Box:
+        ‹ou›unit = 1
+        double = ‹ou›unit * 2
+        def size(self):
+            return unit
+    return ‹oh›helper(‹oc›Box())
+
+def topped(‹ol›LIMIT, ‹or›RED):
+    class Held:
+        LIMIT = 2
+        def top(self):
+            return ‹ol›LIMIT
+    class Kind(Enum):
+        RED = 1
+        def first(self):
+            return ‹or›RED
+    return Held, Kind

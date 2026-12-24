@@ -7,23 +7,43 @@
   (anonymous_function)
   (stab_clause)
 ] @local.scope
+; `else` sees nothing of what `do` binds.
+[(else_block) (rescue_block) (catch_block) (after_block)] @local.scope @local.outside
 
-; A function clause is a scope from its head: its parameters are its own.
+; A function clause is a scope from its head, and sees no variable around it.
 (call
-  target: (identifier) @_k (#any-of? @_k "def" "defp" "defmacro" "defmacrop")) @local.scope
+  target: (identifier) @_k (#any-of? @_k "def" "defp" "defmacro" "defmacrop")) @local.scope.closed
+; What `for` and `with` bind is theirs.
+(call
+  target: (identifier) @_k (#any-of? @_k "for" "with")) @local.scope
 
-; def f(a, b): the head's arguments.
+; def f(a, %{b: b} = options): the names in the head's arguments.
 (call
   target: (identifier) @_k (#any-of? @_k "def" "defp" "defmacro" "defmacrop")
   (arguments
     [
-      (call (arguments (identifier) @local.definition))
-      (binary_operator left: (call (arguments (identifier) @local.definition)) operator: "when")
+      (call (arguments) @local.pattern)
+      (binary_operator left: (call (arguments) @local.pattern) operator: "when")
     ]))
-; fn a, b -> ... end
-(stab_clause left: (arguments (identifier) @local.definition))
-; x = ...
-(binary_operator left: (identifier) @local.definition operator: "=")
+; fn a, {b, _} when a > b -> ... end, and a clause of `case`
+(stab_clause left: [
+  (arguments) @local.pattern
+  (binary_operator left: (arguments) @local.pattern operator: "when")])
+; {:ok, x} = ...: the right side is read first, and every match binds anew.
+(binary_operator left: (_) @local.pattern operator: ["=" "<-"]) @local.after
+; A clause of `cond` has a condition where the others have a pattern.
+(call
+  target: (identifier) @_k (#eq? @_k "cond")
+  (do_block (stab_clause left: (_) @local.pinned)))
+; `^x`, `x \\ default`, `x::size(n)` read what is there.
+(unary_operator operator: "^" operand: (_) @local.pinned)
+(binary_operator operator: "\\\\" right: (_) @local.pinned)
+(binary_operator operator: "::" right: (_) @local.pinned)
+; `for kind <- all do def kind?(unquote(kind)), do: true end`: written where the function
+; is made.
+(call
+  target: (identifier) @_k (#any-of? @_k "unquote" "unquote_splicing")
+  (arguments) @local.pinned @local.outside)
 
 ; A name used as a value: never a call's or a field's (`user.name`).
 [
@@ -48,3 +68,8 @@
   (catch_block (identifier) @local.reference)
   (source (identifier) @local.reference)
 ]
+; `def total do`, `@limit`.
+(call
+  target: (identifier) @_k (#any-of? @_k "def" "defp" "defmacro" "defmacrop")
+  (arguments . (identifier) @local.member))
+(unary_operator operator: "@" operand: (identifier) @local.member)

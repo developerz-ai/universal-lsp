@@ -1,41 +1,21 @@
 #include "engine/install/command.hpp"
 
+#include "engine/core/stdio.hpp"
 #include "engine/install/installer.hpp"
-#include "engine/install/plugin_command.hpp"
 #include "engine/update/install_location.hpp"
 #include "engine/update/notice.hpp"
+#include "file_edit.hpp"
 
+#include <algorithm>
 #include <cstdlib>
-#include <iostream>
+#include <optional>
+#include <system_error>
+#include <variant>
 
 namespace ulsp::install {
 namespace fs = std::filesystem;
 
 namespace {
-
-core::ConfigError bad_usage(const std::string& problem) {
-    return core::ConfigError("ulsp install", problem, "run `ulsp install --help`");
-}
-
-std::string usage() {
-    std::string clients;
-    for (const std::string_view name : client_names()) {
-        clients += (clients.empty() ? "" : "|") + std::string(name);
-    }
-    return "usage: ulsp install --client " + clients +
-           " [--dry-run] [--hooks]\n"
-           "       ulsp uninstall --client " +
-           clients +
-           " [--dry-run]\n"
-           "\n"
-           "Registers ulsp's MCP server (`ulsp serve --mcp`) in the client's\n"
-           "user configuration, plus a short instructions block where the client reads one.\n"
-           "Installing again updates an entry that another version of ulsp wrote.\n"
-           "--dry-run prints the diff and writes nothing. uninstall restores each file\n"
-           "byte for byte if it is unchanged since install, else removes only ulsp's entry.\n"
-           "--hooks (claude only) also adds the fail-open PreToolUse hook on Grep/Glob to\n"
-           "~/.claude/settings.json; uninstall takes it out again.\n";
-}
 
 std::optional<fs::path> env_path(const char* name) {
     const char* value = std::getenv(name);
@@ -68,35 +48,41 @@ core::Result<Environment> environment() {
     return env;
 }
 
-int report(const core::Error& error) {
-    std::cerr << "ulsp: " << error.what() << '\n';
-    return error.code() == core::ErrorCode::config ? 2 : 1;
+/// What the client's file says about ulsp; `recorded`: `ulsp install` wrote it.
+cli::ClientSetup setup_of(const ClientPlan& plan, bool recorded) {
+    using State = cli::ClientSetup::State;
+    const FileEdit& server = plan.edits.front(); // the MCP entry; the rest only helps
+    cli::ClientSetup setup{plan.client, State::absent, server.file, {}};
+    std::error_code error;
+    if (!fs::exists(setup.file, error)) {
+        return setup;
+    }
+    const auto unreadable = [&setup](std::string problem) {
+        setup.state = State::unreadable;
+        setup.problem = std::move(problem);
+        return setup;
+    };
+    const auto text = core::read_file(setup.file);
+    if (!text) {
+        return unreadable("it cannot be read");
+    }
+    const auto entry = entry_text(server, *text);
+    if (!entry) {
+        return unreadable(entry.error().problem());
+    }
+    if (entry.value()) {
+        setup.state = recorded ? State::current : State::by_hand;
+        return setup;
+    }
+    const auto* block = std::get_if<BlockEdit>(&server.edit);
+    if (block != nullptr && !block->conflict.empty() &&
+        text->find(block->conflict) != std::string::npos) {
+        setup.state = State::by_hand; // the same table, outside a block of ours
+    }
+    return setup;
 }
 
 } // namespace
-
-core::Result<InstallCommand> parse_install_command(std::span<const std::string_view> args) {
-    InstallCommand command;
-    command.uninstall = args.front() == "uninstall";
-    for (std::size_t i = 1; i < args.size(); ++i) {
-        if (args[i] == "--help" || args[i] == "-h") {
-            command.help = true;
-        } else if (args[i] == "--dry-run") {
-            command.dry_run = true;
-        } else if (args[i] == "--hooks") {
-            command.hooks = true;
-        } else if (args[i] == "--client" && i + 1 < args.size()) {
-            command.client = std::string(args[++i]);
-        } else {
-            return core::fail(
-                bad_usage("unknown or incomplete option '" + std::string(args[i]) + "'"));
-        }
-    }
-    if (!command.help && command.client.empty()) {
-        return core::fail(bad_usage("--client is required"));
-    }
-    return command;
-}
 
 LaunchCommand launch_command(const fs::path& executable) {
     // The shared daemon (ADR 0013): sessions on one workspace root share one index.
@@ -141,57 +127,65 @@ core::Result<std::string> settle_before_rollback() {
     return settle_installs(state.value() / "install");
 }
 
-std::optional<int> run_install_command(std::span<const std::string_view> args) {
-    if (!args.empty() && args.front() == "plugin") {
-        return run_plugin_command(args);
-    }
-    if (args.empty() || (args.front() != "install" && args.front() != "uninstall")) {
-        return std::nullopt;
-    }
-    core::Result<InstallCommand> parsed = parse_install_command(args);
-    if (!parsed) {
-        std::cerr << parsed.error().what() << "\n\n" << usage();
-        return 2;
-    }
-    const InstallCommand& command = parsed.value();
-    if (command.help) {
-        std::cout << usage();
-        return 0;
-    }
-    try {
-        core::Result<Environment> env = environment();
-        if (!env) {
-            return report(env.error());
+std::vector<cli::ClientSetup> client_setups(const Environment& env, const LaunchCommand& launch,
+                                            const fs::path& records) {
+    const auto installed = installed_clients(records);
+    const auto outdated = outdated_clients(env, launch, records);
+    const auto in = [](const std::vector<std::string>& clients, std::string_view name) {
+        return std::ranges::find(clients, name) != clients.end();
+    };
+    std::vector<cli::ClientSetup> out;
+    for (const std::string_view name : client_names()) {
+        out.push_back(setup_of(plan_client(name, env, launch).value(), in(installed, name)));
+        if (in(outdated, name)) {
+            out.back().state = cli::ClientSetup::State::outdated;
         }
-        core::Result<fs::path> self = update::current_executable();
-        if (!self) {
-            return report(self.error());
-        }
+    }
+    return out;
+}
+
+std::vector<cli::ClientSetup> client_setups() {
+    return client_setups(environment().value(),
+                         launch_command(update::current_executable().value()),
+                         update::state_dir().value() / "install");
+}
+
+cli::Answer run_install(const cli::Parsed& parsed, cli::Output& out) {
+    const bool uninstall = parsed.command->verb == "uninstall";
+    const bool dry_run = parsed.has("--dry-run");
+    const auto known = environment();
+    const Environment& env = known.value();
+    const fs::path records = update::state_dir().value() / "install";
+    const LaunchCommand launch = launch_command(update::current_executable().value());
+
+    auto& doc = out.doc;
+    const auto list = doc.array();
+    cli::Answer answer;
+    std::string names;
+    for (const std::string& client : parsed.values("--client")) {
         // Uninstall always plans the hook: it removes it only if install wrote it.
-        core::Result<fs::path> state = update::state_dir();
-        if (!state) {
-            return report(state.error());
+        const ClientPlan plan =
+            uninstall ? plan_client(client, env, launch, client == "claude").value()
+                      : plan_install(client, env, launch, parsed.has("--hooks")).value();
+        const std::string report = uninstall ? uninstall_client(plan, records, dry_run).value()
+                                             : install_client(plan, records, dry_run).value();
+        const auto item = doc.object();
+        const auto files = doc.array();
+        for (const FileEdit& edit : plan.edits) {
+            doc.push(files, doc.path(edit.file));
         }
-        const fs::path records = state.value() / "install";
-        const LaunchCommand launch = launch_command(self.value());
-        core::Result<ClientPlan> plan =
-            command.uninstall
-                ? plan_client(command.client, env.value(), launch, command.client == "claude")
-                : plan_install(command.client, env.value(), launch, command.hooks);
-        if (!plan) {
-            return report(plan.error());
-        }
-        core::Result<std::string> done =
-            command.uninstall ? uninstall_client(plan.value(), records, command.dry_run)
-                              : install_client(plan.value(), records, command.dry_run);
-        if (!done) {
-            return report(done.error());
-        }
-        std::cout << done.value();
-        return 0;
-    } catch (const core::Error& e) {
-        return report(e);
+        doc.set(item, "client", doc.string(client));
+        doc.set(item, "files", files);
+        doc.set(item, "report", doc.string(report));
+        doc.push(list, item);
+        answer.text += report;
+        names += (names.empty() ? "" : ", ") + client;
     }
+    doc.set(out.data, "dry_run", doc.boolean(dry_run));
+    doc.set(out.data, "clients", list);
+    answer.summary = std::string(dry_run ? "dry run: " : "") +
+                     (uninstall ? "uninstalled from " : "installed for ") + names;
+    return answer;
 }
 
 } // namespace ulsp::install

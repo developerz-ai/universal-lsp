@@ -5,6 +5,8 @@
 ; Changed: only a type's variables are types, and a signature is a function on
 ; its name, when the function after it has that name or its type is no plain one
 ; (`quantified_type` covers `Int` too). The last pattern and the inner node win.
+; Left out: two patterns that asked for a `match:` beside the declaration, where none is.
+; They matched nothing, and each signature of a file left both of them open to its end.
 
 ; ----------------------------------------------------------------------------
 ; Parameters and variables
@@ -153,32 +155,12 @@
   name: (variable) @variable
   type: (type))
 
-((decl/signature
-  name: (variable) @_name
-  type: (type))
-  .
-  (decl
-    name: (variable) @variable)
-    match: (_)
-  (#eq? @_name @variable))
-
 ; but consider a type that involves 'IO' a decl/function
 (decl/signature
   name: (variable) @function
   type: (type/apply
     constructor: (name) @_type)
   (#eq? @_type "IO"))
-
-((decl/signature
-  name: (variable) @_name
-  type: (type/apply
-    constructor: (name) @_type)
-  (#eq? @_type "IO"))
-  .
-  (decl
-    name: (variable) @function)
-    match: (_)
-  (#eq? @_name @function))
 
 ((decl/signature
   name: (variable) @_signature @function)

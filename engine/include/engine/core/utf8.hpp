@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace ulsp::core::utf8 {
@@ -56,6 +57,47 @@ inline Sequence decode(std::string_view text, std::size_t i) noexcept {
         ++consumed;
     }
     return {consumed, true};
+}
+
+/// Whether all of `text` is valid.
+inline bool valid(std::string_view text) noexcept {
+    for (std::size_t i = 0; i < text.size();) {
+        const Sequence seq = decode(text, i);
+        if (!seq.valid) {
+            return false;
+        }
+        i += seq.bytes;
+    }
+    return true;
+}
+
+/// The first `max` bytes of `text`, less the start of a character they would cut in half.
+inline std::string_view head(std::string_view text, std::size_t max) noexcept {
+    if (text.size() <= max) {
+        return text;
+    }
+    constexpr std::size_t longest = 4; // bytes of one character
+    for (std::size_t cut = max; cut + longest > max; --cut) {
+        if ((static_cast<std::uint8_t>(text[cut]) & 0xC0U) != 0x80U) {
+            return text.substr(0, cut);
+        }
+        if (cut == 0) {
+            break;
+        }
+    }
+    return text.substr(0, max); // no character: nothing to keep whole
+}
+
+/// `text` with each invalid sequence as one U+FFFD.
+inline std::string repaired(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        const Sequence seq = decode(text, i);
+        out += seq.valid ? text.substr(i, seq.bytes) : std::string_view("\xef\xbf\xbd");
+        i += seq.bytes;
+    }
+    return out;
 }
 
 } // namespace ulsp::core::utf8

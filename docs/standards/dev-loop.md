@@ -154,6 +154,22 @@ the objects, so a fresh worktree's first build is ~97% hits. Two consequences:
 - A compile definition holding an absolute path (`-DFIXTURE_DIR="/home/…"`) makes
   that one translation unit miss in every other checkout. Three do today.
 
+**What is compiled with a precompiled header is shared by the header's text**: 765 of a dev
+tree's 1,246 files. GCC writes its own memory into the header, another file each time it is
+made, so after an edit in it, or a merge, each worktree compiled all of its users again. The
+launcher (`cmake/ccache.sh`) writes `<header>.sum` beside it, which ccache reads in its place:
+the compiler, the flags, and the SHA-256 of each file that went in, paths relative to the
+checkout. The same edit in a second worktree: 16 of 16 users hit, 0.6 s each and not 23 s, where
+none did. A header saved while it was compiled gets no sum and its users miss, so none gets an
+object of another text. Each checkout compiles the five headers themselves (some 20 s of CPU each
+in a fresh worktree): errors name files by the paths in them, and those of another worktree
+send you there to edit. Two trees that should share and do not say why:
+
+```bash
+pch=build/dev/analysis/CMakeFiles/ulsp_analysis.dir/cmake_pch.hxx.gch.sum
+diff $pch ../<other worktree>/$pch
+```
+
 **A Debug tree links shared libraries** (`cmake/LibraryType.cmake`): `ulsp_engine`,
 `ulsp_analysis`, `ulsp_index` and the rest, the grammars in one `ulsp_grammars`, the vendored
 code. Linked statically, each of some 150 test binaries held its own copy of all of it: 26 GB
@@ -171,10 +187,12 @@ static Debug tree.
 for the analysis, `index_snapshot.hpp` for the index, and per layer for the test suites
 (`ulsp_test_pch`, `tests/CMakeLists.txt`). It takes 25-43% off a file. Add a header there only
 when most files of the target include it: an edit to it rebuilds the target. The release build
-and clang-tidy compile without any of it, so a file still has to include what it uses. Windows
-too: clang loses the copy constructor of an exception thrown in a precompiled header there
-(`scripts/pch-exceptions.test.ts`), and an error handed between threads was freed twice. Clang
-omits header timestamps from the artifact so a cache hit remains usable across worktrees.
+and clang-tidy compile without any of it, so a file still has to include what it uses. On
+Windows a file compiled so takes half the time, and one thing more is needed: clang loses the
+copy constructor of an exception thrown in a precompiled header there, and an error handed
+between threads was freed twice. `cmake/windows_pch_exceptions.hpp` names each type our headers
+and the STL's throw, a test refuses a public header that throws another
+(`scripts/pch-exceptions.test.ts`), and the Windows cells look into every object they compiled.
 Links run at most one per 2 GB of RAM so a small box does not swap.
 
 **The cache must hold every branch you build.** ccache's own default is 5 GiB, less than two
@@ -213,11 +231,12 @@ rounded up; nothing runs on a schedule.
 | ------------------------------------------ | ----------------------------------------------------------------------------- |
 | a docs-only change                         | detect, the guards, the aggregate                                             |
 | a pull request that builds                 | + clang dev suite, 4 ASan shards, the release build, clang-tidy as needed     |
-| … with most of the engine to compile again | the same in more jobs: 2 dev shards, 5 ASan, 2 for each cell below            |
-| … naming a Windows-only source             | + the suites that may differ there, on Windows                                |
+| … with most of the engine to compile again | the same in more jobs: 2 dev shards, 5 ASan, 2 for macOS                      |
+| … naming a Windows-only source             | + the suites that may differ there, on Windows, in 2 jobs                     |
 | … naming code macOS runs differently       | + the same on macOS                                                           |
 | … touching graph-lite                      | + Windows, and graph-lite standalone on both                                  |
 | … changing how everything is built         | + both, and graph-lite standalone on both                                     |
+| … changing how a release is built          | + `release-build.yml`: its five targets, ~110 machine minutes                 |
 | its merge to `main`, same tree             | gcc dev suite, all of Windows, all of macOS if the PR ran it, and every cache |
 | any other push to `main`                   | everything, both compilers, clang-tidy on every source                        |
 | a release PR, and its merge                | detect, the guards, the aggregate                                             |
@@ -329,21 +348,41 @@ of the plan compiles. A slow runner took 1.7 times as long. Read the next 20 run
 The merge costs what it makes stale: every cache is compiled for, and clang-tidy runs, on
 objects and files the pull request changed. The pull requests after it save that.
 
+**A Windows cell**, one of two, in seconds. Measured: the medians and ranges of the 8 warm and 2
+cold ones of 2026-12-22. Expected: arithmetic, of the changes named, on a runner of middling
+speed; a slow one takes 1.5 times as long.
+
+| Step                          | Warm, measured  | Cold, measured | Expected, warm / cold | By                                                 |
+| ----------------------------- | --------------- | -------------- | --------------------- | -------------------------------------------------- |
+| checkout, Bun, ccache         | 14              | 16             | same                  |                                                    |
+| unpack the dependencies       | 18 (11 – 25)    | 25, 39         | 4                     | the checkout's disk, not the home directory's      |
+| restore and fetch the objects | 20 (13 – 33)    | 10             | 15                    | no debug info in them                              |
+| graph-lite alone (one cell)   | 36              | 39             | 20                    | ccache                                             |
+| toolchain and configure       | 18 (12 – 38)    | 21, 33         | same                  |                                                    |
+| compile                       | 15 – 25         | 230, 690       | 20 / 310              | a precompiled header, twice as fast; no debug info |
+| link                          | 10 – 70         | 60             | 15                    | no PDB beside each of 85 binaries                  |
+| test                          | 94 (70 – 123)   | 90, 121        | 80                    | 146 s of CPU that say the same everywhere left out |
+| hand over the objects         | 5 (2 – 25)      | 5              | 4                     |                                                    |
+| **the job, minutes**          | 4.1 (3.6 – 5.3) | 9.0, 16.1      | 3.2 / 8.2             |                                                    |
+
+Not a factor there: Defender, which the image turns off and whose exclusions name both disks, and
+a Dev Drive, since the checkout is on the runner's fast local disk already.
+
 Of the last 55 merges that built anything, 45 had brought a macOS or Windows cell, whole;
 under the present rules 32 would, and run the shorter part (replayed over the history).
 
 ## Presets
 
-| Preset     | For                                                         | Run it with                                                                                                                                                          |
-| ---------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev`      | the gate: debug, warnings as errors, tests                  | `bin/dev test [regex]`                                                                                                                                               |
-| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets             | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                                                              |
-| `asan`     | ASan + UBSan, part of the full gate                         | `bin/dev asan`                                                                                                                                                       |
-| `tsan`     | ThreadSanitizer; not in the gate; `--deep` on `concurrency` | `bin/dev tsan [regex]`                                                                                                                                               |
-| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan             | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_gitignore`, `fuzz_position`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |
-| `trace`    | clang `-ftime-trace`, one JSON per object                   | `bin/dev build-times --trace`                                                                                                                                        |
-| `bench`    | Release with frame pointers, `graph_lite_bench`             | `bin/dev bench`                                                                                                                                                      |
-| `release`  | what ships                                                  | `bin/dev build release`                                                                                                                                              |
+| Preset     | For                                                         | Run it with                                                                                                                                                                                                                |
+| ---------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev`      | the gate: debug, warnings as errors, tests                  | `bin/dev test [regex]`                                                                                                                                                                                                     |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets             | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                                                                                                                    |
+| `asan`     | ASan + UBSan, part of the full gate                         | `bin/dev asan`                                                                                                                                                                                                             |
+| `tsan`     | ThreadSanitizer; not in the gate; `--deep` on `concurrency` | `bin/dev tsan [regex]`                                                                                                                                                                                                     |
+| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan             | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_gitignore`, `fuzz_git_index`, `fuzz_position`, `fuzz_repo_files`, `fuzz_download`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |
+| `trace`    | clang `-ftime-trace`, one JSON per object                   | `bin/dev build-times --trace`                                                                                                                                                                                              |
+| `bench`    | Release with frame pointers, `graph_lite_bench`             | `bin/dev bench`                                                                                                                                                                                                            |
+| `release`  | what ships                                                  | `bin/dev build release`                                                                                                                                                                                                    |
 
 `dev-lite` uses `-Og`, not `-O1`: at `-O1` gcc inlines the replaced `operator
 delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`

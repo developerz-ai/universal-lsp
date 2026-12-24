@@ -5,7 +5,7 @@
 //         -DULSP_BUILD_FUZZ=ON -DULSP_SANITIZE=address,undefined
 //   cmake --build build/fuzz --target fuzz_extract
 //   build/fuzz/tests/analysis/fuzz_extract -max_total_time=120 -timeout=10 <corpus-dir>
-// The nightly runs it under ASan + UBSan, -fsanitize=function included: grammar
+// `bin/check --deep` runs it under ASan + UBSan, -fsanitize=function included: grammar
 // scanners get a prototyped `external_scanner_create(void)` (cmake/Grammars.cmake).
 // With a newer libstdc++ than clang supports, add
 // `--gcc-install-dir=<older gcc>` to CMAKE_CXX_FLAGS and CMAKE_EXE_LINKER_FLAGS.

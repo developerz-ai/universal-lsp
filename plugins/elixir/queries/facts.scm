@@ -243,3 +243,34 @@
   target: (identifier) @_s (#eq? @_s "scope")
   (arguments . (string(comment)* . ) . (comment)* . (alias) @route.module)
   (do_block)) @route.prefix
+
+; What is said of a function is an attribute above it, its @spec and @impl between.
+(unary_operator
+  operator: "@"
+  operand: (call
+    target: (identifier) @_a (#any-of? @_a "doc" "typedoc")
+    (arguments . [(string) (sigil)] @doc))) @doc.attribute
+(unary_operator
+  operator: "@"
+  operand: (call
+    target: (identifier) @_a
+    (#any-of? @_a "doc" "typedoc" "spec" "impl" "deprecated" "since" "dialyzer"))) @doc.attribute
+; What is said of a module opens it.
+(call
+  target: (identifier) @_k (#eq? @_k "defmodule")
+  (arguments . (alias) @name)
+  (do_block
+    . (unary_operator
+      operator: "@"
+      operand: (call
+        target: (identifier) @_m (#eq? @_m "moduledoc")
+        (arguments . [(string) (sigil)] @doc))))) @definition.module
+(call
+  target: (identifier) @_k (#eq? @_k "defprotocol")
+  (arguments . (alias) @name)
+  (do_block
+    . (unary_operator
+      operator: "@"
+      operand: (call
+        target: (identifier) @_m (#eq? @_m "moduledoc")
+        (arguments . [(string) (sigil)] @doc))))) @definition.interface

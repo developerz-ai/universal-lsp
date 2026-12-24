@@ -126,7 +126,7 @@ std::pmr::vector<TypeParameter> declared_type_parameters(std::span<const TSNode>
             continue;
         }
         for (const TSNode item : parse::named_children(list)) {
-            if (Text(ts_node_type(item)).starts_with(items)) {
+            if (Text(ts_node_type(item)).starts_with(items) || is(item, "const_parameter")) {
                 names_of(item, declare(around));
             }
         }

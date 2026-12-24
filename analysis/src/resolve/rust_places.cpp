@@ -22,11 +22,21 @@ SymRef RustPaths::Query::ref_of(const RustSpace& space) const {
 }
 
 void RustPaths::Query::depend_on_place(FileId file) {
-    const auto dir = paths_.layout_.module_dir({file, {}});
-    for (std::string_view rest = dir; !rest.empty();) {
-        const auto cut = rest.find('/');
-        trace_->names.insert(ws_.strings.intern(rest.substr(0, cut)));
-        rest = cut == std::string_view::npos ? std::string_view{} : rest.substr(cut + 1);
+    // By every name of its path, and so by a `mod` or a `#[path]` that names it; where one
+    // does from elsewhere, by those of the file that has it.
+    std::vector<FileId> open{file};
+    for (std::size_t i = 0; i < open.size(); ++i) {
+        for (auto rest = paths::without_extension(ws_.files.path(open[i])); !rest.empty();) {
+            const auto cut = rest.find('/');
+            trace_->names.insert(ws_.strings.intern(rest.substr(0, cut)));
+            rest = cut == std::string_view::npos ? std::string_view{} : rest.substr(cut + 1);
+        }
+        for (const auto& declared : paths_.elsewhere(open[i])) {
+            trace_->names.insert(ws_.strings.intern(declared.name));
+            if (std::ranges::find(open, declared.in.file) == open.end()) {
+                open.push_back(declared.in.file);
+            }
+        }
     }
 }
 
@@ -39,10 +49,47 @@ RustFound RustPaths::Query::root(const RustSpace& from) {
     // The root whose `mod`s declare the file. lib.rs and main.rs are two crates: with
     // both declaring it, or none, every root is an answer in doubt.
     depend_on_place(from.file);
-    const auto declaring = paths_.layout_.module_of({from.file, {}}).roots;
+    const auto declaring = paths_.layout_.roots_of(from.file);
     out.doubt = declaring.size() != 1;
-    for (const auto file : out.doubt ? crate->roots : declaring) {
+    for (const auto file : declaring.empty() ? crate->roots : declaring) {
         out.refs.push_back({file, kNone});
+    }
+    return out;
+}
+
+RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view name) {
+    depend_on_place(from.file);
+    const auto roots = paths_.layout_.roots_of(from.file);
+    RustFound out;
+    // Whether a manifest has the crate, and the root file it leads to.
+    const auto declared = [&](std::string_view crate_name) {
+        const auto crate = ws_.cargo.named(ws_.files.path(from.file), roots, crate_name);
+        RustFound found{
+            .refs = {}, .external = crate.known && crate.roots.empty(), .doubt = crate.doubt};
+        for (const auto root : crate.roots) {
+            found.refs.push_back({root, kNone});
+        }
+        for (const auto& path : crate.awaited) { // it may appear later
+            trace_->stems.insert(ws_.strings.intern(paths::stem(path)));
+        }
+        out.add(found);
+        return crate.known;
+    };
+    const auto sid = ws_.strings.find(name);
+    if (declared(name) || !sid) {
+        return out;
+    }
+    // `extern crate a as b;` at the root of a crate names `b` in all of it.
+    for (const auto root : roots) {
+        trace_->names.insert(ws_.strings.intern(rust_uses_of(ws_.files.path(root))));
+        const auto& uses = paths_.uses(root);
+        uses.named.around(*sid, ScopedRows<Sid>::kOpen, [&](const auto& entry) {
+            const auto& use = uses.all[entry.row];
+            if (use.of_crate && use.space.empty() && use.path.front() != name) {
+                declared(use.path.front());
+            }
+            return true;
+        });
     }
     return out;
 }
@@ -58,6 +105,9 @@ std::vector<SymRef> RustPaths::Query::module_at(std::string_view dir,
             out.push_back({file, kNone});
         }
     } else {
+        if (!dir.empty()) { // either file has the directory's name (file_stems), and may come
+            trace_->stems.insert(ws_.strings.intern(paths::basename(dir)));
+        }
         for (const auto& file : {std::string(dir) + ".rs", std::string(dir) + "/mod.rs"}) {
             if (const auto id = ws_.files.find(file)) {
                 out.push_back({*id, kNone});
@@ -91,15 +141,21 @@ RustFound RustPaths::Query::parent(const RustSpace& space) {
     if (paths_.layout_.is_root(space.file)) {
         return out;
     }
-    // The module that declares the file, `mod` by `mod` from each root that does.
     depend_on_place(space.file);
-    const auto own = paths_.layout_.module_of(space);
-    const auto above = std::span(own.path).first(own.path.empty() ? 0 : own.path.size() - 1);
-    for (const auto root : own.roots) {
-        for (const auto& module : paths_.modules_at({root, {}}, above)) {
-            if (const auto ref = ref_of(module);
-                std::ranges::find(out.refs, ref) == out.refs.end()) {
-                out.refs.push_back(ref);
+    const auto add = [&](const RustSpace& module) {
+        if (const auto ref = ref_of(module); std::ranges::find(out.refs, ref) == out.refs.end()) {
+            out.refs.push_back(ref);
+        }
+    };
+    for (const auto& declared : paths_.elsewhere(space.file)) {
+        add(declared.in);
+    }
+    // The module that declares the file, `mod` by `mod` from each root that does.
+    for (const auto& own : paths_.layout_.modules_of(space)) {
+        const auto above = std::span(own.path).first(own.path.empty() ? 0 : own.path.size() - 1);
+        for (const auto root : own.roots) {
+            for (const auto& module : paths_.modules_at({root, {}}, above)) {
+                add(module);
             }
         }
     }

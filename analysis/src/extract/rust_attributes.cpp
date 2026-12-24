@@ -1,14 +1,18 @@
 #include "rust_attributes.hpp"
 
+#include "analysis/extract/rust_macro_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "interner.hpp"
+#include "rust_macro_items.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
+#include <ranges>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -128,55 +132,42 @@ bool applies(const Attribute& attribute, Text source, std::span<const Text> name
     });
 }
 
+/// Calls `fn` for each attribute written before `item`, the nearest first, until it says
+/// true: comments may stand among them.
+template <class Fn>
+bool any_attribute(TSNode item, Fn&& fn) {
+    for (const TSNode before : parse::siblings_before(item) | std::views::reverse) {
+        const auto type = type_of(before);
+        if (type == "attribute_item") {
+            if (fn(before)) {
+                return true;
+            }
+        } else if (!comment(type)) {
+            break;
+        }
+    }
+    return false;
+}
+
 /// `#[cfg]`, or a `#[test]`/`#[bench]` only `cfg(test)` builds.
 bool removes(TSNode attribute_item, Text source) {
     static constexpr std::array names{Text{"cfg"}, Text{"test"}, Text{"bench"}};
     return applies(standalone(attribute_item, source), source, names, 0);
 }
 
-/// The standard macros, which expand to an expression or a statement and write no
-/// item. Any other may write one: `thread_local!` and `include!` do.
-bool standard(Text name) {
-    static constexpr std::array names{Text{"assert"},
-                                      Text{"assert_eq"},
-                                      Text{"assert_ne"},
-                                      Text{"debug"},
-                                      Text{"debug_assert"},
-                                      Text{"debug_assert_eq"},
-                                      Text{"debug_assert_ne"},
-                                      Text{"dbg"},
-                                      Text{"eprint"},
-                                      Text{"eprintln"},
-                                      Text{"error"},
-                                      Text{"format"},
-                                      Text{"info"},
-                                      Text{"panic"},
-                                      Text{"print"},
-                                      Text{"println"},
-                                      Text{"todo"},
-                                      Text{"trace"},
-                                      Text{"unimplemented"},
-                                      Text{"unreachable"},
-                                      Text{"vec"},
-                                      Text{"warn"},
-                                      Text{"write"},
-                                      Text{"writeln"}};
-    return std::ranges::find(names, name) != names.end();
-}
-
 } // namespace
 
+bool rust_exported(TSNode item, std::string_view source) {
+    static constexpr std::array names{Text{"macro_export"}, Text{"macro_use"}};
+    return any_attribute(item, [&](TSNode attribute_item) {
+        return applies(standalone(attribute_item, source), source, names, 0);
+    });
+}
+
 bool rust_conditional(TSNode item, std::string_view source) {
-    for (auto before = ts_node_prev_named_sibling(item); !ts_node_is_null(before);
-         before = ts_node_prev_named_sibling(before)) {
-        const auto type = type_of(before);
-        if (type == "attribute_item") {
-            if (removes(before, source)) {
-                return true;
-            }
-        } else if (!comment(type)) {
-            break;
-        }
+    if (any_attribute(item,
+                      [&](TSNode attribute_item) { return removes(attribute_item, source); })) {
+        return true;
     }
     // `mod a { #![cfg(windows)] ... }`: an inner attribute at the head of its body.
     const auto body = ts_node_child_by_field_name(item, "body", 4);
@@ -192,39 +183,26 @@ bool rust_conditional(TSNode item, std::string_view source) {
     return false;
 }
 
-RustPath rust_relocated(TSNode item, std::string_view source) {
+std::optional<std::string> rust_relocated(TSNode item, std::string_view source) {
     static constexpr std::array names{Text{"path"}};
-    const auto name = parse::node_text(ts_node_child_by_field_name(item, "name", 4), source);
-    // `#[path = "a.rs"]` on `mod a`, spelled plainly: the file of its name.
-    const auto beside = [&](TSNode attribute_item) {
-        const auto attribute = first_named(attribute_item);
-        const auto value = ts_node_child_by_field_name(attribute, "value", 5);
-        if (type_of(value) != "string_literal" || ts_node_named_child_count(value) != 1 ||
-            type_of(ts_node_named_child(value, 0)) != "string_content") {
-            return false;
-        }
-        auto path = parse::node_text(ts_node_named_child(value, 0), source);
-        if (path.starts_with("./")) {
-            path.remove_prefix(2);
-        }
-        return !name.empty() && path.starts_with(name) &&
-               (path.substr(name.size()) == ".rs" || path.substr(name.size()) == "/mod.rs");
+    // `#[path = "a/b.rs"]`, its string without an escape; empty for any other spelling.
+    const auto written = [&](TSNode attribute_item) {
+        const auto value = ts_node_child_by_field_name(first_named(attribute_item), "value", 5);
+        const bool plain = type_of(value) == "string_literal" &&
+                           ts_node_named_child_count(value) == 1 &&
+                           type_of(ts_node_named_child(value, 0)) == "string_content";
+        return plain ? std::string(parse::node_text(ts_node_named_child(value, 0), source))
+                     : std::string{};
     };
-    auto out = RustPath::none;
-    for (auto before = ts_node_prev_named_sibling(item); !ts_node_is_null(before);
-         before = ts_node_prev_named_sibling(before)) {
-        const auto type = type_of(before);
-        if (type == "attribute_item") {
-            const auto attribute = standalone(before, source);
-            if (attribute.path.size() == 1 && attribute.path.front() == "path" && beside(before)) {
-                out = out == RustPath::none ? RustPath::beside : out;
-            } else if (applies(attribute, source, names, 0)) {
-                out = RustPath::elsewhere;
-            }
-        } else if (!comment(type)) {
-            break;
+    std::optional<std::string> out;
+    any_attribute(item, [&](TSNode attribute_item) {
+        const auto attribute = standalone(attribute_item, source);
+        if (applies(attribute, source, names, 0)) {
+            const bool alone = attribute.path.size() == 1 && attribute.path.front() == "path";
+            out = alone && !out ? written(attribute_item) : std::string{}; // two: not known
         }
-    }
+        return false;
+    });
     return out;
 }
 
@@ -244,9 +222,6 @@ std::string rust_restriction(TSNode item, std::string_view source) {
             if (!path.empty()) {
                 break;
             }
-        }
-        if (path.empty() || (path.size() == 1 && path.front() == "crate")) {
-            return {}; // `pub`, `pub(crate)`, `pub(in crate)`
         }
         std::string out;
         for (const auto segment : path) {
@@ -270,22 +245,24 @@ void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view sour
             // value (`{ m!(..) }`) is an expression, and writes none.
             auto around = parse::parent_of(node);
             const auto list = parse::last_named_child(node);
-            const auto next = type_of(ts_node_next_sibling(node));
-            const bool statement = next == ";" || next == "empty_statement" ||
-                                   (type_of(list) == "token_tree" &&
-                                    source.substr(ts_node_start_byte(list), 1) == "{");
             if (type_of(around) == "expression_statement") {
                 around = parse::parent_of(around);
-            } else if (!statement) {
-                around = {};
+            } else if (type_of(list) != "token_tree" ||
+                       source.substr(ts_node_start_byte(list), 1) != "{") {
+                const auto after = parse::siblings_after(node); // `m!(..);`
+                around = !after.empty() && type_of(after.front()) == "empty_statement" ? around
+                                                                                       : TSNode{};
             }
             std::vector<Text> name;
             segments_of(ts_node_child_by_field_name(node, "macro", 5), source, name);
             if (type_of(around) == "block" && !name.empty()) {
-                // A path (`a::m!`) names no standard macro; a bare one may.
-                const bool bare = name.size() == 1 && standard(name.back());
+                // `println!`, `tracing::info!`; any other path (`a::info!`) names its own.
+                const bool known = (name.size() == 1 || rust_macro_crate(name.front())) &&
+                                   rust_known_macro(name.back());
+                // One of the project may write none either, given nothing that declares one.
+                const bool bare = name.size() == 1 && !rust_may_declare(list, source);
                 calls.push_back({{ts_node_start_byte(around), ts_node_end_byte(around)},
-                                 bare ? intern(name.back()) : StrRef{}});
+                                 known || bare ? intern(name.back()) : StrRef{}});
             }
         }
         more = ts_tree_cursor_goto_first_child(cursor.get());

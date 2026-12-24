@@ -70,6 +70,24 @@ TEST(TypesWork, AWideNodeIsReadOncePerChild) {
     }
 }
 
+// The class of the parameter keeps the type each overload gives it. A join of two classes
+// met every shape of both again, against all the others, and spent no step on it.
+TEST(TypesWork, AParameterOfManyTypesMeetsEachOnce) {
+    const auto overloads = [](std::size_t times) {
+        std::string text;
+        for (std::size_t i = 0; i < times; ++i) {
+            text += "function f(a: A" + std::to_string(i) + "): void;\n";
+        }
+        return text + "function f(a) {}\n";
+    };
+    constexpr std::size_t kFew = 500;
+    const auto few = work("typescript", overloads(kFew));
+    const auto many = work("typescript", overloads(4 * kFew));
+    EXPECT_LE(many.solver_steps, 5 * few.solver_steps + 100)
+        << few.solver_steps << " solver steps at " << kFew << " overloads, " << many.solver_steps
+        << " at " << 4 * kFew;
+}
+
 TEST(TypesWork, TypesInTypesCostNoMoreThanTheWalk) {
     // The path of each held all before it: 20,000 of them were 600 MB of names.
     // Below the walk's depth limit nothing more is read (12,000 deep costs what 3,000 does).

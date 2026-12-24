@@ -4,6 +4,7 @@
 #include <charconv>
 #include <limits>
 #include <span>
+#include <system_error>
 
 namespace ulsp::plugin {
 namespace {
@@ -52,6 +53,9 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
         }
         out.qualifier = *q;
     }
+    if (const std::string* q = string_at(*table, "module_qualifier")) {
+        out.module_qualifier = *q;
+    }
     if (const std::string* suffix = string_at(*table, "setter_suffix")) {
         out.setter_suffix = *suffix;
     }
@@ -75,24 +79,6 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
     out.wrappers = strings_at(*table, "wrappers");
     if (const std::string* nv = string_at(*table, "name_visibility")) {
         out.name_visibility = index_of(name_visibility_names, *nv);
-    }
-    return out;
-}
-
-ScopeRules scopes(const Table& root) {
-    ScopeRules out;
-    const Table* table = table_at(root, "scopes");
-    if (table == nullptr) {
-        return out;
-    }
-    out.scope_nodes = strings_at(*table, "scopes");
-    out.reference_nodes = strings_at(*table, "references");
-    for (const Table* def : tables_at(*table, "definitions")) {
-        const std::string* name = string_at(*def, "name");
-        out.definitions.push_back(
-            {.node = *string_at(*def, "node"),
-             .name_field = name == nullptr ? "name" : *name,
-             .kind = enum_of<DefinitionKind>(definition_kind_names, *string_at(*def, "kind"))});
     }
     return out;
 }
@@ -160,6 +146,7 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
         fail_at(source, "receivers.constructions", "has \"any_case_literal\" without \"literal\"",
                 "add \"literal\": any_case_literal only widens which names a literal accepts");
     }
+    out.constructors = strings_at(*table, "constructors");
     if (const std::string* d = string_at(*table, "declarations")) {
         out.declarations = index_of(declaration_order_names, *d);
     }
@@ -184,8 +171,6 @@ ImportRules imports(const Table& root, std::string_view source) {
     if (table == nullptr) {
         return out;
     }
-    out.calls = strings_at(*table, "calls");
-    out.nodes = strings_at(*table, "nodes");
     if (const Tree* w = table->find("wildcard")) {
         out.wildcard = std::get<bool>(w->value);
     }
@@ -208,20 +193,6 @@ CompletionRules completion(const Table& root) {
         out.snippets.push_back({.label = *string_at(*s, "label"),
                                 .body = *string_at(*s, "body"),
                                 .detail = detail == nullptr ? "" : *detail});
-    }
-    return out;
-}
-
-std::vector<StringLiteralRule> string_literals(const Table& root, std::string_view source) {
-    std::vector<StringLiteralRule> out;
-    const auto list = tables_at(root, "string_literals");
-    out.reserve(list.size());
-    for (std::size_t i = 0; i < list.size(); ++i) {
-        out.push_back(
-            {.kind = enum_of<LiteralKind>(literal_kind_names, *string_at(*list[i], "kind")),
-             .calls = strings_at(*list[i], "calls"),
-             .argument =
-                 argument_index(*list[i], "argument", 1, source, item_key("string_literals", i))});
     }
     return out;
 }
@@ -260,11 +231,13 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     out.never = strings_at(table, "never");
     out.returns_receiver = strings_at(table, "returns_receiver");
     out.rebinds_self = strings_at(table, "rebinds_self");
+    out.library_self = strings_at(table, "library_self");
     out.implicit_parameters = strings_at(table, "implicit_parameters");
     out.static_receivers = flag_at(table, "static_receivers");
     out.bare_members = flag_at(table, "bare_members");
     out.self_name = text_at(table, "self_name");
     out.properties_apart = flag_at(table, "properties_apart");
+    out.doc_types = flag_at(table, "doc_types");
     for (const Table* a : tables_at(table, "attributes")) {
         out.attributes.push_back({.call = text_at(*a, "call"),
                                   .prefix = text_at(*a, "prefix"),
@@ -370,21 +343,13 @@ TypeRuleTables types(const Table& table, std::string_view source) {
 Rules compile_rules(const Table& root, std::string_view source) {
     Rules rules;
     rules.extraction = extraction(root, source);
-    rules.scopes = scopes(root);
     rules.imports = imports(root, source);
     rules.receivers = receivers(root, source);
-    if (const Table* t = table_at(root, "test_markers")) {
-        rules.test_markers = {.files = strings_at(*t, "files"),
-                              .calls = strings_at(*t, "calls"),
-                              .function_prefixes = strings_at(*t, "function_prefixes"),
-                              .annotations = strings_at(*t, "annotations")};
-    }
     if (const Table* t = table_at(root, "entrypoints")) {
         rules.entrypoints = {.files = strings_at(*t, "files"),
                              .functions = strings_at(*t, "functions")};
     }
     rules.completion = completion(root);
-    rules.string_literals = string_literals(root, source);
     if (const Table* t = table_at(root, "types")) {
         rules.types = types(*t, source);
     }

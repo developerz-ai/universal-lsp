@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <limits>
 #include <numeric>
 #include <string>
@@ -47,6 +48,15 @@ std::uint16_t TypeStore::place(Sym nesting) {
     }
     places_.push_back(nesting);
     return static_cast<std::uint16_t>(places_.size());
+}
+
+std::uint32_t TypeStore::declared_at(Sym sym) const {
+    std::uint32_t at = kNoId;
+    if (is_scoped(sym)) { // its key starts with the number
+        const auto key = name(sym);
+        std::from_chars(key.data(), key.data() + key.size(), at);
+    }
+    return at;
 }
 
 std::string_view TypeStore::display_name(Sym sym) const {

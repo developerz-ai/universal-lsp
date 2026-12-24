@@ -1,7 +1,7 @@
 /**
  * Certain-edge precision for `bin/qa scip`: of the graph edges ulsp calls certain
- * (`ulsp export --jsonl`, `"certain":true`), the share SCIP confirms. This is the
- * plan's >= 0.95 target (101 slices 10 and 18). Go-to-definition scores cannot stand in
+ * (`ulsp export --jsonl`, `"certain":true`), the share SCIP confirms. The plan's target is
+ * >= 0.95 (101 slices 10 and 18). Go-to-definition scores cannot stand in
  * for it: that request falls back to same-name guesses when the graph has no edge.
  *
  * An edge A -> B is right when the source of A (its lines; the whole file for a file
@@ -18,10 +18,19 @@
  * recorded something else on: it read the line and left that name out, which proves
  * nothing either way. Listed for a reader, and still counted wrong.
  *
+ * `opinion`, for an index of scip-clang alone, leaves out the edges SCIP says nothing of,
+ * `silent` and `unseen`: they are not judged there, which is not to say right. It is what is
+ * left of `adjusted`: its right edges against those SCIP has another symbol for. How many
+ * go without an opinion is gated beside it (scip-score.ts), or an engine wrong only where
+ * SCIP is silent, as with rack's 18, would pass; read some now and then (scip-sample.ts).
+ *
  * For C++ `adjusted` also leaves out the edges whose source was not compiled (`unseen`,
- * scip-cxx.ts), which `raw` counts wrong, and reports their number. Pure.
+ * scip-cxx.ts), which `raw` counts wrong, and reports their number. `outsideMacros` is
+ * `raw` without the edges whose name is in the source only in the text of a `#define`, C
+ * and C++ alone, `macroConfirmed` and `macroBody`: SCIP records what is in the text of a
+ * macro where that is expanded, so mostly nothing for one that is never used. Pure.
  */
-import { type CxxEdge, CxxRules, isCxx } from './scip-cxx.ts';
+import { type CxxEdge, CxxRules, isCxx, withoutArguments } from './scip-cxx.ts';
 import { symbolKind } from './scip-score.ts';
 import {
   type Graph,
@@ -194,10 +203,18 @@ export interface EdgeScores {
   certain: {
     raw: EdgeScore;
     adjusted: EdgeScore;
+    /** `raw` without the edges in the text of a macro, confirmed or not. */
+    outsideMacros: EdgeScore;
+    /** C++: `adjusted` without the `silent` edges. Null for every other indexer. */
+    opinion: EdgeScore | null;
     /** Edges each rule moved from wrong to right. */
     adjustments: Record<Adjustment, number>;
     /** Wrong in raw, not judged in adjusted: C++ in an #if branch SCIP never saw. */
     unseen: number;
+    /** Wrong in both: every use is in the text of a macro, and SCIP does not confirm it. */
+    macroBody: number;
+    /** Right in both: every use is in the text of a macro, and SCIP confirms it. */
+    macroConfirmed: number;
     /** Wrong in both: SCIP mentions the target's name nowhere in the source. */
     silent: number;
     /** Of `silent`: the name is in the source, and SCIP recorded something else on its line. */
@@ -213,6 +230,17 @@ export interface WrongEdge {
   cause: string;
   example: string;
 }
+/** A certain edge SCIP does not confirm, with what a reader needs to judge it. */
+export interface Unconfirmed extends WrongEdge {
+  /** `a.cc:3 f -calls-> function g b.h:7`: the same for the same edge in any run. */
+  id: string;
+  /** SCIP never mentions the target's name in the source. */
+  silent: boolean;
+  /** Every use of the name is in the text of a `#define`. */
+  macroText: boolean;
+  /** The lines of the source that name the target, and the line it is defined on. */
+  text: string[];
+}
 
 const scoreOf = (right: number, judged: number): EdgeScore => ({
   judged,
@@ -221,7 +249,12 @@ const scoreOf = (right: number, judged: number): EdgeScore => ({
 });
 
 /** What SCIP says the target's name means in the source, for a wrong edge. */
-function wrongEdge(scip: ScipText, e: GraphEdge, from: GraphNode, to: GraphNode): WrongEdge {
+function wrongEdge(
+  scip: ScipText,
+  e: GraphEdge,
+  from: GraphNode,
+  to: GraphNode,
+): WrongEdge & { silent: boolean } {
   // The source's own definition (`def call` for a call to another `call`) and a write of
   // the target say nothing about what the name means where the edge was read.
   const own = new Set([...scip.symbolsOf(from), ...scip.symbolsOf(to)]);
@@ -238,6 +271,7 @@ function wrongEdge(scip: ScipText, e: GraphEdge, from: GraphNode, to: GraphNode)
   const at = `${from.path}:${seen ? seen.line + 1 : Math.max(from.line, 1)}`;
   const text = seen ? (scip.lines(seen.path)[seen.line] ?? '').trim().slice(0, 80) : '';
   return {
+    silent: !seen,
     cause: `${e.kind}/${e.provenance} to a ${to.kind}; ${means}`,
     example:
       `${at} ${from.name || '(file)'} -> ${to.name} ${to.path}:${to.line}` +
@@ -245,11 +279,28 @@ function wrongEdge(scip: ScipText, e: GraphEdge, from: GraphNode, to: GraphNode)
   };
 }
 
+/** Up to two lines of `from` that name the target, and the target's own. */
+function linesOf(scip: ScipText, from: GraphNode, to: GraphNode, name: string): string[] {
+  const at = (path: string, line: number) =>
+    `${path}:${line} | ${(scip.lines(path)[line - 1] ?? '').trim().slice(0, 120)}`;
+  const word = new RegExp(`(?<![\\w~])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`);
+  const [first, end] =
+    from.kind === 'file' ? [1, scip.lines(from.path).length] : [from.line, from.end_line];
+  const uses: string[] = [];
+  for (let line = first; line <= end && uses.length < 2; line++)
+    if (
+      word.test(scip.lines(from.path)[line - 1] ?? '') &&
+      !(from.path === to.path && line === to.line)
+    )
+      uses.push(at(from.path, line));
+  return [...uses, `target ${at(to.path, to.line)}`];
+}
+
 /** Score every reference edge between two indexed documents, and describe the wrong ones. */
 export function scoreEdges(
   graph: Graph,
   scip: ScipText,
-): { scores: EdgeScores; wrong: WrongEdge[]; noAnswer: WrongEdge[] } {
+): { scores: EdgeScores; wrong: Unconfirmed[]; noAnswer: WrongEdge[] } {
   const adjustments: Record<Adjustment, number> = {
     constructor: 0,
     module_function: 0,
@@ -259,10 +310,12 @@ export function scoreEdges(
     using: 0,
     impl: 0,
   };
-  const wrong: WrongEdge[] = [];
+  const wrong: Unconfirmed[] = [];
   const noAnswer: WrongEdge[] = [];
   const cxx = new CxxRules(graph.nodes.values(), scip);
-  let [judged, right, unseen, silent, unjudged, guesses, guessed] = [0, 0, 0, 0, 0, 0, 0];
+  let [judged, right, unseen, macroBody, macroConfirmed] = [0, 0, 0, 0, 0];
+  let clang = false;
+  let [silent, unjudged, guesses, guessed] = [0, 0, 0, 0];
   for (const e of graph.edges) {
     const from = graph.nodes.get(e.from);
     const to = graph.nodes.get(e.to);
@@ -281,16 +334,20 @@ export function scoreEdges(
       continue;
     }
     judged++;
+    clang ||= isCxx(target);
+    const name = shortName(withoutArguments(to.name));
+    const one: Judged = { edge: e, from, to, name, target, refs, scip, cxx };
     if (hit) {
       right++;
+      if (isCxx(target) && cxx.macroBody(one)) macroConfirmed++;
       continue;
     }
-    const name = shortName(to.name.replace(/<.*/, ''));
-    const one: Judged = { edge: e, from, to, name, target, refs, scip, cxx };
     if (isCxx(target) && cxx.unseen(one)) {
       unseen++;
       continue;
     }
+    const macroText = isCxx(target) && cxx.macroBody(one);
+    if (macroText) macroBody++;
     const rule = (Object.keys(ADJUSTMENTS) as Adjustment[]).find((k) =>
       ADJUSTMENTS[k].accepts(one),
     );
@@ -298,8 +355,13 @@ export function scoreEdges(
       adjustments[rule]++;
       continue;
     }
-    const w = wrongEdge(scip, e, from, to);
-    if (w.cause.endsWith('(silent)')) {
+    const w = {
+      ...wrongEdge(scip, e, from, to),
+      id: `${from.path}:${from.line} ${from.name} -${e.kind}-> ${to.kind} ${to.name} ${to.path}:${to.line}`,
+      macroText,
+      text: linesOf(scip, from, to, name),
+    };
+    if (w.silent) {
       silent++;
       const at = noAnswerAt(scip, from, shortName(to.name));
       if (at) noAnswer.push({ cause: `${to.name} ${to.path}:${to.line}`, example: at });
@@ -312,8 +374,12 @@ export function scoreEdges(
       certain: {
         raw: scoreOf(right, judged),
         adjusted: scoreOf(right + moved, judged - unseen),
+        outsideMacros: scoreOf(right - macroConfirmed, judged - macroBody - macroConfirmed),
+        opinion: clang ? scoreOf(right + moved, judged - unseen - silent) : null,
         adjustments,
         unseen,
+        macroBody,
+        macroConfirmed,
         silent,
         noAnswer: noAnswer.length,
         unjudged,

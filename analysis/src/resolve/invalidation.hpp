@@ -8,6 +8,7 @@
 #include "records.hpp"
 
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,14 +32,24 @@ struct FileSurface {
 
 FileSurface surface_of(Workspace& ws, const FileRecord& record);
 
-/// The files to resolve again now that `id`'s record replaced `before`.
-/// `existed`: the path had been seen, if only as another version.
-void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, bool existed,
+/// The files to resolve again now that `id`'s record replaced `before`, but for those of
+/// dependents_of_paths().
+void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
                           FlatSet<FileId>& dirty);
+
+/// The files to resolve again now that a file came to or went from each of `paths`: those
+/// with an import that resolves otherwise for it, and whoever looks through one of them.
+/// A stem alone says little: every file of a monorepo imports something of a `src`. All the
+/// paths of a batch at once: the imports of each file that waits are resolved for it once.
+void dependents_of_paths(Workspace& ws, std::span<const std::string> paths, FlatSet<FileId>& dirty);
 
 /// Every file whose translation unit `id` is part of, `id` left out, and the
 /// files an #include of its name could now reach it from.
 void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
+
+/// Whoever asked by a name `entry` answers to: its own, the whole one, and for a
+/// namespace declared as `A.B` its last part.
+void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty);
 
 /// Whoever asked whether a namespace `facts` names in a C# `global using` is in
 /// scope (csharp_in_scope): those answers change when the file goes.

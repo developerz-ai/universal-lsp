@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -35,6 +36,17 @@ inline std::string slurp(const fs::path& file) {
 inline void spit(const fs::path& file, const std::string& text) {
     fs::create_directories(file.parent_path());
     std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+}
+
+/// Makes every file below `dir` an hour old, as those of a checkout are. A file changed in
+/// the seconds before it is indexed is one whose stat proves nothing (FileTable).
+inline void age(const fs::path& dir) {
+    const auto then = fs::file_time_type::clock::now() - std::chrono::hours{1};
+    for (const auto& entry : fs::recursive_directory_iterator(dir)) {
+        if (entry.is_regular_file()) {
+            fs::last_write_time(entry.path(), then);
+        }
+    }
 }
 
 class IndexFixture : public testing::Test {
@@ -94,13 +106,14 @@ protected:
     static std::string symbols(const indexer::IndexSnapshot& snap) {
         std::vector<std::string> lines;
         const auto& t = snap.symbols();
+        analysis::index::DocReader docs(t);
         for (analysis::index::Row r = 0; r < t.size(); ++r) {
             if (!t.live(r)) {
                 continue;
             }
             lines.push_back(std::string(t.path(r)) + ":" + std::to_string(t.start_line[r] + 1) +
                             " " + std::string(t.qualified_name(r)) + " " +
-                            indexer::symbol_handle(snap, r) + " doc=" + std::string(t.doc_head(r)));
+                            indexer::symbol_handle(snap, r) + " doc=" + std::string(docs.of(r)));
         }
         std::sort(lines.begin(), lines.end());
         std::string out;

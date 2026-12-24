@@ -1,15 +1,17 @@
 // The host thread and the work it does: load, unload, demand and background
-// indexing. What a client's thread calls is host_requests.cpp and host_state.cpp.
+// indexing. What it tells others is host_publish.cpp; what a client's thread
+// calls is host_requests.cpp and host_state.cpp.
 #include "engine/session/workspace_host.hpp"
 
 #include "engine/core/heap.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/crash/crash.hpp"
-#include "engine/session/memory_budget.hpp"
 #include "engine/watch/watcher.hpp"
 #include "session/host_impl.hpp"
 
 #include <algorithm>
 #include <exception>
+#include <iterator>
 #include <utility>
 
 namespace ulsp::session {
@@ -42,8 +44,8 @@ WorkspaceHost::WorkspaceHost(fs::path root, HostOptions options)
                  [this]() -> const analysis::parse::LanguageRegistry& {
                      return session::languages(options_);
                  }) {
-    status_.root = root_.string();
-    status_.cache_dir = cache_dir_.string();
+    status_.root = core::path_text(root_);
+    status_.cache_dir = core::path_text(cache_dir_);
     touch();
 }
 
@@ -80,12 +82,20 @@ void WorkspaceHost::log(core::LogLevel level, const std::string& message,
     }
 }
 
-WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot) {
+void WorkspaceHost::catch_up(const Looked& looked) {
+    doing("reading what changed on disk");
+    loaded_->index->catch_up();
+    publish_status();
+    looked->store(true); // after it: whoever sees this set sees that count too
+}
+
+WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot,
+                                                     const Looked& looked) {
     ensure_loaded();
     background_failed_ = false; // a request retries what the background gave up on
     if (first) {
         follow_lockfile();
-        loaded_->index->catch_up();
+        catch_up(looked);
     }
     auto& index = *loaded_->index;
     const auto is_bulk = [&] { return index.pending().size() > options_.integrate_all_below; };
@@ -107,9 +117,6 @@ WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot) 
         return {nullptr, !slot_ && is_bulk()};
     }
     slot_.reset();
-    if (loaded_->role() == CacheRole::writer) {
-        index.maybe_checkpoint(); // the cadence, not per settle
-    }
     publish_status();
     return {index.snapshot(), false};
 }
@@ -176,6 +183,7 @@ void WorkspaceHost::open_index() {
     loaded_->languages = languages_.current();
     o.registry = loaded_->languages;
     o.pool = loaded_->pool.get();
+    o.bulk_pool = loaded_->bulk_pool.get();
     o.clock = options_.clock;
     o.log = options_.log;
     o.watcher = options_.watcher ? options_.watcher : [](const fs::path& root) {
@@ -183,6 +191,7 @@ void WorkspaceHost::open_index() {
     };
     o.git_env = options_.git_env;
     o.extract_fault = options_.extract_fault;
+    o.checkpoint_fault = options_.checkpoint_fault;
     o.cache_dir = cache_dir_;
     o.cache_env = options_.cache_env;
     o.write_cache = loaded_->lock->held();
@@ -192,6 +201,16 @@ void WorkspaceHost::open_index() {
     loaded_->index = std::make_unique<indexer::WorkspaceIndex>(root_, std::move(o));
     loaded_->index->reconcile();
     loaded_->index->load_answers();
+    if (loaded_->index->load_report().source == indexer::LoadReport::Source::base) {
+        // Before the first snapshot is published: a request cut short answers from that
+        // one, and this checkout never had the files only the other one has.
+        loaded_->index->drop_gone();
+    }
+    if (loaded_->role() == CacheRole::writer) {
+        // Now, and not when a save waits for it. A reader opens each checkpoint of the
+        // writer anew: it goes live only if it has something to integrate itself.
+        loaded_->index->prepare_live();
+    }
     for (const std::string& path : interactive_) {
         loaded_->index->set_interactive(path, true);
     }
@@ -208,12 +227,15 @@ void WorkspaceHost::ensure_loaded() {
         throw core::Cancelled("session::WorkspaceHost", "the workspace is closing",
                               "expected when its process or daemon shuts down");
     }
+    doing("loading the workspace");
     try {
         cache::ensure_private_dir(cache_dir_);
         auto loaded = std::make_unique<Loaded>();
-        loaded->pool = std::make_unique<core::BackgroundPool>(
-            options_.threads != 0 ? options_.threads : core::default_thread_count(),
-            core::Priority::background);
+        const std::size_t threads =
+            options_.threads != 0 ? options_.threads : core::default_thread_count();
+        loaded->bulk_pool =
+            std::make_unique<core::BackgroundPool>(threads, core::Priority::background);
+        loaded->pool = std::make_unique<core::BackgroundPool>(threads);
         loaded->lock = std::make_unique<CacheWriterLock>(cache_dir_);
         loaded->lock->try_acquire();
         loaded->watch = std::make_unique<CheckpointWatch>(cache_dir_);
@@ -221,9 +243,11 @@ void WorkspaceHost::ensure_loaded() {
         open_index();
         log(core::LogLevel::info, "loaded as the cache " + std::string(to_string(loaded_->role())));
         publish_status();
+        load_failed_.store(false);
     } catch (const std::exception& e) {
         loaded_.reset(); // never half-loaded: `loaded_` promises an index
         publish_status(e.what());
+        load_failed_.store(true);
         throw;
     }
 }
@@ -305,12 +329,13 @@ const std::vector<std::string>& WorkspaceHost::live_paths() {
     return loaded_->live;
 }
 
-indexer::SnapshotPtr WorkspaceHost::demand(const Demand& demand, const std::stop_token& stop) {
+indexer::SnapshotPtr WorkspaceHost::demand(const Demand& demand, const std::stop_token& stop,
+                                           const Looked& looked) {
     ensure_loaded();
     background_failed_ = false; // a request retries what the background gave up on
     follow_lockfile();
     auto& index = *loaded_->index;
-    index.catch_up();
+    catch_up(looked);
     for (;;) {
         const std::uint64_t discards = index.discards();
         auto snapshot = integrate_for(demand, stop);
@@ -332,6 +357,7 @@ indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
         publish_status();
         return index.snapshot();
     }
+    index.drop_gone();
     if (demand.empty()) {
         publish_status();
         return index.snapshot();
@@ -375,9 +401,14 @@ bool WorkspaceHost::background_step() {
     try {
         follow_lockfile();
         auto& index = *loaded_->index;
+        doing("reading what changed on disk");
         index.pump_events(0ms);
-        if (watch_health() != status().watch) {
-            publish_status(); // lost events or a new skip change no file: still news
+        // Lost events or a new skip change no file: still news.
+        if (const auto now = status(); watch_health() != now.watch || !index.pending().empty() ||
+                                       index.pending().size() != now.files_pending) {
+            publish_status(); // with files pending also what the next step works on
+        } else {
+            doing({});
         }
         if (loaded_->role() == CacheRole::reader) {
             const bool takeover = loaded_->lock->try_acquire();
@@ -428,7 +459,7 @@ bool WorkspaceHost::background_step() {
             return true;
         }
         slot_.reset();
-        if (index.maybe_checkpoint()) {
+        if (index.tend_checkpoint()) { // when no request waits, and none waits for it
             publish_status();
         }
     } catch (const core::Cancelled&) {
@@ -441,48 +472,6 @@ bool WorkspaceHost::background_step() {
         publish_status(e.what());
     }
     return false;
-}
-
-WatchHealth WorkspaceHost::watch_health() const {
-    return watch_health_of(loaded_ && loaded_->index ? loaded_->index->workspace() : nullptr);
-}
-
-void WorkspaceHost::publish_status(std::string problem) {
-    HostStatus next;
-    indexer::SnapshotPtr snap;
-    if (loaded_ && loaded_->index) {
-        const auto& index = *loaded_->index;
-        snap = index.snapshot();
-        next.files_done = snap->files().size();
-        next.files_pending = snap->status().pending;
-        next.epoch = index.epoch();
-        next.complete = index.complete();
-        next.role = loaded_->role();
-        next.reloads = loaded_->reloads;
-        memory_.store(estimate_bytes(*snap));
-        state_.store(next.complete ? HostState::warm : HostState::indexing);
-        try {
-            changes_.record(snap);
-        } catch (const core::Error& e) {
-            // The history restarted there. Nothing else here may throw: this runs
-            // on the host thread, also to report another failure.
-            log(core::LogLevel::warn, std::string("change history restarted: ") + e.what());
-        }
-    }
-    next.watch = watch_health();
-    if (next.watch.degraded && next.watch.reason != logged_watch_reason_) {
-        logged_watch_reason_ = next.watch.reason;
-        log(core::LogLevel::warn,
-            "file watching is degraded, the index may lag the disk: " + next.watch.reason);
-    }
-    const std::scoped_lock lock(status_mutex_);
-    next.root = status_.root;
-    next.cache_dir = status_.cache_dir;
-    next.problem = std::move(problem);
-    status_ = std::move(next);
-    if (snap) {
-        latest_ = std::move(snap);
-    }
 }
 
 } // namespace ulsp::session

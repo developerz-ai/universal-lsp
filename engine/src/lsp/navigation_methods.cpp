@@ -3,18 +3,18 @@
 #include "engine/index/reference_sites.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/patterns.hpp"
 #include "lsp/type_imports.hpp"
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <set>
 
 namespace ulsp::lsp::detail {
 namespace {
 
-using analysis::extract::DefKind;
 using analysis::graph::EdgeKind;
-using analysis::graph::NodeKind;
 
 std::optional<Cursor> request_cursor(const rpc::RequestContext& context, const ViewPtr& view,
                                      text::PositionEncoding encoding) {
@@ -40,16 +40,8 @@ rpc::MutVal definition(Service& service, rpc::RequestContext& context, const Vie
     if (!cursor) {
         return context.out().null();
     }
-    if (const auto local =
-            python_local_definition(*view, view->facts(context.stop()), *cursor, context.stop())) {
-        rpc::MutDoc& out = context.out();
-        auto result = out.array();
-        out.push(result, location_json(out, view->uri(), view->locator(), local->begin, local->end,
-                                       service.encoding()));
-        return result;
-    }
     Places places(service);
-    auto symbols = resolve(service, view, *cursor, context.stop());
+    auto symbols = goes_to(service, view, *cursor, context.stop());
     for (std::size_t i = 0, found = symbols.size(); i < found; ++i) {
         for (Symbol& twin : twins(service, symbols[i], context.stop())) {
             symbols.push_back(std::move(twin));
@@ -104,10 +96,9 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         if (imported && !jvm_short_type && !local_alias) {
             break;
         }
-        const DefKind kind = facts.defs.kind[d];
         if (facts.str(facts.defs.name[d]) != type ||
             ((type != path || local_alias) && facts.str(facts.defs.qualified_name[d]) != path) ||
-            (kind != DefKind::class_ && kind != DefKind::interface && kind != DefKind::type)) {
+            !analysis::extract::names_type(facts.defs.kind[d])) {
             continue;
         }
         if (jvm_short_type) {
@@ -145,7 +136,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         };
         const auto keep = [&](Row row) {
             const auto& table = ctx.snap->symbols();
-            if (!type_kind(table.kind[row]) ||
+            if (!analysis::graph::names_type(table.kind[row]) ||
                 (type != path && table.qualified_name(row) != path)) {
                 return true;
             }
@@ -204,19 +195,47 @@ rpc::MutVal find_references(Service& service, rpc::RequestContext& context, cons
     const bool declaration = ctx.present() && ctx.field("includeDeclaration").present() &&
                              ctx.require("includeDeclaration").as_bool();
     Places places(service);
-    rpc::MutDoc& out = context.out();
-    rpc::MutVal list = out.array();
+    std::vector<Site> sites;
     for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
         context.throw_if_cancelled();
-        for (const Site& site : references(service, places, symbol, declaration, context.stop())) {
-            out.push(list, location_json(out, site.text.uri, *site.text.locator, site.span.begin,
-                                         site.span.end, service.encoding()));
-        }
+        std::ranges::move(references(service, places, symbol, declaration, context.stop()),
+                          std::back_inserter(sites));
+        std::ranges::move(uses_by_other_names(places, symbol), std::back_inserter(sites));
         if (symbol.certain) {
             break; // a proven target answers alone; guesses answer together
         }
     }
+    unique_sites(sites); // two guesses share the uses that may mean either
+    rpc::MutDoc& out = context.out();
+    rpc::MutVal list = out.array();
+    for (const Site& site : sites) {
+        out.push(list, location_json(out, site.text.uri, *site.text.locator, site.span.begin,
+                                     site.span.end, service.encoding()));
+    }
     return list;
+}
+
+/// `this.store`, `self.store`: a member of the instance the method runs on.
+bool on_itself(const FileFacts& facts, std::uint32_t ref) {
+    const auto receiver = facts.str(facts.refs.receiver[ref]);
+    return receiver == "this" || receiver == "self" || receiver == "$this";
+}
+
+/// The definition in the class around it that a member of the instance itself is, or kNone.
+std::uint32_t own_property(const FileFacts& facts, const Cursor& cursor) {
+    if (cursor.kind != Cursor::Kind::reference || !on_itself(facts, cursor.index)) {
+        return kNone;
+    }
+    std::uint32_t nearest = kNone; // of the names a class in a class has twice, the inner one's
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const auto owner = facts.defs.parent[d];
+        if (owner != kNone && facts.str(facts.defs.name[d]) == cursor.name &&
+            within(facts, cursor.enclosing, owner) &&
+            (nearest == kNone || owner > facts.defs.parent[nearest])) {
+            nearest = d;
+        }
+    }
+    return nearest;
 }
 
 rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
@@ -224,8 +243,7 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
     if (!cursor) {
         return context.out().null();
     }
-    // Same-name occurrences in this document: definitions and writes are
-    // Write (3), every other use Read (2).
+    // Definitions and writes are Write (3), every other use Read (2).
     const FileFacts& facts = view->facts(context.stop());
     rpc::MutDoc& out = context.out();
     rpc::MutVal list = out.array();
@@ -236,9 +254,47 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
         out.set(item, "kind", out.integer(kind));
         out.push(list, item);
     };
+    const auto* names = view->names(context.stop());
+    if (const auto* tag = names == nullptr ? nullptr : names->member_at(cursor->begin)) {
+        for (const auto& member : names->members()) {
+            if (member.name == tag->name && member.of == tag->of) {
+                add({member.position, member.end()}, 2);
+            }
+        }
+        return list; // no variable of its name is meant
+    }
+    auto local = local_at(view, facts, cursor->begin, context.stop());
+    if (!local) { // `this.store` of a parameter that is a property
+        const auto property = own_property(facts, *cursor);
+        local = property == kNone
+                    ? std::nullopt
+                    : local_at(view, facts, facts.defs.name_range[property].bytes.begin,
+                               context.stop());
+    }
+    if (local) {
+        for (const auto* use : local->uses()) {
+            add({use->position, use->end()}, use->write ? 3 : 2);
+        }
+        // A property that a parameter declares: `this.store` is one too.
+        const auto owner = local->shared ? facts.defs.parent[local->def] : kNone;
+        for (std::uint32_t r = 0; owner != kNone && r < facts.refs.size(); ++r) {
+            if (facts.str(facts.refs.name[r]) == cursor->name &&
+                within(facts, facts.refs.enclosing[r], owner) && on_itself(facts, r)) {
+                add(identifier_in(view->text(), facts.refs.range[r].bytes, cursor->name),
+                    facts.refs.context[r] == analysis::extract::RefContext::write ? 3 : 2);
+            }
+        }
+        return list;
+    }
+    // Else the name's occurrences in this document, but those of a local of the name.
+    const auto another = [&](std::uint32_t at) {
+        const auto other = local_at(view, facts, at, context.stop());
+        return other && !other->shared;
+    };
     std::set<std::uint32_t> seen;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         if (facts.str(facts.defs.name[d]) == cursor->name &&
+            !another(facts.defs.name_range[d].bytes.begin) &&
             seen.insert(facts.defs.name_range[d].bytes.begin).second) {
             add(facts.defs.name_range[d].bytes, 3);
         }
@@ -248,7 +304,7 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
             continue;
         }
         const auto span = identifier_in(view->text(), facts.refs.range[r].bytes, cursor->name);
-        if (seen.insert(span.begin).second) {
+        if (!another(span.begin) && seen.insert(span.begin).second) {
             add(span, facts.refs.context[r] == analysis::extract::RefContext::write ? 3 : 2);
         }
     }

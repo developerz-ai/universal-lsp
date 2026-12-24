@@ -70,6 +70,32 @@ describe('selectTargets', () => {
       });
   });
 
+  it('reads a name generator that the suite defines as a function', () => {
+    const named = (body: string) =>
+      suite(
+        'engine_named_test',
+        `TEST_P(Named, Runs) {}\nstd::string spelled(const testing::TestParamInfo<P>& run) {\n${body}\n}\n` +
+          'INSTANTIATE_TEST_SUITE_P(X, Named, testing::Combine(testing::Values("c"), testing::Values(1U)),\n' +
+          '    spelled);\n',
+      );
+    expect(testNames(named('    return std::get<0>(run.param) + "_1";'), params)).toEqual([
+      'engine_named_test.X/Named.Runs/c_1',
+    ]);
+    // More than a return is C++, not read here.
+    expect(testNames(named('    if (x) return "a";\n    return "b";'), params)).toBeNull();
+  });
+
+  it('reads the names of a list that a function of the suite returns', () => {
+    const listed = suite(
+      'engine_table_test',
+      'const std::vector<Case>& cases() {\n    static const std::vector<Case> kCases{\n' +
+        '        {"TypeScript", "a.ts"}};\n    return kCases;\n}\nTEST_P(Table, Runs) {}\n' +
+        'INSTANTIATE_TEST_SUITE_P(X, Table, testing::ValuesIn(cases()), name);\n',
+    );
+    expect(testNames(listed, params)).toContain('engine_table_test.X/Table.Runs/TypeScript');
+    expect(pick('private_dir', [...all, listed])).toEqual(targets(DIR));
+  });
+
   it('always builds a suite whose names only the binary knows', () => {
     const opaque = suite(
       'engine_odd_test',

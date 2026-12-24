@@ -13,7 +13,7 @@
     name: (atom) @name)) @definition.function
 
 (record_decl
-  name: (atom) @name) @definition.type
+  name: (atom) @name) @definition.struct
 
 (record_decl
   fields: (record_field

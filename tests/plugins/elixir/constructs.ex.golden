@@ -40,14 +40,14 @@ L137 macrocallback expand
 
 ## facts
 language elixir
-def module Shop.Shape @2:1-12:4 name@2:11-2:21 sig="defmodule Shop.Shape do"
+def module Shop.Shape @2:1-12:4 name@2:11-2:21 sig="defmodule Shop.Shape do" doc="\"A shape.\""
   def function Shop.Shape.area @4:3-4:33 name@4:13-4:17 sig="@callback area(t()) :: float()"
   def function Shop.Shape.name @5:3-5:33 name@5:13-5:17 sig="@callback name() :: String.t()"
   def type Shop.Shape.t @7:3-7:58 name@7:9-7:10 sig="@type t :: %__MODULE__{side: float(), name: String.t()}"
   def type Shop.Shape.internal @8:3-8:32 name@8:10-8:18 sig="@typep internal :: {:ok, t()}"
   def type Shop.Shape.token @9:3-9:31 name@9:11-9:16 sig="@opaque token :: reference()"
 def interface Shop.Area @14:1-19:4 name@14:13-14:22 sig="defprotocol Shop.Area do"
-  def function Shop.Area.area @17:3-17:18 name@17:7-17:11 sig="def area(shape)"
+  def function Shop.Area.area @17:3-17:18 name@17:7-17:11 sig="def area(shape)" doc="\"The area of a shape.\""
   def function Shop.Area.scale @18:3-18:27 name@18:7-18:12 sig="def scale(shape, factor)"
 def function Shop.Area.Shop.Shape.area @22:3-22:43 name@22:7-22:11 sig="def area(%{side: side}), do: side * side"
 def function Shop.Area.Shop.Shape.scale @23:3-23:69 name@23:7-23:12 sig="def scale(shape, factor), do: %{shape | side: shape.side * f..."
@@ -127,6 +127,5 @@ constructs.ex:Shop.Store.load -calls[name_unique]-> constructs.ex:Shop.Macros.un
 constructs.ex:Shop.Store.load -calls[resolved]-> constructs.ex:Shop.Store.fetch
 constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Error
 constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Store.Entry
-constructs.ex:Shop.Store.names -reads_candidate[heuristic of 2]-> constructs.ex:Shop.Store.names
-constructs.ex:Shop.Store.names -reads_candidate[heuristic of 2]-> constructs.ex:Shop.Store.names
+constructs.ex:Shop.Store.names -reads[resolved]-> constructs.ex:Shop.Store.names
 constructs.ex:Shop.Store.total -calls[resolved]-> constructs.ex:Shop.Area.area

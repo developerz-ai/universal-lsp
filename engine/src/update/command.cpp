@@ -1,5 +1,6 @@
 #include "engine/update/command.hpp"
 
+#include "engine/core/stdio.hpp"
 #include "engine/update/install_location.hpp"
 #include "engine/update/notice.hpp"
 #include "engine/update/replace.hpp"
@@ -9,226 +10,194 @@
 #include <iostream>
 #include <string>
 
-#if defined(_WIN32)
-#include <io.h>
-#else
-#include <unistd.h>
-#endif
-
 namespace ulsp::update {
 namespace {
-
-// The verb's name until 2026-12-15. Refused, never run: one path, no alias.
-constexpr std::string_view kRetiredVerb = "self-update";
-
-core::ConfigError bad_usage(const std::string& problem) {
-    return core::ConfigError("ulsp update", problem, "run `ulsp update --help`");
-}
-
-bool stderr_is_terminal() {
-#if defined(_WIN32)
-    return ::_isatty(2) != 0;
-#else
-    return ::isatty(STDERR_FILENO) != 0;
-#endif
-}
 
 Version current_version() {
     return Version{ULSP_VERSION_MAJOR, ULSP_VERSION_MINOR, ULSP_VERSION_PATCH, {}};
 }
 
-int report(const core::Error& error) {
-    std::cerr << "ulsp: " << error.what() << '\n';
-    return error.code() == core::ErrorCode::config ? 2 : 1;
+void set(cli::Output& out, std::string_view key, const std::string& value) {
+    out.doc.set(out.data, key, out.doc.string(value));
 }
 
-int set_notice(bool on) {
-    core::Result<std::filesystem::path> dir = state_dir();
-    if (!dir) {
-        return report(dir.error());
+/// `data.manager`: one word, where `to_string` is for a sentence.
+std::string manager_id(Manager manager) {
+    switch (manager) {
+    case Manager::none:
+        return "none";
+    case Manager::npm:
+        return "npm";
+    case Manager::homebrew:
+        return "homebrew";
+    case Manager::scoop:
+        return "scoop";
+    case Manager::winget:
+        return "winget";
+    case Manager::system_package:
+        return "system";
     }
-    core::Result<UpdateState> state = load_state(dir.value());
-    if (!state) {
-        return report(state.error());
-    }
-    state.value().notice = on;
-    if (auto saved = save_state(dir.value(), state.value()); !saved) {
-        return report(saved.error());
-    }
-    std::cout << "update notice " << (on ? "on" : "off") << " ("
-              << (dir.value() / "update.json").string() << ")\n";
-    return 0;
+    return "none";
 }
 
-int run(const UpdateCommand& command, const std::filesystem::path& self,
-        const InstallHooks& install) {
-    const Manager manager = detect_manager(self);
-    const bool changes_binary =
-        command.action == UpdateCommand::Action::rollback || !command.check_only;
-    if (manager != Manager::none && changes_binary && !command.dry_run) {
-        std::cerr << "ulsp: " << self.string() << " is managed by " << to_string(manager)
-                  << "; update it with: " << manager_update_command(manager) << '\n';
-        return 2;
+cli::Answer set_notice(bool on, cli::Output& out) {
+    const std::filesystem::path dir = state_dir().value();
+    UpdateState state = load_state(dir).value();
+    state.notice = on;
+    static_cast<void>(save_state(dir, state).value());
+    const std::string file = (dir / "update.json").string();
+    set(out, "outcome", on ? "notice_on" : "notice_off");
+    set(out, "path", file);
+    cli::Answer answer;
+    answer.summary = std::string("update notice ") + (on ? "on" : "off") + " (" + file + ")";
+    return answer;
+}
+
+cli::Answer roll_back(const std::filesystem::path& self, cli::Output& out,
+                      const InstallHooks& install) {
+    cli::Answer answer;
+    // The binary rolled back to may predate what an interrupted `ulsp install`
+    // left journaled: settled first, its record reads the same to either.
+    if (install.before_rollback) {
+        answer.text = install.before_rollback().value();
     }
-    if (command.action == UpdateCommand::Action::rollback) {
-        // The binary rolled back to may predate what an interrupted `ulsp install`
-        // left journaled: settled first, its record reads the same to either.
-        if (install.before_rollback) {
-            const auto settled = install.before_rollback();
-            if (!settled) {
-                return report(settled.error());
-            }
-            std::cout << settled.value();
-        }
-        if (auto rolled = rollback_binary(self); !rolled) {
-            return report(rolled.error());
-        }
-        std::cout << "rolled back " << self.string() << " (run again to undo)\n";
-        return 0;
-    }
-    UpdateRequest request;
-    request.channel = command.channel;
-    request.pinned = command.pinned;
-    request.check_only = command.check_only;
-    request.dry_run = command.dry_run;
-    request.target = self;
-    request.current = current_version();
-    request.key = release_key();
-    request.release_target = std::string(release_target());
-    core::Result<UpdateOutcome> outcome = self_update(request, std::cout);
-    if (!outcome) {
-        return report(outcome.error());
-    }
-    const UpdateOutcome& done = outcome.value();
+    static_cast<void>(rollback_binary(self).value());
+    set(out, "outcome", "rolled_back");
+    set(out, "path", self.string());
+    answer.summary = "rolled back " + self.string() + " (run again to undo)";
+    answer.text += answer.summary + "\n";
+    return answer;
+}
+
+cli::VerbFailure managed(const std::filesystem::path& self, Manager manager, std::string fix) {
+    return {cli::Exit::usage, self.string() + " is managed by " + std::string(to_string(manager)),
+            std::move(fix)};
+}
+
+/// The `outcome` word, and the line that says it.
+std::string_view describe(const UpdateOutcome& done, const std::filesystem::path& self,
+                          Manager manager, cli::Answer& answer) {
+    const std::string from = done.from.to_string();
+    const std::string to = done.to.to_string();
     switch (done.kind) {
     case UpdateOutcome::Kind::up_to_date:
-        std::cout << "ulsp " << done.from.to_string() << " is up to date\n";
-        break;
+        answer.summary = "ulsp " + from + " is up to date";
+        return "up_to_date";
     case UpdateOutcome::Kind::available:
-        std::cout << "ulsp " << done.to.to_string() << " is available (installed "
-                  << done.from.to_string() << "); update with: " << manager_update_command(manager)
-                  << '\n';
-        break;
+        if (auto command = manager_update_command(manager); !command.empty()) {
+            answer.next.push_back(std::move(command));
+        }
+        answer.summary = "ulsp " + to + " is available (installed " + from +
+                         "); update with: " + manager_update_advice(manager, done.to);
+        return "available";
     case UpdateOutcome::Kind::verified:
-        std::cout << "dry run: " << done.to.to_string()
-                  << " downloaded and verified; nothing replaced\n";
-        break;
+        answer.summary = "dry run: " + to + " downloaded and verified; nothing replaced";
+        return "verified";
     case UpdateOutcome::Kind::updated:
-        std::cout << "updated " << self.string() << " to " << done.to.to_string()
-                  << "; a running daemon is replaced on the next connect\n"
-                  << "undo with: ulsp update --rollback\n";
-        break;
+        answer.next.emplace_back("ulsp update --rollback");
+        answer.summary = "updated " + self.string() + " to " + to +
+                         "; a running daemon is replaced on the next connect";
+        answer.text = answer.summary + "\nundo with: " + answer.next.back() +
+                      "\nor, should the new one not start: " + put_back_by_hand(self) + "\n";
+        return "updated";
     }
-    const bool updated = done.kind == UpdateOutcome::Kind::updated;
-    if (install.last_line && (updated || done.kind == UpdateOutcome::Kind::up_to_date)) {
-        std::cout << install.last_line(updated);
-    }
-    return 0;
+    throw core::InvariantError("update::describe", "an outcome outside the enum",
+                               "self_update returns every UpdateOutcome");
 }
 
 } // namespace
 
-core::Result<UpdateCommand> parse_update_command(std::span<const std::string_view> args) {
+cli::Answer update_answer(const UpdateOutcome& done, const std::filesystem::path& self,
+                          Manager manager, cli::Output& out) {
+    cli::Answer answer;
+    set(out, "path", self.string());
+    set(out, "manager", manager_id(manager));
+    set(out, "outcome", std::string(describe(done, self, manager, answer)));
+    set(out, "installed", done.from.to_string());
+    set(out, "release", done.to.to_string());
+    return answer;
+}
+
+UpdateCommand update_command(const cli::Parsed& parsed) {
     UpdateCommand command;
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        const std::string_view arg = args[i];
-        const bool has_value = i + 1 < args.size();
-        if (arg == "--help" || arg == "-h") {
-            command.action = UpdateCommand::Action::help;
-        } else if (arg == "--check") {
-            command.check_only = true;
-        } else if (arg == "--dry-run") {
-            command.dry_run = true;
-        } else if (arg == "--rollback") {
-            command.action = UpdateCommand::Action::rollback;
-        } else if (arg == "--version" && has_value) {
-            command.pinned = parse_version(args[++i]);
-            if (!command.pinned) {
-                return core::fail(bad_usage("--version '" + std::string(args[i]) +
-                                            "' is not X.Y.Z or X.Y.Z-pre"));
-            }
-        } else if (arg == "--channel" && has_value) {
-            const std::string_view value = args[++i];
-            if (value != "stable" && value != "beta") {
-                return core::fail(
-                    bad_usage("--channel is stable or beta, not '" + std::string(value) + "'"));
-            }
-            command.channel = value == "beta" ? Channel::beta : Channel::stable;
-        } else if (arg == "--notice" && has_value &&
-                   (args[i + 1] == "on" || args[i + 1] == "off")) {
-            command.action = args[++i] == "on" ? UpdateCommand::Action::notice_on
-                                               : UpdateCommand::Action::notice_off;
-        } else {
-            return core::fail(bad_usage("unknown or incomplete option '" + std::string(arg) + "'"));
+    command.check_only = parsed.has("--check");
+    command.dry_run = parsed.has("--dry-run");
+    command.channel = parsed.text("--channel") == "beta" ? Channel::beta : Channel::stable;
+    if (const auto version = parsed.value("--version")) {
+        command.pinned = parse_version(*version);
+        if (!command.pinned) {
+            throw cli::UsageError("--version is '" + *version + "'", "write X.Y.Z or X.Y.Z-pre",
+                                  parsed.command);
         }
     }
-    if (command.action == UpdateCommand::Action::rollback &&
-        (command.check_only || command.dry_run || command.pinned)) {
-        return core::fail(bad_usage("--rollback takes no other option"));
+    const std::size_t given = parsed.flags.size() - (parsed.has("--json") ? 1U : 0U);
+    for (const std::string_view alone : {"--rollback", "--notice"}) {
+        if (parsed.has(alone) && given > 1) {
+            throw cli::UsageError(std::string(alone) + " takes no other option", "give it alone",
+                                  parsed.command);
+        }
     }
-    if (command.pinned && command.channel == Channel::beta) {
-        return core::fail(bad_usage("--version pins one release; --channel does not apply"));
+    if (parsed.has("--rollback")) {
+        command.action = UpdateCommand::Action::rollback;
+    } else if (const auto notice = parsed.value("--notice")) {
+        command.action =
+            *notice == "on" ? UpdateCommand::Action::notice_on : UpdateCommand::Action::notice_off;
+    }
+    if (command.pinned && parsed.has("--channel")) {
+        throw cli::UsageError("--version pins one release", "drop --channel", parsed.command);
     }
     return command;
 }
 
-std::string_view update_usage() noexcept {
-    return "usage: ulsp update [--check] [--dry-run] [--channel stable|beta] "
-           "[--version X.Y.Z]\n"
-           "       ulsp update --rollback\n"
-           "       ulsp update --notice on|off\n"
-           "\n"
-           "Downloads the release for this platform from GitHub, verifies its minisign\n"
-           "signature and sha256, and atomically replaces this binary, keeping the previous\n"
-           "one for --rollback. Nothing else in ulsp touches the network.\n"
-           "\n"
-           "  --check          report whether a newer release exists; change nothing\n"
-           "  --dry-run        download and verify; replace nothing\n"
-           "  --channel beta   include prereleases\n"
-           "  --version X.Y.Z  install exactly that release (downgrades allowed)\n"
-           "  --rollback       swap back to the binary the last update replaced\n"
-           "  --notice on|off  a once-a-day 'newer version' line after interactive\n"
-           "                   commands (default off; never in CI, DO_NOT_TRACK,\n"
-           "                   ULSP_NO_UPDATE_CHECK, or `serve`)\n";
+cli::Answer update_binary(const UpdateCommand& command, UpdateRequest request, Manager manager,
+                          cli::Output& out, const LastLine& last_line) {
+    const bool refused = manager != Manager::none && !command.check_only && !command.dry_run;
+    if (refused && !updates_from_a_file(manager)) {
+        throw managed(request.target, manager,
+                      "update it with: " + manager_update_advice(manager, request.current));
+    }
+    request.channel = command.channel;
+    request.pinned = command.pinned;
+    request.check_only = command.check_only || refused;
+    request.dry_run = command.dry_run;
+    const UpdateOutcome done = self_update(request, out.progress).value();
+    if (refused && done.kind == UpdateOutcome::Kind::available) {
+        throw managed(request.target, manager,
+                      "update it with: " + manager_update_advice(manager, done.to));
+    }
+    cli::Answer answer = update_answer(done, request.target, manager, out);
+    const bool updated = done.kind == UpdateOutcome::Kind::updated;
+    if (answer.text.empty()) {
+        answer.text = answer.summary + "\n";
+    }
+    if (last_line && (updated || done.kind == UpdateOutcome::Kind::up_to_date)) {
+        answer.text += last_line(updated);
+    }
+    return answer;
 }
 
-std::optional<int> run_update_command(std::span<const std::string_view> args,
-                                      const InstallHooks& install) {
-    // Only the first argument names the verb: `ulsp plugin update` is the plugin command's.
-    if (!args.empty() && args.front() == kRetiredVerb) {
-        std::cerr << "ulsp: `" << kRetiredVerb << "` is now `ulsp update`\n";
-        return 2;
+cli::Answer run_update(const cli::Parsed& parsed, cli::Output& out, const InstallHooks& install) {
+    const UpdateCommand command = update_command(parsed);
+    if (command.action == UpdateCommand::Action::notice_on ||
+        command.action == UpdateCommand::Action::notice_off) {
+        return set_notice(command.action == UpdateCommand::Action::notice_on, out);
     }
-    if (args.empty() || args.front() != "update") {
-        return std::nullopt;
-    }
-    core::Result<UpdateCommand> parsed = parse_update_command(args.subspan(1));
-    if (!parsed) {
-        std::cerr << parsed.error().what() << "\n\n" << update_usage();
-        return 2;
-    }
-    const UpdateCommand& command = parsed.value();
-    try {
-        switch (command.action) {
-        case UpdateCommand::Action::help:
-            std::cout << update_usage();
-            return 0;
-        case UpdateCommand::Action::notice_on:
-            return set_notice(true);
-        case UpdateCommand::Action::notice_off:
-            return set_notice(false);
-        case UpdateCommand::Action::update:
-        case UpdateCommand::Action::rollback:
-            break;
+    const std::filesystem::path self = current_executable().value();
+    const Manager manager = detect_manager(self);
+    if (command.action == UpdateCommand::Action::rollback) {
+        if (manager != Manager::none) {
+            throw managed(self, manager,
+                          "install the older version with it; the files of every release: " +
+                              std::string(kReleasesPage));
         }
-        core::Result<std::filesystem::path> self = current_executable();
-        if (!self) {
-            return report(self.error());
-        }
-        return run(command, self.value(), install);
-    } catch (const core::Error& e) {
-        return report(e);
+        return roll_back(self, out, install);
     }
+    UpdateRequest request;
+    request.target = self;
+    request.current = current_version();
+    request.key = release_key();
+    request.release_target = std::string(release_target());
+    return update_binary(command, std::move(request), manager, out, install.last_line);
 }
 
 void maybe_print_notice(std::span<const std::string_view> args) noexcept {
@@ -241,7 +210,7 @@ void maybe_print_notice(std::span<const std::string_view> args) noexcept {
         if (!state) {
             return;
         }
-        const NoticeInputs inputs{args, stderr_is_terminal(), environment_opted_out(),
+        const NoticeInputs inputs{args, core::stderr_is_terminal(), environment_opted_out(),
                                   state.value(), std::chrono::system_clock::now()};
         if (!notice_due(inputs)) {
             return;
@@ -265,8 +234,8 @@ void maybe_print_notice(std::span<const std::string_view> args) noexcept {
             core::Result<std::filesystem::path> self = current_executable();
             const Manager manager = self ? detect_manager(self.value()) : Manager::none;
             std::cerr << "ulsp: " << latest.value().tag << " is available (installed "
-                      << ULSP_VERSION_STRING
-                      << "); update with: " << manager_update_command(manager) << '\n';
+                      << ULSP_VERSION_STRING << "); update with: "
+                      << manager_update_advice(manager, latest.value().version) << '\n';
         }
     } catch (...) { // advisory output must never fail the command it follows
         std::cerr << "ulsp: update check failed unexpectedly\n";

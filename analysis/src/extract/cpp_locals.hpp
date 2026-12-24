@@ -139,7 +139,7 @@ private:
     bool rebound(std::string_view base, std::uint32_t from, std::uint32_t to,
                  const FileFacts& facts) const;
     void use_heads(std::string_view text, std::uint32_t at);
-    void index(const CppFacts& cpp);
+    void index(const FileFacts& facts);
     void bind_references(FileFacts& facts, std::string_view source);
     void bind_arguments(FileFacts& facts, Interner& intern) const;
 
@@ -149,6 +149,7 @@ private:
     ScopedNames by_name_; // these three: the rows of names_, usings and conditionals
     ScopedNames usings_;
     ScopedNames branches_;
+    ScopedNames values_; // constants and functions a body defines, by definition row
 };
 
 } // namespace ulsp::analysis::extract::detail

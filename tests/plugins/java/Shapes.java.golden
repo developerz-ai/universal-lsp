@@ -40,14 +40,14 @@ L111 boolean holds
 
 ## facts
 language java
-def class Audited @7:1-9:2 name@7:12-7:19 sig="@interface Audited"
+def interface Audited @7:1-9:2 name@7:12-7:19 sig="@interface Audited"
   def method Audited.value @8:5-8:31 name@8:12-8:17 sig="String value() default \"\";"
 def interface Shape @11:1-15:2 name@11:18-11:23 sig="sealed interface Shape extends Comparable<Shape> permits Cir..."
-  def field Shape.SIDES @12:5-12:19 name@12:9-12:14 sig="int SIDES = 4;"
+  def constant Shape.SIDES @12:5-12:19 name@12:9-12:14 sig="int SIDES = 4;"
   def method Shape.area @14:5-14:19 name@14:12-14:16 sig="double area();"
-def class Color @17:1-24:2 name@17:6-17:11 sig="enum Color"
-  def constant Color.RED @18:5-18:8 name@18:5-18:8 sig="RED"
-  def constant Color.GREEN @19:5-19:10 name@19:5-19:10 sig="GREEN"
+def enum Color @17:1-24:2 name@17:6-17:11 sig="enum Color"
+  def enum_member Color.RED @18:5-18:8 name@18:5-18:8 sig="RED"
+  def enum_member Color.GREEN @19:5-19:10 name@19:5-19:10 sig="GREEN"
   def method Color.next @21:5-23:6 name@21:11-21:15 sig="Color next()"
 def class Point @26:1-36:2 name@26:8-26:13 sig="record Point(int x, int y)"
   def field Point.x @26:14-26:19 name@26:18-26:19 sig="int x"
@@ -90,7 +90,9 @@ ref type Shape @11:43-11:48 in=Shape
 ref type Circle @11:58-11:64 in=Shape
 ref type Square @11:66-11:72 in=Shape
 ref type Color @21:5-21:10 in=Color.next
+ref read RED @22:16-22:19 in=Color.next
 ref call check @28:9-28:14 in=Point.Point
+ref read x @28:15-28:16 in=Point.Point
 ref type Point @33:12-33:17 in=Point.origin
 ref instantiate Point @34:20-34:25 in=Point.origin
 ref decorate Audited @42:2-42:9 in=Circle
@@ -120,12 +122,17 @@ ref call open @78:34-78:38 in=Canvas.draw
 ref call read @79:22-79:26 in=Canvas.draw recv=resource rtype=Resource
 ref type Square @82:18-82:24 in=Canvas.draw
 ref call area @82:42-82:46 in=Canvas.draw recv=square
+ref read Point @83:18-83:23 in=Canvas.draw
 ref call paint @83:46-83:51 in=Canvas.draw
+ref read shapes @86:9-86:15 in=Canvas.draw
 ref call forEach @86:16-86:23 in=Canvas.draw recv=shapes rtype=List
 ref read paintOne @86:30-86:38 in=Canvas.draw recv=this
+ref read shapes @87:9-87:15 in=Canvas.draw
 ref call stream @87:16-87:22 in=Canvas.draw recv=shapes rtype=List
 ref call map @87:25-87:28 in=Canvas.draw recv=? rpath=List stream()
+ref read Circle @87:29-87:35 in=Canvas.draw
 ref read area @87:37-87:41 in=Canvas.draw recv=Circle
+ref read Canvas @88:9-88:15 in=Canvas.draw
 ref call run @88:16-88:19 in=Canvas.draw recv=Canvas
 ref instantiate Canvas @88:20-88:26 in=Canvas.draw
 ref type Shape @91:27-91:32 in=Canvas.paintOne
@@ -136,6 +143,8 @@ ref decorate RequestMapping @100:6-100:20 in=ANY /c
 ref type Object @107:18-107:24 in=Pair.same
 ref type Pair @108:33-108:37 in=Pair.same
 ref call holds @108:51-108:56 in=Pair.same recv=pair
+ref read first @108:57-108:62 in=Pair.same
+ref read second @112:25-112:31 in=Pair.holds
 bind store: Store in=Circle
 bind store: Store in=Circle.Circle
 bind store: Store in=Circle
@@ -166,7 +175,9 @@ Shapes.java:Canvas.draw -instantiates[resolved]-> Shapes.java:Canvas
 Shapes.java:Canvas.draw -instantiates[resolved]-> Shapes.java:Circle
 Shapes.java:Canvas.draw -instantiates[resolved]-> Shapes.java:Store
 Shapes.java:Canvas.draw -reads[resolved]-> Shapes.java:Canvas.paintOne
+Shapes.java:Canvas.draw -reads[resolved]-> Shapes.java:Canvas.shapes
 Shapes.java:Canvas.draw -reads[resolved]-> Shapes.java:Circle.area
+Shapes.java:Canvas.draw -references[resolved]-> Shapes.java:Canvas
 Shapes.java:Canvas.draw -references[resolved]-> Shapes.java:Circle
 Shapes.java:Canvas.draw -references[resolved]-> Shapes.java:Point
 Shapes.java:Canvas.draw -references[resolved]-> Shapes.java:Square
@@ -180,12 +191,16 @@ Shapes.java:Circle.Circle -writes[resolved]-> Shapes.java:Circle.store
 Shapes.java:Circle.compareTo -references[resolved]-> Shapes.java:Shape
 Shapes.java:Circle.store -references[resolved]-> Shapes.java:Point
 Shapes.java:Circle.store -references[resolved]-> Shapes.java:Store
+Shapes.java:Color.next -reads[resolved]-> Shapes.java:Color.RED
 Shapes.java:Color.next -references[resolved]-> Shapes.java:Color
 Shapes.java:GET /a -calls[resolved]-> Shapes.java:Canvas.both
 Shapes.java:GET /b -calls[resolved]-> Shapes.java:Canvas.both
+Shapes.java:Pair.holds -reads[resolved]-> Shapes.java:Pair.second
 Shapes.java:Pair.same -calls[heuristic]-> Shapes.java:Pair.holds
+Shapes.java:Pair.same -reads[resolved]-> Shapes.java:Pair.first
 Shapes.java:Pair.same -references[resolved]-> Shapes.java:Pair
 Shapes.java:Point.Point -calls[resolved]-> Shapes.java:Point.check
+Shapes.java:Point.Point -reads[resolved]-> Shapes.java:Point.x
 Shapes.java:Point.origin -instantiates[resolved]-> Shapes.java:Point
 Shapes.java:Point.origin -references[resolved]-> Shapes.java:Point
 Shapes.java:Shape -references[resolved]-> Shapes.java:Circle

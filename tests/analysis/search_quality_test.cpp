@@ -39,21 +39,23 @@ std::unique_ptr<Corpus> load_corpus() {
     auto c = std::make_unique<Corpus>();
     const auto files = test::read_tree(fs::path(ULSP_ANALYSIS_FIXTURES) / "search" / "corpus");
     test::load(c->graph, files);
+    std::vector<graph::GraphId> nodes; // by row
     for (const auto& [path, text] : files) {
         const auto id = c->graph.resolver().find(path);
         if (!id) {
             continue;
         }
         const auto& facts = c->graph.resolver().surface(*id);
-        std::vector<std::uint64_t> nodes;
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
             nodes.push_back(c->graph.materializer().node({*id, d}));
         }
-        c->table.add_file(path, facts, text, nodes);
+        c->table.add_file(path, facts, text);
     }
     rank::PageRankJob pr;
     EXPECT_TRUE(pr.update(c->graph));
-    pr.apply(c->table);
+    for (index::Row r = 0; r < c->table.size(); ++r) {
+        c->table.pr_score.set(r, pr.score(nodes.at(r)));
+    }
     return c;
 }
 
@@ -328,12 +330,13 @@ TEST(SearchQuality, Bm25ScoresTheFormulaAndKeepsTheBestK) {
     const auto corpus = load_corpus();
     const auto& table = corpus->table;
     search::Bm25Index index;
+    index::DocReader docs(table);
     std::vector<std::uint32_t> all;
     for (index::Row r = 0; r < table.size(); ++r) {
         index.add(r, {.name = table.name(r),
                       .qualified_name = table.qualified_name(r),
                       .path = table.path(r),
-                      .doc_head = table.doc_head(r)});
+                      .doc_head = docs.of(r)});
         all.push_back(r);
     }
     index.finish();
@@ -393,7 +396,7 @@ TEST(SearchQuality, NoScoreExceedsItsCeiling) {
         f.proximity = std::array{1.0F, 1.25F, 1.5F}.at(rng() % 3);
         f.kind = static_cast<graph::NodeKind>(rng() % 21);
         f.provenance = static_cast<graph::Provenance>(rng() % 4);
-        f.deprioritized = rng() % 2 == 0;
+        f.penalty = std::array{1.0F, rank::kBeside, rank::kTestAnswer, rank::kBelow}.at(rng() % 4);
         EXPECT_LE(rank::score(f), rank::score_ceiling(f.name, f.bm25, f.pagerank, f.symbol_count,
                                                       f.proximity > 1.0F))
             << i;
@@ -434,13 +437,12 @@ TEST(SearchQuality, IdenticalIndexesGiveIdenticalResults) {
     }
 }
 
-// A saved index answers as the built one, saves back the same, refuses cuts, stays compact.
+// A saved index answers as the built one, refuses cuts, stays compact.
 TEST(SearchQuality, ASavedIndexAnswersAsTheBuiltOne) {
     const auto corpus = load_corpus();
     const search::SymbolSearch built(corpus->table);
-    const std::string saved = built.save();
+    const std::string saved = search::SymbolSearch::save(corpus->table);
     const search::SymbolSearch loaded(corpus->table, saved);
-    EXPECT_EQ(loaded.save(), saved);
     for (const auto& q : queries()) {
         const auto want = built.search(q.query);
         const auto got = loaded.search(q.query);
@@ -463,9 +465,10 @@ TEST(SearchQuality, ACompactSearchIndexCannotClaimMoreBm25RowsThanTheTable) {
     const auto corpus = load_corpus();
     BytesOut out;
     out.pod(static_cast<std::uint64_t>(corpus->table.size()));
-    out.varint(0); // trigram tokens
-    out.varint(0); // prefix entries
-    out.varint(0); // BM25 terms
+    out.pod(std::uint64_t{0}); // live rows: as many as names
+    out.varint(0);             // trigram tokens
+    out.varint(0);             // prefix entries
+    out.varint(0);             // BM25 terms
     out.varint(corpus->table.size() + 1);
     out.varint(0); // BM25 documents
     EXPECT_THROW(search::SymbolSearch(corpus->table, out.take()), ulsp::core::InvariantError);

@@ -117,12 +117,12 @@ bool Comparison::defs(const extract::Defs& a, const extract::Defs& b) {
 
 bool Comparison::refs(const extract::Refs& a, const extract::Refs& b) {
     const auto& [context, name, range, enclosing, keyword_labels, keyword_calls, receiver, is_path,
-                 receiver_type, receiver_via, guarded, singleton] = a;
+                 receiver_type, receiver_via, guarded, mixin] = a;
     return same(context, b.context) && same(name, b.name) && same(enclosing, b.enclosing) &&
            same(keyword_labels, b.keyword_labels) && same(keyword_calls, b.keyword_calls) &&
            same(receiver, b.receiver) && same(is_path, b.receiver_is_path) &&
            same(receiver_type, b.receiver_type) && same(receiver_via, b.receiver_via) &&
-           same(guarded, b.guarded) && same(singleton, b.singleton) && moved(range, b.range);
+           same(guarded, b.guarded) && same(mixin, b.mixin) && moved(range, b.range);
 }
 
 bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
@@ -137,8 +137,11 @@ bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
 }
 
 bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
-    const auto& [usings, hidden, macro, macro_at, conditionals, condition, inline_namespaces,
-                 argument_call, argument_type, arity, angled, include_once] = a;
+    const auto& [usings, hidden, macro, macro_at, macro_form, macro_def, macro_makes, handed,
+                 conditionals, condition, inline_namespaces, argument_call, argument_type, arity,
+                 given, angled, include_once] = a;
+    const auto& [handing, handed_argument, handed_to, handed_index] = handed;
+    const auto& [given_ref, given_to, given_index] = given;
     const auto& [call, passed, function, least, most, parameters, shape] = arity;
     const auto& [path, statement, scope, scope_kind, enumerators] = usings;
     const auto& [hidden_name, hidden_at, hidden_scope, hidden_kind, hidden_type] = hidden;
@@ -147,14 +150,18 @@ bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
            moved(scope, b.usings.scope) && same(hidden_name, b.hidden.name) &&
            same(hidden_kind, b.hidden.scope_kind) && same(hidden_type, b.hidden.type) &&
            moved(hidden_at, b.hidden.at) && moved(hidden_scope, b.hidden.scope) &&
-           same(macro, b.macro) && moved(macro_at, b.macro_at) &&
-           moved(conditionals, b.conditionals) && same(condition, b.condition) &&
-           same(inline_namespaces, b.inline_namespaces) && same(argument_call, b.argument_call) &&
-           same(argument_type, b.argument_type) && same(call, b.arity.call) &&
-           same(passed, b.arity.passed) && same(function, b.arity.function) &&
-           same(least, b.arity.least) && same(most, b.arity.most) &&
-           same(parameters, b.arity.parameters) && same(shape, b.arity.shape) &&
-           same(angled, b.angled) && include_once == b.include_once;
+           same(macro, b.macro) && moved(macro_at, b.macro_at) && same(macro_form, b.macro_form) &&
+           same(macro_def, b.macro_def) && same(macro_makes, b.macro_makes) &&
+           same(handing, b.handed.macro) && same(handed_argument, b.handed.argument) &&
+           same(handed_to, b.handed.to) && same(handed_index, b.handed.index) &&
+           same(given_ref, b.given.ref) && same(given_to, b.given.to) &&
+           same(given_index, b.given.index) && moved(conditionals, b.conditionals) &&
+           same(condition, b.condition) && same(inline_namespaces, b.inline_namespaces) &&
+           same(argument_call, b.argument_call) && same(argument_type, b.argument_type) &&
+           same(call, b.arity.call) && same(passed, b.arity.passed) &&
+           same(function, b.arity.function) && same(least, b.arity.least) &&
+           same(most, b.arity.most) && same(parameters, b.arity.parameters) &&
+           same(shape, b.arity.shape) && same(angled, b.angled) && include_once == b.include_once;
 }
 
 bool Comparison::bindings(const extract::Bindings& a, const extract::Bindings& b) {
@@ -168,7 +175,8 @@ bool Comparison::files() {
     const auto& b = after_;
     const auto& [language, package, strings, defs_a, refs_a, params, imports_a, directives, aliases,
                  cpp_a, literals, tests, routes, bindings_a, code_spans, macro_blocks, macro_names,
-                 partial, syntax_errors, unparsed, preproc_sensitive, skip] = a;
+                 snippets, snippet_languages, partial, syntax_errors, unparsed, preproc_sensitive,
+                 skip] = a;
     // Literals and Markdown code spans are searched, never resolved.
     static_cast<void>(strings); // through every StrRef
     static_cast<void>(literals);
@@ -182,6 +190,7 @@ bool Comparison::files() {
            syntax_errors == b.syntax_errors && unparsed == b.unparsed &&
            preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip && defs(defs_a, b.defs) &&
            moved(macro_blocks, b.macro_blocks) && same(macro_names, b.macro_names) &&
+           moved(snippets, b.snippets) && same(snippet_languages, b.snippet_languages) &&
            refs(refs_a, b.refs) && imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) &&
            bindings(bindings_a, b.bindings) && same(owner, b.params.owner) &&
            same(param_name, b.params.name) && same(keyword, b.params.keyword) &&

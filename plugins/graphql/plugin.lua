@@ -1,4 +1,4 @@
--- The official GraphQL plugin. Level: T1+tags.
+-- The official GraphQL plugin. Tier: syntax.
 -- Schema types, fields, operations and fragments (queries/tags.scm, authored
 -- here: the grammar ships no tags.scm). `#import "./x.graphql"` is a comment
 -- convention of some tools, not the language: no `imports`.
@@ -6,7 +6,7 @@
 return {
   name = "graphql",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "GraphQL schemas and operations",
 
   languages = {

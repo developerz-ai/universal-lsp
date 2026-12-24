@@ -276,7 +276,7 @@ TEST(CppReceiverDoubt, AFieldHidesAMemberOfABase) {
     const std::string call = "struct Call { T operator()(); };\n";
     EXPECT_EQ(in(call + "struct B { void m(); }; struct D : B { Call m; };\n"
                         "void f(D d) { d.m(); }"),
-              "");
+              "D::m");
     EXPECT_EQ(in(call + "struct B { S g(); }; struct D : B { Call g; };\n"
                         "void f(D d) { d.g().m(); }"),
               "");
@@ -367,11 +367,14 @@ TEST(CppReceiverDoubt, ADoubtThatComesWithASaveReachesTheCaller) {
                     {"b.cpp", "#include \"a.hpp\"\nnamespace app { void f() { " + body + " } }\n"}};
         graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, files);
-        EXPECT_NE(test::reference_edges(g).find("f -calls[resolved]"), std::string::npos);
+        const auto edges = test::reference_edges(g);
+        const auto call = edges.find("f -calls[resolved]");
+        ASSERT_NE(call, std::string::npos);
+        const auto was = edges.substr(call, edges.find('\n', call) - call);
         files["a.hpp"] = head + after + "\n";
         test::feed(g, "a.hpp", files["a.hpp"]);
         g.settle();
-        EXPECT_EQ(test::reference_edges(g).find("f -calls[resolved]"), std::string::npos)
+        EXPECT_EQ(test::reference_edges(g).find(was), std::string::npos)
             << test::reference_edges(g);
         graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(fresh, files);

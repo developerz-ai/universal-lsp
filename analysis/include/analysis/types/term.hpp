@@ -108,6 +108,9 @@ public:
 
     bool is_scoped(Sym sym) const { return scoped_names_.contains(sym); }
 
+    /// The `declaration` a scoped_name() was made with; kNoId for any other name.
+    std::uint32_t declared_at(Sym sym) const;
+
     /// `spelling` as written in `nesting`: one name per place it is looked up
     /// from, since another place may mean another type by it.
     Sym name_in(std::string_view spelling, Sym nesting);

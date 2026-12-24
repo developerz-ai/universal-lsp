@@ -3,7 +3,9 @@
 #include "cli/verbs.hpp"
 #include "engine/cache/marker.hpp"
 #include "engine/cache/snapshot_export.hpp"
+#include "engine/core/shell_word.hpp"
 #include "engine/crash/files.hpp"
+#include "engine/render/left_out.hpp"
 #include "engine/version.h"
 
 #include <chrono>
@@ -27,6 +29,15 @@ std::string_view source_name(LoadReport::Source source) {
         return "base";
     }
     return "none";
+}
+
+/// What the index leaves out, under a heading; "" when nothing is.
+std::string left_out_section(const indexer::IndexStatus& status) {
+    if (status.left_out == nullptr || status.left_out->empty()) {
+        return {};
+    }
+    return "left out of the index (a line under [index] in ulsp.toml brings one back):\n" +
+           render::left_out_lines(*status.left_out, "  ");
 }
 
 Answer update(Session& s, Mode mode) {
@@ -83,24 +94,26 @@ Answer update(Session& s, Mode mode) {
     }
     if (!complete) {
         a.summary += "; incomplete: some files were superseded mid-index";
-        a.next.emplace_back("ulsp sync " + s.root().string());
+        a.next.emplace_back("ulsp sync " + core::shell_word(s.root().string()));
+    }
+    if (counts) {
+        a.text = a.summary + "\n" + left_out_section(snap.status());
+        a.lists_left_out = true;
     }
     return a;
 }
 
-Answer snapshot(Session& s) {
-    if (s.args().positional.size() != 2) {
-        throw VerbFailure(Exit::usage, "`index snapshot` takes one directory",
-                          "run `ulsp index snapshot <dir>`");
-    }
-    fs::path to = s.args().positional[1];
+} // namespace
+
+Answer verb_snapshot(Session& s) {
+    fs::path to = s.args().positional.front();
     if (to.is_relative()) {
         to = s.env().cwd / to;
     }
     std::error_code ec;
     if (!fs::exists(s.cache_dir() / cache::index_file, ec)) {
         throw VerbFailure(Exit::unusable, "no index for " + s.root().string(),
-                          "run `ulsp init " + s.root().string() + "`");
+                          "run `ulsp init " + core::shell_word(s.root().string()) + "`");
     }
     std::unique_ptr<cache::OverlayBase> base;
     indexer::FactsLookup lookup;
@@ -111,21 +124,21 @@ Answer snapshot(Session& s) {
         }
         const auto result = cache::export_snapshot(s.cache_dir(), to, lookup);
         auto& d = s.doc();
-        d.set(s.data(), "dir", d.string(to.string()));
+        d.set(s.data(), "dir", d.path(to));
         d.set(s.data(), "epoch", d.integer(static_cast<std::int64_t>(result.meta.epoch)));
         d.set(s.data(), "sequence", d.integer(static_cast<std::int64_t>(result.meta.sequence)));
         d.set(s.data(), "linked", d.boolean(result.linked));
         Answer a;
         a.summary = "snapshot of epoch " + std::to_string(result.meta.epoch) + " at " +
-                    to.string() + (result.linked ? " (hardlinked)" : " (copied)");
-        a.next.push_back("ulsp sync <checkout> --base " + to.string());
+                    to.string() + (result.linked ? " (hardlinked)" : " (copied)") +
+                    "; in another checkout, `ulsp sync --base " + core::shell_word(to.string()) +
+                    "` starts from it";
         return a;
     } catch (const cache::CacheRejected& e) {
-        throw VerbFailure(Exit::unusable, e.problem(), "run `ulsp init " + s.root().string() + "`");
+        throw VerbFailure(Exit::unusable, e.problem(),
+                          "run `ulsp init " + core::shell_word(s.root().string()) + "`");
     }
 }
-
-} // namespace
 
 Answer verb_init(Session& s) {
     return update(s, Mode::init);
@@ -139,14 +152,7 @@ Answer verb_settle(Session& s) {
     return update(s, Mode::settle);
 }
 
-Answer verb_index(Session& s) {
-    if (!s.args().positional.empty() && s.args().positional[0] == "snapshot") {
-        return snapshot(s);
-    }
-    if (!s.args().has("--rebuild")) {
-        throw VerbFailure(Exit::usage, "`index` needs --rebuild or `snapshot <dir>`",
-                          "run `ulsp index --rebuild` (a full rebuild is never implied)");
-    }
+Answer verb_rebuild(Session& s) {
     return update(s, Mode::rebuild);
 }
 
@@ -154,7 +160,7 @@ Answer verb_status(Session& s) {
     const auto marker = cache::read_marker(s.root());
     auto& d = s.doc();
     const auto m = d.object();
-    d.set(m, "path", d.string(cache::marker_path(s.root()).string()));
+    d.set(m, "path", d.path(cache::marker_path(s.root())));
     d.set(m, "present", d.boolean(marker.marker.has_value()));
     d.set(m, "complete", d.boolean(cache::usable(marker)));
     if (marker.marker) {
@@ -177,14 +183,16 @@ Answer verb_status(Session& s) {
                 std::to_string(snap->status().epoch) + ", " + std::to_string(pending) + " pending";
     a.text = a.summary + "\ncache:  " + s.cache_dir().string() + "\nmarker: " +
              (marker.marker ? cache::marker_path(s.root()).string() +
-                                  (cache::usable(marker) ? " (complete)" : " (incomplete)")
+                                  (cache::usable(marker) ? " (complete)" : " (incomplete)") +
+                                  cache::other_writer(*marker.marker, s.cache_dir())
                             : marker.problem) +
-             "\n";
+             "\n" + left_out_section(snap->status());
+    a.lists_left_out = true;
     if (!fresh) {
-        a.next.push_back("ulsp sync " + s.root().string());
+        a.next.push_back("ulsp sync " + core::shell_word(s.root().string()));
     }
     if (!cache::usable(marker)) {
-        a.next.push_back("ulsp init " + s.root().string());
+        a.next.push_back("ulsp init " + core::shell_word(s.root().string()));
     }
     if (const auto crash =
             crash::new_crash_notice(crash::crash_dir(cache::cache_base(s.env().cache)))) {

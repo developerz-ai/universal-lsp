@@ -1,0 +1,62 @@
+{
+  "name": "sidekiq",
+  "repo": "sidekiq@1b9e2c30c168",
+  "tasks": [
+    {
+      "id": "concept-retry-delay",
+      "kind": "concept",
+      "query": "how long does it wait before running a failed job again",
+      "grep": "[Rr]etry",
+      "expect": ["lib/sidekiq/job_retry.rb", "def delay_for(jobinst, count, exception, msg)"]
+    },
+    {
+      "id": "concept-keeps-failing",
+      "kind": "concept",
+      "query": "what happens to a job that keeps failing",
+      "grep": "[Ff]ail",
+      "expect": ["lib/sidekiq/job_retry.rb", "def retries_exhausted(jobinst, msg, exception)"]
+    },
+    {
+      "id": "concept-planned-job",
+      "kind": "concept",
+      "query": "how does a job planned for later get onto its queue",
+      "grep": "[Ss]chedul",
+      "expect": ["lib/sidekiq/scheduled.rb", "def enqueue_jobs(sorted_sets = SETS)"]
+    },
+    {
+      "id": "concept-stop-running",
+      "kind": "concept",
+      "query": "what becomes of running jobs when the process has to stop",
+      "grep": "[Ss]hutdown|[Ss]top",
+      "expect": ["lib/sidekiq/manager.rb", "def hard_shutdown"]
+    },
+    {
+      "id": "concept-next-job",
+      "kind": "concept",
+      "query": "where does a worker take its next job from",
+      "grep": "[Ff]etch",
+      "expect": ["lib/sidekiq/fetch.rb", "def retrieve_work"]
+    },
+    {
+      "id": "concept-forged-request",
+      "kind": "concept",
+      "query": "how is the web page protected from forged requests",
+      "grep": "[Cc]srf|[Ff]org|[Aa]ttack",
+      "expect": ["lib/sidekiq/web.rb", "def safe_request?(env)"]
+    },
+    {
+      "id": "topic-middleware-chain",
+      "kind": "concept",
+      "query": "middleware chain",
+      "grep": "[Mm]iddleware",
+      "expect": ["lib/sidekiq/middleware/chain.rb", "class Chain"]
+    },
+    {
+      "id": "callers-bulk-requeue",
+      "kind": "callers",
+      "query": "bulk_requeue",
+      "grep": "bulk_requeue",
+      "expect": ["lib/sidekiq/fetch.rb", "def bulk_requeue(inprogress)", "lib/sidekiq/manager.rb"]
+    }
+  ]
+}

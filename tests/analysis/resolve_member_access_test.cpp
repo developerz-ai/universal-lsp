@@ -67,9 +67,9 @@ TEST(StatedReceivers, APhpStaticPropertyKeepsItsQualifiedOrUnicodeClass) {
                          "namespace App;\nclass Client {\n  public static $count = 0;\n"
                          "  function go() {\n    \\Shop\\Data\\Store::$count = 1;\n"
                          "    return \\Shop\\Café::$count;\n  }\n}\n"}});
-    expect(found, "a.php:App::Client::go -writes[resolved]-> a.php:Shop\\Data::Store::count");
-    expect(found, "a.php:App::Client::go -reads[resolved]-> a.php:Shop::Café::count");
-    expect_no(found, "-> a.php:App::Client::count");
+    expect(found, "a.php:App\\Client::go -writes[resolved]-> a.php:Shop\\Data\\Store::count");
+    expect(found, "a.php:App\\Client::go -reads[resolved]-> a.php:Shop\\Café::count");
+    expect_no(found, "-> a.php:App\\Client::count");
 }
 
 // PHP arrays are values: writing an element writes the property; so do `+=` and `++`.

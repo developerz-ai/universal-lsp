@@ -7,6 +7,7 @@
 #include "analysis/resolve/project_config.hpp"
 #include "analysis/support/scoped_rows.hpp"
 #include "analysis/support/strings.hpp"
+#include "cargo_crates.hpp"
 #include "file_set.hpp"
 
 #include <cstdint>
@@ -41,6 +42,8 @@ struct RustUse {
     std::string restriction = {};
     /// Under an `#[cfg]`: some builds leave it out, and what it hides is meant.
     bool conditional = false;
+    /// `extern crate a as b;`: `a` is a crate, whatever module is called that.
+    bool of_crate = false;
 };
 
 /// The paths of one `use` as its text spells them. Pure.
@@ -82,6 +85,14 @@ struct RustModule {
     std::vector<std::string> path;
 };
 
+/// A `mod name;` whose file is not where the layout of `in` would have it: a `#[path]`
+/// names it, or it is a module of such a file.
+struct RustDeclared {
+    RustSpace in;
+    std::string name;
+    bool by_path = false;
+};
+
 /// Whether a module is inside another: proven so, proven not, or not known.
 enum class RustSees : std::uint8_t { no, yes, maybe };
 
@@ -90,9 +101,12 @@ class RustLayout {
 public:
     /// Whether the crate of `root` declares the module `path` (`tools`, `lib`) below it.
     using Declares = std::function<bool(FileId root, std::span<const std::string> path)>;
+    /// What declares `file` where its place does not say so; empty for most files.
+    using Elsewhere = std::function<std::span<const RustDeclared>(FileId file)>;
 
-    RustLayout(const FileSet& files, Declares declares)
-        : files_(files), declares_(std::move(declares)) {}
+    RustLayout(const FileSet& files, CargoCrates& cargo, Declares declares, Elsewhere elsewhere)
+        : files_(files), cargo_(cargo), declares_(std::move(declares)),
+          elsewhere_(std::move(elsewhere)) {}
 
     void clear() {
         places_.clear();
@@ -109,12 +123,22 @@ public:
     std::string module_dir(const RustSpace& space);
     /// The file of module `name` declared in `space` (`mod name;`).
     std::optional<FileId> child(const RustSpace& space, std::string_view name);
+    /// The one it has where a `#[path]` names the file of `space`: beside that file.
+    std::optional<FileId> child_beside(const RustSpace& space, std::string_view name);
     /// `inner` is `outer` or a module inside it, in the same crate: it sees what
     /// is private there. Where the crate of either is not known, and they are not
     /// in one file, or they share only some of their crates, maybe.
     RustSees inside(const RustSpace& inner, const RustSpace& outer);
-    /// What crate roots declare `space`, and its path below them.
-    RustModule module_of(const RustSpace& space);
+    /// The modules `space` is, one a path: more than one where a `#[path]` makes a file a
+    /// module a second time. One without a root when no crate is known to declare it.
+    std::vector<RustModule> modules_of(const RustSpace& space);
+    /// The crate roots that declare `file`, by whichever path.
+    std::vector<FileId> roots_of(FileId file);
+    /// The edition `file` is built in; 0 when no manifest says.
+    std::uint16_t edition(FileId file);
+    /// `a` and `b` are of one crate, whose private items a path in it may name. Where
+    /// the crate of either is not known, maybe, unless none can be both's.
+    RustSees same_crate(FileId a, FileId b);
     /// `from` is inside the module `restriction` names from `in` (`super`,
     /// `crate::a`, `super::super::b`): its path is a prefix of `from`'s, in the
     /// same crate. Where either is not placed in a crate, but in the same file,
@@ -131,17 +155,34 @@ private:
         bool root = false;
         bool asks_roots = false;
         std::string dir; // module_dir() of the file's own module
+        /// No crate root declares it where it lies: a `#[path]` alone says what it is.
+        bool moved = false;
+        /// A `#[path]` names it, so its modules are beside it, there where it says so.
+        bool by_path = false;
     };
 
     const Place& place(FileId file);
+    /// Where `file` lies, whoever else declares it.
+    Place lies(FileId file);
+    /// The module `at` is of the crates whose roots declare it, `mod` by `mod`.
+    RustModule laid_out(const Place& at);
+    std::optional<FileId> child_in(std::string dir, std::string_view inner,
+                                   std::string_view name) const;
     std::optional<RustCrate> crate_of(FileId file, bool& asked);
+    /// The targets of its package `file` can be a module of: the nearest that declare
+    /// it, else the nearest above it.
+    std::optional<RustCrate> targets_of(FileId file);
     std::vector<FileId> roots_in(std::string_view dir, bool& asked);
     /// A lib.rs or main.rs that a crate above declares as a module: no root.
     bool owned(FileId file, bool& asked);
 
     const FileSet& files_;
+    CargoCrates& cargo_;
     Declares declares_;
+    Elsewhere elsewhere_;
     std::unordered_map<FileId, Place> places_; // what it hands out stays where it is
+    /// Files whose place or modules are being worked out, each named by the one before it.
+    int depth_ = 0;
 
     struct Owned {
         bool is = false;
@@ -149,7 +190,7 @@ private:
     };
 
     std::unordered_map<FileId, Owned> owned_;
-    std::unordered_map<FileId, RustModule> modules_; // of each file's own module
+    std::unordered_map<FileId, std::vector<RustModule>> modules_; // of each file's own
 };
 
 } // namespace ulsp::analysis::resolve

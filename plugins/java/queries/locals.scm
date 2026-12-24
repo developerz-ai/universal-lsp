@@ -29,9 +29,13 @@
   (#match? @local.scope.from "instanceof") (#not-match? @local.scope.from "![^=]"))
 
 (formal_parameter name: (identifier) @local.definition)
+; `record Point(int x)`: its accessor `x()` too.
+((record_declaration parameters: (formal_parameters
+  (formal_parameter name: (identifier) @local.definition))) (#set! local.member))
 (spread_parameter (variable_declarator name: (identifier) @local.definition))
 (local_variable_declaration declarator: (variable_declarator name: (identifier) @local.definition))
-(enhanced_for_statement name: (identifier) @local.definition)
+(enhanced_for_statement
+  name: (identifier) @local.definition value: (_) @local.after.same)
 (catch_formal_parameter name: (identifier) @local.definition)
 (lambda_expression parameters: (identifier) @local.definition)
 (inferred_parameters (identifier) @local.definition)
@@ -83,3 +87,5 @@
   (unary_expression operand: (identifier) @local.reference)
   (variable_declarator value: (identifier) @local.reference)
 ]
+(assignment_expression left: (identifier) @local.reference.write)
+(update_expression (identifier) @local.reference.write)

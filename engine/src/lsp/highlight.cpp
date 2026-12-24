@@ -174,22 +174,14 @@ void keep_touching(std::vector<Highlight>& highlights, const HighlightRequest& r
 
 // One language's own captures over one tree, the tokens that touch the range.
 std::vector<Highlight> layer(const HighlightRequest& request, const parse::Language& language,
-                             TSNode root) {
+                             TSNode root, const HighlightScan& scan) {
     const auto query = language.highlights();
     if (query == nullptr) {
         return {};
     }
     parse::RunOptions options{.match_limit = kMatchLimit, .stop = request.stop, .locals = nullptr};
-    std::optional<parse::LocalsIndex> locals;
     if (query->uses_locals()) {
-        const auto queries = language.queries();
-        if (queries.scope_query() != nullptr) {
-            parse::RunResult run;
-            locals = parse::LocalsIndex::build(*queries.scope_query(), root, request.source,
-                                               options, run);
-            check(run);
-            options.locals = &*locals;
-        }
+        options.locals = scan.locals(language, root, request.source, request.stop);
     }
     std::vector<const Rule*> by_capture(query->capture_count());
     for (std::uint32_t id = 0; id < by_capture.size(); ++id) {
@@ -315,23 +307,18 @@ void share_out(std::vector<Guest>& guests) {
 // The highlights that touch the request's range, each whole and in its colour. The tree was
 // parsed from `around`, so an injection holds no more of the text than that.
 std::vector<Highlight> highlight_tree(HighlightRequest request, const parse::Language& language,
-                                      TSNode root, std::span<const TSRange> around, int depth) {
-    auto out = layer(request, language, root);
+                                      TSNode root, std::span<const TSRange> around, int depth,
+                                      const HighlightScan& scan) {
+    auto out = layer(request, language, root, scan);
     if (!out.empty()) { // an injection there splits these too
         request.from = std::min(request.from, out.front().begin);
         request.to = std::max(request.to, out.back().end);
     }
-    const auto queries = language.queries();
-    if (queries.injections() == nullptr || request.registry == nullptr ||
-        depth == kMaxInjectionDepth) {
+    if (request.registry == nullptr || depth == kMaxInjectionDepth) {
         return out;
     }
-    const auto scan = parse::find_injections(
-        *queries.injections(), root, request.source,
-        {.match_limit = kMatchLimit, .stop = request.stop, .locals = nullptr});
-    check(scan.run);
     std::vector<Guest> guests;
-    for (const auto& region : scan.regions) {
+    for (const auto& region : scan.injections(language, root, request.source, request.stop)) {
         if (const auto* guest = request.registry->find_by_name(region.language_name)) {
             guests.push_back({guest, within(region.ranges, around), {}});
         }
@@ -353,7 +340,7 @@ std::vector<Highlight> highlight_tree(HighlightRequest request, const parse::Lan
         }
         const auto inner =
             highlight_tree(request, *guest.language, ts_tree_root_node(tree.value().get()),
-                           guest.ranges, depth + 1);
+                           guest.ranges, depth + 1, HighlightScan{});
         const auto painted = clipped(inner, guest.own, request.source);
         laid.insert(laid.end(), painted.begin(), painted.end());
     }
@@ -381,12 +368,49 @@ std::string style_name(HighlightStyle style) {
     return out;
 }
 
+const parse::LocalsIndex* HighlightScan::locals(const parse::Language& language, TSNode root,
+                                                std::string_view source,
+                                                const std::stop_token& stop) const {
+    locals_once_.call([&] {
+        const auto queries = language.queries();
+        if (queries.scope_query() == nullptr) {
+            return;
+        }
+        parse::RunResult run;
+        auto read = parse::LocalsIndex::build(
+            *queries.scope_query(), root, source,
+            {.match_limit = kMatchLimit, .stop = stop, .locals = nullptr}, run);
+        check(run);
+        locals_ = std::move(read);
+    });
+    return locals_ ? &*locals_ : nullptr;
+}
+
+std::span<const parse::InjectionRegion>
+HighlightScan::injections(const parse::Language& language, TSNode root, std::string_view source,
+                          const std::stop_token& stop) const {
+    injections_once_.call([&] {
+        const auto queries = language.queries();
+        if (queries.injections() == nullptr) {
+            return;
+        }
+        auto scan =
+            parse::find_injections(*queries.injections(), root, source,
+                                   {.match_limit = kMatchLimit, .stop = stop, .locals = nullptr});
+        check(scan.run);
+        injections_ = std::move(scan.regions);
+    });
+    return injections_;
+}
+
 std::vector<Highlight> highlight(const HighlightRequest& request) {
     if (request.from >= request.to) {
         return {}; // nothing overlaps an empty range
     }
     const TSRange whole{{0, 0}, {UINT32_MAX, UINT32_MAX}, 0, UINT32_MAX};
-    auto out = highlight_tree(request, *request.language, request.root, std::span(&whole, 1), 0);
+    const HighlightScan own;
+    auto out = highlight_tree(request, *request.language, request.root, std::span(&whole, 1), 0,
+                              request.scan == nullptr ? own : *request.scan);
     keep_touching(out, request);
     return out;
 }

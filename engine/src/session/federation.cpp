@@ -1,11 +1,13 @@
 #include "engine/session/federation.hpp"
 
+#include "engine/core/error.hpp"
+#include "engine/core/one_line.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/rpc/json.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
-#include <fstream>
 #include <sstream>
-#include <system_error>
 #include <tuple>
 
 namespace ulsp::session {
@@ -13,15 +15,13 @@ namespace {
 
 namespace fs = std::filesystem;
 
+/// nullopt also for one that cannot be read: it publishes no package.
 std::optional<std::string> read_file(const fs::path& file) {
-    std::error_code ec;
-    if (!fs::is_regular_file(file, ec)) {
+    try {
+        return workspace::read_config_if_exists(file);
+    } catch (const core::IoError&) {
         return std::nullopt;
     }
-    std::ifstream in(file, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
 }
 
 std::string_view trim(std::string_view s) {
@@ -96,7 +96,7 @@ std::optional<std::string> go_module(const std::string& text) {
 }
 
 std::string_view last_segment(std::string_view name) {
-    const auto at = name.find_last_of(".:/#");
+    const auto at = name.find_last_of(".:/#\\");
     return at == std::string_view::npos ? name : name.substr(at + 1);
 }
 
@@ -127,7 +127,7 @@ std::optional<std::string> package_name(const fs::path& root) {
 }
 
 std::string moniker(std::string_view package, std::string_view name) {
-    return std::string(package) + "#" + std::string(name);
+    return core::one_line(std::string(package)) + "#" + std::string(name);
 }
 
 bool imports_package(std::string_view spec, std::string_view package) {
@@ -195,32 +195,43 @@ std::vector<FederatedUse> uses_of(const indexer::IndexSnapshot& importer, std::s
     return out;
 }
 
-std::string federated_uses(const WorkspaceRegistry& registry, const WorkspaceHost& own,
-                           const std::string& name, const std::stop_token& stop,
-                           std::chrono::milliseconds deadline) {
+FederatedAnswer federated_uses(const WorkspaceRegistry& registry, const WorkspaceHost& own,
+                               const std::string& name, const std::stop_token& stop,
+                               const std::function<std::chrono::milliseconds()>& left) {
     constexpr std::size_t listed = 50;
     const auto package = package_name(own.root());
     if (!package) {
-        return "federated: " + own.root().string() +
-               " names no package (package.json, go.mod, Cargo.toml, pyproject.toml)\n";
+        return {"federated: " + core::path_text(own.root()) +
+                " names no package (package.json, go.mod, Cargo.toml, pyproject.toml)\n"};
     }
-    std::string text = "used from other workspaces (" + moniker(*package, name) + "):\n";
+    FederatedAnswer out{"used from other workspaces (" + moniker(*package, name) + "):\n"};
     std::size_t found = 0;
+    std::size_t silent = 0;
     for (const auto& host : registry.hosts()) {
         if (host.get() == &own || !host->loaded()) {
             continue;
         }
-        const Answerable other = host->prepare_if_loaded({}, stop, deadline);
+        const auto time = left();
+        const Answerable other =
+            time.count() == 0 ? Answerable{} : host->prepare_if_loaded({}, stop, time);
+        silent += !other.snapshot || other.timed_out ? 1U : 0U;
         if (!other.snapshot) {
             continue;
         }
         for (const FederatedUse& use : uses_of(*other.snapshot, *package, name, listed)) {
-            text += "- " + host->root().string() + "/" + use.path + ":" + std::to_string(use.line) +
-                    " (import " + use.spec + ")\n";
+            out.text += "- " + core::path_text(host->root()) + "/" + use.path + ":" +
+                        std::to_string(use.line) + " (import " + core::one_line(use.spec) + ")\n";
             ++found;
         }
     }
-    return found == 0 ? text + "(none in the loaded workspaces)\n" : text;
+    if (silent != 0) {
+        out.complete = false;
+        out.text += "(no full answer before the deadline from " + std::to_string(silent) +
+                    (silent == 1 ? " workspace" : " workspaces") + ": ask again)\n";
+    } else if (found == 0) {
+        out.text += "(none in the loaded workspaces)\n";
+    }
+    return out;
 }
 
 } // namespace ulsp::session

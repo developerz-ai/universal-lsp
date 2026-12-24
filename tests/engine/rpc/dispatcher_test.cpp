@@ -255,6 +255,21 @@ TEST(EngineDispatcher, LspCancelStopsTheJobAndAnswersRequestCancelled) {
     EXPECT_TRUE(observed.get()) << "the worker job never saw its stop token fire";
 }
 
+// Work that looks at its time and at the stop token as one says of both that the time is up.
+TEST(EngineDispatcher, WorkACancelCutShortIsCancelledWhateverItSaysOfItsTime) {
+    Harness h(Protocol::lsp);
+    make_running(h);
+    Gate gate;
+    h.dispatcher.add_request("work", [&](RequestContext& context) -> MutVal {
+        gate.hold(context.stop());
+        throw ulsp::core::BudgetExceeded("test", "not done in time", "ask again");
+    });
+    h.send(R"({"jsonrpc":"2.0","id":1,"method":"work"})");
+    gate.wait_entered();
+    h.send(R"({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":1}})");
+    EXPECT_EQ(error_code(h.out.wait_for(1)[0]), code(ErrorCode::request_cancelled));
+}
+
 TEST(EngineDispatcher, CancelledWhileQueuedNeverRunsTheHandler) {
     Harness h(Protocol::lsp, 1);
     make_running(h);

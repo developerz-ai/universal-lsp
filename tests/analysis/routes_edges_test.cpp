@@ -21,7 +21,7 @@ TEST(RouteEdges, ACommentInAListOfActionsNamesNoneOfThem) {
                       {"routes/web.php",
                        "<?php\nuse App\\U;\n"
                        "Route::resource('users', U::class)->only(['index', /* 'show', */]);\n"}}),
-              "GET /users ~ app/U.php:App::U::index\n");
+              "GET /users ~ app/U.php:App\\U::index\n");
     EXPECT_EQ(served({{"lib/router.ex", "defmodule MyWeb.Router do\n"
                                         "  scope \"/\", MyWeb do\n"
                                         "    resources \"/posts\", PostController,\n"

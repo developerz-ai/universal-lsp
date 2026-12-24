@@ -21,5 +21,3 @@ dependents (4 certain; depth ≤ 3):
   2 calls  function main (src/main.ts:4) #3fd5ab
   2 calls  file test/config.test.ts
   3 calls  function restart (src/log.ts:7) #8707a4
-
-next: run the tests listed above

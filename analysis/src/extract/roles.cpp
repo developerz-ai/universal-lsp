@@ -16,8 +16,12 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::name_path;
         } else if (name == "name.arguments") {
             r.kind = RoleKind::name_arguments;
+        } else if (name == "name.declarator") {
+            r.kind = RoleKind::name_declarator;
         } else if (name == "doc") {
             r.kind = RoleKind::doc;
+        } else if (name == "doc.attribute") {
+            r.kind = RoleKind::doc_attribute;
         } else if (name == "qualifier" || name == "qualifier.absolute" ||
                    name == "qualifier.prefix" || name == "qualifier.targets") {
             r.kind = RoleKind::qualifier;
@@ -29,12 +33,18 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r = {.kind = RoleKind::def, .def_kind = DefKind::module, .label = ".section"};
         } else if (name == "definition.method.setter") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::method, .label = ".setter"};
+        } else if (name == "definition.skip") {
+            r.kind = RoleKind::def_skip;
+        } else if (name == "definition.until") {
+            r.kind = RoleKind::def_until;
         } else if (name == "definition.route" || name.starts_with("route.")) {
             r.kind = RoleKind::route;
         } else if (name.starts_with("definition.")) {
             r.kind = RoleKind::def;
             r.def_kind = def_kind_from_capture(name.substr(11)).value_or(DefKind::function);
-            r.label = name.ends_with(".member") ? ".member" : "";
+            r.label = name.ends_with(".member")  ? ".member"
+                      : name.ends_with(".until") ? ".until"
+                                                 : "";
         } else if (name == "parameter" || name == "parameter.collector") {
             r.kind = RoleKind::parameter;
             r.label = name.substr(9); // ".collector" or empty
@@ -44,6 +54,10 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::ref_skip;
         } else if (name == "reference.local") {
             r.kind = RoleKind::ref_local;
+        } else if (name == "reference.tokens") {
+            r.kind = RoleKind::ref_tokens;
+        } else if (name == "reference.path") {
+            r.kind = RoleKind::ref_path;
         } else if (name == "reference.class") {
             r.kind = RoleKind::ref_class;
         } else if (name == "reference.parameter_read") {
@@ -62,6 +76,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::package;
         } else if (name == "import") {
             r.kind = RoleKind::import;
+        } else if (name == "import.part") {
+            r.kind = RoleKind::import_part;
         } else if (name == "import.reexport") {
             r.kind = RoleKind::import_reexport;
         } else if (name == "import.project") {

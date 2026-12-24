@@ -15,7 +15,7 @@ namespace {
 
 using analysis::extract::FileFacts;
 
-/// The span as a code reference: `(args)` dropped, `::` and `#` read as `.`.
+/// The span as a code reference: `(args)` dropped, `::`, `#` and PHP's `\` read as `.`.
 std::string normalized(std::string_view span) {
     if (span.ends_with(')')) {
         span = span.substr(0, span.find('('));
@@ -26,7 +26,7 @@ std::string normalized(std::string_view span) {
             out += '.';
             ++i;
         } else {
-            out += span[i] == '#' ? '.' : span[i];
+            out += span[i] == '#' || span[i] == '\\' ? '.' : span[i];
         }
     }
     return out;
@@ -200,8 +200,13 @@ DocDrifts doc_drift(const IndexSnapshot& snap, const std::function<bool()>& expi
         const std::string_view path = rec->path;
         file_names.insert(path.substr(path.rfind('/') + 1));
     }
+    // `plan.md` is a file, indexed or not; `Reply.json()` is a call.
+    const auto names_a_file = [&](const std::string& s) {
+        return file_names.contains(s) || s.ends_with(".txt") ||
+               snap.languages().detect(s, {}) != nullptr;
+    };
     const auto stale = [&](const std::string& s, bool call) {
-        if (!identifier_path(s) || (!call && file_names.contains(s))) {
+        if (!identifier_path(s) || (!call && names_a_file(s))) {
             return false;
         }
         const auto dot = s.find('.');

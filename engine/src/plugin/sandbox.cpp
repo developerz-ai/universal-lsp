@@ -2,8 +2,11 @@
 // so none of them holds a C++ object with a destructor.
 #include "engine/plugin/sandbox.hpp"
 
+#include "engine/plugin/budget.hpp"
+
 #include <lua.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -12,9 +15,9 @@
 namespace ulsp::plugin {
 namespace {
 
-constexpr double max_pattern_cost = 1e8;
+constexpr double max_pattern_cost = 1e9;
 constexpr std::size_t max_load_bytes = std::size_t{1} << 20U;
-constexpr lua_Integer max_move = lua_Integer{1} << 24U;
+constexpr lua_Integer max_range = lua_Integer{1} << 20U;
 
 enum PatternFn : std::uint8_t { find_fn, match_fn, gmatch_fn, gsub_fn };
 
@@ -51,6 +54,16 @@ int pattern_quantifiers(const char* p, std::size_t m) {
     return q;
 }
 
+/// Calls the stock function a wrapper stands for (its first upvalue) with the
+/// wrapper's own arguments.
+int forward(lua_State* L, int results) {
+    Meter::check_cpu_time(L);
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_insert(L, 1);
+    lua_call(L, lua_gettop(L) - 1, results);
+    return lua_gettop(L);
+}
+
 int guarded_pattern(lua_State* L) {
     std::size_t n = 0;
     std::size_t m = 0;
@@ -61,20 +74,21 @@ int guarded_pattern(lua_State* L) {
     if (which == find_fn && lua_toboolean(L, 4) != 0) {
         cost = static_cast<double>(n + 1) * static_cast<double>(m + 1);
     } else {
+        // The pattern's length too: each start may match nearly all of a long
+        // literal, and one character may be compared with a whole `[set]`.
         const bool anchored = which != gmatch_fn && m > 0 && pattern[0] == '^';
         const int q = pattern_quantifiers(pattern, m);
-        cost = std::pow(static_cast<double>(n + 1), q + (anchored ? 0 : 1));
+        cost = std::pow(static_cast<double>(n + 1), q + (anchored ? 0 : 1)) *
+               static_cast<double>(m + 1);
     }
     if (cost > max_pattern_cost) {
+        lua_pushlstring(L, pattern, std::min<std::size_t>(m, 80));
         return luaL_error(L,
                           "pattern too costly for a plugin callback (%d-byte subject, pattern "
                           "'%s'); match a shorter string or use string.find(s, p, 1, true)",
-                          static_cast<int>(n), pattern);
+                          static_cast<int>(n), lua_tostring(L, -1));
     }
-    lua_pushvalue(L, lua_upvalueindex(1));
-    lua_insert(L, 1);
-    lua_call(L, lua_gettop(L) - 1, LUA_MULTRET);
-    return lua_gettop(L);
+    return forward(L, LUA_MULTRET);
 }
 
 int guarded_rep(lua_State* L) {
@@ -87,22 +101,52 @@ int guarded_rep(lua_State* L) {
         lua_pushliteral(L, ""); // the stock rep would memcpy nothing n times
         return 1;
     }
-    lua_pushvalue(L, lua_upvalueindex(1));
-    lua_insert(L, 1);
-    lua_call(L, lua_gettop(L) - 1, 1);
-    return 1;
+    return forward(L, 1);
+}
+
+/// Refuses to walk `first`..`last`, positions in no order: a table may claim any
+/// length, by `__len` or by a few keys far apart, and give an element for each.
+void check_range(lua_State* L, const char* name, lua_Integer first, lua_Integer last) {
+    if (last >= first && (first < 0 || last - first >= max_range)) {
+        luaL_error(L, "table.%s range too large for a plugin callback (at most %d elements)", name,
+                   static_cast<int>(max_range));
+    }
+}
+
+/// The length of the table at 1, for a function that would ask it again itself.
+lua_Integer own_length(lua_State* L, const char* name) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    if (luaL_getmetafield(L, 1, "__len") != LUA_TNIL) {
+        luaL_error(L,
+                   "table.%s of a table with __len is refused in plugins: it could answer "
+                   "another length each time",
+                   name);
+    }
+    return static_cast<lua_Integer>(lua_rawlen(L, 1));
 }
 
 int guarded_move(lua_State* L) {
-    const lua_Integer f = luaL_checkinteger(L, 2);
-    const lua_Integer e = luaL_checkinteger(L, 3);
-    if (e >= f && (f < 0 || e - f >= max_move)) {
-        return luaL_error(L, "table.move range too large for a plugin callback");
-    }
-    lua_pushvalue(L, lua_upvalueindex(1));
-    lua_insert(L, 1);
-    lua_call(L, lua_gettop(L) - 1, 1);
-    return 1;
+    check_range(L, "move", luaL_checkinteger(L, 2), luaL_checkinteger(L, 3));
+    return forward(L, 1);
+}
+
+/// insert, remove and sort, whose name is the second upvalue: they walk up to
+/// the table's length.
+int guarded_length(lua_State* L) {
+    const char* name = lua_tostring(L, lua_upvalueindex(2));
+    check_range(L, name, 1, own_length(L, name));
+    return forward(L, LUA_MULTRET);
+}
+
+/// concat(t, sep, i, j) and unpack(t, i, j): the range is the last two arguments.
+int guarded_span(lua_State* L) {
+    const char* name = lua_tostring(L, lua_upvalueindex(2));
+    const int from = name[0] == 'c' ? 3 : 2;
+    const lua_Integer first = luaL_optinteger(L, from, 1);
+    check_range(L, name, first,
+                lua_isnoneornil(L, from + 1) ? own_length(L, name)
+                                             : luaL_checkinteger(L, from + 1));
+    return forward(L, LUA_MULTRET);
 }
 
 int guarded_setmetatable(lua_State* L) {
@@ -114,13 +158,11 @@ int guarded_setmetatable(lua_State* L) {
         }
         lua_pop(L, 1);
     }
-    lua_pushvalue(L, lua_upvalueindex(1));
-    lua_insert(L, 1);
-    lua_call(L, lua_gettop(L) - 1, 1);
-    return 1;
+    return forward(L, 1);
 }
 
 int sandboxed_load(lua_State* L) {
+    Meter::check_cpu_time(L);
     luaL_argexpected(L, lua_type(L, 1) == LUA_TSTRING, 1, "string (reader functions are refused)");
     std::size_t len = 0;
     const char* chunk = lua_tolstring(L, 1, &len);
@@ -144,15 +186,16 @@ int sandboxed_load(lua_State* L) {
     return 1;
 }
 
-/// Replaces `table[name]` with `wrapper`, closing over the original (and `tag`).
+/// Replaces `table[name]` with `wrapper`, closing over the original and its name,
+/// or over the original and `tag`.
 void wrap(lua_State* L, int table, const char* name, lua_CFunction wrapper, int tag = -1) {
     lua_getfield(L, table, name);
-    int upvalues = 1;
     if (tag >= 0) {
         lua_pushinteger(L, tag);
-        upvalues = 2;
+    } else {
+        lua_pushstring(L, name);
     }
-    lua_pushcclosure(L, wrapper, upvalues);
+    lua_pushcclosure(L, wrapper, 2);
     lua_setfield(L, table, name);
 }
 
@@ -197,7 +240,14 @@ void open_sandbox(lua_State* L) {
     wrap(L, s, "gsub", guarded_pattern, gsub_fn);
     wrap(L, s, "rep", guarded_rep);
     lua_getfield(L, g, LUA_TABLIBNAME);
-    wrap(L, lua_gettop(L), "move", guarded_move);
+    const int t = lua_gettop(L);
+    wrap(L, t, "move", guarded_move);
+    for (const char* name : {"insert", "remove", "sort"}) {
+        wrap(L, t, name, guarded_length);
+    }
+    for (const char* name : {"concat", "unpack"}) {
+        wrap(L, t, name, guarded_span);
+    }
 
     // `("x"):find` reaches the same (wrapped) string table; hide the metatable
     // so no plugin can swap its __index for everyone.

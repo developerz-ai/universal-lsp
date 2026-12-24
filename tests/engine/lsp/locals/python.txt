@@ -1,0 +1,42 @@
+import os
+
+
+class Cart:
+    total = 0
+
+    def sum(self, ‹p›items, ‹q›start=0, *‹r›rest, ‹w›scale: int = 1, **‹o›options):
+        ‹t›total = ‹q›start
+        for ‹i›item in ‹p›items:
+            ‹t›total += ‹i›item.total * ‹w›scale
+        for ‹k›key, (‹a›left, ‹b›right) in ‹o›options.items():
+            print(‹k›key, ‹a›left, ‹b›right, ‹r›rest)
+        ‹f›add = lambda ‹n›n: ‹n›n + ‹t›total
+        ‹f›add(self.total)
+        ‹s›squares = [‹c›item * ‹c›item for ‹c!›item in ‹p›items if ‹c›item]
+
+        def inner(‹x›total):
+            nonlocal ‹s›squares
+            ‹s›squares = ‹x›total
+            return ‹x›total + ‹q›start
+
+        with open(os.sep) as ‹h›handle:
+            print(f"{‹h›handle}: {‹t›total:>{‹w›scale}}")
+        try:
+            inner(‹t›total)
+        except ValueError as ‹e›error:
+            raise RuntimeError from ‹e›error
+        if (‹m›found := self.find(‹t›total)) is not None:
+            return ‹m›found
+        match ‹t›total:
+            case [‹y›first, *‹z›others]:
+                return ‹y›first, ‹z›others
+            case {"key": ‹v›value} if ‹v›value:
+                return ‹v›value
+        return ‹s›squares
+
+    def later(self):
+        for ‹j›_ in range(3):
+            if ‹j›_ > 1:
+                print(‹g›seen)
+            ‹g!›seen = ‹j›_
+        return total

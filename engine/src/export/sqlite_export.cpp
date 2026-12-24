@@ -1,5 +1,6 @@
 #include "engine/export/sqlite_export.hpp"
 
+#include "engine/core/owned_file.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/version.h"
@@ -21,11 +22,14 @@ void require_absent(const fs::path& path) {
     if (ec == std::errc::no_such_file_or_directory) {
         return;
     }
-    if (ec || fs::exists(state)) {
-        const std::string reason =
-            ec ? ": cannot inspect it (" + ec.message() + ")" : " already exists";
-        throw core::IoError("exporter::sqlite", path.string() + reason,
+    if (ec) {
+        throw core::IoError("exporter::sqlite",
+                            path.string() + ": cannot inspect it (" + ec.message() + ")",
                             "choose a new database path with no SQLite sidecars");
+    }
+    if (fs::exists(state)) {
+        throw core::FileExists("exporter::sqlite", path.string() + " already exists",
+                               "choose a new database path with no SQLite sidecars");
     }
 }
 

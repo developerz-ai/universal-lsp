@@ -26,6 +26,7 @@ ref decorate Table @7:2-7:7 in=User
 ref decorate RestController @12:2-12:16 in=UserController
 ref decorate RequestMapping @13:2-13:16 in=UserController
 ref type String @15:19-15:25 in=UserController.region
+ref read System @15:35-15:41 in=UserController.region
 ref call getenv @15:42-15:48 in=UserController.region recv=System
 ref decorate GetMapping @17:6-17:16 in=GET /users/{id}
 ref type User @18:12-18:16 in=UserController.show

@@ -2,10 +2,13 @@
 // hand-off in both directions, kill -9 recovery, drain and idle exit, and two
 // teams of agents on two repos through one daemon (the spawn race:
 // spawn_race_test.cpp).
+#include "../contract/json_page.hpp"
 #include "daemon_fixture.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/sweep.hpp"
 #include "engine/cache/usage.hpp"
+#include "engine/core/private_dir.hpp"
+#include "engine/crash/files.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "engine/lsp/uri.hpp"
 #include "engine/mcp/tool_env.hpp"
@@ -188,6 +191,11 @@ TEST_F(DaemonProcessTest, AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses) {
     again.process->close_input();
     again.process->wait();
 
+    // Written behind the answer (ADR 0032), at once and with no session left.
+    const fs::path index =
+        cache::cache_dir_for(repo("a"), {cache().string(), home().string(), cache().string()}) /
+        cache::index_file;
+    ASSERT_TRUE(test::wait_until([&] { return fs::exists(index); })) << index;
     // The batch CLI opens the same checkpoint: consistent, nothing discarded.
     auto cli = ulsp({"search", "alphaFn1499", "--root", repo("a").string()}, repo("a"));
     std::string out;
@@ -214,8 +222,8 @@ TEST_F(DaemonProcessTest, DetachedDaemonDoesNotKeepTheShimWorkingDirectoryOpen) 
 #endif
 
 TEST_F(DaemonProcessTest, StopDrainsAndAnIdleDaemonExitsByItself) {
-    extra_env_["ULSP_WORKSPACE_GRACE_MS"] = "50";
-    extra_env_["ULSP_DAEMON_IDLE_EXIT_MS"] = "200";
+    extra_env_["ULSP_WORKSPACE_GRACE"] = "50ms";
+    extra_env_["ULSP_DAEMON_IDLE_EXIT"] = "200ms";
     test::make_chain_repo(repo("a"), "alpha", 5);
     {
         auto session = mcp(repo("a"));
@@ -241,10 +249,55 @@ TEST_F(DaemonProcessTest, StopDrainsAndAnIdleDaemonExitsByItself) {
     EXPECT_FALSE(daemon::connect_local(socket()));
 }
 
+// The live halves of docs/engine/cli-json.md (tests/engine/contract/cli_json_test.cpp).
+TEST_F(DaemonProcessTest, TheControlCommandsAnswerTheirDocumentedJson) {
+    test::JsonPage page(ULSP_CLI_JSON_DOC);
+    const auto json = [&](const std::string& command, int exit, bool whole = true) {
+        const auto p = ulsp({"daemon", command, "--json"}, home());
+        const std::string line = p->read_line(10s).value_or("");
+        EXPECT_EQ(p->wait(), exit) << line;
+        const auto data = rpc::JsonDoc::parse(line).root().require("data");
+        EXPECT_EQ(page.disagreements("daemon " + command, data, whole), std::vector<std::string>{})
+            << line;
+        return data.require("running").as_bool();
+    };
+    for (const char* command : {"status", "stats", "stop"}) {
+        EXPECT_FALSE(json(command, 1, false)) << command << ": none runs";
+    }
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    auto session = mcp(repo("a"));
+    ASSERT_TRUE(test::settled(session.client->settle()));
+    const auto crashes = crash::crash_dir(cache() / "ulsp");
+    ASSERT_FALSE(core::create_private_directories(crashes));
+    std::ofstream(crashes / "crash-1000000001-5.txt") << "ulsp crash 1\nprocess: daemon\n";
+    EXPECT_TRUE(json("status", 0));
+    EXPECT_EQ(std::ranges::count(page.unseen(), "daemon status: crash"), 0);
+    EXPECT_TRUE(json("stats", 0));
+    EXPECT_TRUE(json("stop", 0));
+    EXPECT_EQ(session.process->wait(), 0) << why_running(*session.process);
+}
+
+// A 0.x name that is still set stops the shim itself: not a daemon that refuses it where
+// nobody looks. What it says is in core's units_test.
+TEST_F(DaemonProcessTest, ARenamedVariableIsRefusedBeforeADaemonStarts) {
+    extra_env_["ULSP_DAEMON_IDLE_EXIT_MS"] = "60000";
+    const auto shim = ulsp({"serve", "--mcp"}, home());
+    EXPECT_EQ(shim->wait(10s), 2);
+    EXPECT_FALSE(daemon::connect_local(socket()));
+}
+
+// The daemon would take the client and end at its first session, without a word to it.
+TEST_F(DaemonProcessTest, AMalformedVariableIsRefusedBeforeADaemonStarts) {
+    extra_env_["ULSP_MAX_THREADS"] = "abc";
+    const auto shim = ulsp({"serve", "--mcp"}, home());
+    EXPECT_EQ(shim->wait(10s), 2);
+    EXPECT_FALSE(daemon::connect_local(socket()));
+}
+
 // Agents keep a session open for days: an idle project leaves memory under it,
 // and the session goes on as if it had not.
 TEST_F(DaemonProcessTest, AnIdleWorkspaceIsOffloadedUnderAnAttachedSessionAndComesBack) {
-    extra_env_["ULSP_WORKSPACE_IDLE_MS"] = "50";
+    extra_env_["ULSP_WORKSPACE_IDLE"] = "50ms";
     test::make_chain_repo(repo("a"), "alpha", 5);
     auto session = mcp(repo("a"));
     ASSERT_TRUE(test::settled(session.client->settle()));
@@ -273,7 +326,7 @@ TEST_F(DaemonProcessTest, AnIdleWorkspaceIsOffloadedUnderAnAttachedSessionAndCom
     };
     EXPECT_TRUE(answers("search", R"({"query":"freshOne"})", "src/new.ts"));
     ASSERT_TRUE(test::wait_until(evicted));
-    EXPECT_TRUE(answers("symbol", R"({"name":")" + handle.str() + R"("})", "alphaFn3"));
+    EXPECT_TRUE(answers("symbol", R"({"handle":")" + handle.str() + R"("})", "alphaFn3"));
     EXPECT_EQ(daemon_pid(), pid) << "the attached session keeps the daemon up";
     session.process->close_input();
     EXPECT_EQ(session.process->wait(), 0) << why_running(*session.process);
@@ -295,7 +348,7 @@ TEST_F(DaemonProcessTest, TwoTeamsOnTwoReposGetTheirOwnAnswersWithNoCrossTalk) {
                 for (int q = 0; q < questions; ++q) {
                     const std::string name = team + "Fn" + std::to_string((s * 37 + q * 13) % 120);
                     const std::string text =
-                        session.client->tool("symbol", R"({"name":")" + name + R"("})");
+                        session.client->tool("symbol", R"({"handle":")" + name + R"("})");
                     if (text.find(name) == std::string::npos ||
                         text.find(other + "Fn") != std::string::npos) {
                         ++wrong;

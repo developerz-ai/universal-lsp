@@ -1,10 +1,12 @@
 #include "bindings.hpp"
 
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "engine/core/error.hpp"
 #include "lexical_hints.hpp"
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <utility>
@@ -29,18 +31,13 @@ bool encloses(const FileFacts& f, std::uint32_t outer, std::uint32_t inner) {
     }
 }
 
-bool class_like(DefKind kind) {
-    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
-           kind == DefKind::module;
-}
-
 // The type in this file that `member`'s qualified name puts it in, or kNone.
 std::uint32_t owner_row(const FileFacts& f, std::uint32_t member) {
     const auto qualified = f.str(f.defs.qualified_name[member]);
     const auto name = f.str(f.defs.name[member]);
     for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
         const auto owner = f.str(f.defs.qualified_name[d]);
-        if (class_like(f.defs.kind[d]) && qualified.size() > owner.size() + name.size() &&
+        if (owns_members(f.defs.kind[d]) && qualified.size() > owner.size() + name.size() &&
             qualified.starts_with(owner) && qualified.ends_with(name) &&
             qualified.substr(owner.size(), qualified.size() - owner.size() - name.size())
                     .find_first_not_of(".:") == std::string_view::npos) {
@@ -73,12 +70,12 @@ bool spread_of(TSNode type) {
     for (int hops = 0; hops < 3 && !ts_node_is_null(at); ++hops, at = parse::parent_of(at)) {
         const std::string_view kind = ts_node_type(at);
         if (kind == "parameter") {
-            const auto before = ts_node_prev_named_sibling(at);
-            if (ts_node_is_null(before) ||
-                std::string_view(ts_node_type(before)) != "parameter_modifiers") {
+            const auto before = parse::siblings_before(at);
+            if (before.empty() ||
+                std::string_view(ts_node_type(before.back())) != "parameter_modifiers") {
                 return false;
             }
-            for (const TSNode m : parse::named_children(before)) {
+            for (const TSNode m : parse::named_children(before.back())) {
                 if (ts_node_child_count(m) == 1 &&
                     std::string_view(ts_node_type(ts_node_child(m, 0))) == "vararg") {
                     return true;
@@ -93,6 +90,19 @@ bool spread_of(TSNode type) {
         }
     }
     return false;
+}
+
+// `Foo` in Rust's `Shape { name: Foo::new() }`: the start of a value's path, where
+// `name: Foo` sets a field and declares no variable. A type is a `type_identifier`.
+bool starts_value(TSNode type) {
+    return std::string_view(ts_node_type(type)) == "identifier";
+}
+
+// `node` in C's `struct node *n`, which no typedef of that name is.
+bool names_tag(TSNode type) {
+    const auto parent = parse::parent_of(type);
+    const std::string_view kind = ts_node_is_null(parent) ? "" : ts_node_type(parent);
+    return kind == "struct_specifier" || kind == "union_specifier" || kind == "enum_specifier";
 }
 
 /// Of the writes that say no type keeps those that leave their name without one:
@@ -139,7 +149,9 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
                                           .literal = rules.literal,
                                           .any_case_literal = rules.any_case_literal,
                                           .new_method = rules.new_method};
+    const bool c = f.language == "c";
     const bool cpp = f.language == "cpp";
+    const bool rust = f.language == "rust";
     std::vector<std::uint32_t> made_by;
     std::uint32_t row = 0; // the reference being read
     const auto bind = [&](std::string_view name, std::string_view type, std::uint32_t scope,
@@ -180,12 +192,12 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
                    std::uint32_t at) {
         // Inside a field or variable definition the binding IS that member:
         // it is visible where the member is, one level up.
-        if (scope != kNone &&
-            (f.defs.kind[scope] == DefKind::field || f.defs.kind[scope] == DefKind::variable ||
-             f.defs.kind[scope] == DefKind::constant)) {
+        if (scope != kNone && holds_value(f.defs.kind[scope])) {
             const auto member = scope;
             scope = f.defs.parent[scope];
-            if (f.defs.kind[member] == DefKind::field) {
+            const bool of_type = f.defs.kind[member] == DefKind::field ||
+                                 f.defs.qualified_name[member].length > f.defs.name[member].length;
+            if (of_type) {
                 name = member_name(name);
                 // A member qualified by its owner, not nested in it (a Swift
                 // extension's property): visible in that type, never file-wide.
@@ -228,7 +240,7 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
             }
             const auto at = scope; // where the assignment is, before promotion
             if (is_self(receiver)) {
-                while (scope != kNone && !class_like(f.defs.kind[scope])) {
+                while (scope != kNone && !owns_members(f.defs.kind[scope])) {
                     scope = f.defs.parent[scope];
                 }
             }
@@ -239,8 +251,7 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
                 // inside the function the assignment is in (a sibling method's
                 // `repo`, or a file-level one, is another variable).
                 auto fn = at;
-                while (fn != kNone && f.defs.kind[fn] != DefKind::function &&
-                       f.defs.kind[fn] != DefKind::method) {
+                while (fn != kNone && !callable(f.defs.kind[fn])) {
                     fn = f.defs.parent[fn];
                 }
                 const auto from = assigned_ident_after(source, range.end);
@@ -272,6 +283,9 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
             break;
         }
         case RefContext::type: {
+            if (rust && starts_value(names[i])) {
+                break;
+            }
             std::string type(f.str(f.refs.name[i])); // outlives add()s that grow f.strings
             // `x: Foo`, or a qualified `x: a.b.Foo`: the annotation starts
             // where the qualifier does.
@@ -286,6 +300,8 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
             }
             if (cpp && f.refs.receiver_is_path[i] != 0 && receiver != "?") {
                 type.insert(0, std::string(receiver) + "::"); // `other::Store s` is no `Store`
+            } else if (c && names_tag(names[i])) {
+                type.insert(0, kTag);
             }
             if (const auto name = annotated_name_before(source, start);
                 !name.empty() && (receiver.empty() || start != range.begin) &&
@@ -305,6 +321,7 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
         case RefContext::import:
         case RefContext::inherit:
         case RefContext::decorate:
+        case RefContext::macro:
         case RefContext::constant: // `type: GET` is a hash pair, not an annotation
             break;
         }

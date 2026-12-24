@@ -1,12 +1,13 @@
 #include "engine/cache/facts_codec.hpp"
 
+#include "analysis/resolve/facts_source.hpp"
+#include "cpp_facts_codec.hpp"
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "facts_checks.hpp"
 #include "ref_flags.hpp"
 
 #include <algorithm>
-#include <type_traits>
 #include <utility>
 
 namespace ulsp::cache {
@@ -17,114 +18,10 @@ using detail::check_rows;
 using detail::read_column;
 using detail::read_optional;
 
-/// Calls `table(column)` for the size column of each C++ table, then `column(column, name)` for
-/// those parallel to it: the one place their order is written. The tables of FileFacts itself:
-template <class Facts, class Table, class Column>
-void namespace_columns(Facts& f, Table&& table, Column&& column) {
-    auto& directives = f.namespace_directives;
-    table(directives.name);
-    column(directives.statement, "namespace_directives.statement");
-    column(directives.scope, "namespace_directives.scope");
-    column(directives.scope_kind, "namespace_directives.scope_kind");
-    auto& aliases = f.namespace_aliases;
-    table(aliases.name);
-    column(aliases.target, "namespace_aliases.target");
-    column(aliases.statement, "namespace_aliases.statement");
-    column(aliases.scope, "namespace_aliases.scope");
-    column(aliases.scope_kind, "namespace_aliases.scope_kind");
-}
-
-template <class Cpp, class Table, class Column>
-void cpp_columns(Cpp& cpp, Table&& table, Column&& column) {
-    auto& usings = cpp.usings;
-    table(usings.path);
-    column(usings.statement, "cpp.usings.statement");
-    column(usings.scope, "cpp.usings.scope");
-    column(usings.scope_kind, "cpp.usings.scope_kind");
-    column(usings.enumerators, "cpp.usings.enumerators");
-    table(cpp.hidden.name);
-    column(cpp.hidden.at, "cpp.hidden.at");
-    column(cpp.hidden.scope, "cpp.hidden.scope");
-    column(cpp.hidden.scope_kind, "cpp.hidden.scope_kind");
-    column(cpp.hidden.type, "cpp.hidden.type");
-    table(cpp.macro);
-    column(cpp.macro_at, "cpp.macro_at");
-    table(cpp.conditionals);
-    column(cpp.condition, "cpp.condition");
-    table(cpp.inline_namespaces);
-    table(cpp.argument_call);
-    column(cpp.argument_type, "cpp.argument_type");
-    table(cpp.arity.call);
-    column(cpp.arity.passed, "cpp.arity.passed");
-    table(cpp.arity.function);
-    column(cpp.arity.least, "cpp.arity.least");
-    column(cpp.arity.most, "cpp.arity.most");
-    column(cpp.arity.parameters, "cpp.arity.parameters");
-    column(cpp.arity.shape, "cpp.arity.shape");
-    table(cpp.angled);
-}
-
-void encode_cpp(ByteWriter& out, const FileFacts& f) {
-    const auto table = [&](const auto& column) { columns::put_column(out, column); };
-    const auto column = [&](const auto& c, const char*) { columns::put_column(out, c); };
-    namespace_columns(f, table, column);
-    cpp_columns(*f.cpp, table, column);
-}
-
-std::size_t cpp_column_count() {
-    std::size_t count = 0;
-    const analysis::extract::CppFacts none;
-    cpp_columns(none, [&](const auto&) { ++count; }, [&](const auto&, const char*) { ++count; });
-    return count;
-}
-
-/// `f.cpp` is allocated only for a file that has some.
-void decode_cpp(ByteReader& in, FileFacts& f, bool include_once) {
-    using analysis::extract::CppScope;
-    std::size_t rows = 0;
-    const auto table = [&]<class T>(std::vector<T>& column) {
-        columns::get_column(in, column);
-        rows = column.size();
-    };
-    const auto column = [&]<class T>(std::vector<T>& c, const char* name) {
-        read_column(in, c, rows, name);
-        if constexpr (std::is_same_v<T, CppScope>) {
-            if (std::ranges::any_of(c, [](CppScope s) { return s > CppScope::block; })) {
-                in.fail(std::string("column ") + name + " holds no C++ scope kind");
-            }
-        }
-    };
-    namespace_columns(f, table, column);
-    if (include_once) {
-        f.cpp.edit().include_once = true;
-    }
-    // An empty column is one zero byte: another language's file allocates nothing.
-    static const std::size_t count = cpp_column_count();
-    if (in.skip_zeros(count)) {
-        return;
-    }
-    auto& cpp = f.cpp.edit();
-    cpp_columns(cpp, table, column);
-    const auto past = [](const std::vector<std::uint32_t>& c, std::size_t size) {
-        return std::ranges::any_of(c, [size](std::uint32_t row) { return row >= size; });
-    };
-    if (past(cpp.inline_namespaces, f.defs.size()) || past(cpp.argument_call, f.refs.size()) ||
-        past(cpp.arity.call, f.refs.size()) || past(cpp.arity.function, f.defs.size()) ||
-        past(cpp.angled, f.imports.size()) || !std::ranges::is_sorted(cpp.angled) ||
-        !std::ranges::is_sorted(cpp.argument_call) || !std::ranges::is_sorted(cpp.arity.call) ||
-        !std::ranges::is_sorted(cpp.arity.function)) {
-        in.fail("a C++ fact names no definition, reference or import row");
-    }
-    const auto& usings = cpp.usings;
-    for (std::size_t row = 0; row < usings.size(); ++row) {
-        const auto statement = usings.statement[row];
-        const auto scope = usings.scope[row];
-        if (statement.begin > statement.end || scope.begin > statement.begin ||
-            statement.end > scope.end) {
-            in.fail("a using-declaration lies outside its scope");
-        }
-    }
-}
+/// What a definition's digest leaves unsaid: hashes do not compress, and these two are half of
+/// them. Told by comparing the hashes themselves, so any digest comes back as it was.
+constexpr unsigned signature_is_body = 1U;
+constexpr unsigned no_shape = 2U;
 
 /// Everything but the key, the summary and the failure: what a lazy entry
 /// leaves encoded until a consumer reads the facts.
@@ -170,7 +67,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, r.keyword_calls);
     columns::put_column(out, r.receiver);
     columns::put_column(out, r.receiver_type);
-    columns::put_column(out, r.singleton);
+    columns::put_column(out, r.mixin);
 
     const auto& i = f.imports;
     columns::put_column(out, i.spec);
@@ -186,7 +83,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.exported_names);
     columns::put_column(out, i.project_wide);
 
-    encode_cpp(out, f);
+    detail::encode_cpp(out, f);
 
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
@@ -214,13 +111,22 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.code_spans.section);
     columns::put_column(out, f.macro_blocks);
     columns::put_column(out, f.macro_names);
+    columns::put_column(out, f.snippets);
+    columns::put_column(out, f.snippet_languages);
 
     out.u32(static_cast<std::uint32_t>(digests.size()));
     for (const indexer::DefDigest& dg : digests) {
-        out.str(dg.doc_head);
+        out.u8(static_cast<std::uint8_t>((dg.signature == dg.body ? signature_is_body : 0U) |
+                                         (dg.shape == 0 ? no_shape : 0U)));
+    }
+    for (const indexer::DefDigest& dg : digests) {
         out.u64(dg.body);
-        out.u64(dg.signature);
-        out.u64(dg.shape);
+        if (dg.signature != dg.body) {
+            out.u64(dg.signature);
+        }
+        if (dg.shape != 0) {
+            out.u64(dg.shape);
+        }
     }
 }
 
@@ -264,8 +170,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, p.keyword, params, "params.keyword");
     for (std::size_t k = 0; k < params; ++k) {
         const auto owner = p.owner[k];
-        if (owner >= defs || (d.kind[owner] != analysis::extract::DefKind::function &&
-                              d.kind[owner] != analysis::extract::DefKind::method)) {
+        if (owner >= defs || !analysis::extract::callable(d.kind[owner])) {
             in.fail("a parameter's owner is not a function definition");
         }
         if (k != 0 && (owner < p.owner[k - 1] || p.span[k].begin <= p.span[k - 1].begin)) {
@@ -294,7 +199,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     }
     read_column(in, r.receiver, refs, "refs.receiver");
     read_column(in, r.receiver_type, refs, "refs.receiver_type");
-    read_column(in, r.singleton, refs, "refs.singleton");
+    read_column(in, r.mixin, refs, "refs.mixin");
 
     auto& i = f.imports;
     columns::get_column(in, i.spec);
@@ -312,7 +217,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, i.exported_names, i.bound_names.size(), "imports.exported_names");
     read_column(in, i.project_wide, imports, "imports.project_wide");
 
-    decode_cpp(in, f, include_once);
+    detail::decode_cpp(in, f, include_once);
 
     columns::get_column(in, f.literals.label);
     const auto literals = f.literals.label.size();
@@ -349,53 +254,9 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, f.code_spans.section, spans, "code_spans.section");
     columns::get_column(in, f.macro_blocks);
     read_column(in, f.macro_names, f.macro_blocks.size(), "macro_names");
+    columns::get_column(in, f.snippets);
+    read_column(in, f.snippet_languages, f.snippets.size(), "snippet_languages");
     detail::check_strings(in, f);
-}
-
-template <class T>
-void keep_rows(std::vector<T>& column, const std::vector<std::uint32_t>& rows) {
-    std::vector<T> kept;
-    kept.reserve(rows.size());
-    for (const auto row : rows) {
-        kept.push_back(column[row]);
-    }
-    column = std::move(kept);
-}
-
-/// resolve::FactsSource's surface: no literals or code spans, and of the references only
-/// the `inherit` ones — a class's bases, which another file's member lookup
-/// walks — in order, every column. Parameters stay: another file's keyword
-/// label binds one.
-void to_surface(FileFacts& f) {
-    auto& r = f.refs;
-    std::vector<std::uint32_t> bases;
-    for (std::uint32_t k = 0; k < r.size(); ++k) {
-        if (r.context[k] == analysis::extract::RefContext::inherit) {
-            bases.push_back(k);
-        }
-    }
-    keep_rows(r.context, bases);
-    keep_rows(r.name, bases);
-    keep_rows(r.range, bases);
-    keep_rows(r.enclosing, bases);
-    keep_rows(r.receiver, bases);
-    keep_rows(r.receiver_is_path, bases);
-    keep_rows(r.receiver_type, bases);
-    keep_rows(r.receiver_via, bases);
-    keep_rows(r.guarded, bases);
-    keep_rows(r.singleton, bases);
-    // Their rows index the references just dropped.
-    r.keyword_labels = {};
-    r.keyword_calls = {};
-    if (f.cpp.allocated()) {
-        auto& cpp = f.cpp.edit();
-        cpp.argument_call = {};
-        cpp.argument_type = {};
-        cpp.arity.call = {};
-        cpp.arity.passed = {};
-    }
-    f.literals = {};
-    f.code_spans = {};
 }
 
 indexer::Extracted::Body decode_body(std::string_view encoded) {
@@ -404,16 +265,22 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     indexer::Extracted::Body body;
     decode_facts(in, body.facts);
     const auto defs = body.facts.defs.size();
-    const auto digests = in.count(1 + 8 + 8 + 8);
+    const auto digests = in.count(1 + 8);
     check_rows(in, defs, digests, "digests");
+    std::vector<std::uint8_t> unsaid(digests);
+    for (auto& bits : unsaid) {
+        bits = in.u8();
+        if ((bits & ~(signature_is_body | no_shape)) != 0) {
+            in.fail("a digest says something this build does not know");
+        }
+    }
     body.digests.reserve(digests);
-    for (std::uint32_t k = 0; k < digests; ++k) {
+    for (const auto bits : unsaid) {
         indexer::DefDigest dg;
-        dg.doc_head = std::string(in.str());
         dg.body = in.u64();
-        dg.signature = in.u64();
-        dg.shape = in.u64();
-        body.digests.push_back(std::move(dg));
+        dg.signature = (bits & signature_is_body) != 0 ? dg.body : in.u64();
+        dg.shape = (bits & no_shape) != 0 ? 0 : in.u64();
+        body.digests.push_back(dg);
     }
     in.expect_done();
     return body;
@@ -426,7 +293,7 @@ std::unique_ptr<const FileFacts> decode_surface(std::string_view encoded) {
     ByteReader in(decode_cold_block(encoded, scratch), "FACTS entry");
     auto f = std::make_unique<FileFacts>();
     decode_facts(in, *f);
-    to_surface(*f);
+    analysis::resolve::reduce_to_surface(*f);
     return f;
 }
 
@@ -444,6 +311,8 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.u8(static_cast<std::uint8_t>((s.unparsed ? unparsed_bit : 0U) |
                                      (s.syntax_errors ? syntax_errors_bit : 0U)));
     out.str(ex.failure);
+    out.str(ex.beside().words); // as they are: a scan asks every file's
+    out.str(ex.beside().docs);
     if (!ex.encoded_body().empty()) {
         out.str(ex.encoded_body()); // still the bytes it was read from: no decode
         return;
@@ -468,18 +337,19 @@ decode_extracted(ByteReader& in, std::shared_ptr<const void> keep, indexer::Deco
     summary.unparsed = (bits & unparsed_bit) != 0;
     summary.syntax_errors = (bits & syntax_errors_bit) != 0;
     std::string failure(in.str());
+    const indexer::Extracted::Beside beside{.words = in.str(), .docs = in.str()};
     const std::string_view body = in.str();
     if (keep != nullptr) {
         return std::make_shared<indexer::Extracted>(key, std::move(summary), std::move(failure),
-                                                    body, std::move(keep), decode_body,
+                                                    beside, body, std::move(keep), decode_body,
                                                     decode_surface, health);
     }
     auto decoded = decode_body(body);
     if (indexer::summarize(decoded.facts) != summary) {
         in.fail("the entry's summary disagrees with its facts");
     }
-    return std::make_shared<indexer::Extracted>(key, std::move(decoded.facts),
-                                                std::move(decoded.digests), std::move(failure));
+    return std::make_shared<indexer::Extracted>(
+        key, std::move(decoded.facts), std::move(decoded.digests), std::move(failure), beside);
 }
 
 } // namespace ulsp::cache

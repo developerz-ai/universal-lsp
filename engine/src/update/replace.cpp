@@ -123,13 +123,32 @@ fs::path previous_path(const fs::path& target) {
 #endif
 }
 
-core::Result<std::monostate> replace_binary(const fs::path& target, std::string_view bytes) {
+std::string put_back_by_hand(const fs::path& target) {
+    const std::string previous = previous_path(target).string();
+#if defined(_WIN32)
+    return "Move-Item -Force '" + previous + "' '" + target.string() + "'";
+#else
+    return "mv '" + previous + "' '" + target.string() + "'";
+#endif
+}
+
+core::Result<std::monostate> replace_binary(const fs::path& target, std::string_view bytes,
+                                            const Accept& accept) {
+#if defined(_WIN32)
+    const fs::path staging = sibling(target, ".ulsp.new-" + pid_suffix() + ".exe"); // it is run
+#else
     const fs::path staging = sibling(target, ".ulsp.new-" + pid_suffix());
+#endif
     std::error_code error;
     fs::remove(staging, error);
     if (core::Result<std::monostate> written = write_new(staging, bytes); !written) {
         fs::remove(staging, error);
         return written;
+    }
+    // Before the previous binary goes: refused, there is still one to roll back to.
+    if (core::Result<std::monostate> accepted = accept(staging); !accepted) {
+        fs::remove(staging, error);
+        return accepted;
     }
     const fs::path previous = previous_path(target);
     if (core::Result<std::monostate> kept = keep_copy(target, previous); !kept) {
@@ -141,6 +160,12 @@ core::Result<std::monostate> replace_binary(const fs::path& target, std::string_
         const std::string why = error.message();
 #if defined(_WIN32)
         fs::rename(previous, target, error); // put the running image back
+        if (error) {
+            return core::fail(core::IoError("update::replace",
+                                            target.string() + ": cannot move the new binary in (" +
+                                                why + "), nor the old one back",
+                                            "in PowerShell: " + put_back_by_hand(target)));
+        }
 #endif
         fs::remove(staging, error);
         return core::fail(replace_error(target, "cannot move the new binary in: " + why));

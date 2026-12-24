@@ -2,6 +2,7 @@
 // search), callHierarchy/* and typeHierarchy/*. A hierarchy item carries
 // `data` naming its folder, file and qualified name, so the follow-up
 // request finds it again in whatever snapshot is current by then.
+#include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/features.hpp"
@@ -9,16 +10,12 @@
 
 #include <algorithm>
 #include <set>
+#include <string_view>
 
 namespace ulsp::lsp::detail {
 namespace {
 
 using analysis::graph::EdgeKind;
-
-bool call_edge(EdgeKind kind) noexcept {
-    return kind == EdgeKind::calls || kind == EdgeKind::calls_candidate ||
-           kind == EdgeKind::instantiates || kind == EdgeKind::instantiates_candidate;
-}
 
 bool type_edge(EdgeKind kind) noexcept {
     return kind == EdgeKind::extends || kind == EdgeKind::extends_candidate ||
@@ -148,11 +145,24 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
     Places places(service);
     std::set<std::uint32_t> others; // dense nodes, ordered
     for (const indexer::QueryEdge& e :
-         incoming ? snap.graph().entity_in(n->node) : snap.graph().entity_out(n->node)) {
-        if (call_edge(e.kind)) {
+         incoming ? indexer::uses_of(snap, n->node) : snap.graph().entity_out(n->node)) {
+        if (analysis::graph::is_call(e.kind)) {
             others.insert(e.node);
         }
     }
+    // What a call of a node spells: its name, and for a constructor the types it makes.
+    const auto spellings = [&](std::uint32_t callee) {
+        std::set<std::string_view> names;
+        auto nodes = indexer::types_made_by(snap, callee);
+        nodes.push_back(callee);
+        for (const auto each : nodes) {
+            if (const auto row = snap.graph().ref(each).row; row != indexer::kNoIndex) {
+                names.insert(snap.symbols().name(row));
+            }
+        }
+        return names;
+    };
+    const auto ours = incoming ? spellings(n->node) : std::set<std::string_view>{};
     rpc::MutVal list = out.array();
     for (const std::uint32_t other : others) {
         context.throw_if_cancelled();
@@ -164,17 +174,20 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
         }
         // Incoming: where the caller calls us. Outgoing: where we call it.
         const std::uint32_t source = incoming ? other : n->node;
-        const std::uint32_t callee = incoming ? n->node : other;
-        const indexer::NodeRef& callee_ref = snap.graph().ref(callee);
-        if (callee_ref.row == indexer::kNoIndex) {
+        const auto names = incoming ? ours : spellings(other);
+        if (names.empty()) {
             continue;
         }
-        const auto [text, spans] = uses_in(service, places, *n, source,
-                                           snap.symbols().name(callee_ref.row), context.stop());
         rpc::MutVal ranges = out.array();
-        for (const auto& span : spans) {
-            out.push(ranges,
-                     range_json(out, *text->locator, span.begin, span.end, service.encoding()));
+        for (const std::string_view name : names) {
+            const auto [text, spans] = uses_in(service, places, *n, source, name, context.stop());
+            if (!text) {
+                continue; // gone from the disk
+            }
+            for (const auto& span : spans) {
+                out.push(ranges,
+                         range_json(out, *text->locator, span.begin, span.end, service.encoding()));
+            }
         }
         out.set(entry, incoming ? "from" : "to", it);
         out.set(entry, "fromRanges", ranges);

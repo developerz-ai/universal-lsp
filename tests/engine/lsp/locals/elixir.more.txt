@@ -1,0 +1,38 @@
+defmodule A do
+  @x 1
+  def f(‹a›a, ‹b›b \\ 1, %{c: ‹d›d} = ‹e›e, [‹h›h | ‹t›t], {‹x0›x, ‹y0›y}, "p" <> ‹r0›rest, <<‹s0›s::8, ‹r›r::binary-size(‹s0›s)>>, %S{n: ‹n›n}) when ‹a›a > 1 and is_x(‹d›d), do: ‹a›a
+  defp g(%{^k => ‹v›v}, _), do: ‹v›v
+  def h do
+    ‹x›x = a
+    {:ok, ‹y›y} = f(‹x›x)
+    %{z: ‹w›w} = m
+    ^‹x›x = ‹y›y
+    fn {‹a1›a, ‹b1›b}, ‹c1›c when ‹a1›a > ‹b1›b -> ‹a1›a + ‹c1›c; _ -> 1 end
+    case ‹x›x do {:a, ‹q›q} when ‹q›q > 1 -> ‹q›q; [‹p›p] -> ‹p›p end
+    for {‹k2›k, ‹v2›v} <- ‹w›w, ‹v2›v > 1, into: %{}, do: {‹k2›k, ‹v2›v}
+    with {:ok, ‹a2›a1} <- f(‹x›x), ‹b2›b1 = ‹a2›a1 do ‹b2›b1 end
+    try do ‹x›x rescue ‹e2›e2 in [E] -> ‹e2›e2 catch :exit, ‹r2›r2 -> ‹r2›r2 end
+    &f(&1, ‹x›x)
+    ‹x›x |> f(‹y›y) |> Enum.map(fn ‹i›i -> ‹i›i end)
+    if ‹y3›y = f(‹x›x) do ‹x3›x = ‹y3›y; ‹x3›x else ‹x›x end
+    %{‹w›w | x: ‹x›x}
+    ‹x›x.y; ‹x›x.y(); ‹x›x[:a]; @x
+    "#{‹x›x} x"
+    f(k: ‹x›x)
+    ‹x4›x = ‹x›x + 1
+    foo ‹x4›x, do: ‹y3›y
+    x()
+  end
+
+  def pick(‹cf›flag, ‹cl›limit) do
+    cond do
+      ‹cf›flag -> ‹cl›limit
+      ‹cl›limit > 1 -> ‹cf›flag
+      true -> nil
+    end
+  end
+
+  for ‹mk›kind <- [:a, :b] do
+    def made(unquote(‹mk›kind), ‹own›kind), do: ‹own›kind
+  end
+end

@@ -7,6 +7,7 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <format>
 #include <limits>
 #include <system_error>
@@ -57,6 +58,13 @@ std::string_view escape_ascii(char c, std::array<char, 6>& scratch) noexcept {
     return {scratch.data(), scratch.size()};
 }
 
+/// Whether `file` ends inside a line: a process that died in a write, or a disk that was
+/// full, left the start of a record.
+bool cut_short(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    return in.tellg() > 0 && in.seekg(-1, std::ios::end) && in.get() != '\n';
+}
+
 } // namespace
 
 bool append_json_escaped(std::string& out, std::string_view text, std::size_t max_bytes) {
@@ -90,83 +98,87 @@ Logger::Logger(LogConfig config, const Clock& clock) : config_(std::move(config)
                           "set a cap of at least " + std::to_string(min_log_file_bytes) +
                               " bytes; an uncapped log is not an option");
     }
-    if (config_.file.empty()) {
-        return;
-    }
-    open_file();
-}
-
-void Logger::open_file() {
-    out_.open(config_.file, std::ios::out | std::ios::app | std::ios::binary);
-    if (!out_) {
+    std::error_code ec;
+    if (!config_.file.empty() && !open_file() &&
+        !std::filesystem::is_directory(config_.file.parent_path(), ec)) {
         throw IoError("core::Logger", "cannot open log file " + config_.file.string(),
                       "check the cache directory exists and is writable");
+    }
+}
+
+bool Logger::open_file() {
+    out_.open(config_.file, std::ios::out | std::ios::app | std::ios::binary);
+    if (!out_.is_open()) {
+        return false;
     }
     std::error_code ec;
     const auto size = std::filesystem::file_size(config_.file, ec);
     written_ = ec ? 0 : size;
+    if (cut_short(config_.file)) {
+        out_.put('\n');
+        ++written_;
+    }
+    return true;
 }
 
-void Logger::rotate() {
+/// False when a file cannot be moved or removed: nothing is written then, or the log
+/// would grow past the cap forever.
+bool Logger::rotate() {
     out_.close();
+    std::error_code ec;
     const auto numbered = [&](unsigned n) {
         auto path = config_.file;
         path += "." + std::to_string(n);
         return path;
     };
     const auto move = [&](const std::filesystem::path& from, const std::filesystem::path& to) {
-        std::error_code ec;
-        if (!std::filesystem::exists(from, ec)) {
-            return;
-        }
-        std::filesystem::rename(from, to, ec);
-        if (ec) {
-            throw IoError("core::Logger::rotate",
-                          "renaming " + from.string() + " to " + to.string() +
-                              " failed: " + ec.message(),
-                          "check the log directory is writable");
-        }
-    };
-    // A failed removal must not fall through to reopening for append: that
-    // file would grow past the cap forever.
-    const auto remove = [&](const std::filesystem::path& path) {
-        std::error_code ec;
-        std::filesystem::remove(path, ec);
-        if (ec) {
-            throw IoError("core::Logger::rotate",
-                          "removing " + path.string() + " failed: " + ec.message(),
-                          "check the log directory is writable");
+        if (!ec && std::filesystem::exists(from, ec)) {
+            std::filesystem::rename(from, to, ec);
         }
     };
     if (config_.keep_rotated == 0) {
-        remove(config_.file);
+        std::filesystem::remove(config_.file, ec);
     } else {
-        remove(numbered(config_.keep_rotated));
+        std::filesystem::remove(numbered(config_.keep_rotated), ec);
         for (unsigned n = config_.keep_rotated - 1; n >= 1; --n) {
             move(numbered(n), numbered(n + 1));
         }
         move(config_.file, numbered(1));
     }
-    open_file();
+    return !ec && open_file();
 }
 
-void Logger::write_line(const std::string& line) {
-    if (config_.file.empty()) {
-        std::fwrite(line.data(), 1, line.size(), stderr);
-        return;
-    }
-    if (written_ > 0 && written_ + line.size() > config_.max_file_bytes) {
-        rotate();
+bool Logger::append(const std::string& line) {
+    if (written_ > 0 && written_ + line.size() > config_.max_file_bytes && !rotate()) {
+        return false;
     }
     out_.write(line.data(), static_cast<std::streamsize>(line.size()));
     out_.flush();
     if (!out_) {
-        throw IoError("core::Logger",
-                      "writing " + std::to_string(line.size()) + " bytes to " +
-                          config_.file.string() + " failed",
-                      "check the disk has space and the log file is writable");
+        out_.close(); // a stream that failed once takes nothing any more
+        return false;
     }
     written_ += line.size();
+    return true;
+}
+
+bool Logger::write(const std::string& line) {
+    if (config_.file.empty()) {
+        std::fwrite(line.data(), 1, line.size(), stderr);
+        return true;
+    }
+    if (!out_.is_open() && !open_file()) {
+        return false;
+    }
+    if (const auto lost = lost_.load(); lost != told_) {
+        const std::string missing = std::to_string(lost - told_) +
+                                    " log records are missing here: the file could not be written";
+        if (!append(format(LogLevel::warn, missing, {}, std::source_location::current()))) {
+            return false;
+        }
+        told_ = lost;
+    }
+    return append(line);
 }
 
 std::string Logger::format(LogLevel level, std::string_view message, std::string_view request_id,
@@ -196,13 +208,23 @@ std::string Logger::format(LogLevel level, std::string_view message, std::string
 }
 
 void Logger::log(LogLevel level, std::string_view message, std::string_view request_id,
-                 std::source_location at) {
+                 std::source_location at) noexcept {
     if (!enabled(level)) {
         return;
     }
-    const std::string line = format(level, message, request_id, at);
-    const std::scoped_lock lock(mutex_);
-    write_line(line);
+    std::string line;
+    bool kept = false;
+    try {
+        line = format(level, message, request_id, at);
+        const std::scoped_lock lock(mutex_);
+        kept = write(line);
+    } catch (const std::exception&) {
+        kept = false; // no memory for it
+    }
+    if (!kept) {
+        lost_.fetch_add(1);
+        std::fwrite(line.data(), 1, line.size(), stderr);
+    }
 }
 
 } // namespace ulsp::core

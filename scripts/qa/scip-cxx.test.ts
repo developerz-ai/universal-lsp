@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 
+import { withoutArguments } from './scip-cxx.ts';
 import { scoreEdges } from './scip-edges.ts';
 import { type GraphNode, ScipText } from './scip-text.ts';
 
@@ -100,6 +101,79 @@ describe('unseen: every use is in a branch SCIP never saw', () => {
   });
 });
 
+it('looks a member of a template up by its own name, not by that of the template', () => {
+  expect(withoutArguments('formatter<std::tm, Char>::format')).toBe('formatter::format');
+  expect(withoutArguments('A<B<R(Args...)>, I>::f')).toBe('A::f');
+  expect(['A::operator<', 'A::operator<<', 'A::operator<=>'].map(withoutArguments)).toEqual([
+    'A::operator<',
+    'A::operator<<',
+    'A::operator<=>',
+  ]);
+  // `f` is used in the text of a macro only. `box`, which was looked for, is used outside it.
+  const certain = scoreOne(
+    { 'a.cc': 'void $D:box#f().$f() {}\nvoid $D:g().$g() {\n#define CALL f()\n  box();\n}' },
+    [
+      ['function', 'g', 'a.cc', 2, 99],
+      ['method', 'box<std::tm, C>::f', 'a.cc', 1],
+    ],
+  );
+  expect(certain.macroBody).toBe(1);
+});
+
+describe('macro bodies: every use is in the text of a #define', () => {
+  const run = (body: string) =>
+    scoreOne({ 'a.cc': `void $D:f().$f() {}\nvoid $D:g().$g() {\n${body}\n}` }, [
+      ['function', 'g', 'a.cc', 2, 99],
+      ['function', 'f', 'a.cc', 1],
+    ]);
+
+  it('counts it, and leaves raw and adjusted as they are', () => {
+    for (const body of [
+      '#define CALL f()',
+      '  $R:h().$h();\n#  define CALL(x) \\\n    h(x); \\\n    f()\n  $R:h().$h();',
+      '#define A f() // f\n#define B f()',
+    ]) {
+      const certain = run(body);
+      expect(certain.macroBody).toBe(1);
+      expect(certain.adjusted).toEqual(WRONG);
+      expect(certain.outsideMacros).toEqual({ judged: 0, right: 0, precision: 0 });
+      expect(certain.opinion?.judged).toBe(0); // not judged there, which is not right
+    }
+  });
+
+  it('leaves one SCIP confirms there out too, where the macro is expanded', () => {
+    const { source, doc } = parse('a.cc', 'void $D:f().$f();\n#define CALL $R:f().$f()\nCALL;');
+    const scip = new ScipText({ documents: [doc] }, 'utf-8', new Map([['a.cc', source]]));
+    const node = (id: number, kind: string, name: string, line: number): [number, GraphNode] => [
+      id,
+      { id, kind, name, path: 'a.cc', line, end_line: line },
+    ];
+    const nodes = new Map([node(0, 'macro', 'CALL', 2), node(1, 'function', 'f', 1)]);
+    const edges = [{ from: 0, to: 1, kind: 'calls', provenance: 'resolved', certain: true }];
+    expect(scoreEdges({ nodes, edges }, scip).scores.certain).toMatchObject({
+      raw: RIGHT,
+      opinion: RIGHT,
+      outsideMacros: { judged: 0, right: 0 },
+      macroBody: 0,
+      macroConfirmed: 1,
+    });
+  });
+
+  it('keeps one with a use outside them, or with none', () => {
+    for (const body of [
+      '#define CALL f()\n  f();',
+      '#define CALL \\\n  h()\n  f();', // the line after the body
+      '#define CALL f()\n  $R:other#f().$f();',
+      '#define CALL h()',
+      '  assert(f());', // a macro's argument is live text
+    ]) {
+      const certain = run(body);
+      expect(certain.macroBody).toBe(0);
+      expect(certain.outsideMacros).toEqual(WRONG);
+    }
+  });
+});
+
 describe("own_class: a class's own name inside its body", () => {
   const run = (text: string, from: Node, to: Node, ...rest: Node[]) =>
     scoreOne({ 'a.h': text }, [from, to, ...rest], 'references');
@@ -128,7 +202,7 @@ describe("own_class: a class's own name inside its body", () => {
     const special = 'class $D:C#$C<T*> {\n  void m(const C& o);\n};';
     expect(run(special, method, ['class', 'C<T*>', 'a.h', 1, 3]).adjusted).toEqual(RIGHT);
     const nested = 'class $D:C#$C {\n  struct $D:C#N#$N { void get(C& c); };\n};';
-    expect(run(nested, method, cls, ['class', 'C::N', 'a.h', 2]).adjusted).toEqual(RIGHT);
+    expect(run(nested, method, cls, ['struct', 'C::N', 'a.h', 2]).adjusted).toEqual(RIGHT);
   });
 
   it('stays wrong when the only such use was not compiled', () => {
@@ -199,11 +273,32 @@ describe("own_class: a class's own name inside its body", () => {
     }
   });
 
+  // #380: the source defines the macro, so whatever its argument spells may be dropped.
+  it('stays wrong in the argument of a macro some file defines, whatever its case', () => {
+    const use = (body: string, macro: string) => ({
+      'a.h': `class $D:C#$C {\n  ${body}\n};`,
+      'm.h': macro,
+    });
+    const define = '#  define ignore(...) 0';
+    for (const body of ['void m() { ignore(C{} + 1); }', 'void m() { if (ignore(1, new C)) {} }']) {
+      expect([body, scoreOne(use(body, define), [method, cls], 'references').adjusted]).toEqual([
+        body,
+        WRONG,
+      ]);
+      // A function of that name evaluates what it is given, and an object macro takes nothing.
+      for (const other of ['int ignore(int);', '#define ignore 0'])
+        expect([body, scoreOne(use(body, other), [method, cls], 'references').adjusted]).toEqual([
+          body,
+          RIGHT,
+        ]);
+    }
+  });
+
   it('stays wrong in the base clause, and under a nested class of or from that name', () => {
     const base = 'struct $D:C#$C\n  : Base<typename C<N / 2>::type> {\n};';
     expect(run(base, ['class', 'C', 'a.h', 1, 3], cls).adjusted).toEqual(WRONG);
     const derived = 'class $D:C#$C {\n  struct $D:C#N#$N : other::C { void m(C& c); };\n};';
-    expect(run(derived, method, cls, ['class', 'C::N', 'a.h', 2]).adjusted).toEqual(WRONG);
+    expect(run(derived, method, cls, ['struct', 'C::N', 'a.h', 2]).adjusted).toEqual(WRONG);
   });
 });
 

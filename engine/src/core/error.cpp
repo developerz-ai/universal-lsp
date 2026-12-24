@@ -1,6 +1,7 @@
 #include "engine/core/error.hpp"
 
 #include "engine/core/allowlist.hpp"
+#include "engine/core/one_line.hpp"
 
 #include <algorithm>
 
@@ -30,8 +31,8 @@ std::string_view to_string(ErrorCode code) noexcept {
 
 Error::Error(ErrorCode code, std::string seam, std::string problem, std::string fix,
              std::source_location where)
-    : code_(code), where_(where), seam_(std::move(seam)), problem_(std::move(problem)),
-      fix_(std::move(fix)) {
+    : code_(code), where_(where), seam_(std::move(seam)), problem_(one_line(std::move(problem))),
+      fix_(one_line(std::move(fix))) {
     message_.append(to_string(code_))
         .append(" error at ")
         .append(seam_)

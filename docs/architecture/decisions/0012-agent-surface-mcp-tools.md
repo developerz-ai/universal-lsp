@@ -54,7 +54,8 @@ Contract rules:
 - Every symbol line carries a handle ([0009](0009-symbol-key-and-wire-identity.md));
   non-`resolved` edges show provenance.
 - Write tools are separate, carry destructive hints, and log an audit line.
-- **CLI parity**: every read tool is also an `ulsp` subcommand with the same text.
+- **CLI parity**: every read tool is also an `ulsp` subcommand with the same answer. Its text is
+  its own since [0024](0024-what-one-point-zero-promises.md); `--json` is the script contract.
 - Renaming or removing a tool, or changing `explore`'s layout, needs a superseding
   ADR. Adding a tool needs an amendment here.
 
@@ -77,6 +78,25 @@ baseline), `ulsp map --mode unreferenced`, `ulsp check-layers`, `ulsp check-docs
 Rejected: folding a stack trace into `explore`'s query (it would change `explore`'s
 layout for dz's parser) and a `dead_code` tool (the name promises what static
 analysis cannot prove).
+
+## Amendment 2026-12-22 — the arguments of 1.0
+
+The tool names, `projectPath` and `explore`'s layout stay. What a call passes was settled before
+1.0 freezes it (`stability.md`):
+
+- **One declaration.** A tool declares its arguments once (`mcp::Argument`). The schema in
+  `tools/list`, the check of every call and the defaults come from it, so every default is in the
+  schema. `tests/engine/contract/golden/mcp_tools.json` records the result.
+- **One name for a guess**: `allow_heuristic`, in `rename` too (it was `include_candidates`).
+  `symbol` takes `handle`; its second spelling `name` is gone.
+- **`dedup` is off by default in `symbol`**, as it was in `explore`. Subagents share a session,
+  and a compacted context forgets: "sent earlier" then names source the model does not have.
+- **A filter that names nothing is refused.** `search` with an unknown `kind` or `lang` lists
+  those there are; it used to answer "no matches", which reads as "no such symbol".
+- **`status` takes `projectPath`** and then answers about that repository alone.
+- **CLI parity is of answers, not of text**, and supersedes the bullet above: a script reads
+  `--json` ([cli-json.md](../../engine/cli-json.md)), so the plain text of `ulsp search` need not
+  be the tool's. `explore`, `map`, `sg`, `trace` and `changes` still print it.
 
 ## Consequences
 

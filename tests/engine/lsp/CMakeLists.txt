@@ -10,28 +10,34 @@ ulsp_add_test(engine_lsp_uri_test
 # The index backend end to end (plan 101 slice 15) on the polyglot fixture,
 # through a real LspServer and dispatcher.
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
-foreach(suite header_language navigation syntax positions incremental cancel multiroot offload replay types type_imports starvation
-        semantic_tokens keyword_lookahead)
+foreach(suite contract header_language locals navigation syntax positions incremental cancel multiroot offload order replay types type_imports starvation
+        semantic_tokens keyword_lookahead diagnostics)
     ulsp_add_test(engine_lsp_${suite}_test
         SOURCES lsp_${suite}_test.cpp
         LINK    ulsp::index
         LABELS  concurrency)
     target_compile_definitions(engine_lsp_${suite}_test PRIVATE
         ULSP_POLYGLOT_FIXTURE="${_polyglot}"
-        ULSP_LSP_SESSIONS="${CMAKE_CURRENT_SOURCE_DIR}/sessions")
+        ULSP_LSP_SESSIONS="${CMAKE_CURRENT_SOURCE_DIR}/sessions"
+        ULSP_LSP_LOCALS="${CMAKE_CURRENT_SOURCE_DIR}/locals")
 endforeach()
+target_sources(engine_lsp_locals_test PRIVATE
+    lsp_local_rename_test.cpp lsp_type_constant_rename_test.cpp lsp_type_rename_test.cpp)
 target_sources(engine_lsp_navigation_test PRIVATE
-    lsp_completion_scope_test.cpp lsp_python_navigation_test.cpp lsp_type_definition_test.cpp
+    lsp_completion_scope_test.cpp lsp_constructor_test.cpp lsp_hover_docs_test.cpp
+    lsp_member_completion_test.cpp lsp_pattern_definition_test.cpp
+    lsp_python_navigation_test.cpp lsp_type_definition_test.cpp
     lsp_typescript_navigation_test.cpp)
+target_sources(engine_lsp_syntax_test PRIVATE lsp_kinds_test.cpp)
+target_include_directories(engine_lsp_order_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_lsp_diagnostics_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
-# Hover latency while this repository indexes in the background (spec §6.4:
-# the interactive pool is not starved by the background one).
+# Hovers while this repository indexes in the background, on every core.
 ulsp_add_test(engine_lsp_latency_test
     SOURCES lsp_latency_test.cpp
     LINK    ulsp::index
     LABELS  integration
-    # Wall-clock p99 budget: ctest must run it alone (tests/CMakeLists.txt).
-    SERIAL)
+    PROCESSORS 4)
 target_compile_definitions(engine_lsp_latency_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}"
     ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")

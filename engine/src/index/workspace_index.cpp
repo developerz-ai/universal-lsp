@@ -1,10 +1,12 @@
 #include "engine/index/workspace_index.hpp"
 
 #include "engine/core/heap.hpp"
+#include "engine/index/history.hpp"
 #include "engine/watch/null_watcher.hpp"
 
 #include <algorithm>
 #include <future>
+#include <iterator>
 #include <set>
 #include <stop_token>
 #include <string_view>
@@ -33,18 +35,34 @@ IndexOptions checked(IndexOptions options) {
                                    "registry, pool and clock are required",
                                    "fill IndexOptions before opening an index");
     }
+    if (options.bulk_pool == nullptr) {
+        options.bulk_pool = options.pool;
+    }
     return options;
+}
+
+/// Whether a file of this language can hold a caller: JSON cannot, whatever it names.
+bool records_calls(const analysis::parse::Language& language) {
+    constexpr std::string_view capture = "@reference.call";
+    const auto& queries = language.sources();
+    return queries.tags.find(capture) != std::string_view::npos ||
+           queries.facts.find(capture) != std::string_view::npos;
 }
 
 } // namespace
 
 WorkspaceIndex::WorkspaceIndex(const fs::path& root, IndexOptions options)
     : root_(canonical_root(root)), options_(checked(std::move(options))),
-      live_(root_.string(), options_.registry), published_(live_.publish({}, nullptr)),
-      committer_(*options_.pool) {
+      published_(LiveIndex(root_.string(), options_.registry).publish({}, nullptr)),
+      committer_(*options_.pool, {.live = LiveIndex(root_.string(), options_.registry)}) {
     if (options_.cache_dir) {
         cache::ensure_private_dir(*options_.cache_dir);
         usage_.emplace(*options_.cache_dir, root_, options_.clock->wall_now());
+        try {
+            History::carry_over(*options_.cache_dir, root_);
+        } catch (const std::exception& e) {
+            log(core::LogLevel::warn, std::string("piped-in history left behind: ") + e.what());
+        }
     }
     load();
     epoch_ = std::max(epoch_, options_.min_epoch);
@@ -54,6 +72,7 @@ WorkspaceIndex::~WorkspaceIndex() {
     if (prefetch_.valid()) {
         prefetch_.wait(); // it reads body_, which dies with this
     }
+    stop_preparing_.request_stop();
     try {
         checkpoint();
     } catch (const std::exception& e) {
@@ -78,7 +97,7 @@ void WorkspaceIndex::log(core::LogLevel level, const std::string& message,
 FactsLookup WorkspaceIndex::lookup() const {
     FactsLookup below = base_ ? base_->lookup() : FactsLookup{};
     return [this, below = std::move(below)](const analysis::extract::FactsKey& key) {
-        if (auto hit = live_.find(key)) {
+        if (auto hit = held_.find(key)) {
             return hit;
         }
         if (const auto it = reuse_.find(key); it != reuse_.end()) {
@@ -88,23 +107,31 @@ FactsLookup WorkspaceIndex::lookup() const {
     };
 }
 
+std::string WorkspaceIndex::open_base(const std::optional<fs::path>& dir) {
+    if (!dir) {
+        return {};
+    }
+    try {
+        base_ = cache::OverlayBase::open(*dir, health_);
+        return {};
+    } catch (const cache::CacheRejected& e) {
+        log(core::LogLevel::warn, "overlay base unusable, indexing without it: " + e.problem());
+        return e.problem();
+    }
+}
+
+std::optional<fs::path> WorkspaceIndex::another_checkout() const {
+    if (!options_.auto_base || !options_.load_cache || !options_.cache_dir) {
+        return std::nullopt;
+    }
+    auto dir = cache::default_base_dir(root_, options_.cache_env);
+    std::error_code ec;
+    return dir && fs::equivalent(*dir, *options_.cache_dir, ec) ? std::nullopt : dir;
+}
+
 void WorkspaceIndex::load() {
     const auto start = options_.clock->now();
-    std::optional<fs::path> base_dir = options_.base_dir;
-    if (!base_dir && options_.auto_base && options_.cache_dir) {
-        base_dir = cache::default_base_dir(root_, options_.cache_env);
-        std::error_code same;
-        if (base_dir && fs::equivalent(*base_dir, *options_.cache_dir, same)) {
-            base_dir.reset();
-        }
-    }
-    if (base_dir) {
-        try {
-            base_ = cache::OverlayBase::open(*base_dir, health_);
-        } catch (const cache::CacheRejected& e) {
-            log(core::LogLevel::warn, "overlay base unusable, indexing without it: " + e.problem());
-        }
-    }
+    load_.base_refused = open_base(options_.base_dir);
     std::error_code ec;
     if (options_.cache_dir && options_.load_cache &&
         fs::exists(*options_.cache_dir / cache::index_file, ec)) {
@@ -118,14 +145,13 @@ void WorkspaceIndex::load() {
                                            "checkpoint is of '" + reader->meta().root +
                                                "', not of '" + root_.string() + "'");
             }
-            // A checkpoint taken over a base (`sync --base`) keeps only its
-            // delta: follow the base it names when none was given.
+            // A checkpoint taken over a base keeps only its delta: follow the base it
+            // names when none was given. With that one gone (a worktree removed), the
+            // facts it held are most likely in another checkout's index.
             if (!base_ && !reader->meta().base_dir.empty()) {
-                try {
-                    base_ = cache::OverlayBase::open(reader->meta().base_dir, health_);
-                } catch (const cache::CacheRejected& e) {
-                    log(core::LogLevel::warn,
-                        "the checkpoint's overlay base is unusable: " + e.problem());
+                static_cast<void>(open_base(reader->meta().base_dir));
+                if (!base_) {
+                    static_cast<void>(open_base(another_checkout()));
                 }
             }
             open_head(std::move(reader), LoadReport::Source::own);
@@ -136,6 +162,9 @@ void WorkspaceIndex::load() {
             log(core::LogLevel::warn,
                 "discarding the cached index, rebuilding from source: " + load_.discarded);
         }
+    }
+    if (load_.source == LoadReport::Source::none && !base_) {
+        static_cast<void>(open_base(another_checkout()));
     }
     if (load_.source == LoadReport::Source::none && base_ && options_.load_cache) {
         try {
@@ -232,14 +261,24 @@ void WorkspaceIndex::load_answers() {
     needs_body_ = false;
 }
 
-std::future<void> WorkspaceIndex::prepare_live() {
+std::shared_future<void> WorkspaceIndex::prepare_live() {
     load_answers();
     auto done = std::make_shared<std::promise<void>>();
-    auto ready = done->get_future();
-    committer_.post([this, done] {
+    prepared_ = done->get_future().share();
+    committer_live_ = true;
+    stop_preparing_ = {};
+    committer_.post([this, done, stop = stop_preparing_.get_token()](Committer& committer) {
         try {
-            for (const std::string& problem : live_.prepare().problems) {
+            const auto start = options_.clock->now();
+            const ApplyStats stats = committer.live.prepare(stop);
+            for (const std::string& problem : stats.problems) {
                 log(core::LogLevel::warn, problem);
+            }
+            if (stats.restored || stats.materialized) {
+                const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    options_.clock->now() - start);
+                log(core::LogLevel::info,
+                    "the code graph is loaded, " + std::to_string(took.count()) + " ms");
             }
         } catch (const std::exception& e) {
             // The next apply retries going live and reports the failure there.
@@ -248,7 +287,12 @@ std::future<void> WorkspaceIndex::prepare_live() {
         core::release_free_heap(); // the decoded resolutions were a transient
         done->set_value();
     });
-    return ready;
+    return prepared_;
+}
+
+bool WorkspaceIndex::preparing() const {
+    return prepared_.valid() &&
+           prepared_.wait_for(std::chrono::seconds(0)) != std::future_status::ready;
 }
 
 void WorkspaceIndex::reconcile() {
@@ -281,21 +325,55 @@ void WorkspaceIndex::absorb() {
         for (const auto& stored : ws_->files().stored()) {
             pending_.insert(stored.path);
         }
-        for (const auto& record : live_.records()) {
+        for (const auto& record : held_.records()) {
             pending_.insert(record->path);
         }
     }
 }
 
+IndexStatus WorkspaceIndex::status() {
+    if (ws_ && (!left_out_ || left_out_version_ != ws_->left_out_version())) {
+        left_out_version_ = ws_->left_out_version();
+        left_out_ = std::make_shared<const workspace::LeftOutReport>(
+            ws_->left_out([this](std::string_view path) {
+                const auto* language = options_.registry->detect(path, {});
+                return language != nullptr && records_calls(*language);
+            }));
+    }
+    return {epoch_, pending_.size(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0,
+            left_out_};
+}
+
 void WorkspaceIndex::publish(bool rebuilt) {
     absorb();
-    IndexStatus status{epoch_, pending_.size(), ws_ != nullptr,
-                       ws_ ? ws_->files().live_count() : 0};
+    const IndexStatus now = status();
+    const SnapshotPtr last = published_.acquire();
     if (!rebuilt) {
-        published_.publish(IndexSnapshot::restatus(*published_.acquire(), status));
+        publish_signed(IndexSnapshot::restatus(*last, now));
         return;
     }
-    on_committer([&] { published_.publish(live_.publish(status, published_.acquire().get())); });
+    publish_signed(committer_.run(
+        [&](Committer& committer) { return committer.live.publish(now, last.get()); }));
+}
+
+void WorkspaceIndex::publish_signed(const SnapshotPtr& next) {
+    IndexStatus status = next->status();
+    status.signatures =
+        status.reconciled && status.pending == 0 ? signatures(next->files()) : nullptr;
+    published_.publish(IndexSnapshot::restatus(*next, std::move(status)));
+}
+
+std::shared_ptr<const std::vector<std::uint64_t>>
+WorkspaceIndex::signatures(std::span<const RecordPtr> files) const {
+    std::vector<std::uint64_t> out;
+    out.reserve(files.size());
+    const auto& table = ws_->files();
+    for (const RecordPtr& record : files) {
+        const auto id = table.find(record->path);
+        // Of other bytes than were parsed, the stat says nothing of these.
+        out.push_back(id && table.hash(*id) == record->content ? table.signature(*id) : 0);
+    }
+    return std::make_shared<const std::vector<std::uint64_t>>(std::move(out));
 }
 
 bool WorkspaceIndex::complete() const noexcept {
@@ -304,7 +382,11 @@ bool WorkspaceIndex::complete() const noexcept {
 
 SettleReport WorkspaceIndex::settle() {
     reconcile();
-    return integrate();
+    SettleReport report = integrate();
+    // No file to index is an answer too: without a checkpoint of it the next process would
+    // say there is no index, right after `init` said it made one.
+    dirty_ = dirty_ || (!own_checkpoint_ && !checkpointing());
+    return report;
 }
 
 void WorkspaceIndex::pump(std::chrono::milliseconds max_wait) {
@@ -320,14 +402,22 @@ SettleReport WorkspaceIndex::integrate_first(const std::set<std::string, std::le
     return integrate(&wanted);
 }
 
+void WorkspaceIndex::drop_gone() {
+    reconcile();
+    std::set<std::string, std::less<>> gone;
+    std::ranges::copy_if(pending_, std::inserter(gone, gone.end()),
+                         [this](const std::string& path) { return !ws_->files().find(path); });
+    if (!gone.empty()) {
+        integrate(&gone);
+    }
+}
+
 void WorkspaceIndex::catch_up() {
     reconcile();
     discard_rejected();
     const workspace::Epoch before = ws_->epoch();
     static_cast<void>(ws_->settle(before));
-    if (ws_->epoch() != before) {
-        publish(false);
-    }
+    publish_since(before);
 }
 
 void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
@@ -335,7 +425,11 @@ void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
     discard_rejected();
     const workspace::Epoch before = ws_->epoch();
     ws_->pump(max_wait);
-    if (ws_->epoch() != before) {
+    publish_since(before);
+}
+
+void WorkspaceIndex::publish_since(workspace::Epoch before) {
+    if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_) {
         publish(false);
     }
 }

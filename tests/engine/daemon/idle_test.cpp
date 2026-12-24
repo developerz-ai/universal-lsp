@@ -176,8 +176,8 @@ protected:
 };
 
 TEST_F(DaemonIdleTest, FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmallHeap) {
-    extra_env_["ULSP_WORKSPACE_GRACE_MS"] = "50";
-    extra_env_["ULSP_DAEMON_IDLE_EXIT_MS"] = "0"; // never: stays up to be measured
+    extra_env_["ULSP_WORKSPACE_GRACE"] = "50ms";
+    extra_env_["ULSP_DAEMON_IDLE_EXIT"] = "0"; // never: stays up to be measured
     test::make_chain_repo(repo("a"), "alpha", 300);
     auto daemon_process = ulsp({"daemon", "run"}, home());
     ASSERT_TRUE(test::wait_until([&] { return fs::exists(socket()); }));
@@ -220,8 +220,8 @@ TEST_F(DaemonIdleTest, FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmal
 // log, a cache that is never dropped) shows as a slope here long before it
 // reaches the budget.
 TEST_F(DaemonIdleTest, RestingMemoryDoesNotGrowAcrossLoadAndEvictCycles) {
-    extra_env_["ULSP_WORKSPACE_GRACE_MS"] = "50";
-    extra_env_["ULSP_DAEMON_IDLE_EXIT_MS"] = "0";
+    extra_env_["ULSP_WORKSPACE_GRACE"] = "50ms";
+    extra_env_["ULSP_DAEMON_IDLE_EXIT"] = "0";
     const fs::path poly = make_polyglot_repo();
     auto daemon_process = ulsp({"daemon", "run"}, home());
     ASSERT_TRUE(test::wait_until([&] { return fs::exists(socket()); }));
@@ -249,7 +249,7 @@ TEST_F(DaemonIdleTest, RestingMemoryDoesNotGrowAcrossLoadAndEvictCycles) {
 // mappings go, and so does its heap — what it left in the interactive workers'
 // heaps included, which stay because the session does.
 TEST_F(DaemonIdleTest, AnOffloadedWorkspaceCostsNothingWhileItsSessionStays) {
-    extra_env_["ULSP_WORKSPACE_IDLE_MS"] = "50";
+    extra_env_["ULSP_WORKSPACE_IDLE"] = "50ms";
     test::make_chain_repo(repo("a"), "alpha", 300);
     auto daemon_process = ulsp({"daemon", "run"}, home());
     ASSERT_TRUE(test::wait_until([&] { return fs::exists(socket()); }));
@@ -369,8 +369,8 @@ TEST_F(DaemonIdleTest, SocketActivatedTheDaemonExitsWhenIdleAndTheSocketOutlives
     const fs::path notify_path = runtime_ / "notify";
     const int notify = notify_at(notify_path);
     auto env = this->env();
-    env["ULSP_WORKSPACE_GRACE_MS"] = "50";
-    env["ULSP_DAEMON_IDLE_EXIT_MS"] = "200";
+    env["ULSP_WORKSPACE_GRACE"] = "50ms";
+    env["ULSP_DAEMON_IDLE_EXIT"] = "200ms";
     env["NOTIFY_SOCKET"] = notify_path.string();
     env["PATH"] = "/usr/bin:/bin";
 

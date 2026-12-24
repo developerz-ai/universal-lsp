@@ -23,6 +23,8 @@ struct ClientFeatures {
     bool snippets = false;
     bool markdown = true;
     bool hierarchical_symbols = true;
+    /// It takes the edits of an answer with the version each document must have.
+    bool document_changes = false;
 };
 
 /// The last semantic tokens sent per document, for `/delta`.
@@ -70,6 +72,9 @@ public:
     /// The tier of a document's language; nullopt for plain text.
     std::optional<Tier> tier(const analysis::parse::Language* language) const;
 
+    /// Whether a method that takes `minimum` is answered for `language`.
+    bool answers(const analysis::parse::Language* language, Tier minimum) const;
+
     /// Every official language, with its tier: what the server advertises
     /// before it knows a folder (an installed one is tiered per document).
     std::vector<LanguageTier> tiers() const;
@@ -83,13 +88,17 @@ public:
     std::string uri_for(const Folder& folder, std::string_view relative) const;
 
     /// `textDocument/<x>`: on the document's lane, past the tier gate (a
-    /// document below `minimum` answers null).
+    /// document `answers` refuses `minimum` for gets null). Which text of the other
+    /// open documents it sees: lsp/method_reads.hpp, for both.
     void add_document_request(rpc::Dispatcher& dispatcher, const std::string& method, Tier minimum,
                               DocumentHandler handler);
     void add_workspace_request(rpc::Dispatcher& dispatcher, const std::string& method,
                                WorkspaceHandler handler);
 
 private:
+    /// What every request does first.
+    void begin(const std::string& method, const rpc::RequestContext& context);
+
     IndexBackendOptions options_;
     /// What every folder's languages extend (session::languages).
     Languages official_;

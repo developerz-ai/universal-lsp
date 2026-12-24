@@ -1,12 +1,10 @@
 #include "engine/session/memory_budget.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/units.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <fstream>
-#include <limits>
-#include <string>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -27,51 +25,14 @@ constexpr std::uint64_t per_ref = 48;
 constexpr std::uint64_t per_import = 64;
 constexpr std::uint64_t per_symbol = 128;
 constexpr std::uint64_t per_node = 96;
-
-core::ConfigError bad_budget(std::string_view text, const std::string& why) {
-    return core::ConfigError("session::memory_budget",
-                             "ULSP_MEMORY_BUDGET='" + std::string(text) + "' " + why,
-                             "set it to a positive size such as 512M or 2G, or unset it");
-}
+/// The committer's share, resolver, graph and decoded facts: 1.15 KB a symbol
+/// measured on 450k of them, less what the weights above count already.
+constexpr std::uint64_t per_live_symbol = 800;
 
 } // namespace
 
 std::uint64_t default_memory_budget(std::uint64_t total_ram) noexcept {
     return std::min(total_ram / 4, max_default_budget);
-}
-
-std::uint64_t parse_memory_budget(std::string_view text) {
-    std::size_t i = 0;
-    std::uint64_t value = 0;
-    while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i])) != 0) {
-        const auto digit = static_cast<std::uint64_t>(text[i] - '0');
-        if (value > (std::numeric_limits<std::uint64_t>::max() - digit) / 10) {
-            throw bad_budget(text, "overflows 64 bits");
-        }
-        value = value * 10 + digit;
-        ++i;
-    }
-    if (i == 0) {
-        throw bad_budget(text, "does not start with a number");
-    }
-    std::string unit(text.substr(i));
-    std::ranges::transform(unit, unit.begin(),
-                           [](char c) { return static_cast<char>(std::toupper(c)); });
-    unsigned shift = 0;
-    if (!unit.empty() && (unit[0] == 'K' || unit[0] == 'M' || unit[0] == 'G')) {
-        shift = unit[0] == 'K' ? 10U : unit[0] == 'M' ? 20U : 30U;
-        unit.erase(0, 1);
-    }
-    if (!unit.empty() && unit != "B" && unit != "IB") {
-        throw bad_budget(text, "has an unknown unit");
-    }
-    if (value == 0) {
-        throw bad_budget(text, "is zero");
-    }
-    if (value > (std::numeric_limits<std::uint64_t>::max() >> shift)) {
-        throw bad_budget(text, "overflows 64 bits");
-    }
-    return value << shift;
 }
 
 std::uint64_t total_ram() {
@@ -95,10 +56,8 @@ std::uint64_t total_ram() {
 }
 
 std::uint64_t memory_budget(const char* env_value) {
-    if (env_value != nullptr) {
-        return parse_memory_budget(env_value);
-    }
-    return default_memory_budget(total_ram());
+    return env_value != nullptr ? core::parse_size(env_value, "ULSP_MEMORY_BUDGET")
+                                : default_memory_budget(total_ram());
 }
 
 std::vector<std::size_t> choose_evictions(std::vector<EvictionCandidate> loaded,
@@ -123,8 +82,8 @@ std::vector<std::size_t> choose_evictions(std::vector<EvictionCandidate> loaded,
     return out;
 }
 
-std::uint64_t estimate_bytes(const indexer::IndexSnapshot& snap) {
-    std::uint64_t bytes = 0;
+std::uint64_t estimate_bytes(const indexer::IndexSnapshot& snap, bool live) {
+    std::uint64_t bytes = live ? per_live_symbol * snap.symbol_count() : 0;
     for (const auto& record : snap.files()) {
         bytes += per_file + record->path.size() + record->config.size();
         if (record->is_config()) {

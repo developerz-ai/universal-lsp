@@ -209,24 +209,19 @@ INSTANTIATE_TEST_SUITE_P(
               "class Box {\n  var count = 0\n  func use() { count = 2 }\n}\n", "Box.count"}),
     by_extension<Write>);
 
-TEST(LocalWrites, RustNeverWritesForCertain) {
-    // Rust runs no locals walk: `count` may be a `let mut` or the `static mut`.
-    for (const char* text :
-         {"static mut count: i32 = 0;\nfn use_it() { let mut count = 1; count = 2; }\n",
-          "static mut count: i32 = 0;\nfn use_it() { count = 2; }\n"}) {
-        EXPECT_EQ(into("a.rs", text, "count"),
-                  Lines{"a.rs:use_it -writes_candidate[heuristic of 1]-> a.rs:count"})
-            << text;
-    }
+TEST(LocalWrites, RustAssignsALocalOrTheStatic) {
+    const std::string head = "static mut count: i32 = 0;\n";
+    EXPECT_EQ(into("a.rs", head + "fn use_it() { let mut count = 1; count = 2; }\n", "count"),
+              Lines{});
+    EXPECT_EQ(into("a.rs", head + "fn use_it() { count = 2; }\n", "count"),
+              Lines{"a.rs:use_it -writes[resolved]-> a.rs:count"});
 }
 
 TEST(LocalWrites, PythonAssignsALocal) {
     EXPECT_EQ(into("a.py", "count = 0\ndef use():\n    count = 2\n    return count\n", "count"),
               Lines{});
-    // Known gap, the safe side of it: `global` is not modelled, so this write to
-    // the module's `count` draws no edge rather than a guessed one.
     EXPECT_EQ(into("a.py", "count = 0\ndef use():\n    global count\n    count = 2\n", "count"),
-              Lines{});
+              Lines{"a.py:use -writes[resolved]-> a.py:count"});
 }
 
 } // namespace

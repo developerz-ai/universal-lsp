@@ -5,12 +5,14 @@
 
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "cargo_crates.hpp"
 #include "cpp_names.hpp"
 #include "csharp_projects.hpp"
 #include "file_set.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 #include "rust_paths.hpp"
+#include "work_count.hpp"
 
 #include <cstdint>
 #include <map>
@@ -27,7 +29,7 @@ class CppFunctions;
 
 struct Workspace {
     Workspace(const parse::LanguageRegistry& registry, std::string root)
-        : languages(registry), config(std::move(root)), rust(*this) {}
+        : languages(registry), config(std::move(root)), cargo(files), rust(*this) {}
 
     Workspace(const Workspace&) = delete;
     Workspace& operator=(const Workspace&) = delete;
@@ -42,11 +44,13 @@ struct Workspace {
     ProjectConfig config;
     /// C# compilation projects: what a global using's scope is.
     CSharpProjects csharp;
+    /// The crates of the workspace, and what each one's code may name.
+    CargoCrates cargo;
     std::vector<FileRecord> records;
     QualifiedNames names;
     CppNames cpp_names;
     ReverseNames reverse;
-    std::uint64_t candidates_examined = 0;
+    WorkCount candidates_examined;
     /// References resolved through a Tier 3 receiver type (cumulative).
     std::uint64_t typed_receivers = 0;
     /// (file << 32 | import) -> the targets of a re-export statement. Valid
@@ -79,6 +83,11 @@ struct Workspace {
     /// scope names its bases. Meeting one again is a cycle, with no answer
     /// (Lookup::proven_base). Innermost last.
     std::vector<std::uint64_t> bases_open;
+    /// Cycles met.
+    std::uint64_t base_cycles = 0;
+    /// What each base reference was proven to name, by the depth of the member lookup that
+    /// asked: for one file's references, which depend on all the names it took.
+    std::map<std::pair<std::uint64_t, int>, std::optional<SymRef>> bases_proven;
 
     /// C#, for the same batch: (file << 32 | namespace) -> whether a global using of it
     /// holds in the file; (file << 32 | declaring file) -> whether the file's
@@ -90,6 +99,18 @@ struct Workspace {
     };
 
     CSharpAnswers csharp_answers;
+
+    /// Forgets all that is for one batch.
+    void clear_answers() {
+        reexport_targets.clear();
+        export_walks.clear();
+        rust.clear();
+        cpp_units.clear();
+        cpp_functions.clear();
+        cpp_one_std.reset();
+        bases_proven.clear();
+        csharp_answers = {};
+    }
 };
 
 } // namespace ulsp::analysis::resolve

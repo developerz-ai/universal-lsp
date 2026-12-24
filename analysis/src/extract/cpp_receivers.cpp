@@ -26,22 +26,18 @@ void CppReceivers::declaration(TSNode node) {
     }
 }
 
-void CppReceivers::call(TSNode node) {
-    const auto function = field_of(node, Field::function);
-    if (type_of(function) != "field_expression") {
-        return;
-    }
-    auto name = field_of(function, Field::field);
+void CppReceivers::member(TSNode node) {
+    auto name = field_of(node, Field::field);
     if (type_of(name) == "template_method") {
         name = field_of(name, Field::name);
     }
-    if (auto on = cpp_receiver(function, source_); !on.empty() && !ts_node_is_null(name)) {
-        called_.push_back({ts_node_start_byte(name), std::move(on)});
+    if (auto on = cpp_receiver(node, source_); !on.empty() && !ts_node_is_null(name)) {
+        accessed_.push_back({ts_node_start_byte(name), std::move(on)});
     }
 }
 
 void CppReceivers::read(CppLocals& locals) const {
-    for (const auto* rows : {&declared_, &called_}) {
+    for (const auto* rows : {&declared_, &accessed_}) {
         for (const auto& row : *rows) {
             locals.reads(row.type, row.at);
         }
@@ -50,9 +46,9 @@ void CppReceivers::read(CppLocals& locals) const {
 
 void CppReceivers::finish(FileFacts& facts, Interner& intern, const CppLocals& locals) const {
     auto declared = declared_;
-    auto called = called_;
+    auto accessed = accessed_;
     std::ranges::sort(declared, {}, &Typed::at);
-    std::ranges::sort(called, {}, &Typed::at);
+    std::ranges::sort(accessed, {}, &Typed::at);
     const auto sorted = [&](const std::vector<Typed>& rows, std::uint32_t at) -> const Typed* {
         const auto row = std::ranges::lower_bound(rows, at, {}, &Typed::at);
         return row == rows.end() || row->at != at ? nullptr : &*row;
@@ -66,7 +62,7 @@ void CppReceivers::finish(FileFacts& facts, Interner& intern, const CppLocals& l
     auto& refs = facts.refs;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         const auto* row =
-            refs.receiver[r].length == 0 ? nullptr : sorted(called, refs.range[r].bytes.begin);
+            refs.receiver[r].length == 0 ? nullptr : sorted(accessed, refs.range[r].bytes.begin);
         if (row == nullptr) {
             continue;
         }

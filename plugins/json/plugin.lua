@@ -1,4 +1,4 @@
--- The official JSON plugin. Level: T1+tags. Reference: plugins/lua/plugin.lua,
+-- The official JSON plugin. Tier: syntax. Reference: plugins/lua/plugin.lua,
 -- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
 --
 -- tags.scm is authored here (the grammar ships none): object keys, nested ones
@@ -7,7 +7,7 @@
 return {
   name = "json",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "JSON, JSON with comments",
 
   languages = {

@@ -32,6 +32,7 @@
       "!tests/analysis/fixtures",
       "!tests/analysis/types/fixtures",
       "!tests/analysis/types/projects",
+      "!tests/engine/contract/golden",
       "!tests/engine/fixtures",
       "!tests/plugins/*"
     ]

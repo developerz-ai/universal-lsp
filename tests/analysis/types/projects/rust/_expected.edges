@@ -10,15 +10,21 @@ src/main.rs:run -calls[resolved]-> src/store.rs:Store::get
 src/main.rs:run -calls[resolved]-> src/store.rs:Store::put
 src/main.rs:run -calls_candidate[heuristic of 2]-> src/store.rs:Cache::get
 src/main.rs:run -calls_candidate[heuristic of 2]-> src/store.rs:Store::get
+src/main.rs:run -reads[resolved]-> src/repo.rs:Repo::store
 src/main.rs:run -references[resolved]-> src/repo.rs:Repo
 src/main.rs:run -references[resolved]-> src/store.rs:Store
 src/repo.rs -imports[resolved]-> src/store.rs
 src/repo.rs:Repo::cache -references[resolved]-> src/store.rs:Cache
+src/repo.rs:Repo::cached -reads[resolved]-> src/repo.rs:Repo::cache
 src/repo.rs:Repo::cached -references[resolved]-> src/store.rs:Cache
+src/repo.rs:Repo::find -reads[resolved]-> src/repo.rs:Repo::store
 src/repo.rs:Repo::find -references[resolved]-> src/store.rs:Store
 src/repo.rs:Repo::store -references[resolved]-> src/store.rs:Store
 src/repo.rs:make_repo -calls[resolved]-> src/store.rs:Store::new
 src/repo.rs:make_repo -instantiates[resolved]-> src/repo.rs:Repo
 src/repo.rs:make_repo -instantiates[resolved]-> src/store.rs:Cache
 src/repo.rs:make_repo -references[resolved]-> src/repo.rs:Repo
+src/repo.rs:make_repo -references[resolved]-> src/store.rs:Store
+src/repo.rs:make_repo -writes[resolved]-> src/repo.rs:Repo::cache
+src/repo.rs:make_repo -writes[resolved]-> src/repo.rs:Repo::store
 src/store.rs:Store::new -instantiates[resolved]-> src/store.rs:Store

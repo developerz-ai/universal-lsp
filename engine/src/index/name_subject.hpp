@@ -1,0 +1,148 @@
+// The symbol a scan of the text looks for (index/name_verdict.hpp judges each place): its
+// name, what else is called that, and the other definitions it is written in.
+#ifndef ULSP_ENGINE_SRC_INDEX_NAME_SUBJECT_HPP
+#define ULSP_ENGINE_SRC_INDEX_NAME_SUBJECT_HPP
+
+#include "engine/index/index_snapshot.hpp"
+#include "engine/index/name_uses.hpp"
+#include "engine/index/symbol_parts.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace ulsp::indexer {
+
+/// A definition, and the simple name of the type it is declared in: "" for none.
+using Namesake = std::pair<analysis::index::Row, std::string>;
+
+/// Every definition of a name in languages that share names, by row, listed once: a scan may look
+/// for thousands of symbols of one name (`affected` asks for all of a file).
+class NamesakeLists {
+public:
+    using List = std::shared_ptr<const std::vector<Namesake>>;
+
+    List of(const IndexSnapshot& snap, std::string_view name, std::string_view speech);
+
+private:
+    std::map<std::pair<std::string, std::string>, List> lists_;
+};
+
+/// engine/index/symbol_parts.hpp for many symbols: a file is read once for the words of all
+/// its definitions, and the one whose scopes were asked about last is kept, those of one file
+/// mostly come together. Borrows the snapshot and the scan.
+class SymbolParts {
+public:
+    SymbolParts(const IndexSnapshot& snap, const NameScan& scan);
+    ~SymbolParts();
+    SymbolParts(const SymbolParts&) = delete;
+    SymbolParts& operator=(const SymbolParts&) = delete;
+    SymbolParts(SymbolParts&&) = delete;
+    SymbolParts& operator=(SymbolParts&&) = delete;
+
+    using List = std::shared_ptr<const std::vector<SymbolPart>>;
+
+    /// What defines one symbol, itself too, and what else has its name; each by row.
+    struct Family {
+        List parts;
+        NamesakeLists::List others;
+    };
+
+    /// That of `row`; `called` are the definitions of its name. The definitions of one symbol
+    /// share one: a file can have thousands, and be asked about all of them.
+    const Family& of(analysis::index::Row row, const NamesakeLists::List& called);
+
+private:
+    struct File;
+    struct Traits;
+
+    const Traits& traits(analysis::index::Row row);
+    /// Whether `row` is a definition of the symbol asked about last, and like the one that
+    /// was: what is a part for that one is for it.
+    bool as_last(analysis::index::Row row);
+    /// Whether the text lets both be parts of one symbol, where the language has a word for
+    /// it or a declaration without a body.
+    bool written_so(analysis::index::Row a, analysis::index::Row b, const Traits& of_a);
+    /// Whether definition `row` has that word, or no body. True when it cannot be read.
+    bool says_part(analysis::index::Row row);
+    /// Whether one scope of their file has both; nothing when it cannot be read.
+    std::optional<bool> one_scope(analysis::index::Row a, analysis::index::Row b);
+
+    const IndexSnapshot& snap_;
+    const NameScan& scan_;
+    std::unique_ptr<File> file_;
+    /// says_part of every definition of a file; empty for one that cannot be read.
+    std::map<std::uint32_t, std::vector<bool>> said_;
+    analysis::FlatMap<analysis::index::Row, std::unique_ptr<const Traits>> traits_;
+    analysis::index::Row last_ = analysis::index::SymbolTable::kNoRow;
+    Family family_; // of `last_`
+};
+
+/// The symbol a scan looks for.
+struct NameSubject {
+    NameSubject(const IndexSnapshot& snap, std::uint32_t node, NamesakeLists& lists,
+                SymbolParts& parts);
+
+    /// The other symbols of this name in its languages.
+    auto namesakes() const {
+        return std::views::filter(*family_.others, [this](const Namesake& other) {
+            return !std::ranges::binary_search(rows_, other.first);
+        });
+    }
+
+    bool has_node(std::uint32_t node) const;
+    bool in_file(std::uint32_t file) const;
+
+    /// Whether definition `row` is proven to be another of this symbol; nothing when it is
+    /// of a different one.
+    std::optional<bool> part(analysis::index::Row row) const;
+
+    /// The definitions of it, itself too, by row.
+    const std::vector<SymbolPart>& parts() const { return *family_.parts; }
+
+    std::string name;
+    std::string qualified;
+    std::string language;
+    std::vector<std::uint32_t> nodes; // one, or a C/C++ function's declarations
+    std::vector<std::uint32_t> files; // theirs
+    /// A method or a field: reached through its owner, or bare inside it.
+    bool member = false;
+    /// A constant or type declared in a type: reached both ways.
+    bool nested = false;
+    bool type = false;      // analysis::graph::names_type
+    bool file_only = false; // no other file can name it (C++ anonymous namespace)
+    /// Lua's `local run`: a name in scope, and the member of nothing.
+    bool lexical = false;
+    /// The type it is declared in: its simple name, "" for none.
+    std::string owner;
+    /// The function a function or type is declared in, and the only code that can name
+    /// it: kNoRow for none, and where a nested one is visible outside (Ruby, PHP).
+    analysis::index::Row enclosing = analysis::index::SymbolTable::kNoRow;
+    /// A private member's outermost type, whose code alone can name it; "" for any other
+    /// and where the language does not see to it (Python, Ruby, a C++ friend).
+    std::string confined;
+
+private:
+    std::vector<analysis::index::Row> rows_; // of `nodes`, sorted
+    SymbolParts::Family family_;
+};
+
+/// `a.b::c` -> `c`, `App\Cart` -> `Cart`.
+std::string_view last_part(std::string_view chain);
+/// `a::run<T*>` -> `a::run`: a specialization is a case of its template.
+std::string_view template_part(std::string_view qualified);
+/// The simple name of what a qualified name is declared in: `A.b.run` -> `b`.
+std::string_view owner_part(std::string_view qualified);
+/// Languages whose compiler refuses a private member's name outside its outermost type.
+bool enforces_private(std::string_view language);
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_SRC_INDEX_NAME_SUBJECT_HPP

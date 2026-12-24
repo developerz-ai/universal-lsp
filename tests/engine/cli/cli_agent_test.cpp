@@ -39,7 +39,7 @@ protected:
 
 TEST_F(CliAgent, CheckLayersIsAGate) {
     const auto none = run({"check-layers"});
-    EXPECT_EQ(none.exit, Exit::usage) << "no rules declared is a mistake, not a pass";
+    EXPECT_EQ(none.exit, Exit::unusable) << "no rules declared is a mistake, not a pass";
     EXPECT_NE(none.err.find("[layers.<name>]"), std::string::npos) << none.err;
 
     spit(repo() / "ulsp.toml", kLayers);
@@ -89,8 +89,7 @@ TEST_F(CliAgent, ChangesSinceASnapshot) {
     EXPECT_EQ(r.out.find("Store.get.default"), std::string::npos) << r.out;
     EXPECT_NE(r.out.find("summary: 3 definitions changed since"), std::string::npos) << r.out;
     EXPECT_EQ(run({"changes"}).exit, Exit::usage);
-    EXPECT_EQ(run({"changes", "--since", (scratch_.path() / "nope").string()}).exit,
-              Exit::unusable);
+    EXPECT_EQ(run({"changes", "--since", (scratch_.path() / "nope").string()}).exit, Exit::usage);
 }
 
 TEST_F(CliAgent, SgRulesIsALintGate) {
@@ -127,6 +126,12 @@ TEST_F(CliAgent, SgRulesIsALintGate) {
     spit(scratch_.path() / "parent.toml", "[rule.no-console]\nlang = \"typescript\"\n"
                                           "pattern = \"console.log($X)\"\npaths = [\"../src\"]\n");
     EXPECT_EQ(run({"sg", "--rules", (scratch_.path() / "parent.toml").string()}).exit, Exit::usage);
+    spit(scratch_.path() / "typo.toml", "[rule.no-console]\nlang = \"typescript\"\n"
+                                        "pattern = \"console.log($X)\"\npaths = [\"scr/\"]\n");
+    const auto typo = run({"sg", "--rules", (scratch_.path() / "typo.toml").string()});
+    EXPECT_EQ(typo.exit, Exit::usage) << "a rule that guards nothing would always pass";
+    EXPECT_NE(typo.err.find("[rule.no-console]: no indexed file is at 'scr'"), std::string::npos)
+        << typo.err;
     spit(scratch_.path() / "bad.toml",
          "[rule.x]\nlang = \"python\"\npattern = \"a\"\nfix = \"b\"\n");
     const auto bad = run({"sg", "--rules", (scratch_.path() / "bad.toml").string()});
@@ -175,14 +180,14 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
 #ifndef _WIN32
     // A requested re-export leaves the existing private file in place.
     fs::permissions(out / "jsonl.out", fs::perms::owner_read | fs::perms::owner_write);
-    EXPECT_NE(run({"export", "--jsonl", (out / "jsonl.out").string()}).exit, Exit::ok);
+    EXPECT_EQ(run({"export", "--jsonl", (out / "jsonl.out").string()}).exit, Exit::usage);
     EXPECT_EQ(fs::status(out / "jsonl.out").permissions() & fs::perms::all,
               fs::perms::owner_read | fs::perms::owner_write);
 #endif
     // An existing database may be open: a SQLite export never replaces one.
     const std::string db = slurp(out / "sqlite.out");
     const auto again = run({"export", "--sqlite", (out / "sqlite.out").string()});
-    EXPECT_NE(again.exit, Exit::ok);
+    EXPECT_EQ(again.exit, Exit::usage);
     EXPECT_NE(again.err.find("already exists"), std::string::npos) << again.err;
     EXPECT_EQ(slurp(out / "sqlite.out"), db);
 
@@ -271,29 +276,24 @@ TEST_F(CliAgent, ExportLeavesAnExistingPipeInPlace) {
     EXPECT_TRUE(fs::is_fifo(fs::symlink_status(dest)));
 }
 
+#if !defined(__APPLE__) // APFS creates no name with U+FFFE in it
+// A file whose name holds a control character is not indexed; this one is.
 TEST_F(CliAgent, InvalidGraphMlFilenameLeavesAnExistingExportUntouched) {
     const auto out = scratch_.path() / "graph.xml";
     spit(out, "previous export");
-    for (const char* name : {
-             "src/invalid-\x01.ts",
-#if !defined(__APPLE__)
-             "src/invalid-\xEF\xBF\xBE.ts", // APFS creates no name with U+FFFE in it
-#endif
-         }) {
-        const auto file = repo() / name;
-        spit(file, "export function other() {}\n");
-        ASSERT_TRUE(fs::exists(file));
-        ASSERT_EQ(run({"sync"}).exit, Exit::ok);
-        const auto r = run({"export", "--graphml", out.string()});
-        EXPECT_NE(r.exit, Exit::ok);
-        EXPECT_NE(r.err.find("XML 1.0"), std::string::npos) << r.err;
-        EXPECT_EQ(slurp(out), "previous export");
-        const auto stdout_result = run({"export", "--graphml", "-"});
-        EXPECT_NE(stdout_result.exit, Exit::ok);
-        EXPECT_TRUE(stdout_result.out.empty()) << stdout_result.out;
-        fs::remove(file);
-    }
+    const auto file = repo() / "src/invalid-\xEF\xBF\xBE.ts";
+    spit(file, "export function other() {}\n");
+    ASSERT_TRUE(fs::exists(file));
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"export", "--graphml", out.string()});
+    EXPECT_NE(r.exit, Exit::ok);
+    EXPECT_NE(r.err.find("XML 1.0"), std::string::npos) << r.err;
+    EXPECT_EQ(slurp(out), "previous export");
+    const auto stdout_result = run({"export", "--graphml", "-"});
+    EXPECT_NE(stdout_result.exit, Exit::ok);
+    EXPECT_TRUE(stdout_result.out.empty()) << stdout_result.out;
 }
+#endif
 #endif
 
 TEST_F(CliAgent, DirectoryInputFailsAndAnEmptyFileSucceeds) {
@@ -347,7 +347,7 @@ TEST_F(CliAgent, ExportRefusesToReplaceAnAccessControlledFile) {
     };
     ASSERT_EQ(::setxattr(dest.c_str(), "system.posix_acl_access", acl, sizeof(acl), 0), 0);
     const auto result = run({"export", "--jsonl", dest.string()});
-    EXPECT_NE(result.exit, Exit::ok);
+    EXPECT_EQ(result.exit, Exit::usage);
     EXPECT_NE(result.err.find("already exists"), std::string::npos) << result.err;
     EXPECT_EQ(slurp(dest), "original");
     EXPECT_EQ(::getxattr(dest.c_str(), "system.posix_acl_access", nullptr, 0), sizeof(acl));
@@ -398,7 +398,7 @@ TEST_F(CliAgent, BlameRejectsUnsyncedIndexAndOutdatedPorcelain) {
     EXPECT_EQ(stale_index.exit, Exit::unusable);
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     const auto stale_blame = run({"ingest-blame", "pkg/store.py"}, std::string(old));
-    EXPECT_EQ(stale_blame.exit, Exit::unusable);
+    EXPECT_EQ(stale_blame.exit, Exit::usage);
     EXPECT_NE(stale_blame.err.find("porcelain"), std::string::npos) << stale_blame.err;
 }
 
@@ -452,6 +452,12 @@ TEST_F(CliAgent, CheckDocsAndDocMentions) {
     spit(repo() / "docs/api.md", "# API\n\nSee \\`Store.gone` in this literal example.\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     EXPECT_EQ(run({"check-docs"}).exit, Exit::ok);
+    // A file's name is no reference to code, though a definition is called as it is.
+    spit(repo() / "docs/api.md", "`parseConfig.md`, `Store.json`, `Store.txt`, `Store.json()`\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    EXPECT_EQ(run({"check-docs"}).out,
+              "docs/api.md:1: `Store.json()` names no definition in the index\n"
+              "1 stale code references in the docs\n");
     // A doc written since the last sync would be unchecked: the gate refuses.
     spit(repo() / "docs/new.md", "`Store.fetch`\n");
     EXPECT_EQ(run({"check-docs"}).exit, Exit::unusable);

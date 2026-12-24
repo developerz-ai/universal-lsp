@@ -10,13 +10,26 @@ ulsp_add_test(engine_workspace_index_test
 target_compile_definitions(engine_workspace_index_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+ulsp_add_test(engine_checkpoint_job_test
+    SOURCES checkpoint_job_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_checkpoint_job_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+ulsp_add_test(engine_live_index_test
+    SOURCES live_index_test.cpp held_files_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_live_index_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
 ulsp_add_test(engine_cache_test
-    SOURCES cache_test.cpp cache_layout_test.cpp facts_codec_test.cpp
+    SOURCES cache_test.cpp cache_layout_test.cpp digest_codec_test.cpp facts_codec_test.cpp
             facts_using_scope_test.cpp
     LINK    ulsp::index
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
-    ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")
+    ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}" ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 target_include_directories(engine_cache_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # A cache that passes its checksums and does not decode (docs/engine/cache.md).
@@ -26,14 +39,15 @@ ulsp_add_test(engine_damaged_cache_test
     LABELS  concurrency)
 target_compile_definitions(engine_damaged_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
-# Cache hygiene: the last-use stamp and the sweep (docs/engine/cache.md).
+# Cache hygiene: whose directory is whose, the last-use stamp and the sweep
+# (docs/engine/cache.md).
 ulsp_add_test(engine_cache_usage_test
     SOURCES cache_usage_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_cache_usage_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 ulsp_add_test(engine_cache_sweep_test
-    SOURCES cache_sweep_test.cpp
+    SOURCES cache_sweep_test.cpp cache_location_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_cache_sweep_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
@@ -49,8 +63,8 @@ ulsp_add_test(engine_pack_store_test
     LINK    ulsp::index)
 
 ulsp_add_test(engine_ulix_test
-    SOURCES ulix_test.cpp atomic_writer_test.cpp marker_test.cpp marker_directory_test.cpp
-            marker_made_directory_test.cpp
+    SOURCES ulix_test.cpp ulix_container_test.cpp atomic_writer_test.cpp marker_test.cpp
+            marker_directory_test.cpp marker_made_directory_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_ulix_test PRIVATE "${PROJECT_SOURCE_DIR}/engine/src")
 
@@ -62,7 +76,7 @@ add_executable(engine_settle_bench settle_bench.cpp)
 target_link_libraries(engine_settle_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
 
 ulsp_add_test(engine_path_test
-    SOURCES path_test.cpp
+    SOURCES path_test.cpp path_ends_test.cpp tests_reaching_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_path_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
@@ -70,16 +84,29 @@ ulsp_add_test(engine_incremental_test
     SOURCES incremental_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_incremental_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+ulsp_add_test(engine_extract_limits_test
+    SOURCES extract_limits_test.cpp
+    LINK    ulsp::index)
 ulsp_add_test(engine_read_race_test
     SOURCES read_race_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_read_race_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+# One edit's work in a small and in a large generated workspace, counted.
+ulsp_add_test(engine_save_growth_test
+    SOURCES save_growth_test.cpp ../perf/counted_alloc.cpp
+    LINK    ulsp::index)
 
 # Replaces the global allocator to count bytes per warm-start phase.
 ulsp_add_test(engine_memory_test
     SOURCES memory_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_memory_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+# Candidate edges in a checkpoint, each distinct set once (docs/engine/cache.md).
+ulsp_add_test(engine_candidate_sets_test
+    SOURCES candidate_sets_test.cpp
+    LINK    ulsp::index)
 
 ulsp_add_test(engine_read_model_test
     SOURCES read_model_test.cpp
@@ -97,11 +124,11 @@ ulsp_add_test(engine_handle_lookup_test
     LINK    ulsp::index)
 target_compile_definitions(engine_handle_lookup_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
-# The level `status` reports per language, against docs/plugins/languages.md.
-ulsp_add_test(engine_language_level_test
-    SOURCES language_level_test.cpp
+# The tier `status` reports per language, against docs/plugins/languages.md.
+ulsp_add_test(engine_language_tier_test
+    SOURCES language_tier_test.cpp
     LINK    ulsp::index)
-target_compile_definitions(engine_language_level_test PRIVATE
+target_compile_definitions(engine_language_tier_test PRIVATE
     ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")
 
 # The agent power queries (plan 101 slice 21): trace, layers, unreferenced, symbol diff.
@@ -111,9 +138,37 @@ ulsp_add_test(engine_agent_queries_test
     LINK    ulsp::index)
 target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+# Uses of a name the index does not explain: what `rename` and every zero read.
+# Which symbols a typed spec names, which files a typed path does, and which definitions a
+# diff changes.
+ulsp_add_test(engine_symbol_spec_test
+    SOURCES symbol_spec_test.cpp path_scope_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+ulsp_add_test(engine_changed_seeds_test
+    SOURCES changed_seeds_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+ulsp_add_test(engine_name_uses_test
+    LISTED_CASES
+    SOURCES name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
+        name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
+    LINK    ulsp::index)
+target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
+    ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
+
 # Exports (JSONL, GraphML, SCIP) and piped-in history (co-change, blame, profiles).
 ulsp_add_test(engine_exports_history_test
     SOURCES exports_history_test.cpp ingested_history_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_exports_history_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 target_include_directories(engine_exports_history_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+# Who uses a definition, where the graph has no edge that says it.
+ulsp_add_test(engine_callers_test
+    SOURCES callers_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_callers_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")

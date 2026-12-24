@@ -1,0 +1,249 @@
+// Who uses a constructor (engine/index/callers.hpp). `new Till(3)` names the class, so the
+// constructor itself has no edge: an answer read off its edges alone says that nothing
+// depends on it. In every language that has one, what makes an instance uses it.
+#include "engine/index/architecture.hpp"
+#include "engine/index/callers.hpp"
+#include "index_fixture.hpp"
+
+#include <algorithm>
+#include <array>
+#include <string_view>
+
+namespace ulsp::test {
+namespace {
+
+struct Case {
+    std::string_view path;
+    std::string_view text;
+    std::string_view constructor;
+    std::string_view user; // "" the file itself: its language's functions hold no calls
+};
+
+constexpr std::array cases{
+    Case{"till/a.py",
+         "class Till:\n    def __init__(self, n):\n        self.n = n\n\n\n"
+         "def make():\n    return Till(3)\n",
+         "Till.__init__", "make"},
+    Case{"till/a.ts",
+         "export class Till {\n  constructor(private n: number) {}\n}\n"
+         "export function make() {\n  return new Till(3);\n}\n",
+         "Till.constructor", "make"},
+    Case{"till/b.js",
+         "export class Till {\n  constructor(n) {}\n}\n"
+         "export function make() {\n  return new Till(3);\n}\n",
+         "Till.constructor", "make"},
+    Case{"till/a.rb",
+         "class Till\n  def initialize(n)\n    @n = n\n  end\nend\n\n"
+         "def make\n  Till.new(3)\nend\n",
+         "Till::initialize", "make"},
+    Case{"till/A.java",
+         "class Till {\n  Till(int n) {}\n}\nclass Use {\n"
+         "  Till make() {\n    return new Till(3);\n  }\n}\n",
+         "Till.Till", "Use.make"},
+    Case{"till/a.cs",
+         "class Till {\n  public Till(int n) {}\n}\nclass Use {\n"
+         "  Till Make() {\n    return new Till(3);\n  }\n}\n",
+         "Till.Till", "Use.Make"},
+    Case{"till/a.php",
+         "<?php\nclass Till {\n  public function __construct($n) {}\n}\n"
+         "function make() {\n  return new Till(3);\n}\n",
+         "Till::__construct", "make"},
+    Case{"till/a.cpp",
+         "class Till {\npublic:\n  explicit Till(int n);\n};\n"
+         "Till::Till(int n) {}\nTill make() {\n  return Till(3);\n}\n",
+         "Till::Till", "make"},
+    Case{"till/a.kt",
+         "class Till {\n  constructor(n: Int) {}\n}\n"
+         "fun make(): Till {\n  return Till(3)\n}\n",
+         "Till.constructor", "make"},
+    Case{"till/a.swift",
+         "class Till {\n  init(n: Int) {}\n}\n"
+         "func make() -> Till {\n  return Till(n: 3)\n}\n",
+         "Till.init", "make"},
+    Case{"till/a.dart", "class Till {\n  Till(int n) {}\n}\nTill make() {\n  return Till(3);\n}\n",
+         "Till.Till", ""},
+};
+
+class Callers : public IndexFixture {
+protected:
+    void settle() {
+        index_ = open();
+        snap_ = index_->settle().snapshot;
+    }
+
+    /// The nodes of `name` in `path`.
+    std::vector<std::uint32_t> nodes(std::string_view path, std::string_view name) const {
+        std::vector<std::uint32_t> out;
+        for (const auto row :
+             indexer::resolve_symbol(*snap_, std::string(path) + ":" + std::string(name))) {
+            out.push_back(snap_->row_node(row));
+        }
+        return out;
+    }
+
+    /// Names of what depends on `seeds`, a file as "".
+    std::vector<std::string> dependents(std::vector<std::uint32_t> seeds) const {
+        std::vector<std::string> out;
+        for (const auto& item : indexer::impact(*snap_, std::move(seeds), 1, false).items) {
+            out.push_back(indexer::view(*snap_, item.node).name);
+        }
+        std::ranges::sort(out);
+        return out;
+    }
+
+    std::unique_ptr<indexer::WorkspaceIndex> index_;
+    indexer::SnapshotPtr snap_;
+};
+
+TEST_F(Callers, WhatMakesAnInstanceUsesItsConstructor) {
+    for (const auto& c : cases) {
+        spit(repo() / c.path, std::string(c.text));
+    }
+    settle();
+    for (const auto& c : cases) {
+        SCOPED_TRACE(std::string(c.path));
+        const auto seeds = nodes(c.path, c.constructor);
+        ASSERT_FALSE(seeds.empty());
+        const auto found = dependents(seeds);
+        EXPECT_NE(std::ranges::find(found, c.user), found.end())
+            << "found " << found.size() << " dependents";
+        const auto uses = indexer::uses_of(*snap_, seeds.front());
+        EXPECT_TRUE(std::ranges::any_of(uses, [](const auto& e) {
+            return analysis::graph::is_call(e.kind) && indexer::certain(e);
+        }));
+        EXPECT_EQ(indexer::construction_sites(*snap_, seeds.front()).size(), 1U);
+    }
+}
+
+// `start()` after `import { open as start }`: the edge says that `go` calls `open`, and a
+// search of its text for `open` that it does not.
+TEST_F(Callers, AUseByTheNameAnImportGivesIsASite) {
+    struct Renamed {
+        std::string test;
+        std::string definition;                                 // "path:name"
+        std::vector<std::pair<std::string, std::string>> files; // the last one uses it
+        std::uint32_t line;                                     // of the use there, 0-based
+    };
+
+    const std::vector<Renamed> renamed{
+        {"Python",
+         "py/a.py:open_a",
+         {{"py/a.py", "def open_a():\n    return 1\n"},
+          {"py/b.py", "from py.a import open_a as start\n\n\ndef go():\n    return start()\n"}},
+         4},
+        {"PythonPackage",
+         "pkg2/a.py:open_b",
+         {{"pkg2/a.py", "def open_b():\n    return 1\n"},
+          {"pkg2/__init__.py", "from pkg2.a import open_b as start\n"},
+          {"use.py", "from pkg2 import start\n\n\ndef go():\n    return start()\n"}},
+         4},
+        {"Script",
+         "js/a.js:openC",
+         {{"js/a.js", "export function openC() {\n  return 1;\n}\n"},
+          {"js/b.js", "import { openC as start } from './a';\n"
+                      "export function go() {\n  return start();\n}\n"}},
+         2},
+        {"ScriptBarrel",
+         "ts/a.ts:openD",
+         {{"ts/a.ts", "export function openD() {\n  return 1;\n}\n"},
+          {"ts/index.ts", "export { openD as start } from './a';\n"},
+          {"ts/b.ts", "import { start } from './index';\n"
+                      "export function go() {\n  return start();\n}\n"}},
+         2},
+        {"Kotlin",
+         "kt/A.kt:openE",
+         {{"kt/A.kt", "package kt\nfun openE(): Int = 1\n"},
+          {"kt/B.kt", "package other\nimport kt.openE as start\nfun go(): Int = start()\n"}},
+         2},
+        {"Rust",
+         "rs/src/a.rs:open_f",
+         {{"rs/Cargo.toml", "[package]\nname = \"rs\"\n"},
+          {"rs/src/lib.rs", "pub mod a;\npub mod b;\n"},
+          {"rs/src/a.rs", "pub fn open_f() -> i32 { 1 }\n"},
+          {"rs/src/b.rs", "use crate::a::{open_f as start};\npub fn go() -> i32 { start() }\n"}},
+         1},
+    };
+    for (const auto& c : renamed) {
+        for (const auto& [path, text] : c.files) {
+            spit(repo() / path, text);
+        }
+    }
+    settle();
+    for (const auto& c : renamed) {
+        SCOPED_TRACE(c.test);
+        const auto rows = indexer::resolve_symbol(*snap_, c.definition);
+        ASSERT_EQ(rows.size(), 1U);
+        const auto sites = indexer::alias_sites(*snap_, snap_->row_node(rows.front()));
+        ASSERT_EQ(sites.size(), 1U);
+        EXPECT_EQ(snap_->files()[sites[0].file]->path, c.files.back().first);
+        EXPECT_EQ(sites[0].line, c.line);
+        EXPECT_EQ(sites[0].as, "start");
+        EXPECT_TRUE(sites[0].certain);
+    }
+}
+
+TEST_F(Callers, AnInstanceIsMadeByTheNameAnImportGivesTheClass) {
+    spit(repo() / "till/a.py", "class Till:\n    def __init__(self, n):\n        self.n = n\n");
+    spit(repo() / "till/b.py", "from till.a import Till as Drawer\n\n\n"
+                               "def make():\n    return Drawer(3)\n");
+    settle();
+    const auto made =
+        indexer::construction_sites(*snap_, nodes("till/a.py", "Till.__init__").front());
+    ASSERT_EQ(made.size(), 1U);
+    EXPECT_EQ(made[0].line, 4U);
+    EXPECT_EQ(made[0].as, "Drawer");
+}
+
+// A name of its own that an import gives something else, in a function that uses both.
+TEST_F(Callers, AnotherImportsNameIsNoAliasOfThis) {
+    spit(repo() / "till/a.py", "def open_till():\n    return 1\n");
+    spit(repo() / "till/b.py", "def shut_till():\n    return 1\n");
+    spit(repo() / "till/c.py", "from json import dumps as text\n"
+                               "from till.a import open_till as start\n"
+                               "from till.b import shut_till as stop\n\n\n"
+                               "def go():\n    text(1)\n    start()\n    stop()\n");
+    settle();
+    const auto sites = indexer::alias_sites(*snap_, nodes("till/a.py", "open_till").front());
+    ASSERT_EQ(sites.size(), 1U);
+    EXPECT_EQ(sites[0].as, "start");
+}
+
+TEST_F(Callers, AnInheritedConstructorIsRunByItsSubclasses) {
+    spit(repo() / "till/a.py", "class Till:\n    def __init__(self, n):\n        self.n = n\n\n\n"
+                               "class Sub(Till):\n    pass\n\n\n"
+                               "class SubSub(Sub):\n    pass\n\n\n"
+                               "class Own(Till):\n    def __init__(self):\n        self.n = 1\n\n\n"
+                               "def plain():\n    return Till(3)\n\n\n"
+                               "def sub():\n    return Sub(3)\n\n\n"
+                               "def subsub():\n    return SubSub(3)\n\n\n"
+                               "def own():\n    return Own()\n\n\n"
+                               "def named(till: Till):\n    return till\n");
+    settle();
+    EXPECT_EQ(dependents(nodes("till/a.py", "Till.__init__")),
+              (std::vector<std::string>{"plain", "sub", "subsub"}))
+        << "`named` spells the class and makes none; `Own` runs its own";
+    EXPECT_EQ(dependents(nodes("till/a.py", "Own.__init__")), std::vector<std::string>{"own"});
+}
+
+TEST_F(Callers, AMethodNamedAsItsClassIsAConstructorWhereTheLanguageSaysSo) {
+    spit(repo() / "till/a.py", "class Till:\n    def Till(self):\n        return 1\n\n\n"
+                               "def make():\n    return Till()\n");
+    settle();
+    EXPECT_TRUE(dependents(nodes("till/a.py", "Till.Till")).empty());
+}
+
+TEST_F(Callers, AConstructorOfAUsedClassIsReferenced) {
+    spit(repo() / "till/a.js", "class Till {\n  constructor(n) {}\n}\n"
+                               "class Idle {\n  constructor(n) {}\n}\n"
+                               "export function make() {\n  return new Till(3);\n}\n");
+    settle();
+    std::vector<std::string> names;
+    for (const auto r : indexer::unreferenced(*snap_, *registry_, {false, {"till/"}})) {
+        names.emplace_back(snap_->symbols().qualified_name(r));
+    }
+    EXPECT_EQ(std::ranges::count(names, "Till.constructor"), 0);
+    EXPECT_EQ(std::ranges::count(names, "Idle"), 1);
+}
+
+} // namespace
+} // namespace ulsp::test

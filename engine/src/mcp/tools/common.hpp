@@ -1,14 +1,18 @@
-// Shared by the tool sources: how a symbol is named on a line (always with
-// its handle), how an uncertain edge says so, and the "not found" answer
-// that offers the nearest matches instead of failing.
+// Shared by the tool sources: the arguments they have in common, how a symbol is
+// named on a line (always with its handle), how an uncertain edge says so, and the
+// "not found" answer that offers the nearest matches instead of failing.
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_COMMON_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_COMMON_HPP
 
+#include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/reference_sites.hpp"
 #include "engine/mcp/tool_args.hpp"
 #include "engine/mcp/tool_env.hpp"
+#include "engine/render/answers.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/render/text_frame.hpp"
+#include "engine/render/uses.hpp"
 
 #include <map>
 #include <optional>
@@ -18,36 +22,83 @@
 
 namespace ulsp::mcp::detail {
 
+// Arguments several tools take: one spelling, one default, one meaning.
+
+/// The symbol a call is about.
+Argument handle_argument(std::string name = "handle");
+/// Uncertain edges (ADR 0010) are counted always, and followed only when asked.
+Argument heuristic_argument(std::string about = "Also follow guessed edges");
+/// Uses a write may leave naming what it takes away (write_plan.hpp's `Keep`).
+Argument keep_argument();
+Argument limit_argument(std::int64_t max, std::int64_t fallback);
+Argument cursor_argument();
+Argument budget_argument();
+Argument apply_argument();
+
 /// `kind name (path:line) #handle`; a file node is `file path`.
 std::string node_line(const indexer::IndexSnapshot& snap, std::uint32_t node);
 
 /// `path:line`, or the path alone for a file node.
 std::string location(const indexer::IndexSnapshot& snap, std::uint32_t node);
 
-/// "" for a resolved edge; else ` (heuristic)`, ` (candidate 1 of 3)`, ...
-std::string provenance(const indexer::QueryEdge& edge);
-
-/// Edges a change propagates along (not structure, not history).
-bool dependency(analysis::graph::EdgeKind kind) noexcept;
-
 bool is_test_path(std::string_view path);
+
+/// How far an answer over `env` looks for uses of a name (index/name_uses.hpp):
+/// the workspace on disk, until the deadline. `env` outlives the scan.
+indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit);
+/// The same for a call that writes on the strength of it: every file is read as it is on
+/// disk, whatever the index says of its words.
+indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit);
+/// NameScan::most_parsed of each question `explore` puts to the text. A word used everywhere
+/// stands in megabytes of files where only the syntax tells what it means, and it is a line
+/// or two of an answer about something else: past this they say what is not known, and
+/// `relations` reads that.
+inline constexpr std::size_t explore_parses = std::size_t{64} << 10;
 
 /// The rows a `handle | name [file]` spec names, best first; empty: not found.
 std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec);
 
-/// The answer for a spec that names nothing: nearest matches and the call
-/// to make next. A normal result, not an error (ADR 0012).
+/// The answer for a spec that names nothing: the nearest matches, and next `again` with
+/// the first of them as its `argument`. A normal result, not an error (ADR 0012).
 render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spec,
-                        std::string_view tool);
+                        const render::Call& again, std::string_view argument = "handle");
 
-/// One row a spec must name, or nullopt after filling `frame` with
-/// not_found (or the ambiguity list when `unique` and several match).
-std::optional<indexer::Row> one_symbol(const indexer::IndexSnapshot& snap, std::string_view spec,
-                                       std::string_view tool, render::Frame& frame,
-                                       bool unique = false);
+/// The symbols a `handle | name | [file:]name` spec names, best first, each as its rows
+/// (indexer::named_symbols); empty: not found.
+std::vector<std::vector<indexer::Row>> named(const indexer::IndexSnapshot& snap,
+                                             std::string_view spec);
+
+/// The rows (its overloads, best first) of the one symbol a spec names, or none after
+/// filling `frame`: with not_found, or with the symbols to choose from when it names
+/// several, for an answer about one of them would read as the answer about the one that
+/// was meant. `spec` is the call's `argument`.
+std::vector<indexer::Row> rows_of_one(const ToolEnv& env, std::string_view spec,
+                                      render::Frame& frame, std::string_view argument);
+
+/// The best of those rows, for the call's `handle`. `unique`: a second row (an overload)
+/// is as many as a second symbol.
+std::optional<indexer::Row> one_symbol(const ToolEnv& env, std::string_view spec,
+                                       render::Frame& frame, bool unique = false);
+
+/// The answer to a spec that names all of `choices`, best first, where the question is
+/// about one: each with its handle.
+render::Frame which_of(const ToolEnv& env, std::string_view spec,
+                       const std::vector<indexer::Row>& choices, std::string_view argument);
+
+/// `impact` of these handles.
+render::Call impact_of(const std::vector<std::string>& handles);
+
+/// The id of the language `name` names (an alias is fine). Fails the call for any other,
+/// with the ones there are: it would find nothing, and read as "there is none".
+std::string language_id(const indexer::IndexSnapshot& snap, std::string_view tool,
+                        std::string_view name);
 
 /// The fence language for a file: its index language id.
 std::string fence_language(const indexer::IndexSnapshot& snap, std::uint32_t file);
+
+/// What a session remembers a definition's source by (render::ShownSource): one key in
+/// `explore` and `symbol`, so each can say what the other has sent.
+std::string source_key(const indexer::IndexSnapshot& snap, indexer::Row row);
 
 /// Files read once per answer, by snapshot file index.
 class SourceCache {
@@ -67,17 +118,22 @@ private:
     std::map<std::uint32_t, render::SourceFile> files_;
 };
 
-/// Paging: items [offset, offset + limit) and the `next` cursor when more remain.
+/// Whether the size cap leaves room for `text` at the end of `frame`'s body.
+bool fits(const render::Frame& frame, std::string_view text);
+
+/// Paging: items [offset, offset + limit), or as many of them as the answer has room for,
+/// and the `next` cursor when more remain.
 struct Page {
     std::size_t begin = 0;
     std::size_t end = 0;
     std::optional<std::string> next_cursor;
+
+    /// Whether the line of item `at` still fits `frame`. If not, the page ends before it:
+    /// one that the size cap cut would be on no page.
+    bool takes(std::size_t at, const render::Frame& frame, std::string_view line);
 };
 
 Page page(std::size_t total, std::size_t offset, std::size_t limit);
-
-/// `{"a":"b",...}` from key/value pairs whose values are already JSON.
-std::string json_args(const std::vector<std::pair<std::string, std::string>>& pairs);
 
 } // namespace ulsp::mcp::detail
 

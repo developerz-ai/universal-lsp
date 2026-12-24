@@ -27,4 +27,4 @@ README.md:
 tests/test_service.py:
   4  def test_serve():  #3059fb
 
-next: symbol {"handle":"#<handle from the map>"}
+next: symbol {"handle":"#c014ab"}

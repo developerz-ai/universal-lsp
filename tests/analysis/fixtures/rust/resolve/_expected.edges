@@ -2,7 +2,38 @@ src/lib.rs -imports[resolved]-> src/shapes.rs
 src/lib.rs:total -calls[resolved]-> src/shapes.rs:Circle::area
 src/lib.rs:total -calls[resolved]-> src/shapes.rs:Circle::new
 src/lib.rs:total -calls[resolved]-> src/util.rs:double
+src/lib.rs:total -references[resolved]-> src/shapes.rs:Circle
 src/lib.rs:twice -calls[resolved]-> src/util.rs:double
+src/main.rs -imports[resolved]-> src/shapes.rs
+src/main.rs -imports[resolved]-> units/src/convert.rs
+src/main.rs -imports[resolved]-> units/src/lib.rs
+src/main.rs:main -calls[resolved]-> src/lib.rs:total
+src/main.rs:main -calls[resolved]-> units/src/convert.rs:to_metres
+src/main.rs:main -calls[resolved]-> units/src/lib.rs:miles
+src/main.rs:main -calls_candidate[heuristic of 1]-> src/shapes.rs:Circle::area
+src/main.rs:main -reads_candidate[heuristic of 1]-> src/shapes.rs:Circle::new
+src/main.rs:main -reads_candidate[heuristic of 1]-> units/src/convert.rs:Unit::Custom
+src/main.rs:main -reads_candidate[heuristic of 1]-> units/src/lib.rs:LIMIT
+src/main.rs:main -references_candidate[heuristic of 1]-> src/shapes.rs:Circle
+src/main.rs:main -references_candidate[heuristic of 1]-> units/src/convert.rs:Unit
+src/main.rs:main -writes_candidate[heuristic of 1]-> units/src/convert.rs:Unit::Custom::factor
 src/shapes.rs:Circle::area -calls[resolved]-> src/shapes.rs:Circle::scale
+src/shapes.rs:Circle::area -reads[resolved]-> src/shapes.rs:Circle::r
 src/shapes.rs:Circle::new -instantiates[resolved]-> src/shapes.rs:Circle
+src/shapes.rs:Circle::new -writes[resolved]-> src/shapes.rs:Circle::r
+src/util.rs:tests::test_double -calls[resolved]-> src/util.rs:double
 src/util.rs:tests::test_double -tests[synthesized]-> src/util.rs:double
+tests/total.rs -imports[resolved]-> src/lib.rs
+tests/total.rs:totals -calls[resolved]-> src/lib.rs:total
+tests/total.rs:totals -calls[resolved]-> src/lib.rs:twice
+units/src/convert.rs:hidden -reads[resolved]-> units/src/convert.rs:MILE
+units/src/convert.rs:to_metres -reads[resolved]-> units/src/convert.rs:MILE
+units/src/convert.rs:to_metres -reads[resolved]-> units/src/convert.rs:Unit::Custom
+units/src/convert.rs:to_metres -reads[resolved]-> units/src/convert.rs:Unit::Custom::factor
+units/src/convert.rs:to_metres -reads[resolved]-> units/src/convert.rs:Unit::Metre
+units/src/convert.rs:to_metres -reads[resolved]-> units/src/convert.rs:Unit::Mile
+units/src/convert.rs:to_metres -references[resolved]-> units/src/convert.rs:Unit
+units/src/lib.rs -imports[resolved]-> units/src/convert.rs
+units/src/lib.rs:miles -calls[resolved]-> units/src/convert.rs:to_metres
+units/src/lib.rs:miles -reads[resolved]-> units/src/convert.rs:Unit::Mile
+units/src/lib.rs:miles -references[resolved]-> units/src/convert.rs:Unit

@@ -17,6 +17,8 @@
 
 namespace ulsp::analysis::resolve {
 
+using extract::RefContext;
+
 // The JVM source roots `importer` sees. In a Gradle/Maven source set
 // (`<p>/src/<set>/<kotlin|java>/...`, the leftmost such run of segments): both
 // language roots of its set and of `main`, since a package spans main and test
@@ -42,9 +44,18 @@ JvmSourceRoots jvm_source_roots(std::string_view importer) {
         const std::string project(importer.substr(0, at));
         const auto set = importer.substr(at + 4, set_end - at - 4);
         JvmSourceRoots out{.dirs = {}, .all = true};
-        for (const std::string_view s : {set, std::string_view{"main"}}) {
+        // Kotlin Multiplatform's `jvmTest` sees `jvmMain`, `commonTest` and `commonMain`.
+        const std::string target(set.substr(0, set.size() - (set.ends_with("Test") ? 4 : 0)));
+        std::vector<std::string> sets{std::string(set), "main"};
+        if (set.ends_with("Test")) {
+            sets.insert(sets.end(), {target + "Main", "commonTest", "commonMain"});
+        } else if (set.ends_with("Main")) {
+            sets.emplace_back("commonMain");
+        }
+        for (const auto& s : sets) {
             for (const std::string_view l : {"kotlin", "java"}) {
-                auto dir = project + "src/" + std::string(s) + "/" + std::string(l);
+                auto dir = project;
+                dir.append("src/").append(s).append("/").append(l);
                 if (std::ranges::find(out.dirs, dir) == out.dirs.end()) {
                     out.dirs.push_back(std::move(dir));
                 }
@@ -59,6 +70,109 @@ JvmSourceRoots jvm_source_roots(std::string_view importer) {
             return out;
         }
     }
+}
+
+// `package shop` is one in src/test/kotlin/shop and src/main/java/shop, whatever the
+// directories: a test names what it tests without importing it.
+Outcome Lookup::jvm_package(Sid name, extract::RefContext context) {
+    const auto entries = ws_.names.by_name(name);
+    if (entries.size() > std::size_t{4} * kCandidateCap) {
+        return {}; // global() reports it over the cap; bounded work either way
+    }
+    std::vector<SymRef> found;
+    for (const auto& e : entries) {
+        ++ws_.candidates_examined;
+        const auto& there = rec(e.ref.file);
+        const auto& defs = there.surface().defs;
+        if (e.ref.file != file_ && there.live && there.package == self_.package &&
+            e.family == self_.family && defs.parent[e.ref.def] == extract::kNone &&
+            there.def_qname[e.ref.def] == name && !is_member(there.surface(), e.ref.def) &&
+            accepts(context, e.kind) &&
+            defs.visibility[e.ref.def] != extract::Visibility::private_) {
+            found.push_back(e.ref);
+        }
+    }
+    if (found.empty()) {
+        return {}; // most names: the roots are not worth building
+    }
+    jvm_source_roots(ws_.files.path(file_))
+        .restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
+    return Outcome::of(std::move(found), graph::Provenance::resolved);
+}
+
+std::string Lookup::php_whole(std::string_view text, std::uint32_t enclosing) {
+    if (text.starts_with('\\')) {
+        return std::string(text.substr(1));
+    }
+    auto space = enclosing;
+    while (space != extract::kNone && facts_.defs.kind[space] != extract::DefKind::module) {
+        space = facts_.defs.parent[space];
+    }
+    const auto first = text.substr(0, text.find('\\'));
+    const auto rest = text.substr(first.size());
+    std::vector<std::uint32_t> held;
+    for (const auto row : imports_in_view(consult(first), enclosing, held)) {
+        const auto spec = facts_.str(facts_.imports.spec[row]);
+        if (detail::php_use_kind(spec) == detail::php_use_kind(RefContext::type) &&
+            (self_.import_scopes.empty() || self_.import_scopes[row] == space)) {
+            return std::string(spec.substr(spec.starts_with('\\') ? 1 : 0)) + std::string(rest);
+        }
+    }
+    std::string whole(space == extract::kNone ? std::string_view{}
+                                              : facts_.str(facts_.defs.qualified_name[space]));
+    const auto relative = first == "namespace" ? rest.substr(rest.empty() ? 0 : 1) : text;
+    return whole + (whole.empty() ? "" : "\\") + std::string(relative);
+}
+
+Outcome Lookup::php_named(std::string_view text, RefContext context, std::uint32_t enclosing) {
+    const auto whole = php_whole(text, enclosing);
+    const auto cut = whole.rfind('\\');
+    const auto name = std::string_view(whole).substr(cut + 1); // npos + 1 is 0
+    consult(name);
+    auto o = qualified(cut == std::string::npos ? std::string_view{}
+                                                : std::string_view(whole).substr(0, cut),
+                       name, context, extract::kNone);
+    if (o.kind == Outcome::Kind::none) {
+        o.kind = Outcome::Kind::parked; // that class or none, whatever is called so elsewhere
+    }
+    return o;
+}
+
+/// What `name` is after a receiver that has a namespace in it; nothing: no such receiver.
+std::optional<Outcome> Lookup::php_member(std::string_view receiver, bool path,
+                                          std::string_view name, RefContext context,
+                                          std::uint32_t enclosing) {
+    const auto in_space = [&] { // `new Curl\Util()`, `Curl\all()`: `Curl` is a namespace
+        const auto space = receiver == "\\" ? std::string{} : std::string(receiver);
+        return php_named(space + "\\" + std::string(name), context, enclosing);
+    };
+    if (context == RefContext::instantiate && path) {
+        return in_space();
+    }
+    const auto is_class = [&] { // the one class it names, and no namespace
+        auto type = receiver == "\\" ? Outcome{} : php_named(receiver, RefContext::type, enclosing);
+        const auto names = [&](SymRef to) {
+            return extract::names_type(rec(to.file).surface().defs.kind[to.def]);
+        };
+        return type.certain() && names(type.targets.front()) ? std::move(type) : Outcome{};
+    };
+    if (receiver.find('\\') != std::string_view::npos) {
+        const auto type = is_class(); // `Curl\Util::run()`, a class's
+        if (!type.certain()) {
+            return in_space();
+        }
+        auto o = Outcome::of(member_of(type.targets.front(), name, context, 0), type.provenance);
+        if (o.kind == Outcome::Kind::none) {
+            o.kind = Outcome::Kind::parked; // what a base that is not here may have
+        }
+        return o;
+    }
+    if (path && context == RefContext::call) { // `Curl::all()` is spelled as `Curl\all()` here
+        if (auto o = in_space(); o.certain() && !is_class().certain()) {
+            return o;
+        }
+    }
+    return std::nullopt;
 }
 
 } // namespace ulsp::analysis::resolve
@@ -88,6 +202,7 @@ std::vector<FileId> visible_files(const Workspace& ws, const JvmSourceRoots& roo
 std::vector<FileId> declaring_files(Workspace& ws, std::string_view spec, bool must_be_type) {
     std::vector<FileId> out;
     for (const auto& entry : ws.names.by_name(ws.strings.intern(last_segment(spec)))) {
+        ws.candidates_examined.step();
         const auto& target = ws.records[entry.ref.file];
         if (entry.global && jvm_file(target) &&
             (!must_be_type || accepts(extract::RefContext::type, entry.kind)) &&
@@ -173,51 +288,62 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     return out;
 }
 
-ImportResolution resolve_php_function(const ImportRequest& r, const Workspace& ws) {
-    // A function's name is one in any case, its namespace's too: found by the folded
-    // name, which a declaration with capitals is indexed under as well.
-    const auto name = php_folded(php_qualified(r.spec.substr(kPhpFunction.size())));
-    const auto cut = name.rfind("::");
-    ImportResolution out;
-    out.original = name.substr(cut == std::string::npos ? 0 : cut + 2);
-    out.declaring_only = true;
-    if (const auto sid = ws.strings.find(name)) {
-        for (const auto& e : ws.names.by_qname(*sid)) {
-            if (e.kind == extract::DefKind::function &&
-                ws.records[e.ref.file].language == r.language &&
-                std::ranges::find(out.targets, e.ref.file) == out.targets.end()) {
-                out.targets.push_back(e.ref.file);
-            }
+/// The files that declare `name`, qualified and in the workspace's spelling, as a `use` of
+/// `context` means it.
+void php_declaring(const ImportRequest& r, Workspace& ws, std::string_view name,
+                   extract::RefContext context, std::vector<FileId>& out) {
+    const auto sid = ws.strings.find(name);
+    if (!sid) {
+        return;
+    }
+    for (const auto& e : ws.names.by_qname(*sid)) {
+        ws.candidates_examined.step();
+        if (accepts(context, e.kind) && ws.records[e.ref.file].language == r.language &&
+            std::ranges::find(out, e.ref.file) == out.end()) {
+            out.push_back(e.ref.file);
         }
     }
-    out.external = out.targets.empty();
-    return out;
 }
 
-ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
-                              const ProjectConfig& config) {
+ImportResolution resolve_php_use(const ImportRequest& r, Workspace& ws) {
     ImportResolution out;
-    std::string_view spec = r.spec;
-    if (spec.starts_with('\\')) {
-        spec.remove_prefix(1);
-    }
+    out.declaring_only = true;
+    const auto kind = php_use_kind(r.spec);
+    auto spec = r.spec.substr(kind.size());
+    spec.remove_prefix(spec.starts_with('\\') ? 1 : 0);
     // `use App\B as Bee`: the target declares B, whatever the import binds.
     out.original = std::string(spec.substr(spec.rfind('\\') + 1));
-    out.declaring_only = true;
+    if (kind == kPhpFunction) {
+        // A function's name is one in any case, its namespace's too: found by the folded
+        // name, which a declaration with capitals is indexed under as well.
+        out.original = php_folded(out.original);
+        php_declaring(r, ws, php_folded(php_qualified(spec)), extract::RefContext::call,
+                      out.targets);
+        out.external = out.targets.empty();
+        return out;
+    }
+    if (kind == kPhpConst) {
+        php_declaring(r, ws, php_qualified(spec), extract::RefContext::read, out.targets);
+        out.external = out.targets.empty();
+        return out;
+    }
     // The longest matching prefix decides; an empty prefix is the fallback
     // namespace, as composer has it.
-    for (const auto& rule : config.psr4_for(r.importer)) {
+    for (const auto& rule : ws.config.psr4_for(r.importer)) {
         if (!spec.starts_with(rule.prefix)) {
             continue;
         }
         std::string rel(spec.substr(rule.prefix.size()));
         std::ranges::replace(rel, '\\', '/');
         if (const auto p = paths::join(rule.dir, rel + ".php")) {
-            add_if(files, *p, out.targets);
+            add_if(ws.files, *p, out.targets);
         }
         if (!out.targets.empty()) {
             break;
         }
+    }
+    if (out.targets.empty()) {
+        php_declaring(r, ws, php_qualified(spec), extract::RefContext::type, out.targets);
     }
     out.external = out.targets.empty();
     return out;

@@ -4,6 +4,7 @@
 #if !defined(_WIN32)
 #include "daemon/socket.hpp"
 #include "engine/core/error.hpp"
+#include "engine/daemon/protocol.hpp"
 
 #include <asio/local/stream_protocol.hpp>
 #include <asio/steady_timer.hpp>
@@ -133,10 +134,8 @@ struct Listener::Impl : std::enable_shared_from_this<Impl> {
                     self->accept_later();
                     return;
                 }
+                self->accept_next(); // first: it goes on whatever becomes of this client
                 self->on_accept(transport::NativeStream(self->io, socket.release()));
-                if (self->acceptor.is_open()) {
-                    self->accept_next();
-                }
             });
     }
 
@@ -275,8 +274,9 @@ void close_write(NativeHandle stream) {
     ::shutdown(stream, SHUT_WR);
 }
 
-int forward_stdio(NativeHandle stream) {
+std::optional<int> forward_stdio(NativeHandle stream) {
     std::array<char, transport::read_chunk> buffer{};
+    SessionEnd end;
     bool input_open = true;
     for (;;) {
         std::array<pollfd, 2> fds{{{stream, POLLIN, 0}, {STDIN_FILENO, POLLIN, 0}}};
@@ -293,10 +293,10 @@ int forward_stdio(NativeHandle stream) {
                 continue;
             }
             if (got <= 0) {
-                return got == 0 ? 0 : 1; // the daemon ended the session
+                return end.exit_code();
             }
-            if (!write_all(STDOUT_FILENO,
-                           std::string_view(buffer.data(), static_cast<std::size_t>(got)))) {
+            if (!write_all(STDOUT_FILENO, end.take(std::string_view(
+                                              buffer.data(), static_cast<std::size_t>(got))))) {
                 return 1; // the client is gone
             }
         }
@@ -310,10 +310,9 @@ int forward_stdio(NativeHandle stream) {
                 close_write(stream); // EOF: the daemon answers what is in flight, then closes
                 continue;
             }
-            if (!write_all(stream,
-                           std::string_view(buffer.data(), static_cast<std::size_t>(got)))) {
-                return 1;
-            }
+            // A daemon that closed takes nothing; what it said last is still to be read.
+            input_open =
+                write_all(stream, std::string_view(buffer.data(), static_cast<std::size_t>(got)));
         }
     }
 }

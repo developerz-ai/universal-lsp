@@ -10,12 +10,11 @@
 #include "index/protobuf.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <tuple>
 
 namespace ulsp::indexer {
 namespace {
-
-using analysis::graph::NodeKind;
 
 void validate_xml(std::string_view text) {
     for (std::size_t i = 0; i < text.size();) {
@@ -93,27 +92,12 @@ std::string escaped(std::string_view name) {
     return out + "`";
 }
 
-bool type_like(NodeKind kind) {
-    switch (kind) {
-    case NodeKind::class_:
-    case NodeKind::struct_:
-    case NodeKind::interface:
-    case NodeKind::trait:
-    case NodeKind::enum_:
-    case NodeKind::type_alias:
-    case NodeKind::type:
-        return true;
-    default:
-        return false;
-    }
-}
-
 std::vector<std::string_view> name_parts(std::string_view qualified) {
     std::vector<std::string_view> parts;
     std::size_t start = 0;
     for (std::size_t i = 0; i < qualified.size(); ++i) {
         const bool colons = qualified.substr(i, 2) == "::";
-        if (qualified[i] == '.' || colons) {
+        if (qualified[i] == '.' || qualified[i] == '\\' || colons) {
             parts.push_back(qualified.substr(start, i - start));
             i += colons ? 1 : 0;
             start = i + 1;
@@ -184,9 +168,9 @@ std::string scip_symbol(const IndexSnapshot& snap, analysis::index::Row row) {
     const auto parts = name_parts(t.qualified_name(row));
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const bool last = i + 1 == parts.size();
-        if (!last || type_like(t.kind[row])) {
+        if (!last || analysis::graph::names_type(t.kind[row])) {
             out += escaped(parts[i]) + "#";
-        } else if (t.kind[row] == NodeKind::function || t.kind[row] == NodeKind::method) {
+        } else if (analysis::graph::callable(t.kind[row])) {
             out += escaped(parts[i]) + "(" + overload + ").";
         } else {
             out += escaped(parts[i]) + (overload.empty() ? "." : "(" + overload + ").");
@@ -311,6 +295,7 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
         out << field.data();
     }
     ExportCounts counts;
+    analysis::index::DocReader docs(t);
     for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
         const auto& rec = *snap.files()[file];
         if (!rec.extracted) {
@@ -365,8 +350,8 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
             }
             proto::Writer info;
             info.bytes(1, scip_symbol(snap, r));
-            if (!t.doc_head(r).empty()) {
-                info.bytes(3, t.doc_head(r));
+            if (const auto said = docs.of(r); !said.empty()) {
+                info.bytes(3, said);
             }
             info.bytes(6, t.name(r));
             doc.bytes(3, info.data());

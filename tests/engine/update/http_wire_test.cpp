@@ -62,6 +62,11 @@ TEST(EngineUpdateUrl, ResolvesRelativeAndAbsoluteRedirects) {
     // A redirect may not downgrade to plain http off loopback.
     EXPECT_FALSE(resolve_location(base.value(), "http://evil.example/x"));
     EXPECT_FALSE(resolve_location(base.value(), "//evil.example/x"));
+    // Nor on it: whatever listens there is not who the certificate named.
+    EXPECT_FALSE(resolve_location(base.value(), "http://127.0.0.1:9000/x"));
+    const auto local = parse_url("http://127.0.0.1:9000/x");
+    ASSERT_TRUE(local);
+    EXPECT_TRUE(resolve_location(local.value(), "http://localhost:9001/y"));
 }
 
 TEST(EngineUpdateWire, EncodesAGetWithHostAndClose) {

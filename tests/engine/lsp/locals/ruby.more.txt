@@ -1,0 +1,18 @@
+‹t›t = 1
+def h2; t; end
+def f(‹a›a, ‹b›b = ‹a›a, d:, e: ‹a›a)
+  ‹x›x, (‹y›y, ‹z›z), *‹w›w = 1, 2
+  ‹x›x ||= 3
+  ‹a›a.each do |‹i›i; ‹j›x| ‹y›y = ‹i›i; ‹k›n = ‹j›x; puts ‹k›n end
+  n
+  foo ‹a›a, k: ‹x›x
+  if (‹m›m = ‹a›a.match(‹z›z)) then ‹m›m end
+  for ‹p›i, ‹q›q in ‹w›w do puts ‹p›i, ‹q›q end
+  case ‹a›a
+  in {o: Integer => ‹r›p, **‹s›r} then ‹r›p + ‹s›r
+  in [Integer, ‹u›s] | ‹v›v then ‹u›s
+  in ^‹x›x then 1
+  end
+  ‹t2›t = 2
+end
+puts ‹t›t

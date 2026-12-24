@@ -1,7 +1,9 @@
 #include "daemon/control_response.hpp"
+#include "daemon/shim.hpp"
 #include "daemon/socket.hpp"
 #include "endpoint_dir.hpp"
 #include "engine/core/clock.hpp"
+#include "engine/core/error.hpp"
 #include "engine/core/log.hpp"
 
 #if defined(_WIN32)
@@ -14,12 +16,18 @@
 #if !defined(_WIN32)
 #include <sys/resource.h>
 #include <unistd.h>
+
+#include <cerrno>
 #endif
 
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace {
@@ -101,6 +109,34 @@ TEST(LocalStream, AFullStdoutPipeTimesOutWithItsReaderStillOpen) {
 #endif
 
 #if !defined(_WIN32)
+/// No descriptor can be opened while one lives. The limit is the process's, so it
+/// goes back however the scope is left: a failed assertion that kept it would fail
+/// every test after it in this binary, and with somebody else's name on it.
+class NoDescriptorsLeft {
+public:
+    explicit NoDescriptorsLeft(int open) {
+        const int lowest_free = ::dup(open);
+        if (lowest_free < 0 || ::close(lowest_free) != 0 ||
+            ::getrlimit(RLIMIT_NOFILE, &before_) != 0) {
+            throw std::system_error(errno, std::system_category(), "reading the limit");
+        }
+        const rlimit exhausted{static_cast<rlim_t>(lowest_free), before_.rlim_max};
+        if (::setrlimit(RLIMIT_NOFILE, &exhausted) != 0) {
+            throw std::system_error(errno, std::system_category(), "lowering the limit");
+        }
+    }
+
+    ~NoDescriptorsLeft() { EXPECT_EQ(::setrlimit(RLIMIT_NOFILE, &before_), 0); }
+
+    NoDescriptorsLeft(const NoDescriptorsLeft&) = delete;
+    NoDescriptorsLeft& operator=(const NoDescriptorsLeft&) = delete;
+    NoDescriptorsLeft(NoDescriptorsLeft&&) = delete;
+    NoDescriptorsLeft& operator=(NoDescriptorsLeft&&) = delete;
+
+private:
+    rlimit before_{};
+};
+
 // Out of descriptors for a moment, the accept fails while its client stays
 // queued. A listener that gave up there would leave a live daemon that holds
 // the instance lock and answers nobody. macOS hangs up on that client instead
@@ -114,17 +150,14 @@ TEST(LocalStream, AFailedAcceptIsRetriedAndTheWaitingClientServed) {
     const auto client = daemon::connect_local(path);
     ASSERT_TRUE(client);
     bool accepted = false;
-
-    rlimit before{};
-    ASSERT_EQ(::getrlimit(RLIMIT_NOFILE, &before), 0);
-    const int lowest_free = ::dup(client->get());
-    ASSERT_GE(lowest_free, 0);
-    ::close(lowest_free);
-    const rlimit exhausted{static_cast<rlim_t>(lowest_free), before.rlim_max};
-    ASSERT_EQ(::setrlimit(RLIMIT_NOFILE, &exhausted), 0);
-    listener.start([&](transport::NativeStream) { accepted = true; }); // accepts at once
-    io.run_one_for(std::chrono::seconds{10});
-    ASSERT_EQ(::setrlimit(RLIMIT_NOFILE, &before), 0);
+    {
+        const NoDescriptorsLeft exhausted(client->get());
+        const int refused = ::dup(client->get());
+        ASSERT_EQ(refused, -1) << "a descriptor was still to be had: nothing would be retried";
+        ASSERT_EQ(errno, EMFILE);
+        listener.start([&](transport::NativeStream) { accepted = true; }); // accepts at once
+        io.run_one_for(std::chrono::seconds{10});
+    }
     EXPECT_FALSE(accepted);
 #if defined(__APPLE__)
     EXPECT_FALSE(daemon::read_line(client->get(), 1)); // hung up on, not left waiting
@@ -139,6 +172,45 @@ TEST(LocalStream, AFailedAcceptIsRetriedAndTheWaitingClientServed) {
     EXPECT_TRUE(accepted);
 }
 #endif
+
+#if !defined(_WIN32)
+TEST(LocalStream, TheDescriptorLimitComesBackWhateverLeavesTheScope) {
+    rlimit before{};
+    ASSERT_EQ(::getrlimit(RLIMIT_NOFILE, &before), 0);
+    const auto fails = [] {
+        const NoDescriptorsLeft exhausted(STDERR_FILENO);
+        throw std::system_error(EMFILE, std::system_category(), "in the middle of it");
+    };
+    EXPECT_THROW(fails(), std::system_error);
+    rlimit after{};
+    ASSERT_EQ(::getrlimit(RLIMIT_NOFILE, &after), 0);
+    EXPECT_EQ(after.rlim_cur, before.rlim_cur);
+    const int free_again = ::dup(STDERR_FILENO);
+    EXPECT_GE(free_again, 0);
+    ::close(free_again);
+}
+#endif
+
+TEST(LocalStream, AClientItCannotServeIsNotTheLastOne) {
+    const test::EndpointDir scratch;
+    const auto path = scratch.path() / "daemon.sock";
+    asio::io_context io;
+    daemon::Listener listener(io, path);
+    int came = 0;
+    listener.start([&](transport::NativeStream) {
+        if (++came == 1) {
+            throw std::runtime_error("no memory for it");
+        }
+        listener.close();
+    });
+    const auto first = daemon::connect_local(path);
+    ASSERT_TRUE(first);
+    EXPECT_THROW(io.run(), std::runtime_error);
+    const auto second = daemon::connect_local(path);
+    ASSERT_TRUE(second);
+    io.run();
+    EXPECT_EQ(came, 2);
+}
 
 TEST(LocalStream, DestroyingAListeningEndpointDrainsPendingAccepts) {
     const test::EndpointDir scratch;
@@ -210,6 +282,31 @@ TEST(LocalStream, ASlowControlReaderDoesNotBlockTheLoopAndTheWriteExpires) {
     io.run();
     EXPECT_TRUE(continued);
 }
+
+#if !defined(_WIN32)
+// `ulsp daemon status`, `doctor` and `report` ask what is there, as a session's shim
+// does: in a shared /tmp the directory is the first comer's, and so is its answer.
+TEST(LocalStream, AControlQuestionIsNotAskedThroughSomebodyElsesDirectory) {
+    const test::EndpointDir theirs;
+    const test::EndpointDir runtime;
+    std::filesystem::create_directory_symlink(theirs.path(), runtime.path() / "ulsp");
+    const char* before = std::getenv("XDG_RUNTIME_DIR");
+    const std::optional<std::string> kept =
+        before != nullptr ? std::optional<std::string>(before) : std::nullopt;
+    ::setenv("XDG_RUNTIME_DIR", runtime.path().c_str(), 1);
+    asio::io_context io;
+    daemon::Listener listener(io, theirs.path() / (std::to_string(::getuid()) + ".sock"));
+    EXPECT_THROW((void)daemon::ask_control("status", std::chrono::milliseconds{200}),
+                 core::ConfigError);
+    std::filesystem::remove(runtime.path() / "ulsp");
+    EXPECT_FALSE(daemon::ask_control("status")) << "no directory, no daemon";
+    if (kept) {
+        ::setenv("XDG_RUNTIME_DIR", kept->c_str(), 1);
+    } else {
+        ::unsetenv("XDG_RUNTIME_DIR");
+    }
+}
+#endif
 
 TEST(LocalStream, TheInstanceLockIsExclusiveAndReacquirableAfterClose) {
     const test::TempDir scratch;

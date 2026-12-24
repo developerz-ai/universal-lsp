@@ -1,6 +1,6 @@
 /** The test binaries of a configured build tree, as `bin/dev test` needs to know them. */
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { Glob } from 'bun';
 
 import { REPO_ROOT } from './git.ts';
@@ -58,7 +58,8 @@ export function plainTests(buildDir: string): string[] {
 /**
  * builtin_ids() and official_dirs() name languages: the plugins, and the pinned grammars.
  * languages() (random_saves_test.cpp) names those with a resolve fixture, typed_languages()
- * (types/golden_test.cpp) those with type rules: subsets of the same ids.
+ * (types/golden_test.cpp) those with type rules: subsets of the same ids. samples()
+ * (lsp_locals_test.cpp) names the files of its directory: a language, and `<language>.more`.
  */
 export function languageParams(root: string = REPO_ROOT): Params {
   const manifest = JSON.parse(readFileSync(`${root}/third_party/manifest.json`, 'utf8')) as {
@@ -66,13 +67,15 @@ export function languageParams(root: string = REPO_ROOT): Params {
   };
   const plugins = [...new Glob('*/plugin.lua').scanSync({ cwd: `${root}/plugins` })];
   const fixtures = [...new Glob('tests/analysis/fixtures/*/resolve/**').scanSync({ cwd: root })];
+  const samples = [...new Glob('tests/engine/lsp/locals/*.txt').scanSync({ cwd: root })];
   const ids = [
     ...plugins.map((path) => path.split('/')[0] ?? ''),
     ...manifest.dependencies.flatMap((d) => (d.languages ?? []).map((l) => l.id)),
     ...fixtures.map((path) => path.split('/')[3] ?? ''),
+    ...samples.map((path) => basename(path, '.txt')),
   ];
   return {
-    generators: ['builtin_ids', 'official_dirs', 'languages', 'typed_languages'],
+    generators: ['builtin_ids', 'official_dirs', 'languages', 'typed_languages', 'samples'],
     names: [...new Set(ids.map((id) => id.replace(/\W/g, '_')))],
   };
 }

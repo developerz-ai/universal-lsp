@@ -81,7 +81,8 @@ struct HostOptions {
     core::Logger* log = nullptr;
     cache::CacheEnv cache_env;
     workspace::GitEnv git_env;
-    /// Background pool threads; 0: core::default_thread_count().
+    /// Threads for bulk indexing, at background priority; 0:
+    /// core::default_thread_count(). As many run what a request waits for.
     std::size_t threads = 0;
     /// Null: the platform's native watcher. Tests inject a scripted or a null one.
     std::function<std::unique_ptr<watch::Watcher>(const std::filesystem::path&)> watcher;
@@ -91,6 +92,9 @@ struct HostOptions {
     /// Test seam: runs in each extraction job before its file is parsed
     /// (indexer::IndexOptions::extract_fault). Empty in production.
     indexer::ExtractFault extract_fault;
+    /// Test seam: runs before each step of writing a checkpoint
+    /// (cache::write_checkpoint). Empty in production.
+    cache::FaultHook checkpoint_fault;
     DemandLimits demand;
     /// The host's idle wake-up: watcher pump, reader checks.
     std::chrono::milliseconds tick{100};
@@ -98,7 +102,7 @@ struct HostOptions {
     std::size_t max_chunk = 2048;
     /// At most this many pending files: a request integrates them all, no scan.
     /// More is bulk work, which takes a slot.
-    std::size_t integrate_all_below = 256;
+    std::size_t integrate_all_below = indexer::WorkspaceIndex::bulk_batch;
     /// Shared by the hosts of one registry. Null: a host with slots of its own.
     std::shared_ptr<IndexSlots> slots;
 };
@@ -152,6 +156,17 @@ const analysis::parse::LanguageRegistry& languages(const HostOptions& options);
 /// A builtin registry nothing has used yet stays unbuilt. Thread-safe.
 void drop_queries(const HostOptions& options) noexcept;
 
+/// What the published snapshot does not hold yet, and what keeps it.
+struct Backlog {
+    static constexpr std::size_t listed = 10;
+
+    /// What the host is at: "indexing 3 files". Empty: nothing is behind.
+    std::string doing;
+    /// The first `listed` files known changed on disk and not integrated; the
+    /// snapshot's `status().pending` counts them all.
+    std::vector<std::string> files;
+};
+
 /// What a request answers from. `snapshot` is null only when the workspace
 /// never finished loading before the deadline.
 struct Answerable {
@@ -160,6 +175,9 @@ struct Answerable {
     /// one. Work done by the time it is looked at is an answer however late that look is:
     /// the deadline bounds the waiting, and a complete answer is never thrown away.
     bool timed_out = false;
+    /// Why, when `timed_out`. A request cut before the host had read the disk for it
+    /// has a snapshot that is not `reconciled`: nobody knows yet what changed.
+    Backlog backlog;
 };
 
 class WorkspaceHost {
@@ -203,8 +221,9 @@ public:
     /// background integrates the rest. A failure shows in `status().problem`.
     void load();
 
-    /// A client is working here without asking anything (it opened or edited a
-    /// document): a use, which starts the reload of an evicted workspace.
+    /// A client is working here without waiting for an answer (it opened or edited a
+    /// document): a use, which starts the reload of an evicted workspace, and a load
+    /// anew when the last one failed.
     void wake();
 
     /// Integrates what changed on disk, if loaded: a hint that something did,
@@ -292,8 +311,14 @@ private:
 
     template <class F>
     auto post(F fn) -> std::future<decltype(fn(std::declval<const std::stop_token&>()))>;
+
+    /// Set by the host thread once it has taken in, for one request, what changed on disk.
+    using Looked = std::shared_ptr<std::atomic<bool>>;
+
     Answerable wait(std::future<indexer::SnapshotPtr> done, const std::stop_token& stop,
-                    std::chrono::milliseconds deadline) const;
+                    std::chrono::milliseconds deadline, const Looked& looked) const;
+    /// The answer of a request whose time is up.
+    Answerable cut_short(bool looked) const;
 
     /// What one host task of a `settle` left to do.
     struct SettleStep {
@@ -337,14 +362,21 @@ private:
     /// Integrates everything pending, or one chunk of it while that is bulk work:
     /// with the caller's slot or the background's, else not at all. Done only when
     /// nothing is pending afterwards. `first` takes in what changed on disk.
-    SettleStep settle_step(bool first, bool has_slot);
+    SettleStep settle_step(bool first, bool has_slot, const Looked& looked);
+    /// Takes in what changed on disk, and publishes how much of it is not indexed yet:
+    /// what an answer cut short from here on says.
+    void catch_up(const Looked& looked);
+    /// Tells who is cut short meanwhile what the host is at.
+    void doing(std::string what);
     /// The background may integrate one more chunk of `pending` files: it holds a
     /// slot, got one, or needs none.
     bool may_index(std::size_t pending);
-    indexer::SnapshotPtr demand(const Demand& demand, const std::stop_token& stop);
+    indexer::SnapshotPtr demand(const Demand& demand, const std::stop_token& stop,
+                                const Looked& looked);
     indexer::SnapshotPtr integrate_for(const Demand& demand, const std::stop_token& stop);
     const std::vector<std::string>& live_paths();
     void publish_status(std::string problem = {});
+    void estimate_memory(const indexer::IndexSnapshot& snap);
     /// The loaded workspace's health now; host thread only.
     WatchHealth watch_health() const;
     void log(core::LogLevel level, const std::string& message,
@@ -356,6 +388,8 @@ private:
     WorkspaceLanguages languages_;
 
     std::atomic<HostState> state_{HostState::cold};
+    /// The last load failed, and `wake` has asked for no other since.
+    std::atomic<bool> load_failed_{false};
     std::atomic<std::size_t> sessions_{0};
     std::atomic<std::uint64_t> memory_{0};
     std::atomic<std::uint64_t> unloads_{0};
@@ -395,6 +429,7 @@ private:
     mutable std::mutex status_mutex_;
     HostStatus status_;
     indexer::SnapshotPtr latest_;
+    Backlog backlog_;
     ChangeLog changes_;
 
     mutable std::mutex queue_mutex_;

@@ -2,9 +2,11 @@
 
 #include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/official_languages.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 #include "engine/plugin/official.hpp"
+#include "local_captures.hpp"
 
 #include <algorithm>
 #include <array>
@@ -137,6 +139,7 @@ Language::Language(LanguageSpec given)
                 .locals = rules.locals_query,
                 .injections = rules.injections_query,
                 .highlights = spec_->highlights};
+    constructors_ = rules.receivers.constructors;
     const auto& types = spec_->types;
     std::string fingerprint = extract::rules_fingerprint(
         rules, types == nullptr ? "" : types::fingerprint(types->rules()));
@@ -163,6 +166,7 @@ Language::Language(const OfficialRow& row, OfficialLoader load)
                 .locals = file(row.locals),
                 .injections = file(row.injections),
                 .highlights = file(row.highlights)};
+    constructors_.assign(row.constructors.begin(), row.constructors.end());
     extractor_version_ = parse::extractor_version(id_, *grammar_, sources_, row.rules);
 }
 
@@ -172,6 +176,12 @@ const LanguageSpec& Language::spec() const {
 
 const types::RuleIndex* Language::type_rules() const {
     return has_type_rules() ? spec().types.get() : nullptr;
+}
+
+bool Language::constructs(std::string_view name, std::string_view type) const {
+    return std::ranges::any_of(constructors_, [&](const std::string& each) {
+        return each == "@type" ? name == type : name == each;
+    });
 }
 
 bool Language::has_type_rules() const noexcept {
@@ -187,9 +197,50 @@ core::Result<plugin::Value> PluginCallbacks::call(plugin::CallbackRef callback,
     return registry_->call(*plugin_, callback, args);
 }
 
+std::shared_ptr<const ScopeQueries> Language::scopes_locked() const {
+    if (scopes_ == nullptr) {
+        const TimeLimit::Pause pause;
+        const auto id = std::string(this->id());
+        auto scopes = std::make_shared<ScopeQueries>();
+        if (!sources_.locals.empty()) {
+            auto& locals =
+                scopes->locals.emplace(ts_language(), sources_.locals, id + " locals query");
+            check_locals_captures(locals, id + " locals query");
+            if (locals.capture_id("local.pattern") == kNoCapture) { // it binds what is used in it
+                constexpr std::array<std::string_view, 13> uses{"local.reference",
+                                                                "local.reference.write",
+                                                                "local.member",
+                                                                "local.label",
+                                                                "local.unsure",
+                                                                "local.interpolated",
+                                                                "local.interpolated.unsure",
+                                                                "local.field",
+                                                                "local.field.in",
+                                                                "local.fields",
+                                                                "local.fields.of",
+                                                                "local.fields.type",
+                                                                "local.fields.key"};
+                locals.disable_patterns_of(uses);
+            }
+        }
+        if (!sources_.injections.empty()) {
+            scopes->injections.emplace(ts_language(), sources_.injections,
+                                       id + " injections query");
+        }
+        scopes_ = std::move(scopes);
+    }
+    return scopes_;
+}
+
+std::shared_ptr<const ScopeQueries> Language::scope_queries() const {
+    const std::lock_guard lock(mutex_);
+    return scopes_locked();
+}
+
 Queries Language::queries() const {
     const std::lock_guard lock(mutex_);
     if (compiled_ == nullptr) {
+        const TimeLimit::Pause pause;
         const auto id = std::string(this->id());
         const auto* lang = ts_language();
         auto c =
@@ -205,12 +256,7 @@ Queries Language::queries() const {
                                     id + " facts query: @reference.local without a locals query",
                                     "set queries.locals: it says what a local is");
         }
-        if (!sources_.locals.empty()) {
-            c->locals.emplace(lang, sources_.locals, id + " locals query");
-        }
-        if (!sources_.injections.empty()) {
-            c->injections.emplace(lang, sources_.injections, id + " injections query");
-        }
+        c->scopes = scopes_locked();
         compiled_ = std::move(c);
     }
     return Queries(compiled_);
@@ -222,18 +268,38 @@ std::shared_ptr<const CompiledQuery> Language::highlights() const {
     }
     const std::lock_guard lock(mutex_);
     if (highlights_ == nullptr) {
+        const TimeLimit::Pause pause;
         highlights_ = std::make_shared<const CompiledQuery>(ts_language(), sources_.highlights,
                                                             origin_ + " highlights.scm");
     }
     return highlights_;
 }
 
+std::shared_ptr<const CompiledQuery> Language::names_query() const {
+    if (sources_.locals.empty()) {
+        return nullptr;
+    }
+    const std::lock_guard lock(mutex_);
+    if (names_ == nullptr) {
+        const TimeLimit::Pause pause;
+        const auto what = std::string(id()) + " locals query";
+        auto names = std::make_shared<const CompiledQuery>(ts_language(), sources_.locals, what);
+        check_locals_captures(*names, what);
+        names_ = std::move(names);
+    }
+    return names_;
+}
+
 void Language::drop_queries() const noexcept {
     std::shared_ptr<const Queries::Compiled> dropped;
+    std::shared_ptr<const ScopeQueries> dropped_scopes;
     std::shared_ptr<const CompiledQuery> dropped_highlights;
+    std::shared_ptr<const CompiledQuery> dropped_names;
     const std::lock_guard lock(mutex_);
     dropped.swap(compiled_); // freed after the lock, unless a handle still holds it
+    dropped_scopes.swap(scopes_);
     dropped_highlights.swap(highlights_);
+    dropped_names.swap(names_);
 }
 
 bool Language::queries_compiled() const noexcept {

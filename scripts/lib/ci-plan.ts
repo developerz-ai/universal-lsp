@@ -76,11 +76,13 @@ export interface Plan {
  * How many jobs share a pull request's suites. `wide` is a push that has most of the engine to
  * compile again: every job it adds compiles part of that twice, and without them the longest
  * lane takes 16 minutes. A push that compiles little is bound by its tests, and spends no more
- * jobs than keep it under eight. docs/standards/dev-loop.md has the arithmetic.
+ * jobs than keep it under eight. Windows takes 1.7 times Linux's time for the same tests: in one
+ * job it was that push's longest lane, 7.5 and 9.9 minutes. docs/standards/dev-loop.md has the
+ * arithmetic.
  */
 export const SHARDS = {
-  narrow: { dev: 1, asan: 4, portability: 1 },
-  wide: { dev: 2, asan: 5, portability: 2 },
+  narrow: { dev: 1, asan: 4, 'macos-15': 1, 'windows-2025': 2 },
+  wide: { dev: 2, asan: 5, 'macos-15': 2, 'windows-2025': 2 },
 } as const;
 
 const shards = (total: number) => Array.from({ length: total }, (_, i) => `${i + 1}/${total}`);
@@ -91,15 +93,16 @@ function portabilityCells(
   reach: Reach,
 ): PortabilityCell[] {
   const graphLite = graphLiteOffLinux(portable);
-  const split = shards(pull ? SHARDS[reach].portability : 1);
-  const engine = (runner: PortabilityCell['runner']): PortabilityCell[] =>
-    split.map((shard) => ({
+  const engine = (runner: PortabilityCell['runner']): PortabilityCell[] => {
+    const split = shards(pull ? SHARDS[reach][runner] : 1);
+    return split.map((shard) => ({
       runner,
       suite: pull ? 'platform' : 'whole',
       shard,
       // The last shard: the first one builds more.
       graph_lite: graphLite && shard === split.at(-1),
     }));
+  };
   const cells: PortabilityCell[] = [];
   if (macosEngine(portable)) cells.push(...engine('macos-15'));
   else if (graphLite)

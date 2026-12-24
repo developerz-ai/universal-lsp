@@ -51,6 +51,7 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
         frame(out, std::to_string(static_cast<std::int64_t>(value)));
     };
     frame(out, r.qualifier);
+    frame(out, r.module_qualifier);
     frame(out, r.setter_suffix);
     number(r.keywords.size());
     for (const auto& k : r.keywords) {
@@ -80,9 +81,9 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
     const auto& [style, nodes, metatables, nullish, opaque, array_type, promise_type, primitives,
                  optional_type, union_type, object_members, nested_types, constructor,
                  class_factories, visibility_calls, ancestor_calls, attributes, never,
-                 returns_receiver, rebinds_self, implicit_parameters, self_name, closed_classes,
-                 strict_arity, open_classes, agreeing_writes, self_calls, static_receivers,
-                 bare_members, properties_apart, mutating] = tables;
+                 returns_receiver, rebinds_self, library_self, implicit_parameters, self_name,
+                 closed_classes, strict_arity, open_classes, agreeing_writes, self_calls,
+                 static_receivers, bare_members, properties_apart, doc_types, mutating] = tables;
     std::string out = style;
     frame(out, std::to_string(nodes.size()));
     for (const auto& rule : nodes) {
@@ -127,9 +128,9 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
         frame(out, call);
         frame(out, std::to_string(argument));
     }
-    for (const auto* list :
-         {&nullish, &opaque, &primitives, &object_members, &class_factories, &visibility_calls,
-          &ancestor_calls, &never, &returns_receiver, &rebinds_self, &implicit_parameters}) {
+    for (const auto* list : {&nullish, &opaque, &primitives, &object_members, &class_factories,
+                             &visibility_calls, &ancestor_calls, &never, &returns_receiver,
+                             &rebinds_self, &library_self, &implicit_parameters}) {
         frame_all(out, *list);
     }
     frame(out, array_type);
@@ -141,9 +142,10 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
     frame(out, nested_types);
     frame(out, constructor);
     frame(out, self_name);
-    frame(out, std::to_string((open_classes ? 1 : 0) + (agreeing_writes ? 2 : 0) +
-                              (self_calls ? 4 : 0) + (static_receivers ? 8 : 0) +
-                              (bare_members ? 16 : 0) + (properties_apart ? 32 : 0)));
+    frame(out,
+          std::to_string((open_classes ? 1 : 0) + (agreeing_writes ? 2 : 0) + (self_calls ? 4 : 0) +
+                         (static_receivers ? 8 : 0) + (bare_members ? 16 : 0) +
+                         (properties_apart ? 32 : 0) + (doc_types ? 64 : 0)));
     frame(out, std::to_string(attributes.size()));
     for (const auto& [call, prefix, reads, writes] : attributes) {
         frame(out, call);
@@ -182,6 +184,7 @@ TEST(LanguageTable, EveryRowSaysWhatItsPluginSays) {
         EXPECT_EQ(strings(row.file_names), lang.filenames);
         EXPECT_EQ(strings(row.interpreters), lang.shebangs);
         EXPECT_EQ(strings(row.aliases), lang.aliases);
+        EXPECT_EQ(strings(row.constructors), p.rules.receivers.constructors);
         EXPECT_EQ(row.types, p.rules.types.has_value());
 
         const auto text = [&](std::string_view path) {
@@ -246,6 +249,7 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
     tables.never = {"raise"};
     tables.returns_receiver = {"freeze"};
     tables.rebinds_self = {"instance_eval"};
+    tables.library_self = {"launch"};
     tables.implicit_parameters = {"_1"};
     tables.self_name = "$this";
     tables.mutating = {{.type = "Array", .methods = {"append", "insert"}}};
@@ -287,7 +291,7 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
         "1:112:setmetatable1:2"
         "1:14:None1:13:Any1:23:int3:str1:17:__str__1:110:Struct.new1:17:private1:17:include"
         "1:15:raise"
-        "1:16:freeze1:113:instance_eval1:12:_1"
+        "1:16:freeze1:113:instance_eval1:16:launch1:12:_1"
         "4:list9:Awaitable8:Optional5:Union6:closed5:loose2:::3:new5:$this1:0"
         "1:211:attr_reader1:@1:111:attr_writer0:1:2"
         "1:15:Array1:26:append6:insert";
@@ -322,7 +326,8 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
     using Table = plugin::TypeRuleTables;
     constexpr std::array table_flags{&Table::open_classes, &Table::agreeing_writes,
                                      &Table::self_calls,   &Table::static_receivers,
-                                     &Table::bare_members, &Table::properties_apart};
+                                     &Table::bare_members, &Table::properties_apart,
+                                     &Table::doc_types};
     for (std::size_t i = 0; i < table_flags.size(); ++i) {
         Table one;
         one.style = "python";

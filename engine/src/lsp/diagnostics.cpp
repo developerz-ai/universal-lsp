@@ -3,6 +3,7 @@
 #include "analysis/parse/ts_handles.hpp"
 #include "analysis/types/infer.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/index/architecture.hpp"
 #include "lsp/features.hpp"
 
@@ -93,25 +94,21 @@ rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
         out.set(diagnostic, "message", out.string(d.message));
         out.push(list, diagnostic);
     }
-    // Tier 3: only what the type engine is certain of (none beside a syntax
-    // error: infer() reports nothing for a tree with one).
-    if (const auto types = infer_types(view, {})) {
-        for (const auto& found : types->diagnostics()) {
-            rpc::MutVal diagnostic = out.object();
-            out.set(diagnostic, "range",
-                    range_json(out, view.locator(), found.span.begin, found.span.end, encoding));
-            out.set(diagnostic, "severity", out.integer(2));
-            out.set(diagnostic, "source", out.string("ulsp"));
-            out.set(diagnostic, "code", out.string(found.code));
-            out.set(diagnostic, "message", out.string(found.message));
-            out.push(list, diagnostic);
-        }
-    }
     rpc::MutVal params = out.object();
     out.set(params, "uri", out.string(view.uri()));
     out.set(params, "version", out.integer(view.version()));
     out.set(params, "diagnostics", list);
     return params;
+}
+
+std::vector<IndexDiagnostic> type_diagnostics(const DocView& view, const std::stop_token& stop) {
+    std::vector<IndexDiagnostic> out;
+    if (const auto types = infer_types(view, stop)) {
+        for (const auto& found : types->diagnostics()) {
+            out.push_back({found.span.begin, found.span.end, 2, found.code, found.message});
+        }
+    }
+    return out;
 }
 
 namespace {
@@ -121,23 +118,24 @@ namespace {
 /// (`pkg.store`, `crate::store`) ending in the target's extensionless path.
 bool names_file(std::string_view from, std::string_view spec, std::string_view target) {
     namespace fs = std::filesystem;
-    fs::path stem(target);
+    fs::path stem = core::path_from_utf8(target);
     stem.replace_extension();
-    const std::string want = stem.generic_string();
+    const std::string want = core::path_to_utf8(stem);
     if (spec.starts_with('.')) {
-        const std::string got =
-            (fs::path(from).parent_path() / fs::path(spec)).lexically_normal().generic_string();
-        const fs::path written(got);
+        const fs::path written =
+            (core::path_from_utf8(from).parent_path() / core::path_from_utf8(spec))
+                .lexically_normal();
+        const std::string got = core::path_to_utf8(written);
         if (!written.has_extension()) {
             return got == want || got + "/index" == want;
         }
         // An extension names that file — except a JS one, which TypeScript's
         // ESM imports write for the .ts source (`./main.js` is main.ts).
-        const std::string ext = written.extension().string();
+        const std::string ext = core::path_to_utf8(written.extension());
         const bool js = ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs";
-        fs::path got_stem(got);
+        fs::path got_stem = written;
         got_stem.replace_extension();
-        return got == target || (js && got_stem.generic_string() == want);
+        return got == target || (js && core::path_to_utf8(got_stem) == want);
     }
     std::string path(spec);
     for (const std::string_view sep : {"::", "."}) {
@@ -165,8 +163,8 @@ std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
     std::optional<workspace::Config> config;
     try {
         config = workspace::Config::load(root, "");
-    } catch (const core::ConfigError& e) {
-        // A broken ulsp.toml is the config's problem: say so once, and never
+    } catch (const core::Error& e) {
+        // A broken or unreadable ulsp.toml is the config's problem: say so once, and never
         // hold back this document's syntax diagnostics for it.
         out.push_back(
             {0, 0, 3, "layer-config", std::string("layer rules not checked: ") + e.what()});

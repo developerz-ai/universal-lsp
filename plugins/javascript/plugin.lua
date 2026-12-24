@@ -9,7 +9,7 @@
 return {
   name = "javascript",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "JavaScript (ES2024, CommonJS, JSX)",
 
   languages = {
@@ -33,7 +33,7 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { unseen_names = "es_module" },
+  receivers = { constructors = { "constructor" }, unseen_names = "es_module" },
 
   extraction = {
     keywords = {
@@ -44,33 +44,6 @@ return {
     },
     -- `export const LIMIT = 1`: the declarator is the definition.
     wrappers = { "export_statement", "lexical_declaration", "variable_declaration" },
-  },
-
-  scopes = {
-    scopes = {
-      "program", "statement_block", "function_expression", "arrow_function",
-      "function_declaration", "method_definition", "class_body", "for_statement",
-      "for_in_statement", "catch_clause",
-    },
-    definitions = {
-      { node = "function_declaration", kind = "function" },
-      { node = "generator_function_declaration", kind = "function" },
-      { node = "class_declaration", kind = "class" },
-      { node = "method_definition", kind = "method" },
-      { node = "field_definition", name = "property", kind = "field" },
-    },
-    references = { "identifier", "property_identifier", "shorthand_property_identifier" },
-  },
-
-  imports = { calls = { "require", "import" }, nodes = { "import_statement", "export_statement" } },
-
-  -- Jest, Vitest, Mocha, node:test, Playwright.
-  test_markers = {
-    files = {
-      "**/*.test.js", "**/*.spec.js", "**/*.test.mjs", "**/*.spec.mjs", "**/*.test.jsx",
-      "**/*.spec.jsx", "**/__tests__/**", "test/**/*.js", "tests/**/*.js", "e2e/**/*.js",
-    },
-    calls = { "describe", "suite", "context", "it", "test", "specify" },
   },
 
   entrypoints = {
@@ -100,9 +73,94 @@ return {
     },
   },
 
-  string_literals = {
-    -- `process.env.X` / `process.env["X"]` are member reads, matched in facts.scm.
-    { kind = "env_var", calls = { "Deno.env.get" } },
-    { kind = "sql_table", calls = { "knex", "supabase.from" } },
+  -- Tier 3: TypeScript's rules without its annotations (plugins/typescript): what a value
+  -- is comes from how it is made. Classes are open, since any code can add a member, and a
+  -- call may pass fewer or more arguments than a function names.
+  types = {
+    style = "typescript",
+    nullish = { "undefined", "null" },
+    array_type = "Array",
+    promise_type = "Promise",
+    static_receivers = true,
+    doc_types = true, -- `/** @param {Repo} repo */`
+    nodes = {
+      { node = "number", role = "literal", type = "number" },
+      { node = "string", role = "literal", type = "string" },
+      { node = "template_string", role = "literal", type = "string" },
+      { node = "true", role = "literal", type = "boolean" },
+      { node = "false", role = "literal", type = "boolean" },
+      { node = "null", role = "literal", type = "null" },
+      { node = "undefined", role = "literal", type = "undefined" },
+
+      { node = "variable_declarator", role = "binding", name = "name", value = "value" },
+      { node = "assignment_expression", role = "binding", name = "left", value = "right", assign = true },
+      -- `(size = 1) =>`: a parameter that is a bare name has no node of its own.
+      { node = "assignment_pattern", role = "parameter", name = "left", value = "right" },
+
+      { node = "function_declaration", role = "function", name = "name", parameters = "parameters", body = "body" },
+      { node = "generator_function_declaration", role = "function", name = "name", parameters = "parameters", body = "body" },
+      { node = "function_expression", role = "function", name = "name", parameters = "parameters", body = "body" },
+      { node = "arrow_function", role = "function", name = "name", parameters = "parameters", body = "body" },
+      {
+        node = "method_definition",
+        role = "function",
+        name = "name",
+        parameters = "parameters",
+        body = "body",
+        modifier = "static",
+      },
+      { node = "class_declaration", role = "class", name = "name", body = "body", extends = "class_heritage" },
+      { node = "field_definition", role = "field", name = "property", value = "value", modifier = "static" },
+
+      {
+        node = "member_expression",
+        role = "member",
+        object = "object",
+        property = "property",
+        optional = true,
+        operators = { "optional_chain" },
+      },
+      { node = "call_expression", role = "call", callee = "function", arguments = "arguments" },
+      { node = "new_expression", role = "construct", callee = "constructor", arguments = "arguments" },
+
+      {
+        node = "binary_expression",
+        role = "operator",
+        field = "operator",
+        operators = { "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>", ">>>" },
+        type = "number",
+      },
+      {
+        node = "binary_expression",
+        role = "operator",
+        field = "operator",
+        operators = { "<", ">", "<=", ">=", "==", "!=", "===", "!==", "instanceof", "in" },
+        type = "boolean",
+      },
+      { node = "unary_expression", role = "operator", field = "operator", operators = { "!" }, type = "boolean" },
+      { node = "unary_expression", role = "operator", field = "operator", operators = { "typeof" }, type = "string" },
+      { node = "unary_expression", role = "operator", field = "operator", operators = { "-", "+", "~" }, type = "number" },
+      { node = "update_expression", role = "operator", field = "operator", operators = { "++", "--" }, type = "number" },
+
+      {
+        node = "object",
+        role = "record",
+        field = "pair",
+        key = "key",
+        value = "value",
+        shorthand = "shorthand_property_identifier",
+      },
+      { node = "return_statement", role = "return" },
+      { node = "parenthesized_expression", role = "transparent" },
+      { node = "await_expression", role = "await" },
+      { node = "array", role = "array" },
+      { node = "subscript_expression", role = "index", object = "object" },
+      { node = "identifier", role = "identifier" },
+      { node = "this", role = "self" },
+      { node = "statement_block", role = "scope" },
+      { node = "for_statement", role = "scope" },
+      { node = "for_in_statement", role = "declares", name = "left" },
+      { node = "catch_clause", role = "declares", name = "parameter" },
+    },
   },
 }

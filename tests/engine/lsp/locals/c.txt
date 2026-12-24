@@ -1,0 +1,26 @@
+#include <stdio.h>
+
+struct node { int count; struct node *next; };
+int apply(int count, int limit);
+
+static int total(struct node *‹p›head, int ‹q›limit, int ‹t›table[], int (*‹f›each)(int count)) {
+    int ‹c›count = 0, ‹d›depth = ‹q›limit;
+    char ‹b›buffer[16], **‹r›rows = NULL;
+    for (struct node *‹n›n = ‹p›head; ‹n›n != NULL; ‹n›n = ‹n›n->next) {
+        ‹c›count += ‹n›n->count + ‹t›table[0];
+    }
+    for (int ‹i›i = 0; ‹i›i < ‹q›limit; ‹i›i++) {
+        int ‹s›count = ‹i›i;
+        printf("%d %s\n", ‹s›count, ‹b›buffer);
+    }
+    {
+        printf("%d\n", ‹c›count);
+        int ‹o›count = 2;
+        ‹o›count = ‹f›each(‹o›count);
+    }
+    struct node ‹l›last = { .count = ‹c›count, .next = ‹p›head };
+    if (‹d›depth > (int)sizeof ‹b›buffer) goto count;
+    return ‹l›last.count + ‹r›rows[0][0];
+count:
+    return ‹c›count;
+}

@@ -1,20 +1,25 @@
 #include "analysis/extract/file_facts.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "analysis/types/annotate.hpp"
 #include "code_spans.hpp"
 #include "collector.hpp"
-#include "cpp_arity.hpp"
 #include "cpp_scopes.hpp"
 #include "rust_attributes.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::extract {
 namespace {
@@ -87,6 +92,7 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
             out.add(*routes, m, route_roles, rules, true);
         }));
     }
+    out.join_import_parts();
     if (const auto* q = queries.scope_query(); !locals && q != nullptr && out.asks_for_locals()) {
         // A route's handler is named in this file: it may be a parameter. Most
         // files have no route, and pay for no run of this query.
@@ -101,6 +107,21 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     }
     if (!status.cancelled) {
         out.find_type_parameters(type_parameters, language.id());
+    }
+}
+
+void snippets_into(FileFacts& facts, std::vector<std::pair<Span, std::string_view>> snippets) {
+    std::ranges::sort(snippets, {}, [](const auto& s) { return s.first.begin; });
+    std::map<std::string_view, StrRef> ids;
+    for (const auto& [span, language] : snippets) {
+        const auto [id, added] = ids.try_emplace(language);
+        if (added) {
+            id->second = {.offset = static_cast<std::uint32_t>(facts.strings.size()),
+                          .length = static_cast<std::uint32_t>(language.size())};
+            facts.strings += language;
+        }
+        facts.snippets.push_back(span);
+        facts.snippet_languages.push_back(id->second);
     }
 }
 
@@ -119,6 +140,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     // Injected trees are parsed over the host text, so their nodes carry host
     // offsets; they must outlive finalize(), which reads their nodes.
     std::vector<parse::TreeHandle> injected;
+    std::vector<std::pair<Span, std::string_view>> snippets;
     const parse::Queries queries = language.queries();
     const auto* injections = queries.injections();
     if (injections != nullptr && context.registry != nullptr && !status.cancelled) {
@@ -140,6 +162,9 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
                 return core::fail(cancelled());
             }
             injected.push_back(std::move(parsed).value());
+            for (const auto& range : region.ranges) {
+                snippets.push_back({{range.start_byte, range.end_byte}, guest->id()});
+            }
             run_language(*guest, ts_tree_root_node(injected.back().get()), bytes, context,
                          collector, status);
         }
@@ -147,19 +172,36 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (status.cancelled || context.stop.stop_requested()) {
         return core::fail(cancelled());
     }
-    FileFacts facts =
-        std::move(collector).finalize(std::string(language.id()), language.rules().receivers);
+    const bool c_family = language.id() == "cpp" || language.id() == "c";
+    const auto macros =
+        c_family ? parse::prefix_macros(bytes) : std::vector<parse::MacroSpan>{}; // not in the tree
+    FileFacts facts;
+    try {
+        facts = std::move(collector).finalize(std::string(language.id()),
+                                              language.rules().receivers, macros);
+    } catch (const core::Cancelled&) {
+        return core::fail(cancelled()); // parse::TimeLimit
+    }
     facts.partial = facts.partial || status.partial;
     facts.syntax_errors = ts_node_has_error(root);
-    if (facts.language == "cpp" &&
-        !detail::cpp_scopes_into(facts, root, bytes, context.stop, context.scratch)) {
+    if (c_family &&
+        !detail::cpp_scopes_into(facts, root, bytes, macros, context.stop, context.scratch)) {
         return core::fail(cancelled());
-    }
-    if (facts.language == "c") {
-        detail::c_functions_into(facts, root, bytes);
     }
     if (facts.language == "rust") {
         detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
+    }
+    if (context.words != nullptr) {
+        std::vector<Span> guests;
+        guests.reserve(snippets.size());
+        for (const auto& [span, guest] : snippets) {
+            guests.push_back(span);
+        }
+        std::ranges::sort(guests, {}, &Span::begin);
+        *context.words = code_words(facts, root, bytes, guests);
+    }
+    if (facts.language == "markdown") {
+        snippets_into(facts, std::move(snippets));
     }
     if (facts.language == "markdown" &&
         !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {
@@ -169,7 +211,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (const auto* index = language.type_rules()) {
         const auto inferred = types::infer(*index, root, bytes,
                                            {.budget = types::kDefaultBudget, .stop = context.stop});
-        if (context.stop.stop_requested()) {
+        if (context.stop.stop_requested() || parse::TimeLimit::reached()) {
             return core::fail(cancelled());
         }
         types::annotate(*inferred, facts, root, bytes);
@@ -203,6 +245,54 @@ const std::uint32_t* Refs::keyword_owner(std::uint32_t ref) const noexcept {
         return nullptr;
     }
     return &keyword_calls[static_cast<std::size_t>(label - keyword_labels.begin())];
+}
+
+std::string_view FileFacts::language_at(std::uint32_t at) const {
+    const auto next = std::ranges::upper_bound(snippets, at, {}, &Span::begin);
+    if (next == snippets.begin() || std::prev(next)->end <= at) {
+        return language;
+    }
+    return str(snippet_languages[static_cast<std::size_t>(next - snippets.begin() - 1)]);
+}
+
+std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at) {
+    const auto& defs = facts.defs;
+    const auto next =
+        std::ranges::upper_bound(defs.range, at, {}, [](const Range& r) { return r.bytes.begin; });
+    auto d = next == defs.range.begin() ? kNone
+                                        : static_cast<std::uint32_t>(next - defs.range.begin() - 1);
+    while (d != kNone && defs.range[d].bytes.end <= at) {
+        d = defs.parent[d];
+    }
+    return d;
+}
+
+bool in_class(const FileFacts& facts, std::uint32_t def) {
+    const auto parent = facts.defs.parent[def];
+    return parent != kNone && names_type(facts.defs.kind[parent]);
+}
+
+bool is_member(const FileFacts& facts, std::uint32_t def) {
+    const auto kind = facts.defs.kind[def];
+    if (kind == DefKind::method || kind == DefKind::field) {
+        return true;
+    }
+    // Ruby's is seen from every scope in its class; a document may well quote Ruby.
+    if (kind != DefKind::constant || facts.language == "ruby" || facts.language == "markdown") {
+        return false;
+    }
+    if (in_class(facts, def)) {
+        return true;
+    }
+    // A Rust `impl` and a Swift `extension` are no definition: their type is the
+    // qualifier, and the definition around it, if any, is another.
+    const auto parent = facts.defs.parent[def];
+    const auto name = facts.str(facts.defs.name[def]);
+    auto owner = facts.str(facts.defs.qualified_name[def]);
+    owner.remove_suffix(name.size());
+    owner = owner.substr(0, owner.find_last_not_of(".:\\") + 1);
+    return owner !=
+           (parent == kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[parent]));
 }
 
 std::uint32_t FileFacts::parameter(std::uint32_t owner, std::string_view name) const noexcept {
@@ -277,7 +367,7 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(params.keyword) + v(refs.context) + v(refs.name) + v(refs.range) + v(refs.enclosing) +
            v(refs.keyword_calls) + v(refs.keyword_labels) + v(refs.receiver) +
            v(refs.receiver_is_path) + v(refs.receiver_type) + v(refs.receiver_via) +
-           v(refs.guarded) + v(refs.singleton) + v(imports.spec) + v(imports.range) +
+           v(refs.guarded) + v(refs.mixin) + v(imports.spec) + v(imports.range) +
            v(imports.first_bound) + v(imports.bound_count) + v(imports.bound_names) +
            v(imports.reexport) + v(imports.conditional) + v(imports.restriction) +
            v(imports.visible) + v(imports.bound_visible) + v(imports.exported_names) +
@@ -292,13 +382,16 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->usings.statement) + v(cpp->usings.scope) + v(cpp->usings.scope_kind) +
            v(cpp->usings.enumerators) + v(cpp->hidden.name) + v(cpp->hidden.at) +
            v(cpp->hidden.scope) + v(cpp->hidden.scope_kind) + v(cpp->hidden.type) + v(cpp->macro) +
-           v(cpp->macro_at) + v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
+           v(cpp->macro_at) + v(cpp->macro_form) + v(cpp->macro_def) + v(cpp->macro_makes) +
+           v(cpp->handed.macro) + v(cpp->handed.argument) + v(cpp->handed.to) +
+           v(cpp->handed.index) + v(cpp->given.ref) + v(cpp->given.to) + v(cpp->given.index) +
+           v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
            v(cpp->argument_call) + v(cpp->argument_type) + v(cpp->arity.call) +
            v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
            v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
            v(bindings.at) + v(bindings.region) + v(code_spans.text) + v(code_spans.line) +
-           v(code_spans.section) + v(macro_blocks) + v(macro_names) +
-           (cpp.allocated() ? sizeof(CppFacts) : 0);
+           v(code_spans.section) + v(macro_blocks) + v(macro_names) + v(snippets) +
+           v(snippet_languages) + (cpp.allocated() ? sizeof(CppFacts) : 0);
 }
 
 } // namespace ulsp::analysis::extract

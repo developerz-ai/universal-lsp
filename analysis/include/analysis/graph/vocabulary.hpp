@@ -2,8 +2,8 @@
 // opaque uint64 tags; what a tag MEANS lives here and nowhere else
 // (docs/architecture/graph-lite-boundary.md).
 //
-// Tags are fixed numbers, not hashes. Append new kinds at the end of an enum;
-// never renumber.
+// Tags are fixed numbers, not hashes, and the cache stores them: a renumbered
+// kind needs a new cache::ulix_format.
 //
 // Provenance (ADR 0010) is part of every node's and edge's tag, and so is an
 // edge's candidate count: an agent must be able to tell an edge the resolver
@@ -20,30 +20,25 @@
 
 namespace ulsp::analysis::graph {
 
+/// A file, or a definition: then the definition's own kind (extract::DefKind), under
+/// the same name.
 enum class NodeKind : std::uint8_t {
     file,
     module,
-    namespace_,
     class_,
     struct_,
     interface,
-    trait,
     enum_,
-    enum_member,
+    type,
     function,
     method,
-    field,
-    property,
+    enum_member,
     constant,
     variable,
-    type_alias,
-    route,
-    test,
-    doc_section,
-    /// A type definition the extractor does not split further (Go `type T
-    /// struct`, C `typedef`, Rust `struct`/`enum`) until plugin rules do.
-    type,
+    field,
     macro,
+    section,
+    route,
 };
 
 enum class EdgeKind : std::uint8_t {
@@ -118,8 +113,11 @@ std::optional<EdgeTag> edge_tag(std::uint64_t tag) noexcept;
 
 /// The node kind an extracted definition becomes.
 NodeKind node_kind(extract::DefKind kind) noexcept;
-/// The inverse of node_kind(DefKind): nullopt for a kind no definition becomes.
+/// The inverse of node_kind(DefKind): nullopt for `file`.
 std::optional<extract::DefKind> def_kind(NodeKind kind) noexcept;
+/// extract::names_type and extract::callable of a node; a file is neither.
+bool names_type(NodeKind kind) noexcept;
+bool callable(NodeKind kind) noexcept;
 
 /// The certain edge a reference context becomes; nullopt for `import`
 /// (imports are file → file edges, not reference edges).
@@ -134,9 +132,9 @@ bool is_candidate(EdgeKind kind) noexcept;
 /// `calls_candidate` → `calls`; a kind that is no candidate is itself.
 EdgeKind certain_of(EdgeKind kind) noexcept;
 
-/// `calls` or `calls_candidate`: what "callers" and "callees" count. A trait
-/// implemented, a type named, a value read are relations of their own kind,
-/// never calls.
+/// `calls`, `instantiates` and their candidates: what "callers" and "callees" count.
+/// `new Till(3)` runs code of Till, as `Till(3)` does where no `new` is written. A trait
+/// implemented, a type named, a value read are relations of their own kind, never calls.
 bool is_call(EdgeKind kind) noexcept;
 
 } // namespace ulsp::analysis::graph

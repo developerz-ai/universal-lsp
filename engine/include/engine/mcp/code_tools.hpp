@@ -52,14 +52,20 @@ struct ToolContext {
 /// Resolves the call's workspace, builds the env (demand-indexing what the
 /// arguments name, waiting at most the deadline) and renders what `answer`
 /// returns. Used by every code tool's handler.
-ToolResult run_tool(const ToolContext& ctx, rpc::RequestContext& request,
+ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestContext& request,
+                    const std::function<render::Frame(const ToolEnv&)>& answer);
+
+/// The same with a wait of the tool's own (`settle`) in place of the demand-indexing.
+ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestContext& request,
+                    const std::function<session::Answerable(session::WorkspaceHost&)>& prepare,
                     const std::function<render::Frame(const ToolEnv&)>& answer);
 
 /// `federated: true`: `answer` once per other loaded workspace of the process,
 /// each from its own snapshot (no merged graph, ADR 0015), every body appended
-/// to `frame` under a `## workspace <root>` heading.
-void federate(const ToolContext& ctx, rpc::RequestContext& request, const ToolEnv& own,
-              render::Frame& frame, const std::function<render::Frame(const ToolEnv&)>& answer);
+/// to `frame` under a `## workspace <root>` heading. Found in any of them is `ok`.
+void federate(const ToolContext& ctx, const ToolArgs& args, rpc::RequestContext& request,
+              const ToolEnv& own, render::Frame& frame,
+              const std::function<render::Frame(const ToolEnv&)>& answer);
 
 // --- answers (CLI parity calls these directly) -------------------------------
 
@@ -98,27 +104,34 @@ render::Frame path(const ToolEnv& env, const PathParams& params);
 struct StructuralParams {
     std::string pattern;
     std::string lang;
-    std::vector<std::string> paths;
+    std::vector<std::string> paths; // index/path_scope.hpp
     std::size_t limit = 50;
     /// inside / has / not: which matches to keep. Empty: all of them.
     indexer::StructuralRuleSpec rules;
+    /// Lists no more than an MCP answer has room for. The CLI lists up to `limit`.
+    bool capped = true;
 };
 
-render::Frame structural_search(const ToolEnv& env, const StructuralParams& params);
+struct StructuralAnswer {
+    render::Frame frame;
+    /// There may be more matches than the ones listed: the limit, the size of an answer or
+    /// the deadline cut them.
+    bool truncated = false;
+};
+
+StructuralAnswer structural_search(const ToolEnv& env, const StructuralParams& params);
 
 /// `trace_to_symbols`: each frame of a pasted stack trace that points into the
 /// workspace, with its enclosing definition and that definition's callers.
 render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace);
 
-/// Which deltas an answer lists: [offset, offset + limit). `epoch_json` and
-/// `until_json` pin the next-page call to the same range of epochs, so a page
-/// is never read from a list that changed since (MCP). The CLI lists all
-/// (limit SIZE_MAX).
+/// Which deltas an answer lists: [offset, offset + limit). `until` pins the next-page
+/// call to the same range of epochs, so a page is never read from a list that changed
+/// since (MCP). The CLI lists all (limit SIZE_MAX).
 struct ChangesPage {
     std::size_t offset = 0;
     std::size_t limit = SIZE_MAX;
-    std::string epoch_json;
-    std::string until_json;
+    std::uint64_t until = 0;
 };
 
 /// The answer of `changes_since` (and `ulsp changes`): per-definition changes,
@@ -127,6 +140,7 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
                              const std::string& since, const ChangesPage& paging);
 
 // --- MCP tool specs ---------------------------------------------------------
+// `code_tools` gives each its `projectPath`.
 
 ToolSpec explore_tool(const ToolContext& ctx);
 ToolSpec search_tool(const ToolContext& ctx);

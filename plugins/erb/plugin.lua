@@ -1,4 +1,4 @@
--- The official ERB plugin (embedded Ruby templates). Level: T1+tags.
+-- The official ERB plugin (embedded Ruby templates). Tier: syntax.
 -- Reference: plugins/lua/plugin.lua, docs/plugins/authoring.md; every key:
 -- docs/plugins/schema.md.
 --
@@ -10,7 +10,7 @@
 return {
   name = "erb",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "ERB (embedded Ruby templates)",
 
   languages = {

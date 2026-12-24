@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -46,9 +47,17 @@ std::vector<FederatedUse> uses_of(const indexer::IndexSnapshot& importer, std::s
 
 /// `symbol {federated: true}`: the uses of `name` (defined in `own`) in every
 /// other loaded workspace of `registry` that imports `own`'s package.
-std::string federated_uses(const WorkspaceRegistry& registry, const WorkspaceHost& own,
-                           const std::string& name, const std::stop_token& stop,
-                           std::chrono::milliseconds deadline);
+struct FederatedAnswer {
+    std::string text;
+    /// False: a workspace did not answer in time, and `text` says so.
+    bool complete = true;
+};
+
+/// `left`: how long the answer may still take, asked before each workspace, for they
+/// share one deadline however many there are.
+FederatedAnswer federated_uses(const WorkspaceRegistry& registry, const WorkspaceHost& own,
+                               const std::string& name, const std::stop_token& stop,
+                               const std::function<std::chrono::milliseconds()>& left);
 
 } // namespace ulsp::session
 

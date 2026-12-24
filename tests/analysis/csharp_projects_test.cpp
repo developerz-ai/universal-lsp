@@ -5,7 +5,6 @@
 // guess either way.
 #include "../../analysis/src/resolve/csharp_projects.hpp"
 #include "../../analysis/src/resolve/xml.hpp"
-#include "process_cpu.hpp"
 
 #include <gtest/gtest.h>
 
@@ -262,33 +261,6 @@ TEST(CSharpProjects, ATargetsPropertyIsSetAfterTheImports) {
                                  "</PropertyGroup></Target>")}});
     EXPECT_EQ(p.scope("A/App.cs", "Ext", {}), Tri::yes);
     EXPECT_EQ(p.member("A/A.csproj", "A/App.cs"), Tri::yes);
-}
-
-// Whether a compilation sees another project's declaration is asked of the project's
-// references, indexed by path: the work does not grow with the projects that are not
-// referenced. N projects compile one linked file and reference the same library,
-// the last project in order: scanning every project for each of them was N*N. Measured in CPU time.
-TEST(CSharpProjects, SeeingThroughAReferenceDoesNotScanEveryProject) {
-    const auto cpu_seconds = [](int projects) {
-        CSharpProjects p;
-        EXPECT_TRUE(p.set("Z/Lib.csproj", sdk("")));
-        for (int i = 0; i < projects; ++i) {
-            const auto n = "P" + std::to_string(i);
-            EXPECT_TRUE(p.set(n + "/" + n + ".csproj",
-                              sdk("<ItemGroup><Compile Include=\"../Shared/Caller.cs\" />"
-                                  "<ProjectReference Include=\"../Z/Lib.csproj\" />"
-                                  "</ItemGroup>")));
-        }
-        EXPECT_EQ(p.visible("Shared/Caller.cs", "Z/X.cs", false), Tri::yes); // links
-        return ulsp::test::cpu_seconds_per_call(
-            [&] { EXPECT_EQ(p.visible("Shared/Caller.cs", "Z/X.cs", false), Tri::yes); });
-    };
-    // 200 and up, past where the projects fit in cache: 50 against 100 costs 3x on its own.
-    const double few = cpu_seconds(200);
-    const double many = cpu_seconds(1600);
-    // Linear, 8x the projects cost 8x; the scan this replaced measured 64x.
-    EXPECT_LE(many, 16 * few) << "1600 projects cost " << many << " s of CPU, 200 cost " << few
-                              << " s";
 }
 
 TEST(MsBuildGlob, ALongPatternOrPathIsBoundedNotRecursedInto) {

@@ -91,6 +91,7 @@ types python
 57:24-57:31 receiver carrier: Order  <- self@56:14
 57:32-57:36 receiver ship: Carrier  <- member@57:19 parameter@32:18
 57:37-57:41 name self: Order  <- self@56:14
+62:9-62:14 def empty: Order  <- return@63:9 call@63:16
 63:16-63:21 name Order: type[Order]
 65:15-65:19 name load: () -> Coroutine[Item]
 65:15-65:19 def load: Coroutine[Item]

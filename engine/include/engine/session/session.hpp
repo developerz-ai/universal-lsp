@@ -1,12 +1,15 @@
 // One client connection's view of the process (plan 101 slice 16): which
 // workspaces it has named so far, leased for as long as it stays connected,
-// and the default root a request falls back to: the client's working
-// directory. Workspaces are created lazily by the first request naming them
-// (ADR 0015).
+// and the one a request that names none is about: the one the client's
+// directory belongs to (cache/workspace_root.hpp). Workspaces are created
+// lazily by the first request naming them (ADR 0015).
 #ifndef ULSP_ENGINE_SESSION_SESSION_HPP
 #define ULSP_ENGINE_SESSION_SESSION_HPP
 
+#include "engine/cache/workspace_root.hpp"
 #include "engine/core/clock.hpp"
+#include "engine/core/once.hpp"
+#include "engine/rpc/json.hpp"
 #include "engine/session/workspace_registry.hpp"
 
 #include <chrono>
@@ -31,24 +34,29 @@ struct ProcessInfo {
 
 class Session {
 public:
-    Session(WorkspaceRegistry& registry, std::filesystem::path default_root,
-            const ProcessInfo& process);
+    /// `cwd`: the client's directory.
+    Session(WorkspaceRegistry& registry, std::filesystem::path cwd, const ProcessInfo& process);
     ~Session() = default;
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
     Session(Session&&) = delete;
     Session& operator=(Session&&) = delete;
 
-    /// The workspace `project_path` names — absolute, or relative to the
-    /// default root; empty means the default root — leased to this session.
-    /// Throws ConfigError when it is not a directory.
+    /// The workspace `project_path` names, absolute or relative to the client's
+    /// directory, as it is; empty: the one that directory belongs to. Leased to this
+    /// session. Throws ConfigError when it is not a directory.
     WorkspaceHost& workspace(std::string_view project_path);
 
-    /// The root `project_path` names, as `workspace` resolves it before it
-    /// asks the filesystem: absolute, or joined to the default root. Takes no
-    /// lock: the I/O thread calls it, and `workspace` holds the lock while it
-    /// opens one.
+    /// What `project_path` says before the filesystem is asked: absolute, or joined to
+    /// the client's directory; that directory when empty. Takes no lock: the I/O thread
+    /// calls it.
     std::filesystem::path named_root(std::string_view project_path) const;
+
+    /// The workspace the client's directory belongs to. Reads the disk, once: never on
+    /// the I/O thread.
+    const cache::WorkspaceRoot& own_root();
+
+    const std::filesystem::path& cwd() const noexcept { return cwd_; }
 
     WorkspaceRegistry& registry() const noexcept { return registry_; }
 
@@ -57,7 +65,10 @@ public:
 private:
     WorkspaceRegistry& registry_;
     const ProcessInfo& process_;
-    const std::filesystem::path default_root_;
+    const std::filesystem::path cwd_;
+    core::Once own_root_found_;
+    cache::WorkspaceRoot own_root_;
+    /// Guards `leases_` only: never held over the disk.
     std::mutex mutex_;
     std::map<std::filesystem::path, Lease> leases_;
 };
@@ -65,7 +76,13 @@ private:
 /// The `status` text: the process, then one block per workspace it hosts —
 /// with its index (epoch, symbols, edges, files per language) when loaded.
 /// Starts `status: ok` and carries `uptime_s:` (both pinned by the smoke test).
-std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process);
+/// `only`: that workspace's block alone, the process as ever.
+std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process,
+                          const WorkspaceHost* only = nullptr);
+
+/// The same as JSON, into the object `data` (`ulsp daemon status --json`).
+void set_status(const WorkspaceRegistry& registry, const ProcessInfo& process, rpc::MutDoc& doc,
+                rpc::MutVal data);
 
 } // namespace ulsp::session
 

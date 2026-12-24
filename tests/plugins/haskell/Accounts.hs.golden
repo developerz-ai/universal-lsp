@@ -13,7 +13,7 @@ L43 lookupAccount
 ## facts
 language haskell
 def module Shop.Accounts @2:1-6:10 name@2:8-2:21 sig="module Shop.Accounts"
-def type Account @13:1-16:4 name@13:6-13:13 sig="data Account = Account"
+def struct Account @13:1-16:4 name@13:6-13:13 sig="data Account = Account"
   def field Account.accountId @14:5-14:21 name@14:5-14:14 sig="accountId :: Int"
   def field Account.accountName @15:5-15:26 name@15:5-15:16 sig="accountName :: String"
 def type Region @18:1-18:31 name@18:9-18:15 sig="newtype Region = Region String"
@@ -46,10 +46,12 @@ ref call map @32:17-32:20 in=greet
 ref call displayName @32:30-32:41 in=greet
 ref type Account @34:16-34:23 recv=displayName
 ref type String @34:27-34:33
+ref read Account @35:14-35:21 in=displayName
 ref type IO @37:11-37:13 recv=region
 ref type Region @37:14-37:20
 ref call lookupEnv @39:12-39:21 in=region
 ref call pure @40:3-40:7 in=region
+ref read Region @40:9-40:15 in=region
 ref call maybe @40:17-40:22 in=region
 ref type Int @42:18-42:21 recv=lookupAccount
 ref type Directory @42:25-42:34
@@ -68,4 +70,6 @@ Accounts.hs -references[resolved]-> Accounts.hs:Directory
 Accounts.hs -references[resolved]-> Accounts.hs:Region
 Accounts.hs:Directory -references[resolved]-> Accounts.hs:Account
 Accounts.hs:Shop.Accounts -references[resolved]-> Accounts.hs:Account
+Accounts.hs:displayName -reads[resolved]-> Accounts.hs:Account
 Accounts.hs:greet -calls[resolved]-> Accounts.hs:displayName
+Accounts.hs:region -reads[resolved]-> Accounts.hs:Region

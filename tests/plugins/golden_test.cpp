@@ -16,7 +16,7 @@
 #include "analysis/grammars.hpp"
 #include "analysis/graph/code_graph.hpp"
 #include "analysis/parse/language_registry.hpp"
-#include "analysis/parse/locals.hpp"
+#include "analysis/parse/local_names.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/arena.hpp"
@@ -192,8 +192,11 @@ ParsedSample parse_sample(const fs::path& file) {
     return {.source = std::move(source), .language = language, .tree = std::move(tree)};
 }
 
-std::string position(TSPoint p) {
-    return std::to_string(p.row + 1) + ":" + std::to_string(p.column + 1);
+std::string position(std::string_view source, std::uint32_t offset) {
+    const auto before = source.substr(0, offset);
+    const auto line_start = before.rfind('\n') + 1; // npos + 1 is 0
+    return std::to_string(std::ranges::count(before, '\n') + 1) + ":" +
+           std::to_string(offset - line_start + 1);
 }
 
 const std::string& required_query(const parse::Language& language, plugin::QueryKind kind) {
@@ -216,9 +219,9 @@ std::string scopes(const fs::path& file) {
                                      "locals.scm");
     const TSNode root = ts_tree_root_node(sample.tree.get());
     parse::RunResult result;
-    const auto index = parse::LocalsIndex::build(query, root, sample.source, {}, result);
+    const auto names = parse::LocalNames::build(query, root, sample.source, {}, result);
+    const auto& index = names.index();
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> types;
-    std::map<std::uint32_t, TSPoint> points;               // of the offsets printed below
     std::map<std::uint32_t, std::set<std::uint32_t>> uses; // definition -> references
     (void)parse::run_query(query, root, sample.source, {}, [&](const parse::Match& m) {
         TSNode from{};
@@ -226,8 +229,6 @@ std::string scopes(const fs::path& file) {
             const auto capture = query.capture_name(c.id);
             const auto begin = ts_node_start_byte(c.node);
             const auto end = ts_node_end_byte(c.node);
-            points.emplace(begin, ts_node_start_point(c.node));
-            points.emplace(end, ts_node_end_point(c.node));
             if (capture == "local.scope.from") {
                 from = c.node;
             } else if (capture == "local.scope.to") {
@@ -235,23 +236,26 @@ std::string scopes(const fs::path& file) {
                               std::string(ts_node_type(from)) + ".." + ts_node_type(c.node));
             } else if (capture.starts_with("local.scope")) {
                 types.emplace(std::pair(begin, end), ts_node_type(c.node));
-            } else if (capture == "local.reference") {
-                const auto site = index.definition_site(c.node, sample.source, {});
-                if (site && site->position != begin) {
-                    uses[site->position].insert(begin);
-                }
             }
         }
     });
+    for (const auto& use : names.uses()) {
+        if (use.variable != parse::LocalNames::kNoVariable) {
+            const auto declared = names.variables()[use.variable].position;
+            if (declared != use.position) {
+                uses[declared].insert(use.position);
+            }
+        }
+    }
     // Scopes and the names they have, in document order under their scope.
     const auto all = index.scopes();
     std::vector<std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>> inside(all.size());
     for (const auto& d : index.definitions()) {
-        auto line = "bind " + std::string(d.name) + " @" + position(points.at(d.position));
+        auto line = "bind " + std::string(d.name) + " @" + position(sample.source, d.position);
         if (const auto it = uses.find(d.position); it != uses.end()) {
             line += " <-";
             for (const auto use : it->second) {
-                line += " " + position(points.at(use));
+                line += " " + position(sample.source, use);
             }
         }
         inside[d.scope].insert({{d.position, 0}, line + '\n'});
@@ -275,9 +279,9 @@ std::string scopes(const fs::path& file) {
     for (auto i = static_cast<std::uint32_t>(all.size()) - 1; i > 0; --i) { // children first
         const auto& s = all[i];
         inside[s.parent].insert({{s.begin, i},
-                                 types.at({s.begin, s.end}) + " " + position(points.at(s.begin)) +
-                                     "-" + position(points.at(s.end)) + '\n' +
-                                     indented(text_of(i))});
+                                 types.at({s.begin, s.end}) + " " +
+                                     position(sample.source, s.begin) + "-" +
+                                     position(sample.source, s.end) + '\n' + indented(text_of(i))});
     }
     return text_of(0);
 }
@@ -285,12 +289,7 @@ std::string scopes(const fs::path& file) {
 // One line per token, as the editor colours it: lsp::highlight itself.
 std::string highlights(const fs::path& file) {
     const auto sample = parse_sample(file);
-    const auto place = [&](std::uint32_t offset) {
-        const auto before = std::string_view(sample.source).substr(0, offset);
-        const auto line_start = before.rfind('\n') + 1; // npos + 1 is 0
-        return std::to_string(std::ranges::count(before, '\n') + 1) + ":" +
-               std::to_string(offset - line_start + 1);
-    };
+    const auto place = [&](std::uint32_t offset) { return position(sample.source, offset); };
     std::string out;
     for (const auto& h : lsp::highlight({.language = sample.language,
                                          .registry = &parse::LanguageRegistry::builtin(),
@@ -304,8 +303,7 @@ std::string highlights(const fs::path& file) {
     return out;
 }
 
-// The languages at T2 by the slice-18 checklist: no sample without the two
-// optional goldens.
+// No sample of these languages is without the two optional goldens.
 const std::vector<std::string> kDeepLanguages{"csharp", "elixir", "java", "kotlin", "php", "swift"};
 
 void check_golden(const fs::path& golden, const std::string& actual) {
@@ -383,7 +381,7 @@ TEST_P(PluginGolden, HighlightsNeverOverlap) {
 
 TEST(PluginGoldenSamples, EverySampleDirectoryIsTested) {
     for (const auto& e : fs::directory_iterator(ULSP_PLUGINS_FIXTURES)) {
-        if (e.is_directory()) {
+        if (e.is_directory() && e.path().filename() != "kinds") { // kinds_test.cpp's
             EXPECT_NE(std::ranges::find(kLanguages, e.path().filename().string()), kLanguages.end())
                 << e.path() << " has samples no test runs; add it to kLanguages";
         }

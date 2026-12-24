@@ -108,7 +108,9 @@ void walk(TSNode node, TSNode parent, Text language, Text source, Declared& out)
     if (list && !ts_node_is_null(scope)) {
         for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
             const auto item = ts_node_named_child(node, i);
-            if (!Text(ts_node_type(item)).starts_with(python ? "type" : "type_parameter")) {
+            const Text kind = ts_node_type(item);
+            if (!kind.starts_with(python ? "type" : "type_parameter") &&
+                kind != "const_parameter") { // Rust's `const N: usize`
                 continue;
             }
             std::vector<TSNode> names;

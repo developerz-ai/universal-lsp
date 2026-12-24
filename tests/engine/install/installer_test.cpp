@@ -3,8 +3,6 @@
 #include "engine/install/command.hpp"
 #include "installer_fixture.hpp"
 
-#include <array>
-
 namespace {
 
 using namespace ulsp::test::install_fixture;
@@ -179,6 +177,18 @@ TEST_P(InstallTest, HooksRoundTripAndNeverTouchTheUsersOwnHooks) {
     EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), edited);
 }
 
+TEST_P(InstallTest, OnlyAnInstallThatWritesTheHookSpeaksOfIt) {
+    for (const bool hooks : {false, true}) {
+        const auto plan = ulsp::install::plan_install("claude", env_, launch_, hooks).value();
+        const auto done = ulsp::install::install_client(plan, records_, false);
+        ASSERT_TRUE(done);
+        EXPECT_EQ(fs::exists(env_.home / ".claude" / "settings.json"), hooks);
+        EXPECT_EQ(done.value().find("hook runs from the next session") != std::string::npos, hooks)
+            << done.value();
+        ASSERT_TRUE(ulsp::install::uninstall_client(plan, records_, false));
+    }
+}
+
 TEST_P(InstallTest, HookInstalledFromAnotherBinaryIsStillOurs) {
     spit(env_.home / ".claude" / "settings.json", "{\n  \"model\": \"opus\"\n}\n");
     ASSERT_TRUE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
@@ -334,19 +344,44 @@ TEST(EngineInstallClients, NpmInstallsLaunchThroughNpx) {
     EXPECT_EQ(direct.args, (std::vector<std::string>{"serve", "--mcp"}));
 }
 
-TEST(EngineInstallCommand, ParsesFlags) {
-    const std::array<std::string_view, 4> args{"uninstall", "--client", "codex", "--dry-run"};
-    const auto parsed = ulsp::install::parse_install_command(args);
-    ASSERT_TRUE(parsed);
-    EXPECT_TRUE(parsed.value().uninstall);
-    EXPECT_EQ(parsed.value().client, "codex");
-    EXPECT_TRUE(parsed.value().dry_run);
-    const std::array<std::string_view, 1> bare{"install"};
-    EXPECT_FALSE(ulsp::install::parse_install_command(bare));
-    const std::array<std::string_view, 4> hooks{"install", "--client", "claude", "--hooks"};
-    EXPECT_TRUE(ulsp::install::parse_install_command(hooks).value().hooks);
-    const std::array<std::string_view, 2> unknown{"install", "--force"};
-    EXPECT_FALSE(ulsp::install::parse_install_command(unknown));
+// The command table is below this library and cannot ask it: they agree here.
+TEST(EngineInstallCommand, TheCommandLineOffersEveryClientAndNoOther) {
+    const auto names = ulsp::install::client_names();
+    for (const std::string_view verb : {"install", "uninstall"}) {
+        const auto* client = ulsp::cli::find_command(verb)->flag("--client");
+        ASSERT_NE(client, nullptr);
+        EXPECT_EQ(client->choices, std::vector<std::string_view>(names.begin(), names.end()));
+    }
+}
+
+// What `ulsp doctor` says of each client.
+TEST_P(InstallTest, AClientsSetupIsReadFromItsOwnFile) {
+    using State = ulsp::cli::ClientSetup::State;
+    const auto state_of = [&](std::string_view client, const ulsp::install::LaunchCommand& launch) {
+        for (const auto& setup : ulsp::install::client_setups(env_, launch, records_)) {
+            if (setup.client == client) {
+                return setup.state;
+            }
+        }
+        ADD_FAILURE() << client;
+        return State::absent;
+    };
+    EXPECT_EQ(state_of("claude", launch_), State::absent);
+    EXPECT_EQ(state_of("codex", launch_), State::absent);
+    install("claude");
+    install("codex");
+    EXPECT_EQ(state_of("claude", launch_), State::current);
+    EXPECT_EQ(state_of("codex", launch_), State::current);
+    auto older = launch_;
+    older.args.emplace_back("--an-argument-of-another-version");
+    EXPECT_EQ(state_of("claude", older), State::outdated);
+
+    spit(env_.codex_home / "config.toml", "");
+    EXPECT_EQ(state_of("codex", launch_), State::absent) << "recorded, and gone from the file";
+    spit(env_.home / ".cursor" / "mcp.json", R"({"mcpServers":{"ulsp":{"command":"mine"}}})");
+    EXPECT_EQ(state_of("cursor", launch_), State::by_hand);
+    spit(env_.config / "zed" / "settings.json", "{ not json");
+    EXPECT_EQ(state_of("zed", launch_), State::unreadable);
 }
 
 } // namespace

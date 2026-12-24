@@ -37,7 +37,6 @@ const SYMBOL_KINDS = new Set([
   'class',
   'struct',
   'interface',
-  'trait',
   'enum',
   'module',
   'type',

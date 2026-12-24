@@ -9,7 +9,7 @@
 return {
   name = "swift",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Swift (XCTest, Swift Testing, Vapor)",
 
   languages = {
@@ -41,39 +41,10 @@ return {
     },
   },
 
-  scopes = {
-    scopes = {
-      "source_file", "class_body", "enum_class_body", "protocol_body", "function_declaration",
-      "init_declaration", "deinit_declaration", "subscript_declaration", "function_body",
-      "lambda_literal", "computed_property", "for_statement", "if_statement",
-      "while_statement", "repeat_while_statement", "do_statement", "catch_block",
-      "switch_entry",
-    },
-    definitions = {
-      { node = "class_declaration", kind = "class" },
-      { node = "protocol_declaration", kind = "interface" },
-      { node = "function_declaration", kind = "function" },
-      { node = "protocol_function_declaration", kind = "method" },
-      { node = "init_declaration", kind = "method" },
-      { node = "typealias_declaration", kind = "type_alias" },
-      { node = "enum_entry", kind = "enum_member" },
-      { node = "property_declaration", kind = "variable" },
-      { node = "parameter", kind = "variable" },
-      { node = "lambda_parameter", kind = "variable" },
-    },
-    references = { "simple_identifier", "type_identifier" },
-  },
-
-  imports = { nodes = { "import_declaration" } },
-
   -- `let c = Circle(radius: 2)` constructs: Swift has no `new`.
-  receivers = { constructions = { "type_call" }, implicit_self = true, unseen_names = "candidates" },
-
-  -- XCTest (test* methods), Swift Testing (@Test).
-  test_markers = {
-    files = { "Tests/**/*.swift", "**/*Tests.swift" },
-    function_prefixes = { "test" },
-    annotations = { "Test" },
+  receivers = {
+    constructors = { "init" },
+    constructions = { "type_call" }, implicit_self = true, unseen_names = "candidates",
   },
 
   -- `@main` types run their static `main`.
@@ -98,13 +69,6 @@ return {
       { label = "guard", body = "guard let ${1:value} else {\n\treturn$0\n}" },
       { label = "struct", body = "struct ${1:Name} {\n\t$0\n}" },
       { label = "test", body = "func test${1:Name}() {\n\t$0\n}" },
-    },
-  },
-
-  string_literals = {
-    {
-      kind = "env_var",
-      calls = { "ProcessInfo.processInfo.environment", "getenv", "Environment.get" },
     },
   },
 

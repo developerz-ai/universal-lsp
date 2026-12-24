@@ -1,18 +1,17 @@
 // Personalised PageRank and file communities (slice 13 `map`).
 #include "engine/index/repo_map.hpp"
 
+#include "engine/index/reference_sites.hpp"
+
 #include <algorithm>
 #include <map>
 #include <numeric>
+#include <span>
 
 namespace ulsp::indexer {
 namespace {
 
 using analysis::graph::EdgeKind;
-
-bool dependency(EdgeKind kind) noexcept {
-    return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
-}
 
 } // namespace
 
@@ -29,18 +28,28 @@ std::vector<double> personalized_pagerank(const IndexSnapshot& snap,
             restart[f] += 1.0 / static_cast<double>(focus.size());
         }
     }
-    std::vector<std::uint32_t> degree(n, 0);
+    // What each node depends on, read from the graph once for all the iterations.
+    std::vector<std::uint32_t> uses;
+    std::vector<std::size_t> ends;
+    ends.reserve(n);
     for (std::uint32_t v = 0; v < n; ++v) {
         for (const auto& e : g.out(v)) {
-            degree[v] += dependency(e.kind) ? 1U : 0U;
+            if (is_dependency(e.kind)) {
+                uses.push_back(e.node);
+            }
         }
+        ends.push_back(uses.size());
     }
+    const auto uses_of = [&](std::uint32_t v) {
+        const auto first = v == 0 ? 0 : ends[v - 1];
+        return std::span(uses).subspan(first, ends[v] - first);
+    };
     std::vector<double> rank = restart;
     std::vector<double> next(n, 0.0);
     for (int it = 0; it < iterations; ++it) {
         double dangling = 0;
         for (std::uint32_t v = 0; v < n; ++v) {
-            if (degree[v] == 0) {
+            if (uses_of(v).empty()) {
                 dangling += rank[v];
             }
         }
@@ -48,14 +57,12 @@ std::vector<double> personalized_pagerank(const IndexSnapshot& snap,
             next[v] = (1.0 - damping + damping * dangling) * restart[v];
         }
         for (std::uint32_t v = 0; v < n; ++v) {
-            if (degree[v] == 0) {
+            if (uses_of(v).empty()) {
                 continue;
             }
-            const double share = damping * rank[v] / static_cast<double>(degree[v]);
-            for (const auto& e : g.out(v)) {
-                if (dependency(e.kind)) {
-                    next[e.node] += share;
-                }
+            const double share = damping * rank[v] / static_cast<double>(uses_of(v).size());
+            for (const auto used : uses_of(v)) {
+                next[used] += share;
             }
         }
         rank.swap(next);
@@ -73,7 +80,7 @@ std::vector<std::uint32_t> fan_in(const IndexSnapshot& snap) {
             continue;
         }
         for (const auto& e : g.entity_in(v)) {
-            out[v] += dependency(e.kind) && canonical[e.node] != v ? 1U : 0U;
+            out[v] += is_dependency(e.kind) && canonical[e.node] != v ? 1U : 0U;
         }
     }
     for (std::uint32_t v = 0; v < g.size(); ++v) {
@@ -91,7 +98,7 @@ std::vector<Community> file_communities(const IndexSnapshot& snap) {
         const auto a = g.ref(v).file;
         for (const auto& e : g.out(v)) {
             const auto b = g.ref(e.node).file;
-            if (dependency(e.kind) && a != b) {
+            if (is_dependency(e.kind) && a != b) {
                 ++weight[a][b];
                 ++weight[b][a];
             }

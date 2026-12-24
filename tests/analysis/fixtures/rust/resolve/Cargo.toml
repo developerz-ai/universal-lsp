@@ -1,0 +1,12 @@
+[package]
+name = "my-app"
+edition = "2021"
+
+[dependencies]
+units.workspace = true
+
+[workspace]
+members = ["units"]
+
+[workspace.dependencies]
+units = { path = "units" }

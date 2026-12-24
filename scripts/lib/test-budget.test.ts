@@ -11,6 +11,7 @@ import {
   measureCommand,
   overBudget,
   overBudgetAlone,
+  passed,
   registeredCommand,
   WALL_GUARD_SECONDS,
 } from './test-budget.ts';
@@ -123,11 +124,12 @@ describe('test budget', () => {
 
   it('measures CPU time from a real process', async () => {
     const busy = await measureCommand(
-      [process.execPath, '-e', 'while (process.cpuUsage().user < 50_000) {}'],
+      [process.execPath, '-e', 'while (process.cpuUsage().user < 50_000) {} console.log("0.7.0")'],
       process.cwd(),
       5,
     );
     expect(busy.code).toBe(0);
+    expect(busy.stdout).toBe('0.7.0\n'); // what `passed` may judge it by
     expect(busy.cpu).toBeGreaterThanOrEqual(0.05);
   });
 
@@ -228,6 +230,7 @@ describe('test budget', () => {
     expect(registeredCommand(showOnly, 'a.A.t', '/copy', '/b')).toEqual({
       argv: ['/b/x y\\z', '--gtest_filter=A.t'],
       cwd: '/b/tests',
+      passes: [],
     });
     expect(registeredCommand(showOnly, 'b.B.t', '/copy', '/b')).toBeUndefined();
   });
@@ -240,6 +243,26 @@ describe('test budget', () => {
     expect(cwd('/copy')).toBe('/b');
     expect(cwd('/copy/tests/x')).toBe('/b/tests/x');
     expect(cwd('/copy-2/tests')).toBe('/copy-2/tests');
+  });
+
+  it('judges a run as ctest does: by its output where a test names one, else by its exit', () => {
+    const command = (properties: Array<{ name: string; value: unknown }>) => {
+      const at = { name: 'WORKING_DIRECTORY', value: '/b' };
+      const tests = [{ name: 't', command: ['x'], properties: [at, ...properties] }];
+      const found = registeredCommand({ tests }, 't', '/copy', '/b');
+      if (found === undefined) throw new Error('not listed');
+      return found;
+    };
+    const plain = command([]);
+    expect(passed(plain, 0, '')).toBe(true);
+    expect(passed(plain, 2, 'not a directory')).toBe(false);
+    // engine_cli_smoke.utf8 is a refusal, exit 2, that must name the path as it was given.
+    const refusal = command([
+      { name: 'PASS_REGULAR_EXPRESSION', value: ["'[^?]*' is not a directory", '^fine\n$'] },
+    ]);
+    expect(passed(refusal, 2, "ulsp: '/b/\u4e2d' is not a directory\n")).toBe(true);
+    expect(passed(refusal, 0, 'fine\n')).toBe(true);
+    expect(passed(refusal, 0, "'/b/?' is not a directory")).toBe(false);
   });
 
   it('fails loudly on ctest output it cannot read', () => {

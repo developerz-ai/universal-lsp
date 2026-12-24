@@ -46,57 +46,57 @@ L193 function polyfill
 ## facts
 language php
 def module Example\Shop @5:1-197:1 name@5:11-5:23 sig="namespace Example\\Shop;"
-  def constant Example\Shop::VERSION @17:1-17:23 name@17:7-17:14 sig="const VERSION = '1.0';"
-  def interface Example\Shop::Shape @21:1-28:2 name@21:11-21:16 sig="interface Shape extends \\Stringable"
-    def constant Example\Shop::Shape::SIDES @23:5-23:28 name@23:18-23:23 vis=public sig="public const SIDES = 4;"
-    def method Example\Shop::Shape::area @25:5-25:35 name@25:21-25:25 vis=public sig="public function area(): float;"
-    def method Example\Shop::Shape::unit @27:5-27:43 name@27:28-27:32 vis=public mods=static type=self sig="public static function unit(): static;"
-  def interface Example\Shop::Describes @30:1-47:2 name@30:7-30:16 sig="trait Describes"
-    def field Example\Shop::Describes::prefix @32:5-32:40 name@32:23-32:29 vis=protected sig="protected string $prefix = 'shape';"
-    def field Example\Shop::Describes::described @33:5-33:39 name@33:25-33:34 vis=private mods=static sig="private static int $described = 0;"
-    def method Example\Shop::Describes::describe @35:5-39:6 name@35:21-35:29 vis=public sig="public function describe(): string"
-    def method Example\Shop::Describes::area @41:5-41:44 name@41:30-41:34 vis=public mods=abstract sig="abstract public function area(): float;"
-    def method Example\Shop::Describes::described @43:5-46:6 name@43:28-43:37 vis=public mods=static sig="public static function described(): int"
-  def interface Example\Shop::Scales @49:1-55:2 name@49:7-49:13 sig="trait Scales"
-    def method Example\Shop::Scales::scale @51:5-54:6 name@51:21-51:26 vis=public sig="public function scale(float $factor): static"
-  def type Example\Shop::Color @57:1-76:2 name@57:6-57:11 sig="enum Color: string implements \\JsonSerializable"
-    def constant Example\Shop::Color::Red @59:5-59:20 name@59:10-59:13 sig="case Red = 'r';"
-    def constant Example\Shop::Color::Green @60:5-60:22 name@60:10-60:15 sig="case Green = 'g';"
-    def constant Example\Shop::Color::DEFAULT @62:5-62:31 name@62:11-62:18 sig="const DEFAULT = self::Red;"
-    def method Example\Shop::Color::label @64:5-70:6 name@64:21-64:26 vis=public sig="public function label(): string"
-    def method Example\Shop::Color::jsonSerialize @72:5-75:6 name@72:21-72:34 vis=public sig="public function jsonSerialize(): string"
-  def type Example\Shop::Status @78:1-82:2 name@78:6-78:12 sig="enum Status"
-    def constant Example\Shop::Status::Open @80:5-80:15 name@80:10-80:14 sig="case Open;"
-    def constant Example\Shop::Status::Closed @81:5-81:17 name@81:10-81:16 sig="case Closed;"
-  def class Example\Shop::Audited @84:1-88:2 name@85:13-85:20 mods=final sig="#[\\Attribute(\\Attribute::TARGET_METHOD)] final class Audit..."
-    def method Example\Shop::Audited::__construct @87:5-87:71 name@87:21-87:32 vis=public sig="public function __construct(public readonly string $value = '..."
-    def field Example\Shop::Audited::value @87:33-87:67 name@87:57-87:62 vis=public mods=readonly sig="public readonly string $value = ''"
-  def class Example\Shop::Base @90:1-126:2 name@90:16-90:20 mods=abstract sig="abstract class Base implements Shape"
-    def constant Example\Shop::Base::LIMIT @97:5-97:28 name@97:18-97:23 vis=public sig="public const LIMIT = 8;"
-    def field Example\Shop::Base::count @98:5-98:37 name@98:27-98:32 vis=protected mods=static sig="protected static int $count = 0;"
-    def field Example\Shop::Base::cache @99:5-99:31 name@99:20-99:25 vis=private sig="private array $cache = [];"
-    def field Example\Shop::Base::row @100:5-100:29 name@100:18-100:21 vis=public type=Row sig="public ?Row $row = null;"
-    def field Example\Shop::Base::name @101:5-101:34 name@101:29-101:33 vis=public mods=readonly sig="public readonly string $name;"
-    def field Example\Shop::Base::legacy @102:5-102:17 name@102:10-102:16 sig="var $legacy;"
-    def method Example\Shop::Base::__construct @104:5-108:6 name@104:21-104:32 vis=public sig="public function __construct(protected readonly Repo $repo, s..."
-    def field Example\Shop::Base::repo @104:33-104:62 name@104:58-104:62 vis=protected mods=readonly type=Repo sig="protected readonly Repo $repo"
-    def field Example\Shop::Base::size @104:87-104:108 name@104:100-104:104 vis=private sig="private int $size = 1"
-    def method Example\Shop::Base::make @110:5-110:59 name@110:33-110:37 vis=protected mods=abstract type=self sig="abstract protected function make(float $size): static;"
-    def method Example\Shop::Base::__toString @112:5-115:6 name@112:21-112:31 vis=public sig="public function __toString(): string"
-    def method Example\Shop::Base::__get @117:5-120:6 name@117:21-117:26 vis=public sig="public function __get(string $key): mixed"
-    def method Example\Shop::Base::with @122:5-125:6 name@122:27-122:31 vis=public mods=final sig="final public function with(callable $mapper): mixed"
-  def class Example\Shop::Square @128:1-149:2 name@128:13-128:19 mods=final sig="final class Square extends Base"
-    def method Example\Shop::Square::__construct @130:5-133:6 name@130:21-130:32 vis=public sig="public function __construct(Repo $repo, private float $side =..."
-    def field Example\Shop::Square::side @130:45-130:70 name@130:60-130:64 vis=private sig="private float $side = 1.0"
-    def method Example\Shop::Square::area @135:5-138:6 name@135:21-135:25 vis=public sig="public function area(): float"
-    def method Example\Shop::Square::unit @140:5-143:6 name@140:28-140:32 vis=public mods=static type=self sig="public static function unit(): static"
-    def method Example\Shop::Square::make @145:5-148:6 name@145:24-145:28 vis=protected type=self sig="protected function make(float $size): static"
-  def function Example\Shop::total @151:1-185:2 name@152:10-152:15 sig="#[Audited('total')] function total(array $shapes, float $sca..."
-    def method Example\Shop::total::__construct @170:13-170:63 name@170:29-170:40 vis=public sig="public function __construct(private float $sum)"
-  def field Example\Shop::sum @170:41-170:59 name@170:56-170:59 vis=private sig="private float $sum"
-    def method Example\Shop::total::count @172:13-175:14 name@172:29-172:34 vis=public sig="public function count(): int"
-  def function Example\Shop::reference @187:1-190:2 name@187:11-187:20 sig="function &reference(array &$items): array"
-  def function Example\Shop::polyfill @193:5-193:33 name@193:14-193:22 sig="function polyfill(): void"
+  def constant Example\Shop\VERSION @17:1-17:23 name@17:7-17:14 sig="const VERSION = '1.0';"
+  def interface Example\Shop\Shape @21:1-28:2 name@21:11-21:16 sig="interface Shape extends \\Stringable"
+    def constant Example\Shop\Shape::SIDES @23:5-23:28 name@23:18-23:23 vis=public sig="public const SIDES = 4;"
+    def method Example\Shop\Shape::area @25:5-25:35 name@25:21-25:25 vis=public sig="public function area(): float;"
+    def method Example\Shop\Shape::unit @27:5-27:43 name@27:28-27:32 vis=public mods=static type=self sig="public static function unit(): static;"
+  def class Example\Shop\Describes @30:1-47:2 name@30:7-30:16 sig="trait Describes"
+    def field Example\Shop\Describes::prefix @32:5-32:40 name@32:23-32:29 vis=protected sig="protected string $prefix = 'shape';"
+    def field Example\Shop\Describes::described @33:5-33:39 name@33:25-33:34 vis=private mods=static sig="private static int $described = 0;"
+    def method Example\Shop\Describes::describe @35:5-39:6 name@35:21-35:29 vis=public sig="public function describe(): string"
+    def method Example\Shop\Describes::area @41:5-41:44 name@41:30-41:34 vis=public mods=abstract sig="abstract public function area(): float;"
+    def method Example\Shop\Describes::described @43:5-46:6 name@43:28-43:37 vis=public mods=static sig="public static function described(): int"
+  def class Example\Shop\Scales @49:1-55:2 name@49:7-49:13 sig="trait Scales"
+    def method Example\Shop\Scales::scale @51:5-54:6 name@51:21-51:26 vis=public sig="public function scale(float $factor): static"
+  def enum Example\Shop\Color @57:1-76:2 name@57:6-57:11 sig="enum Color: string implements \\JsonSerializable"
+    def enum_member Example\Shop\Color::Red @59:5-59:20 name@59:10-59:13 sig="case Red = 'r';"
+    def enum_member Example\Shop\Color::Green @60:5-60:22 name@60:10-60:15 sig="case Green = 'g';"
+    def constant Example\Shop\Color::DEFAULT @62:5-62:31 name@62:11-62:18 sig="const DEFAULT = self::Red;"
+    def method Example\Shop\Color::label @64:5-70:6 name@64:21-64:26 vis=public sig="public function label(): string"
+    def method Example\Shop\Color::jsonSerialize @72:5-75:6 name@72:21-72:34 vis=public sig="public function jsonSerialize(): string"
+  def enum Example\Shop\Status @78:1-82:2 name@78:6-78:12 sig="enum Status"
+    def enum_member Example\Shop\Status::Open @80:5-80:15 name@80:10-80:14 sig="case Open;"
+    def enum_member Example\Shop\Status::Closed @81:5-81:17 name@81:10-81:16 sig="case Closed;"
+  def class Example\Shop\Audited @84:1-88:2 name@85:13-85:20 mods=final sig="#[\\Attribute(\\Attribute::TARGET_METHOD)] final class Audit..."
+    def method Example\Shop\Audited::__construct @87:5-87:71 name@87:21-87:32 vis=public sig="public function __construct(public readonly string $value = '..."
+    def field Example\Shop\Audited::value @87:33-87:67 name@87:57-87:62 vis=public mods=readonly sig="public readonly string $value = ''"
+  def class Example\Shop\Base @90:1-126:2 name@90:16-90:20 mods=abstract sig="abstract class Base implements Shape"
+    def constant Example\Shop\Base::LIMIT @97:5-97:28 name@97:18-97:23 vis=public sig="public const LIMIT = 8;"
+    def field Example\Shop\Base::count @98:5-98:37 name@98:27-98:32 vis=protected mods=static sig="protected static int $count = 0;"
+    def field Example\Shop\Base::cache @99:5-99:31 name@99:20-99:25 vis=private sig="private array $cache = [];"
+    def field Example\Shop\Base::row @100:5-100:29 name@100:18-100:21 vis=public type=Row sig="public ?Row $row = null;"
+    def field Example\Shop\Base::name @101:5-101:34 name@101:29-101:33 vis=public mods=readonly sig="public readonly string $name;"
+    def field Example\Shop\Base::legacy @102:5-102:17 name@102:10-102:16 sig="var $legacy;"
+    def method Example\Shop\Base::__construct @104:5-108:6 name@104:21-104:32 vis=public sig="public function __construct(protected readonly Repo $repo, s..."
+    def field Example\Shop\Base::repo @104:33-104:62 name@104:58-104:62 vis=protected mods=readonly type=Repo sig="protected readonly Repo $repo"
+    def field Example\Shop\Base::size @104:87-104:108 name@104:100-104:104 vis=private sig="private int $size = 1"
+    def method Example\Shop\Base::make @110:5-110:59 name@110:33-110:37 vis=protected mods=abstract type=self sig="abstract protected function make(float $size): static;"
+    def method Example\Shop\Base::__toString @112:5-115:6 name@112:21-112:31 vis=public sig="public function __toString(): string"
+    def method Example\Shop\Base::__get @117:5-120:6 name@117:21-117:26 vis=public sig="public function __get(string $key): mixed"
+    def method Example\Shop\Base::with @122:5-125:6 name@122:27-122:31 vis=public mods=final sig="final public function with(callable $mapper): mixed"
+  def class Example\Shop\Square @128:1-149:2 name@128:13-128:19 mods=final sig="final class Square extends Base"
+    def method Example\Shop\Square::__construct @130:5-133:6 name@130:21-130:32 vis=public sig="public function __construct(Repo $repo, private float $side =..."
+    def field Example\Shop\Square::side @130:45-130:70 name@130:60-130:64 vis=private sig="private float $side = 1.0"
+    def method Example\Shop\Square::area @135:5-138:6 name@135:21-135:25 vis=public sig="public function area(): float"
+    def method Example\Shop\Square::unit @140:5-143:6 name@140:28-140:32 vis=public mods=static type=self sig="public static function unit(): static"
+    def method Example\Shop\Square::make @145:5-148:6 name@145:24-145:28 vis=protected type=self sig="protected function make(float $size): static"
+  def function Example\Shop\total @151:1-185:2 name@152:10-152:15 sig="#[Audited('total')] function total(array $shapes, float $sca..."
+    def method Example\Shop\total::__construct @170:13-170:63 name@170:29-170:40 vis=public sig="public function __construct(private float $sum)"
+  def field Example\Shop\sum @170:41-170:59 name@170:56-170:59 vis=private sig="private float $sum"
+    def method Example\Shop\total::count @172:13-175:14 name@172:29-172:34 vis=public sig="public function count(): int"
+  def function Example\Shop\reference @187:1-190:2 name@187:11-187:20 sig="function &reference(array &$items): array"
+  def function Example\Shop\polyfill @193:5-193:33 name@193:14-193:22 sig="function polyfill(): void"
 ref import Repo @7:19-7:23 in=Example\Shop recv=Example\Store
 ref import Row @8:29-8:32 in=Example\Shop
 ref import Kind @9:20-9:24 in=Example\Shop
@@ -104,92 +104,96 @@ ref import Lvl @9:35-9:38 in=Example\Shop
 ref import helper @10:27-10:33 in=Example\Shop recv=Example\Util
 ref import first @11:28-11:33 in=Example\Shop
 ref import other @11:45-11:50 in=Example\Shop
+ref import LIMIT @12:24-12:29 in=Example\Shop recv=Example\Util
 ref import __DIR__ @14:14-14:21 in=Example\Shop
 ref call define @18:1-18:7 in=Example\Shop
 ref call define @19:1-19:7 in=Example\Shop
-ref inherit \Stringable @21:25-21:36 in=Example\Shop::Shape
-ref type static @27:36-27:42 in=Example\Shop::Shape::unit
-ref write described @37:16-37:25 in=Example\Shop::Describes::describe recv=self
-ref read prefix @38:23-38:29 in=Example\Shop::Describes::describe recv=$this
-ref call area @38:45-38:49 in=Example\Shop::Describes::describe recv=?
-ref read described @45:23-45:32 in=Example\Shop::Describes::described recv=self
-ref type static @51:43-51:49 in=Example\Shop::Scales::scale
-ref inherit \JsonSerializable @57:31-57:48 in=Example\Shop::Color
-ref read Red @62:27-62:30 in=Example\Shop::Color::DEFAULT recv=self
-ref read Red @67:19-67:22 in=Example\Shop::Color::label recv=self
-ref read Green @68:19-68:24 in=Example\Shop::Color::label recv=self
-ref read value @74:23-74:28 in=Example\Shop::Color::jsonSerialize recv=$this rtype=Color
-ref decorate \Attribute @84:3-84:13 in=Example\Shop::Audited
-ref type \Attribute @84:14-84:24 in=Example\Shop::Audited
-ref read TARGET_METHOD @84:26-84:39 in=Example\Shop::Audited recv=Attribute
-ref inherit Shape @90:32-90:37 in=Example\Shop::Base
-ref inherit Describes @92:9-92:18 in=Example\Shop::Base
-ref inherit Scales @92:20-92:26 in=Example\Shop::Base
-ref type Describes @93:9-93:18 in=Example\Shop::Base
-ref read describe @93:20-93:28 in=Example\Shop::Base recv=Describes
-ref type Scales @94:9-94:15 in=Example\Shop::Base
-ref read scale @94:17-94:22 in=Example\Shop::Base recv=Scales
-ref type Row @100:13-100:16 in=Example\Shop::Base::row
-ref type Repo @104:52-104:56 in=Example\Shop::Base::__construct
-ref write name @106:16-106:20 in=Example\Shop::Base::__construct recv=$this rtype=Base
-ref write count @107:18-107:23 in=Example\Shop::Base::__construct recv=static
-ref type static @110:52-110:58 in=Example\Shop::Base::make
-ref read name @114:23-114:27 in=Example\Shop::Base::__toString recv=$this rtype=Base
-ref read cache @119:23-119:28 in=Example\Shop::Base::__get recv=$this rtype=Base
-ref call make @124:31-124:35 in=Example\Shop::Base::with recv=$this rtype=Base
-ref inherit Base @128:28-128:32 in=Example\Shop::Square
-ref type Repo @130:33-130:37 in=Example\Shop::Square::__construct
-ref call __construct @132:17-132:28 in=Example\Shop::Square::__construct recv=parent
-ref read side @137:23-137:27 in=Example\Shop::Square::area recv=$this rtype=Square
-ref type static @140:36-140:42 in=Example\Shop::Square::unit
-ref instantiate static @142:20-142:26 in=Example\Shop::Square::unit
-ref instantiate Repo @142:31-142:35 in=Example\Shop::Square::unit
-ref type static @145:43-145:49 in=Example\Shop::Square::make
-ref instantiate self @147:20-147:24 in=Example\Shop::Square::make
-ref read repo @147:32-147:36 in=Example\Shop::Square::make recv=$this
-ref decorate Audited @151:3-151:10 in=Example\Shop::total
-ref type Shape @152:51-152:56 in=Example\Shop::total
-ref write $double @154:5-154:12 in=Example\Shop::total
-ref write $scaled @155:5-155:12 in=Example\Shop::total
-ref type Shape @155:25-155:30 in=Example\Shop::total
-ref call area @156:32-156:36 in=Example\Shop::total recv=$shape rtype=Shape
-ref write $sum @158:5-158:9 in=Example\Shop::total
-ref call first @162:23-162:28 in=Example\Shop::total
-ref call other @162:38-162:43 in=Example\Shop::total
-ref call helper @163:30-163:36 in=Example\Shop::total
-ref write $key @165:5-165:9 in=Example\Shop::total
-ref call helper @166:25-166:31 in=Example\Shop::total
-ref write $anonymous @169:9-169:19 in=Example\Shop::total
-ref inherit \Countable @169:49-169:59 in=Example\Shop::total
-ref read sum @174:37-174:40 in=Example\Shop::total::count recv=$this
-ref call count @177:17-177:22 in=Example\Shop::total
-ref type Base @177:37-177:41 in=Example\Shop::total
-ref read LIMIT @177:43-177:48 in=Example\Shop::total recv=Base
-ref type \InvalidArgumentException @178:14-178:39 in=Example\Shop::total
-ref type \TypeError @178:42-178:52 in=Example\Shop::total
-ref instantiate RuntimeException @179:20-179:36 in=Example\Shop::total recv=\
-ref write $kind @183:5-183:10 in=Example\Shop::total
-ref type Square @183:30-183:36 in=Example\Shop::total
-ref type Kind @183:39-183:43 in=Example\Shop::total
-ref read Square @183:45-183:51 in=Example\Shop::total recv=Kind
-ref type Lvl @183:54-183:57 in=Example\Shop::total
-ref read Low @183:59-183:62 in=Example\Shop::total recv=Lvl
-ref call array_sum @184:12-184:21 in=Example\Shop::total
-ref call array_map @184:22-184:31 in=Example\Shop::total
-ref type Shape @184:35-184:40 in=Example\Shop::total
-ref call area @184:52-184:56 in=Example\Shop::total recv=$s rtype=Shape
+ref inherit \Stringable @21:25-21:36 in=Example\Shop\Shape
+ref type static @27:36-27:42 in=Example\Shop\Shape::unit
+ref write described @37:16-37:25 in=Example\Shop\Describes::describe recv=self
+ref read prefix @38:23-38:29 in=Example\Shop\Describes::describe recv=$this
+ref call area @38:45-38:49 in=Example\Shop\Describes::describe recv=?
+ref read described @45:23-45:32 in=Example\Shop\Describes::described recv=self
+ref type static @51:43-51:49 in=Example\Shop\Scales::scale
+ref inherit \JsonSerializable @57:31-57:48 in=Example\Shop\Color
+ref read Red @62:27-62:30 in=Example\Shop\Color::DEFAULT recv=self
+ref read Red @67:19-67:22 in=Example\Shop\Color::label recv=self
+ref read Green @68:19-68:24 in=Example\Shop\Color::label recv=self
+ref read value @74:23-74:28 in=Example\Shop\Color::jsonSerialize recv=$this rtype=Color
+ref decorate \Attribute @84:3-84:13 in=Example\Shop\Audited
+ref type \Attribute @84:14-84:24 in=Example\Shop\Audited
+ref read TARGET_METHOD @84:26-84:39 in=Example\Shop\Audited recv=\Attribute
+ref inherit Shape @90:32-90:37 in=Example\Shop\Base
+ref inherit Describes @92:9-92:18 in=Example\Shop\Base
+ref inherit Scales @92:20-92:26 in=Example\Shop\Base
+ref type Describes @93:9-93:18 in=Example\Shop\Base
+ref read describe @93:20-93:28 in=Example\Shop\Base recv=Describes
+ref type Scales @94:9-94:15 in=Example\Shop\Base
+ref read scale @94:17-94:22 in=Example\Shop\Base recv=Scales
+ref type Row @100:13-100:16 in=Example\Shop\Base::row
+ref type Repo @104:52-104:56 in=Example\Shop\Base::__construct
+ref write name @106:16-106:20 in=Example\Shop\Base::__construct recv=$this rtype=Base
+ref write count @107:18-107:23 in=Example\Shop\Base::__construct recv=static
+ref type static @110:52-110:58 in=Example\Shop\Base::make
+ref read name @114:23-114:27 in=Example\Shop\Base::__toString recv=$this rtype=Base
+ref read cache @119:23-119:28 in=Example\Shop\Base::__get recv=$this rtype=Base
+ref call make @124:31-124:35 in=Example\Shop\Base::with recv=$this rtype=Base
+ref inherit Base @128:28-128:32 in=Example\Shop\Square
+ref type Repo @130:33-130:37 in=Example\Shop\Square::__construct
+ref call __construct @132:17-132:28 in=Example\Shop\Square::__construct recv=parent
+ref read side @137:23-137:27 in=Example\Shop\Square::area recv=$this rtype=Square
+ref type static @140:36-140:42 in=Example\Shop\Square::unit
+ref instantiate static @142:20-142:26 in=Example\Shop\Square::unit
+ref instantiate Repo @142:31-142:35 in=Example\Shop\Square::unit
+ref type static @145:43-145:49 in=Example\Shop\Square::make
+ref instantiate self @147:20-147:24 in=Example\Shop\Square::make
+ref read repo @147:32-147:36 in=Example\Shop\Square::make recv=$this
+ref decorate Audited @151:3-151:10 in=Example\Shop\total
+ref type Shape @152:51-152:56 in=Example\Shop\total
+ref write $double @154:5-154:12 in=Example\Shop\total
+ref write $scaled @155:5-155:12 in=Example\Shop\total
+ref type Shape @155:25-155:30 in=Example\Shop\total
+ref call area @156:32-156:36 in=Example\Shop\total recv=$shape rtype=Shape
+ref write $sum @158:5-158:9 in=Example\Shop\total
+ref call first @162:23-162:28 in=Example\Shop\total
+ref call other @162:38-162:43 in=Example\Shop\total
+ref call helper @163:30-163:36 in=Example\Shop\total
+ref write $key @165:5-165:9 in=Example\Shop\total
+ref call helper @166:25-166:31 in=Example\Shop\total
+ref write $anonymous @169:9-169:19 in=Example\Shop\total
+ref inherit \Countable @169:49-169:59 in=Example\Shop\total
+ref read sum @174:37-174:40 in=Example\Shop\total::count recv=$this
+ref call count @177:17-177:22 in=Example\Shop\total
+ref type Base @177:37-177:41 in=Example\Shop\total
+ref read LIMIT @177:43-177:48 in=Example\Shop\total recv=Base
+ref read LIMIT @177:51-177:56 in=Example\Shop\total
+ref type \InvalidArgumentException @178:14-178:39 in=Example\Shop\total
+ref type \TypeError @178:42-178:52 in=Example\Shop\total
+ref instantiate RuntimeException @179:20-179:36 in=Example\Shop\total recv=\
+ref write $kind @183:5-183:10 in=Example\Shop\total
+ref type Square @183:30-183:36 in=Example\Shop\total
+ref type Kind @183:39-183:43 in=Example\Shop\total
+ref read Square @183:45-183:51 in=Example\Shop\total recv=Kind
+ref type Lvl @183:54-183:57 in=Example\Shop\total
+ref read Low @183:59-183:62 in=Example\Shop\total recv=Lvl
+ref call array_sum @184:12-184:21 in=Example\Shop\total
+ref call array_map @184:22-184:31 in=Example\Shop\total
+ref type Shape @184:35-184:40 in=Example\Shop\total
+ref call area @184:52-184:56 in=Example\Shop\total recv=$s rtype=Shape
 ref call function_exists @192:6-192:21 in=Example\Shop
 ref call total @196:6-196:11 in=Example\Shop
+ref type Square @196:13-196:19 in=Example\Shop
 ref call unit @196:21-196:25 in=Example\Shop recv=Square
-bind row: Row in=Example\Shop::Base
-bind repo: Repo in=Example\Shop::Base
-bind $repo: Repo in=Example\Shop::Base::__construct
-bind $repo: Repo in=Example\Shop::Square::__construct
-bind $shape: Shape in=Example\Shop::total
-bind $anonymous: class in=Example\Shop::total
-bind $error: \TypeError in=Example\Shop::total
-bind Square: Lvl in=Example\Shop::total
-bind $s: Shape in=Example\Shop::total
+ref read PHP_EOL @196:31-196:38 in=Example\Shop
+bind row: Row in=Example\Shop\Base
+bind repo: Repo in=Example\Shop\Base
+bind $repo: Repo in=Example\Shop\Base::__construct
+bind $repo: Repo in=Example\Shop\Square::__construct
+bind $shape: Shape in=Example\Shop\total
+bind $anonymous: class in=Example\Shop\total
+bind $error: \TypeError in=Example\Shop\total
+bind Square: Lvl in=Example\Shop\total
+bind $s: Shape in=Example\Shop\total
 import "Example\\Store\\Repo" @7:5-7:23 names=Repo
 import "Example\\Store\\Record" @8:5-8:32 names=Row
 import "Example\\Kinds\\Kind" @9:20-9:24 names=Kind
@@ -197,43 +201,45 @@ import "Example\\Kinds\\Level" @9:26-9:38 names=Lvl
 import "function Example\\Util\\helper" @10:5-10:33 names=helper
 import "function Example\\Util\\first" @11:28-11:33 names=first
 import "function Example\\Util\\second" @11:35-11:50 names=other
+import "const Example\\Util\\LIMIT" @12:5-12:29 names=LIMIT
 import "__DIR__/bootstrap.php" @14:1-14:40 names=__DIR__
 import "config.php" @15:1-15:21
 
 ## edges
-constructs.php:Example\Shop -calls[resolved]-> constructs.php:Example\Shop::Square::unit
-constructs.php:Example\Shop -calls[resolved]-> constructs.php:Example\Shop::total
-constructs.php:Example\Shop::Base -extends[resolved]-> constructs.php:Example\Shop::Describes
-constructs.php:Example\Shop::Base -extends[resolved]-> constructs.php:Example\Shop::Scales
-constructs.php:Example\Shop::Base -extends[resolved]-> constructs.php:Example\Shop::Shape
-constructs.php:Example\Shop::Base -reads[resolved]-> constructs.php:Example\Shop::Describes::describe
-constructs.php:Example\Shop::Base -reads[resolved]-> constructs.php:Example\Shop::Scales::scale
-constructs.php:Example\Shop::Base -references[resolved]-> constructs.php:Example\Shop::Describes
-constructs.php:Example\Shop::Base -references[resolved]-> constructs.php:Example\Shop::Scales
-constructs.php:Example\Shop::Base::__construct -writes[resolved]-> constructs.php:Example\Shop::Base::name
-constructs.php:Example\Shop::Base::__construct -writes_candidate[heuristic of 1]-> constructs.php:Example\Shop::Base::count
-constructs.php:Example\Shop::Base::__get -reads[resolved]-> constructs.php:Example\Shop::Base::cache
-constructs.php:Example\Shop::Base::__toString -reads[resolved]-> constructs.php:Example\Shop::Base::name
-constructs.php:Example\Shop::Base::with -calls[resolved]-> constructs.php:Example\Shop::Base::make
-constructs.php:Example\Shop::Color::DEFAULT -reads[resolved]-> constructs.php:Example\Shop::Color::Red
-constructs.php:Example\Shop::Color::jsonSerialize -reads_candidate[heuristic of 1]-> constructs.php:Example\Shop::Audited::value
-constructs.php:Example\Shop::Color::label -reads[resolved]-> constructs.php:Example\Shop::Color::Green
-constructs.php:Example\Shop::Color::label -reads[resolved]-> constructs.php:Example\Shop::Color::Red
-constructs.php:Example\Shop::Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop::Describes::area
-constructs.php:Example\Shop::Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop::Shape::area
-constructs.php:Example\Shop::Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop::Square::area
-constructs.php:Example\Shop::Describes::describe -reads[resolved]-> constructs.php:Example\Shop::Describes::prefix
-constructs.php:Example\Shop::Describes::describe -writes[resolved]-> constructs.php:Example\Shop::Describes::described
-constructs.php:Example\Shop::Describes::described -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop::Describes::described
-constructs.php:Example\Shop::Describes::described -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop::Describes::described
-constructs.php:Example\Shop::Square -extends[resolved]-> constructs.php:Example\Shop::Base
-constructs.php:Example\Shop::Square::__construct -calls[resolved]-> constructs.php:Example\Shop::Base::__construct
-constructs.php:Example\Shop::Square::area -reads[resolved]-> constructs.php:Example\Shop::Square::side
-constructs.php:Example\Shop::Square::make -reads[resolved]-> constructs.php:Example\Shop::Base::repo
-constructs.php:Example\Shop::total -calls[resolved]-> constructs.php:Example\Shop::Shape::area
-constructs.php:Example\Shop::total -decorates[resolved]-> constructs.php:Example\Shop::Audited
-constructs.php:Example\Shop::total -reads[resolved]-> constructs.php:Example\Shop::Base::LIMIT
-constructs.php:Example\Shop::total -references[resolved]-> constructs.php:Example\Shop::Base
-constructs.php:Example\Shop::total -references[resolved]-> constructs.php:Example\Shop::Shape
-constructs.php:Example\Shop::total -references[resolved]-> constructs.php:Example\Shop::Square
-constructs.php:Example\Shop::total::count -reads[resolved]-> constructs.php:Example\Shop::sum
+constructs.php:Example\Shop -calls[resolved]-> constructs.php:Example\Shop\Square::unit
+constructs.php:Example\Shop -calls[resolved]-> constructs.php:Example\Shop\total
+constructs.php:Example\Shop -references[resolved]-> constructs.php:Example\Shop\Square
+constructs.php:Example\Shop\Base -extends[resolved]-> constructs.php:Example\Shop\Describes
+constructs.php:Example\Shop\Base -extends[resolved]-> constructs.php:Example\Shop\Scales
+constructs.php:Example\Shop\Base -extends[resolved]-> constructs.php:Example\Shop\Shape
+constructs.php:Example\Shop\Base -reads[resolved]-> constructs.php:Example\Shop\Describes::describe
+constructs.php:Example\Shop\Base -reads[resolved]-> constructs.php:Example\Shop\Scales::scale
+constructs.php:Example\Shop\Base -references[resolved]-> constructs.php:Example\Shop\Describes
+constructs.php:Example\Shop\Base -references[resolved]-> constructs.php:Example\Shop\Scales
+constructs.php:Example\Shop\Base::__construct -writes[resolved]-> constructs.php:Example\Shop\Base::name
+constructs.php:Example\Shop\Base::__construct -writes_candidate[heuristic of 1]-> constructs.php:Example\Shop\Base::count
+constructs.php:Example\Shop\Base::__get -reads[resolved]-> constructs.php:Example\Shop\Base::cache
+constructs.php:Example\Shop\Base::__toString -reads[resolved]-> constructs.php:Example\Shop\Base::name
+constructs.php:Example\Shop\Base::with -calls[resolved]-> constructs.php:Example\Shop\Base::make
+constructs.php:Example\Shop\Color::DEFAULT -reads[resolved]-> constructs.php:Example\Shop\Color::Red
+constructs.php:Example\Shop\Color::jsonSerialize -reads_candidate[heuristic of 1]-> constructs.php:Example\Shop\Audited::value
+constructs.php:Example\Shop\Color::label -reads[resolved]-> constructs.php:Example\Shop\Color::Green
+constructs.php:Example\Shop\Color::label -reads[resolved]-> constructs.php:Example\Shop\Color::Red
+constructs.php:Example\Shop\Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop\Describes::area
+constructs.php:Example\Shop\Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop\Shape::area
+constructs.php:Example\Shop\Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop\Square::area
+constructs.php:Example\Shop\Describes::describe -reads[resolved]-> constructs.php:Example\Shop\Describes::prefix
+constructs.php:Example\Shop\Describes::describe -writes[resolved]-> constructs.php:Example\Shop\Describes::described
+constructs.php:Example\Shop\Describes::described -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop\Describes::described
+constructs.php:Example\Shop\Describes::described -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop\Describes::described
+constructs.php:Example\Shop\Square -extends[resolved]-> constructs.php:Example\Shop\Base
+constructs.php:Example\Shop\Square::__construct -calls[resolved]-> constructs.php:Example\Shop\Base::__construct
+constructs.php:Example\Shop\Square::area -reads[resolved]-> constructs.php:Example\Shop\Square::side
+constructs.php:Example\Shop\Square::make -reads[resolved]-> constructs.php:Example\Shop\Base::repo
+constructs.php:Example\Shop\total -calls[resolved]-> constructs.php:Example\Shop\Shape::area
+constructs.php:Example\Shop\total -decorates[resolved]-> constructs.php:Example\Shop\Audited
+constructs.php:Example\Shop\total -reads[resolved]-> constructs.php:Example\Shop\Base::LIMIT
+constructs.php:Example\Shop\total -references[resolved]-> constructs.php:Example\Shop\Base
+constructs.php:Example\Shop\total -references[resolved]-> constructs.php:Example\Shop\Shape
+constructs.php:Example\Shop\total -references[resolved]-> constructs.php:Example\Shop\Square
+constructs.php:Example\Shop\total::count -reads[resolved]-> constructs.php:Example\Shop\sum

@@ -29,16 +29,18 @@ const ci = await Bun.file(`${REPO_ROOT}/.github/workflows/ci.yml`).text();
 const ciJobs = (Bun.YAML.parse(ci) as { jobs: Record<string, Job> }).jobs;
 const steps = ciJobs.portability?.steps ?? [];
 
-/** The cells `detect` plans for a diff a cell can see, on a pull request or a push to main. */
-const cells = (files: string[], pullRequest: boolean) =>
-  planCi({
+/** What `detect` plans for a diff a cell can see, on a pull request or a push to main: shards aside. */
+const cells = (files: string[], pullRequest: boolean) => {
+  const { portability } = planCi({
     event: pullRequest ? 'pull_request' : 'push',
     changed: files,
     portable: files,
     releaseOnly: false,
     proven: false,
     reach: 'narrow',
-  }).portability.map(({ runner, suite }) => `${runner} ${suite}`);
+  });
+  return [...new Set(portability.map(({ runner, suite }) => `${runner} ${suite}`))];
+};
 /** A preprocessor line that names a system. */
 const SYSTEM =
   /^\s*#\s*(?:if|ifdef|ifndef|elif)\b.*\b(?:_WIN32|__APPLE__|__linux__|__unix__|_MSC_VER)\b/m;
@@ -169,7 +171,7 @@ describe("the suites a pull request's cells leave out", () => {
     }
     expect(left.length).toBeGreaterThan(20);
     // How deep a walk may go is the stack's; its tests are all in one suite (walk_limits.hpp).
-    expect([...asks, 'analysis_types_solver_test'].sort()).toEqual([...PLATFORM_SUITES].sort());
+    expect([...asks, 'analysis_types_limits_test'].sort()).toEqual([...PLATFORM_SUITES].sort());
     expect(left.filter((name) => !platformNeutral(name)).sort()).toEqual(
       [...PLATFORM_SUITES].sort(),
     );

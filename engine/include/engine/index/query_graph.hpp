@@ -12,13 +12,16 @@
 #define ULSP_ENGINE_INDEX_QUERY_GRAPH_HPP
 
 #include "engine/core/cow_array.hpp"
+#include "engine/index/candidate_sets.hpp"
 #include "engine/index/query_edge.hpp"
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -35,13 +38,14 @@ struct NodeRef {
 /// Immutable edges of one block, owned or aliasing a mapped cache section.
 struct EdgeBlock {
     std::vector<QueryEdge> owned;
-    QueryEdges edges;
+    EdgeRecords records;
     std::shared_ptr<const void> keep;
 };
 
 class QueryGraph {
 public:
-    /// Where a node's edges are: `size` edges at `offset` of block `block`.
+    /// Where a node's edges are: `size` records at `offset` of block `block`, one an
+    /// edge but for those of a checkpoint's blocks that name a candidate set.
     struct Adj {
         std::uint32_t block = 0;
         std::uint32_t offset = 0;
@@ -63,11 +67,21 @@ public:
 
     bool live(std::uint32_t node) const { return ids_.at(node) != 0; }
 
-    const NodeRef& ref(std::uint32_t node) const { return refs_.at(node); }
+    NodeRef ref(std::uint32_t node) const {
+        const std::uint32_t what = stands_for_.at(node);
+        if (what == kNoIndex) {
+            return {};
+        }
+        return (what & file_bit) != 0 ? NodeRef{.file = what & ~file_bit}
+                                      : NodeRef{.file = row_file_.at(what), .row = what};
+    }
 
-    QueryEdges out(std::uint32_t node) const { return edges(out_adj(node)); }
+    /// The file of each symbol row.
+    const core::CowArray<std::uint32_t>& row_file() const noexcept { return row_file_; }
 
-    QueryEdges in(std::uint32_t node) const { return edges(in_adj(node)); }
+    QueryEdges out(std::uint32_t node) const { return edges(out_adj(node), out_side); }
+
+    QueryEdges in(std::uint32_t node) const { return edges(in_adj(node), in_side); }
 
     /// `node`, then the other declarations and the definition of the C/C++
     /// function it stands for (`defines` edges): one symbol, several nodes.
@@ -81,6 +95,24 @@ public:
     /// edge, the surest, where the other end has several of a kind.
     std::vector<QueryEdge> entity_in(std::uint32_t node) const;
     std::vector<QueryEdge> entity_out(std::uint32_t node) const;
+    /// entity_in() for a walk, which comes by one candidate set from many nodes: what the
+    /// sets stand for is left out, and `sets` gains them. Their edges cost their size each
+    /// time they are put back, so a walk puts back each once (index/callers.hpp).
+    std::vector<QueryEdge> entity_in(std::uint32_t node, std::vector<std::uint32_t>& sets) const;
+
+    /// The candidate sets that entity_in() can name are [0, that).
+    std::size_t set_count() const noexcept { return sets_.size(); }
+
+    /// The kind of every edge of `set`.
+    analysis::graph::EdgeKind set_kind(std::uint32_t set) const {
+        return sets_.members[in_side][sets_.rows[set].first[in_side]].kind;
+    }
+
+    /// Adds the in-edges `set` stands for to `edges`: the same at each node that names it.
+    void put_back_in(std::uint32_t set, std::vector<QueryEdge>& edges) const {
+        sets_.append(set, in_side, edges);
+    }
+
     /// out(), and from a declaration on to its definition: what a path follows.
     std::vector<QueryEdge> steps(std::uint32_t node) const;
 
@@ -89,7 +121,7 @@ public:
     /// The dense index of node `id`, appending a slot when it has none.
     std::uint32_t place(std::uint64_t id, NodeRef ref);
 
-    void set_ref(std::uint32_t node, NodeRef ref) { refs_.set(node, ref); }
+    void set_ref(std::uint32_t node, NodeRef ref);
 
     /// Tombstones a node; its edges must have been rewired away already.
     void remove(std::uint32_t node);
@@ -101,8 +133,9 @@ public:
         blocks_.at(index) = std::move(block);
     }
 
-    void set_out(std::uint32_t node, Adj adj);
-    void set_in(std::uint32_t node, Adj adj);
+    /// `edges`: those at `adj`, whose block may still be on its way.
+    void set_out(std::uint32_t node, Adj adj, std::span<const QueryEdge> edges);
+    void set_in(std::uint32_t node, Adj adj, std::span<const QueryEdge> edges);
 
     Adj out_adj(std::uint32_t node) const { return adjacency(out_.at(node), base_out_, node, 0); }
 
@@ -115,38 +148,55 @@ public:
 
     struct Columns {
         /// Adopted already (a cache stores them per copy-on-write segment).
-        core::CowArray<std::uint64_t> ids;
-        core::CowArray<NodeRef> refs;
+        core::CowArray<std::uint32_t> ids;
+        core::CowArray<std::uint32_t> stands_for;
+        core::CowArray<std::uint32_t> row_file;
         std::span<const std::uint32_t> out;
         std::span<const std::uint32_t> in;
-        /// Every out-edge, then every in-edge: block 0 and block 1.
-        QueryEdges out_edges;
-        QueryEdges in_edges;
+        /// By side: block 0 and block 1. A node's edges without candidates in the
+        /// graph's order, then the sets it is in, ascending.
+        std::array<EdgeRecords, 2> records;
+        CandidateSets sets;
     };
 
     /// Zero-copy over persisted columns (`keep` keeps them alive). Throws
     /// InvariantError when an adjacency points outside its block.
     static QueryGraph adopt(const Columns& columns, const std::shared_ptr<const void>& keep);
 
-    /// The graph with its edges gathered into two blocks (out, in): what a
-    /// cache writes. `fn(ids, refs, out, in, out_edges, in_edges)`.
-    struct Flat {
-        std::vector<std::uint32_t> out;
-        std::vector<std::uint32_t> in;
-        std::vector<QueryEdge> out_edges;
-        std::vector<QueryEdge> in_edges;
+    /// The edges as a cache writes them, beside ids(), stands_for() and row_file(): by side, each
+    /// node's end among the records, and the records. What adopt() reads back.
+    /// `names`: CandidateSetWriter's, one a node.
+    struct Packed {
+        std::array<std::vector<std::uint32_t>, 2> offsets;
+        std::array<std::string, 2> records;
+        CandidateSetWriter::Packed sets;
     };
 
-    Flat flatten() const;
+    Packed packed(std::span<const std::uint32_t> names) const;
 
-    const core::CowArray<std::uint64_t>& ids() const noexcept { return ids_; }
+    const core::CowArray<std::uint32_t>& ids() const noexcept { return ids_; }
 
-    const core::CowArray<NodeRef>& refs() const noexcept { return refs_; }
+    /// What stands_for() has of a node that is a file.
+    static constexpr std::uint32_t file_bit = std::uint32_t{1} << 31U;
+
+    /// ref() by node, a number each: a symbol row, or a file and `file_bit`. A row's file is
+    /// said once, by row_file().
+    const core::CowArray<std::uint32_t>& stands_for() const noexcept { return stands_for_; }
 
 private:
-    QueryEdges edges(const Adj& a) const {
-        return a.size == 0 ? QueryEdges{} : blocks_[a.block]->edges.subspan(a.offset, a.size);
+    EdgeRecords records(const Adj& a) const {
+        return a.size == 0 ? EdgeRecords{} : blocks_[a.block]->records.subspan(a.offset, a.size);
     }
+
+    QueryEdges edges(const Adj& a, EdgeSide side) const {
+        const EdgeRecords all = records(a);
+        return all.empty() || all[all.size() - 1].kind != EdgeRecords::names_set
+                   ? QueryEdges(all)
+                   : QueryEdges(put_back(all, side));
+    }
+
+    /// The edges `all` stands for, those of its candidate sets where they belong.
+    std::vector<QueryEdge> put_back(const EdgeRecords& all, EdgeSide side) const;
 
     static Adj adjacency(Adj entry, std::span<const std::uint32_t> base, std::uint32_t node,
                          std::uint32_t block) {
@@ -156,10 +206,18 @@ private:
         return {block, base[node], base[std::size_t{node} + 1] - base[node]};
     }
 
-    void account(const Adj& before, const Adj& after, bool out);
+    void account(std::size_t before, std::size_t after, bool out);
 
-    core::CowArray<std::uint64_t> ids_;
-    core::CowArray<NodeRef> refs_;
+    /// Whether `node` has a `defines` edge, or once had.
+    bool joined(std::uint32_t node) const { return joined_.at(node); }
+
+    void join(std::uint32_t node, std::span<const QueryEdge> edges);
+
+    /// Graph-lite ids: small (dense_of_), so half of what graph-lite gives them; place()
+    /// refuses one that does not fit.
+    core::CowArray<std::uint32_t> ids_;
+    core::CowArray<std::uint32_t> stands_for_; // kNoIndex: a tombstone
+    core::CowArray<std::uint32_t> row_file_;
     /// Graph-lite id -> dense index (kNoIndex): ids are small and never reused.
     core::CowArray<std::uint32_t> dense_of_;
     core::CowArray<Adj> out_;
@@ -168,7 +226,12 @@ private:
     /// An adjacency with block == kNoIndex still comes from those offsets.
     std::span<const std::uint32_t> base_out_;
     std::span<const std::uint32_t> base_in_;
+    /// Of the records in blocks_[0] and blocks_[1], and kept alive by them.
+    CandidateSets sets_;
     std::vector<std::shared_ptr<const EdgeBlock>> blocks_;
+    /// Nodes with a `defines` edge, C and C++ alone: entity() of any other is the node, and
+    /// every step of every walk asks for one.
+    std::vector<bool> joined_;
     std::size_t live_ = 0;
     std::size_t edges_ = 0;
     std::size_t garbage_ = 0;

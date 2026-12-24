@@ -60,7 +60,9 @@ Extraction runs the plugin's `tags.scm` (the grammar's when the plugin has
 none), then its `facts.scm`, in one capture vocabulary (documented in `extract/rules.hpp`): definitions,
 references with a context (call, read, write, type, import, inherit,
 instantiate, decorate), imports, test markers, plugin-declared string literals.
-When both report the same definition, the rules' kind wins. Qualified names
+When both report the same definition, the rules' kind wins; within one query the kind
+that says more does (`def_kind_rank`). What each construct is, in every language:
+[kinds.md](../plugins/kinds.md). Qualified names
 come from the nesting of definition nodes, or an explicit `@qualifier` (Go
 receivers, Rust `impl` types, C++ `Foo::`). Goldens:
 `tests/analysis/fixtures/<language>/`, regenerated with `bin/dev golden`.
@@ -68,6 +70,10 @@ receivers, Rust `impl` types, C++ `Foo::`). Goldens:
 Known gaps: Go imports bind no name unless
 aliased; doc comments are found only where `tags.scm` (or the rules) anchor them;
 Vue/Svelte/ERB injections wait for their grammars.
+
+A document's snippets are extracted into its own facts, and `FileFacts::snippets` keeps
+the language of each: a name in one resolves only to one of the same language, and never
+for certain to another document's.
 
 ## What a file costs, and the nets under it
 
@@ -212,7 +218,7 @@ limit (see Gaps). `fuzz_extract` is the open-ended version (`bin/check --deep`, 
 ## Resolution (slice 10)
 
 `graph::CodeGraph` takes FileFacts per file (`upsert`, `remove`) and build
-files as data (`set_config`: tsconfig.json, package.json, go.mod, composer.json,
+files as data (`set_config`: tsconfig.json, package.json, go.mod, Cargo.toml, composer.json,
 compile_commands.json, .csproj and Directory.Build.props/.targets — never a compiler
 or MSBuild), then `settle()` resolves the dirty files and rewrites only their edges.
 
@@ -226,15 +232,17 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   certain when every project that may compile the call's file compiles it and has
   the using. Any C# extension is certain only where the call's compilation sees its
   assembly: its own project, or one it names in a `<ProjectReference>` (public only).
+  A type a global using shows (`new Sink()` in a test project) is asked the same way, after
+  the names nearer to it.
   A condition, a `$(property)`, an `<Import>`, a target, alias or static `<Using>`
   metadata, an SDK whose implicit usings are not listed, a file in no project, or a
   reference not modelled (a package, a transitive one): a candidate. With no project
   file at all, every file sees every other's, and a global using is a candidate. A changed project file re-resolves
   every file; an unreadable one is kept as a project of unknown content.
 
-- **Vocabulary** (`graph/vocabulary.hpp`): node kinds (file, module, class,
-  function, method, field, …, plus `type` and `macro` until plugin rules split
-  them), edge kinds with a `*_candidate` twin for every reference-resolved kind
+- **Vocabulary** (`graph/vocabulary.hpp`): node kinds (`file`, and the kinds of a
+  definition, [ADR 0025](../architecture/decisions/0025-one-closed-vocabulary-of-kinds.md)),
+  edge kinds with a `*_candidate` twin for every reference-resolved kind
   (ADR 0010), and a `provenance` property on every node and edge: `resolved`
   (a declared rule proved it) · `name_unique` (the only definition of that
   name) · `heuristic` (a candidate, or a receiver typed from a lexical hint) ·
@@ -253,16 +261,19 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   checkout does not hold maps to the `src/` file it was built from), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
   `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
-  re-exports); Python
+  re-exports) and through a clause with no source (`export { f as run }`, of the module's own
+  `f` or one it imports by name); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
-  by `from . import x`; Rust: see _Rust paths_ below; Go `go.mod` module path → package directory (no
-  `_test.go`); Java package path → class file, `.*` → directory, a Kotlin
+  by `from . import x`, and what a module imports at its top it exports (`from pkg import Repo`
+  where `pkg/__init__.py` has `from .store import Repo`); Rust: see _Rust paths_ below; Go `go.mod`
+  module path → package directory (no `_test.go`), bound under the name its package clause says
+  (`chi` of `.../chi/v5`); Java package path → class file, `.*` → directory, a Kotlin
   `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
   probes package directories and class owners under the importer's
   visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
   its nearest ancestor holding the name); PHP
-  `use A\B\C` → composer.json PSR-4 (longest prefix), `use function A\f` → the files
-  declaring it; Ruby
+  `use A\B\C` → composer.json PSR-4 (longest prefix), else the files declaring that class;
+  `use function A\f` and `use const A\F` → the files declaring it; Ruby
   `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
@@ -272,7 +283,9 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
   out-of-line `Foo::m` bodies) → imported names (named, then wildcard) → same
-  module (Go/Java package directory) → enclosing qualified scopes → what
+  module (Go's package directory; the declared package in Java and Kotlin, in the source sets
+  the file sees: `src/test` sees `src/main`, `jvmTest` sees `jvmMain` and `commonMain`,
+  `resolve/imports_jvm_php.cpp`) → enclosing qualified scopes → what
   the language lets an undeclared name mean in another file
   (`resolve/unseen_names.cpp`, from the plugin's `receivers.unseen_names`):
   nothing in Python or a TypeScript module, a linked function in C, any
@@ -281,6 +294,67 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `over_cap` without inspecting the bucket, so work per reference is bounded.
   Matching is by name only: no arity or signature, so overloads and Elixir's
   `f/0` vs `f/1` share one name (several of them ⇒ candidates). C++ counts.
+- **Reads of a name** (`@reference.read` with `@reference.local`): a constant, a module's
+  variable, an enum's member, a class's attribute or a function used as a value resolves as any
+  other name does, by the scopes and imports around it, in every deep language. A parameter or a
+  local of the name in a function around it is what is read there, and no reference then
+  (`parse/locals.hpp`: Python's comprehensions, class bodies, `global` and `nonlocal` included).
+  What can name nothing here is no reference at all: a builtin of Python, the name of a module
+  itself (`fmt` in `fmt.Println`), and `self.side` in a Python class that has no base and assigns
+  it, which is the instance's own and no other class's `side`. In a class that has a base, it is
+  the `side` a base declares here, or nothing: never a guess on an unrelated class.
+  A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
+  Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
+  wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
+  attribute as last set above, never `def limit`. A call of a variable that holds a function
+  (`isIP(host)` after
+  `const isIP = require("net").isIP`) calls the variable, never a function of the name elsewhere.
+- **What an imported module gives** (`resolve/module_names.cpp`): `store.Finder` after Go's
+  `import "shop/store"`, `conf.Color.RED` after Python's `import conf`, `new api.Repo()` after
+  `import * as api`. Each step is the module's own export, then a member of what that is, and all
+  must be certain; a parameter or a local that has the module's name hides it (`?name`). A call may
+  be of a variable the module declares (Go's `var New = errors.New`). A value whose type comes from
+  a module outside the workspace (`t *testing.T`) has that type's members, never one here. A type is
+  spelled so too, for a base, an annotation, a composite literal or a receiver.
+- **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
+  a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
+  meant or none, never another called so, in a type, a base, a receiver and a `new`.
+- **Python's builtin decorators** (`types/decorators.cpp`): `@classmethod`, `@staticmethod` and
+  `@property` say how a function is reached, so what it declares to give stands; any other
+  decorator makes its type unknown. `return cls()` with no declared result gives nothing: a
+  subclass makes its own.
+- **C and C++ macros** (`resolve/cpp_macros.cpp`) come before any scope: the
+  `#define` and `#undef` lines the translation unit reads before the use, in that
+  order, say which macro the name is. An `#ifndef X` default is none where `X` is
+  one already; the name of `F(x)` with no `(` after it is not the macro. One
+  definition in effect is certain. Where an `#if` decides, it is certain only when
+  nothing else is called that, and otherwise a candidate beside what the scopes
+  say. No macro is expanded: the names in a `#define`'s body are found by lexing it
+  (`extract/cpp_macro_bodies.cpp`) and are the macro's own uses, looked up at the end
+  of the unit, so what a scope at the use may hide (a variable, in C++ every bare
+  name) is a candidate. There a macro's own name is not that macro, which is never
+  expanded twice. An include guard's macro is no definition; the one macro of a
+  header that holds nothing else is no guard. After an include whose file a macro
+  names (`#include CONFIG_H`), a macro defined before it is a candidate.
+- **What a macro is given** (`resolve/cpp_given.cpp`): in `GET(p, port)` the word
+  `port` may be a member, a piece of another name or a string. Each macro's body says
+  what it makes of each argument (`CppFacts::macro_makes`), through the macros it hands
+  one on to: a name it makes another of (a member, a label, a tag too) has no edge, one it
+  uses as it is has the usual one. The macro is the one in effect at the use, as above; where
+  none is and the scopes there have a function `GET`, that is called. The edge is a candidate
+  where the definitions that may be in effect disagree, and where nothing here is called `GET`
+  but another file has a macro that is.
+- **C names** (`resolve/c_scopes.cpp`): the blocks around the use, innermost first and
+  each until its `}`, then one file scope, of which a use sees what the unit has read
+  before it. Enumerators are in it whatever encloses their enum. `struct stat`, `union`
+  and `enum` tags are a name space of their own: `stat()` is never the struct, and a
+  bare `node` is the typedef. The two stay apart in the type of a receiver
+  (`struct:node`, `extract::kTag`), which is looked up in the unit that uses it. Where a
+  function declares a type called as one of the file, Tier 3 says which it is
+  (`local:run.node`, `file:struct:node`: `extract/type_hints.hpp`).
+  A function called that no include shows is still the workspace's one function of the
+  name (the linker's rule); anything else unseen, a function that is only read too, is a
+  candidate.
 - **C++ bare and `::` names** have their own lookup (`resolve/cpp_lookup.hpp`),
   in the standard's order: block scopes, class scopes with their bases, the
   enclosing namespaces outward with the using-directives in effect, then
@@ -288,9 +362,12 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   preprocessor reads it (`resolve/translation_unit.hpp`), up to the reference.
   Aliases and using statements are resolved where they are declared. `::f()`
   starts at the global namespace. A local
-  variable, template parameter or type alias hides what is further out and
-  binds to nothing indexed (`FileFacts::cpp`). Evidence that cannot decide — a
-  macro of the name, a statement inside `#if`, an include closure past
+  variable or template parameter hides what is further out and
+  binds to nothing indexed (`FileFacts::cpp`); an alias, a field and a variable
+  outside functions are definitions, found as such. A bare name in a class template is
+  not looked up in a base that names one of its parameters (`struct D : B<T>`): only
+  `this->count` finds that one's, and with no other `count` in sight it is a candidate. Evidence that cannot decide — a
+  macro of the name that an `#if` may define, a statement inside `#if`, an include closure past
   `TranslationUnit::kMaxInclusions` — gives candidates, as does a bare name no
   included file shows.
 - **C++ overloads** (`resolve/cpp_overloads.cpp`): of several functions, those
@@ -324,13 +401,22 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - **C/C++ declaration and definition** (`resolve/cpp_entities.cpp`,
   [ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
   functions that share the qualified name, the linkage and the parameter types as
-  spelled are one entity when exactly one has a body. Parameter names, defaults,
+  spelled are one entity when exactly one has a body, and so are `extern int x;` and
+  `int x = 0;`. Parameter names, defaults,
   attributes and export macros do not count; a member's `const` and `&` do. The
   call is certain and lands on what its file has: its own definition, else the
   declaration. The definition's file owns a `defines` edge to each declaration,
   and the engine merges the two ends' edges (`QueryGraph::entity`), so either
   lists every caller once. Two definitions, a parameter list the syntax does not
   settle or a type spelled two ways (`Error`, `core::Error`) join nothing.
+- **Ruby's order of ancestors** (`resolve/ruby_ancestors.cpp`): what a class prepends (the last
+  first), the class, what it includes (the last first; of `include A, B`, A first), then its
+  superclass's. A module comes with what it prepends and includes; one there already keeps its
+  place, and one the superclass has is not added again. The first to have a method is certain,
+  unless one that is not here or that may not have run (`include M if x`) stands before it.
+  `super` is a call of the method it is written in, answered by the ancestors after that class;
+  in a module, by those after it in what includes it. `extend` orders a class's own methods the
+  same way.
 - **Ruby calls on self** (`resolve/ruby_methods.cpp`): the class around the call and its ancestors
   answer, never the class that one is nested in. In a module, every class that includes it is asked:
   one common method is certain, several or a missing one give candidates, and so does a method the
@@ -339,7 +425,7 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   calls `level=`.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
   around a reference does not hold is looked for in the ancestors of the class around it (included
-  modules before the superclass, as `ruby_member` orders them), then at the top level, for a bare
+  modules before the superclass, as `RubyLookup::member` orders them), then at the top level, for a bare
   name and for a path's first constant (`Shop::Repo` in `C < Base` is `Base::Shop::Repo` where Base
   holds `Shop`). **Assumption:** an ancestor outside the workspace (a gem's `Minitest::Test`,
   `ActiveRecord::Base`) holds no constant the reference means, so the top level answers past it
@@ -354,14 +440,24 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   from b import f`, two `#[cfg]`s) are candidates, and so is the one that is found when the other is
   a library's. `import { f as run }` leads to `f` (`Imports::exported_names`), and a member of an
   imported class is the class's, never a function beside it.
+- **Rust crates** (`resolve/cargo_crates.cpp`,
+  [ADR 0026](../architecture/decisions/0026-rust-crates-are-read-from-cargo-toml.md)): `Cargo.toml`
+  is read as data. It says which files start a crate (`[lib]`, `[[bin]]`, `[[test]]`, `[[example]]`,
+  `[[bench]]`, `build`, and what cargo discovers by place) and which crate a name is to the code of
+  a package: its own library, a path dependency, through `package =` and `workspace = true`. What
+  another crate keeps to itself (`fn f`, `pub(crate)`, an item of a module it does not show) is no
+  answer. A crate from a registry is outside, whatever file here has its name; one a `[patch]` may
+  replace, or that depends on the target built for, gives candidates.
 - **Rust paths** (`resolve/rust_paths.cpp`): each `use` tree is read once into its paths
   (`resolve/rust_uses.cpp`), and a path is followed segment by segment: module files, inline
   `mod {}`, enums, re-exports under a new name as well, `self`/`super`/`crate`. A segment that is
-  not found ends it with no answer; none is ever left out. `lib.rs`, `main.rs` and each file of
-  `src/bin` are crates of their own. `use args::f` starts in the module it is in (2018) or at the
-  crate's root (2015), and no edition is read: the first is certain when the module declares
-  `args` and the root has no such `f`, the two together or the second alone are candidates (`log`
-  may be crates.io's). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
+  not found ends it with no answer; none is ever left out. A module, a value and a macro of one
+  name are three names: `mod login; pub use login::login;` puts neither in doubt. The targets of a package, as its
+  Cargo.toml has them (_Rust crates_), are crates of their own; with no manifest `lib.rs`,
+  `main.rs` and each file of `src/bin` are. `use args::f` starts in the module it is in (2018) or at the
+  crate's root (2015), by the package's edition; with no manifest the first is certain when the
+  module declares `args` and the root has no such `f`, the two together or the second alone are
+  candidates (`log` may be crates.io's). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
   names and those inside it (`Imports::restriction`); `pub(self) use` to none. A module is its
   crate roots and its path below them (`RustLayout::module_of`): the caller is inside when it
   shares the crate root and the restriction's whole path is a prefix of its own. The same model
@@ -370,14 +466,37 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   reached with no `mod` naming it, gives candidates. A file no crate
   root is known to declare places only its own inline modules; past that the answer is a
   candidate, never certain and never dropped. An `#[cfg]` `use`
-  hides no glob, even one of a crate not indexed: both are candidates. A `#[path]` on a `mod`
-  (or on an inline module around it) puts its file out of sight: nothing in it is found, and
-  the file of its name is never taken for it.
+  hides no glob, even one of a crate not indexed: both are candidates.
+- **`#[path = "x.rs"] mod a;`** (`resolve/rust_moved.cpp`) is that file, read from the directory of
+  the file it stands in, or of the inline module around it. The file is the module that names it,
+  so `super::*` of a `x_tests.rs` is the code it tests, and its own `mod`s lie beside it, as beside a
+  mod.rs. One its crate declares too (a test that reads `src/cat.rs`) is a module of both
+  (`RustLayout::modules_of`): each sees of it what it may, and `super` of it is two modules, both
+  candidates. A path a `cfg_attr` applies, or one on an inline module, puts the file out of sight:
+  nothing in it is found, and the file of the module's name is never taken for it.
 - **Rust names** (`resolve/rust_names.cpp`): the blocks outward, each with its own `use`s, then the
   module's items, its `use`s and its globs. A module sees nothing of the one around it without
   `use super::…`. No bare name reaches an item of an `impl` or a trait (`type Error`, `fn default`):
   only a path does, `Self::Error`, `Line::default`, and an `impl` in another file counts when the
-  type it names there is the same one.
+  type it names there is the same one. A name nothing in view has is a crate's, by the manifest.
+- **Rust macros** (`resolve/rust_macros.cpp`) have names of their own: `m!()` is never a function.
+  One is found by the text above it (`macro_rules!` before the use, through `#[macro_use]` modules),
+  then as an item: a `use`, `crate::m!`, another crate's `#[macro_export]`. What a macro is given is
+  read from its tokens (`extract/rust_tokens.cpp`). The macros nearly every crate uses are known by
+  name (`extract/rust_macro_names.cpp`: `std`'s, `tracing`'s, `anyhow`'s, ...): they take
+  expressions, so `assert_eq!(size(), MAX)` calls and reads for certain, and write no item, so what
+  stands beside `tracing::info!(..)` stays certain. A glob never makes `assert_eq!` another one:
+  rustc refuses the use as ambiguous (E0659). Any other macro decides what becomes of its tokens:
+  the uses in it are candidates, as is what a `macro_rules!` body names without `$crate`. It may
+  write an item too, and then those beside it in the block are candidates, unless it is one of the
+  workspace, called by its bare name, whose rules declare nothing (`extract/rust_macro_items.cpp`,
+  `modifier::inert`).
+- **Rust reads**: constants, statics, variants (`Color::Red`, in a pattern too), associated
+  constants, functions as values, fields (`self.x`, a literal's, a pattern's, shorthand). What a
+  parameter, a `let` or a pattern binds hides them from where Rust says it does
+  (`plugins/rust/queries/locals.scm`): `let limit = limit + 1` reads the outer one. An edge onto a
+  constant or a variant is a `reads` however it is spelled (`Shape::Circle(1)`). `x.len` is a field
+  and `x.len()` a method; of a value nobody types, those this module may see are candidates.
 - **Elixir modules** (`resolve/imports_elixir.cpp`) are named whole: an `alias`, or a nested
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
   `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
@@ -422,8 +541,13 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   plugin's `receivers` table (docs/plugins/authoring.md), never a language
   check in C++.
 - **Incremental**: a resolution records every name it consulted. An upsert
-  diffs (name, qualified name, kind) entries; only files that consulted a
-  changed name re-resolve — which also retries parked references. A file that
+  diffs the file's entries, and only files that consulted a changed name
+  re-resolve — which also retries parked references. An entry (`Entry`,
+  `resolve/records.hpp`) holds all that another file's lookup reads of a
+  definition: its names, kind and type, who sees it, its place among those of its
+  name and kind, and the kind and visibility of what is around it. **A rule that
+  reads one thing more of a definition elsewhere adds it there**, or its answer
+  stays when that thing changes. A file that
   appears or vanishes re-resolves importers whose spec mentions its stem, or
   that reach it as an entry point (`entry_stems`: `lib.rs`, a package's `main`).
   A C/C++ header reaches files that name nothing in it: when its includes,
@@ -432,11 +556,18 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   re-resolves (`resolve/invalidation.hpp`). A body edit re-resolves none. A save
   that only shifts text (a comment, a blank line) re-resolves nothing, not even
   its own file (`resolve/shifted_facts.hpp`); a new FileFacts column does not
-  compile there until someone says how it compares. Stored edges name targets
+  compile there until someone says how it compares. Its record is built anew all
+  the same, and keeps of the old one only `Resolved`, what resolving told: every
+  other table holds rows and places of the facts, and a file restored from the
+  cache numbers only its bases where the same text just extracted numbers every
+  reference (`reduce_to_surface`). Stored edges name targets
   by row: when definitions above a target come or go, its readers' edges take
   the new rows (`Resolver::move_rows`) without re-resolving.
   `tests/analysis/random_saves_test.cpp` holds all of it to one rule: after any
-  save, the updated graph says what a fresh one says.
+  save, the updated graph says what a fresh one says, and waits for at least what
+  that one waits for. Every run is made on a graph extracted in place and on one
+  restored as a daemon starts (`restored.hpp`). Its seeds meet a rare case once in
+  thousands of saves; what one ever found is a row in `invalidation_test.cpp`.
   `ResolveStats::files_resolved` is the counter the tests assert on.
 - **Synthesized**: test file → subject file by naming (`foo.test.ts`,
   `test_foo.py`, `FooTest.java`, `foo_test.go`, `foo_spec.rb`), preferring an
@@ -452,7 +583,7 @@ Goldens: `tests/analysis/fixtures/<language>/resolve/` is a small project;
 regenerates with `bin/dev golden`.
 
 Precision/recall against real indexers: `bin/qa scip <repo>`
-([qa.md](../engine/qa.md#ground-truth-bin-qa-scip)); the goldens are the unit-level
+([qa.md](../engine/qa.md#ground-truth-binqa-scip)); the goldens are the unit-level
 evidence. When you build the P2 partial-path resolver (stack-graphs style), land
 it behind the same goldens and the SCIP baseline.
 
@@ -467,16 +598,21 @@ table and is immutable:
 
 1. `parse_query` splits names, qualified names (`App.run`, `Store::get`), a
    path (`src/app.ts:App.run`) and stemmed BM25 terms; sentences are tokenized
-   server-side, stopwords dropped.
+   server-side, stopwords dropped. `SymbolSearch::read` (`search/query_meaning`) then asks
+   the index whether two words are two names or a topic, which name words spell when
+   joined, and which of them nothing has.
 2. Candidates per name: exact and prefix hits on the normalized-name array,
    trigram AND (segment-head trigrams, so `pcon` finds `parseConfig`) scored by
    the fuzzy DP; only when nothing matched, a some-of-trigrams pass scored by
    bounded Damerau-Levenshtein (typos). BM25 over subwords, qualified-name
    parents, path segments and the doc head runs for questions, or when names
-   matched fewer than three symbols well.
+   matched fewer than three symbols well. For a question `Question::answer`
+   (`search/question`) replaces the name score: what a row has of it. The postings keep,
+   per term, how many doc comments say it, which is half of what a word weighs
+   (`Bm25Index::rarity`).
 3. `rank::score`: `name × kind prior × (1 + log(1 + PR·N)) × proximity ×
-   (1 + BM25) × provenance`, tests and vendored/generated code × 0.6 unless the
-   query mentions tests; qualified and path matches boost, mismatches demote.
+   (1 + BM25) × provenance`, tests, vendored/generated code and what stands beside
+   code (`index/beside_code`) × 0.6 unless the query mentions tests or that file; qualified and path matches boost, mismatches demote.
 
 `rank::PageRankJob` runs pull PageRank over calls + references + imports
 (candidate edges weigh 1/K) after a settle when more than 1% of edges changed;
@@ -516,7 +652,7 @@ symbols), follow the search bench above. Prefix-array front-coding only pays pas
 
 ## Types (Tier 3)
 
-[`../architecture/tiers.md`](../architecture/tiers.md#tier-3-today-plan-101-slice-20)
+[`../architecture/tiers.md`](../architecture/tiers.md#tier-3-today)
 has the design; the files:
 
 | Path                                               | Job                                                                                     |
@@ -529,6 +665,7 @@ has the design; the files:
 | `types/parts`                                      | What a row's `name`, `value`, ... select: a field, or a path of child types and tokens  |
 | `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables, generics      |
 | `types/bindings` · `members_gen`                   | Declarations and assignments; class members (Python bodies, parameter properties)       |
+| `types/doc_types`                                  | A JSDoc comment's `@type`, `@param` and `@returns`, read as annotations                 |
 | `types/declarators`                                | C's nested declarators: the name inside, the type they make of the declaration's        |
 | `types/values` · `self_calls`                      | Bodies as values, names every write agrees on; bare calls, open class bodies (Ruby)     |
 | `types/diagnostics`                                | Certain-only diagnostics: arity, a member a closed class lacks                          |

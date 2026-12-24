@@ -29,7 +29,7 @@ std::string fixed(double v) {
 } // namespace
 
 Answer verb_bench(Session& s) {
-    const std::size_t runs = s.args().number("--runs", 5);
+    const std::size_t runs = s.args().number("--runs");
     const auto& clock = s.env().clock;
     const core::PrivateDir cache(fs::temp_directory_path(), "ulsp-bench-");
     indexer::IndexOptions o;

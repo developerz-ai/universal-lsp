@@ -1,4 +1,4 @@
--- The official Clojure plugin. Level: T1+tags. Definitions and references
+-- The official Clojure plugin. Tier: syntax. Definitions and references
 -- come from queries/tags.scm, authored here (tree-sitter-clojure ships none):
 -- the core def macros matched by name. (:require [a.b]) resolves to a/b.clj
 -- under src/ and test/; a namespace with a dash (my-app.core lives in
@@ -7,7 +7,7 @@
 return {
   name = "clojure",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Clojure, ClojureScript and EDN",
 
   languages = {
@@ -44,14 +44,5 @@ return {
         suffixes = { ".clj", ".cljc", ".cljs" },
       },
     },
-  },
-
-  test_markers = {
-    files = { "test/**/*_test.clj", "test/**/*_test.cljc", "test/**/*_test.cljs" },
-    calls = { "deftest" },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "System/getenv" } },
   },
 }

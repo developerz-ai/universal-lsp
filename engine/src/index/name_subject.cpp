@@ -1,0 +1,133 @@
+#include "index/name_subject.hpp"
+
+#include "engine/index/queries.hpp"
+#include "index/workspace_words.hpp"
+
+namespace ulsp::indexer {
+
+using analysis::graph::names_type;
+using analysis::graph::NodeKind;
+
+std::string_view last_part(std::string_view chain) {
+    const auto at = chain.find_last_of(".:\\> \t\r\n");
+    return at == std::string_view::npos ? chain : chain.substr(at + 1);
+}
+
+std::string_view owner_part(std::string_view qualified) {
+    const auto end = qualified.find_last_of(".:\\");
+    if (end == std::string_view::npos) {
+        return {};
+    }
+    const auto head = qualified.substr(0, qualified.find_last_not_of(".:\\", end) + 1);
+    return last_part(head);
+}
+
+std::string_view template_part(std::string_view qualified) {
+    if (!qualified.ends_with('>')) {
+        return qualified;
+    }
+    int depth = 0;
+    for (std::size_t i = qualified.size(); i-- > 0;) {
+        depth += qualified[i] == '>' ? 1 : 0;
+        depth -= qualified[i] == '<' ? 1 : 0;
+        if (depth == 0) {
+            return qualified.substr(0, i);
+        }
+    }
+    return qualified; // `operator>`
+}
+
+bool enforces_private(std::string_view language) {
+    return language == "typescript" || language == "tsx" || language == "java" ||
+           language == "kotlin" || language == "csharp";
+}
+
+namespace {
+
+/// The simple name of the type `row` is declared in, "" for none.
+std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
+    if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow) {
+        return names_type(t.kind[parent]) ? std::string(t.name(parent)) : std::string{};
+    }
+    return t.kind[row] == NodeKind::method ? std::string(owner_part(t.qualified_name(row)))
+                                           : std::string{};
+}
+
+} // namespace
+
+NamesakeLists::List NamesakeLists::of(const IndexSnapshot& snap, std::string_view name,
+                                      std::string_view group) {
+    List& list = lists_[{std::string(name), std::string(group)}];
+    if (!list) {
+        const auto& t = snap.symbols();
+        std::vector<Namesake> found;
+        for (const Row row : snap.exact(name)) {
+            if (t.name(row) == name && speech(t.language(row)) == group) {
+                found.emplace_back(row, owner_of(t, row));
+            }
+        }
+        std::ranges::sort(found, {}, &Namesake::first);
+        list = std::make_shared<const std::vector<Namesake>>(std::move(found));
+    }
+    return list;
+}
+
+NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, NamesakeLists& lists,
+                         SymbolParts& all_parts) {
+    const auto& t = snap.symbols();
+    const auto row = snap.graph().ref(node).row;
+    name = std::string(t.name(row));
+    qualified = std::string(t.qualified_name(row));
+    language = std::string(t.language(row));
+    nodes = snap.graph().entity(node);
+    for (const auto n : nodes) {
+        files.push_back(snap.graph().ref(n).file);
+        rows_.push_back(snap.graph().ref(n).row);
+    }
+    std::ranges::sort(rows_);
+    owner = owner_of(t, row);
+    const auto kind = t.kind[row];
+    member = kind == NodeKind::method || kind == NodeKind::field;
+    nested = !member && !owner.empty();
+    type = names_type(kind);
+    if (!member && owner.empty() && owner_part(t.qualified_name(row)) != std::string_view{} &&
+        t.parent[row] == analysis::index::SymbolTable::kNoRow) {
+        nested = true; // Lua `function M.run()`, JavaScript `exports.run = ...`
+        owner = std::string(owner_part(t.qualified_name(row)));
+    }
+    if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
+                                          (kind == NodeKind::function || names_type(kind)) &&
+                                          language != "ruby" && language != "php") {
+        if (analysis::graph::callable(t.kind[parent])) {
+            enclosing = parent;
+        }
+    }
+    const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
+    const auto visibility = facts.defs.visibility[snap.row_def(row)];
+    file_only = visibility == analysis::extract::Visibility::file;
+    lexical =
+        language == "lua" && (file_only || visibility == analysis::extract::Visibility::private_);
+    if (visibility == analysis::extract::Visibility::private_ && enforces_private(language)) {
+        for (Row up = t.parent[row]; up != analysis::index::SymbolTable::kNoRow;
+             up = t.parent[up]) {
+            confined = names_type(t.kind[up]) ? std::string(t.name(up)) : confined;
+        }
+    }
+    family_ = all_parts.of(row, lists.of(snap, name, speech(language)));
+}
+
+bool NameSubject::has_node(std::uint32_t node) const {
+    return std::ranges::find(nodes, node) != nodes.end();
+}
+
+bool NameSubject::in_file(std::uint32_t file) const {
+    return std::ranges::find(files, file) != files.end();
+}
+
+std::optional<bool> NameSubject::part(Row row) const {
+    const auto found = std::ranges::lower_bound(parts(), row, {}, &SymbolPart::row);
+    return found == parts().end() || found->row != row ? std::nullopt
+                                                       : std::optional(found->proven);
+}
+
+} // namespace ulsp::indexer

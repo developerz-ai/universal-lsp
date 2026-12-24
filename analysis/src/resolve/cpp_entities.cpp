@@ -12,9 +12,11 @@
 #include <utility>
 
 namespace ulsp::analysis::resolve {
-namespace {
 
 using extract::DefKind;
+
+namespace {
+
 namespace shape = extract::cpp_shape;
 
 struct Row {
@@ -23,7 +25,7 @@ struct Row {
     std::uint8_t shape;
 };
 
-/// What makes two rows of one qualified name the same function.
+/// What makes two rows of one qualified name the same function or variable.
 struct Key {
     /// The file it is internal to.
     FileId file;
@@ -40,6 +42,12 @@ struct Member {
     SymRef ref;
 };
 
+/// What may be declared here and defined elsewhere. `void ns::f() {}` is tagged a
+/// method: function and method are one kind here.
+bool linked(DefKind kind) {
+    return extract::callable(kind) || kind == DefKind::variable || kind == DefKind::constant;
+}
+
 /// Empty when the file's syntax does not say.
 std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
     const auto& arity = ws.records[ref.file].surface().cpp->arity;
@@ -53,27 +61,28 @@ std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
 
 } // namespace
 
-/// The C/C++ functions of one qualified name: its rows read once, grouped.
+/// The C/C++ functions or variables of one qualified name: its rows read once, grouped.
 class CppFunctions {
 public:
     CppFunctions(const Workspace& ws, SymRef any) : ws_(ws) {
         const auto& record = ws.records[any.file];
         for (const auto& e : ws.names.by_qname(record.def_qname[any.def])) {
-            // `void ns::f() {}` is tagged a method: function and method are one kind here.
-            if (e.family != record.family || !e.global ||
-                (e.kind != DefKind::function && e.kind != DefKind::method)) {
+            if (e.family != record.family || !e.global || !linked(e.kind)) {
                 continue;
             }
             const auto row = row_of(ws, e.ref);
             const bool body = row && (row->shape & shape::body) != 0;
             if (!row || (body && row->parameters == extract::kUnknownParameters)) {
                 open_.insert(e.file_local ? e.ref.file : anywhere);
+                open_in_.insert(e.ref.file);
             } else if (row->parameters != extract::kUnknownParameters) {
                 members_.push_back({key(*row, e.ref, e.file_local), !body, e.ref});
+                in_file_.push_back({{e.ref.file, e.file_local, row->parameters}, !body, e.ref});
             }
         }
-        std::ranges::stable_sort(members_, {},
-                                 [](const Member& m) { return std::tuple{m.key, m.declared}; });
+        const auto grouped = [](const Member& m) { return std::tuple{m.key, m.declared}; };
+        std::ranges::stable_sort(members_, {}, grouped);
+        std::ranges::stable_sort(in_file_, {}, grouped);
     }
 
     /// The function `ref` is, definition first; empty when the rows do not
@@ -82,20 +91,33 @@ public:
         const auto row = row_of(ws_, ref);
         const bool local =
             ws_.records[ref.file].surface().defs.visibility[ref.def] == extract::Visibility::file;
-        if (!row || row->parameters == extract::kUnknownParameters ||
-            open_.contains(local ? ref.file : anywhere)) {
+        if (!row || row->parameters == extract::kUnknownParameters) {
             return {};
         }
-        const auto same =
-            std::ranges::equal_range(members_, key(*row, ref, local), {}, &Member::key);
-        if (same.empty() || same[0].declared || (same.size() > 1 && !same[1].declared)) {
-            return {}; // no definition, or two
+        if (!open_.contains(local ? ref.file : anywhere)) {
+            if (const auto same = defined_once(members_, key(*row, ref, local)); !same.empty()) {
+                return same;
+            }
         }
-        return same;
+        // Defined in two files, for two programs or behind a macro that says `static`: what
+        // one of them both declares and defines is still one function there.
+        return open_in_.contains(ref.file)
+                   ? std::span<const Member>{}
+                   : defined_once(in_file_, {ref.file, local, row->parameters});
     }
 
 private:
     static constexpr FileId anywhere = extract::kNone;
+
+    /// The members of `key`, the definition first; empty when it has none, or two.
+    static std::span<const Member> defined_once(const std::vector<Member>& members,
+                                                const Key& key) {
+        const auto same = std::ranges::equal_range(members, key, {}, &Member::key);
+        if (same.empty() || same[0].declared || (same.size() > 1 && !same[1].declared)) {
+            return {};
+        }
+        return same;
+    }
 
     static Key key(Row row, SymRef ref, bool local) {
         const bool internal = (row.shape & shape::internal) != 0;
@@ -104,9 +126,13 @@ private:
 
     const Workspace& ws_;
     std::vector<Member> members_;
+    /// The same, each keyed by the file it is in.
+    std::vector<Member> in_file_;
     /// Where a row may be a second definition of any of them: its file, or
     /// `anywhere`.
     FlatSet<FileId> open_;
+    /// The files with such a row.
+    FlatSet<FileId> open_in_;
 };
 
 namespace {
@@ -123,6 +149,13 @@ const CppFunctions& functions_of(Workspace& ws, SymRef any) {
 } // namespace
 
 void merge_cpp_entities(Workspace& ws, FileId root, std::vector<SymRef>& targets) {
+    // Used above its definition, a function is shown by a header: it is this file's own.
+    for (auto& t : targets) {
+        if (t.file != root && linked(ws.records[t.file].surface().defs.kind[t.def])) {
+            const auto function = functions_of(ws, t).of(t);
+            t = !function.empty() && function[0].ref.file == root ? function[0].ref : t;
+        }
+    }
     if (targets.size() < 2) {
         return;
     }

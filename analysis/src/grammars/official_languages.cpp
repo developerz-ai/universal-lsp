@@ -1,6 +1,7 @@
 #include "analysis/official_languages.hpp"
 
 #include "analysis/parse/plugin_languages.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
 #include "engine/plugin/official.hpp"
 
@@ -61,6 +62,7 @@ const OfficialLanguage& official_language(const OfficialRow& row) {
     }
     const std::scoped_lock lock(slot.loading);
     if (slot.language == nullptr) {
+        const parse::TimeLimit::Pause pause;
         slot.language = load(row);
         slot.ready.store(slot.language.get(), std::memory_order_release);
     }

@@ -1,0 +1,107 @@
+#include "outcome.hpp"
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+namespace ulsp::analysis::resolve {
+
+using extract::DefKind;
+using extract::RefContext;
+using graph::Provenance;
+
+void Outcome::demote() {
+    if (kind == Kind::resolved) {
+        kind = Kind::candidates;
+        provenance = Provenance::heuristic;
+    }
+}
+
+Outcome Outcome::of(std::vector<SymRef> targets, Provenance certain) {
+    Outcome o;
+    const auto place = [](SymRef r) { return std::pair{r.file, r.def}; };
+    if (!std::ranges::is_sorted(targets, {}, place)) { // one file's are in order already
+        std::ranges::sort(targets, {}, place);
+    }
+    targets.erase(std::ranges::unique(targets).begin(), targets.end());
+    o.count = static_cast<std::uint32_t>(targets.size());
+    if (targets.empty()) {
+        return o;
+    }
+    if (targets.size() == 1) {
+        o.kind = Kind::resolved;
+        o.provenance = certain;
+    } else if (targets.size() <= kCandidateCap) {
+        o.kind = Kind::candidates;
+        o.provenance = Provenance::heuristic;
+    } else {
+        o.kind = Kind::over_cap;
+        targets.clear();
+    }
+    o.targets = std::move(targets);
+    return o;
+}
+
+bool in_namespace(const extract::FileFacts& facts, std::uint32_t def) {
+    const auto parent = facts.defs.parent[def];
+    return facts.language == "cpp" && parent != extract::kNone &&
+           facts.defs.kind[parent] == DefKind::module;
+}
+
+std::uint32_t seen_in(const extract::FileFacts& facts, std::uint32_t def) {
+    const auto parent = facts.defs.parent[def];
+    const bool constructor =
+        facts.defs.kind[def] == DefKind::enum_member &&
+        (facts.language == "haskell" || facts.language == "ocaml" || facts.language == "elm");
+    return constructor && parent != extract::kNone ? facts.defs.parent[parent] : parent;
+}
+
+bool accepts(RefContext context, DefKind kind) noexcept {
+    switch (context) {
+    case RefContext::call:
+        // An interface has nothing to call.
+        return extract::callable(kind) || kind == DefKind::macro ||
+               (extract::names_type(kind) && kind != DefKind::interface);
+    case RefContext::instantiate:
+        return extract::names_type(kind); // Java's `new Listener() { ... }`: an interface
+    case RefContext::type:
+    case RefContext::inherit:
+        return extract::owns_members(kind);
+    case RefContext::decorate: // Java's `@Override` names an annotation interface
+        return kind == DefKind::function || extract::names_type(kind);
+    case RefContext::constant:
+        return extract::owns_members(kind) || kind == DefKind::constant;
+    case RefContext::write:
+        return extract::holds_value(kind) && kind != DefKind::enum_member;
+    case RefContext::read:
+        return kind != DefKind::section && kind != DefKind::macro && kind != DefKind::route;
+    case RefContext::macro:
+        return kind == DefKind::macro;
+    case RefContext::import:
+        break;
+    }
+    return false;
+}
+
+bool may_hold_function(DefKind kind) noexcept {
+    return extract::holds_value(kind) && kind != DefKind::enum_member;
+}
+
+bool cpp_accepts(RefContext context, DefKind kind) noexcept {
+    return kind != DefKind::macro &&
+           (accepts(context, kind) || (context == RefContext::call && may_hold_function(kind)));
+}
+
+bool holds_functions(std::string_view language) noexcept {
+    constexpr std::array languages{
+        std::string_view{"python"}, std::string_view{"go"},     std::string_view{"javascript"},
+        std::string_view{"lua"},    std::string_view{"swift"},  std::string_view{"typescript"},
+        std::string_view{"tsx"},    std::string_view{"kotlin"}, std::string_view{"csharp"}};
+    return std::ranges::find(languages, language) != languages.end();
+}
+
+bool names_constants_whole(std::string_view language) noexcept {
+    return language == "java" || language == "php" || holds_functions(language);
+}
+
+} // namespace ulsp::analysis::resolve

@@ -184,7 +184,7 @@ TEST(PluginLanguages, AFileArrivingWhereACallbackPointedReResolvesTheImport) {
 TEST(PluginLanguages, ACallbackOverrunningItsBudgetResolvesNothing) {
     const plugin::Plugin spin = ulsp::test::from_files(
         {{"plugin.lua", "return {\n"
-                        "  name = \"spin\", version = \"0.1.0\", engine = \">=0.0\",\n"
+                        "  name = \"spin\", version = \"0.1.0\", engine = \">=1.0\",\n"
                         "  languages = { { id = \"spin\", extensions = { \".spin\" } } },\n"
                         "  grammar = { official = \"lua\" },\n"
                         "  queries = { facts = \"queries/facts.scm\" },\n"

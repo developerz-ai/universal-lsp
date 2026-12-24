@@ -7,7 +7,7 @@
 return {
   name = "go",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Go 1.22 (net/http, Gin, Echo, Chi)",
 
   languages = {
@@ -27,33 +27,11 @@ return {
 
   extraction = { name_visibility = "capitalized_is_public" },
 
-  scopes = {
-    scopes = {
-      "source_file", "function_declaration", "method_declaration", "func_literal", "block",
-      "for_statement", "if_statement", "expression_switch_statement", "type_switch_statement",
-    },
-    definitions = {
-      { node = "function_declaration", kind = "function" },
-      { node = "method_declaration", kind = "method" },
-      { node = "type_alias", kind = "type_alias" },
-      { node = "const_spec", kind = "constant" },
-      { node = "field_declaration", kind = "field" },
-    },
-    references = { "identifier", "type_identifier", "field_identifier", "package_identifier" },
-  },
-
-  imports = { nodes = { "import_spec" } },
-
   receivers = {
     constructions = { "literal", "any_case_literal" },
     declarations = "name_type",
     directory_package = true,
     unseen_names = "module",
-  },
-
-  test_markers = {
-    files = { "**/*_test.go" },
-    function_prefixes = { "Test", "Benchmark", "Fuzz", "Example" },
   },
 
   entrypoints = {
@@ -73,10 +51,6 @@ return {
       { label = "test", body = "func Test${1:Name}(t *testing.T) {\n\t$0\n}" },
       { label = "main", body = "package main\n\nfunc main() {\n\t$0\n}" },
     },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "os.Getenv", "os.LookupEnv" } },
   },
 
   -- Tier 3: declared types of variables, parameters, results and struct
@@ -106,6 +80,9 @@ return {
       -- A type's name: the type in an annotation, the type itself in `Store{}`.
       { node = "type_identifier", role = "identifier" },
       { node = "type_identifier", role = "annotation", form = "named" },
+      -- `store.Finder`: another package's, found through the import.
+      { node = "qualified_type", role = "identifier" },
+      { node = "qualified_type", role = "annotation", form = "named" },
       { node = "pointer_type", role = "annotation", form = "wrapper" },
       { node = "parenthesized_type", role = "annotation", form = "wrapper" },
       { node = "slice_type", role = "annotation", form = "array" },

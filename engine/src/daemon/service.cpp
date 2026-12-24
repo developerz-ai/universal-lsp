@@ -2,15 +2,16 @@
 
 #include "daemon/spawn.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/shell_word.hpp"
+#include "engine/core/units.hpp"
 #include "engine/daemon/protocol.hpp"
-#include "engine/session/memory_budget.hpp"
 #include "service_templates.inc" // generated from packaging/ (engine/CMakeLists.txt)
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <fstream>
 #include <optional>
-#include <ostream>
 #include <sstream>
 #include <system_error>
 #include <utility>
@@ -30,7 +31,7 @@ constexpr std::string_view enable_systemd =
 constexpr std::string_view disable_systemd = "systemctl --user disable --now ulsp.socket";
 
 /// "4G", "768M", "64K", else bytes: what systemd and humans both read.
-std::string size_text(std::uint64_t bytes) {
+std::string unit_size(std::uint64_t bytes) {
     constexpr std::array<std::pair<std::uint64_t, char>, 3> units{
         {{std::uint64_t{1} << 30, 'G'}, {std::uint64_t{1} << 20, 'M'}, {1024, 'K'}}};
     for (const auto& [unit, suffix] : units) {
@@ -103,11 +104,15 @@ void write_file(const fs::path& file, const std::string& contents) {
     fs::rename(temp, file);
 }
 
-bool enabled(const ServiceTarget& target) {
+/// Whether a connection starts the daemon. nullopt under launchd: only launchd knows what
+/// is loaded, and asking it is starting a process (ADR 0003).
+std::optional<bool> enabled(const ServiceTarget& target) {
+    if (target.manager != ServiceManager::systemd) {
+        return std::nullopt;
+    }
     std::error_code ec;
-    return target.manager == ServiceManager::systemd &&
-           fs::exists(
-               fs::symlink_status(target.unit_dir / "sockets.target.wants" / "ulsp.socket", ec));
+    return fs::exists(
+        fs::symlink_status(target.unit_dir / "sockets.target.wants" / "ulsp.socket", ec));
 }
 
 /// launchd's per-user domain, `gui/<uid>`. Only a launchd target asks, and
@@ -121,18 +126,22 @@ std::string launchd_user_domain() {
 #endif
 }
 
-void print_next_step(const ServiceTarget& target, std::ostream& out) {
-    out << "ulsp starts no other process: run this yourself to enable it:\n  ";
-    if (target.manager == ServiceManager::launchd) {
-        out << "launchctl bootstrap " << launchd_user_domain() << ' '
-            << (target.unit_dir / "ai.developerz.ulsp.plist").string() << '\n';
-        return;
-    }
-    out << enable_systemd << '\n';
-    if (!target.manager_running) {
-        out << "(no systemd user manager detected here: until one runs, the shim keeps "
-               "spawning the daemon on demand)\n";
-    }
+/// The command that enables what install wrote: the user's to run, never ours.
+std::string enable_command(const ServiceTarget& target) {
+    return target.manager == ServiceManager::launchd
+               ? "launchctl bootstrap " + launchd_user_domain() + " " +
+                     core::shell_word((target.unit_dir / "ai.developerz.ulsp.plist").string())
+               : std::string(enable_systemd);
+}
+
+/// One row of `data.files`: a unit and what became of it, as one word.
+rpc::MutVal file_json(cli::Output& out, const fs::path& path, std::string_view state) {
+    std::string word(state);
+    std::ranges::replace(word, ' ', '_');
+    const auto item = out.doc.object();
+    out.doc.set(item, "path", out.doc.path(path));
+    out.doc.set(item, "state", out.doc.string(word));
+    return item;
 }
 
 } // namespace
@@ -167,9 +176,9 @@ std::string fill_placeholders(std::string_view text,
 std::vector<ServiceFile> service_files(const ServiceTarget& target) {
     const std::uint64_t high = target.memory_high;
     std::map<std::string, std::string> values{
-        {"MEMORY_HIGH", size_text(high)},
-        {"MEMORY_MAX", size_text(high + high / 2)},
-        {"MEMORY_BUDGET", size_text(high / 2)},
+        {"MEMORY_HIGH", unit_size(high)},
+        {"MEMORY_MAX", unit_size(high + high / 2)},
+        {"MEMORY_BUDGET", unit_size(high / 2)},
     };
     if (target.manager == ServiceManager::launchd) {
         values["EXECUTABLE"] = xml_text(target.executable.string());
@@ -218,46 +227,71 @@ ServiceTarget service_target_from_environment(std::uint64_t memory_high) {
 #endif
 }
 
-int install_service(const ServiceTarget& target, bool dry_run, std::ostream& out) {
+cli::Answer install_service(const ServiceTarget& target, bool dry_run, cli::Output& out) {
+    cli::Answer answer;
+    const auto files = out.doc.array();
     for (const auto& file : service_files(target)) {
         const auto existing = read_file(file.path);
-        if (dry_run) {
-            out << "would write " << file.path.string() << ":\n" << file.contents << '\n';
-        } else if (existing == file.contents) {
-            out << "unchanged " << file.path.string() << '\n';
-        } else {
+        const std::string_view state = existing == file.contents ? "unchanged"
+                                       : dry_run                 ? "would write"
+                                       : existing                ? "updated"
+                                                                 : "wrote";
+        if (!dry_run && existing != file.contents) {
             write_file(file.path, file.contents);
-            out << (existing ? "updated " : "wrote ") << file.path.string() << '\n';
         }
+        answer.text += std::string(state) + " " + file.path.string() +
+                       (dry_run ? ":\n" + file.contents + "\n" : "\n");
+        const auto item = file_json(out, file.path, state);
+        out.doc.set(item, "contents", out.doc.string(file.contents));
+        out.doc.push(files, item);
     }
-    print_next_step(target, out);
-    return 0;
+    out.doc.set(out.data, "dry_run", out.doc.boolean(dry_run));
+    out.doc.set(out.data, "files", files);
+    answer.next.push_back(enable_command(target));
+    answer.summary = "enable the units with: " + answer.next.back();
+    answer.text += "ulsp starts no other process: run this yourself to enable it:\n  " +
+                   answer.next.back() + "\n";
+    if (!target.manager_running) {
+        answer.text += "(no systemd user manager detected here: until one runs, the shim keeps "
+                       "spawning the daemon on demand)\n";
+    }
+    return answer;
 }
 
-int uninstall_service(const ServiceTarget& target, bool dry_run, std::ostream& out) {
-    if (enabled(target)) {
-        out << "ulsp.socket is enabled: run `" << disable_systemd
-            << "` first, then uninstall again\n";
-        return 1;
+cli::Answer uninstall_service(const ServiceTarget& target, bool dry_run, cli::Output& out) {
+    cli::Answer answer;
+    const auto files = out.doc.array();
+    out.doc.set(out.data, "dry_run", out.doc.boolean(dry_run));
+    out.doc.set(out.data, "files", files);
+    if (enabled(target).value_or(false)) {
+        answer.exit = cli::Exit::verdict_false;
+        answer.next.emplace_back(disable_systemd);
+        answer.summary = "ulsp.socket is enabled: run `" + std::string(disable_systemd) +
+                         "` first, then uninstall again";
+        return answer;
     }
     if (target.manager == ServiceManager::launchd) {
-        out << "if loaded, first run: launchctl bootout " << launchd_user_domain()
-            << "/ai.developerz.ulsp\n";
+        answer.text = "if loaded, first run: launchctl bootout " + launchd_user_domain() +
+                      "/ai.developerz.ulsp\n";
     }
-    bool any = false;
+    const std::string_view state = dry_run ? "would remove" : "removed";
+    std::size_t gone = 0;
     for (const auto& file : service_files(target)) {
         std::error_code ec;
         if (!fs::exists(fs::symlink_status(file.path, ec))) {
             continue;
         }
-        any = true;
-        out << (dry_run ? "would remove " : "removed ") << file.path.string() << '\n';
+        ++gone;
+        answer.text += std::string(state) + " " + file.path.string() + "\n";
+        out.doc.push(files, file_json(out, file.path, state));
         if (!dry_run) {
             fs::remove(file.path);
         }
     }
-    if (!any) {
-        out << "not installed in " << target.unit_dir.string() << '\n';
+    answer.summary = gone == 0 ? "not installed in " + target.unit_dir.string()
+                               : std::string(state) + " " + std::to_string(gone) + " units";
+    if (gone == 0) {
+        answer.text += answer.summary + "\n";
     }
     // The directories install created, while nothing else lives in them.
     for (fs::path dir = target.unit_dir;
@@ -269,65 +303,67 @@ int uninstall_service(const ServiceTarget& target, bool dry_run, std::ostream& o
         }
         fs::remove(dir);
     }
-    return 0;
+    return answer;
 }
 
-int service_status(const ServiceTarget& target, std::ostream& out) {
+cli::Answer service_status(const ServiceTarget& target, cli::Output& out) {
+    cli::Answer answer;
+    auto& doc = out.doc;
     bool installed = true;
+    const auto files = doc.array();
     for (const auto& file : service_files(target)) {
         const auto existing = read_file(file.path);
         installed = installed && existing.has_value();
-        out << file.path.string() << ": "
-            << (!existing                    ? "not installed"
-                : *existing == file.contents ? "installed"
-                                             : "installed, differs from this binary's (run "
-                                               "`ulsp service install` to update)")
-            << '\n';
+        const std::string_view state = !existing                    ? "not installed"
+                                       : *existing == file.contents ? "installed"
+                                                                    : "differs";
+        answer.text += file.path.string() + ": " +
+                       (state == "differs" ? "installed, differs from this binary's (run "
+                                             "`ulsp service install` to update)"
+                                           : std::string(state)) +
+                       "\n";
+        doc.push(files, file_json(out, file.path, state));
     }
-    if (target.manager == ServiceManager::systemd) {
-        out << "enabled: " << (enabled(target) ? "yes" : "no") << '\n';
-        out << "systemd user manager: " << (target.manager_running ? "running" : "not detected")
-            << '\n';
+    if (const auto on = enabled(target)) {
+        answer.text +=
+            std::string("enabled: ") + (*on ? "yes" : "no") +
+            "\nsystemd user manager: " + (target.manager_running ? "running" : "not detected") +
+            "\n";
+        doc.set(out.data, "enabled", doc.boolean(*on));
+    } else {
+        answer.text +=
+            "loaded: ask `launchctl print " + launchd_user_domain() + "/ai.developerz.ulsp`\n";
     }
     std::error_code ec;
     const bool present = fs::is_socket(target.socket, ec);
-    out << "socket: " << (present ? "present at " : "nothing at ") << target.socket.string()
-        << (present ? "" : " (the shim spawns the daemon on demand)") << '\n';
-    return installed ? 0 : 1;
+    answer.text += std::string("socket: ") + (present ? "present at " : "nothing at ") +
+                   target.socket.string() +
+                   (present ? "" : " (the shim spawns the daemon on demand)") + "\n";
+    doc.set(out.data, "manager",
+            doc.string(target.manager == ServiceManager::systemd ? "systemd" : "launchd"));
+    doc.set(out.data, "manager_running", doc.boolean(target.manager_running));
+    doc.set(out.data, "installed", doc.boolean(installed));
+    doc.set(out.data, "files", files);
+    doc.set(out.data, "socket", doc.path(target.socket));
+    doc.set(out.data, "socket_present", doc.boolean(present));
+    answer.summary = installed ? "the units are installed" : "the units are not installed";
+    if (!installed) {
+        answer.exit = cli::Exit::verdict_false;
+        answer.next.emplace_back("ulsp service install");
+    }
+    return answer;
 }
 
-int run_service_command(std::span<const std::string_view> args, std::ostream& out) {
-    constexpr std::string_view usage =
-        "usage: ulsp service install|uninstall|status [--dry-run] [--memory-high <size>]\n";
-    if (args.empty()) {
-        out << usage;
-        return 2;
-    }
-    const std::string_view command = args[0];
-    bool dry_run = false;
-    std::uint64_t memory_high = ServiceTarget{}.memory_high;
-    for (std::size_t i = 1; i < args.size(); ++i) {
-        if (args[i] == "--dry-run" && command != "status") {
-            dry_run = true;
-        } else if (args[i] == "--memory-high" && i + 1 < args.size() && command == "install") {
-            memory_high = session::parse_memory_budget(args[++i]);
-        } else {
-            out << "ulsp service: unexpected '" << args[i] << "'\n" << usage;
-            return 2;
-        }
-    }
+cli::Answer run_service(const cli::Parsed& parsed, cli::Output& out) {
+    const std::string_view verb = parsed.command->sub;
+    const std::uint64_t memory_high =
+        verb == "install" ? core::parse_size(parsed.text("--memory-high"), "--memory-high")
+                          : ServiceTarget{}.memory_high;
     const ServiceTarget target = service_target_from_environment(memory_high);
-    if (command == "install") {
-        return install_service(target, dry_run, out);
-    }
-    if (command == "uninstall") {
-        return uninstall_service(target, dry_run, out);
-    }
-    if (command == "status") {
-        return service_status(target, out);
-    }
-    out << usage;
-    return 2;
+    const bool dry_run = parsed.has("--dry-run");
+    return verb == "install"     ? install_service(target, dry_run, out)
+           : verb == "uninstall" ? uninstall_service(target, dry_run, out)
+                                 : service_status(target, out);
 }
 
 } // namespace ulsp::daemon

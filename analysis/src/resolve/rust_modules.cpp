@@ -32,13 +32,20 @@ void RustTrace::add(const RustTrace& other) {
 }
 
 RustPaths::RustPaths(Workspace& ws)
-    : ws_(ws), layout_(ws.files, [this](FileId root, std::span<const std::string> path) {
-          return declares_file({root, {}}, path);
-      }) {}
+    : ws_(ws), layout_(
+                   ws.files, ws.cargo,
+                   [this](FileId root, std::span<const std::string> path) {
+                       Passed refused;
+                       return declares_file({root, {}}, path, refused);
+                   },
+                   [this](FileId file) { return elsewhere(file); }) {}
 
-bool RustPaths::declares_file(const RustSpace& space, std::span<const std::string> path) {
-    if (path.empty()) {
-        return false; // an inline module of the name: the file is a stray one
+bool RustPaths::declares_file(const RustSpace& space, std::span<const std::string> path,
+                              Passed& refused) {
+    // No path left: an inline module of the name, the file is a stray one. And the first
+    // module that does ends the walk: one asked before does not.
+    if (path.empty() || !refused.emplace(space, path.size()).second) {
+        return false;
     }
     const auto& record = ws_.records[space.file];
     const auto sid = ws_.strings.find(rust_joined(space.inner, path.front()));
@@ -46,35 +53,51 @@ bool RustPaths::declares_file(const RustSpace& space, std::span<const std::strin
         return false;
     }
     // `#[cfg]` may keep `mod a {}` and `mod a;` both: the file is the module of the
-    // build that declares it, whichever row comes first.
+    // build that declares it, whichever row comes first. A `#[path]` names another file
+    // than the one that lies there (elsewhere()).
     bool inline_module = false;
     bool file_module = false;
     for (const auto row : record.rust_qualified.find(*sid)) {
         ++ws_.candidates_examined;
         if (record.surface().defs.kind[row] == DefKind::module) {
-            (rust_out_of_line(record, row) ? file_module : inline_module) = true;
+            const bool out = rust_out_of_line(record, row);
+            file_module = file_module || (out && !record.rust_relocated(row));
+            inline_module = inline_module || !out;
         }
     }
-    if (file_module && path.size() == 1 && module_file(space, path.front())) {
-        return true; // `mod lib;`: the file is that module, unless a `#[path]` moves it
-    }
-    if (inline_module &&
-        declares_file({space.file, rust_joined(space.inner, path.front())}, path.subspan(1))) {
+    if (inline_module && declares_file({space.file, rust_joined(space.inner, path.front())},
+                                       path.subspan(1), refused)) {
         return true;
     }
-    const auto file = file_module ? module_file(space, path.front()) : std::nullopt;
-    return file && declares_file({*file, {}}, path.subspan(1));
+    const auto file = file_module ? layout_.child(space, path.front()) : std::nullopt;
+    if (!file) {
+        return false;
+    }
+    const auto files = module_files(space, path.front());
+    return std::ranges::find(files, *file) != files.end() &&
+           (path.size() == 1 || declares_file({*file, {}}, path.subspan(1), refused));
 }
 
 std::vector<RustSpace> RustPaths::modules_at(const RustSpace& space,
                                              std::span<const std::string> path) {
+    Passed passed;
+    std::vector<RustSpace> out;
+    modules_at(space, path, passed, out);
+    return out;
+}
+
+void RustPaths::modules_at(const RustSpace& space, std::span<const std::string> path,
+                           Passed& passed, std::vector<RustSpace>& out) {
+    if (!passed.emplace(space, path.size()).second) {
+        return;
+    }
     if (path.empty()) {
-        return {space};
+        out.push_back(space);
+        return;
     }
     const auto& record = ws_.records[space.file];
     const auto inner = rust_joined(space.inner, path.front());
     const auto sid = ws_.strings.find(inner);
-    std::vector<RustSpace> out;
     bool inline_module = false;
     bool file_module = false;
     for (const auto row :
@@ -85,14 +108,12 @@ std::vector<RustSpace> RustPaths::modules_at(const RustSpace& space,
         }
     }
     if (inline_module) {
-        out = modules_at({space.file, inner}, path.subspan(1));
+        modules_at({space.file, inner}, path.subspan(1), passed, out);
     }
-    if (const auto file = file_module ? module_file(space, path.front()) : std::nullopt) {
-        for (auto& module : modules_at({*file, {}}, path.subspan(1))) {
-            out.push_back(std::move(module));
-        }
+    for (const auto file :
+         file_module ? module_files(space, path.front()) : std::vector<FileId>{}) {
+        modules_at({file, {}}, path.subspan(1), passed, out);
     }
-    return out;
 }
 
 std::string rust_uses_of(std::string_view path) {
@@ -101,6 +122,7 @@ std::string rust_uses_of(std::string_view path) {
 
 void RustPaths::clear() {
     layout_.clear();
+    elsewhere_.reset();
     uses_.clear();
     answers_.clear();
 }
@@ -112,6 +134,23 @@ const RustUses& RustPaths::uses(FileId file) {
         ws_.candidates_examined += held->all.size();
     }
     return *held;
+}
+
+bool RustPaths::sees_private(const RustSpace& from, SymRef item, bool internal) {
+    if (internal) {
+        return layout_.same_crate(from.file, item.file) != RustSees::no;
+    }
+    const auto& defs = ws_.records[item.file].surface().defs;
+    auto module = item.def;
+    while (module != extract::kNone && defs.kind[module] != DefKind::module) {
+        module = defs.parent[module];
+    }
+    const auto& facts = ws_.records[item.file].surface();
+    return layout_.inside(from,
+                          {item.file, module == extract::kNone
+                                          ? std::string{}
+                                          : std::string(facts.str(defs.qualified_name[module]))}) !=
+           RustSees::no;
 }
 
 bool RustPaths::undeclared(const RustSpace& in, std::string_view name) {
@@ -132,42 +171,6 @@ std::optional<std::uint32_t> RustPaths::module_row(const RustSpace& in,
         }
     }
     return std::nullopt;
-}
-
-std::optional<FileId> RustPaths::module_file(const RustSpace& in, std::string_view name) {
-    const auto& record = ws_.records[in.file];
-    // `#[path = "a.rs"]` is read from the directory of a mod-rs file, or of the
-    // inline module around it: there it names the layout's file.
-    const auto path = ws_.files.path(in.file);
-    const bool mod_rs = layout_.is_root(in.file) || paths::basename(path) == "mod.rs";
-    // Every declaration of `module` takes its file elsewhere: one that does not
-    // (another `#[cfg]`'s) keeps the layout's file an answer.
-    const auto relocated = [&](std::string_view module) {
-        const auto sid = ws_.strings.find(module);
-        bool moved = false;
-        for (const auto row :
-             sid ? record.rust_qualified.find(*sid) : std::span<const std::uint32_t>{}) {
-            ++ws_.candidates_examined;
-            if (record.surface().defs.kind[row] != DefKind::module) {
-                continue;
-            }
-            const bool here =
-                record.rust_beside(row) && (mod_rs || module.find("::") != std::string_view::npos);
-            if (record.rust_relocated(row) && !here) {
-                moved = true;
-            } else if (rust_out_of_line(record, row)) {
-                return false;
-            }
-        }
-        return moved;
-    };
-    const auto own = rust_joined(in.inner, name);
-    for (auto cut = own.find("::"); cut != std::string::npos; cut = own.find("::", cut + 2)) {
-        if (relocated(std::string_view(own).substr(0, cut))) {
-            return std::nullopt;
-        }
-    }
-    return relocated(own) ? std::nullopt : layout_.child(in, name);
 }
 
 bool RustPaths::declares(const RustSpace& in, std::string_view name) const {

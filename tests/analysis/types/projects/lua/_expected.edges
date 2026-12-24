@@ -1,6 +1,12 @@
 account.lua -calls[resolved]-> account.lua:Account.deposit
 account.lua -calls[resolved]-> account.lua:Account.new
+account.lua -reads[resolved]-> account.lua:Account
+account.lua:Account.deposit -reads[resolved]-> account.lua:Account
+account.lua:Account.new -reads[resolved]-> account.lua:Account
 wallet.lua -calls[resolved]-> wallet.lua:Wallet.deposit
 wallet.lua -calls[resolved]-> wallet.lua:Wallet.new
 wallet.lua -calls_candidate[heuristic of 2]-> account.lua:Account.deposit
 wallet.lua -calls_candidate[heuristic of 2]-> wallet.lua:Wallet.deposit
+wallet.lua -reads[resolved]-> wallet.lua:Wallet
+wallet.lua:Wallet.deposit -reads[resolved]-> wallet.lua:Wallet
+wallet.lua:Wallet.new -reads[resolved]-> wallet.lua:Wallet

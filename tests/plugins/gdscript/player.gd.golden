@@ -21,9 +21,9 @@ L48 func max_health
 language gdscript
 def class Player @1:1-1:18 name@1:12-1:18 sig="class_name Player"
 def field died @4:1-4:19 name@4:8-4:12 sig="signal died(score)"
-def type State @6:1-6:29 name@6:6-6:11 sig="enum State"
-  def constant State.IDLE @6:14-6:18 name@6:14-6:18 sig="IDLE"
-  def constant State.RUNNING @6:20-6:27 name@6:20-6:27 sig="RUNNING"
+def enum State @6:1-6:29 name@6:6-6:11 sig="enum State"
+  def enum_member State.IDLE @6:14-6:18 name@6:14-6:18 sig="IDLE"
+  def enum_member State.RUNNING @6:20-6:27 name@6:20-6:27 sig="RUNNING"
 def constant SPEED @8:1-8:21 name@8:7-8:12 sig="const SPEED := 220.0"
 def constant Bullet @9:1-9:50 name@9:7-9:13 sig="const Bullet = preload(\"res://weapons/bullet.gd\")"
 def field health @11:1-11:28 name@11:13-11:19 sig="@export var health: int = 3"

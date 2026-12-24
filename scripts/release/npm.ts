@@ -5,7 +5,7 @@
  *   <out>/ulsp/                   @developerz.ai/ulsp, from packages/npm/ulsp, version stamped
  *   <out>/ulsp-<platform>/        @developerz.ai/ulsp-<platform>: package.json + bin/ulsp[.exe]
  *
- * The meta package lists every platform package as an optional dependency at
+ * The meta package carries the README npmjs.com shows. It lists every platform package as an optional dependency at
  * the same version; npm installs only the one whose `os` and `cpu` match, and the
  * meta package's launcher (packages/npm/ulsp/bin/ulsp) runs it. Each binary is
  * taken from the release tarball, so npm ships exactly the bytes SHA256SUMS
@@ -114,6 +114,7 @@ export async function buildNpmPackages(input: NpmInput): Promise<string[]> {
   mkdirSync(join(metaOut, 'bin'), { recursive: true });
   cpSync(join(metaSrc, 'bin', 'ulsp'), join(metaOut, 'bin', 'ulsp'));
   chmodSync(join(metaOut, 'bin', 'ulsp'), 0o755);
+  cpSync(join(metaSrc, 'README.md'), join(metaOut, 'README.md'));
   cpSync(join(root, 'LICENSE'), join(metaOut, 'LICENSE'));
   meta.version = input.version;
   for (const name of listed) meta.optionalDependencies[name] = input.version;

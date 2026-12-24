@@ -5,12 +5,15 @@ import { type Baseline, baselineEntry, gate, improvements } from './scip-score.t
 
 /** The gate's own fixtures: a whole-describe move out of scip.test.ts (SRP). */
 const whole = { omitted: [], extra: [] };
-const edges = (raw: number, adjusted = raw): EdgeScores => {
+/** Of 1000 certain edges; `said`, C++ alone: how many SCIP has an opinion on, and confirms. */
+const edges = (raw: number, adjusted = raw, said?: [number, number]): EdgeScores => {
   const of = (precision: number) => ({ judged: 1000, right: precision * 1000, precision });
   return {
     certain: {
       raw: of(raw),
       adjusted: of(adjusted),
+      outsideMacros: of(raw),
+      opinion: said ? { judged: said[0], right: said[1], precision: said[1] / said[0] } : null,
       adjustments: {
         constructor: 0,
         module_function: 0,
@@ -21,6 +24,8 @@ const edges = (raw: number, adjusted = raw): EdgeScores => {
         impl: 0,
       },
       unseen: 0,
+      macroBody: 0,
+      macroConfirmed: 0,
       silent: 0,
       noAnswer: 0,
       unjudged: 0,
@@ -34,6 +39,8 @@ const at = (r: number, p: number, sampled = 5) => ({
   definitionsByKind: {},
   definitions: { truth: 1, answered: 1, matched: 1, recall: r, precision: p },
   references: { truth: sampled, answered: 1, matched: 1, recall: r, precision: p },
+  byPlace: 0,
+  atName: null,
 });
 
 describe('gate', () => {
@@ -87,6 +94,62 @@ describe('gate', () => {
     expect(run([0.86, 0.893], [0.88, 0.893])).toEqual([expect.stringContaining('certain.raw')]);
     // Half a point of drift is inside the tolerance, but not below a target already met.
     expect(run([0.94, 0.949], [0.94, 0.953])).toEqual([expect.stringContaining('0.95 target')]);
+  });
+
+  describe('C++, of whose certain edges SCIP leaves many without an opinion', () => {
+    const base = { recall: 0.8, precision: 0.9 };
+    const row = { refs: 5, definitions: base, references: base };
+    const cxx = { ...row, certain: { raw: 0.9, adjusted: 0.955, noOpinion: 0.08 } };
+    const run = (said: [number, number], adjusted = 0.955) =>
+      gate(at(0.8, 0.9), edges(0.9, adjusted, said), whole, cxx);
+
+    it('is held to 0.99 of those it has one on, not to 0.95 of all', () => {
+      expect(run([1000, 990])).toEqual([]);
+      expect(run([1000, 990], 0.947)).toEqual([]); // under 0.95, within a point of its pin
+      expect(run([1000, 990], 0.94)).toEqual([expect.stringContaining('certain.adjusted')]);
+      expect(run([1000, 989])).toEqual([expect.stringContaining('under the 0.99 floor')]);
+    });
+
+    it('may not grow the share without one by more than a point', () => {
+      expect(run([911, 911])).toEqual([]);
+      // Edges wrong where SCIP is silent contradict nothing: more silence is all there is.
+      expect(run([900, 900])).toEqual([expect.stringContaining('certain.noOpinion 0.100')]);
+      const unpinned = { ...row, certain: { raw: 0.9, adjusted: 0.9 } };
+      expect(gate(at(0.8, 0.9), edges(0.9, 0.9, [920, 920]), whole, unpinned)).toEqual([
+        expect.stringContaining('certain.noOpinion has no baseline: record 0.08'),
+      ]);
+    });
+
+    it('is held at the name itself too, where the uses of macros cannot outvote a miss', () => {
+      const named = (recall: number, precision: number) => ({
+        ...at(0.8, 0.9),
+        atName: { truth: 5, answered: 5, matched: 4, recall, precision },
+      });
+      const all = edges(0.9, 0.955, [1000, 990]);
+      const pinned = { ...cxx, atName: { recall: 0.81, precision: 0.82 } };
+      expect(gate(named(0.805, 0.815), all, whole, pinned)).toEqual([]);
+      expect(gate(named(0.79, 0.8), all, whole, pinned)).toEqual([
+        expect.stringContaining('atName.recall'),
+        expect.stringContaining('atName.precision'),
+      ]);
+      expect(gate(named(0.9, 0.9), all, whole, cxx)).toEqual([
+        expect.stringContaining('atName has no baseline'),
+      ]);
+      expect(baselineEntry(named(0.8142, 0.8164), all, whole).atName).toEqual({
+        recall: 0.814,
+        precision: 0.816,
+      });
+    });
+
+    it('leaves every other row under 0.95, whatever its baseline says', () => {
+      const failed = gate(at(0.8, 0.9), edges(0.9, 0.949), whole, cxx);
+      expect(failed).toEqual([expect.stringContaining('0.95 target')]);
+    });
+
+    it('records that share', () => {
+      const entry = baselineEntry(at(0.8, 0.9), edges(0.9, 0.9, [918, 918]), whole);
+      expect(entry.certain).toEqual({ raw: 0.9, adjusted: 0.9, noOpinion: 0.082 });
+    });
   });
 
   it('prints the entry to record, rounded down, with the coverage only when it is partial', () => {

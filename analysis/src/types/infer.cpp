@@ -4,6 +4,7 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <tuple>
 
 namespace ulsp::analysis::types {
 namespace {

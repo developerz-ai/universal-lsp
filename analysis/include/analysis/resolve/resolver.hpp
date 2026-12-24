@@ -10,10 +10,12 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/core/error.hpp"
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -38,12 +40,13 @@ public:
     Resolver(Resolver&&) = delete;
     Resolver& operator=(Resolver&&) = delete;
 
-    /// tsconfig.json, package.json, go.mod, compile_commands.json, composer.json,
-    /// and C#'s .csproj, Directory.Build.props and .targets, read as data. Every file
-    /// re-resolves on the next resolve(). A document that does not parse fails with
-    /// ConfigError and is dropped — but for C#'s: one is kept as a document of unknown
-    /// content (its projects compile any file perhaps, so what it decides answers
-    /// `maybe`), since dropping it would answer as if the project did not exist.
+    /// tsconfig.json, package.json, go.mod, compile_commands.json, composer.json, Rust's
+    /// Cargo.toml, and C#'s .csproj, Directory.Build.props and .targets, read as data.
+    /// Every file re-resolves on the next resolve(), unless a Cargo.toml changed nothing
+    /// that is read of it (false). A document that does not parse fails with ConfigError
+    /// and is dropped, but for C#'s and Rust's: one is kept as a document of unknown
+    /// content, whose projects compile any file perhaps and whose packages name no crate
+    /// for certain, since dropping it would answer as if it did not exist.
     core::Result<bool> set_config(std::string_view path, std::string_view content);
     void remove_config(std::string_view path);
     static bool is_config(std::string_view path) noexcept;
@@ -76,8 +79,15 @@ public:
 
     using EdgeSink = std::function<void(FileId, std::span<const ResolvedEdge>)>;
     /// Re-resolves every dirty file, in FileId order, handing each its full
-    /// edge list. Edges point at (file, def) of the current facts.
-    void resolve(const EdgeSink& sink);
+    /// edge list. Edges point at (file, def) of the current facts. A file's imports may take
+    /// `per_file` of processor time, and then its references: thousands of definitions of
+    /// one name, each used thousands of times, are millions of pairs, and the files after it
+    /// wait. Through imports not all read by then, none of its references is looked up.
+    void resolve(const EdgeSink& sink, std::chrono::milliseconds per_file = parse::kMaxFileTime);
+
+    /// The files the last resolve() stopped at that limit. The references it did not reach
+    /// have no edge and count as over the cap (ResolveStats::over_cap).
+    std::span<const FileId> cut_short() const noexcept { return cut_short_; }
 
     /// Files (re-)resolved so far: the incremental-cost counter, O(1).
     std::uint64_t files_resolved() const noexcept { return files_resolved_; }
@@ -93,18 +103,22 @@ public:
     /// The file's surface (FactsSource): `refs` and `literals` may be empty.
     /// Throws InvariantError for a dead file.
     const extract::FileFacts& surface(FileId file) const;
-    std::span<const ResolvedEdge> edges(FileId file) const;
+    std::vector<ResolvedEdge> edges(FileId file) const;
     std::span<const KeywordTarget> keyword_targets(FileId file) const;
 
 private:
-    /// A file's imports, resolved and indexed; returns their spec stems.
-    std::vector<std::string> resolve_imports(FileId file);
-    void resolve_file(FileId file, std::vector<std::string> stems);
+    /// A file's imports, resolved and indexed; returns their spec stems. Past `limit` the
+    /// file is one of cut_short_.
+    std::vector<std::string> resolve_imports(FileId file, std::chrono::milliseconds limit);
+    void resolve_file(FileId file, std::vector<std::string> stems, std::chrono::milliseconds limit);
 
     std::unique_ptr<Workspace> ws_;
     std::uint64_t files_resolved_ = 0;
     bool all_dirty_ = false;
     std::vector<FileId> dirty_;
+    /// The paths of the files that are new or gone since the last resolve().
+    std::vector<std::string> came_or_went_;
+    std::vector<FileId> cut_short_;
 };
 
 } // namespace ulsp::analysis::resolve

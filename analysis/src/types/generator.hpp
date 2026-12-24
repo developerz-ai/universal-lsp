@@ -16,6 +16,7 @@
 #include "analysis/types/infer.hpp"
 #include "analysis/types/rule_index.hpp"
 #include "checks.hpp"
+#include "generator_scopes.hpp"
 #include "walk_limits.hpp"
 
 #include <cstdint>
@@ -37,67 +38,6 @@ public:
     bool run(TSNode root);
 
 private:
-    struct Binding {
-        TermId type = 0;
-        bool annotated = false;
-        std::optional<Scheme> scheme;
-        /// A declared function's arity, in Checks::functions, or kNoId.
-        std::uint32_t arity = kNoId;
-        /// A class or a constant: seen from an isolated body too.
-        bool constant = false;
-        /// Called, it may be something else of the same name: a function
-        /// beside the class (Kotlin), its companion's `invoke`.
-        bool overloaded = false;
-    };
-
-    struct Scope {
-        StringMap<Binding> names;
-        StringMap<Sym> nominals;
-        /// A type parameter: a variable, or unknown when bounded.
-        StringMap<TermId> type_params;
-        /// `type A = B`: A's type once read; unknown for a generic alias,
-        /// and while being read (`type A = A`).
-        StringMap<TermId> aliases;
-        /// Aliases declared here and not read yet: their type node, read on
-        /// first use so an alias may name one declared after it.
-        StringMap<TSNode> pending_aliases;
-        /// Python: a class hoisted unknown that binds its name last, keyed to
-        /// its statement's byte: the name is that class from the statement on.
-        StringMap<std::uint32_t> rebinds;
-        /// The local names around it are not seen from inside.
-        bool isolated = false;
-        /// A class's, holding its members' names.
-        bool members = false;
-        /// `self` is another object here: no member around it is meant.
-        bool rebound = false;
-        /// The instance of a class with a base, whose methods read its members
-        /// by name: what it inherits hides the members of a class around it.
-        TermId inherits = kNoId;
-    };
-
-    struct Fn {
-        TermId result = 0;
-        bool annotated = false;
-        bool adopt_promise = false;
-        bool ignore_returns = false;
-        /// Where it is defined: its body runs no earlier.
-        std::uint32_t defined_at = 0;
-    };
-
-    /// A name every write agrees on (values.cpp).
-    struct Slot {
-        TermId type = 0;
-        std::vector<TermId> values;
-        Provenance why;
-    };
-
-    /// The class whose body is being read (self_calls.cpp).
-    struct Body {
-        Sym klass = 0;
-        /// `self` in its instance methods; unknown in a mixin.
-        TermId self = 0;
-    };
-
     using Rows = RuleIndex::Rows;
 
     // generator.cpp: statements, declarations, functions, classes.
@@ -130,9 +70,13 @@ private:
     StringMap<std::uint32_t> assigned_names(TSNode block);
     /// `class A` has a companion that can be called (Kotlin).
     bool callable_companion(TSNode n, const NodeRule& r);
-    /// `generic`: it has type parameters, so it may be spelled like the type
-    /// the language's own arrays or promises have, and is not that one.
-    Sym declare_nominal(TSNode name, bool generic = false);
+    Sym declare_class(TSNode n, const NodeRule& r);
+    /// `at`: where it is declared. `generic`: it has type parameters, so it may be
+    /// spelled like the type the language's own arrays or promises have, and is not
+    /// that one.
+    Sym declare_nominal(std::string_view spelling, std::uint32_t at, bool generic = false);
+    /// C: `node` of `struct node`, apart from a typedef of that name (extract::kTag).
+    std::string tag_name(TSNode name) const;
     /// `inherited`: the annotation a declaration gives each of its
     /// declarators (Java `Store a, b;`), or kNoId.
     /// The value of the whole expression, with `agreeing_writes`; else unknown.
@@ -212,7 +156,9 @@ private:
     bool takes_instance(TSNode m, const NodeRule& r);
     /// A member `slot` declared with an annotation `note` and a `value`;
     /// `absent`: an object may not have it (`x?: T`).
-    void member_value(TermId slot, TSNode note, TSNode value, int depth, bool absent = false);
+    /// `said`: what its doc comment says it is, in place of a note, or kNoId.
+    void member_value(TermId slot, TSNode note, TSNode value, int depth, bool absent = false,
+                      TermId said = kNoId);
     /// `constructor(private repo: Repo)`: `repo` is a member too.
     void parameter_properties(TSNode m, const NodeRule& r, Sym klass, TermId f);
     /// A new entry in Checks::functions.
@@ -307,6 +253,9 @@ private:
     // expressions.cpp
     TermId expr(TSNode n, int depth);
     TermId annotation(TSNode n, int depth);
+    /// doc_types.cpp: what the comment above `n` says in `@tag {T}` (of `name`, with one),
+    /// or kNoId (TypeRules::doc_types).
+    TermId documented(TSNode n, std::string_view tag, int depth, std::string_view name = {});
     TermId identifier(TSNode n, const NodeRule& r);
     /// The primitive a literal is: the row its prefix picks, else the default.
     std::string_view literal(TSNode n) const;
@@ -450,6 +399,8 @@ private:
     /// The type the next function's first parameter has (a method's
     /// instance, Python `self`), or kNoId.
     TermId receiver_first_ = kNoId;
+    /// The function whose parameters are read next: its comment may type them.
+    TSNode parameters_of_{};
     /// The arity of the function `function()` generated last.
     Arity last_arity_;
     bool cancelled_ = false;

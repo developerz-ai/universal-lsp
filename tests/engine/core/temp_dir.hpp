@@ -4,6 +4,7 @@
 #define ULSP_TESTS_ENGINE_CORE_TEMP_DIR_HPP
 
 #include "engine/core/error.hpp"
+#include "engine/core/private_dir.hpp"
 
 #include <gtest/gtest.h>
 
@@ -32,10 +33,7 @@ public:
         std::random_device random;
         for (int attempt = 0; attempt < 100; ++attempt) {
             auto candidate = parent / ("ulsp_test_" + name + "_" + std::to_string(random()));
-            if (std::filesystem::create_directory(candidate)) {
-#if !defined(_WIN32)
-                std::filesystem::permissions(candidate, std::filesystem::perms::owner_all);
-#endif
+            if (claim(candidate)) {
                 path_ = std::move(candidate);
                 return;
             }
@@ -63,6 +61,21 @@ public:
     const std::filesystem::path& path() const { return path_; }
 
 private:
+    /// Makes `dir`, which only this user may read or write; false when it is there. On Windows
+    /// it would inherit the list of the temporary directory: on some machines every user may
+    /// write there, and ulsp edits no file of which that is true.
+    static bool claim(const std::filesystem::path& dir) {
+#if defined(_WIN32)
+        return !std::filesystem::exists(dir) && !core::create_private_directories(dir);
+#else
+        if (!std::filesystem::create_directory(dir)) {
+            return false;
+        }
+        std::filesystem::permissions(dir, std::filesystem::perms::owner_all);
+        return true;
+#endif
+    }
+
     std::filesystem::path path_;
 };
 

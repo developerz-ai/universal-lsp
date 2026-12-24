@@ -1,10 +1,16 @@
-// What one Lua state may spend: VM instructions per callback (a count hook) and
-// bytes for the whole state (a custom lua_Alloc). A runaway callback — an
-// infinite loop, unbounded recursion, a gigabyte string — trips one of the two
-// and resolves to "unknown"; it never hangs a worker or grows the daemon
-// (docs/spec.md §7, docs/plugins/authoring.md "Budgets").
+// What one Lua state may spend: VM instructions per callback (a count hook),
+// the thread's CPU time per callback, and bytes for the whole state (a custom
+// lua_Alloc). A runaway callback — an infinite loop, unbounded recursion, a
+// gigabyte string — trips one of them and resolves to "unknown"; it never hangs
+// a worker or grows the daemon (docs/spec.md §7, docs/plugins/authoring.md
+// "Budgets").
 //
-// An instruction overrun is sticky until the next `arm`: the hook re-fires on
+// Instructions are what a plugin is held to: the count is the same on every
+// machine. CPU time is the backstop for what the count cannot see, the work
+// behind one instruction (`a .. b` and `a == b` on megabytes, a C function). It
+// is the thread's own, so a busy or suspended machine does not spend it.
+//
+// An overrun of either is sticky until the next `arm`: the hook re-fires on
 // every instruction, so Lua code cannot `pcall` its way past its own budget. A
 // memory refusal is not: Lua retries a failed allocation after an emergency
 // collection, so a refusal counts only when the run then fails — and a loop
@@ -12,6 +18,7 @@
 #ifndef ULSP_ENGINE_PLUGIN_BUDGET_HPP
 #define ULSP_ENGINE_PLUGIN_BUDGET_HPP
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 
@@ -25,11 +32,14 @@ struct Budget {
     std::uint32_t instructions = 100'000;
     /// VM instructions a plugin.lua top level may execute while loading.
     std::uint32_t load_instructions = 10'000'000;
+    /// CPU time of the thread one run may take, a callback's or a load's. Far above
+    /// what the instructions cost, so that they decide wherever they can.
+    std::chrono::milliseconds cpu_time{2000};
     /// Bytes the whole state may hold, every loaded plugin included.
     std::size_t memory_bytes = std::size_t{64} << 20U;
 };
 
-enum class Overrun : std::uint8_t { none, instructions, memory };
+enum class Overrun : std::uint8_t { none, instructions, cpu_time, memory };
 
 /// Accounting for one state. The allocator and the hook reach it through raw
 /// pointers, so it never moves: `LuaState` holds it by `unique_ptr`.
@@ -56,8 +66,12 @@ public:
     /// Stops metering instructions. The memory cap stays on.
     void disarm() noexcept;
 
-    /// Since the last `arm`: `instructions` once the hook fired, else `memory`
-    /// if any allocation was refused, else `none`.
+    /// Raises a Lua error once the run is out of CPU time. For a C function the hook
+    /// cannot see into, before its work: only inside a protected call.
+    static void check_cpu_time(lua_State* state);
+
+    /// Since the last `arm`: `instructions` or `cpu_time` once the hook fired, else
+    /// `memory` if any allocation was refused, else `none`.
     Overrun overrun() const noexcept { return overrun_; }
 
     std::size_t bytes_in_use() const noexcept { return used_; }
@@ -66,10 +80,14 @@ public:
 
 private:
     static void on_count(lua_State* state, lua_Debug* debug);
-    void exhaust() noexcept;
+    [[noreturn]] void exhaust(lua_State* state, Overrun why);
+    void hook_after(std::uint32_t instructions) noexcept;
 
     Budget budget_;
     std::size_t used_ = 0;
+    std::uint32_t left_ = 0;     // instructions not yet handed to the hook
+    std::uint32_t counting_ = 0; // instructions until the hook fires
+    std::chrono::nanoseconds cpu_deadline_ = std::chrono::nanoseconds::max();
     Overrun overrun_ = Overrun::none;
     lua_State* state_ = nullptr;
 };

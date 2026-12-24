@@ -1,4 +1,4 @@
-// Which C++ syntax nodes the scope walk (cpp_scopes.cpp) stops at.
+// Which C and C++ syntax nodes the scope walk (cpp_scopes.cpp) stops at.
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_CPP_ACTS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_CPP_ACTS_HPP
 
@@ -34,6 +34,11 @@ enum class Act : std::uint8_t {
     using_,
     enum_,
     call,
+    member,      // `s.x`, called or not
+    offset_of,   // `offsetof(S, x)`
+    designator,  // `.x` of `{.x = 1}`
+    initializer, // `x_` of `S() : x_(1)`
+    condition,   // of an `#if`: what the preprocessor asks about
     include,
     macro,
     directive,
@@ -75,6 +80,14 @@ inline constexpr std::pair<std::string_view, Act> kActs[]{
     {"using_declaration", Act::using_},
     {"enum_specifier", Act::enum_},
     {"call_expression", Act::call},
+    {"field_expression", Act::member},
+    {"offsetof_expression", Act::offset_of},
+    {"field_designator", Act::designator},
+    {"field_initializer", Act::initializer},
+    {"preproc_if", Act::condition},
+    {"preproc_ifdef", Act::condition},
+    {"preproc_elif", Act::condition},
+    {"preproc_elifdef", Act::condition},
     {"preproc_include", Act::include},
     {"preproc_def", Act::macro},
     {"preproc_function_def", Act::macro},
@@ -101,6 +114,16 @@ inline std::vector<Act> acts_of(const TSLanguage* language) {
         out[s] = at == std::end(kActs) ? Act::none : at->second;
     }
     return out;
+}
+
+/// The node type -> act table of each of the two grammars, made once.
+inline const std::vector<Act>& acts_for(const TSLanguage* language, bool c) {
+    if (c) {
+        static const std::vector<Act> acts = acts_of(language);
+        return acts;
+    }
+    static const std::vector<Act> acts = acts_of(language);
+    return acts;
 }
 
 } // namespace ulsp::analysis::extract::detail

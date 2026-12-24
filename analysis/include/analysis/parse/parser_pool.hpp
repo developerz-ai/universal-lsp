@@ -27,7 +27,10 @@ struct ParseRequest {
     std::span<const TSRange> included_ranges;
 };
 
-/// Parses on the calling thread's parser. Fails with `Cancelled` when `stop`
+/// Parses on the calling thread's parser. In C and C++ the parser reads spaces for the
+/// macros in front of a declaration (prefix_macros.hpp); offsets are the text's. Which
+/// words those are an edit elsewhere can change, so `old_tree` is not for a text that has
+/// or had some. Fails with `Cancelled` when `stop`
 /// is requested before the parse finishes. Throws `InvariantError` for a null
 /// language, text over 4 GiB, or a grammar whose ABI the runtime rejects.
 core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_token& stop);

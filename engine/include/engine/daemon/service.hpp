@@ -8,11 +8,11 @@
 #ifndef ULSP_ENGINE_DAEMON_SERVICE_HPP
 #define ULSP_ENGINE_DAEMON_SERVICE_HPP
 
+#include "engine/cli/answer.hpp"
+
 #include <cstdint>
 #include <filesystem>
-#include <iosfwd>
 #include <map>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -56,13 +56,15 @@ std::vector<ServiceFile> service_files(const ServiceTarget& target);
 /// where there is no supported service manager (Windows).
 ServiceTarget service_target_from_environment(std::uint64_t memory_high);
 
-/// install | uninstall | status, against `target`; the exit code.
-int install_service(const ServiceTarget& target, bool dry_run, std::ostream& out);
-int uninstall_service(const ServiceTarget& target, bool dry_run, std::ostream& out);
-int service_status(const ServiceTarget& target, std::ostream& out);
+/// install | uninstall | status, against `target`.
+cli::Answer install_service(const ServiceTarget& target, bool dry_run, cli::Output& out);
+/// Exit 1 while the socket is enabled: nothing is removed then.
+cli::Answer uninstall_service(const ServiceTarget& target, bool dry_run, cli::Output& out);
+/// Exit 1 when a unit is not installed.
+cli::Answer service_status(const ServiceTarget& target, cli::Output& out);
 
-/// `args` after `service`: the command line, against this environment.
-int run_service_command(std::span<const std::string_view> args, std::ostream& out);
+/// Runs `ulsp service …` for this user.
+cli::Answer run_service(const cli::Parsed& parsed, cli::Output& out);
 
 } // namespace ulsp::daemon
 

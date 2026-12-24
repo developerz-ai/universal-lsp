@@ -1,5 +1,7 @@
 #include "engine/index/history.hpp"
 
+#include "engine/cache/location.hpp"
+#include "engine/cache/usage.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "index/history_text.hpp"
@@ -10,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <optional>
+#include <random>
 
 namespace ulsp::indexer {
 namespace {
@@ -19,6 +22,7 @@ using history_text::number;
 
 namespace fs = std::filesystem;
 
+constexpr std::string_view history_dir = "history";
 constexpr std::string_view cochange_file = "cochange.tsv";
 constexpr std::string_view blame_dir = "blame"; // one file per blamed source
 constexpr std::string_view samples_file = "samples.tsv";
@@ -71,12 +75,12 @@ fs::path blame_path(const fs::path& cache_dir, std::string_view path) {
     std::array<char, 33> name{};
     std::snprintf(name.data(), name.size(), "%016llx%016llx",
                   static_cast<unsigned long long>(h.high), static_cast<unsigned long long>(h.low));
-    return cache_dir / "history" / blame_dir / (std::string(name.data()) + ".tsv");
+    return cache_dir / history_dir / blame_dir / (std::string(name.data()) + ".tsv");
 }
 
 void write(const fs::path& cache_dir, std::string_view name, const std::string& text) {
-    fs::create_directories(cache_dir / "history");
-    edit::atomic_write(cache_dir / "history" / name, text);
+    fs::create_directories(cache_dir / history_dir);
+    edit::atomic_write(cache_dir / history_dir / name, text);
 }
 
 [[noreturn]] void corrupt(const fs::path& file, std::string_view ingest) {
@@ -106,6 +110,22 @@ std::optional<Blame> blame_row(std::string_view line) {
     }
     return Blame{std::string(c[0]), std::string(c[4]), std::string(c[5]), std::string(c[3]), *time,
                  std::string(c[2])};
+}
+
+/// The entry of the symbol `handle` names: under a handle one of the two starts with.
+template <class T>
+const T* stored(const std::map<std::string, T, std::less<>>& all, std::string_view handle) {
+    const auto longer = all.lower_bound(handle); // or the same
+    if (longer != all.end() && longer->first.starts_with(handle)) {
+        return &longer->second;
+    }
+    constexpr std::size_t shortest = 7; // `#` and six digits
+    for (std::size_t size = handle.size(); size-- > shortest;) {
+        if (const auto it = all.find(handle.substr(0, size)); it != all.end()) {
+            return &it->second;
+        }
+    }
+    return nullptr;
 }
 
 } // namespace
@@ -142,6 +162,47 @@ void History::save(const fs::path& cache_dir, const ProfileLog& profile) {
     write(cache_dir, samples_file, text);
 }
 
+bool History::carry_over(const fs::path& cache_dir, const fs::path& root) {
+    std::error_code ec;
+    const fs::path own = cache_dir / history_dir;
+    if (fs::exists(own, ec)) {
+        return false;
+    }
+    const auto identity = cache::root_identity(root);
+    std::optional<cache::WallTime> newest;
+    fs::path from;
+    for (const fs::path& other : cache::caches_of_other_versions(cache_dir)) {
+        const auto usage = cache::read_usage(other).usage;
+        if (usage && usage->identity == identity && fs::is_directory(other / history_dir, ec) &&
+            (!newest || usage->last_used > *newest)) {
+            newest = usage->last_used;
+            from = other / history_dir;
+        }
+    }
+    if (from.empty()) {
+        return false;
+    }
+    // Copied beside, then renamed: a reader sees all of it or none.
+    std::random_device random;
+    const fs::path tmp =
+        cache_dir / ("history." + std::to_string(random()) + std::to_string(random()) + ".tmp");
+    fs::copy(from, tmp, fs::copy_options::recursive, ec);
+    if (!ec) {
+        fs::rename(tmp, own, ec);
+    }
+    if (ec) {
+        const std::string why = ec.message();
+        fs::remove_all(tmp, ec);
+        if (fs::exists(own, ec)) {
+            return false; // another process opened this cache at the same moment
+        }
+        throw core::IoError("indexer::History",
+                            "cannot copy '" + from.string() + "' to '" + own.string() + "': " + why,
+                            "check the cache directory's permissions and free space");
+    }
+    return true;
+}
+
 History History::load(const fs::path& cache_dir, Part parts) {
     return load_files(cache_dir, parts, std::nullopt);
 }
@@ -164,7 +225,7 @@ History History::for_symbols(const fs::path& cache_dir, const IndexSnapshot& sna
 History History::load_files(const fs::path& cache_dir, Part parts,
                             std::optional<std::span<const std::string_view>> blame_paths) {
     History h;
-    const fs::path dir = cache_dir / "history";
+    const fs::path dir = cache_dir / history_dir;
     const auto wants = [&](Part p) {
         return (static_cast<unsigned>(parts) & static_cast<unsigned>(p)) != 0;
     };
@@ -242,13 +303,11 @@ std::vector<std::pair<std::string, std::uint32_t>> History::cochanges(std::strin
 }
 
 const Blame* History::blame(std::string_view handle) const {
-    const auto it = blame_.find(handle);
-    return it == blame_.end() ? nullptr : &it->second;
+    return stored(blame_, handle);
 }
 
 const Samples* History::samples(std::string_view handle) const {
-    const auto it = samples_.find(handle);
-    return it == samples_.end() ? nullptr : &it->second;
+    return stored(samples_, handle);
 }
 
 std::string History::describe(std::string_view handle, std::string_view path,

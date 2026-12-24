@@ -1,0 +1,44 @@
+import { log } from "./log";
+
+const limit = 3;
+
+export function sum(‹p›items, ‹q›start = 0, { ‹o›scale = 1, deep: { ‹d›depth } }, ...‹r›rest) {
+  let ‹t›total = ‹q›start;
+  for (const ‹i›item of ‹p›items) {
+    ‹t›total += ‹i›item.total * ‹o›scale;
+  }
+  for (let ‹k›i = 0; ‹k›i < limit; ‹k›i++) {
+    ‹t›total += ‹k›i;
+  }
+  for (const ‹n›name in ‹r›rest) log(‹n›name);
+  const ‹f›add = (‹x›n) => ‹x›n + ‹t›total;
+  const ‹h›twice = ‹y›n => ‹y›n * 2;
+  ‹f›add(‹h›twice(‹d›depth));
+  {
+    const ‹s›total = 1;
+    log(`${‹s›total}`);
+  }
+  const [‹a›first, , ...‹b›others] = ‹p›items;
+  const { total: ‹c›sum2, ["key"]: ‹e›value } = ‹a›first;
+  try {
+    log(‹b›others, ‹c›sum2, ‹e›value);
+  } catch (‹g›error) {
+    throw ‹g›error;
+  }
+  const ‹l›later = () => ‹m›after;
+  const ‹m!›after = { total: ‹t›total, limit };
+  if (‹m›after) {
+    var ‹v›hoisted = 1;
+  }
+  switch (‹v›hoisted) {
+    case 1:
+      const ‹w›inner = ‹l›later();
+      return ‹w›inner;
+  }
+  return ‹t›total;
+}
+
+function again(‹va›a) {
+  var ‹va›a = ‹va›a || 1;
+  return ‹va›a;
+}

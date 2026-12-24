@@ -105,7 +105,8 @@ async function lanes(
   const written = (await Bun.file(output).text()).trim().split('\n');
   const outputs = Object.fromEntries(written.map((line) => line.split(/=(.*)/, 2)));
   const cells = JSON.parse(outputs.portability_narrow ?? '') as Array<{ runner: string }>;
-  return { build: outputs.build_needed, cells: cells.map(({ runner }) => runner) };
+  // Which systems, not how many jobs share each one's suites (SHARDS, scripts/lib/ci-plan.ts).
+  return { build: outputs.build_needed, cells: [...new Set(cells.map(({ runner }) => runner))] };
 }
 
 const SOURCE = { 'engine/src/index/a.cpp': 'int a;\n' };

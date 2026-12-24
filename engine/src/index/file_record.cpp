@@ -1,6 +1,7 @@
 #include "engine/index/file_record.hpp"
 
 #include "engine/cache/byte_codec.hpp"
+#include "engine/cache/cold_block.hpp"
 #include "engine/core/error.hpp"
 
 #include <utility>
@@ -13,22 +14,39 @@ FactsSummary summarize(const analysis::extract::FileFacts& facts) {
 }
 
 Extracted::Extracted(analysis::extract::FactsKey key_, analysis::extract::FileFacts facts,
-                     std::vector<DefDigest> digests, std::string failure_)
+                     std::vector<DefDigest> digests, std::string failure_, Beside beside)
     : key(key_), failure(std::move(failure_)), summary_(summarize(facts)),
       body_(std::make_shared<const Body>(Body{std::move(facts), std::move(digests)})) {
+    auto held = std::make_shared<std::string>(beside.words);
+    *held += beside.docs;
+    beside_.words = std::string_view(*held).substr(0, beside.words.size());
+    beside_.docs = std::string_view(*held).substr(beside.words.size());
+    keep_ = std::move(held);
     once_.call([] {}); // nothing to decode
     decoded_.store(true, std::memory_order_release);
 }
 
 Extracted::Extracted(analysis::extract::FactsKey key_, FactsSummary summary, std::string failure_,
-                     std::string_view encoded, std::shared_ptr<const void> keep, Decoder decode,
-                     SurfaceDecoder decode_surface, DecodeHealth* health)
-    : key(key_), failure(std::move(failure_)), summary_(std::move(summary)), encoded_(encoded),
-      keep_(std::move(keep)), decode_(decode), decode_surface_(decode_surface), health_(health) {
+                     Beside beside, std::string_view encoded, std::shared_ptr<const void> keep,
+                     Decoder decode, SurfaceDecoder decode_surface, DecodeHealth* health)
+    : key(key_), failure(std::move(failure_)), summary_(std::move(summary)), beside_(beside),
+      encoded_(encoded), keep_(std::move(keep)), decode_(decode), decode_surface_(decode_surface),
+      health_(health) {
     if (keep_ == nullptr || decode_ == nullptr || decode_surface_ == nullptr) {
         throw core::InvariantError("indexer::Extracted", "lazy facts without their bytes' owner",
                                    "pass the mapped segment as `keep`, or decode eagerly");
     }
+}
+
+std::string encode_docs(const std::vector<std::string>& heads) {
+    if (heads.empty()) {
+        return {};
+    }
+    cache::ByteWriter out;
+    for (const auto& head : heads) {
+        out.str(head);
+    }
+    return cache::encode_cold_block(out.take());
 }
 
 template <class F>
@@ -41,6 +59,22 @@ auto Extracted::checked(F&& decode) const {
         }
         throw cache::CacheRejected("indexer::Extracted", e.problem());
     }
+}
+
+std::vector<std::string> Extracted::doc_heads() const {
+    if (beside_.docs.empty()) {
+        return {};
+    }
+    return checked([this] {
+        std::string scratch;
+        cache::ByteReader in(cache::decode_cold_block(beside_.docs, scratch), "FACTS docs");
+        std::vector<std::string> heads;
+        for (std::uint32_t d = 0; d < summary_.defs; ++d) {
+            heads.emplace_back(in.str());
+        }
+        in.expect_done();
+        return heads;
+    });
 }
 
 const Extracted::Body& Extracted::body() const {
@@ -91,10 +125,8 @@ void Extracted::check_summary(const analysis::extract::FileFacts& facts) const {
 }
 
 std::string qualified_jvm_type(const analysis::extract::FileFacts& facts, std::uint32_t def) {
-    using analysis::extract::DefKind;
-    const auto kind = facts.defs.kind[def];
     if ((facts.language != "java" && facts.language != "kotlin") ||
-        (kind != DefKind::class_ && kind != DefKind::interface && kind != DefKind::type)) {
+        !analysis::extract::names_type(facts.defs.kind[def])) {
         return {};
     }
     const auto nested = facts.str(facts.defs.qualified_name[def]);

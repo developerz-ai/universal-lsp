@@ -3,6 +3,7 @@ ulsp_add_test(engine_version_test
     LINK    ulsp::engine)
 
 add_subdirectory(cli)
+add_subdirectory(contract)
 add_subdirectory(core)
 add_subdirectory(crash)
 add_subdirectory(daemon)

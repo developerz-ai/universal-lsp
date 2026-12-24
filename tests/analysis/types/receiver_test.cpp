@@ -169,9 +169,10 @@ TEST_P(ScipChecked, EveryTier3EdgeIsConfirmedBySCIP) {
 }
 
 // Java: `Repo.create()` on a class of another file, then `made.cached().put()`
-// on what it returns (#360), and `repo.find("a").get()`.
+// on what it returns (#360), and the `get()` of `repo.find("a").get()`. That
+// `repo.find` needs no type: the field says it.
 INSTANTIATE_TEST_SUITE_P(Projects, ScipChecked,
-                         ::testing::Values(Truth{"typescript", 10}, Truth{"java", 4}),
+                         ::testing::Values(Truth{"typescript", 10}, Truth{"java", 3}),
                          [](const auto& param_info) { return param_info.param.language; });
 
 TEST(TypedReceivers, ScipTruthIsReadByTabsAndNeverScoresEmpty) {
@@ -240,7 +241,7 @@ TEST(TypedReceivers, AMemberPathStaysOnItsOwnClass) {
         << edges;
 }
 
-TEST(TypedReceivers, AQualifiedMemberPathDoesNotGuessThroughANamespaceImport) {
+TEST(TypedReceivers, AQualifiedMemberPathIsFollowedThroughANamespaceImport) {
     graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(
         g, {{"src/store.ts", "export class Store { get(): void {} }\n"
@@ -253,15 +254,14 @@ TEST(TypedReceivers, AQualifiedMemberPathDoesNotGuessThroughANamespaceImport) {
             {"src/app.ts", "import * as a from \"./a\";\n"
                            "export function main(repo: a.Repo) { repo.find().get(); }\n"}});
     const auto edges = test::reference_edges(g);
-    EXPECT_EQ(edges.find("src/app.ts:main -calls[resolved]"), std::string::npos) << edges;
-    EXPECT_NE(
-        edges.find("src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Store.get"),
-        std::string::npos)
+    // `a.Repo` is the one of a.ts, whose base finds a Store; b.ts's finds a Cache.
+    EXPECT_NE(edges.find("src/app.ts:main -calls[resolved]-> src/base.ts:Base.find"),
+              std::string::npos)
         << edges;
-    EXPECT_NE(
-        edges.find("src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Cache.get"),
-        std::string::npos)
+    EXPECT_NE(edges.find("src/app.ts:main -calls[resolved]-> src/store.ts:Store.get"),
+              std::string::npos)
         << edges;
+    EXPECT_EQ(edges.find("-> src/store.ts:Cache.get"), std::string::npos) << edges;
 }
 
 TEST(TypedReceivers, RemovingTheBaseImportCutsACertainForeignMemberPath) {
@@ -459,11 +459,11 @@ TEST(TypedReceivers, PythonAnnotationsUpgradeCandidatesAndLoseNothing) {
     const auto p = test::measure(test::read_tree(project("python")));
     // repo.find(..).get (find's declared type, another file) and
     // maybe.get (Optional) upgrade main -> Store.get from a candidate pair;
-    // made.find(..).put and fresh.put upgrade main -> Store.put; main ->
-    // Repo.find is `resolved`, not a lexical guess. The untyped
-    // `something.get` stays a candidate pair.
-    EXPECT_EQ(p.candidate_to_certain, 2U) << p.report();
-    EXPECT_EQ(p.heuristic_to_resolved, 1U) << p.report();
+    // main -> Store.put (fresh.put) and main -> Repo.find (repo.find) are
+    // `resolved`, not a lexical guess. The untyped `something.get` stays a
+    // candidate pair.
+    EXPECT_EQ(p.candidate_to_certain, 1U) << p.report();
+    EXPECT_EQ(p.heuristic_to_resolved, 2U) << p.report();
     EXPECT_GE(p.typed_receivers, 4U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
     std::cout << "[ precision ] types/projects/python: " << p.report() << '\n';

@@ -1,6 +1,6 @@
 language ruby
 def module Shapes @4:1-22:4 name@4:8-4:14 sig="module Shapes"
-  def class Shapes::Circle @6:3-21:6 name@6:9-6:15 sig="class Circle < Base"
+  def class Shapes::Circle @6:3-21:6 name@6:9-6:15 sig="class Circle < Base" doc="# A circle."
     def method Shapes::Circle::initialize @9:5-11:8 name@9:9-9:19 sig="def initialize(radius)"
     def field Shapes::Circle::@radius @10:7-10:23 name@10:7-10:14 sig="@radius = radius"
     def method Shapes::Circle::area @13:5-16:8 name@13:9-13:13 sig="def area"

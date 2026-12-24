@@ -61,6 +61,43 @@ Files two_projects() {
         {"B/App.cs", caller("AppB")}};
 }
 
+// Test projects name their helpers so: `global using Shop.Tests.Support;`.
+TEST(CSharpProjectScope, AGlobalUsingShowsTheTypesOfItsNamespace) {
+    const auto edges_of = [](const Files& files, const std::string& from) {
+        CodeGraph g{parse::LanguageRegistry::builtin()};
+        test::load(g, files);
+        std::string out;
+        for (const auto& line : g.dump_edges()) {
+            if (line.starts_with(from + " -") && line.find("Support") != std::string::npos) {
+                out += line.substr(from.size() + 1) + "\n";
+            }
+        }
+        return out;
+    };
+    const std::string body = "class LogTests { void Run() { var s = new Sink(); s.Emit(); } }\n";
+    Files files{{"T/T.csproj", kSdk},
+                {"T/GlobalUsings.cs", "global using Shop.Tests.Support;\n"},
+                {"T/Support/Sink.cs", "namespace Shop.Tests.Support;\n"
+                                      "class Sink { public void Emit() {} class Inner {} }\n"},
+                {"T/Core/LogTests.cs", "namespace Shop.Tests.Core;\n" + body},
+                {"T/Core/Nested.cs", "namespace Shop.Tests.Core;\n"
+                                     "class Nested { void Run() { new Inner(); } }\n"},
+                {"U/U.csproj", kSdk},
+                {"U/LogTests.cs", "namespace Shop.Others;\n" + body}};
+    const std::string certain =
+        "-calls[resolved]-> T/Support/Sink.cs:Shop.Tests.Support.Sink.Emit\n"
+        "-instantiates[resolved]-> T/Support/Sink.cs:Shop.Tests.Support.Sink\n";
+    EXPECT_EQ(edges_of(files, "T/Core/LogTests.cs:Shop.Tests.Core.LogTests.Run"), certain);
+    EXPECT_EQ(edges_of(files, "T/Core/Nested.cs:Shop.Tests.Core.Nested.Run"), "")
+        << "a type in a type of the namespace";
+    EXPECT_EQ(edges_of(files, "U/LogTests.cs:Shop.Others.LogTests.Run").find("[resolved]"),
+              std::string::npos)
+        << "another project's using";
+    // The namespace's own type of the name comes first.
+    files["T/Core/Sink.cs"] = "namespace Shop.Tests.Core;\nclass Sink { public void Emit() {} }\n";
+    EXPECT_EQ(edges_of(files, "T/Core/LogTests.cs:Shop.Tests.Core.LogTests.Run"), "");
+}
+
 TEST(CSharpProjectScope, AGlobalUsingIsCertainInItsProjectAndOutOfScopeInAnother) {
     auto files = two_projects();
     EXPECT_EQ(calls(files, "A/App.cs:AppA.A.F"), kCertain);

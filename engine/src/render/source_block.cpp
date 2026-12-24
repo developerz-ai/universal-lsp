@@ -2,6 +2,9 @@
 
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
+#include "engine/core/one_line.hpp"
+#include "engine/core/path_encoding.hpp"
+#include "engine/core/utf8.hpp"
 
 #include <algorithm>
 
@@ -9,7 +12,7 @@ namespace ulsp::render {
 
 SourceFile SourceFile::read(const std::filesystem::path& root, const indexer::FileRecord& record) {
     SourceFile out;
-    auto file = core::MappedFile::open(root / record.path);
+    auto file = core::MappedFile::open_beneath(root, core::path_from_utf8(record.path));
     if (!file) {
         return out;
     }
@@ -63,6 +66,33 @@ std::string_view SourceFile::line(std::uint32_t number) const {
     return view;
 }
 
+std::optional<std::string> signature(const SourceFile& file, const indexer::FileRecord& record,
+                                     std::size_t def) {
+    const auto span = record.extracted->facts().defs.signature[def];
+    if (span.empty() || file.state() != SourceFile::State::fresh || span.end > file.text().size()) {
+        return std::nullopt;
+    }
+    std::string text;
+    bool space = false;
+    for (const char c : std::string_view(file.text()).substr(span.begin, span.end - span.begin)) {
+        if (c == '\n' || c == '\r' || c == '\t' || c == ' ') {
+            space = !text.empty();
+            continue;
+        }
+        if (space) {
+            text += ' ';
+            space = false;
+        }
+        text += c;
+    }
+    constexpr std::size_t max_signature = 200;
+    if (text.size() > max_signature) {
+        text.resize(core::utf8::head(text, max_signature).size());
+        text += "...";
+    }
+    return core::one_line(std::move(text));
+}
+
 std::vector<LineRun> merge_runs(std::vector<LineRun> runs, std::uint32_t join_gap) {
     std::sort(runs.begin(), runs.end(), [](LineRun a, LineRun b) {
         return a.first != b.first ? a.first < b.first : a.last < b.last;
@@ -74,6 +104,15 @@ std::vector<LineRun> merge_runs(std::vector<LineRun> runs, std::uint32_t join_ga
         } else {
             out.push_back(r);
         }
+    }
+    return out;
+}
+
+std::string numbered(const SourceFile& file, std::uint32_t first, std::uint32_t last) {
+    std::string out;
+    for (std::uint32_t n = first; n <= std::min(last, file.line_count()); ++n) {
+        out.append(std::to_string(n)).append("\t").append(core::visible(file.line(n)));
+        out += '\n';
     }
     return out;
 }
@@ -90,7 +129,7 @@ std::string fenced(const SourceFile& file, const std::vector<LineRun>& runs, std
             out += "... (gap) ...\n";
         }
         for (std::uint32_t n = runs[r].first; n <= last; ++n) {
-            std::string row = std::to_string(n) + "\t" + std::string(file.line(n)) + "\n";
+            const std::string row = numbered(file, n, n);
             if (out.size() + row.size() + reserve + close.size() > max_chars) {
                 truncated = true;
                 out += "... (truncated: lines " + std::to_string(n) + "-" + std::to_string(last) +

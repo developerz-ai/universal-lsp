@@ -4,6 +4,7 @@
 #include "session/host_impl.hpp"
 
 #include <algorithm>
+#include <atomic>
 
 namespace ulsp::session {
 namespace {
@@ -38,54 +39,69 @@ bool ready(const std::future<T>& done, const std::stop_token& stop,
 } // namespace
 
 Answerable WorkspaceHost::wait(std::future<indexer::SnapshotPtr> done, const std::stop_token& stop,
-                               std::chrono::milliseconds deadline) const {
+                               std::chrono::milliseconds deadline, const Looked& looked) const {
     if (!ready(done, stop, std::chrono::steady_clock::now() + deadline)) {
-        return Answerable{latest(), true};
+        return cut_short(looked->load());
     }
-    return Answerable{done.get(), false};
+    return Answerable{done.get(), false, {}};
+}
+
+Answerable WorkspaceHost::cut_short(bool looked) const {
+    const std::scoped_lock lock(status_mutex_);
+    Answerable answer{latest_, true, backlog_};
+    if (latest_ && !looked) { // what it was published with is not about the disk as it is now
+        indexer::IndexStatus status = latest_->status();
+        status.reconciled = false;
+        answer.snapshot = indexer::IndexSnapshot::restatus(*latest_, status);
+    }
+    return answer;
 }
 
 Answerable WorkspaceHost::prepare(const Demand& demand, const std::stop_token& stop,
                                   std::chrono::milliseconds deadline) {
     touch();
-    return wait(post([this, demand](const std::stop_token& host_stop) {
-                    auto snapshot = this->demand(demand, host_stop);
+    const auto looked = std::make_shared<std::atomic<bool>>(false);
+    return wait(post([this, demand, looked](const std::stop_token& host_stop) {
+                    auto snapshot = this->demand(demand, host_stop, looked);
                     touch(); // the idle time counts from the end of a request
                     return snapshot;
                 }),
-                stop, deadline);
+                stop, deadline, looked);
 }
 
 Answerable WorkspaceHost::prepare_if_loaded(const Demand& demand, const std::stop_token& stop,
                                             std::chrono::milliseconds deadline) {
-    return wait(post([this, demand](const std::stop_token& host_stop) {
-                    return loaded_ ? this->demand(demand, host_stop) : indexer::SnapshotPtr{};
+    const auto looked = std::make_shared<std::atomic<bool>>(false);
+    return wait(post([this, demand, looked](const std::stop_token& host_stop) {
+                    return loaded_ ? this->demand(demand, host_stop, looked)
+                                   : indexer::SnapshotPtr{};
                 }),
-                stop, deadline);
+                stop, deadline, looked);
 }
 
 Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milliseconds deadline) {
     const auto until = std::chrono::steady_clock::now() + deadline;
     const SettleSpan span(settling_);
+    const auto looked = std::make_shared<std::atomic<bool>>(false);
     // Waited for here, not on the host thread, which answers others meanwhile.
     // Shared with the step in flight: a caller that gives up ends it after that chunk.
     std::shared_ptr<IndexSlots::Slot> slot;
     for (bool first = true;; first = false) {
         if (!in_time(stop, until)) { // each step may have been a quick one
-            return Answerable{latest(), true};
+            return cut_short(looked->load());
         }
         touch();
-        auto done = post([this, first, slot](const std::stop_token& /*host_stop*/) {
-            SettleStep step = settle_step(first, slot != nullptr);
+        auto done = post([this, first, slot, looked](const std::stop_token& /*host_stop*/) {
+            SettleStep step = settle_step(first, slot != nullptr, looked);
             touch(); // the idle time counts from the end of a request
             return step;
         });
         if (!ready(done, stop, until)) {
-            return Answerable{latest(), true};
+            return cut_short(looked->load());
         }
         const SettleStep step = done.get();
         if (step.snapshot) {
-            return Answerable{step.snapshot, false};
+            return Answerable{step.snapshot, false, {}};
         }
         if (options_.slots->wanted()) {
             slot.reset(); // requests take turns, a chunk each
@@ -93,7 +109,9 @@ Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milli
         if (step.needs_slot && !slot) {
             auto turn = options_.slots->take(stop, until);
             if (!turn) {
-                return Answerable{latest(), true};
+                Answerable answer = cut_short(looked->load());
+                answer.backlog.doing = "waiting while other workspaces are indexed";
+                return answer;
             }
             slot = std::make_shared<IndexSlots::Slot>(std::move(*turn));
         }
@@ -109,7 +127,8 @@ void WorkspaceHost::load() {
 void WorkspaceHost::wake() {
     touch();
     wakes_.fetch_add(1); // an eviction queued or under way reloads after itself
-    if (state() == HostState::evicted) {
+    // One load anew for a failed one, however many ask before it has run.
+    if (load_failed_.exchange(false) || state() == HostState::evicted) {
         load();
     }
 }
@@ -119,8 +138,8 @@ void WorkspaceHost::integrate_disk() {
         return; // no thread for a hint; below, an unload may have come first
     }
     static_cast<void>(post([this](const std::stop_token& host_stop) {
-        if (loaded_) {
-            demand({}, host_stop); // bulk work is left to the background
+        if (loaded_) { // bulk work is left to the background
+            demand({}, host_stop, std::make_shared<std::atomic<bool>>(false));
         }
     }));
 }

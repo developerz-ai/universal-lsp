@@ -77,7 +77,7 @@ evicted workspace costs wake-ups and memory forever for nothing.
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | At rest           | No session, every workspace evicted: the I/O thread blocked in the kernel and nothing else. The interactive pool exists while a session is connected; a host's thread, pool, watch and mapped cache only while it is loaded. Going at rest hands freed heap back (`mi_collect`, `malloc_trim`). |
 | Timers            | The 1 s maintenance timer runs only while something is connected or loaded. At rest exactly one timer may be armed: the idle-exit deadline. No polling loop decides idleness.                                                                                                                   |
-| Idle exit         | `ULSP_DAEMON_IDLE_EXIT_MS` after going at rest (default 30 min; `0` never). Exit status 0: not a failure to a service manager.                                                                                                                                                                  |
+| Idle exit         | `ULSP_DAEMON_IDLE_EXIT` after going at rest (default 30 min; `0` never). Exit status 0: not a failure to a service manager.                                                                                                                                                                     |
 | Socket activation | systemd (`$LISTEN_FDS`, fd 3) and launchd (`launch_activate_socket`) may hand over the listening socket. The daemon checks it is bound where the shim connects, never unlinks it, and speaks `sd_notify` natively (`READY=1`, `STOPPING=1`). No libsystemd.                                     |
 | Service units     | `packaging/` ships them; `ulsp service install` writes them filled in for the running binary and prints the enable command. The engine never runs `systemctl`/`launchctl` ([0003](0003-no-external-language-servers.md)).                                                                       |
 | Priority          | Background pool: nice +10 relative and I/O best-effort level 7 — not `SCHED_IDLE` or the idle I/O class, because demand indexing for a waiting request runs on that pool and would starve under a build.                                                                                        |
@@ -97,7 +97,7 @@ dependency for two datagrams and one environment check); `PrivateTmp=` in the un
 **Context.** Eviction started only once a workspace had no session. Coding agents keep
 sessions open for days over up to ten projects, so nothing was ever evicted.
 
-**Decision.** A workspace no client request used for `ULSP_WORKSPACE_IDLE_MS` (default
+**Decision.** A workspace no client request used for `ULSP_WORKSPACE_IDLE` (default
 1 h) is unloaded, sessions attached or not, and reloads on its next request. What counts
 as a use, and what happens to open documents, requests in flight, handles and epochs, is
 [daemon.md, "Idle offload"](../../engine/daemon.md#idle-offload). The grace period, the

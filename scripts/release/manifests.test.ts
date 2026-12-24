@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { fixture } from '../lib/fixture.ts';
+import { REPO_ROOT } from '../lib/git.ts';
 import { parseSums, render, renderManifests } from './manifests.ts';
 import { TARGETS } from './package.ts';
 
@@ -22,6 +23,7 @@ describe('release manifests', () => {
     const written = await renderManifests({ version: '1.2.3', sums, out });
     expect(written.map((p) => p.slice(out.length + 1)).sort()).toEqual([
       'homebrew/ulsp.rb',
+      'mcp/server.json',
       'scoop/ulsp.json',
       'winget/DeveloperzAI.ulsp.installer.yaml',
       'winget/DeveloperzAI.ulsp.locale.en-US.yaml',
@@ -45,6 +47,16 @@ describe('release manifests', () => {
       hash: hashOf('ulsp-windows-x64.zip'),
       extract_dir: 'ulsp-windows-x64',
     });
+
+    // The MCP registry takes a version only when the npm package names the same server.
+    const mcp = await Bun.file(join(out, 'mcp/server.json')).json();
+    const npm = await Bun.file(join(REPO_ROOT, 'packages/npm/ulsp/package.json')).json();
+    expect(mcp.name).toBe(npm.mcpName);
+    expect(mcp.description.length).toBeLessThanOrEqual(100);
+    expect(mcp.version).toBe('1.2.3');
+    expect(mcp.packages).toMatchObject([
+      { registryType: 'npm', identifier: npm.name, version: '1.2.3' },
+    ]);
 
     const installer = Bun.YAML.parse(
       await Bun.file(join(out, 'winget/DeveloperzAI.ulsp.installer.yaml')).text(),
@@ -76,6 +88,7 @@ describe('release manifests', () => {
       'packaging/homebrew/ulsp.rb.tmpl': '{{version}} {{url}}',
       'packaging/scoop/ulsp.json.tmpl': '{}',
       'packaging/winget/a.yaml.tmpl': 'a: 1',
+      'packaging/mcp/server.json.tmpl': '{}',
       SHA256SUMS: '',
     });
     try {

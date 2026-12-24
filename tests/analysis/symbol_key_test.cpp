@@ -66,12 +66,12 @@ TEST(SymbolKey, IdentityChangesChangeTheKey) {
 
 TEST(SymbolKey, HandleIsHashDerivedHex) {
     const auto k = SymbolKey::make("a/b.py", "A.run", DefKind::method, 0);
-    const auto h = k.handle();
+    const auto h = k.handle(6);
     ASSERT_EQ(h.size(), 7U);
     EXPECT_EQ(h.front(), '#');
     EXPECT_EQ(h.find_first_not_of("0123456789abcdef", 1), std::string::npos);
     EXPECT_EQ(k.handle(10).substr(0, 7), h);
-    EXPECT_EQ(h, SymbolKey::make("a/b.py", "A.run", DefKind::method, 0).handle());
+    EXPECT_EQ(h, SymbolKey::make("a/b.py", "A.run", DefKind::method, 0).handle(6));
     EXPECT_THROW((void)k.handle(0), ulsp::core::InvariantError);
 }
 
@@ -112,22 +112,22 @@ TEST(SymbolKey, TheSymbolTableDerivesEveryKeyTheFactsDo) {
     const auto f = test::extract("cpp", "namespace a {\nint f(int);\nint f(double);\n"
                                         "struct S { int f(); };\n}\nint g();\n");
     index::SymbolTable table;
-    table.add_file("src/other.cpp", test::extract("cpp", "int f();\n"), "", {});
-    table.add_file("src/a.cpp", f, "", {});
+    table.add_file("src/other.cpp", test::extract("cpp", "int f();\n"), "");
+    table.add_file("src/a.cpp", f, "");
     const auto keys = extract::symbol_keys("src/a.cpp", f);
     const auto rows = table.rows_of("src/a.cpp");
     ASSERT_EQ(rows.size(), keys.size());
     std::size_t i = 0;
     for (const auto r : rows) {
         EXPECT_EQ(table.key(r), keys[i]) << keys[i].canonical();
+        EXPECT_EQ(table.key_prefix[r], keys[i].hash().high >> 32U) << keys[i].canonical();
         ++i;
     }
 }
 
 TEST(SymbolKey, EveryDefinitionKindRoundTripsThroughItsNodeKind) {
-    for (const auto d : {DefKind::function, DefKind::method, DefKind::class_, DefKind::interface,
-                         DefKind::module, DefKind::type, DefKind::constant, DefKind::macro,
-                         DefKind::variable, DefKind::field, DefKind::section}) {
+    for (std::size_t i = 0; i < ulsp::plugin::definition_kind_names.size(); ++i) {
+        const auto d = static_cast<DefKind>(i);
         EXPECT_EQ(graph::def_kind(graph::node_kind(d)), d) << extract::to_string(d);
     }
     EXPECT_EQ(graph::def_kind(graph::NodeKind::file), std::nullopt);

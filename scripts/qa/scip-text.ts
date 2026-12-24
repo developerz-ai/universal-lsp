@@ -62,7 +62,7 @@ export class ScipText {
 
   constructor(
     idx: ScipIndex,
-    encoding: Encoding,
+    private readonly encoding: Encoding,
     private readonly source: ReadonlyMap<string, string>,
   ) {
     for (const d of idx.documents) {
@@ -96,6 +96,11 @@ export class ScipText {
       this.split.set(path, lines);
     }
     return lines;
+  }
+
+  /** The word written at a place of the index, `~` of a destructor included. */
+  wordAt({ path, line, character }: { path: string; line: number; character: number }) {
+    return /^~?\w+/.exec(slice(this.lines(path)[line] ?? '', this.encoding, character))?.[0];
   }
 
   /** The symbols SCIP defines at `node`'s name. */

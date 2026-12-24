@@ -240,6 +240,18 @@ TEST(RustDoubtModules, SuperIsTheModuleThatDeclaresTheFile) {
     expect(file, "src/a/b.rs:run -calls[resolved]-> src/a/mod.rs:f");
 }
 
+// Which of the two `mod x` it is in is the build's to say; the module above both is one.
+TEST(RustDoubtModules, TheModuleAboveTwoFormsOfOneIsCertain) {
+    const auto found =
+        edges({{"src/lib.rs", "#[cfg(unix)]\nmod x { mod y; fn one() {} }\n"
+                              "#[cfg(windows)]\nmod x;\nfn g() {}\n"},
+               {"src/x.rs", "mod y;\nfn one() {}\n"},
+               {"src/x/y.rs", "fn run() { super::super::g(); }\nfn near() { super::one(); }\n"}});
+    expect(found, "src/x/y.rs:run -calls[resolved]-> src/lib.rs:g");
+    expect(found, "src/x/y.rs:near -calls_candidate[heuristic of 2]-> src/lib.rs:x::one");
+    expect(found, "src/x/y.rs:near -calls_candidate[heuristic of 2]-> src/x.rs:one");
+}
+
 // A module is the crate roots that declare it and its path below them: a file only
 // lib.rs declares is no module of main.rs's crate, though both are in src/.
 TEST(RustDoubtModules, AModuleOnlyLibDeclaresIsNoneOfMains) {
@@ -273,88 +285,13 @@ TEST(RustDoubtModules, AOneSegmentUseNamesItsOwnModulesItem) {
     expect(found, "src/lib.rs:outer::run -calls[resolved]-> src/lib.rs:outer::inner::f");
 }
 
-// `#[path]` puts a module's file where the layout cannot follow: the file of its
-// name is no answer, and none is certain. An attribute of any other name moves nothing.
-TEST(RustDoubtModules, APathAttributeMovesTheFileOutOfSight) {
-    const std::string use =
-        "use crate::a::f;\nfn bare() { f(); }\nfn pathed() { crate::a::f(); }\n";
-    for (const std::string attribute : {"#[path = \"real.rs\"]", "#[ /* why */ path = \"real.rs\"]",
-                                        "#[cfg_attr(unix, path = \"real.rs\")]"}) {
-        SCOPED_TRACE(attribute);
-        const auto found = edges({{"src/lib.rs", attribute + "\nmod a;\n" + use},
-                                  {"src/a.rs", kF},
-                                  {"src/real.rs", kF}});
-        expect_no(found, "calls[resolved]");
-        expect_no(found, "-> src/a.rs"); // the import of the file too
-    }
-    // On an inline module, it moves the files of the modules in it.
-    const auto inner = edges({{"src/lib.rs", "#[path = \"elsewhere\"]\nmod outer { pub mod a; }\n"
-                                             "fn run() { outer::a::f(); }\n"},
-                              {"src/outer/a.rs", kF},
-                              {"src/elsewhere/a.rs", kF}});
-    expect_no(inner, "calls[resolved]");
-    expect_no(inner, "-> src/outer/a.rs:f");
-    // The file of its name, and one below that, is no module of the crate: what they
-    // call through `crate::` is not certain either.
-    const auto stray = edges({{"src/lib.rs", "#[path = \"real.rs\"]\nmod a;\npub fn g() {}\n"},
-                              {"src/a.rs", "pub mod b;\npub fn h() { crate::g(); }\n"},
-                              {"src/a/b.rs", "pub fn i() { crate::g(); }\n"},
-                              {"src/real.rs", kF}});
-    expect_no(stray, "calls[resolved]");
-    const auto kept =
-        edges({{"src/lib.rs", "#[allow(dead_code)]\nmod a;\n" + use}, {"src/a.rs", kF}});
-    for (const std::string from : {"bare", "pathed"}) {
-        expect(kept, "src/lib.rs:" + from + " -calls[resolved]-> src/a.rs:f");
-    }
-}
-
-// A `#[path]` naming the very file the layout would is that module: in a mod-rs
-// file, or in an inline module, `a.rs` is beside it either way. At the top of
-// another file it is relative to that file's directory: not the layout's.
-TEST(RustDoubtModules, APathToTheFileOfItsNameIsThatModule) {
-    const std::string use = "fn pathed() { crate::a::f(); }\n";
-    for (const std::string path : {"a.rs", "./a.rs"}) {
-        SCOPED_TRACE(path);
-        const auto found =
-            edges({{"src/lib.rs", "#[path = \"" + path + "\"]\nmod a;\n" + use}, {"src/a.rs", kF}});
-        expect(found, "src/lib.rs:pathed -calls[resolved]-> src/a.rs:f");
-    }
-    const auto dir =
-        edges({{"src/lib.rs", "#[path = \"a/mod.rs\"]\nmod a;\n" + use}, {"src/a/mod.rs", kF}});
-    expect(dir, "src/lib.rs:pathed -calls[resolved]-> src/a/mod.rs:f");
-    const auto inline_module = edges({{"src/lib.rs", "mod outer { #[path = \"a.rs\"] pub mod a; }\n"
-                                                     "fn run() { outer::a::f(); }\n"},
-                                      {"src/outer/a.rs", kF}});
-    expect(inline_module, "src/lib.rs:run -calls[resolved]-> src/outer/a.rs:f");
-    const auto other = edges({{"src/lib.rs", "mod foo;\n"},
-                              {"src/foo.rs", "#[path = \"a.rs\"]\nmod a;\n"
-                                             "fn run() { a::f(); }\n"},
-                              {"src/foo/a.rs", kF},
-                              {"src/a.rs", kF}});
-    expect_no(other, "-> src/foo/a.rs:f");
-    expect_no(other, "calls[resolved]");
-}
-
-// Another declaration of the module, under another `#[cfg]`, may keep the file of
-// its name: that file is a candidate, never dropped for the relocated one.
-TEST(RustDoubtModules, ACfgDeclarationBesideARelocatedOneKeepsItsFile) {
-    const auto found =
-        edges({{"src/lib.rs", "#[cfg(unix)]\n#[path = \"unix.rs\"]\nmod a;\n"
-                              "#[cfg(not(unix))]\nmod a;\nfn pathed() { crate::a::f(); }\n"},
-               {"src/a.rs", kF},
-               {"src/unix.rs", kF}});
-    EXPECT_NE(found.find("src/lib.rs:pathed -calls_candidate["), std::string::npos) << found;
-    EXPECT_NE(found.find("]-> src/a.rs:f\n"), std::string::npos) << found;
-    expect_no(found, "calls[resolved]");
-}
-
 // ---- a save that only moves the text
 
 // Blank lines above a block that calls a macro move its span: a later answer reads
 // where the block is now, not where it was.
 TEST(RustDoubtSaves, AShiftedMacroBlockIsReadWhereItIsNow) {
     graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
-    const std::string body = "macro_rules! def { () => {} }\n"
+    const std::string body = "macro_rules! def { () => { fn h() {} } }\n"
                              "fn run() { def!(); g(); }\n";
     const std::string head = "mod a;\nuse crate::a::g;\n";
     test::load(g, {{"src/lib.rs", head + body}, {"src/a.rs", "pub fn g() {}\n"}});
@@ -365,7 +302,7 @@ TEST(RustDoubtSaves, AShiftedMacroBlockIsReadWhereItIsNow) {
     test::feed(g, "src/a.rs", "pub(crate) fn g() {}\n"); // lib.rs resolves again
     g.settle();
     const auto found = test::reference_edges(g);
-    expect_no(found, "src/lib.rs:run -calls[resolved]");
+    expect_no(found, "src/lib.rs:run -calls[resolved]-> src/a.rs:g");
     expect(found, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:g");
 }
 

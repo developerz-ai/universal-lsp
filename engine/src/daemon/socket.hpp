@@ -133,8 +133,10 @@ void limit_waits(NativeHandle stream, std::chrono::milliseconds patience);
 void close_write(NativeHandle stream);
 
 /// The shim's pump: stdin -> stream (then `close_write`), stream -> stdout,
-/// until the daemon ends the session. The exit code: 0 when the daemon closed.
-int forward_stdio(NativeHandle stream);
+/// until the daemon ends the session. The exit code: the one it ended it with
+/// (`SessionEnd`), 1 when the client is gone first; nullopt when the daemon closed
+/// without one.
+std::optional<int> forward_stdio(NativeHandle stream);
 
 /// Pure: the Windows pipe name for the rendezvous `path` of user `user` (a
 /// SID string): `ulsp-<16 hex digits>`, a stable hash of both, so a shim and

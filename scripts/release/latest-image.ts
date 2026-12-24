@@ -1,16 +1,18 @@
 #!/usr/bin/env bun
 /**
- * Where the image channel `latest` may point: the newest engine release that release.yml
- * verified and published. Not CI's verdict on the tag: a release whose Rust ground truth or
- * any other verification failed stays a draft, and its image must not become the channel.
+ * Which release an image may be named after, and where the channel `latest` may point: the
+ * engine releases that release.yml verified and published, and the newest of them. Not CI's
+ * verdict on the tag: a release whose Rust ground truth or any other verification failed stays
+ * a draft, and its image must carry neither its version nor the channel.
  *
  *   bun run scripts/release/latest-image.ts
- *       prints the newest published stable release whose release.yml publish job succeeded
+ *       prints `<tag> <commit> latest` of the newest published stable release whose release.yml
+ *       publish job succeeded, after `<tag> <commit>` of $GITHUB_REF_NAME if that is an older one
  *
- * Never "the tag that asks". scripts/release/promote-latest.sh runs this at both ends of a
- * release, under one lock: images.yml once the image is pushed, release.yml once the release
- * is published. Whichever finishes last finds both done and promotes; a re-run of an old tag
- * that takes a newer one's place in the lock's pending slot promotes the newer one.
+ * `latest` is never "the tag that asks". scripts/release/promote-latest.sh runs this at both
+ * ends of a release, under one lock: images.yml once the image is pushed, release.yml once the
+ * release is published. Whichever finishes last finds both done and promotes; a run of an old
+ * tag that takes a newer one's place in the lock's pending slot promotes the newer one.
  *
  * Needs GH_TOKEN with `contents: read` and `actions: read`, and GITHUB_REPOSITORY.
  */
@@ -58,6 +60,25 @@ export async function promotionTarget(
   return undefined;
 }
 
+/**
+ * The lines promote-latest.sh places tags by, `own` the tag of the run that asks. Its own release
+ * is one of them although a newer one is out: that one's run may have promoted before this image
+ * was there.
+ */
+export async function placements(
+  releases: Release[],
+  own: string | undefined,
+  published: (tag: string) => Promise<boolean>,
+  commitOf: (tag: string) => Promise<string>,
+): Promise<string[]> {
+  const newest = await promotionTarget(releases, published);
+  if (newest === undefined) return [];
+  const older = stableNewestFirst(releases).filter((tag) => tag === own && tag !== newest);
+  const lines: string[] = [];
+  for (const tag of older) if (await published(tag)) lines.push(`${tag} ${await commitOf(tag)}`);
+  return [...lines, `${newest} ${await commitOf(newest)} latest`];
+}
+
 /** A GET of one GitHub REST path; throws when it does not answer. */
 export type Api = (path: string) => Promise<unknown>;
 
@@ -87,8 +108,8 @@ export const releasesOf = (api: Api, repo: string): Promise<Release[]> =>
 /**
  * Did release.yml publish `tag`: did its publish job succeed in ANY attempt of any of its runs
  * at exactly that tag? The jobs API answers for the latest attempt unless asked for all, and a
- * full re-run of a published release fails its publish job (it refuses to publish twice):
- * asking the latest alone would forget the success and move `latest` back a release.
+ * full re-run of a published release fails its publish job (it built other bytes than the
+ * public ones, and refuses to replace them): asking the latest alone would forget the success and move `latest` back a release.
  */
 export async function publishedByRelease(api: Api, repo: string, tag: string): Promise<boolean> {
   const runs = await all<{ id: number; head_branch: string | null; path: string }>(
@@ -122,11 +143,14 @@ async function gh(path: string): Promise<unknown> {
 
 if (import.meta.main) {
   const USAGE = 'bun run scripts/release/latest-image.ts';
-  cli({ usage: USAGE, about: 'Which release the image channel `latest` may point at.' });
+  cli({ usage: USAGE, about: 'Which releases an image may be named after, `latest` included.' });
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo) usageExit('GITHUB_REPOSITORY is not set (owner/name)', USAGE);
-  const tag = await promotionTarget(await releasesOf(gh, repo), (tag) =>
-    publishedByRelease(gh, repo, tag),
+  const lines = await placements(
+    await releasesOf(gh, repo),
+    process.env.GITHUB_REF_NAME,
+    (tag) => publishedByRelease(gh, repo, tag),
+    async (tag) => ((await gh(`repos/${repo}/commits/${tag}`)) as { sha: string }).sha,
   );
-  if (tag !== undefined) console.log(tag);
+  for (const line of lines) console.log(line);
 }

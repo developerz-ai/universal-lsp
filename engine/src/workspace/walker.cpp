@@ -1,5 +1,6 @@
 #include "engine/workspace/walker.hpp"
 
+#include "engine/core/one_line.hpp"
 #include "workspace/dir_reader.hpp"
 
 #include <algorithm>
@@ -19,6 +20,7 @@ using detail::RootHandle;
 struct DirTask {
     std::string rel; // workspace-relative, trailing '/'
     const IgnoreLayer* parent_layer = nullptr;
+    bool tracked_only = false; // git ignores it: only what it tracks there
 };
 
 /// What one directory task found; merged into the result once, at its end.
@@ -26,6 +28,7 @@ struct DirBatch {
     std::vector<WalkedFile> files;
     std::vector<WalkProblem> problems;
     std::vector<DirTask> subdirs;
+    std::vector<std::string> left_out;
     std::string dir;
     std::pair<std::string, const IgnoreLayer*> layer;
     std::unique_ptr<IgnoreLayer> owned_layer;
@@ -89,6 +92,8 @@ private:
         std::move(batch.files.begin(), batch.files.end(), std::back_inserter(result_.files));
         std::move(batch.problems.begin(), batch.problems.end(),
                   std::back_inserter(result_.problems));
+        std::move(batch.left_out.begin(), batch.left_out.end(),
+                  std::back_inserter(result_.left_out));
         result_.symlinks_skipped += batch.symlinks;
         if (batch.owned_layer) {
             result_.owned_layers.push_back(std::move(batch.owned_layer));
@@ -111,7 +116,12 @@ private:
         const std::string git_dir = spec_.root_prefix + task.rel;
         const IgnoreLayer* layer = task.parent_layer;
         auto gitignore = reader.value().read_gitignore();
-        if (!gitignore) {
+        if (task.tracked_only) {
+            // Everything below is ignored, whatever a `.gitignore` in there says.
+            batch.owned_layer =
+                std::make_unique<IgnoreLayer>(IgnoreLayer{layer, IgnoreRules::parse("*", git_dir)});
+            layer = batch.owned_layer.get();
+        } else if (!gitignore) {
             batch.problems.push_back({task.rel + ".gitignore", gitignore.error().problem()});
         } else if (const std::optional<std::string>& text = gitignore.value(); text) {
             batch.owned_layer = std::make_unique<IgnoreLayer>(
@@ -144,11 +154,21 @@ private:
             const bool is_dir = entry.kind == EntryKind::directory;
             path.resize(git_dir.size());
             path += entry.name;
-            if (spec_.config->ignores(layer, path, is_dir)) {
+            const Verdict verdict = spec_.config->verdict(layer, *spec_.tracked, path, is_dir);
+            if (verdict == Verdict::left_out) {
+                batch.left_out.push_back(task.rel + entry.name + (is_dir ? "/" : ""));
+            }
+            if (verdict == Verdict::left_out || verdict == Verdict::ignored) {
+                continue;
+            }
+            if (core::has_control(entry.name)) {
+                batch.problems.push_back({core::one_line(task.rel + entry.name),
+                                          "not indexed: control characters in its name"});
                 continue;
             }
             if (is_dir) {
-                batch.subdirs.push_back({task.rel + entry.name + "/", layer});
+                batch.subdirs.push_back(
+                    {task.rel + entry.name + "/", layer, verdict == Verdict::take_tracked});
                 continue;
             }
             if (!spec_.config->wants_file(path)) {
@@ -178,9 +198,10 @@ private:
 } // namespace
 
 WalkResult walk(const WalkSpec& spec, core::BackgroundPool& pool, std::stop_token stop) {
-    if (spec.config == nullptr) {
-        throw core::InvariantError("workspace::walk", "WalkSpec::config is null",
-                                   "pass the workspace's Config; defaults are Config{}");
+    if (spec.config == nullptr || spec.tracked == nullptr) {
+        throw core::InvariantError("workspace::walk", "WalkSpec::config or ::tracked is null",
+                                   "pass the workspace's; the defaults are Config{} and "
+                                   "TrackedFiles{}");
     }
     if (!spec.start.empty() && !spec.start.ends_with('/')) {
         throw core::InvariantError("workspace::walk",
@@ -194,7 +215,7 @@ WalkResult walk(const WalkSpec& spec, core::BackgroundPool& pool, std::stop_toke
         return failed;
     }
     WalkState state(spec, std::move(root).value(), pool, std::move(stop));
-    state.schedule({spec.start, spec.layer});
+    state.schedule({spec.start, spec.layer, spec.tracked_only});
     WalkResult result = state.wait();
     std::sort(result.files.begin(), result.files.end(),
               [](const WalkedFile& a, const WalkedFile& b) { return a.path < b.path; });

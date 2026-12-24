@@ -1,0 +1,65 @@
+{
+  "name": "ripgrep",
+  "repo": "ripgrep@4649aa970061",
+  "tasks": [
+    {
+      "id": "concept-hidden-files",
+      "kind": "concept",
+      "query": "how are hidden files skipped when walking a directory",
+      "grep": "hidden",
+      "expect": ["crates/ignore/src/pathutil.rs", "fn is_hidden(dent: &DirEntry) -> bool"]
+    },
+    {
+      "id": "concept-decompress",
+      "kind": "concept",
+      "query": "which command decompresses compressed files before they are searched",
+      "grep": "decompress",
+      "expect": ["crates/cli/src/decompress.rs", "DecompressionReader"]
+    },
+    {
+      "id": "concept-memory-maps",
+      "kind": "concept",
+      "query": "when does the searcher use memory maps to open a file",
+      "grep": "mmap|memory map",
+      "expect": ["crates/searcher/src/searcher/mmap.rs", "pub(crate) fn open("]
+    },
+    {
+      "id": "concept-interpolate",
+      "kind": "concept",
+      "query": "how are capture group references interpolated in a replacement",
+      "grep": "interpolat",
+      "expect": ["crates/matcher/src/interpolate.rs", "pub fn interpolate<A, N>("]
+    },
+    {
+      "id": "concept-human-size",
+      "kind": "concept",
+      "query": "where are human readable sizes parsed",
+      "grep": "human.?readable",
+      "expect": [
+        "crates/cli/src/human.rs",
+        "pub fn parse_human_readable_size(size: &str) -> Result<u64, ParseSizeError>"
+      ]
+    },
+    {
+      "id": "concept-config-file",
+      "kind": "concept",
+      "query": "how are arguments read from the config file",
+      "grep": "config",
+      "expect": ["crates/core/flags/config.rs", "pub fn args() -> Vec<OsString>"]
+    },
+    {
+      "id": "concept-symlink-loop",
+      "kind": "concept",
+      "query": "how are symlink loops detected while walking",
+      "grep": "symlink|loop",
+      "expect": ["crates/ignore/src/walk.rs", "fn check_symlink_loop("]
+    },
+    {
+      "id": "def-qualified",
+      "kind": "definition",
+      "query": "pathutil::is_hidden",
+      "grep": "is_hidden",
+      "expect": ["crates/ignore/src/pathutil.rs", "fn is_hidden(dent: &DirEntry) -> bool"]
+    }
+  ]
+}

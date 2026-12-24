@@ -14,6 +14,7 @@ import { tidyArgv } from './lib/tidy-scope.ts';
  */
 const ci = await Bun.file(`${REPO_ROOT}/.github/workflows/ci.yml`).text();
 const release = await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text();
+const releaseBuild = await Bun.file(`${REPO_ROOT}/.github/workflows/release-build.yml`).text();
 
 interface Step {
   id?: string;
@@ -37,7 +38,8 @@ interface Workflow {
   jobs: Record<string, Job>;
 }
 const jobsOf = (yaml: string) => (Bun.YAML.parse(yaml) as Workflow).jobs;
-const stepsOf = (yaml: string) => Object.values(jobsOf(yaml)).flatMap((job) => job.steps);
+/** A job that calls a workflow has no steps of its own. */
+const stepsOf = (yaml: string) => Object.values(jobsOf(yaml)).flatMap((job) => job.steps ?? []);
 const ciJobs = jobsOf(ci);
 const ciSteps = stepsOf(ci);
 /** Every workflow, discovered: a new file is held to the pins without being listed. */
@@ -142,13 +144,13 @@ describe('CI parity', () => {
     expect(runners.length).toBeGreaterThan(0);
     expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{']);
     // The portability matrix uses the release's own macOS and Windows labels
-    // (release.yml `native`), so a label change is made in both.
+    // (release-build.yml `native`), so a label change is made in both.
     const offLinux = Object.entries(ciJobs).filter(([, job]) => job['runs-on'] !== 'ubuntu-latest');
     expect(offLinux.map(([id]) => id)).toEqual(['portability']);
     expect(ciJobs.portability?.['runs-on']).toBe('$' + '{{ matrix.runner }}');
     // Which labels those are is the plan's (scripts/lib/ci-plan.ts).
     expect(PORTABILITY_RUNNERS).toEqual(['macos-15', 'windows-2025']);
-    const cells = (jobsOf(release).native?.strategy?.matrix.include ?? []) as Array<{
+    const cells = (jobsOf(releaseBuild).native?.strategy?.matrix.include ?? []) as Array<{
       runner: string;
     }>;
     const releaseRunners = cells.map((cell) => cell.runner);

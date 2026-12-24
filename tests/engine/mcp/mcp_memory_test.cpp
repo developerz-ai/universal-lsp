@@ -1,5 +1,5 @@
 // Steady-state memory guard for a long-lived MCP session (docs/engine/qa.md,
-// the nightly soak): the soak's op mix — an out-of-editor edit, every
+// the soak): the soak's op mix — an out-of-editor edit, every
 // read-only tool, `settle` — driven round after round in-process.
 //
 // - The heap this process holds live, counted by replacing the global
@@ -9,7 +9,7 @@
 //   never passes). A checkpoint per edit rebuilt the search, compacted the
 //   read model and encoded a pack for every edit: tens of MB of transients a
 //   second under an agent's edit storm, which the allocator turned into a
-//   steadily rising RSS (the nightly soak's slope, 3 MiB/min).
+//   steadily rising RSS (the soak's slope, 3 MiB/min).
 #include "engine/cache/checkpoint.hpp"
 #include "engine/core/arena.hpp"
 #include "engine/core/thread_pool.hpp"

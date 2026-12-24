@@ -217,9 +217,9 @@ TEST(PhpNames, ARelativeNameStaysInItsNamespace) {
     };
     expect_no(found("Acme\\Circle"), "[resolved]");
     expect_no(found("Acme\\Circle"), "[name_unique]");
-    expect(found("\\Acme\\Circle"), "u.php:App::go -instantiates[resolved]-> c.php:Acme::Circle");
+    expect(found("\\Acme\\Circle"), "u.php:App\\go -instantiates[resolved]-> c.php:Acme\\Circle");
     expect(edges({{"c.php", there}, {"u.php", "<?php\nfunction go() { new Acme\\Circle(); }\n"}}),
-           "u.php:go -instantiates[resolved]-> c.php:Acme::Circle");
+           "u.php:go -instantiates[resolved]-> c.php:Acme\\Circle");
 }
 
 TEST(PhpNames, OnlyTheConstantIsTheDirectory) {
@@ -269,11 +269,11 @@ TEST(PhpNames, AMethodMadeFinalElsewhereIsKnown) {
                    {"lib/Model.php", open},
                    {"r.php", repo}});
     expect(test::reference_edges(g),
-           "r.php:Repo::save -calls_candidate[heuristic of 1]-> lib/Model.php:Lib::Model::make");
+           "r.php:Repo::save -calls_candidate[heuristic of 1]-> lib/Model.php:Lib\\Model::make");
     test::feed(g, "lib/Model.php", closed);
     g.settle();
     expect(test::reference_edges(g),
-           "r.php:Repo::save -calls[resolved]-> lib/Model.php:Lib::Model::make");
+           "r.php:Repo::save -calls[resolved]-> lib/Model.php:Lib\\Model::make");
 }
 
 // ---- Java, Kotlin

@@ -1,6 +1,7 @@
 source_file 1:1-155:1
   setter 14:5-14:16
   lambda_literal 16:23-16:36
+  function_type 18:23-18:31
   class_declaration 20:1-25:2
     class_body 20:17-25:2
       getter 22:20-22:29
@@ -26,7 +27,7 @@ source_file 1:1-155:1
       companion_object 43:5-45:6
         class_body 43:22-45:6
           function_declaration 44:9-44:75
-            bind code @44:19 <- 44:61 44:69
+            bind code @44:19 <- 44:69
             lambda_literal 44:56-44:75
   class_declaration 48:1-48:49
     bind value @48:30
@@ -38,6 +39,7 @@ source_file 1:1-155:1
     class_body 53:69-82:2
       getter 56:9-56:34
       setter 57:9-59:10
+        bind value @57:13 <- 58:21
       anonymous_initializer 62:5-64:6
       secondary_constructor 66:5-66:44
         bind repo @66:17 <- 66:36
@@ -45,6 +47,7 @@ source_file 1:1-155:1
         bind size @68:33
       function_declaration 70:5-70:73
         bind mapper @70:33 <- 70:56
+        function_type 70:41-70:49
       class_declaration 72:5-74:6
         class_body 72:24-74:6
           function_declaration 73:9-73:34
@@ -53,7 +56,7 @@ source_file 1:1-155:1
           function_declaration 79:9-80:34
   class_declaration 84:1-92:2
     bind name @84:27 <- 89:47
-    bind side @84:53 <- 85:27 85:34 87:50 87:71 89:53 89:66 91:46 91:60
+    bind side @84:53 <- 85:27 85:34 87:50 89:53 91:46
     class_body 84:95-92:2
       function_declaration 85:5-85:38
       function_declaration 87:5-87:76
@@ -84,6 +87,7 @@ source_file 1:1-155:1
     bind scale @117:53 <- 118:47
     function_declaration 118:5-118:52
       bind shape @118:16 <- 118:32
+    bind scaled @118:9 <- 128:23
     bind double @120:9 <- 128:16
     lambda_literal 120:18-120:40
       bind v @120:20 <- 120:33

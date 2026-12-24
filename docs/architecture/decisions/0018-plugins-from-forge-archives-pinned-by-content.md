@@ -25,8 +25,7 @@
   project pinned must be what every machine loads.
 - A forge's tarball bytes are not stable: GitHub changed its gzip output in
   2023 and broke every checksum taken over the archive file.
-- A community grammar library is declared but not loadable
-  (`open_community_grammar`); an installed plugin runs no native code.
+- An installed plugin runs no native code: it names a grammar the engine ships.
 
 ## Decision
 

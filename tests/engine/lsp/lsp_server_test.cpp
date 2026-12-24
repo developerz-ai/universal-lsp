@@ -1,10 +1,17 @@
+#include "../core/gate.hpp"
 #include "../rpc/harness.hpp"
 #include "engine/lsp/server.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <future>
+#include <memory>
+#include <mutex>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -237,6 +244,146 @@ TEST(EngineLspServer, DidCloseForgetsTheDocument) {
         R"({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file:///w/a.txt"}}})");
     s.h.settle();
     EXPECT_FALSE(s.text().has_value());
+}
+
+/// Records what it is told, in order; opening a folder waits for `gate`.
+class RecordingBackend final : public ulsp::lsp::Backend {
+public:
+    using Folders = std::span<const ulsp::lsp::WorkspaceFolder>;
+
+    struct Told {
+        void add(std::string what) {
+            const std::scoped_lock lock(mutex);
+            all.push_back(std::move(what));
+        }
+
+        std::vector<std::string> so_far() {
+            const std::scoped_lock lock(mutex);
+            return all;
+        }
+
+        ulsp::test::Gate gate;
+        std::mutex mutex;
+        std::vector<std::string> all;
+    };
+
+    explicit RecordingBackend(std::shared_ptr<Told> told) : told_(std::move(told)) {}
+
+    std::vector<LanguageTier> tiers() const override { return {}; }
+
+    void register_methods(LspServer& /*server*/, ulsp::rpc::Dispatcher& dispatcher) override {
+        dispatcher.add_request("test/ask", [this](ulsp::rpc::RequestContext& context) {
+            told_->add("asked");
+            return context.out().null();
+        });
+    }
+
+    void advertise(MutDoc& /*out*/, MutVal /*capabilities*/) const override {}
+
+    void initialized(const ulsp::rpc::JsonValue& /*capabilities*/) override {
+        told_->add("capabilities");
+    }
+
+    void folders_changed(Folders added, Folders removed) override {
+        told_->gate.enter();
+        for (const auto& folder : removed) {
+            told_->add("-" + folder.uri);
+        }
+        for (const auto& folder : added) {
+            told_->add("+" + folder.uri);
+        }
+    }
+
+    void opened(std::string_view document, std::string_view /*language_id*/,
+                std::int64_t /*version*/, std::string_view /*text*/) override {
+        told_->add("opened " + std::string(document));
+    }
+
+    void changed(std::string_view /*uri*/, std::int64_t /*version*/,
+                 std::span<const ulsp::lsp::ByteEdit> /*edits*/) override {}
+
+    void saved(std::string_view /*uri*/) override {}
+
+    void closed(std::string_view /*uri*/) override {}
+
+    void files_changed(std::span<const std::string> /*uris*/) override {}
+
+private:
+    std::shared_ptr<Told> told_;
+};
+
+/// A server whose folders open only once the gate does.
+class EngineLspFolders : public testing::Test {
+protected:
+    using Told = std::vector<std::string>;
+
+    /// As the I/O thread would, which must come back while the gate is closed.
+    void receive(const std::string& message) {
+        auto io_thread = std::async(std::launch::async, [&] { h_.send(message); });
+        if (io_thread.wait_for(ulsp::test::wait_limit) != std::future_status::ready) {
+            ADD_FAILURE() << "the I/O thread waits for the folders: " << message;
+            told_->gate.open();
+        }
+    }
+
+    void initialize(const std::string& params) {
+        receive(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":)" + params + "}");
+    }
+
+    void change_folders(const std::string& event) {
+        receive(R"({"jsonrpc":"2.0","method":"workspace/didChangeWorkspaceFolders",)"
+                R"("params":{"event":)" +
+                event + "}}");
+    }
+
+    std::shared_ptr<RecordingBackend::Told> told_ = std::make_shared<RecordingBackend::Told>();
+    Harness h_{Protocol::lsp};
+    LspServer server_{h_.dispatcher, {}, std::make_unique<RecordingBackend>(told_)};
+    // Last: what is held is let go before the server waits for it.
+    ulsp::test::Opener opener_{std::shared_ptr<ulsp::test::Gate>(told_, &told_->gate)};
+};
+
+TEST_F(EngineLspFolders, InitializeIsAnsweredBeforeTheyAreOpenAndWhatFollowsWaits) {
+    receive(R"({"jsonrpc":"2.0","id":9,"method":"test/ask"})");
+    EXPECT_EQ(error_code(h_.out.wait_for(1)[0]),
+              static_cast<int>(ErrorCode::server_not_initialized));
+
+    initialize(R"({"workspaceFolders":[{"uri":"file:///w","name":"w"}]})");
+    EXPECT_EQ(negotiated(h_.out.wait_for(2)[1]), "utf-16");
+    ASSERT_TRUE(told_->gate.holds(1, ulsp::test::wait_limit));
+    receive(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
+    receive(did_open("x"));
+    change_folders(R"({"added":[{"uri":"file:///v","name":"v"}],)"
+                   R"("removed":[{"uri":"file:///w","name":"w"}]})");
+    receive(R"({"jsonrpc":"2.0","id":2,"method":"test/ask"})");
+    receive(R"({"jsonrpc":"2.0","id":3,"method":"shutdown"})");
+    EXPECT_EQ(h_.out.wait_for(3)[2], R"({"jsonrpc":"2.0","id":3,"result":null})")
+        << "a client may leave without waiting for them";
+    EXPECT_EQ(told_->so_far(), Told{"capabilities"});
+
+    told_->gate.open();
+    EXPECT_EQ(h_.out.wait_for(4)[3], R"({"jsonrpc":"2.0","id":2,"result":null})");
+    h_.settle();
+    Told all = told_->so_far();
+    const auto opened = std::ranges::find(all, "opened " + std::string(uri));
+    ASSERT_NE(opened, all.end());
+    EXPECT_GT(opened - all.begin(), 1) << "before the folder it is in";
+    all.erase(opened); // it may run beside the change that was sent after it
+    EXPECT_EQ(all, (Told{"capabilities", "+file:///w", "-file:///w", "+file:///v", "asked"}));
+}
+
+TEST_F(EngineLspFolders, AMalformedUriIsRefusedAtOnce) {
+    initialize(R"({"workspaceFolders":[{"uri":"file:///w%zz","name":"w"}]})");
+    EXPECT_EQ(error_code(h_.out.wait_for(1)[0]), static_cast<int>(ErrorCode::invalid_params));
+    initialize(R"({"rootUri":"file:///w%zz"})");
+    EXPECT_EQ(error_code(h_.out.wait_for(2)[1]), static_cast<int>(ErrorCode::invalid_params));
+    told_->gate.open();
+    initialize("{}");
+    EXPECT_EQ(error_code(h_.out.wait_for(3)[2]), 0);
+    change_folders(R"({"added":[{"uri":"file:///v","name":"v"},)"
+                   R"({"uri":"file:///w%zz","name":"w"}],"removed":[]})");
+    h_.settle();
+    EXPECT_EQ(told_->so_far(), Told{"capabilities"}) << "all of a change, or nothing of it";
 }
 
 } // namespace

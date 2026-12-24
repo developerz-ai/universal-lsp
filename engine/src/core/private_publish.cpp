@@ -1,5 +1,6 @@
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/owned_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/private_dir.hpp"
 
@@ -41,8 +42,8 @@ namespace fs = std::filesystem;
 
 void check_publication(const fs::path& dest, const std::error_code& ec) {
     if (ec == std::errc::file_exists) {
-        throw IoError("core::publish_new", path_to_utf8(dest) + " already exists",
-                      "remove it first, or choose a new path");
+        throw FileExists("core::publish_new", path_to_utf8(dest) + " already exists",
+                         "remove it first, or choose a new path");
     }
     if (ec) {
         throw IoError("core::publish_new",

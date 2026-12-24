@@ -152,7 +152,7 @@ TEST(IntervalIndex, FindsTheInnermostEnclosingDefinition) {
                              "def f():\n"           // 6
                              "    pass\n";          // 7
     index::SymbolTable table;
-    table.add_file("a.py", test::extract("python", text), text, {});
+    table.add_file("a.py", test::extract("python", text), text);
     const index::IntervalIndex idx(table);
     auto at = [&](std::uint32_t line) {
         const auto r = idx.at_line("a.py", line);
@@ -170,8 +170,8 @@ TEST(IntervalIndex, FindsTheInnermostEnclosingDefinition) {
 
 TEST(SymbolTable, RemovingAFileTombstonesItsRows) {
     index::SymbolTable table;
-    table.add_file("a.py", test::extract("python", "def f():\n    pass\n"), "", {});
-    table.add_file("a.py", test::extract("python", "def g():\n    pass\n"), "", {});
+    table.add_file("a.py", test::extract("python", "def f():\n    pass\n"), "");
+    table.add_file("a.py", test::extract("python", "def g():\n    pass\n"), "");
     ASSERT_EQ(table.size(), 2U);
     EXPECT_FALSE(table.live(0));
     EXPECT_TRUE(table.live(1));
@@ -457,7 +457,7 @@ TEST(SymbolSearchProperty, HitsHoldEveryExactAndPrefixMatchBestFirstTiesByRow) {
             text += "def " + names[i] + "():\n    pass\n\n";
         }
         table.add_file("src/m" + std::to_string(first / 500) + "/f" + std::to_string(first) + ".py",
-                       test::extract("python", text), text, {});
+                       test::extract("python", text), text);
     }
     ASSERT_EQ(table.size(), names.size());
     const search::SymbolSearch search(table);
@@ -466,9 +466,6 @@ TEST(SymbolSearchProperty, HitsHoldEveryExactAndPrefixMatchBestFirstTiesByRow) {
         const auto& name = names[rng() % names.size()];
         const auto norm = search::normalize(name);
         const auto token = i % 3 == 0 ? name : norm.substr(0, 2 + rng() % (norm.size() - 1));
-        if (parse_query(token).names.empty()) {
-            continue; // `to`, `in`: a stopword is not a name
-        }
         const auto hits = search.search(token, {.limit = 100000, .focus_path = {}});
         for (std::size_t h = 1; h < hits.size(); ++h) {
             ASSERT_TRUE(hits[h - 1].score > hits[h].score ||

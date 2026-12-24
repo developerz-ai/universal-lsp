@@ -10,9 +10,11 @@
 #include "engine/index/symbol_diff.hpp"
 #include "index_fixture.hpp"
 
+#include <chrono>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <random>
 #include <stdexcept>
 
 namespace ulsp::test {
@@ -85,7 +87,8 @@ TEST_F(CacheTest, ACrashAfterRenameKeepsTheNewCheckpoint) {
 TEST_F(CacheTest, ACorruptCheckpointIsDiscardedWithAReasonAndRebuilt) {
     const std::string before = first_checkpoint();
     auto bytes = slurp(cache() / cache::index_file);
-    bytes[bytes.size() / 2] = static_cast<char>(bytes[bytes.size() / 2] ^ 0x5a);
+    // Not a 0: that is what is between two sections, and nobody reads it (UlixContainer).
+    bytes.at(bytes.find_first_not_of('\0', bytes.size() / 2)) ^= 0x5a;
     spit(cache() / cache::index_file, bytes);
 
     auto index = open();
@@ -341,6 +344,17 @@ TEST_F(CacheTest, NeitherAWarmSearchNorGoingLiveDecodesFileFacts) {
 // holds, or a looser encoding, fails here before it shows on a corpus. To
 // re-pin after a deliberate change: read the measured line, update, say why.
 TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
+    // A time of its own for each file, as macOS gives them: Linux gives those written within
+    // some milliseconds one and the same, which compresses to nothing.
+    std::mt19937 random(1); // the same times everywhere
+    const auto now = fs::last_write_time(repo());
+    for (const auto& entry : fs::recursive_directory_iterator(repo())) {
+        if (entry.is_regular_file()) {
+            const std::chrono::nanoseconds before(random());
+            fs::last_write_time(
+                entry, now - std::chrono::duration_cast<fs::file_time_type::duration>(before));
+        }
+    }
     auto index = open();
     index->settle();
     ASSERT_TRUE(index->checkpoint().has_value());
@@ -350,9 +364,12 @@ TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
                 static_cast<unsigned long long>(w.pack_bytes),
                 static_cast<unsigned long long>(w.index_bytes));
     // 2472 B in batch 2: member reads became references (#386) beside its new columns.
-    EXPECT_LT(w.facts_bytes, 2'520U);
-    EXPECT_LT(w.pack_bytes, 3'600U);
-    EXPECT_LT(w.index_bytes, 3'770U);
+    // 2592 B since format 30: a byte for each word of a file's code (code_words.hpp).
+    EXPECT_LT(w.facts_bytes, 2'640U);
+    // 3062 B since format 31: a column that follows from another is not stored.
+    EXPECT_LT(w.pack_bytes, 3'100U);
+    // 3'725 to 3'742 B beside the repository's directory, whose length is the machine's.
+    EXPECT_LT(w.index_bytes, 3'760U + repo().string().size());
 }
 
 // FILES and RECORDS repeat every path, and RECORDS a content hash twice: a
@@ -454,20 +471,28 @@ TEST_F(CacheTest, KeywordTargetsFollowAParameterThatMovesAfterWarmLoad) {
     EXPECT_EQ(bound(*warm->settle().snapshot), "mode");
 }
 
-TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {
-    const TempDir dir;
-    const fs::path root = dir.path() / "ws";
-    fs::create_directories(root);
-    fs::create_directory_symlink(root, dir.path() / "link");
-    const cache::CacheEnv env{(dir.path() / "xdg").string(), "/home/someone", std::nullopt};
-    const auto a = cache::cache_dir_for(root, env);
-    EXPECT_EQ(a, cache::cache_dir_for(dir.path() / "link", env)); // one realpath, one cache
-    EXPECT_EQ(a.parent_path(), dir.path() / "xdg" / "ulsp");
-    EXPECT_EQ(a.filename().string().size(), 16U);
-    const cache::CacheEnv home_only{std::nullopt, "/home/someone", std::nullopt};
-    EXPECT_EQ(cache::cache_dir_for(root, home_only).parent_path(),
-              fs::path("/home/someone/.cache/ulsp"));
-    EXPECT_THROW(cache::cache_base({}), core::ConfigError);
+TEST_F(CacheTest, KeywordTargetsOutliveACommentSavedAfterAWarmLoad) {
+    const std::string caller = "from keyword_owner import send\nsend(mode=1)\n";
+    spit(repo() / "keyword_owner.py", "def send(mode): pass\n");
+    spit(repo() / "keyword_caller.py", caller);
+    first_checkpoint();
+
+    const auto bound = [](const indexer::IndexSnapshot& snap) {
+        const auto file = *snap.file_index("keyword_caller.py");
+        const auto& refs = snap.files()[file]->extracted->facts().refs;
+        return indexer::keyword_parameter(snap, file, refs.keyword_labels.at(0)).has_value();
+    };
+    {
+        auto warm = open();
+        warm->load_answers();
+        ASSERT_TRUE(bound(*warm->snapshot()));
+        spit(repo() / "keyword_caller.py", "# said\n" + caller);
+        EXPECT_TRUE(bound(*warm->settle().snapshot));
+        ASSERT_TRUE(warm->checkpoint().has_value());
+    }
+    auto again = open(); // and what the next start reads
+    again->load_answers();
+    EXPECT_TRUE(bound(*again->snapshot()));
 }
 
 } // namespace

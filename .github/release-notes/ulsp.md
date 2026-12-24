@@ -9,14 +9,13 @@ One static binary per platform (`linux-x64`, `linux-arm64`, `darwin-arm64`, `dar
 | Linux / macOS  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}/install.sh \| sh -s -- --version {{tag}}`           |
 | Windows        | `& ([scriptblock]::Create((irm https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}/install.ps1))) -Version {{tag}}` |
 | npm / npx      | `npx -y @developerz.ai/ulsp@{{version}} serve --mcp --no-daemon` or `npm i -g @developerz.ai/ulsp@{{version}}`                           |
-| Homebrew       | `brew install developerz-ai/tap/ulsp`                                                                                                    |
 | Scoop          | `scoop install https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}/ulsp.json`                                       |
 | winget         | `winget install --manifest <dir holding the three DeveloperzAI.ulsp*.yaml assets below>`                                                 |
 | Debian, Ubuntu | `sudo apt install ./ulsp_{{version}}_amd64.deb` (or `_arm64`)                                                                            |
 | Fedora, RHEL   | `sudo dnf install ./ulsp-{{version}}-1.x86_64.rpm` (or `.aarch64`)                                                                       |
 | Container      | `docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:{{tag}}`                                       |
 
-Then register it with your agent or editor: `ulsp install --client claude` (or `codex`, `cursor`, `opencode`, `zed`, `vscode`; `--dry-run` prints the diff). npm, Homebrew and the container are published by later jobs of the same run and can trail this page by a few minutes. Every channel: [distribution.md](https://github.com/developerz-ai/universal-lsp/blob/{{tag}}/docs/engine/distribution.md).
+Then register it with your agent or editor: `ulsp install --client claude` (or `codex`, `cursor`, `opencode`, `zed`, `vscode`; `--dry-run` prints the diff). npm and the container are published by later jobs of the same run and can trail this page by a few minutes. Every channel: [distribution.md](https://github.com/developerz-ai/universal-lsp/blob/{{tag}}/docs/engine/distribution.md).
 
 ## Upgrading
 
@@ -29,7 +28,9 @@ ulsp update --rollback               # swap back to the binary it replaced
 
 Upgrading from 0.2.1 or earlier: that binary spells the verb `ulsp self-update` and does not know `ulsp update`, so run `ulsp self-update` once; from then on it is `ulsp update`. The same holds after `ulsp update --rollback` puts a 0.2.1-or-earlier binary back: update it again with `ulsp self-update`.
 
-`ulsp update` verifies the minisign signature of `SHA256SUMS` against the key compiled into your binary, then the tarball's sha256, then replaces the binary atomically. A binary owned by a package manager (npm, Homebrew, Scoop, winget, deb/rpm) prints that manager's upgrade command instead.
+Every version keeps an index of its own, so the first use after an upgrade indexes each repository again. What stays stable, what changed from 0.x to 1.0, and how to go back or remove everything: [stability.md](https://github.com/developerz-ai/universal-lsp/blob/{{tag}}/docs/engine/stability.md).
+
+`ulsp update` verifies the minisign signature of `SHA256SUMS` against the key compiled into your binary, then the tarball's sha256, then replaces the binary atomically. A binary owned by a package manager (npm, Homebrew, Scoop, winget, deb/rpm) prints the command that upgrades it instead.
 
 ## Verify
 

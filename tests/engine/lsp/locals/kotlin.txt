@@ -1,0 +1,36 @@
+package shop
+
+class Cart(private val size: Int) {
+    val total = 0
+
+    fun sum(‹p›items: List<Item>, ‹q›start: Int = 0, vararg ‹r›rest: Int): Int {
+        var ‹t›total = ‹q›start
+        for (‹i›item in ‹p›items) {
+            ‹t›total += ‹i›item.total
+        }
+        for ((‹k›index, ‹v›value) in ‹r›rest.withIndex()) {
+            ‹t›total += ‹k›index * ‹v›value
+        }
+        val ‹f›add = { ‹n›n: Int -> ‹n›n + ‹t›total }
+        ‹f›add(this.total)
+        ‹p›items.forEach { ‹s›total -> println(‹s›total) }
+        val (‹a›first, ‹b›second) = split(‹t›total)
+        val ‹l›local = fun(‹x›x: Int): Int { return ‹x›x + ‹a›first }
+        when (val ‹w›found = lookup(start = ‹q›start)) {
+            is Item -> println("${‹w›found.total} $‹b›second")
+            else -> println(‹l›local(size))
+        }
+        try {
+            check(‹t›total > 0)
+        } catch (‹e›error: IllegalStateException) {
+            throw RuntimeException(‹e›error)
+        }
+        if (‹t›total > 1) {
+            val ‹o›total = ‹t›total + 1
+            println(‹o›total)
+        }
+        return ‹t›total
+    }
+
+    fun other() = total
+}

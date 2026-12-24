@@ -17,31 +17,30 @@
 namespace ulsp::test {
 namespace {
 
-TEST(EngineQueryEdges, PackedEdgesSelectTheWidthAndPreserveWideValues) {
+TEST(EngineEdgeRecords, PackedRecordsSelectTheWidthAndPreserveWideValues) {
     using analysis::graph::EdgeKind;
     using analysis::graph::Provenance;
+    using indexer::EdgeRecords;
     using indexer::QueryEdge;
-    using indexer::QueryEdges;
 
-    const std::array narrow{QueryEdge{70000, 32, EdgeKind::calls_candidate, Provenance::heuristic},
+    const std::array narrow{QueryEdge{70000, 0, EdgeKind::calls, Provenance::heuristic},
                             QueryEdge{0, 0, EdgeKind::contains, Provenance::resolved}};
-    const std::string packed = QueryEdges::pack(narrow);
-    ASSERT_EQ(packed.front(), 4);
-    const auto mapped = QueryEdges::adopt(packed);
+    const std::string packed = EdgeRecords::pack(narrow);
+    ASSERT_EQ(packed.front(), 3);
+    const auto mapped = EdgeRecords::adopt(packed);
     EXPECT_TRUE(std::ranges::equal(mapped, narrow));
     EXPECT_EQ(mapped.subspan(1, 1)[0], narrow[1]);
 
-    const std::array wide{QueryEdge{std::numeric_limits<std::uint32_t>::max() - 1,
-                                    std::numeric_limits<std::uint16_t>::max(), EdgeKind::co_changes,
-                                    Provenance::synthesized}};
-    const std::string wide_bytes = QueryEdges::pack(wide);
-    ASSERT_EQ(wide_bytes.front(), 7);
-    EXPECT_TRUE(std::ranges::equal(QueryEdges::adopt(wide_bytes), wide));
-    EXPECT_TRUE(QueryEdges::adopt(QueryEdges::pack({})).empty());
+    const std::array wide{QueryEdge{std::numeric_limits<std::uint32_t>::max() - 1, 0,
+                                    EdgeKind::co_changes, Provenance::synthesized}};
+    const std::string wide_bytes = EdgeRecords::pack(wide);
+    ASSERT_EQ(wide_bytes.front(), 5);
+    EXPECT_TRUE(std::ranges::equal(EdgeRecords::adopt(wide_bytes), wide));
+    EXPECT_TRUE(EdgeRecords::adopt(EdgeRecords::pack({})).empty());
 
-    EXPECT_THROW(static_cast<void>(QueryEdges::adopt(std::string_view(wide_bytes).substr(1))),
+    EXPECT_THROW(static_cast<void>(EdgeRecords::adopt(std::string_view(wide_bytes).substr(1))),
                  core::InvariantError);
-    EXPECT_THROW(static_cast<void>(QueryEdges::adopt(
+    EXPECT_THROW(static_cast<void>(EdgeRecords::adopt(
                      std::string_view(wide_bytes).substr(0, wide_bytes.size() - 1))),
                  core::InvariantError);
 }
@@ -264,7 +263,7 @@ TEST_F(ReadModelTest, AnEditRewritesTheColumnsTouchedSegmentsNotTheColumns) {
                                         [](const cache::ChunkRef& c) { return c.pack == 0; });
         EXPECT_GE(kept, 1) << "section " << section.id << " was rewritten whole";
     }
-    EXPECT_GE(chunked, 19U); // every symbol-table and row column
+    EXPECT_EQ(chunked, 17U); // every symbol-table, row and node column (cache/view_codec.cpp)
     index.reset();
 
     auto warm = open();
@@ -285,12 +284,12 @@ TEST_F(ReadModelTest, CheckpointGraphUsesCompactRowsAndEdgesInBothDirections) {
         return section == sections.end() ? 0 : section->chunks.at(0).length;
     };
     // The current VIEW format stores CSR rows as one offset per node plus a
-    // sentinel. The fixture's edges need at most 4 bytes plus a layout header.
+    // sentinel. The fixture's records need at most 3 bytes plus a layout header.
     EXPECT_EQ(bytes(58), (graph.size() + 1) * sizeof(std::uint32_t));
     EXPECT_EQ(bytes(59), (graph.size() + 1) * sizeof(std::uint32_t));
     ASSERT_GT(graph.edge_count(), 0U);
-    EXPECT_LE(bytes(60), graph.edge_count() * 4 + 9);
-    EXPECT_LE(bytes(61), graph.edge_count() * 4 + 9);
+    EXPECT_LE(bytes(60), graph.edge_count() * 3 + 9);
+    EXPECT_LE(bytes(61), graph.edge_count() * 3 + 9);
 
     index.reset();
     auto warm = open_live();

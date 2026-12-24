@@ -1,8 +1,11 @@
-// Typed, strict reading of a tool call's `arguments`. A wrong type, a value
-// out of range or an unknown key is a `BadArgument` naming the key, what was
-// expected and the valid keys — answered as `isError` (MCP 2025-11-25: bad
-// tool arguments are a tool error), so the agent corrects the call itself.
-// Booleans are strict: `"yes"` is never read as true.
+// The arguments of a tool, declared once. `tools/list` prints its input schema from the
+// declaration, every call is checked against it before the handler runs, and what a call
+// leaves out is answered with the default written there: the schema cannot say one thing
+// and the tool do another (ADR 0012; tests/engine/contract/ pins the result).
+//
+// A wrong type, a value out of range or an unknown name is a `BadArgument` that says what
+// was expected, so the agent corrects the call itself. Types are strict: `"yes"` is never
+// read as true. `null` is an argument left out, and one string is a list of one.
 #ifndef ULSP_ENGINE_MCP_TOOL_ARGS_HPP
 #define ULSP_ENGINE_MCP_TOOL_ARGS_HPP
 
@@ -10,10 +13,10 @@
 #include "engine/rpc/json.hpp"
 
 #include <cstdint>
-#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace ulsp::mcp {
@@ -25,49 +28,106 @@ public:
                       std::move(fix)) {}
 };
 
+struct Argument {
+    enum class Type : std::uint8_t { text, integer, flag, list, object };
+
+    /// Characters of a text or of a list's item. The schema names another limit only.
+    static constexpr std::size_t common_length = 4096;
+
+    std::string name;
+    Type type = Type::text;
+    /// For the model deciding what to pass; "" when name, type and default say it.
+    std::string about;
+    bool required = false;
+    /// What a call that leaves it out gets; nothing: the tool sees it was left out.
+    std::variant<std::monostate, std::int64_t, bool, std::string> fallback;
+    std::int64_t min = 0;
+    std::int64_t max = INT64_MAX;
+    std::size_t max_length = common_length;
+    std::size_t max_items = 0;
+    /// The only values of a text; empty: any.
+    std::vector<std::string> choices;
+    /// An object's own arguments.
+    std::vector<Argument> fields;
+};
+
+using Arguments = std::vector<Argument>;
+
+/// How a tool's row is written: `arg::required(arg::text("query", "...", 2000))`.
+namespace arg {
+
+Argument text(std::string name, std::string about = {},
+              std::size_t max_length = Argument::common_length);
+/// `fallback` "": left out when left out.
+Argument choice(std::string name, std::vector<std::string> choices, std::string fallback,
+                std::string about = {});
+Argument integer(std::string name, std::int64_t min, std::int64_t max,
+                 std::optional<std::int64_t> fallback, std::string about = {});
+Argument flag(std::string name, std::string about, bool fallback = false);
+Argument list(std::string name, std::size_t max_items, std::string about = {});
+Argument object(std::string name, Arguments fields, std::string about = {});
+Argument required(Argument argument);
+
+} // namespace arg
+
+/// Throws InvariantError for a declaration that contradicts itself (a name twice, a
+/// default outside the range): a bug in this repo, found when the tool is registered.
+void check_declaration(const std::string& tool, const Arguments& arguments);
+
+/// The JSON Schema of `arguments`: closed, every default in it.
+rpc::MutVal input_schema(rpc::MutDoc& doc, const Arguments& arguments);
+
+/// The arguments of one call. Every getter names a declared argument and throws
+/// InvariantError for any other.
 class ToolArgs {
 public:
-    /// `known`: every key the tool accepts (`projectPath` is always accepted).
-    ToolArgs(const rpc::JsonValue& arguments, std::string tool,
-             std::initializer_list<std::string_view> known);
+    /// Checks all of `call` (a JSON object, or absent) against `declared`, which must
+    /// outlive this object. Throws BadArgument.
+    ToolArgs(const rpc::JsonValue& call, std::string tool, const Arguments& declared);
 
-    bool has(std::string_view key) const;
+    /// The call passed it (a default does not count).
+    bool has(std::string_view name) const;
 
-    std::optional<std::string> string(std::string_view key, std::size_t max_bytes) const;
-    std::string require_string(std::string_view key, std::size_t max_bytes) const;
+    /// The text passed, or its default, or "".
+    std::string text(std::string_view name) const;
+    /// The integer passed, or its default.
+    std::int64_t integer(std::string_view name) const;
 
-    std::optional<std::int64_t> integer(std::string_view key, std::int64_t min,
-                                        std::int64_t max) const;
+    std::size_t count(std::string_view name) const {
+        return static_cast<std::size_t>(integer(name));
+    }
 
-    bool boolean(std::string_view key, bool fallback) const;
+    /// The integer passed, for an argument whose default is the tool's own business.
+    std::optional<std::int64_t> optional_integer(std::string_view name) const;
 
-    /// A string or an array of strings, as a list.
-    std::vector<std::string> strings(std::string_view key, std::size_t max_items,
-                                     std::size_t max_bytes) const;
+    std::optional<std::size_t> optional_count(std::string_view name) const {
+        const auto n = optional_integer(name);
+        return n ? std::optional(static_cast<std::size_t>(*n)) : std::nullopt;
+    }
 
-    /// A nested object accepting only `known` keys; nullopt when absent.
-    std::optional<ToolArgs> object(std::string_view key,
-                                   std::initializer_list<std::string_view> known) const;
+    bool flag(std::string_view name) const;
+    std::vector<std::string> list(std::string_view name) const;
+    /// The object's own arguments; none passed when the call left the object out.
+    ToolArgs object(std::string_view name) const;
 
-    /// One of `allowed`; `fallback` when absent.
-    std::string choice(std::string_view key, std::initializer_list<std::string_view> allowed,
-                       std::string_view fallback) const;
-
-    /// A `cursor` from an earlier page: the offset it encodes (0 when absent).
+    /// The offset the `cursor` of an earlier page encodes; 0 when absent.
     std::size_t cursor() const;
 
+    /// For what one declaration cannot say: an argument that needs another.
     [[noreturn]] void fail(std::string problem, std::string fix) const;
 
     const std::string& tool() const noexcept { return tool_; }
 
+    /// As the client sent it.
+    const rpc::JsonValue& call() const noexcept { return call_; }
+
 private:
-    ToolArgs(const rpc::JsonValue& arguments, std::string tool, std::vector<std::string> known);
+    const Argument& declared(std::string_view name, Argument::Type type) const;
+    rpc::JsonValue get(std::string_view name) const;
 
-    rpc::JsonValue get(std::string_view key) const;
-
-    rpc::JsonValue arguments_;
+    rpc::JsonValue call_;
     std::string tool_;
-    std::vector<std::string> known_;
+    const Arguments* declared_;
 };
 
 /// The opaque `cursor` for a page starting at `offset`.

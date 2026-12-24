@@ -41,6 +41,11 @@ std::uint32_t get_varint(const std::uint8_t*& p) {
     return v;
 }
 
+/// Always over 0: a term every document has still counts a little.
+double idf(std::uint32_t docs, double df) {
+    return std::log(1.0 + (docs - df + 0.5) / (df + 0.5));
+}
+
 // One score per row, zero between queries. Per thread: searches run
 // concurrently on one index, and a fresh array per query would cost a page
 // fault per 4 KB of rows touched.
@@ -150,7 +155,16 @@ void Bm25Index::add(std::uint32_t row, const Bm25Doc& doc) {
     for (const auto slot : path_terms_) {
         bump(slot, 1);
     }
-    count(doc.doc_head, 1);
+    std::vector<std::uint32_t> said; // each once
+    for (const auto& w : split_identifier(doc.doc_head)) {
+        const auto slot = slot_of(stem(w));
+        bump(slot, 1);
+        if (std::ranges::find(said, slot) == said.end()) {
+            said.push_back(slot);
+            ++(postings_.begin() + slot)->second.said;
+        }
+    }
+    commented_ += said.empty() ? 0U : 1U;
     for (const auto& [slot, n] : tf) {
         auto& list = (postings_.begin() + slot)->second;
         put_varint(list.bytes, row - list.last);
@@ -173,6 +187,7 @@ void Bm25Index::save(BytesOut& out) const {
         out.str(term);
         // Rows ascend within a term: each as its gap from the previous one.
         out.varint(list.count);
+        out.varint(list.said);
         const auto* p = list.bytes.data();
         for (std::uint32_t i = 0; i < list.count; ++i) {
             out.varint(get_varint(p)); // the gap
@@ -181,6 +196,7 @@ void Bm25Index::save(BytesOut& out) const {
     }
     out.varint(length_.size());
     out.varint(docs_);
+    out.varint(commented_);
 }
 
 void Bm25Index::load(BytesIn& in, std::size_t table_rows) {
@@ -193,6 +209,10 @@ void Bm25Index::load(BytesIn& in, std::size_t table_rows) {
     for (std::uint64_t t = 0; t < terms; ++t) {
         std::string term(in.str());
         const auto count = in.count(2); // a posting takes at least two bytes: count is bounded
+        const auto said = in.varint();
+        if (said > count) {
+            in.fail("more doc comments say '" + term + "' than rows have it");
+        }
         const auto saved = in.rest();
         const auto* const begin = reinterpret_cast<const std::uint8_t*>(saved.data());
         const auto* const end = begin + saved.size();
@@ -218,6 +238,7 @@ void Bm25Index::load(BytesIn& in, std::size_t table_rows) {
         list.bytes.assign(begin, p);
         list.count = static_cast<std::uint32_t>(count);
         list.last = static_cast<std::uint32_t>(row);
+        list.said = static_cast<std::uint32_t>(said);
         if (!postings_.emplace(std::move(term), std::move(list)).second) {
             in.fail("a BM25 term is saved twice");
         }
@@ -227,11 +248,17 @@ void Bm25Index::load(BytesIn& in, std::size_t table_rows) {
     if (rows > table_rows || rows > 0xffffffffU || docs > rows) {
         in.fail(std::to_string(docs) + " BM25 documents in " + std::to_string(rows) + " rows");
     }
+    const auto commented = in.varint();
+    if (commented > docs) {
+        in.fail(std::to_string(commented) + " doc comments in " + std::to_string(docs) +
+                " BM25 documents");
+    }
     if (past_highest > rows) {
         in.fail("a BM25 posting names row " + std::to_string(past_highest - 1) + " of " +
                 std::to_string(rows));
     }
     docs_ = static_cast<std::uint32_t>(docs);
+    commented_ = static_cast<std::uint32_t>(commented);
     length_.resize(rows);
     freeze();
 }
@@ -256,68 +283,132 @@ void Bm25Index::freeze() {
     if (docs_ == 0) {
         return;
     }
-    const double avg = total_length_ / docs_;
-    length_norm_.reserve(std::size_t{longest} + 1);
-    for (std::uint32_t dl = 0; dl <= longest; ++dl) {
-        length_norm_.push_back(kK1 * (1 - kB + kB * dl / avg));
-    }
+    length_norm_ = length_norm(longest, total_length_ / docs_);
 }
 
-Bm25Index::Scores Bm25Index::score(std::span<const std::string> terms, std::size_t k,
-                                   std::span<const std::uint32_t> rows) const {
+float Bm25Index::rarity(std::span<const Part> parts, std::string_view term) {
+    std::uint32_t docs = 0;
+    std::uint32_t commented = 0;
+    std::uint32_t have = 0;
+    std::uint32_t say = 0;
+    for (const Part& part : parts) {
+        docs += part.index->docs_;
+        commented += part.index->commented_;
+        if (const auto it = part.index->postings_.find(term); it != part.index->postings_.end()) {
+            have += it->second.count;
+            say += it->second.said;
+        }
+    }
+    // Each as a share of what a term nobody has gets: few comments weigh nothing down.
+    return static_cast<float>(
+        std::min(idf(docs, have) / idf(docs, 0), idf(commented, say) / idf(commented, 0)));
+}
+
+bool Bm25Index::holds(std::span<const Part> parts, std::string_view term) {
+    return std::ranges::any_of(parts,
+                               [&](const Part& p) { return p.index->postings_.contains(term); });
+}
+
+std::vector<double> Bm25Index::length_norm(std::size_t longest, double average) {
+    std::vector<double> out;
+    out.reserve(longest + 1);
+    for (std::size_t length = 0; length <= longest; ++length) {
+        out.push_back(kK1 * (1 - kB + kB * static_cast<double>(length) / average));
+    }
+    return out;
+}
+
+Bm25Index::Scores Bm25Index::score(std::span<const Part> parts, std::span<const std::string> terms,
+                                   std::size_t k, std::span<const std::uint32_t> rows,
+                                   const std::function<bool(std::uint32_t)>& only) {
     Scores out;
     out.of.assign(rows.size(), 0.0F);
-    if (docs_ == 0) {
+    std::uint32_t docs = 0;
+    double total_length = 0;
+    std::size_t end = 0; // one past the highest row of any part
+    std::size_t lengths = 0;
+    for (const Part& part : parts) {
+        docs += part.index->docs_;
+        total_length += part.index->total_length_;
+        end = std::max(end, part.first + part.index->length_.size());
+        lengths = std::max(lengths, part.index->length_norm_.size());
+        if (part.index->docs_ != 0 && part.index->length_norm_.empty()) {
+            throw core::InvariantError("search::Bm25Index::score", "the index is not finished",
+                                       "finish() before scoring");
+        }
+    }
+    if (docs == 0) {
         return out;
     }
-    if (length_norm_.empty()) {
-        throw core::InvariantError("search::Bm25Index::score", "the index is not finished",
-                                   "finish() before scoring");
-    }
-    std::vector<const List*> lists;
+
+    /// A term's rows in one part.
+    struct Postings {
+        const List* list = nullptr;
+        const Part* part = nullptr;
+        double df = 0; // of the term, over every part
+    };
+
+    std::vector<Postings> lists;
     std::vector<std::string_view> seen;
     for (const auto& term : terms) {
         if (std::ranges::find(seen, term) != seen.end()) {
             continue;
         }
         seen.emplace_back(term);
-        const auto it = postings_.find(term);
+        const std::size_t first = lists.size();
+        double df = 0;
+        for (const Part& part : parts) {
+            if (const auto it = part.index->postings_.find(term);
+                it != part.index->postings_.end()) {
+                df += it->second.count;
+                lists.push_back({&it->second, &part, 0});
+            }
+        }
         // A term in most symbols (`src`, `get`) carries almost no signal and
         // would dominate the cost: skip it.
-        if (it != postings_.end() && !(it->second.count > docs_ / 2.0 && docs_ > 20)) {
-            lists.push_back(&it->second);
+        if (df > docs / 2.0 && docs > 20) {
+            lists.resize(first);
+        }
+        for (std::size_t i = first; i < lists.size(); ++i) {
+            lists[i].df = df;
         }
     }
     if (lists.empty()) {
         return out; // no term matched: nothing to add up, and no accumulator to size
     }
-    out.best.reserve(std::min(k, length_.size()));
+    std::vector<double> together;
+    if (parts.size() > 1) {
+        together = length_norm(lengths - 1, total_length / docs);
+    }
+    const auto& norm = parts.size() > 1 ? together : parts.front().index->length_norm_;
+    out.best.reserve(std::min(k, end));
     auto& total = accumulator();
-    if (total.size() < length_.size()) {
-        total.resize(length_.size(), 0.0F);
+    if (total.size() < end) {
+        total.resize(end, 0.0F);
     }
     // Nothing below allocates: the accumulator is left all zero whatever happens.
-    for (const auto* list : lists) {
-        const auto df = static_cast<double>(list->count);
-        Contributions contribution(std::log(1.0 + (docs_ - df + 0.5) / (df + 0.5)), length_norm_);
+    for (const auto& [list, part, df] : lists) {
+        Contributions contribution(idf(docs, df), norm);
+        const auto& length = part->index->length_;
+        float* const scores = total.data() + part->first;
         const auto* p = list->bytes.data();
         std::uint32_t row = 0;
         for (std::uint32_t i = 0; i < list->count; ++i) {
             row += get_varint(p);
-            total[row] += contribution.of(get_varint(p), length_[row]);
+            scores[row] += contribution.of(get_varint(p), length[row]);
         }
     }
     for (std::size_t i = 0; i < rows.size(); ++i) {
-        out.of[i] = rows[i] < length_.size() ? total[rows[i]] : 0.0F;
+        out.of[i] = rows[i] < end ? total[rows[i]] : 0.0F;
     }
     // Second walk: each scored row once (it is zeroed as it is taken) through
     // a heap of the k best so far, worst on top.
     const auto better = [](const Hit& a, const Hit& b) {
         return a.score != b.score ? a.score > b.score : a.row > b.row;
     };
-    for (const auto* list : lists) {
+    for (const auto& [list, part, df] : lists) {
         const auto* p = list->bytes.data();
-        std::uint32_t row = 0;
+        std::uint32_t row = part->first;
         for (std::uint32_t i = 0; i < list->count; ++i) {
             row += get_varint(p);
             get_varint(p);
@@ -327,6 +418,9 @@ Bm25Index::Scores Bm25Index::score(std::span<const std::string> terms, std::size
             }
             total[row] = 0.0F;
             out.max = std::max(out.max, hit.score);
+            if (only && !only(row)) {
+                continue;
+            }
             if (out.best.size() < k) {
                 out.best.push_back(hit);
                 std::ranges::push_heap(out.best, better);

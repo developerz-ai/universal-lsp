@@ -2,14 +2,17 @@
 
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "collector_nodes.hpp"
 #include "cpp_acts.hpp"
+#include "cpp_arguments.hpp"
 #include "cpp_arity.hpp"
 #include "cpp_declarators.hpp"
 #include "cpp_locals.hpp"
+#include "cpp_preprocessor.hpp"
 #include "cpp_receivers.hpp"
-#include "cpp_regions.hpp"
+#include "cpp_uses.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
 
@@ -22,13 +25,14 @@ namespace {
 class Walk {
 public:
     Walk(FileFacts& facts, TSNode root, std::string_view source, std::pmr::memory_resource* scratch)
-        : f_(facts), cpp_(facts.cpp.edit()), root_(root), source_(source),
-          intern_(facts.strings, scratch), statics_(scratch), receivers_(source) {
+        : f_(facts), c_(facts.language == "c"), cpp_(facts.cpp.edit()), root_(root),
+          source_(source), intern_(facts.strings, scratch), statics_(scratch), receivers_(source),
+          uses_(source, c_), preprocessor_(facts, source, intern_, uses_) {
         scopes_.push_back({span_of(root), CppScope::file, 0, false});
     }
 
     bool run(const std::stop_token& stop);
-    void finish();
+    void finish(std::span<const parse::MacroSpan> macros);
 
 private:
     struct Open {
@@ -49,8 +53,6 @@ private:
     void address_operator(TSNode declarator);
     void open_namespace(TSNode node, std::uint32_t depth);
     void using_statement(TSNode node);
-    void call_arguments(TSNode node);
-    CppLocals::Argument argument(TSNode node) const;
     void match_inline_namespaces();
 
     std::string_view text(TSNode node) const { return parse::node_text(node, source_); }
@@ -59,7 +61,10 @@ private:
         scopes_.push_back({span, kind, depth, awaits_parameters});
     }
 
+    void variables(TSNode node);
+
     FileFacts& f_;
+    bool c_;
     CppFacts& cpp_;
     TSNode root_;
     std::string_view source_;
@@ -70,19 +75,20 @@ private:
     /// The first bytes of the inline namespaces' names.
     std::vector<std::uint32_t> inlined_;
     CppArities arities_;
-    CppRegions regions_;
     CppReceivers receivers_;
+    CppUses uses_;
+    CppPreprocessor preprocessor_;
 };
 
 bool Walk::run(const std::stop_token& stop) {
-    static const std::vector<Act> acts = acts_of(ts_node_language(root_));
+    const auto& acts = acts_for(ts_node_language(root_), c_);
     parse::TreeCursor cursor(root_);
     std::uint32_t depth = 0;
     bool more = true;
     bool complete = true;
     for (std::uint32_t seen = 0; more; ++seen) {
-        constexpr std::uint32_t poll_mask = 1023;
-        if ((seen & poll_mask) == 0 && stop.stop_requested()) {
+        constexpr std::uint32_t poll_mask = 63; // a node may cost as much as it holds
+        if ((seen & poll_mask) == 0 && (stop.stop_requested() || parse::TimeLimit::reached())) {
             complete = false;
             break;
         }
@@ -123,6 +129,8 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         if (const auto body = field_of(node, Field::body); !ts_node_is_null(body)) {
             push(span_of(body), CppScope::type, depth);
         }
+        uses_.tagged(node);
+        uses_.dependent_bases(node);
         break;
     case Act::block:
         push(span_of(node), CppScope::block, depth);
@@ -143,26 +151,35 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
                 }
             }
         }
-        if (scopes_.back().kind != CppScope::block || act == Act::function) {
-            receivers_.declaration(node);
+        if (c_ && scopes_.back().kind == CppScope::file) {
+            arities_.c_function(node, source_);
+        }
+        if (!c_ && (scopes_.back().kind != CppScope::block || act == Act::function)) {
+            receivers_.declaration(node); // C has the type engine for it
         }
         if (act == Act::declaration) {
+            variables(node);
             declare(node);
             break;
         }
-        arities_.definition(node);
+        if (!c_) {
+            arities_.definition(node);
+        }
         [[fallthrough]];
     case Act::callable:
+        uses_.function(node);
         push(span_of(node), CppScope::block, depth, true);
         scopes_.back().awaits_template_parameters = type_of(node) == "lambda_expression";
         break;
     case Act::declarator:
-        arities_.function(node, source_);
-        address_operator(node);
+        if (!c_) {
+            arities_.function(node, source_);
+            address_operator(node);
+        }
         break;
     case Act::capture: { // visible from the end of the list, not in the next initializer
         const auto value = field_of(node, Field::right);
-        const auto list = ts_node_parent(node);
+        const auto list = parse::parent_of(node);
         hide(field_of(node, Field::left),
              ts_node_end_byte(type_of(list) == "lambda_capture_specifier" ? list : node), "?",
              cpp_expression(value, source_), ts_node_start_byte(value));
@@ -172,11 +189,19 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         if (scopes_.back().awaits_parameters) {
             scopes_.back().awaits_parameters = false;
         } else {
-            push(span_of(node), CppScope::block, depth); // a prototype's, or a nested declarator's
+            // A prototype's, or a nested declarator's: to its end, `-> decltype(n)` included.
+            const auto declarator = parse::parent_of(node);
+            push({ts_node_start_byte(node), ts_node_end_byte(declarator)}, CppScope::block, depth);
+        }
+        for (const TSNode child : parse::named_children(node)) {
+            if (type_of(child) == "identifier") { // `int f(a, b) int a; {`
+                hide(child, ts_node_end_byte(child), "?");
+            }
         }
         break;
     case Act::template_:
         arities_.templated(node, source_);
+        uses_.templated(node);
         push(span_of(node), CppScope::block, depth);
         scopes_.back().awaits_template_parameters = true;
         break;
@@ -214,10 +239,13 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         break;
     case Act::using_:
         using_statement(node);
+        uses_.introduced(node);
         break;
     case Act::enum_: {
+        uses_.tagged(node);
         const auto name = field_of(node, Field::name);
-        if (!ts_node_is_null(name) && !ts_node_is_null(field_of(node, Field::body)) &&
+        // In C every enumerator is in the file's scope or the block's: nothing to say.
+        if (!c_ && !ts_node_is_null(name) && !ts_node_is_null(field_of(node, Field::body)) &&
             !scoped_enum(node)) {
             auto& usings = cpp_.usings;
             usings.path.push_back(intern_(text(name)));
@@ -230,54 +258,56 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
     }
     case Act::call:
         arities_.call(node);
-        call_arguments(node);
-        receivers_.call(node);
+        uses_.call(node);
+        if (!c_) {
+            cpp_call_arguments(node, source_, locals_);
+        }
+        break;
+    case Act::member:
+        if (!c_) {
+            receivers_.member(node);
+        }
+        break;
+    case Act::offset_of:
+        uses_.offset_of(node);
+        break;
+    case Act::designator:
+        uses_.designator(node);
+        break;
+    case Act::initializer:
+        uses_.initializer(node);
         break;
     case Act::include:
-        if (const auto path = type_of(field_of(node, Field::path));
-            path != "string_literal" && path != "system_lib_string") {
-            f_.cpp_preproc_sensitive = true;
-        }
-        break;
     case Act::macro:
-        if (const auto name = field_of(node, Field::name); text(name) != regions_.guard()) {
-            cpp_.macro.push_back(intern_(text(name)));
-            cpp_.macro_at.push_back(ts_node_end_byte(node));
-        }
-        regions_.define(text(field_of(node, Field::name))); // a second `#ifndef` of it is no guard
-        break;
-    case Act::directive: {
-        const auto directive = text(field_of(node, Field::directive));
-        if (directive.ends_with("include_next")) {
-            f_.cpp_preproc_sensitive = true;
-        } else if (const auto argument = field_of(node, Field::argument);
-                   directive.ends_with("pragma") && !ts_node_is_null(argument) &&
-                   text(argument).starts_with("once")) {
-            cpp_.include_once = cpp_.include_once || !regions_.in_branch();
-        }
+    case Act::directive:
+    case Act::stray:
+    case Act::if_:
+    case Act::else_:
+    case Act::endif:
+    case Act::condition:
+        preprocessor_.read(node, act, scopes_.back().kind == CppScope::block);
         break;
     }
-    case Act::stray: // a directive where the tree expects none
-        if (const auto name = text(node); name.ends_with("endif")) {
-            regions_.close(ts_node_start_byte(node));
-        } else if (name.ends_with("else") || name.find("elif") != std::string_view::npos) {
-            regions_.next(ts_node_start_byte(node), source_);
-        } else if (name.find("if") != std::string_view::npos) {
-            regions_.open(ts_node_start_byte(node), source_,
-                          scopes_.back().kind == CppScope::block);
+}
+
+/// Outside functions and classes a variable may be declared here and defined
+/// elsewhere, as a function may (resolve/cpp_entities.cpp).
+void Walk::variables(TSNode node) {
+    if (scopes_.back().kind > CppScope::anonymous) {
+        return;
+    }
+    bool external = type_of(parse::parent_of(node)) == "linkage_specification"; // extern "C" int n;
+    for (const TSNode child : parse::named_children(node)) {
+        external =
+            external || (type_of(child) == "storage_class_specifier" && text(child) == "extern");
+    }
+    auto children = parse::children(node);
+    for (auto child = children.begin(); child != children.end(); ++child) {
+        if (const char* const field = child.field();
+            field != nullptr && std::string_view(field) == "declarator") {
+            const bool defined = !external || type_of(*child) == "init_declarator";
+            declared_variables(*child, [&](TSNode name) { arities_.variable(name, defined); });
         }
-        break;
-    case Act::if_:
-        regions_.open(ts_node_start_byte(node), source_, scopes_.back().kind == CppScope::block);
-        break;
-    case Act::else_:
-        regions_.next(ts_node_start_byte(node), source_);
-        break;
-    case Act::endif:
-        if (!ts_node_is_missing(node)) { // error recovery invents one
-            regions_.close(ts_node_start_byte(node));
-        }
-        break;
     }
 }
 
@@ -332,6 +362,13 @@ void Walk::using_statement(TSNode node) {
 }
 
 void Walk::declare(TSNode node, std::uint32_t at) {
+    if (scopes_.back().kind == CppScope::block && type_of(node) == "declaration") {
+        for (const TSNode child : parse::named_children(node)) {
+            if (type_of(child) == "storage_class_specifier" && text(child) == "extern") {
+                return; // `extern int count;` in a body names the one outside
+            }
+        }
+    }
     const auto type_node = field_of(node, Field::type);
     const auto type = ts_node_is_null(type_node) ? "?" : spelled_type(type_node, source_);
     auto children = parse::children(node);
@@ -339,7 +376,7 @@ void Walk::declare(TSNode node, std::uint32_t at) {
         const char* const field = child.field();
         if (field != nullptr && std::string_view(field) == "declarator") {
             const auto declarator = *child;
-            auto one = scopes_.back().kind >= CppScope::type
+            auto one = scopes_.back().kind == CppScope::block
                            ? cpp_declared(type_node, declarator, source_)
                            : CppDeclared{};
             if (const auto over = field_of(node, Field::right); // `for (auto& s : all)`
@@ -397,12 +434,7 @@ void Walk::address_operator(TSNode declarator) {
     while (scope->kind == CppScope::block && scope != scopes_.data()) {
         --scope; // the function's own, its template's
     }
-    bool member = scope->kind == CppScope::type;
-    for (auto up = ts_node_parent(declarator);
-         member && !ts_node_is_null(up) && ts_node_start_byte(up) > scope->span.begin;
-         up = ts_node_parent(up)) {
-        member = type_of(up) != "friend_declaration";
-    }
+    const bool member = scope->kind == CppScope::type && !befriended(declarator, scope->span.begin);
     // Only a proven `a & b` is passed over: `(void)` or a pack may be the unary one.
     if (cpp_plain_parameters(field_of(declarator, Field::parameters), source_) ==
         (member ? 1U : 2U)) {
@@ -417,47 +449,6 @@ void Walk::address_operator(TSNode declarator) {
                                 .used = false});
 }
 
-CppLocals::Argument Walk::argument(TSNode node) const {
-    for (auto at = node;; at = ts_node_named_child(at, 0)) {
-        const auto kind = type_of(at);
-        if (kind == "identifier") {
-            return {0, "?", text(at), ts_node_start_byte(at)};
-        }
-        if (kind == "compound_literal_expression") {
-            return {0, spelled_type(field_of(at, Field::type), source_)};
-        }
-        if (kind == "call_expression") {
-            // `ns::X()`: a construction if `ns::X` proves to be a type.
-            const auto callee = field_of(at, Field::function);
-            return {0, type_of(callee) == "qualified_identifier" ? spelled_type(callee, source_)
-                                                                 : "?"};
-        }
-        if (kind.ends_with("_literal") || kind == "true" || kind == "false" || kind == "null" ||
-            kind == "concatenated_string" || kind == "comment") {
-            return {0, {}};
-        }
-        if (kind != "pointer_expression" && kind != "parenthesized_expression") {
-            return {0, "?"};
-        }
-    }
-}
-
-void Walk::call_arguments(TSNode node) {
-    auto callee = field_of(node, Field::function);
-    if (type_of(callee) == "template_function") { // `get<0>(x)`
-        callee = field_of(callee, Field::name);
-    }
-    if (type_of(callee) != "identifier") {
-        return; // only an unqualified call looks its arguments' namespaces up
-    }
-    const auto list = field_of(node, Field::arguments);
-    for (const TSNode child : parse::named_children(list)) {
-        auto found = argument(child);
-        found.call = ts_node_start_byte(callee);
-        locals_.add(found);
-    }
-}
-
 void Walk::match_inline_namespaces() {
     std::ranges::sort(inlined_);
     for (std::uint32_t d = 0; d < f_.defs.size(); ++d) {
@@ -468,27 +459,33 @@ void Walk::match_inline_namespaces() {
     }
 }
 
-void Walk::finish() {
+void Walk::finish(std::span<const parse::MacroSpan> macros) {
     mark_scopes(statics_, Visibility::file, f_.defs);
-    regions_.finish(cpp_, static_cast<std::uint32_t>(source_.size()));
+    preprocessor_.finish();
+    uses_.prefixes(macros);
+    uses_.insert(f_, intern_); // rows come and go here: the tables below hold their numbers
+    uses_.finish(f_, intern_, preprocessor_.guard());
+    if (!c_) {
+        uses_.typed([&](std::uint32_t at, const std::string& on) { receivers_.member(at, on); });
+    }
     receivers_.read(locals_);
     locals_.finish(f_, intern_, source_);
     receivers_.finish(f_, intern_, locals_);
+    uses_.given(f_, intern_);
     arities_.finish(f_);
     match_inline_namespaces();
-    cpp_.include_once = cpp_.include_once || regions_.read_once(source_);
-    f_.cpp_preproc_sensitive = f_.cpp_preproc_sensitive || disguised_directive(source_);
 }
 
 } // namespace
 
 bool cpp_scopes_into(FileFacts& facts, TSNode root, std::string_view source,
-                     const std::stop_token& stop, std::pmr::memory_resource* scratch) {
+                     std::span<const parse::MacroSpan> macros, const std::stop_token& stop,
+                     std::pmr::memory_resource* scratch) {
     Walk walk(facts, root, source, scratch);
     if (!walk.run(stop)) {
         return false;
     }
-    walk.finish();
+    walk.finish(macros);
     return true;
 }
 

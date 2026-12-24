@@ -1,6 +1,7 @@
 // C++ name lookup rules no using-form suite pins: nearest scope first, aliases
 // bound where declared, inline namespaces, argument-dependent lookup, and the
 // evidence a certain edge needs.
+#include "cpp_targets.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -398,6 +399,63 @@ TEST(Resolve, CppConditionalDeclarationHidesOnlyWithinItsBranch) {
     EXPECT_EQ(open.find("-calls["), std::string::npos) << open;
     EXPECT_NE(open.find("-calls_candidate[heuristic of 2]-> main.cpp:n::f"), std::string::npos)
         << open;
+}
+
+// `using ::go;`, as `using ::memcpy;`: the global one, further in or where it is anyway.
+TEST(CppLookup, AUsingOfAGlobalNameIsThatName) {
+    const Files files{{"go.hpp", "void go(int);\nnamespace n { void go(int); void copy(int); }\n"},
+                      {"main.cpp",
+                       "#include \"go.hpp\"\n"
+                       "namespace q { void go(int); void in() { using ::go; go(1); } }\n"
+                       "namespace r { using ::go; void in() { go(1); } }\n"
+                       "namespace s { using ::copy; void in() { copy(1); } }\n"
+                       "using ::go;\nvoid run() { go(1); }\n"
+                       "struct A { void in() { go(1); } };\n"}};
+    for (const std::string from : {"q::in", "r::in", "run", "A::in"}) {
+        EXPECT_EQ(test::targets(files, "main.cpp:" + from), test::Targets{"go.hpp:1"}) << from;
+    }
+    // One the workspace does not have is bound all the same: no `n::copy`.
+    EXPECT_EQ(test::targets(files, "main.cpp:s::in"), test::Targets{});
+}
+
+/// `run` calls the `f` of six namespaces, each of which has it from the next one, said
+/// `times` times: by a using-declaration, or through an alias of a namespace in it.
+std::uint64_t said(int times, bool alias) {
+    std::string code = "namespace n0 { namespace in { void f(int); } void f(int); }\n";
+    for (int i = 1; i <= 6; ++i) {
+        const auto of = "n" + std::to_string(i - 1);
+        code += "namespace n" + std::to_string(i) + " {\n";
+        for (int t = 0; t < times; ++t) {
+            code += alias ? "namespace in = " + of + "::in;\n" : "using " + of + "::f;\n";
+        }
+        code += "}\n";
+    }
+    code += std::string("void run() { n6::") + (alias ? "in::" : "") + "f(1); }\n";
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, {{"main.cpp", code}});
+    EXPECT_EQ(test::targets(g), test::Targets{"main.cpp:1"}) << code;
+    return g.resolver().stats().candidates_examined;
+}
+
+// Said again it is followed once, not once for each way through them (times^6).
+TEST(CppLookup, WhatIsSaidAgainIsFollowedOnce) {
+    for (const bool alias : {false, true}) {
+        const auto once = said(1, alias);
+        EXPECT_GT(once, 0U);
+        EXPECT_LE(said(8, alias), once * 12) << alias;
+    }
+}
+
+// Of one namespace the last says all; two that the path means in turn are both bound.
+TEST(CppLookup, AUsingSaidAgainMayMeanAnotherNamespace) {
+    const std::string code = "namespace a { void f(int); }\nnamespace q {\nusing a::f;\n"
+                             "namespace a { void f(char*); }\nusing a::f;\n}\n"
+                             "void run() { q::f(1); }\n";
+    EXPECT_EQ(test::targets_in(code), (test::Targets{"? main.cpp:1", "? main.cpp:4"}));
+    const std::string more = "namespace a { void f(int); }\nusing a::f;\n"
+                             "namespace a { void f(char*); }\nusing a::f;\n"
+                             "void run() { f(1); }\n";
+    EXPECT_EQ(test::targets_in(more), (test::Targets{"? main.cpp:1", "? main.cpp:3"}));
 }
 
 } // namespace

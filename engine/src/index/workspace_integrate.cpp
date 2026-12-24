@@ -16,6 +16,7 @@ using PathSet = std::set<std::string, std::less<>>;
 void WorkspaceIndex::discard_cache(const std::string& why, bool keep_base) {
     log(core::LogLevel::warn, "discarding the cached index, rebuilding from source: " + why);
     ++discards_;
+    call_off();
     if (prefetch_.valid()) {
         prefetch_.wait(); // it reads body_
         prefetch_ = {};
@@ -24,8 +25,11 @@ void WorkspaceIndex::discard_cache(const std::string& why, bool keep_base) {
     needs_body_ = false;
     load_.source = LoadReport::Source::none;
     load_.discarded = why;
-    const bool answered = !live_.records().empty();
-    on_committer([&] { live_ = LiveIndex(root_.string(), options_.registry); });
+    const bool answered = !snapshot()->files().empty();
+    committer_.run([&](Committer& committer) {
+        committer = {.live = LiveIndex(root_.string(), options_.registry)};
+    });
+    held_ = {};
     reuse_.clear();
     segments_.clear();
     packs_ = {};
@@ -56,6 +60,35 @@ void WorkspaceIndex::discard_cache(const std::string& why, bool keep_base) {
         ++epoch_;
         publish(true);
     }
+}
+
+void WorkspaceIndex::call_off() {
+    stop_preparing_.request_stop();
+    committer_live_ = false;
+    if (!checkpointing()) {
+        return;
+    }
+    overtake_checkpoint();
+    try {
+        end_checkpoint(); // past reading the committer it cannot be stopped
+    } catch (const core::Cancelled&) {
+        return; // as asked
+    } catch (const std::exception& e) {
+        log(core::LogLevel::warn, std::string("the checkpoint under way failed: ") + e.what());
+    }
+}
+
+ApplyStats WorkspaceIndex::commit(const std::vector<std::shared_ptr<FileRecord>>& upserts,
+                                  const std::vector<std::string>& removals) {
+    overtake_checkpoint();
+    committer_live_ = true;
+    ApplyStats stats;
+    auto model = committer_.run([&](Committer& committer) {
+        stats = committer.live.apply(upserts, removals);
+        return committer.live.model();
+    });
+    held_.commit(std::move(model), upserts, removals);
+    return stats;
 }
 
 void WorkspaceIndex::discard_rejected() {
@@ -113,9 +146,9 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
             core::JobTicket ticket = ws_->generations().begin(*id);
             requests.push_back({path, table.hash(*id), table.stat(*id).size,
                                 (table.flags(*id) & workspace::file_node_only) != 0,
-                                std::string(table.language(*id)), ticket.stop, live_.holds(path)});
+                                std::string(table.language(*id)), ticket.stop, held_.holds(path)});
             tickets.push_back(std::move(ticket));
-        } else if (live_.holds(path)) {
+        } else if (held_.holds(path)) {
             removals.push_back(path);
         }
     }
@@ -132,8 +165,9 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
                 ws_->generations().supersede(ticket.file);
             }
         });
-        outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(), *options_.pool,
-                                    counters_, &recent_trees_, options_.extract_fault);
+        auto& pool = requests.size() > bulk_batch ? *options_.bulk_pool : *options_.pool;
+        outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(), pool, counters_,
+                                    &recent_trees_, options_.extract_fault, options_.progress);
     }
     if (options_.stop.stop_requested()) {
         throw core::Cancelled("indexer::WorkspaceIndex", "stopped while integrating files",
@@ -169,7 +203,7 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
             break;
         case ExtractOutcome::Kind::no_language:
         case ExtractOutcome::Kind::vanished:
-            if (live_.holds(path)) {
+            if (held_.holds(path)) {
                 removals.push_back(path);
             }
             break;
@@ -180,7 +214,7 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     report.failed = counters_.failed.load() - failed_before;
     report.changed = upserts.size() + removals.size();
     if (report.changed != 0) {
-        on_committer([&] { report.apply = live_.apply(upserts, removals); });
+        report.apply = commit(upserts, removals);
     }
     for (const std::string& problem : report.apply.problems) {
         log(core::LogLevel::warn, problem);

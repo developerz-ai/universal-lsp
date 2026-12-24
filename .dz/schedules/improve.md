@@ -20,4 +20,5 @@ Check no open PR or issue already covers it. If nothing is worth changing, do no
 
 - `gate-failures`: take whatever `bin/check` found broken or flaky on fresh `main` to its root cause, never a retry or a skip.
 - `open-bugs`: take an open `bug` issue, each starting from a test that fails on `main`.
-- `doc-drift`: correct the `CLAUDE.md` and README claims that no longer match the code, then the dead code.
+- `doc-drift`: correct the `CLAUDE.md` and README claims that no longer match the code.
+- `dead-code`: after those claims, remove code nothing reaches.

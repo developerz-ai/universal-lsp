@@ -1,7 +1,7 @@
 #include "engine/index/extract_job.hpp"
 
 #include "analysis/extract/symbol_key.hpp"
-#include "analysis/index/symbol_table.hpp"
+#include "analysis/index/doc_heads.hpp"
 #include "analysis/resolve/resolver.hpp"
 #include "engine/core/arena.hpp"
 #include "engine/core/hash.hpp"
@@ -39,29 +39,25 @@ analysis::extract::SkipPolicy skip_policy_for(const analysis::parse::Language& l
     return policy;
 }
 
-/// What a definition's text says: its doc head as add_file reads it from a
-/// one-file table, the hashes of its whole range and of its signature, and its
-/// shape (the range without its own name).
-std::vector<DefDigest> digest(const std::string& path, const FileFacts& facts,
-                              std::string_view text) {
-    analysis::index::SymbolTable table;
-    table.add_file(path, facts, text, {});
+/// What a definition's text hashes to: its whole range, its signature, and its shape (the
+/// range without its own name).
+std::vector<DefDigest> digest(const FileFacts& facts, std::string_view text) {
     const auto hash = [text](analysis::extract::Span s) {
         return core::hash64(s.empty() || s.end > text.size()
                                 ? std::string_view{}
                                 : text.substr(s.begin, s.end - s.begin));
     };
     std::vector<DefDigest> out;
-    out.reserve(table.size());
-    for (analysis::index::Row r = 0; r < table.size(); ++r) {
-        out.push_back({std::string(table.doc_head(r)), hash(facts.defs.range[r].bytes),
-                       hash(facts.defs.signature[r]), def_shape(facts, r, text)});
+    out.reserve(facts.defs.size());
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        out.push_back({hash(facts.defs.range[d].bytes), hash(facts.defs.signature[d]),
+                       def_shape(facts, d, text)});
     }
     return out;
 }
 
 ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
-    auto mapped = core::MappedFile::open(root / core::path_from_utf8(req.path));
+    auto mapped = core::MappedFile::open_beneath(root, core::path_from_utf8(req.path));
     if (!mapped) {
         return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
     }
@@ -72,22 +68,23 @@ ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
     return {ExtractOutcome::Kind::config, std::move(record), false, {}};
 }
 
-/// Parses and extracts `bytes`. Throws whatever extraction throws; the caller
-/// is the seam that turns it into a failed file.
-core::Result<FileFacts> parse_and_extract(const ExtractRequest& req,
-                                          const analysis::parse::Language& language,
-                                          const analysis::parse::LanguageRegistry& registry,
-                                          std::string_view bytes,
-                                          std::pmr::memory_resource* scratch, RecentTrees* trees,
-                                          ExtractCounters& counters, const ExtractFault& fault) {
-    if (fault) {
-        fault(req.path);
-    }
+/// Parses and extracts `bytes`, and puts the words of its code in `words`. Throws whatever
+/// extraction throws; the caller is the seam that turns it into a failed file.
+core::Result<FileFacts>
+parse_and_extract(const ExtractRequest& req, const analysis::parse::Language& language,
+                  const analysis::parse::LanguageRegistry& registry, std::string_view bytes,
+                  std::pmr::memory_resource* scratch, RecentTrees* trees, ExtractCounters& counters,
+                  const ExtractFault& fault, std::string& words) {
     const analysis::extract::ExtractContext context{.registry = &registry,
                                                     .stop = req.stop,
                                                     .scratch = scratch,
-                                                    .skip = skip_policy_for(language)};
-    auto facts = [&] {
+                                                    .skip = skip_policy_for(language),
+                                                    .words = &words};
+    analysis::parse::TimeLimit limit(req.max_time);
+    const auto extract = [&]() -> core::Result<FileFacts> {
+        if (fault) {
+            fault(req.path);
+        }
         if (!req.edit || trees == nullptr) {
             return analysis::extract::extract_file_facts(language, bytes, context);
         }
@@ -96,7 +93,22 @@ core::Result<FileFacts> parse_and_extract(const ExtractRequest& req,
             counters.incremental.fetch_add(1, std::memory_order_relaxed);
         }
         return std::move(extraction.facts);
+    };
+    auto facts = [&]() -> core::Result<FileFacts> {
+        try {
+            return extract();
+        } catch (const core::Cancelled& stopped) {
+            // What throws at the limit instead of returning. Taken for a stop, the file
+            // would stay pending and be tried for ever.
+            return core::fail(stopped);
+        }
     }();
+    if (!facts && !req.stop.stop_requested() && limit.over()) {
+        throw core::BudgetExceeded("indexer::extract",
+                                   "parsing took over " + std::to_string(req.max_time.count()) +
+                                       " ms of processor time",
+                                   "exclude the file in ulsp.toml if it is generated");
+    }
     if (facts) {
         // The materializer keys every definition; a fact it would refuse must
         // fail this file here, not the whole commit later.
@@ -117,7 +129,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     }
     const core::ArenaScope scope;
     const auto open = [&] {
-        return core::MappedFile::open(root / core::path_from_utf8(req.path), scope.resource());
+        return core::MappedFile::open_beneath(root, core::path_from_utf8(req.path),
+                                              scope.resource());
     };
     std::optional<core::MappedFile> file; // opened early when the text names the language
     if (req.language.empty() && registry.reads_text(req.path)) {
@@ -151,6 +164,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
 
     FileFacts facts;
     std::vector<DefDigest> digests;
+    std::string words;
+    std::string docs;
     if (req.node_only) {
         facts.language = std::string(language->id());
         facts.unparsed = true;
@@ -169,7 +184,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         record->content = key.content;
         try {
             auto parsed = parse_and_extract(req, *language, registry, bytes, scope.resource(),
-                                            trees, counters, fault);
+                                            trees, counters, fault, words);
             if (!parsed) {
                 if (parsed.error().code() == core::ErrorCode::cancelled) {
                     return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
@@ -181,7 +196,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
             if (facts.language.empty()) {
                 facts.language = std::string(language->id());
             }
-            digests = digest(req.path, facts, bytes);
+            digests = digest(facts, bytes);
+            docs = encode_docs(analysis::index::doc_heads_of(facts, bytes));
         } catch (const core::Cancelled&) {
             return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
         } catch (const std::bad_alloc&) {
@@ -201,7 +217,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
             return {ExtractOutcome::Kind::source, std::move(record), false, std::move(problem)};
         }
     }
-    record->extracted = std::make_shared<Extracted>(key, std::move(facts), std::move(digests));
+    record->extracted = std::make_shared<Extracted>(key, std::move(facts), std::move(digests),
+                                                    std::string{}, Extracted::Beside{words, docs});
     counters.parsed.fetch_add(1, std::memory_order_relaxed);
     return {ExtractOutcome::Kind::source, std::move(record), false, {}};
 }
@@ -225,23 +242,26 @@ const analysis::parse::Language* detect_language(const analysis::parse::Language
     return language;
 }
 
-std::vector<ExtractOutcome> run_extract_jobs(const fs::path& root,
-                                             std::span<const ExtractRequest> requests,
-                                             const analysis::parse::LanguageRegistry& registry,
-                                             const FactsLookup& lookup, core::BackgroundPool& pool,
-                                             ExtractCounters& counters, RecentTrees* trees,
-                                             const ExtractFault& fault) {
+std::vector<ExtractOutcome>
+run_extract_jobs(const fs::path& root, std::span<const ExtractRequest> requests,
+                 const analysis::parse::LanguageRegistry& registry, const FactsLookup& lookup,
+                 core::BackgroundPool& pool, ExtractCounters& counters, RecentTrees* trees,
+                 const ExtractFault& fault, const ExtractProgress& progress) {
     if (pool.runs_on_this_thread()) {
         throw core::InvariantError("indexer::run_extract_jobs", "called from a pool worker",
                                    "drive the index from its owner thread, never from the pool "
                                    "it fans out to (the wait would deadlock)");
     }
     std::vector<ExtractOutcome> out(requests.size());
+    std::atomic<std::size_t> done{0};
     std::vector<core::TaskHandle> tasks;
     tasks.reserve(requests.size());
     for (std::size_t i = 0; i < requests.size(); ++i) {
         tasks.push_back(pool.submit(requests[i].size, [&, i](const std::stop_token&) {
             out[i] = extract_one(root, requests[i], registry, lookup, counters, trees, fault);
+            if (progress) {
+                progress(++done, requests.size());
+            }
         }));
     }
     // Every task writes into `out`: wait for all before rethrowing the first failure.

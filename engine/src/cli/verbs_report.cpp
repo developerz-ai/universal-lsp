@@ -122,8 +122,8 @@ Answer verb_report(Session& s) {
     out.section("Build", report::build_section());
     out.section("Crashes", report::crash_section(crashes));
     const auto ask = [&](std::string_view command) {
-        return s.env().ask_daemon ? s.env().ask_daemon(command)
-                                  : std::string("daemon: not asked\n");
+        const auto& daemon = s.env().outside.ask_daemon;
+        return daemon ? daemon(command) : std::string("daemon: not asked\n");
     };
     const std::string status = ask("status");
     out.section("Daemon", report::daemon_section(status, salt));
@@ -145,7 +145,7 @@ Answer verb_report(Session& s) {
     const std::string url = report::issue_url(newest);
     const std::string gh = report::gh_command(file, newest);
     auto& d = s.doc();
-    d.set(s.data(), "report", d.string(file.string()));
+    d.set(s.data(), "report", d.path(file));
     d.set(s.data(), "url", d.string(url));
     d.set(s.data(), "gh", d.string(gh));
     d.set(s.data(), "crashes", d.integer(static_cast<std::int64_t>(crashes.size())));

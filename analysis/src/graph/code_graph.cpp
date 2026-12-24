@@ -43,6 +43,16 @@ std::vector<resolve::FileId> CodeGraph::settle() {
     return resolved;
 }
 
+std::vector<std::string> CodeGraph::problems() const {
+    std::vector<std::string> out;
+    for (const auto f : resolver_.cut_short()) {
+        out.push_back("'" + std::string(resolver_.path(f)) + "': its references take over " +
+                      std::to_string(parse::kMaxFileTime.count() / 1000) +
+                      " s to look up; those left have no edge");
+    }
+    return out;
+}
+
 std::optional<GraphId> CodeGraph::node(std::string_view path,
                                        std::string_view qualified_name) const {
     const auto id = resolver_.find(path);

@@ -1,0 +1,11 @@
+package a
+
+func f(‹a›a int, ‹v0›v any, ‹x0›x []int) {
+	if ‹x›x := ‹a›a; ‹x›x > 1 { ‹y›x := ‹x›x; _ = ‹y›x } else { _ = ‹x›x }
+	switch ‹v›v := ‹v0›v.(type) { case int: ‹w›v := ‹v›v; _ = ‹w›v; case string: _ = ‹v›v }
+	for ‹i›x := range ‹x0›x { _ = ‹i›x }
+	var ‹i2›i int
+	for ‹i2›i = range ‹x0›x { }
+	‹i2›i++
+	select { case ‹z›w := <-c: _ = ‹z›w }
+}

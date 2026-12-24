@@ -1,6 +1,9 @@
 #include "engine/session/session.hpp"
 
+#include "engine/core/path_encoding.hpp"
 #include "engine/index/index_stats.hpp"
+#include "engine/render/left_out.hpp"
+#include "engine/render/stats.hpp"
 #include "engine/render/text_frame.hpp"
 #include "engine/session/memory_budget.hpp"
 #include "engine/version.h"
@@ -35,7 +38,7 @@ std::string index_lines(const indexer::IndexSnapshot& snap,
                std::to_string(l.symbols) + " symbols, " + std::to_string(l.parse_errors) +
                " with parse errors, " + std::to_string(l.unparsed) + " not parsed, " +
                std::to_string(l.failed) + " failed" +
-               (l.level.empty() ? "" : ", level " + std::string(l.level)) + "\n";
+               (l.tier.empty() ? "" : ", tier " + std::string(l.tier)) + "\n";
     }
     if (!stats.failures.empty()) {
         out += "  failed_files:\n";
@@ -45,6 +48,10 @@ std::string index_lines(const indexer::IndexSnapshot& snap,
         if (stats.failures.size() > listed) {
             out += "    +" + std::to_string(stats.failures.size() - listed) + " more\n";
         }
+    }
+    if (const auto& left_out = snap.status().left_out; left_out != nullptr && !left_out->empty()) {
+        out += "  left_out: (`[index]` lines for ulsp.toml bring one back)\n" +
+               render::left_out_lines(*left_out, "    ");
     }
     return out;
 }
@@ -80,34 +87,38 @@ std::string watch_lines(std::string_view kind, const WatchHealth& watch) {
 
 } // namespace
 
-Session::Session(WorkspaceRegistry& registry, fs::path default_root, const ProcessInfo& process)
-    : registry_(registry), process_(process), default_root_(std::move(default_root)) {}
+Session::Session(WorkspaceRegistry& registry, fs::path cwd, const ProcessInfo& process)
+    : registry_(registry), process_(process), cwd_(std::move(cwd)) {}
 
 fs::path Session::named_root(std::string_view project_path) const {
-    if (project_path.empty()) {
-        return default_root_;
-    }
-    fs::path named(project_path);
-    return named.is_relative() ? default_root_ / named : named;
+    return project_path.empty() ? cwd_ : cwd_ / core::path_from_utf8(project_path);
+}
+
+const cache::WorkspaceRoot& Session::own_root() {
+    own_root_found_.call([this] { own_root_ = cache::workspace_root_of(cwd_); });
+    return own_root_;
 }
 
 WorkspaceHost& Session::workspace(std::string_view project_path) {
-    const fs::path root = named_root(project_path);
+    const fs::path root = project_path.empty() ? own_root().root : named_root(project_path);
     std::error_code ec;
     const fs::path real = fs::canonical(root, ec);
-    const std::scoped_lock lock(mutex_);
     if (!ec) {
+        const std::scoped_lock lock(mutex_);
         if (const auto it = leases_.find(real); it != leases_.end()) {
             return it->second.host();
         }
     }
-    Lease lease = registry_.acquire(root); // throws ConfigError for a non-directory
-    WorkspaceHost& host = lease.host();
-    leases_.emplace(host.root(), std::move(lease));
-    return host;
+    // Not under the lock: it reads the disk, and the session's calls about other
+    // workspaces take that. Throws ConfigError for a non-directory.
+    Lease lease = registry_.acquire(root);
+    const fs::path& leased = lease.host().root();
+    const std::scoped_lock lock(mutex_);
+    return leases_.try_emplace(leased, std::move(lease)).first->second.host();
 }
 
-std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process) {
+std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process,
+                          const WorkspaceHost* only) {
     const auto now = process.clock->now();
     const auto hosts = registry.hosts();
     const std::string uptime = seconds_since(process.started, now);
@@ -126,6 +137,9 @@ std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& 
     }
     out += "workspaces: " + std::to_string(hosts.size()) + "\n";
     for (const auto& host : hosts) {
+        if (only != nullptr && host.get() != only) {
+            continue;
+        }
         const HostStatus s = host->status();
         out += "- root: " + s.root + "\n";
         out += "  state: " + std::string(to_string(s.state)) + "\n";
@@ -148,6 +162,64 @@ std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& 
         }
     }
     return out;
+}
+
+void set_status(const WorkspaceRegistry& registry, const ProcessInfo& process, rpc::MutDoc& doc,
+                rpc::MutVal data) {
+    const auto now = process.clock->now();
+    const auto seconds = [&](std::chrono::steady_clock::time_point then) {
+        return doc.integer(std::chrono::duration_cast<std::chrono::seconds>(now - then).count());
+    };
+    const auto count = [&](rpc::MutVal into, std::string_view key, std::uint64_t n) {
+        doc.set(into, key, doc.integer(static_cast<std::int64_t>(n)));
+    };
+    doc.set(data, "version", doc.string(version_string()));
+    doc.set(data, "uptime_s", seconds(process.started));
+    doc.set(data, "mode", doc.string(process.mode));
+    doc.set(data, "pid", doc.integer(process.pid));
+    count(data, "sessions", registry.sessions());
+    count(data, "memory_budget", registry.options().memory_budget);
+    if (const auto memory = process_memory()) {
+        count(data, "anon_rss", memory->anon_rss);
+        count(data, "mapped_rss", memory->mapped_rss);
+    }
+    const auto workspaces = doc.array();
+    for (const auto& host : registry.hosts()) {
+        const HostStatus s = host->status();
+        const auto item = doc.object();
+        doc.set(item, "root", doc.string(s.root));
+        doc.set(item, "state", doc.string(to_string(s.state)));
+        doc.set(item, "cache_role", doc.string(to_string(s.role)));
+        doc.set(item, "cache_dir", doc.string(s.cache_dir));
+        count(item, "files_done", s.files_done);
+        count(item, "files_pending", s.files_pending);
+        doc.set(item, "complete", doc.boolean(s.complete));
+        count(item, "memory_bytes", s.memory_bytes);
+        count(item, "sessions", s.sessions);
+        doc.set(item, "last_used_s", seconds(s.last_used));
+        count(item, "epoch", s.epoch);
+        count(item, "reloads", s.reloads);
+        doc.set(item, "problem", doc.string(s.problem));
+        const auto watch = doc.object();
+        doc.set(watch, "degraded", doc.boolean(s.watch.degraded));
+        doc.set(watch, "problem", doc.string(s.watch.reason));
+        count(watch, "too_large", s.watch.too_large);
+        count(watch, "binary", s.watch.binary);
+        count(watch, "symlinks", s.watch.symlinks_skipped);
+        count(watch, "unreadable", s.watch.unreadable);
+        doc.set(item, "watch", watch);
+        if (const auto snap = host->latest()) {
+            const auto stats = indexer::index_stats(*snap, snap->languages());
+            const auto index = doc.object();
+            count(index, "files", stats.files);
+            count(index, "symbols", stats.symbols);
+            render::set_stats(doc, index, stats);
+            render::set_left_out(doc, index, snap->status());
+            doc.set(item, "index", index);
+        }
+        doc.push(workspaces, item);
+    }
+    doc.set(data, "workspaces", workspaces);
 }
 
 } // namespace ulsp::session

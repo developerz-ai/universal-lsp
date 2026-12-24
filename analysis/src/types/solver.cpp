@@ -1,5 +1,6 @@
 #include "analysis/types/solver.hpp"
 
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
 
 #include <algorithm>
@@ -12,7 +13,8 @@ bool Solver::step() {
     if (exhausted_) {
         return false;
     }
-    if (++steps_ > budget_) {
+    ++steps_;
+    if (steps_ > budget_ || ((steps_ & 0xFFFU) == 0 && parse::TimeLimit::reached())) {
         exhausted_ = true;
         drop_queues();
         return false;

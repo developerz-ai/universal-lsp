@@ -8,7 +8,7 @@
 return {
   name = "c",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "C (C89-C23)",
 
   languages = {
@@ -33,29 +33,8 @@ return {
     },
   },
 
-  -- Bindings whose name field is a plain identifier; a function's name sits
-  -- inside nested declarators, which locals.scm and tags.scm handle.
-  scopes = {
-    scopes = { "translation_unit", "function_definition", "compound_statement", "for_statement" },
-    definitions = {
-      { node = "struct_specifier", kind = "struct" },
-      { node = "union_specifier", kind = "struct" },
-      { node = "enum_specifier", kind = "enum" },
-      { node = "enumerator", kind = "enum_member" },
-    },
-    references = { "identifier", "type_identifier", "field_identifier" },
-  },
-
-  imports = { nodes = { "preproc_include" } },
-
   receivers = {
     member_access = { "arrow" }, declarations = "type_name", members_only = true, unseen_names = "linker",
-  },
-
-  -- Unity / cmocka / Criterion conventions.
-  test_markers = {
-    files = { "test/**/*.c", "tests/**/*.c", "**/test_*.c", "**/*_test.c" },
-    function_prefixes = { "test_" },
   },
 
   entrypoints = { functions = { "main" } },
@@ -74,10 +53,6 @@ return {
       { label = "struct", body = "struct ${1:name} {\n\t$0\n};" },
       { label = "include guard", body = "#ifndef ${1:NAME}_H\n#define ${1:NAME}_H\n\n$0\n\n#endif" },
     },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "getenv", "secure_getenv" } },
   },
 
   -- Tier 3. The declared types of locals, globals, parameters, struct fields

@@ -42,14 +42,14 @@ export const UNMEASURED_COST = 3;
 
 /**
  * Suites under tests/analysis and tests/plugins whose code asks which system it runs on, or
- * depends on it: the stack a thread gets, the clock a CPU budget reads. Guard:
+ * depends on it: the stack a thread gets, the clock a CPU budget reads. Give those a suite of
+ * their own: a pull request's cells run and compile what is beside them too. Guard:
  * scripts/ci-portability.test.ts.
  */
 export const PLATFORM_SUITES = [
-  'analysis_cancellation_test',
   'analysis_robustness_test',
-  'analysis_routes_test',
-  'analysis_types_solver_test',
+  'analysis_routes_budget_test',
+  'analysis_types_limits_test',
 ];
 
 /**

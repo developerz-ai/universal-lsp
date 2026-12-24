@@ -46,6 +46,11 @@ L79 shape_new
 L94 total
 L104 main
 L116 traced
+L133 main_meter
+L133 old_meters
+L133 struct meter
+L134 unit
+L137 read_meter
 
 ## facts
 language c
@@ -55,121 +60,194 @@ def macro LOG @10:1-11:1 name@10:9-10:12 sig="#define LOG(fmt, ...) fprintf(stde
 def macro TRACE @12:1-13:1 name@12:9-12:14 sig="#define TRACE 1"
 def macro TRACE#1 @14:1-15:1 name@14:9-14:14 sig="#define TRACE 0"
 def type id_t @17:1-17:28 name@17:23-17:27 sig="typedef unsigned long id_t;"
-def type point_t @18:1-18:30 name@18:22-18:29 type=point sig="typedef struct point point_t;"
+def type point_t @18:1-18:30 name@18:22-18:29 type=struct:point sig="typedef struct point point_t;"
 def type compare_fn @19:1-19:57 name@19:15-19:25 sig="typedef int (*compare_fn)(const void* a, const void* b);"
 def type handler_t @20:1-20:36 name@20:14-20:23 sig="typedef void handler_t(int signal);"
-def type color @22:1-22:36 name@22:6-22:11 sig="enum color"
-  def constant color.RED @22:14-22:17 name@22:14-22:17 sig="RED"
-  def constant color.GREEN @22:19-22:28 name@22:19-22:24 sig="GREEN = 2"
-  def constant color.BLUE @22:30-22:34 name@22:30-22:34 sig="BLUE"
-def type size_kind @24:1-27:13 name@27:3-27:12 sig="typedef enum {"
-  def constant size_kind.SMALL @25:5-25:10 name@25:5-25:10 sig="SMALL"
-  def constant size_kind.LARGE @26:5-26:10 name@26:5-26:10 sig="LARGE"
-def class point @29:1-32:2 name@29:8-29:13 sig="struct point"
+def enum color @22:1-22:36 name@22:6-22:11 sig="enum color"
+  def enum_member color.RED @22:14-22:17 name@22:14-22:17 sig="RED"
+  def enum_member color.GREEN @22:19-22:28 name@22:19-22:24 sig="GREEN = 2"
+  def enum_member color.BLUE @22:30-22:34 name@22:30-22:34 sig="BLUE"
+def enum size_kind @24:1-27:13 name@27:3-27:12 mods=typedef sig="typedef enum {"
+  def enum_member size_kind.SMALL @25:5-25:10 name@25:5-25:10 sig="SMALL"
+  def enum_member size_kind.LARGE @26:5-26:10 name@26:5-26:10 sig="LARGE"
+def struct point @29:1-32:2 name@29:8-29:13 sig="struct point"
   def field point.x @30:5-30:17 name@30:12-30:13 sig="double x, y;"
   def field point.y @30:5-30:17 name@30:15-30:16 sig="double x, y;"
-  def field point.next @31:5-31:24 name@31:19-31:23 type=point sig="struct point* next;"
-def type shape_t @34:1-49:11 name@49:3-49:10 type=shape sig="typedef struct shape {"
-  def class shape_t.shape @34:9-49:2 name@34:16-34:21 sig="struct shape"
-    def field shape_t.shape.id @35:5-35:13 name@35:10-35:12 sig="id_t id;"
-    def field shape_t.shape.name @36:5-36:19 name@36:10-36:14 sig="char name[32];"
-    def field shape_t.shape.color @37:5-37:22 name@37:16-37:21 sig="enum color color;"
-    def field shape_t.shape.dims @39:5-45:12 name@45:7-45:11 sig="union {"
-      def field shape_t.shape.dims.side @40:9-40:21 name@40:16-40:20 sig="double side;"
-      def field shape_t.shape.dims.rect @42:9-44:16 name@44:11-44:15 sig="struct {"
-        def field shape_t.shape.dims.rect.w @43:13-43:25 name@43:20-43:21 sig="double w, h;"
-        def field shape_t.shape.dims.rect.h @43:13-43:25 name@43:23-43:24 sig="double w, h;"
-    def field shape_t.shape.area @47:5-47:46 name@47:14-47:18 sig="double (*area)(const struct shape* self);"
-    def field shape_t.shape.flags @48:5-48:24 name@48:14-48:19 sig="unsigned flags : 4;"
-def class value @51:1-54:2 name@51:7-51:12 sig="union value"
+  def field point.next @31:5-31:24 name@31:19-31:23 type=struct:point sig="struct point* next;"
+def type shape_t @34:1-49:11 name@49:3-49:10 type=struct:shape sig="typedef struct shape {"
+def struct shape @34:9-49:2 name@34:16-34:21 sig="struct shape"
+  def field shape.id @35:5-35:13 name@35:10-35:12 sig="id_t id;"
+  def field shape.name @36:5-36:19 name@36:10-36:14 sig="char name[32];"
+  def field shape.color @37:5-37:22 name@37:16-37:21 sig="enum color color;"
+  def field shape.dims @39:5-45:12 name@45:7-45:11 sig="union {"
+    def field shape.dims.side @40:9-40:21 name@40:16-40:20 sig="double side;"
+    def field shape.dims.rect @42:9-44:16 name@44:11-44:15 sig="struct {"
+      def field shape.dims.rect.w @43:13-43:25 name@43:20-43:21 sig="double w, h;"
+      def field shape.dims.rect.h @43:13-43:25 name@43:23-43:24 sig="double w, h;"
+  def field shape.area @47:5-47:46 name@47:14-47:18 sig="double (*area)(const struct shape* self);"
+  def field shape.flags @48:5-48:24 name@48:14-48:19 sig="unsigned flags : 4;"
+def struct value @51:1-54:2 name@51:7-51:12 sig="union value"
   def field value.i @52:5-52:11 name@52:9-52:10 sig="int i;"
   def field value.f @53:5-53:13 name@53:11-53:12 sig="float f;"
 def variable shop_count @56:1-56:23 name@56:12-56:22 sig="extern int shop_count;"
 def variable shop_count#1 @57:1-57:20 name@57:5-57:15 sig="int shop_count = 0;"
-def variable names @58:1-58:47 name@58:26-58:31 vis=file mods=static,const sig="static const char* const names[] = {\"a\", \"b\"};"
+def constant names @58:1-58:47 name@58:26-58:31 vis=file mods=static,const sig="static const char* const names[] = {\"a\", \"b\"};"
 def variable registry @59:1-59:32 name@59:16-59:24 vis=file mods=static sig="static shape_t registry[LIMIT];"
-def variable PI @60:1-60:27 name@60:14-60:16 mods=const sig="const double PI = 3.14159;"
+def constant PI @60:1-60:27 name@60:14-60:16 mods=const sig="const double PI = 3.14159;"
 def function shape_area @62:8-62:40 name@62:8-62:18 sig="shape_area(const shape_t* shape)"
 def function compare @63:12-63:49 name@63:12-63:19 vis=file sig="compare(const void* a, const void* b)"
 def function signal_handler @64:8-64:56 name@64:8-64:22 sig="signal_handler(int signal, void (*handler)(int))"
 def function square_area @66:1-68:2 name@66:22-66:33 vis=file mods=static sig="static inline double square_area(const struct shape* self)"
 def function shape_area#1 @70:1-72:2 name@70:8-70:18 sig="double shape_area(const shape_t* shape)"
 def function compare#1 @74:1-77:2 name@74:12-74:19 vis=file mods=static sig="static int compare(const void* a, const void* b)"
-def function shape_new @79:1-92:2 name@79:10-79:19 type=shape sig="shape_t* shape_new(id_t id, double side)"
+def function shape_new @79:1-92:2 name@79:10-79:19 type=struct:shape sig="shape_t* shape_new(id_t id, double side)"
 def function total @94:1-102:2 name@94:8-94:13 sig="double total(shape_t** shapes, size_t count)"
 def function main @104:1-110:2 name@104:5-104:9 sig="int main(int argc, char** argv)"
 def variable debug_level @113:1-113:21 name@113:5-113:16 sig="int debug_level = 1;"
 def function traced @116:1-122:2 name@116:5-116:11 sig="int traced(int value)"
 def variable nested_level @126:1-126:18 name@126:5-126:17 sig="int nested_level;"
 def variable fallback_level @129:1-129:20 name@129:5-129:19 sig="int fallback_level;"
-ref type point @18:16-18:21 in=point_t
-ref type point @31:12-31:17 in=point.next
-ref type id_t @35:5-35:9 in=shape_t.shape.id
-ref type color @37:10-37:15 in=shape_t.shape.color
-ref type shape @47:33-47:38 in=shape_t.shape.area
+def variable main_meter @133:1-135:43 name@135:3-135:13 type=struct:meter sig="struct meter {" doc="/* A type written out where variables of it are declared sta..."
+def variable spare_meter @133:1-135:43 name@135:16-135:27 type=struct:meter sig="struct meter {" doc="/* A type written out where variables of it are declared sta..."
+def variable old_meters @133:1-135:43 name@135:29-135:39 sig="struct meter {" doc="/* A type written out where variables of it are declared sta..."
+def struct meter @133:1-135:2 name@133:8-133:13 sig="struct meter"
+  def field meter.unit @134:5-134:14 name@134:9-134:13 sig="int unit;"
+def function read_meter @137:1-139:2 name@137:5-137:15 sig="int read_meter(const struct meter* m)"
+ref call fprintf @10:23-10:30 in=LOG
+ref read stderr @10:31-10:37 in=LOG
+ref macro DEBUG @11:8-11:13
+ref type point @18:16-18:21 in=point_t recv=struct
+ref type point @31:12-31:17 in=point.next recv=struct
+ref type id_t @35:5-35:9 in=shape.id
+ref type color @37:10-37:15 in=shape.color recv=enum
+ref type shape @47:33-47:38 in=shape.area recv=struct
 ref type shape_t @59:8-59:15 in=registry
+ref read LIMIT @59:25-59:30 in=registry
 ref type shape_t @62:25-62:32 in=shape_area
-ref type shape @66:47-66:52 in=square_area
+ref type shape @66:47-66:52 in=square_area recv=struct
 ref call SQUARE @67:12-67:18 in=square_area
+ref read dims @67:25-67:29 in=square_area recv=self
+ref read side @67:30-67:34 in=square_area recv=dims
 ref type shape_t @70:25-70:32 in=shape_area
+ref read area @71:19-71:23 in=shape_area recv=shape
 ref call area @71:33-71:37 in=shape_area recv=shape
 ref type shape_t @75:11-75:18 in=compare
+ref read id @76:24-76:26 in=compare recv=left rtype=struct:shape
+ref read id @76:36-76:38 in=compare recv=right rtype=struct:shape
 ref type shape_t @79:1-79:8 in=shape_new
 ref type id_t @79:20-79:24 in=shape_new
 ref type shape_t @80:5-80:12 in=shape_new
 ref call calloc @80:22-80:28 in=shape_new
+ref write id @83:12-83:14 in=shape_new recv=shape rtype=struct:shape
+ref read dims @84:12-84:16 in=shape_new recv=shape rtype=struct:shape
+ref write side @84:17-84:21 in=shape_new recv=shape->dims
+ref write area @85:12-85:16 in=shape_new recv=shape rtype=struct:shape
+ref read square_area @85:19-85:30 in=shape_new
+ref write color @86:12-86:17 in=shape_new recv=shape rtype=struct:shape
+ref read GREEN @86:20-86:25 in=shape_new
+ref write shop_count @87:5-87:15 in=shape_new
 ref call LOG @90:5-90:8 in=shape_new
 ref type shape_t @94:14-94:21 in=total
 ref call qsort @96:5-96:10 in=total
-ref type point @98:16-98:21 in=total
+ref read compare @96:43-96:50 in=total
+ref type point @98:16-98:21 in=total recv=struct
+ref write x @98:33-98:34 in=total recv=? rtype=struct:point
+ref write y @98:41-98:42 in=total recv=? rtype=struct:point
 ref call shape_area @99:16-99:26 in=total
+ref read x @99:47-99:48 in=total recv=origin rtype=struct:point
 ref type compare_fn @105:5-105:15 in=main
-ref type value @106:11-106:16 in=main
+ref read compare @105:21-105:28 in=main
+ref type value @106:11-106:16 in=main recv=union
+ref write i @106:23-106:24 in=main recv=? rtype=struct:value
 ref type size_kind @107:5-107:14 in=main
+ref read i @107:24-107:25 in=main recv=v rtype=struct:value
+ref read LARGE @107:32-107:37 in=main
+ref read SMALL @107:40-107:45 in=main
 ref call printf @108:5-108:11 in=main
+ref read names @108:26-108:31 in=main
 ref call store_open @109:12-109:22 in=main
-bind point_t: point in=point_t
-bind next: point in=point
-bind id: id_t in=shape_t.shape
-bind self: shape in=shape_t.shape
+ref read EXIT_SUCCESS @109:39-109:51 in=main
+ref read EXIT_FAILURE @109:54-109:66 in=main
+ref macro DEBUG @112:8-112:13
+ref macro DEBUG @117:8-117:13 in=traced
+ref macro LIMIT @124:5-124:10
+ref macro DEBUG @125:8-125:13
+ref type meter @137:29-137:34 in=read_meter recv=struct
+ref read unit @138:15-138:19 in=read_meter recv=m rtype=struct:meter
+ref read main_meter @138:22-138:32 in=read_meter
+ref read unit @138:33-138:37 in=read_meter recv=main_meter rtype=struct:meter
+bind point_t: struct:point in=point_t
+bind next: struct:point in=point
+bind id: id_t in=shape
+bind color: struct:color in=shape
+bind self: struct:shape in=shape
 bind registry: shape_t
 bind shape: shape_t in=shape_area
-bind self: shape in=square_area
+bind self: struct:shape in=square_area
 bind shape: shape_t in=shape_area
 bind left: shape_t in=compare
 bind id: id_t in=shape_new
 bind shape: shape_t in=shape_new
 bind shapes: shape_t in=total
-bind origin: point in=total
+bind origin: struct:point in=total
 bind fn: compare_fn in=main
-bind v: value in=main
+bind v: struct:value in=main
 bind kind: size_kind in=main
+bind m: struct:meter in=read_meter
 import "kinds.h" @2:1-3:1
 import "shop/store.h" @3:1-4:1
 import "stdio.h" @5:1-6:1
 import "stdlib.h" @6:1-7:1
 
 ## edges
+constructs.c -references[resolved]-> constructs.c:LIMIT
 constructs.c:compare -defines[resolved]-> constructs.c:compare
+constructs.c:compare -reads[resolved]-> constructs.c:shape.id
 constructs.c:compare -references[resolved]-> constructs.c:shape_t
+constructs.c:main -reads[resolved]-> constructs.c:compare
+constructs.c:main -reads[resolved]-> constructs.c:names
+constructs.c:main -reads[resolved]-> constructs.c:size_kind.LARGE
+constructs.c:main -reads[resolved]-> constructs.c:size_kind.SMALL
+constructs.c:main -reads[resolved]-> constructs.c:value.i
 constructs.c:main -references[resolved]-> constructs.c:compare_fn
 constructs.c:main -references[resolved]-> constructs.c:size_kind
 constructs.c:main -references[resolved]-> constructs.c:value
+constructs.c:main -writes[resolved]-> constructs.c:value.i
 constructs.c:point.next -references[resolved]-> constructs.c:point
 constructs.c:point_t -references[resolved]-> constructs.c:point
+constructs.c:read_meter -reads[resolved]-> constructs.c:main_meter
+constructs.c:read_meter -reads[resolved]-> constructs.c:meter.unit
+constructs.c:read_meter -references[resolved]-> constructs.c:meter
+constructs.c:registry -reads[resolved]-> constructs.c:LIMIT
 constructs.c:registry -references[resolved]-> constructs.c:shape_t
+constructs.c:shape.area -references[resolved]-> constructs.c:shape
+constructs.c:shape.color -references[resolved]-> constructs.c:color
+constructs.c:shape.id -references[resolved]-> constructs.c:id_t
+constructs.c:shape_area -calls_candidate[heuristic of 1]-> constructs.c:shape.area
 constructs.c:shape_area -defines[resolved]-> constructs.c:shape_area
+constructs.c:shape_area -reads_candidate[heuristic of 1]-> constructs.c:shape.area
 constructs.c:shape_area -references[resolved]-> constructs.c:shape_t
 constructs.c:shape_area -references[resolved]-> constructs.c:shape_t
 constructs.c:shape_new -calls[resolved]-> constructs.c:LOG
+constructs.c:shape_new -reads[resolved]-> constructs.c:color.GREEN
+constructs.c:shape_new -reads[resolved]-> constructs.c:shape.dims
+constructs.c:shape_new -reads[resolved]-> constructs.c:square_area
 constructs.c:shape_new -references[resolved]-> constructs.c:id_t
 constructs.c:shape_new -references[resolved]-> constructs.c:shape_t
-constructs.c:shape_t.shape.area -references[resolved]-> constructs.c:shape_t.shape
-constructs.c:shape_t.shape.color -references[resolved]-> constructs.c:color
-constructs.c:shape_t.shape.id -references[resolved]-> constructs.c:id_t
+constructs.c:shape_new -writes[resolved]-> constructs.c:shape.area
+constructs.c:shape_new -writes[resolved]-> constructs.c:shape.color
+constructs.c:shape_new -writes[resolved]-> constructs.c:shape.id
+constructs.c:shape_new -writes[resolved]-> constructs.c:shop_count
+constructs.c:shape_new -writes_candidate[heuristic of 1]-> constructs.c:shape.dims.side
+constructs.c:shop_count -defines[resolved]-> constructs.c:shop_count
 constructs.c:square_area -calls[resolved]-> constructs.c:SQUARE
-constructs.c:square_area -references[name_unique]-> constructs.c:shape_t.shape
-constructs.c:total -calls_candidate[heuristic of 2]-> constructs.c:shape_area
-constructs.c:total -calls_candidate[heuristic of 2]-> constructs.c:shape_area
+constructs.c:square_area -reads_candidate[heuristic of 1]-> constructs.c:shape.dims
+constructs.c:square_area -reads_candidate[heuristic of 1]-> constructs.c:shape.dims.side
+constructs.c:square_area -references[resolved]-> constructs.c:shape
+constructs.c:total -calls[resolved]-> constructs.c:shape_area
+constructs.c:total -reads[resolved]-> constructs.c:compare
+constructs.c:total -reads[resolved]-> constructs.c:point.x
 constructs.c:total -references[resolved]-> constructs.c:point
 constructs.c:total -references[resolved]-> constructs.c:shape_t
+constructs.c:total -writes[resolved]-> constructs.c:point.x
+constructs.c:total -writes[resolved]-> constructs.c:point.y

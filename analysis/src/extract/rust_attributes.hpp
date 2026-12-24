@@ -8,6 +8,7 @@
 #include <tree_sitter/api.h>
 
 #include <memory_resource>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -19,28 +20,25 @@ namespace ulsp::analysis::extract::detail {
 /// `cfg(test)` builds. An attribute macro is taken to keep its item.
 bool rust_conditional(TSNode item, std::string_view source);
 
-/// What a `#[path = ".."]` before `item`, a `mod`, does to its file.
-enum class RustPath : std::uint8_t {
-    none,
-    /// Written on its own or applied by a `cfg_attr`: its file, and those of the
-    /// modules in it, are not where the layout puts them.
-    elsewhere,
-    /// Only `#[path = "name.rs"]` or `"name/mod.rs"`: the layout's file, where the
-    /// path is read from the module's own directory (the resolver knows where).
-    beside,
-};
+/// `#[macro_export]` or `#[macro_use]` is on `item`, a macro or a module: its macros are
+/// shown outside of it.
+bool rust_exported(TSNode item, std::string_view source);
 
-RustPath rust_relocated(TSNode item, std::string_view source);
+/// The file a `#[path = ".."]` before `item`, a `mod`, names, as it is written there:
+/// the layout does not say where the module's file is. Empty where that is not told: a
+/// `cfg_attr` applies it, there are two, its string has an escape. Nullopt with none.
+std::optional<std::string> rust_relocated(TSNode item, std::string_view source);
 
 /// The module the visibility of `item` shows it in, as a path: `self` for
 /// `pub(self)` and `pub(in self)`, `super` for `pub(super)`, `crate::a` for
-/// `pub(in crate::a)`. Empty when it shows it to the whole crate or beyond (`pub`,
-/// `pub(crate)`, `pub(in crate)`), or has none. Read from the syntax, comments left out.
+/// `pub(in crate::a)`, `crate` for `pub(crate)`. Empty for `pub`, or with none. Read
+/// from the syntax, comments left out.
 std::string rust_restriction(TSNode item, std::string_view source);
 
 /// FileFacts::macro_blocks and macro_names: each block that calls a macro where an
-/// item may stand, as a statement, with the name when it may be a standard macro that
-/// writes no item (`println!`, `vec!`, ...): the resolver decides whether it is.
+/// item may stand, as a statement, with the name when that may write no item: a known
+/// macro's (rust_macro_names.hpp), or one of the project's (rust_macro_items.hpp). The
+/// resolver decides whether it is.
 void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source,
                             std::pmr::memory_resource* scratch);
 

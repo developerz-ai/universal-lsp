@@ -1,4 +1,4 @@
--- The official Dockerfile plugin. Level: T1+tags.
+-- The official Dockerfile plugin. Tier: syntax.
 -- Build stages are sections, ARG/ENV names are variables (queries/tags.scm,
 -- authored here: the grammar ships no tags.scm). ENV names are also
 -- `env_var` literals, so `os.getenv("PORT")` elsewhere can link to them.
@@ -8,7 +8,7 @@
 return {
   name = "dockerfile",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Dockerfile / Containerfile",
 
   languages = {

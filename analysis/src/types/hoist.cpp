@@ -7,8 +7,19 @@
 
 namespace ulsp::analysis::types::detail {
 
-Sym Generator::declare_nominal(TSNode name, bool generic) {
-    const auto spelling = text(name);
+std::string Generator::tag_name(TSNode name) const {
+    return std::string(extract::kTag) + std::string(text(name));
+}
+
+Sym Generator::declare_class(TSNode n, const NodeRule& r) {
+    const auto name = field(n, r.name);
+    // `struct node { ... }`, a type by that spelling; not the `T` of `typedef enum { ... } T;`.
+    const bool tag = rules_.style == Style::c && annotation_rule(n) != nullptr;
+    return declare_nominal(tag ? tag_name(name) : std::string(text(name)), ts_node_start_byte(name),
+                           !ts_node_is_null(field(n, r.type_parameters)));
+}
+
+Sym Generator::declare_nominal(std::string_view spelling, std::uint32_t at, bool generic) {
     const bool own = generic && (spelling == rules_.array_type || spelling == rules_.promise_type);
     if (!rules_.nested_types.empty()) {
         return store_.intern(
@@ -21,7 +32,7 @@ Sym Generator::declare_nominal(TSNode name, bool generic) {
     if (const auto existing = declarations.find(spelling); existing != declarations.end()) {
         return existing->second; // reuse the hoisted identity; TS interfaces can merge
     }
-    const auto scoped = store_.scoped_name(spelling, ts_node_start_byte(name));
+    const auto scoped = store_.scoped_name(spelling, at);
     declarations.emplace(std::string(spelling), scoped);
     return scoped;
 }
@@ -144,12 +155,11 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                                  .arity = kNoId});
         } else if (r->role == Role::class_ && !alias(c, *r)) {
             if (rules_.style == Style::c) {
-                (void)declare_nominal(name); // a tag, no value: `stat()` is not `struct stat`
+                (void)declare_class(c, *r); // a tag, no value: `stat()` is not `struct stat`
                 continue;
             }
             const bool function = known && !existing->second.constant;
-            const auto type = store_.statics(
-                declare_nominal(name, !ts_node_is_null(field(c, r->type_parameters))));
+            const auto type = store_.statics(declare_class(c, *r));
             // `import other as Store` then `class Store`: the class from its
             // statement on, when nothing binds the name after it and it runs
             // whenever the block does.

@@ -1,27 +1,41 @@
-// `rename` (write): renames a symbol at its definition and at every
-// reference the resolver proved points at it. A reference it only guessed
-// (a candidate edge, a heuristic receiver, a caller that also uses another
-// symbol of the same name) makes the rename refuse, listing those sites —
-// unless `include_candidates` says to rename them too (GitNexus's rule:
-// never silently rename what cannot be proven).
+// `rename` (write): renames a symbol at its definition and at every reference
+// the resolver proved means it. What is not proven stops it: a reference the
+// index only guessed (a candidate edge, a heuristic receiver, a caller that
+// also uses another symbol of the name), and a use of the name no edge explains
+// (index/name_uses.hpp) — either one renamed wrongly or left behind breaks the
+// code. So does another definition that may be the symbol's too (index/symbol_parts.hpp):
+// a C# partial class is not renamed by halves. The caller reads the listed lines and says which are
+// which: `allow_heuristic` renames them, `keep` leaves them.
+#include "engine/core/one_line.hpp"
+#include "engine/core/utf8.hpp"
+#include "engine/index/callers.hpp"
+#include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <tuple>
 
 namespace ulsp::mcp {
 namespace {
 
+constexpr std::size_t max_name = 256;
+constexpr std::size_t scan_limit = 5000;
+constexpr std::size_t uses_listed = 60;
+constexpr std::size_t strings_listed = 5;
+
 struct RenameParams {
     std::string spec;
     std::string new_name;
     bool apply = false;
-    bool include_candidates = false;
+    bool allow_heuristic = false;
+    detail::Keep keep{{}};
 };
 
 bool identifier(std::string_view s) {
@@ -34,19 +48,334 @@ bool identifier(std::string_view s) {
     });
 }
 
-using Site = indexer::ReferenceSite;
+/// One place the name stands, and what is known of it.
+struct Site {
+    std::uint32_t file = 0;
+    std::uint32_t begin = 0;
+    std::uint32_t line = 0; // 1-based
+    enum class Kind : std::uint8_t { proven, candidate, unexplained, definition };
+    Kind kind = Kind::proven;
+    std::string code;
+};
+
+class Renaming {
+public:
+    Renaming(const ToolEnv& env, const RenameParams& params, indexer::Row row)
+        : env_(env), snap_(*env.snap), p_(params), row_(row), node_(snap_.row_node(row)),
+          old_name_(snap_.symbols().name(row)) {
+        const auto v = indexer::view(snap_, node_);
+        target_ = old_name_ + " → " + p_.new_name + " " + indexer::symbol_handle(snap_, row_) +
+                  " (" + v.path + ":" + std::to_string(v.line) + ")";
+    }
+
+    render::Frame run() {
+        render::Frame f;
+        if (!collect(f)) {
+            return f;
+        }
+        std::vector<const Site*> open; // not proven, and not kept
+        std::size_t kept = 0;
+        for (const Site& s : sites_) {
+            if (s.kind == Site::Kind::proven) {
+                continue;
+            }
+            const bool keep = p_.keep.covers(snap_.files()[s.file]->path, s.line);
+            kept += keep ? 1 : 0;
+            if (!keep) {
+                open.push_back(&s);
+            }
+        }
+        const std::size_t pending = snap_.status().pending;
+        const bool unread = !uses_.complete || uses_.more || pending != 0;
+        const bool blocked = !p_.allow_heuristic && (!open.empty() || unread);
+        std::string notes;
+        if (blocked) {
+            notes += unproven(open, pending);
+        } else if (!open.empty()) {
+            notes += std::to_string(open.size()) + " of these edits are at uses not proven to mean "
+                                                   "this symbol\n";
+        }
+        for (const auto other : snap_.exact(p_.new_name)) {
+            if (snap_.symbols().name(other) == p_.new_name &&
+                snap_.row_file(other) == snap_.row_file(row_) &&
+                snap_.symbols().parent[other] == snap_.symbols().parent[row_]) {
+                notes +=
+                    "already defined there: " + detail::node_line(snap_, snap_.row_node(other)) +
+                    "\n";
+            }
+        }
+        if (kept != 0) {
+            notes += "kept as they are: " + std::to_string(kept) + "\n";
+        }
+        if (!uses_.quoted.empty()) {
+            notes += "strings that spell the name, not renamed (" +
+                     std::to_string(uses_.quoted.size()) + "):\n" +
+                     render::use_lines(snap_, uses_.quoted, strings_listed);
+        }
+        if (!uses_.aliases.empty()) {
+            notes += "imported under another name, which stays (" +
+                     std::to_string(uses_.aliases.size()) + "):\n" +
+                     render::use_lines(snap_, uses_.aliases, strings_listed);
+        }
+        if (blocked && p_.apply) {
+            f.status = "refused";
+            f.summary = target_ + ": " + reason(open, pending) + "; nothing was written";
+            f.body = "proven sites: " + std::to_string(proven_) + "\n" + notes;
+            offer(f, open);
+            if (env_.host != nullptr) {
+                env_.host->audit(
+                    "tool=rename target=" + target_ +
+                    " apply=true result=refused unproven=" + std::to_string(open.size()));
+            }
+            return f;
+        }
+        detail::WriteRequest request;
+        request.tool = "rename";
+        request.target = target_;
+        request.apply = p_.apply;
+        request.again = again();
+        request.notes = std::move(notes);
+        for (auto& [file, plan] : plans(open)) {
+            request.files.push_back(std::move(plan));
+        }
+        f = detail::commit(env_, request);
+        if (blocked && f.status == "preview") {
+            f.summary += "; " + reason(open, pending) + ", so apply is refused";
+            f.next.clear();
+            offer(f, open);
+        }
+        return f;
+    }
+
+private:
+    /// Every site with its text checked. False: a file drifted, `f` says so.
+    bool collect(render::Frame& f) {
+        std::map<std::pair<std::uint32_t, std::uint32_t>, Site> found;
+        for (const auto twin : snap_.graph().entity(node_)) {
+            const auto row = snap_.graph().ref(twin).row;
+            const auto file = snap_.row_file(row);
+            const auto& defs = snap_.files()[file]->extracted->facts().defs;
+            const auto& name = defs.name_range[snap_.row_def(row)];
+            found[{file, name.bytes.begin}] = {
+                file, name.bytes.begin, name.start_line + 1, Site::Kind::proven, {}};
+        }
+        for (const auto& s :
+             indexer::settled_sites(snap_, node_, detail::name_scan(env_, scan_limit))) {
+            const auto* text = text_of(s.file, f);
+            if (text == nullptr) {
+                return false;
+            }
+            const auto at = indexer::identifier_in(*text, {s.begin, s.end}, old_name_);
+            if (std::string_view(*text).substr(at.begin, at.end - at.begin) != old_name_) {
+                continue; // reached under another name (an import's alias)
+            }
+            found.try_emplace(
+                {s.file, at.begin},
+                Site{s.file,
+                     at.begin,
+                     s.line + 1 +
+                         static_cast<std::uint32_t>(
+                             std::count(text->begin() + s.begin, text->begin() + at.begin, '\n')),
+                     s.certain ? Site::Kind::proven : Site::Kind::candidate,
+                     {}});
+        }
+        auto scan = detail::name_scan_to_write(env_, scan_limit);
+        scan.again = true;
+        uses_ = indexer::unexplained_uses(snap_, node_, scan);
+        for (const auto& use : uses_.along) {
+            found[{use.file, use.begin}] = {
+                use.file, use.begin, use.line + 1, Site::Kind::proven, {}};
+        }
+        for (const auto& use : uses_.unexplained) {
+            found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
+                                                          Site::Kind::unexplained, use.code});
+        }
+        for (const auto& use : uses_.again) {
+            found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
+                                                          Site::Kind::definition, use.code});
+        }
+        for (auto& [place, site] : found) {
+            const auto* text = text_of(site.file, f);
+            if (text == nullptr) {
+                return false;
+            }
+            if (site.kind == Site::Kind::candidate) {
+                site.code = line_at(*text, site.begin);
+            }
+            proven_ += site.kind == Site::Kind::proven ? 1 : 0;
+            sites_.push_back(std::move(site));
+        }
+        return true;
+    }
+
+    const std::string* text_of(std::uint32_t file, render::Frame& f) {
+        auto it = texts_.find(file);
+        if (it == texts_.end()) {
+            auto text = detail::fresh_text(env_, file, f);
+            if (!text) {
+                return nullptr;
+            }
+            it = texts_.emplace(file, std::move(*text)).first;
+        }
+        return &it->second;
+    }
+
+    static std::string line_at(const std::string& text, std::uint32_t at) {
+        const auto begin = at == 0 ? std::string::npos : text.rfind('\n', at - 1);
+        const auto from = text.find_first_not_of(" \t", begin == std::string::npos ? 0 : begin + 1);
+        constexpr std::size_t longest = 160;
+        const auto line = std::string_view(text).substr(from, text.find('\n', at) - from);
+        return core::one_line(std::string(core::utf8::head(line, longest)));
+    }
+
+    std::map<std::uint32_t, detail::FilePlan> plans(const std::vector<const Site*>& open) {
+        std::map<std::uint32_t, detail::FilePlan> out;
+        std::vector<const Site*> renamed;
+        std::vector<indexer::SitePlace> places;
+        for (const Site& s : sites_) {
+            const bool wanted = s.kind == Site::Kind::proven ||
+                                (p_.allow_heuristic && std::ranges::find(open, &s) != open.end());
+            if (!wanted) {
+                continue;
+            }
+            renamed.push_back(&s);
+            places.push_back({s.file, s.begin});
+        }
+        const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name,
+                                                        detail::name_scan(env_, scan_limit));
+        for (std::size_t i = 0; i < renamed.size(); ++i) {
+            const Site& s = *renamed[i];
+            auto& plan = out[s.file];
+            plan.file = s.file;
+            plan.before = texts_.at(s.file);
+            plan.edits.push_back(
+                {s.begin, s.begin + static_cast<std::uint32_t>(old_name_.size()), spelled[i]});
+        }
+        return out;
+    }
+
+    std::string reason(const std::vector<const Site*>& open, std::size_t pending) const {
+        const auto definitions =
+            static_cast<std::size_t>(std::ranges::count(open, Site::Kind::definition, &Site::kind));
+        const std::size_t uses = open.size() - definitions;
+        std::string out;
+        if (uses != 0) {
+            out = std::to_string(uses) + (uses_.more ? "+" : "") +
+                  (uses == 1 ? " use is" : " uses are") + " not proven to mean this symbol";
+        }
+        if (definitions != 0) {
+            out += (out.empty() ? "" : " and ") + std::to_string(definitions) +
+                   (definitions == 1 ? " place is" : " places are") +
+                   " of another definition that may be this symbol's";
+        }
+        if (!out.empty()) {
+            return out;
+        }
+        return pending != 0 ? std::to_string(pending) + " files are not indexed yet"
+                            : "the search for other uses of the name did not finish";
+    }
+
+    std::string unproven(const std::vector<const Site*>& open, std::size_t pending) const {
+        std::string out;
+        for (const auto& [kind, title] :
+             {std::pair{Site::Kind::unexplained, "unexplained uses of the name, no edge says what "
+                                                 "they mean"},
+              std::pair{Site::Kind::candidate, "candidate uses, the receiver's type is not proven"},
+              std::pair{Site::Kind::definition,
+                        "other definitions that may be this symbol's, and their uses"}}) {
+            const auto count = std::ranges::count(open, kind, &Site::kind);
+            if (count == 0) {
+                continue;
+            }
+            out += std::string(title) + " (" + std::to_string(count) + "):\n";
+            std::size_t shown = 0;
+            for (const Site* s : open) {
+                if (s->kind == kind && shown++ < uses_listed) {
+                    out += "- " + place(*s) + "  " + s->code + "\n";
+                }
+            }
+            if (shown > uses_listed) {
+                out += "- +" + std::to_string(shown - uses_listed) + " more\n";
+            }
+        }
+        if (pending != 0) {
+            out += std::to_string(pending) + " files are not indexed yet and may use the name\n";
+        }
+        if (uses_.more || !uses_.complete) {
+            out += "the search for other uses stopped early: there may be more\n";
+        }
+        out += "fix: read those lines; list the ones that mean something else in keep "
+               "(\"path:line\", or a file or directory for all in it), then allow_heuristic:true "
+               "renames the rest with the proven ones\n";
+        return out;
+    }
+
+    std::string place(const Site& s) const {
+        return snap_.files()[s.file]->path + ":" + std::to_string(s.line);
+    }
+
+    /// This call as a preview, naming the symbol by handle.
+    render::Call again() const {
+        return env_.call.without("apply").with("handle",
+                                               render::quote(indexer::symbol_handle(snap_, row_)));
+    }
+
+    /// What gets past a refusal: settle, rename the unproven too, or keep them.
+    void offer(render::Frame& f, const std::vector<const Site*>& open) const {
+        constexpr std::size_t few = 12;
+        if (snap_.status().pending != 0) {
+            f.next.push_back({"settle", {}});
+        }
+        f.next.push_back(again().with("allow_heuristic", "true"));
+        if (!open.empty() && open.size() <= few) {
+            std::vector<std::string> places;
+            places.reserve(open.size());
+            for (const Site* s : open) {
+                places.push_back(place(*s));
+            }
+            f.next.push_back(again().with("keep", p_.keep.json(places)));
+        }
+    }
+
+    const ToolEnv& env_;
+    const indexer::IndexSnapshot& snap_;
+    const RenameParams& p_;
+    indexer::Row row_;
+    std::uint32_t node_;
+    std::string old_name_;
+    std::string target_;
+    std::map<std::uint32_t, std::string> texts_;
+    indexer::NameUses uses_;
+    std::vector<Site> sites_; // by file, then offset
+    std::size_t proven_ = 0;
+};
+
+/// Whether `rows` are one symbol: a C/C++ function's declarations, the definitions a type is
+/// written in. One that only may be is too: the rename lists it.
+bool are_one(const ToolEnv& env, const std::vector<indexer::Row>& rows) {
+    const auto& snap = *env.snap;
+    auto nodes = snap.graph().entity(snap.row_node(rows.front()));
+    const auto known = [&](indexer::Row r) {
+        return std::ranges::find(nodes, snap.row_node(r)) != nodes.end();
+    };
+    if (!std::ranges::all_of(rows, known)) {
+        for (const auto& part :
+             indexer::other_parts(snap, rows.front(), detail::name_scan(env, scan_limit))) {
+            nodes.push_back(snap.row_node(part.row));
+        }
+    }
+    return std::ranges::all_of(rows, known);
+}
 
 render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
-    // A C/C++ function's declarations and its definition are one symbol.
-    const auto named = detail::lookup(snap, p.spec);
-    const auto entity = named.empty() ? std::vector<std::uint32_t>{}
-                                      : snap.graph().entity(snap.row_node(named.front()));
-    const bool one = std::ranges::all_of(named, [&](indexer::Row r) {
-        return std::ranges::find(entity, snap.row_node(r)) != entity.end();
-    });
-    const auto row = detail::one_symbol(snap, p.spec, "rename", f, !one);
+    // A type and the constructors called what it is are one symbol.
+    auto named = detail::lookup(snap, p.spec);
+    std::ranges::transform(named, named.begin(),
+                           [&](indexer::Row r) { return indexer::name_owner(snap, r); });
+    const bool one = !named.empty() && are_one(env, named);
+    const auto row = one ? std::optional(named.front()) : detail::one_symbol(env, p.spec, f, true);
     if (!row) {
         return f;
     }
@@ -63,92 +392,7 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         f.body = "fix: edit the path where the route is registered\n";
         return f;
     }
-    const auto node = snap.row_node(*row);
-    std::vector<Site> sites = indexer::reference_sites(snap, node);
-    for (const auto twin : snap.graph().entity(node)) {
-        const auto twin_row = snap.graph().ref(twin).row;
-        const auto file = snap.row_file(twin_row);
-        const auto& facts = snap.files()[file]->extracted->facts();
-        const auto name_span = facts.defs.name_range[snap.row_def(twin_row)].bytes;
-        const Site definition{file, name_span.begin, name_span.end, true, twin};
-        std::erase_if(sites,
-                      [&](const Site& s) { return s.file == file && s.begin == name_span.begin; });
-        sites.insert(std::lower_bound(sites.begin(), sites.end(), definition,
-                                      [](const Site& a, const Site& b) {
-                                          return std::tie(a.file, a.begin) <
-                                                 std::tie(b.file, b.begin);
-                                      }),
-                     definition);
-    }
-    std::vector<Site> candidates;
-    for (const auto& s : sites) {
-        if (!s.certain) {
-            candidates.push_back(s);
-        }
-    }
-    const auto v = indexer::view(snap, node);
-    const std::string target = old_name + " → " + p.new_name + " " +
-                               indexer::symbol_handle(snap, *row) + " (" + v.path + ":" +
-                               std::to_string(v.line) + ")";
-    if (!candidates.empty() && !p.include_candidates) {
-        f.status = "refused";
-        f.summary = target + ": " + std::to_string(candidates.size()) +
-                    " references are not proven to mean this symbol; nothing was written";
-        f.body = "certain sites: " + std::to_string(sites.size() - candidates.size()) +
-                 "\ncandidate sites (would need include_candidates:true):\n";
-        for (const auto& c : candidates) {
-            const auto src = render::SourceFile::read(env.root, *snap.files()[c.file]);
-            const std::string_view before =
-                std::string_view(src.text())
-                    .substr(0, std::min<std::size_t>(c.begin, src.text().size()));
-            const auto line =
-                static_cast<std::uint32_t>(std::count(before.begin(), before.end(), '\n') + 1);
-            f.body += "- " + snap.files()[c.file]->path + ":" + std::to_string(line) + "  in " +
-                      detail::node_line(snap, c.source) + "\n";
-        }
-        f.next.push_back(
-            "rename " +
-            detail::json_args({{"handle", render::quote(indexer::symbol_handle(snap, *row))},
-                               {"new_name", render::quote(p.new_name)},
-                               {"include_candidates", "true"}}));
-        if (env.host != nullptr) {
-            env.host->audit(
-                "tool=rename target=" + target + " apply=" + (p.apply ? "true" : "false") +
-                " result=refused_candidates candidates=" + std::to_string(candidates.size()));
-        }
-        return f;
-    }
-    std::map<std::uint32_t, detail::FilePlan> plans;
-    for (const auto& s : sites) {
-        auto& plan = plans[s.file];
-        if (plan.edits.empty()) {
-            const auto text = detail::fresh_text(env, s.file, f);
-            if (!text) {
-                return f;
-            }
-            plan.file = s.file;
-            plan.before = *text;
-        }
-        if (std::string_view(plan.before).substr(s.begin, s.end - s.begin) == old_name) {
-            plan.edits.push_back({s.begin, s.end, p.new_name});
-        }
-    }
-    detail::WriteRequest request;
-    request.tool = "rename";
-    request.target = target;
-    for (auto& [idx, plan] : plans) {
-        if (!plan.edits.empty()) {
-            request.files.push_back(std::move(plan));
-        }
-    }
-    request.apply = p.apply;
-    request.apply_call =
-        "rename " +
-        detail::json_args({{"handle", render::quote(indexer::symbol_handle(snap, *row))},
-                           {"new_name", render::quote(p.new_name)},
-                           {"include_candidates", p.include_candidates ? "true" : "false"},
-                           {"apply", "true"}});
-    return detail::commit(env, request);
+    return Renaming(env, p, *row).run();
 }
 
 } // namespace
@@ -156,31 +400,24 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
 ToolSpec rename_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "rename",
-        .description =
-            "Renames a symbol (by #handle) at its definition and every reference the index "
-            "proved points at it. When some references are only candidates, it refuses and "
-            "lists them; include_candidates:true renames those too. Without apply:true it "
-            "returns the diff and writes nothing; an edit adding parse errors is refused.",
-        .input_schema =
-            R"j({"type":"object","properties":{)j"
-            R"j("handle":{"type":"string"},)j"
-            R"j("new_name":{"type":"string","maxLength":256},)j"
-            R"j("include_candidates":{"type":"boolean","description":"Also rename unproven references (default false)"},)j"
-            R"j("apply":{"type":"boolean","description":"Write the change (default false: preview only)"},)j"
-            R"j("projectPath":{"type":"string"}},)j"
-            R"j("required":["handle","new_name"],"additionalProperties":false})j",
+        .description = "Renames a symbol at its definition and at every use proved to be of it. A "
+                       "use that is not proven stops it and is listed: `keep` leaves it, "
+                       "allow_heuristic renames it. Returns the diff, and writes it only with "
+                       "apply:true. Refuses an edit that adds a parse error.",
+        .arguments = {detail::handle_argument(), arg::required(arg::text("new_name", {}, max_name)),
+                      detail::heuristic_argument("Also rename the uses not proven"),
+                      detail::keep_argument(), detail::apply_argument()},
         .read_only = false,
         .destructive = true,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "rename",
-                                        {"handle", "new_name", "include_candidates", "apply"});
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                return run_tool(ctx, args, request, [&](const ToolEnv& env) {
                     RenameParams p;
-                    p.spec = args.require_string("handle", 1000);
-                    p.new_name = args.require_string("new_name", 256);
-                    p.include_candidates = args.boolean("include_candidates", false);
-                    p.apply = args.boolean("apply", false);
+                    p.spec = args.text("handle");
+                    p.new_name = args.text("new_name");
+                    p.allow_heuristic = args.flag("allow_heuristic");
+                    p.keep = detail::Keep(args.list("keep"));
+                    p.apply = args.flag("apply");
                     return rename(env, p);
                 });
             },

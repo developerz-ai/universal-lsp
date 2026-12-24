@@ -1,5 +1,7 @@
 #include "engine/daemon/protocol.hpp"
 
+#include "engine/core/path_encoding.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
@@ -88,7 +90,7 @@ std::string_view to_string(ClientKind kind) noexcept {
 }
 
 std::string encode(const Hello& hello) {
-    const std::string cwd = hello.cwd.string();
+    const std::string cwd = core::path_text(hello.cwd);
     if (cwd.find('\n') != std::string::npos || hello.version.find(' ') != std::string::npos) {
         throw core::InvariantError("daemon::encode",
                                    "a newline in the cwd or a space in the version",
@@ -120,10 +122,10 @@ core::Result<Hello> parse_hello(std::string_view line) {
     } else {
         return core::fail(bad(line, "unknown client kind '" + std::string(words[3]) + "'"));
     }
-    if (rest.empty() || !fs::path(rest).is_absolute()) {
+    hello.cwd = core::path_from_utf8(rest);
+    if (rest.empty() || !hello.cwd.is_absolute()) {
         return core::fail(bad(line, "the cwd is not an absolute path"));
     }
-    hello.cwd = fs::path(rest);
     return hello;
 }
 
@@ -143,6 +145,28 @@ core::Result<Reply> parse_reply(std::string_view line) {
         return core::fail(bad(line, "the pid is not a number"));
     }
     return reply;
+}
+
+std::string encode_ending(int exit_code) {
+    return '\0' + std::to_string(exit_code) + "\n";
+}
+
+std::string_view SessionEnd::take(std::string_view bytes) {
+    const auto clients = ending_ ? 0 : std::min(bytes.find('\0'), bytes.size());
+    if (ending_ || clients != bytes.size()) {
+        ending_ = ending_.value_or("").append(bytes.substr(clients));
+    }
+    return bytes.substr(0, clients);
+}
+
+std::optional<int> SessionEnd::exit_code() const {
+    if (!ending_ || !ending_->ends_with('\n')) {
+        return std::nullopt;
+    }
+    int code = 0;
+    const char* const last = ending_->data() + ending_->size() - 1;
+    const auto [end, ec] = std::from_chars(ending_->data() + 1, last, code);
+    return ec == std::errc{} && end == last ? std::optional(code) : std::nullopt;
 }
 
 } // namespace ulsp::daemon

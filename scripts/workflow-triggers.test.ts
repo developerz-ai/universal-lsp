@@ -32,6 +32,8 @@ export const eventsOf = (on: string | string[] | Record<string, unknown>): strin
 const CANCELS_ON_PULLS: Record<string, string> = {
   // A pull request's ref is refs/pull/<n>/merge.
   ['$' + "{{ github.ref != 'refs/heads/main' }}"]: 'ci.yml',
+  // Called at a tag it is part of a release, which nothing cancels.
+  ['$' + "{{ github.event_name == 'pull_request' }}"]: 'release-build.yml',
 };
 const cancelsOnPulls = (value: boolean | string | undefined): boolean =>
   value === true || (typeof value === 'string' && value in CANCELS_ON_PULLS);

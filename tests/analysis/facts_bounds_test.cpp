@@ -18,7 +18,7 @@ using namespace ulsp::analysis;
 // A class whose name cannot be given (its qualified name would pass the
 // longest one kept) takes what it holds with it: its method is not the
 // enclosing function's.
-TEST(RobustnessCorpus, WhatAnUnnamedDefinitionHoldsIsNotGivenToItsGrandparent) {
+TEST(HostileTextCorpus, WhatAnUnnamedDefinitionHoldsIsNotGivenToItsGrandparent) {
     const std::string long_name(1'020, 'K');
     const std::string text = "function outer() {\n  class " + long_name +
                              " {\n    run() { return 1; }\n  }\n  function kept() {}\n}\n"
@@ -32,7 +32,7 @@ TEST(RobustnessCorpus, WhatAnUnnamedDefinitionHoldsIsNotGivenToItsGrandparent) {
     EXPECT_EQ(names, (std::vector<std::string>{"Short", "Short.run", "outer", "outer.kept"}));
 }
 
-TEST(RobustnessCorpus, TheUtf8CheckTakesScalarValuesOnly) {
+TEST(HostileTextCorpus, TheUtf8CheckTakesScalarValuesOnly) {
     for (const std::string_view good : {"", "a", "caf\xC3\xA9", "\xE2\x82\xAC", "\xED\x9F\xBF",
                                         "\xEE\x80\x80", "\xF0\x9F\x98\x80", "\xF4\x8F\xBF\xBF"}) {
         EXPECT_TRUE(test::valid_utf8(good)) << good;

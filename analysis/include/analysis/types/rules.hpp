@@ -247,6 +247,9 @@ struct TypeRules {
     std::vector<std::string> returns_receiver;
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
+    /// Calls whose block's `this` is an object of a library, which has no member a class
+    /// here is asked for by a bare name (Kotlin `launch`): such a name is the class's.
+    std::vector<std::string> library_self;
     /// Names a block may use for its arguments without declaring them (Ruby `_1`,
     /// `it`): unbound, such a name is a value nothing here types, never a call.
     std::vector<std::string> implicit_parameters;
@@ -271,6 +274,9 @@ struct TypeRules {
     bool bare_members = false;
     /// A property and a method may share a name (PHP).
     bool properties_apart = false;
+    /// A doc comment's `@type {T}`, `@param {T} name` and `@returns {T}` say what an
+    /// annotation would (JavaScript).
+    bool doc_types = false;
     /// Value types and their methods that change the value in place.
     std::vector<MutatingRule> mutating;
 

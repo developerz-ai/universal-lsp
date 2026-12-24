@@ -32,6 +32,7 @@
     (type_identifier) @name
     (qualified_type name: (type_identifier) @name)]) @reference.inherit
 (type_spec type: (interface_type (method_elem name: (field_identifier) @name) @definition.method))
+(package_clause (package_identifier) @file.package)
 ; `_` names nothing: `var _ Router = &Mux{}` is an assertion.
 ((source_file (const_declaration (const_spec name: (identifier) @name) @definition.constant))
   (#not-eq? @name "_"))
@@ -47,9 +48,68 @@
   type: [
     (qualified_type name: (type_identifier) @name)
     (generic_type type: (type_identifier) @name)]) @reference.instantiate
-(assignment_statement left: (expression_list (identifier) @name)) @reference.write
-; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
-(assignment_statement left: (expression_list (identifier) @reference.local))
+([(assignment_statement left: (expression_list (identifier) @name))
+  (inc_statement (identifier) @name)
+  (dec_statement (identifier) @name)] @reference.write
+  (#not-eq? @name "_"))
+; `count = 2` with a parameter or local `count` around it writes that, not an outer
+; `count`; `run()` after `run := pick()` calls it.
+[
+  (assignment_statement left: (expression_list (identifier) @reference.local))
+  (inc_statement (identifier) @reference.local)
+  (dec_statement (identifier) @reference.local)
+  (call_expression function: (identifier) @reference.local)
+]
+; A name used as a value: a constant, a variable or a function of the package. None where
+; a parameter or a local of a function around has the name.
+((identifier) @name @reference.read @reference.local
+  (#not-eq? @name "_")
+  (#not-has-parent? @name type_parameter_declaration))
+; Fields, and what another package exports: `item.Side`, `store.Limit`, `item.Side = 1`.
+(selector_expression field: (field_identifier) @name) @reference.read
+([(assignment_statement left: (expression_list
+    (selector_expression field: (field_identifier) @name)))
+  (inc_statement (selector_expression field: (field_identifier) @name))
+  (dec_statement (selector_expression field: (field_identifier) @name))] @reference.write)
+; `Item{Side: 2}`, `[]Item{{Side: 2}}`, `map[string]*Item{"a": {Side: 2}}` write Item's
+; `Side`. A key of a map or a list (`[]string{Red: "red"}`) is a value: read, above.
+(composite_literal
+  type: [
+    (type_identifier) @qualifier
+    (qualified_type) @qualifier
+    (generic_type type: (type_identifier) @qualifier)
+  ]
+  body: (literal_value
+    (keyed_element key: (literal_element (identifier) @name)))) @reference.write
+(composite_literal
+  type: [
+    (slice_type element: [
+      [(type_identifier) (qualified_type)] @qualifier
+      (pointer_type [(type_identifier) (qualified_type)] @qualifier)])
+    (array_type element: [
+      [(type_identifier) (qualified_type)] @qualifier
+      (pointer_type [(type_identifier) (qualified_type)] @qualifier)])
+    (implicit_length_array_type element: [
+      [(type_identifier) (qualified_type)] @qualifier
+      (pointer_type [(type_identifier) (qualified_type)] @qualifier)])
+    (map_type value: [
+      [(type_identifier) (qualified_type)] @qualifier
+      (pointer_type [(type_identifier) (qualified_type)] @qualifier)])
+  ]
+  body: (literal_value [
+    (literal_element (literal_value
+      (keyed_element key: (literal_element (identifier) @name))))
+    (keyed_element value: (literal_element (literal_value
+      (keyed_element key: (literal_element (identifier) @name)))))
+  ])) @reference.write
+; Of a type no name says: `struct{ side int }{side: 2}`, a literal inside another.
+(composite_literal
+  type: (struct_type) @qualifier
+  body: (literal_value
+    (keyed_element key: (literal_element (identifier) @name)))) @reference.write
+(literal_element
+  (literal_value
+    (keyed_element key: (literal_element (identifier) @name))) @qualifier) @reference.write
 
 ; go test: TestX, BenchmarkX, FuzzX, ExampleX.
 ((function_declaration name: (identifier) @name) @test

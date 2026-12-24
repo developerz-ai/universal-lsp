@@ -15,6 +15,9 @@ struct ParsedQuery {
     /// Identifier-shaped tokens, as typed: `parseConfig`, `get`, `run`. The
     /// last segment of a qualified token lands here too.
     std::vector<std::string> names;
+    /// The names that are plain words (`pool`, not `openPool`): in a question,
+    /// English first and a name second.
+    std::vector<std::string> words;
     /// Qualified tokens with their separator normalized to `.`: `App.run`.
     std::vector<std::string> qualified;
     /// A path or file name: `src/app.ts`, `app.ts`.
@@ -22,8 +25,20 @@ struct ParsedQuery {
     /// Lowercased, stemmed subwords of everything that is not a stopword:
     /// the BM25 terms.
     std::vector<std::string> terms;
+
+    /// Plain words beside each other, as one name: `sessionmanager` of "where is the
+    /// session manager made" (then `managermade`), the most words first.
+    struct Joined {
+        std::string name; // normalized
+        /// It is everything asked for, stopwords aside.
+        bool whole = false;
+    };
+
+    std::vector<Joined> joined;
     /// The query reads as a sentence, not as code.
     bool question = false;
+    /// It is a question for being two plain words that name no code (SymbolSearch::read).
+    bool topic = false;
 };
 
 ParsedQuery parse_query(std::string_view query);

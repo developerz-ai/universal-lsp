@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -29,7 +30,16 @@ struct ReferenceSite {
     bool keyword = false;
     /// An assignment to the name (parameter_sites only).
     bool write = false;
+    /// What stands there instead of the symbol's name (callers.hpp); "" for the name.
+    std::string as{};
+    /// Not `certain` for want of a look alone (settled_sites): nothing speaks against its edge.
+    bool unread = false;
 };
+
+/// The identifier `name` inside `span` of `text` (a reference's range may cover
+/// `obj.name` or a whole call); `span` itself when it is not there.
+analysis::extract::Span identifier_in(std::string_view text, analysis::extract::Span span,
+                                      std::string_view name);
 
 /// Edges a change propagates along (not structure, not history).
 bool is_dependency(analysis::graph::EdgeKind kind) noexcept;

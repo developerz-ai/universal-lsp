@@ -1,6 +1,6 @@
-// Workspace-wide index of the C++ names that are no definition rows (using
-// declarations, namespace aliases, hidden names, macros), by name: the
-// counterpart of QualifiedNames for FileFacts::cpp.
+// Workspace-wide index of the C and C++ names FileFacts::cpp has (using
+// declarations, namespace aliases, hidden names, the lines that define macros),
+// by name: the counterpart of QualifiedNames.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_CPP_NAMES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_CPP_NAMES_HPP
 
@@ -9,6 +9,7 @@
 #include "analysis/support/strings.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <tuple>
@@ -27,6 +28,18 @@ struct CppOwners {
     std::vector<Sid> aliases;
     std::vector<Sid> usings;
     std::vector<Sid> hidden;
+
+    /// How the `#if` branches lie (CppFacts::conditionals): the one around each, or
+    /// kNone, and the first one of its `#if`.
+    std::vector<std::uint32_t> around;
+    std::vector<std::uint32_t> chain;
+    /// By row of Imports: whether one of them holds the `#include`.
+    std::vector<bool> included_if;
+
+    /// The same of any row: an `#include` may name a file of another language, which has none.
+    bool in_branch(std::size_t import) const {
+        return import < included_if.size() && included_if[import];
+    }
 };
 
 CppOwners cpp_owners(StringPool& strings, const extract::FileFacts& facts);
@@ -73,7 +86,8 @@ private:
     FlatMap<Sid, std::vector<CppName>> names_;
 };
 
-/// A name, its entry, and for a hidden one its type and the `#if`s around it.
+/// A name, its entry, and for a hidden one its type and the `#if`s around it, for a
+/// macro's line what it does and which of the name's lines it is.
 using CppNameEntry = std::tuple<Sid, CppName, Sid>;
 
 /// Every (name, entry) a file contributes, sorted, its rows left out: two
@@ -88,6 +102,20 @@ std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& re
 /// and such a file arriving later re-resolves its includers itself.
 std::uint64_t include_signature(const StringPool& strings, const FileRecord& record,
                                 const FileSet& files);
+
+/// Whether a struct, union or enum tag names C's `def` (`struct node { ... }`), and
+/// whether a bare name does (`node_t`). Of `typedef struct node { ... } node;`, one
+/// definition (ADR 0025), both do.
+struct CNames {
+    bool tag;
+    bool ordinary;
+};
+
+CNames c_names(const extract::FileFacts& facts, std::uint32_t def);
+
+/// The struct typedef `def` defines beside itself: `shape`, the next row, of
+/// `typedef struct shape { ... } shape_t;`.
+std::optional<std::uint32_t> c_struct_in(const extract::FileFacts& facts, std::uint32_t def);
 
 /// `class X { ... }`, not the forward declaration `class X;`.
 inline bool cpp_has_body(const extract::FileFacts& facts, std::uint32_t def) {

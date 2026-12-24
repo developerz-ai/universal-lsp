@@ -11,8 +11,10 @@
 #define ULSP_ENGINE_WORKSPACE_CONFIG_HPP
 
 #include "engine/watch/debounce.hpp"
+#include "engine/workspace/git_index.hpp"
 #include "engine/workspace/gitignore.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -34,6 +36,25 @@ struct Layer {
     std::vector<std::string> may_use;
 };
 
+/// What the index does with an entry of a directory it enters.
+enum class Verdict : std::uint8_t {
+    take,
+    /// A directory git ignores that holds files it tracks all the same: only those.
+    take_tracked,
+    /// git ignores it, `ulsp.toml` excludes it, or it is never source.
+    ignored,
+    /// Left out by ulsp's own judgement — its name, or `.gitattributes` — and so
+    /// reported (workspace/left_out.hpp).
+    left_out,
+};
+
+/// What left an entry out, and the `index.exclude` entry that brings it back.
+struct LeftOutRule {
+    /// The `.gitattributes` pattern; "" when it was the directory's name.
+    std::string attribute;
+    std::string bring_back;
+};
+
 class Config {
 public:
     /// Built-in defaults, then what `gitattributes` (`.gitattributes` text)
@@ -51,21 +72,19 @@ public:
     static Config parse(std::string_view toml, std::string_view source, std::string root_prefix,
                         std::string_view gitattributes = {});
 
-    /// Built-in defaults, then `.gitattributes` vendored/generated, then
-    /// `[index] exclude`; gitignore semantics (last match wins, `!`
-    /// re-includes). nullopt: no opinion — git's rules decide.
-    std::optional<bool> excluded(std::string_view path, bool is_dir) const {
-        return excludes_.match(path, is_dir);
-    }
+    /// The one verdict on an entry whose parent directory is entered. The first with
+    /// an opinion decides: `[index] exclude` (last match wins, `!` re-includes); what is
+    /// never source; `.gitattributes`; the directory's name, against what git tracks;
+    /// git's ignore rules (`layer`, may be null), which never hide a tracked file.
+    Verdict verdict(const IgnoreLayer* layer, const TrackedFiles& tracked, std::string_view path,
+                    bool is_dir) const;
 
-    /// The one ignore verdict for an entry whose parent directory is not
-    /// ignored: this config's opinion first, else git's (`layer`, may be null).
-    bool ignores(const IgnoreLayer* layer, std::string_view path, bool is_dir) const {
-        if (const auto v = excluded(path, is_dir)) {
-            return *v;
-        }
-        return layer != nullptr && layer->verdict(path, is_dir).value_or(false);
-    }
+    /// Whether the verdict on a directory above `path` may turn on how much git tracks in
+    /// it, and not only on whether it tracks anything.
+    bool below_a_copy(std::string_view path) const;
+
+    /// Why the last of these verdicts was `left_out`. `path` is one that was.
+    LeftOutRule left_out_rule(std::string_view path, bool is_dir) const;
 
     /// `[index] include` (when set) covers it, and its extension is in
     /// `[index] extensions` (when set).
@@ -87,7 +106,24 @@ public:
     const Layer* layer_of(std::string_view path) const;
 
 private:
-    IgnoreRules excludes_;
+    /// A `.gitattributes` line that speaks of vendored or generated files.
+    struct Declared {
+        PathPattern pattern;
+        std::string text;
+    };
+
+    const Declared* declared(std::string_view path, bool is_dir) const;
+    /// `[index] exclude` re-includes a directory above `path`.
+    bool brought_back(std::string_view path) const;
+    /// The directory's name says it is not the user's code, and git does not say otherwise.
+    bool named_as_other(const TrackedFiles& tracked, std::string_view path) const;
+
+    IgnoreRules exclude_; // `[index] exclude`
+    IgnoreRules never_;
+    IgnoreRules tools_;
+    IgnoreRules guesses_;
+    IgnoreRules copies_;
+    std::vector<Declared> declared_;
     std::vector<PathPattern> include_;
     std::vector<std::string> extensions_;
     std::vector<PathPattern> deprioritize_;

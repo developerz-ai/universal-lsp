@@ -9,7 +9,7 @@
 return {
   name = "rust",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Rust 2021 (Axum, Actix, Tokio)",
 
   languages = {
@@ -32,39 +32,14 @@ return {
     keywords = {
       { token = "pub", visibility = "public" },
       { token = "crate", visibility = "internal" },
+      { token = "super", visibility = "internal" }, -- `pub(super)`, `pub(in super::a)`
+      { token = "self", visibility = "private" }, -- `pub(self)`
       { token = "async", modifiers = { "async" } },
       { token = "const", modifiers = { "const" } },
     },
   },
 
-  scopes = {
-    scopes = {
-      "source_file", "mod_item", "impl_item", "trait_item", "function_item", "closure_expression",
-      "block", "for_expression", "match_arm",
-    },
-    definitions = {
-      { node = "function_item", kind = "function" },
-      { node = "struct_item", kind = "struct" },
-      { node = "enum_item", kind = "enum" },
-      { node = "enum_variant", kind = "enum_member" },
-      { node = "trait_item", kind = "trait" },
-      { node = "mod_item", kind = "module" },
-      { node = "type_item", kind = "type_alias" },
-      { node = "const_item", kind = "constant" },
-      { node = "static_item", kind = "variable" },
-      { node = "field_declaration", kind = "field" },
-    },
-    references = { "identifier", "type_identifier", "field_identifier" },
-  },
-
-  imports = { nodes = { "use_declaration", "mod_item", "extern_crate_declaration" } },
-
   receivers = { constructions = { "literal", "new_method" }, unseen_names = "module" },
-
-  test_markers = {
-    files = { "tests/**/*.rs", "benches/**/*.rs" },
-    annotations = { "test", "tokio::test", "rstest", "bench" },
-  },
 
   entrypoints = {
     files = { "src/main.rs", "src/bin/*.rs", "build.rs", "examples/*.rs", "src/lib.rs" },
@@ -84,11 +59,6 @@ return {
       { label = "test", body = "#[test]\nfn ${1:name}() {\n\t$0\n}" },
       { label = "tests mod", body = "#[cfg(test)]\nmod tests {\n\tuse super::*;\n\n\t$0\n}" },
     },
-  },
-
-  string_literals = {
-    -- `env!("X")` / `option_env!("X")` are macros, matched in facts.scm.
-    { kind = "env_var", calls = { "std::env::var", "env::var", "std::env::var_os", "env::var_os" } },
   },
 
   -- Tier 3: annotated `let`s, parameters, results and struct fields; struct

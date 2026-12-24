@@ -102,6 +102,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0",
         "GRAPH_LITE_LIBRARY_TYPE": "STATIC",
         "ULSP_BUILD_TESTS": "OFF",
         "ULSP_RELEASE_STATIC": "ON"
@@ -171,6 +172,7 @@
       "targets": [
         "ulsp",
         "engine_settle_bench",
+        "engine_save_bench",
         "engine_mcp_bench",
         "analysis_search_bench",
         "engine_micro_bench"

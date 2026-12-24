@@ -8,9 +8,11 @@
  *   definitions   ulsp's `textDocument/documentSymbol` name starts vs SCIP's, by
  *                 site (path, line, column): one per symbol, even on a shared line
  *   certain edges the graph edges ulsp calls certain that SCIP confirms, raw and
- *                 adjusted (scip-edges.ts has the rules): the >= 0.95 target
+ *                 adjusted (scip-edges.ts has the rules): the >= 0.95 target. C++ is
+ *                 held to >= 0.99 of those SCIP has an opinion on
  *   references    ulsp's `textDocument/definition` at each reference's start lands
- *                 on a SCIP definition site of that symbol (path, line, column)
+ *                 on a SCIP definition site of that symbol, or of another one the index
+ *                 has at that place (path, line, column)
  *
  * DEV-TIME ONLY: the indexer is pinned on the manifest row (`scip`,
  * scip-indexer.ts), never a build or runtime dependency. One that executes the
@@ -33,7 +35,14 @@ import { ulsp } from './lib/ulsp.ts';
 import { snapshotTree } from './lib/workspace.ts';
 import { ask } from './lsp/ask.ts';
 import { type Encoding, inside, type ScipIndex } from './scip-decode.ts';
-import { ADJUSTMENTS, type EdgeScores, ranked, scoreEdges, type WrongEdge } from './scip-edges.ts';
+import {
+  ADJUSTMENTS,
+  type EdgeScores,
+  ranked,
+  scoreEdges,
+  type Unconfirmed,
+  type WrongEdge,
+} from './scip-edges.ts';
 import { explain } from './scip-explain.ts';
 import { runIndexer, scopedSources } from './scip-indexer.ts';
 import {
@@ -47,6 +56,8 @@ import {
   improvements,
   kindRows,
   missedRefs,
+  noOpinion,
+  OPINION_FLOOR,
   type Scores,
   sampleRefs,
   score,
@@ -104,7 +115,8 @@ async function exportGraph(root: string, scratch: Scratch) {
 
 /** The certain-edge lines: raw, adjusted, and what every rule moved. */
 function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
-  const { raw, adjusted, adjustments, unseen, silent, noAnswer, unjudged } = e.certain;
+  const { raw, adjusted, outsideMacros, opinion, adjustments } = e.certain;
+  const { unseen, macroBody, macroConfirmed, silent, noAnswer, unjudged } = e.certain;
   const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
   const rules = Object.entries(adjustments).map(
     ([k, n]) => `  ${n} ${k}: ${ADJUSTMENTS[k as keyof typeof ADJUSTMENTS].rule}`,
@@ -118,11 +130,28 @@ function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
       [
         ['certain, raw', raw.judged, raw.right, pct(raw.precision)],
         ['certain, adjusted', adjusted.judged, adjusted.right, pct(adjusted.precision)],
+        [
+          'certain, raw outside #define bodies',
+          outsideMacros.judged,
+          outsideMacros.right,
+          pct(outsideMacros.precision),
+        ],
+        ...(opinion
+          ? [
+              [
+                'certain, that SCIP has an opinion on',
+                opinion.judged,
+                opinion.right,
+                pct(opinion.precision),
+              ],
+            ]
+          : []),
         ['candidate, raw', e.candidate.judged, e.candidate.right, pct(e.candidate.precision)],
       ],
     ),
     '',
     `Not judged in adjusted, every use is in an #if branch SCIP never saw (C++): ${unseen}`,
+    `Left out outside #define bodies, every use is in the text of one, where SCIP records mostly nothing if that macro is never used (C, C++): ${macroBody + macroConfirmed}, of which it confirms ${macroConfirmed}`,
     'Adjustments (edges moved from wrong to right):',
     ...rules,
     `Still counted wrong, though SCIP never mentions the name there: ${silent}`,
@@ -132,6 +161,12 @@ function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
     ),
     `Not judged, SCIP defines nothing at the target: ${unjudged}`,
     `Target ${pct(CERTAIN_TARGET)} (adjusted): ${adjusted.precision >= CERTAIN_TARGET ? 'met' : 'missed'}`,
+    ...(opinion
+      ? [
+          `Floor ${pct(OPINION_FLOOR)} (that SCIP has an opinion on): ${opinion.precision >= OPINION_FLOOR ? 'met' : 'missed'}`,
+          `Not judged there, SCIP never mentions the name or never saw the branch: ${raw.judged - opinion.judged} of ${raw.judged} (${pct(noOpinion(e.certain) as number)})`,
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -140,12 +175,14 @@ export interface ScipReport {
   indexer: string;
   encoding: Encoding;
   documents: number;
+  /** References of the index that are no question (scip-score.ts). */
+  leftOut: number;
   coverage: Coverage;
   indexMs: number;
   askMs: number;
   scores: Scores;
   edges: EdgeScores;
-  wrongEdges: WrongEdge[];
+  wrongEdges: Unconfirmed[];
   noAnswerEdges: WrongEdge[];
   gate: string[];
   missedRefs: Array<{ at: string; want: string; got: string[] }>;
@@ -180,12 +217,13 @@ export async function scipMain(argv: string[]): Promise<number> {
   const started = performance.now();
   const answers = await ask(tree.root, scratch.cacheHome, idx, refs, row.scip.encoding);
   const askMs = performance.now() - started;
-  const scores = score(truth, answers);
-  const graph = await exportGraph(tree.root, scratch);
   const source = new Map<string, string>();
   for (const { path } of idx.documents)
     source.set(path, await Bun.file(join(tree.root, path)).text());
-  const edges = scoreEdges(graph, new ScipText(idx, answers.encoding, source));
+  const scip = new ScipText(idx, answers.encoding, source);
+  const scores = score(truth, answers, scip);
+  const graph = await exportGraph(tree.root, scratch);
+  const edges = scoreEdges(graph, scip);
 
   const baselines = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<
     string,
@@ -197,6 +235,7 @@ export async function scipMain(argv: string[]): Promise<number> {
     indexer: row.scip.indexer,
     encoding: answers.encoding,
     documents: idx.documents.length,
+    leftOut: truth.leftOut,
     coverage,
     indexMs: indexed.ms,
     askMs,
@@ -214,11 +253,18 @@ export async function scipMain(argv: string[]): Promise<number> {
     `\n**scip — ${name}** (${row.scip.indexer}, ${answers.encoding}, ${idx.documents.length} documents)\n\n` +
       markdownTable(
         ['', 'truth', 'answered', 'matched', 'recall', 'precision'],
-        (['definitions', 'references'] as const).map((k) => {
-          const m = scores[k];
-          return [k, m.truth, m.answered, m.matched, pct(m.recall), pct(m.precision)];
-        }),
+        (
+          [
+            ['definitions', scores.definitions],
+            ['references', scores.references],
+            ['references at their own name', scores.atName],
+          ] as const
+        ).flatMap(([k, m]) =>
+          m ? [[k, m.truth, m.answered, m.matched, pct(m.recall), pct(m.precision)]] : [],
+        ),
       ) +
+      `\n\n${scores.byPlace} of the references are right by another symbol SCIP has at the place\n` +
+      `${truth.leftOut} of all in the index are left out: SCIP has a definition there and none elsewhere` +
       '\n\nBy symbol kind (definition recall; reference recall / precision):\n\n' +
       markdownTable(
         ['kind', 'defs', 'def recall', 'refs', 'ref recall', 'ref precision'],

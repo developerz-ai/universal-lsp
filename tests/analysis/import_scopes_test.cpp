@@ -249,6 +249,40 @@ TEST(RenamedImports, LeadToTheNameTheyRename) {
     expect_no(script, "a.ts:run");
 }
 
+// `export { f as run };`, with no source: a name for others alone, of what the module
+// defines or imports.
+TEST(RenamedExports, LeadToTheNameTheyRename) {
+    for (const std::string ext : {".ts", ".tsx", ".js"}) {
+        SCOPED_TRACE(ext);
+        const auto found = edges({
+            {"x" + ext, "function f() {}\nfunction run() {}\nfunction kept() {}\n"
+                        "export { f as run, kept };\nfunction own() { run(); }\n"},
+            {"y" + ext, "import { run, kept as held } from './x';\nexport { run as far, held };\n"},
+            {"u" + ext, "import { run, kept } from './x';\nfunction go() { run(); kept(); }\n"},
+            {"v" + ext, "import { far, held } from './y';\nfunction go() { far(); held(); }\n"},
+        });
+        for (const std::string from : {"u", "v"}) {
+            expect(found, from + ext + ":go -calls[resolved]-> x" + ext + ":f");
+            expect(found, from + ext + ":go -calls[resolved]-> x" + ext + ":kept");
+        }
+        expect(found, "x" + ext + ":own -calls[resolved]-> x" + ext + ":run");
+        // The clause itself reads them.
+        expect(found, "x" + ext + " -reads[resolved]-> x" + ext + ":f");
+        expect(found, "x" + ext + " -reads[resolved]-> x" + ext + ":kept");
+        expect_no(found, ":go -calls[resolved]-> x" + ext + ":run");
+    }
+    // What a module takes whole, or by default, has no name there.
+    expect_no(edges({{"x.ts", "export function f() {}\nexport default function ns() {}\n"},
+                     {"y.ts", "import * as ns from './x';\nexport { ns };\n"},
+                     {"u.ts", "import { ns } from './y';\nfunction go() { ns(); }\n"}}),
+              "u.ts:go -calls[resolved]");
+    // A cycle ends.
+    expect_no(edges({{"x.ts", "import { b } from './y';\nexport { b as a };\n"},
+                     {"y.ts", "import { a } from './x';\nexport { a as b };\n"},
+                     {"u.ts", "import { a } from './x';\nfunction go() { a(); }\n"}}),
+              "u.ts:go -calls");
+}
+
 // ---- work
 
 std::uint64_t work(const std::string& path, const std::string& text) {
@@ -273,11 +307,12 @@ TEST(PhpUseFunction, IsNotAClassImport) {
                               "function go(format $f) { fmt(); area(); side(); missing(); }\n"}});
     EXPECT_EQ(test::reference_edges(g),
               "index.php -imports[resolved]-> lib/text.php\n"
+              "index.php -imports[resolved]-> src/LIMIT.php\n" // the constant's, by its name
               "index.php -imports[resolved]-> src/format.php\n"
-              "index.php:Web::go -calls[resolved]-> lib/text.php:App::format\n"
-              "index.php:Web::go -calls[resolved]-> src/format.php:App::area\n"
-              "index.php:Web::go -calls[resolved]-> src/format.php:App::edge\n"
-              "index.php:Web::go -references[resolved]-> src/format.php:App::format\n");
+              "index.php:Web\\go -calls[resolved]-> lib/text.php:App\\format\n"
+              "index.php:Web\\go -calls[resolved]-> src/format.php:App\\area\n"
+              "index.php:Web\\go -calls[resolved]-> src/format.php:App\\edge\n"
+              "index.php:Web\\go -references[resolved]-> src/format.php:App\\format\n");
 }
 
 // A group mixes classes and functions: `use A\{B, function f as g}`.
@@ -287,7 +322,7 @@ TEST(PhpUseFunction, InAMixedGroupIsAFunctionImport) {
                    {"index.php", "<?php\nuse Shop\\{Item, function open as load};\n"
                                  "function go(Item $i) { load(); }\n"}});
     const auto found = test::reference_edges(g);
-    expect(found, "index.php:go -calls[resolved]-> lib.php:Shop::open");
+    expect(found, "index.php:go -calls[resolved]-> lib.php:Shop\\open");
 }
 
 // PHP's function and namespace names are one whatever their case: through an alias,
@@ -303,7 +338,7 @@ TEST(PhpUseFunction, NamesAFunctionInAnyCase) {
     const auto callers = {"alias", "spelled", "other"};
     auto found = test::reference_edges(g);
     for (const std::string from : callers) {
-        expect(found, "index.php:" + from + " -calls[resolved]-> lib.php:App::format");
+        expect(found, "index.php:" + from + " -calls[resolved]-> lib.php:App\\format");
     }
     expect_no(found, "external");
     // A declaration that comes later in another case is found too.
@@ -314,7 +349,7 @@ TEST(PhpUseFunction, NamesAFunctionInAnyCase) {
     g.settle();
     found = test::reference_edges(g);
     for (const std::string from : callers) {
-        expect(found, "index.php:" + from + " -calls[resolved]-> lib.php:App::FoRmAt");
+        expect(found, "index.php:" + from + " -calls[resolved]-> lib.php:App\\FoRmAt");
     }
 }
 
@@ -331,10 +366,10 @@ TEST(PhpUseFunction, OfANestedNamespaceIsNotHiddenByAMethod) {
                           "  public function renamed() { o(); }\n}\n"}});
     const auto found = test::reference_edges(g);
     for (const std::string from : {"plain", "renamed"}) {
-        expect(found, "index.php:Shop\\Reports::Report::" + from +
-                          " -calls[resolved]-> lib.php:Shop\\Data::open");
+        expect(found, "index.php:Shop\\Reports\\Report::" + from +
+                          " -calls[resolved]-> lib.php:Shop\\Data\\open");
     }
-    expect_no(found, "-> index.php:Shop\\Reports::Report::open");
+    expect_no(found, "-> index.php:Shop\\Reports\\Report::open");
 }
 
 // Two files declare it (a polyfill, say): which one is loaded is not known.
@@ -348,8 +383,8 @@ TEST(PhpUseFunction, DeclaredTwiceIsACandidate) {
     EXPECT_EQ(test::reference_edges(g),
               "index.php -imports[resolved]-> a.php\n"
               "index.php -imports[resolved]-> b.php\n"
-              "index.php:go -calls_candidate[heuristic of 2]-> a.php:App::format\n"
-              "index.php:go -calls_candidate[heuristic of 2]-> b.php:App::format\n");
+              "index.php:go -calls_candidate[heuristic of 2]-> a.php:App\\format\n"
+              "index.php:go -calls_candidate[heuristic of 2]-> b.php:App\\format\n");
 }
 
 // Every function has a `repo` of its own, and an import of `f`.

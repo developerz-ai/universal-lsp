@@ -81,6 +81,33 @@ void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
 
 } // namespace
 
+std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended) {
+    const auto is = [](TSNode n, std::string_view type) {
+        return !ts_node_is_null(n) && type == ts_node_type(n);
+    };
+    auto module = name; // `Web::Helpers`: the path is the argument, its last name the base
+    auto around = parse::parent_of(module);
+    while (is(around, "scope_resolution")) {
+        module = around;
+        around = parse::parent_of(module);
+    }
+    if (!is(around, "argument_list")) {
+        return static_cast<std::uint8_t>(Mixin::none); // the superclass
+    }
+    const auto call = parse::parent_of(around);
+    const auto method = ts_node_child_by_field_name(call, "method", 6);
+    const auto kind = extended                                        ? Mixin::extended
+                      : parse::node_text(method, source) == "prepend" ? Mixin::prepended
+                                                                      : Mixin::included;
+    const auto after = parse::siblings_after(module);
+    const auto next =
+        std::ranges::find_if(after, [&](TSNode sibling) { return !is(sibling, "comment"); });
+    const bool listed =
+        next != after.end() && (is(*next, "constant") || is(*next, "scope_resolution"));
+    return static_cast<std::uint8_t>(static_cast<std::uint8_t>(kind) |
+                                     (listed ? kMixinListed : 0U));
+}
+
 Span signature_span(TSNode def, TSNode name, std::string_view source) {
     const auto begin = ts_node_start_byte(def);
     auto end = ts_node_end_byte(def);
@@ -210,19 +237,18 @@ Range range_of(TSNode node, std::uint32_t skip) {
 Range section_range(TSNode node) {
     auto range = range_of(node);
     const std::string_view type = ts_node_type(node);
-    auto sibling = ts_node_next_named_sibling(node);
-    while (!ts_node_is_null(sibling) && ts_node_type(sibling) != type) {
-        sibling = ts_node_next_named_sibling(sibling);
-    }
-    if (ts_node_is_null(sibling)) {
+    const auto after = parse::siblings_after(node);
+    const auto next = std::ranges::find(
+        after, type, [](TSNode sibling) { return std::string_view(ts_node_type(sibling)); });
+    if (next == after.end()) {
         const auto parent = parse::parent_of(node);
         range.bytes.end = ts_node_end_byte(parent);
         const auto point = ts_node_end_point(parent);
         range.end_line = point.row;
         range.end_col = point.column;
     } else {
-        range.bytes.end = ts_node_start_byte(sibling);
-        const auto point = ts_node_start_point(sibling);
+        range.bytes.end = ts_node_start_byte(*next);
+        const auto point = ts_node_start_point(*next);
         range.end_line = point.row;
         range.end_col = point.column;
     }

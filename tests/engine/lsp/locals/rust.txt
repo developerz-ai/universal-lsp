@@ -1,0 +1,36 @@
+struct Point {
+    x: i32,
+    total: i32,
+}
+
+impl Point {
+    fn sum(&self, ‹p›items: &[i32], ‹q›start: i32, (‹d›dx, ‹e›dy): (i32, i32)) -> i32 {
+        let mut ‹t›total = ‹q›start + ‹d›dx + ‹e›dy;
+        for (‹i›index, ‹v›item) in ‹p›items.iter().enumerate() {
+            ‹t›total += *‹v›item + ‹i›index as i32;
+        }
+        let ‹f›add = |‹n›n: i32| ‹n›n + ‹t›total;
+        ‹f›add(self.total);
+        let ‹s›total = ‹t›total + 1;
+        println!("{}", ‹s›total);
+        {
+            let ‹o›total = ‹s›total * 2;
+            helper(‹o›total);
+        }
+        if let Some(‹w›found) = lookup(‹s›total) {
+            helper(‹w›found);
+        }
+        let Point { x: ‹a›across, total: ‹b›down } = make(‹s›total);
+        match lookup(‹a›across + ‹b›down) {
+            Some(‹m›n) if ‹m›n > 0 => ‹m›n,
+            Some(‹k›low @ 1..=5) => ‹k›low,
+            Some(_) | None => EMPTY,
+        };
+        while let Some(‹c›next) = lookup(1) {
+            helper(‹c›next);
+        }
+        let ‹l›here = Point { x: ‹a›across, total: ‹s›total };
+        let ‹g›array = [‹s›total; 3];
+        ‹l›here.total + ‹g›array[0]
+    }
+}

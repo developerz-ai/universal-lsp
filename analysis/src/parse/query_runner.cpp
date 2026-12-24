@@ -4,6 +4,7 @@
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
 #include "query_predicates.hpp"
 
@@ -120,7 +121,8 @@ public:
 };
 
 bool progress_stop(TSQueryCursorState* state) {
-    return static_cast<const std::stop_token*>(state->payload)->stop_requested();
+    return static_cast<const std::stop_token*>(state->payload)->stop_requested() ||
+           TimeLimit::reached();
 }
 
 } // namespace
@@ -153,7 +155,7 @@ CompiledQuery::CompiledQuery(const TSLanguage* language, std::string_view source
     const auto patterns = ts_query_pattern_count(query_.get());
     patterns_.resize(patterns);
     for (std::uint32_t i = 0; i < patterns; ++i) {
-        read_predicates(i);
+        read_predicates(i, language);
     }
     read_leads(lifted.runs);
 }
@@ -177,7 +179,7 @@ void CompiledQuery::read_leads(std::span<const LeadingRun> runs) {
     }
 }
 
-void CompiledQuery::read_predicates(std::uint32_t pattern) {
+void CompiledQuery::read_predicates(std::uint32_t pattern, const TSLanguage* language) {
     std::uint32_t count = 0;
     const TSQueryPredicateStep* steps =
         ts_query_predicates_for_pattern(query_.get(), pattern, &count);
@@ -250,12 +252,26 @@ void CompiledQuery::read_predicates(std::uint32_t pattern) {
             p.op = name == "is?" ? PredicateOp::is_local : PredicateOp::is_not_local;
             // `(#is-not? local @callee)` tests that capture; with none named, @name.
             p.capture = args.size() > 1 ? capture_arg(1) : capture_id("name");
-        } else if (name == "has-ancestor?" || name == "not-has-ancestor?") {
-            p.op =
-                name == "has-ancestor?" ? PredicateOp::has_ancestor : PredicateOp::not_has_ancestor;
+        } else if (name == "has-ancestor?" || name == "not-has-ancestor?" ||
+                   name == "has-parent?" || name == "not-has-parent?") {
+            p.op = name == "has-ancestor?"       ? PredicateOp::has_ancestor
+                   : name == "not-has-ancestor?" ? PredicateOp::not_has_ancestor
+                   : name == "has-parent?"       ? PredicateOp::has_parent
+                                                 : PredicateOp::not_has_parent;
             p.capture = capture_arg(0);
             for (std::size_t k = 1; k < args.size(); ++k) {
                 p.literals.insert(string_arg(k));
+            }
+        } else if (name == "has-field?") {
+            p.op = PredicateOp::has_field;
+            p.capture = capture_arg(0);
+            for (std::size_t k = 1; k < args.size(); ++k) {
+                const auto field = string_arg(k);
+                if (ts_language_field_id_for_name(language, field.data(),
+                                                  static_cast<std::uint32_t>(field.size())) == 0) {
+                    throw fail("#has-field? " + field + ": the grammar has no such field");
+                }
+                p.literals.insert(field);
             }
         } else if (name == "has-ancestor-through?") {
             if (args.size() < 3) {
@@ -303,6 +319,24 @@ bool CompiledQuery::uses_locals() const noexcept {
                    return pred.op == PredicateOp::is_local || pred.op == PredicateOp::is_not_local;
                });
            });
+}
+
+void CompiledQuery::disable_patterns_of(std::span<const std::string_view> names) {
+    std::vector<std::uint32_t> kept; // the captures a pattern is worth running for
+    for (std::uint32_t id = 0; id < capture_count(); ++id) {
+        const auto name = capture_name(id);
+        if (!name.starts_with('_') && std::ranges::find(names, name) == names.end()) {
+            kept.push_back(id);
+        }
+    }
+    for (std::uint32_t pattern = 0; pattern < pattern_count(); ++pattern) {
+        if (std::ranges::none_of(kept, [&](std::uint32_t id) {
+                return ts_query_capture_quantifier_for_id(query_.get(), pattern, id) !=
+                       TSQuantifierZero;
+            })) {
+            ts_query_disable_pattern(query_.get(), pattern);
+        }
+    }
 }
 
 std::uint32_t CompiledQuery::first_pattern_from(std::size_t offset) const {
@@ -357,8 +391,12 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
     TSQueryCursorOptions cursor_options{};
     cursor_options.payload = &token;
     cursor_options.progress_callback = &progress_stop;
-    ts_query_cursor_set_byte_range(cursor, options.from, options.to);     // it outlives the run
-    ts_query_cursor_set_max_start_depth(cursor, options.max_start_depth); // and so does this
+    // tree-sitter keeps the depth a match started at in 16 bits. One started deeper is
+    // never found or dropped: each node of a path of 230 000 segments left one behind,
+    // and every later node looked at them all.
+    constexpr std::uint32_t deepest = std::numeric_limits<std::uint16_t>::max();
+    ts_query_cursor_set_byte_range(cursor, options.from, options.to); // it outlives the run
+    ts_query_cursor_set_max_start_depth(cursor, std::min(options.max_start_depth, deepest));
     ts_query_cursor_exec_with_options(cursor, query.get(), root, &cursor_options);
 
     RunResult result;
@@ -366,7 +404,7 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
     std::optional<LeadingRunIndex> leads; // built by the first match that needs it
     TSQueryMatch match{};
     while (ts_query_cursor_next_match(cursor, &match)) {
-        if (token.stop_requested()) {
+        if (token.stop_requested() || TimeLimit::reached()) {
             break;
         }
         captures.clear();
@@ -393,7 +431,7 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
         }
         on_match(context, Match{match.pattern_index, captures});
     }
-    result.cancelled = token.stop_requested();
+    result.cancelled = token.stop_requested() || TimeLimit::reached();
     result.exceeded_match_limit = ts_query_cursor_did_exceed_match_limit(cursor);
     return result;
 }

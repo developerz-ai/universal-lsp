@@ -15,7 +15,6 @@
 #include <iterator>
 #include <string>
 #include <string_view>
-#include <variant>
 #include <vector>
 
 namespace {
@@ -65,7 +64,7 @@ std::string literal(std::string_view text) {
 class Table {
 public:
     void add(const plugin::OfficialPlugin& source, const plugin::Plugin& p) {
-        const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar).id;
+        const std::string& grammar = p.manifest.grammar;
         if (p.manifest.languages.size() != 1 || p.manifest.languages.front().id != grammar) {
             throw core::PluginError(
                 p.origin, "does not serve exactly one language, its grammar's '" + grammar + "'",
@@ -91,6 +90,7 @@ public:
         list("file_names", lang.filenames);
         list("interpreters", lang.shebangs);
         list("aliases", lang.aliases);
+        list("constructors", p.rules.receivers.constructors);
         for (const auto kind :
              {plugin::QueryKind::tags, plugin::QueryKind::facts, plugin::QueryKind::locals,
               plugin::QueryKind::injections, plugin::QueryKind::highlights}) {

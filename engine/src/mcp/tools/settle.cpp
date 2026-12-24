@@ -1,11 +1,13 @@
 // `settle`: wait until the index has caught up with the disk — the agent's
 // "my writes are visible now" barrier (docs/engine/filesystem-changes.md).
 // Bounded by `timeout_ms`; past it the answer says so with a retry_after.
+#include "engine/index/symbol_diff.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 
-#include <map>
+#include <string>
+#include <vector>
 
 namespace ulsp::mcp {
 namespace {
@@ -21,30 +23,25 @@ bool has_errors(const indexer::FileRecord& r) {
 }
 
 Delta delta(const indexer::IndexSnapshot& before, const indexer::IndexSnapshot& after) {
-    std::map<std::string_view, const indexer::FileRecord*> old;
-    for (const auto& r : before.files()) {
-        old.emplace(r->path, r.get());
-    }
     Delta d;
-    for (const auto& r : after.files()) {
-        const auto it = old.find(r->path);
-        const indexer::FileRecord* prev = it == old.end() ? nullptr : it->second;
-        if (prev != nullptr) {
-            old.erase(it);
-        }
-        if (prev != nullptr && prev->content == r->content) {
+    std::vector<std::string> removed;
+    for (const auto& file : indexer::changed_files(before, after)) {
+        if (!file.after) {
+            if (file.before) {
+                removed.push_back(before.files()[*file.before]->path + " (removed)");
+            }
             continue;
         }
-        d.changed.push_back(r->path);
-        if (has_errors(*r) && (prev == nullptr || !has_errors(*prev))) {
-            d.new_errors.push_back(r->path);
-        } else if (!has_errors(*r) && prev != nullptr && has_errors(*prev)) {
-            d.fixed.push_back(r->path);
+        const indexer::FileRecord& now = *after.files()[*file.after];
+        const bool had_errors = file.before && has_errors(*before.files()[*file.before]);
+        d.changed.push_back(now.path);
+        if (has_errors(now) && !had_errors) {
+            d.new_errors.push_back(now.path);
+        } else if (!has_errors(now) && had_errors) {
+            d.fixed.push_back(now.path);
         }
     }
-    for (const auto& [path, rec] : old) {
-        d.changed.push_back(std::string(path) + " (removed)");
-    }
+    d.changed.insert(d.changed.end(), removed.begin(), removed.end());
     return d;
 }
 
@@ -53,43 +50,35 @@ Delta delta(const indexer::IndexSnapshot& before, const indexer::IndexSnapshot& 
 ToolSpec settle_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "settle",
-        .description = "Waits (bounded) until the index reflects every change on disk — "
-                       "including files written outside any editor — and returns the new "
-                       "epoch, the files that changed and which gained or lost parse errors.",
-        .input_schema =
-            R"j({"type":"object","properties":{)j"
-            R"j("epoch":{"type":"integer","minimum":0,"description":"Answer at once when the index is already at or past this epoch with nothing pending"},)j"
-            R"j("timeout_ms":{"type":"integer","minimum":0,"maximum":8000},)j"
-            R"j("projectPath":{"type":"string"}},"additionalProperties":false})j",
+        .description =
+            "Waits until the index has every change on disk, files written outside an editor too. "
+            "Returns the new epoch, the files that changed and which gained or lost parse errors.",
+        .arguments = {arg::integer("epoch", 0, INT64_MAX, std::nullopt,
+                                   "Answers at once if the index is at it, nothing pending"),
+                      arg::integer("timeout_ms", 0, 8000, 5000)},
         .read_only = true,
         .destructive = false,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "settle", {"epoch", "timeout_ms"});
-                    const auto epoch = args.integer("epoch", 0, INT64_MAX);
-                    const auto timeout = std::chrono::milliseconds{
-                        args.integer("timeout_ms", 0, 8000).value_or(5000)};
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                const auto timeout = std::chrono::milliseconds{args.integer("timeout_ms")};
+                const auto wait = [&](session::WorkspaceHost& host) {
+                    return host.settle(request.stop(), timeout);
+                };
+                return run_tool(ctx, args, request, wait, [&](const ToolEnv& env) {
                     render::Frame f;
-                    const auto& now = env.snap->status();
-                    if (epoch && now.epoch >= static_cast<std::uint64_t>(*epoch) &&
-                        now.pending == 0 && now.reconciled) {
-                        f.summary = "already at epoch " + std::to_string(now.epoch);
+                    const auto now = env.snap->status().epoch;
+                    if (env.cut_short) {
+                        f.summary = "not settled after " + std::to_string(timeout.count()) + " ms";
                         return f;
                     }
-                    const auto out = env.host->settle(request.stop(), timeout);
-                    const auto& after = out.snapshot ? out.snapshot : env.snap;
-                    f.freshness = render::freshness(after->status());
-                    if (out.timed_out) {
-                        f.status = "partial";
-                        f.retry_after_s = 1;
-                        f.summary =
-                            "still integrating after " + std::to_string(timeout.count()) + " ms";
-                        f.next.push_back("settle " + detail::json_args({{"timeout_ms", "8000"}}));
+                    const auto epoch = args.optional_integer("epoch");
+                    if (epoch && env.before && env.before->status().epoch == now &&
+                        now >= static_cast<std::uint64_t>(*epoch)) {
+                        f.summary = "already at epoch " + std::to_string(now);
                         return f;
                     }
-                    const auto d = delta(env.before ? *env.before : *env.snap, *after);
-                    f.summary = "epoch " + std::to_string(after->status().epoch) + ", " +
+                    const auto d = delta(env.before ? *env.before : *env.snap, *env.snap);
+                    f.summary = "epoch " + std::to_string(now) + ", " +
                                 std::to_string(d.changed.size()) + " files changed";
                     for (const auto& c : d.changed) {
                         f.body += "changed: " + c + "\n";

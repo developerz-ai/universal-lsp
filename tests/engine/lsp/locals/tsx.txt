@@ -1,0 +1,17 @@
+import { Button } from "./button";
+
+type Props = { items: string[]; onPick: (name: string) => void };
+
+export function List({ ‹p^3:16›items, onPick: ‹q›pick }: Props) {
+  const [‹s›state, ‹t›setState] = useState(0);
+  const ‹c›count = ‹p›items.length + ‹s›state;
+  return (
+    <ul title={`${‹c›count}`}>
+      {‹p›items.map((‹i›item, ‹k›index) => (
+        <li key={‹k›index} onClick={() => ‹q›pick(‹i›item)}>
+          <Button label={‹i›item} onClick={() => ‹t›setState(‹k›index)} />
+        </li>
+      ))}
+    </ul>
+  );
+}

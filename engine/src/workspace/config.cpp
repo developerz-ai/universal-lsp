@@ -1,6 +1,7 @@
 #include "engine/workspace/config.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/units.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "workspace/read_text.hpp"
 #include "workspace/toml_lite.hpp"
@@ -16,7 +17,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view seam = "workspace::Config";
-constexpr std::int64_t max_window_ms = 60'000;
+constexpr core::DurationRange window_range{.max = std::chrono::minutes{1}};
 
 struct Known {
     std::string_view table;
@@ -28,7 +29,7 @@ const std::vector<Known>& schema() {
         {"", {}},
         {"index", {"include", "exclude", "extensions", "deprioritize"}},
         {"languages", {}},
-        {"watch", {"quiet_ms", "max_wait_ms"}},
+        {"watch", {"quiet", "max_wait"}},
     };
     return known;
 }
@@ -76,6 +77,7 @@ public:
                     const std::vector<std::string_view>& keys) const {
         for (const auto& [key, entry] : table.entries) {
             if (std::find(keys.begin(), keys.end(), key) == keys.end()) {
+                refuse_milliseconds(name, key, entry, keys);
                 std::string list;
                 for (const std::string_view k : keys) {
                     list += list.empty() ? "" : ", ";
@@ -87,6 +89,22 @@ public:
                 fix.append(name).append("]: ").append(list);
                 error(entry.line, problem, fix);
             }
+        }
+    }
+
+    /// `watch.quiet_ms = 2500`, a 0.x key: a time takes its unit now.
+    void refuse_milliseconds(const std::string& table, std::string_view key,
+                             const toml::Entry& entry,
+                             const std::vector<std::string_view>& keys) const {
+        constexpr std::string_view suffix = "_ms";
+        const auto* n = std::get_if<std::int64_t>(&entry.value);
+        if (n == nullptr || !key.ends_with(suffix)) {
+            return;
+        }
+        const auto now = key.substr(0, key.size() - suffix.size());
+        if (std::find(keys.begin(), keys.end(), now) != keys.end()) {
+            error(entry.line, "key '" + table + "." + std::string(key) + "' is not read any more",
+                  "write " + std::string(now) + " = \"" + std::to_string(*n) + "ms\"");
         }
     }
 
@@ -149,16 +167,20 @@ std::vector<PathPattern> patterns(const Reader& reader, std::string_view key,
 
 std::chrono::milliseconds window(const Reader& reader, std::string_view key,
                                  std::chrono::milliseconds fallback) {
-    const auto* ms = reader.get<std::int64_t>("watch", key);
-    if (ms == nullptr) {
+    const auto* entry = reader.find("watch", key);
+    if (entry == nullptr) {
         return fallback;
     }
-    if (*ms < 1 || *ms > max_window_ms) {
-        reader.error(reader.line("watch", key),
-                     "watch." + std::string(key) + " = " + std::to_string(*ms) + " is out of range",
-                     "use 1.." + std::to_string(max_window_ms) + " milliseconds");
+    const std::string name = "watch." + std::string(key);
+    if (const auto* n = std::get_if<std::int64_t>(&entry->value)) {
+        reader.error(entry->line, name + " is " + std::to_string(*n) + ", a number without a unit",
+                     "write it as a string with its unit: \"" + std::to_string(*n) + "ms\"");
     }
-    return std::chrono::milliseconds(*ms);
+    try {
+        return core::parse_duration(*reader.get<std::string>("watch", key), name, window_range);
+    } catch (const core::ConfigError& e) {
+        reader.error(entry->line, e.problem(), e.fix());
+    }
 }
 
 std::vector<Layer> read_layers(const Reader& reader) {
@@ -221,19 +243,22 @@ bool is_language_id(std::string_view id) {
 
 Config::Config(std::string root_prefix, std::string_view gitattributes)
     : root_prefix_(std::move(root_prefix)) {
-    for (const std::string_view line : default_excludes()) {
-        std::optional<PathPattern> pattern = PathPattern::parse(line, root_prefix_);
-        if (!pattern) {
-            throw core::InvariantError("workspace::Config",
-                                       "default exclude '" + std::string(line) +
-                                           "' parses to no pattern",
-                                       "fix the line in engine/src/workspace/defaults.cpp");
+    for (const auto& [rules, lines] :
+         {std::pair{&never_, never_source()}, std::pair{&tools_, tool_names()},
+          std::pair{&guesses_, guessed_names()}, std::pair{&copies_, copy_names()}}) {
+        for (const std::string_view line : lines) {
+            std::optional<PathPattern> pattern = PathPattern::parse(line, root_prefix_);
+            if (!pattern) {
+                throw core::InvariantError("workspace::Config",
+                                           "'" + std::string(line) + "' parses to no pattern",
+                                           "fix the line in engine/src/workspace/defaults.cpp");
+            }
+            rules->add(*std::move(pattern));
         }
-        excludes_.add(*std::move(pattern));
     }
-    for (const std::string& line : gitattributes_excludes(gitattributes)) {
+    for (std::string& line : gitattributes_excludes(gitattributes)) {
         if (auto pattern = PathPattern::parse(line, root_prefix_)) {
-            excludes_.add(*std::move(pattern));
+            declared_.push_back({*std::move(pattern), std::move(line)});
         }
     }
 }
@@ -254,7 +279,7 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
                              "index.exclude entry '" + text + "' is empty or a comment",
                              "remove it, or write a gitignore pattern");
             }
-            config.excludes_.add(std::move(*pattern));
+            config.exclude_.add(std::move(*pattern));
         }
     }
     config.include_ = patterns(reader, "include", prefix);
@@ -286,19 +311,18 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
         }
     }
     config.layers_ = read_layers(reader);
-    config.debounce_.max_wait = window(reader, "max_wait_ms", config.debounce_.max_wait);
+    config.debounce_.max_wait = window(reader, "max_wait", config.debounce_.max_wait);
     // A file that only caps the wait asks for nothing about the quiet period: its
     // default gives way instead of making the file an error.
     config.debounce_.quiet =
-        window(reader, "quiet_ms", std::min(config.debounce_.quiet, config.debounce_.max_wait));
+        window(reader, "quiet", std::min(config.debounce_.quiet, config.debounce_.max_wait));
     if (config.debounce_.max_wait < config.debounce_.quiet) {
-        reader.error(reader.find("watch", "max_wait_ms") != nullptr
-                         ? reader.line("watch", "max_wait_ms")
-                         : reader.line("watch", "quiet_ms"),
-                     "watch.max_wait_ms (" + std::to_string(config.debounce_.max_wait.count()) +
-                         ") is below watch.quiet_ms (" +
-                         std::to_string(config.debounce_.quiet.count()) + ")",
-                     "max_wait_ms bounds the whole burst, so it must be >= quiet_ms");
+        reader.error(reader.find("watch", "max_wait") != nullptr ? reader.line("watch", "max_wait")
+                                                                 : reader.line("watch", "quiet"),
+                     "watch.max_wait (" + core::duration_text(config.debounce_.max_wait) +
+                         ") is below watch.quiet (" + core::duration_text(config.debounce_.quiet) +
+                         ")",
+                     "max_wait bounds the whole burst, so it must be >= quiet");
     }
     return config;
 }
@@ -306,9 +330,13 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
 Config Config::load(const fs::path& workspace_root, std::string root_prefix) {
     const fs::path top = workspace_root / "ulsp.toml";
     const fs::path local = workspace_root / ".ulsp" / "config.toml";
-    const auto top_text = read_text_if_exists(top);
-    const auto local_text = read_text_if_exists(local);
-    const auto attributes = read_text_if_exists(workspace_root / ".gitattributes").value_or("");
+    const auto top_text = read_own_config(workspace_root, "ulsp.toml");
+    const auto local_text = read_own_config(workspace_root, fs::path(".ulsp") / "config.toml");
+    const fs::path gitattributes = workspace_root / ".gitattributes";
+    std::error_code ec;
+    const bool linked = fs::is_symlink(fs::symlink_status(gitattributes, ec)); // git reads none
+    const auto attributes =
+        linked ? std::string() : read_config_if_exists(gitattributes).value_or("");
     if (top_text && local_text) {
         throw core::ConfigError(std::string(seam),
                                 "both '" + top.string() + "' and '" + local.string() + "' exist",

@@ -52,7 +52,7 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     facts.refs.receiver_type.emplace_back();
     facts.refs.receiver_via.push_back(analysis::extract::TypeVia::none);
     facts.refs.guarded.push_back(0);
-    facts.refs.singleton.push_back(0);
+    facts.refs.mixin.push_back(0);
     const RoundTrip trip(facts);
     const auto& extracted = trip.written;
     const auto& restored = trip.eager->facts();
@@ -80,7 +80,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     analysis::extract::FileFacts facts;
     facts.language = "ruby";
     facts.strings = "GET";
-    for (unsigned c = 0; c <= static_cast<unsigned>(RefContext::constant); ++c) {
+    for (unsigned c = 0; c <= static_cast<unsigned>(RefContext::macro); ++c) {
         for (unsigned via = 0; via <= static_cast<unsigned>(TypeVia::member_path); ++via) {
             facts.refs.context.push_back(static_cast<RefContext>(c));
             facts.refs.name.push_back({0, 3});
@@ -91,7 +91,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
             facts.refs.receiver_type.emplace_back();
             facts.refs.receiver_via.push_back(static_cast<TypeVia>(via));
             facts.refs.guarded.push_back(c % 3 == 0 ? 1 : 0);
-            facts.refs.singleton.push_back(c % 2 == 0 ? 1 : 0);
+            facts.refs.mixin.push_back(c % 2 == 0 ? 1 : 0);
         }
     }
     const RoundTrip trip(facts);
@@ -100,17 +100,17 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     EXPECT_EQ(restored.receiver_via, facts.refs.receiver_via);
     EXPECT_EQ(restored.receiver_is_path, facts.refs.receiver_is_path);
     EXPECT_EQ(restored.guarded, facts.refs.guarded);
-    EXPECT_EQ(restored.singleton, facts.refs.singleton);
+    EXPECT_EQ(restored.mixin, facts.refs.mixin);
 }
 
 // Every C++ column, from real source, through the eager decode and the lazy
 // surface another file's lookup reads.
 TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     constexpr std::string_view source =
-        "#pragma once\n#define LIMIT 4\n"
+        "#pragma once\n#define LIMIT(a, b) a##b, NEXT(b)\n"
         "namespace lib { inline namespace v1 { class X {}; int f(X); } enum Color { red }; }\n"
         "using lib::f;\nusing Alias = int;\n#if LIMIT\nint extra;\n#endif\n"
-        "int run() { lib::X x; return f(x); }\n";
+        "int run() { lib::X x; return f(x) + g(extra); }\n";
     const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
     ASSERT_NE(cpp, nullptr);
     const RoundTrip trip(analysis::extract::extract_file_facts(*cpp, source, {}).value());
@@ -118,7 +118,8 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     ASSERT_EQ(want.cpp->usings.size(), 2U);
     ASSERT_FALSE(want.cpp->hidden.name.empty());
     ASSERT_EQ(want.cpp->macro.size() + want.cpp->conditionals.size(), 2U);
-    ASSERT_EQ(want.cpp->inline_namespaces.size() + want.cpp->argument_call.size(), 2U);
+    ASSERT_EQ(want.cpp->inline_namespaces.size(), 1U);
+    ASSERT_EQ(want.cpp->argument_call.size(), 2U); // `f(x)`, and `g(extra)` of a type unknown
     ASSERT_FALSE(want.bindings.at.empty());
 
     for (const auto* facts : {&trip.eager->facts(), &trip.lazy->surface()}) {
@@ -137,6 +138,11 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
         EXPECT_EQ(got.hidden.scope_kind, want.cpp->hidden.scope_kind);
         EXPECT_EQ(facts->str(got.macro.at(0)), "LIMIT");
         EXPECT_EQ(got.macro_at, want.cpp->macro_at);
+        EXPECT_EQ(got.macro_makes, want.cpp->macro_makes);
+        EXPECT_EQ(got.handed.macro, want.cpp->handed.macro);
+        EXPECT_EQ(got.handed.argument, want.cpp->handed.argument);
+        EXPECT_EQ(facts->str(got.handed.to.at(0)), "NEXT");
+        EXPECT_EQ(got.handed.index, want.cpp->handed.index);
         EXPECT_EQ(got.conditionals, want.cpp->conditionals);
         EXPECT_EQ(got.condition, want.cpp->condition);
         EXPECT_EQ(got.inline_namespaces, want.cpp->inline_namespaces);
@@ -153,13 +159,18 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     EXPECT_EQ(trip.lazy->surface().bindings.region, want.bindings.region);
     EXPECT_EQ(trip.eager->facts().cpp->argument_call, want.cpp->argument_call);
     EXPECT_EQ(trip.eager->facts().str(trip.eager->facts().cpp->argument_type.at(0)), "lib::X");
-    ASSERT_EQ(want.cpp->arity.call.size(), 1U); // f(x)
-    ASSERT_EQ(want.cpp->arity.function.size(), 2U);
+    ASSERT_EQ(want.cpp->arity.call.size(), 2U); // f(x), g(extra)
+    ASSERT_EQ(want.cpp->given.ref.size(), 1U);  // extra
+    EXPECT_EQ(trip.eager->facts().cpp->given.ref, want.cpp->given.ref);
+    EXPECT_EQ(trip.eager->facts().str(trip.eager->facts().cpp->given.to.at(0)), "g");
+    EXPECT_EQ(trip.eager->facts().cpp->given.index, want.cpp->given.index);
+    ASSERT_EQ(want.cpp->arity.function.size(), 3U); // f and run; extra: a variable has a row too
     EXPECT_EQ(trip.eager->facts().cpp->arity.call, want.cpp->arity.call);
     EXPECT_EQ(trip.eager->facts().cpp->arity.passed, want.cpp->arity.passed);
     // The surface keeps no such reference row to point at.
     EXPECT_TRUE(trip.lazy->surface().cpp->argument_call.empty());
     EXPECT_TRUE(trip.lazy->surface().cpp->arity.call.empty());
+    EXPECT_TRUE(trip.lazy->surface().cpp->given.ref.empty());
 }
 
 // The resolver holds a surface per file: one of another language pays a pointer.
@@ -202,7 +213,7 @@ TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {
             facts.refs.receiver_type.emplace_back();
             facts.refs.receiver_via.push_back(TypeVia::none);
             facts.refs.guarded.push_back(0);
-            facts.refs.singleton.push_back(0);
+            facts.refs.mixin.push_back(0);
             facts.bindings.name.emplace_back();
             facts.bindings.type.emplace_back();
             facts.bindings.scope.push_back(scope);
@@ -304,7 +315,15 @@ TEST(FactsCodec, RefusesEachNewStringColumnPastThePool) {
     const auto rust = facts("rust", "mod m { pub(super) use crate::a::b; }\n"
                                     "fn f() { println!(\"x\"); }\n");
     const auto js = facts("javascript", "import { f as run } from \"m\";\n");
-    const auto cpp = facts("cpp", "class A { int b; int c() { return b; } };\n");
+    const auto cpp = facts("cpp", "using Count = int;\n"); // an alias alone has a hidden type
+    const auto markdown = analysis::extract::extract_file_facts(
+                              *analysis::parse::LanguageRegistry::builtin().find("markdown"),
+                              "```py\ndef f(): pass\n```\n",
+                              {.registry = &analysis::parse::LanguageRegistry::builtin(),
+                               .stop = {},
+                               .scratch = std::pmr::get_default_resource(),
+                               .skip = {}})
+                              .value();
     const auto past = StrRef{.offset = 1U << 30U, .length = 5};
     const auto check = [&](const char* what, const FileFacts& good,
                            std::vector<StrRef>& (*column)(FileFacts&)) {
@@ -317,27 +336,30 @@ TEST(FactsCodec, RefusesEachNewStringColumnPastThePool) {
     };
     check("imports.restriction", rust, [](FileFacts& f) -> auto& { return f.imports.restriction; });
     check("macro_names", rust, [](FileFacts& f) -> auto& { return f.macro_names; });
+    check("snippet_languages", markdown, [](FileFacts& f) -> auto& { return f.snippet_languages; });
     check("imports.exported_names", js,
           [](FileFacts& f) -> auto& { return f.imports.exported_names; });
     check("cpp hidden.type", cpp, [](FileFacts& f) -> auto& { return f.cpp.edit().hidden.type; });
 }
 
-// The decoder checks every string reference column file_facts.hpp declares.
+// The decoder checks every string reference column the facts headers declare.
 TEST(FactsCodec, ChecksEveryStringColumn) {
-    const std::ifstream header(std::string(ULSP_REPO_ROOT) +
-                               "/analysis/include/analysis/extract/file_facts.hpp");
-    ASSERT_TRUE(header) << "file_facts.hpp not found under " << ULSP_REPO_ROOT;
-    std::stringstream text;
-    text << header.rdbuf();
-    const auto declared = text.str();
     std::size_t columns = 0;
-    for (auto at = declared.find("std::vector<StrRef> "); at != std::string::npos;
-         at = declared.find("std::vector<StrRef> ", at + 1)) {
-        ++columns;
+    for (const std::string name : {"file_facts.hpp", "cpp_facts.hpp"}) {
+        const std::ifstream header(std::string(ULSP_REPO_ROOT) +
+                                   "/analysis/include/analysis/extract/" + name);
+        ASSERT_TRUE(header) << name << " not found under " << ULSP_REPO_ROOT;
+        std::stringstream text;
+        text << header.rdbuf();
+        const auto declared = text.str();
+        for (auto at = declared.find("std::vector<StrRef> "); at != std::string::npos;
+             at = declared.find("std::vector<StrRef> ", at + 1)) {
+            ++columns;
+        }
     }
     const analysis::extract::FileFacts facts;
     EXPECT_EQ(cache::detail::string_columns(facts).size(), columns)
-        << "a StrRef column of file_facts.hpp is missing from string_columns";
+        << "a StrRef column of the facts headers is missing from string_columns";
 }
 
 TEST(FactsCodec, PreservesPreprocessorSensitivity) {

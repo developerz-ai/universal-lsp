@@ -84,6 +84,36 @@ TEST(CppVisits, WhatAHeaderReadLaterIncludesIsReadToo) {
     EXPECT_EQ(at(branch + run + plain), Targets{"? child.hpp:2"});
 }
 
+// An `#include` names any file, and what a file of another language imports is under no `#if`.
+TEST(CppVisits, AnIncludedFileOfAnotherLanguageMayImport) {
+    EXPECT_EQ(targets(Files{{"f.hpp", "void f();\n"},
+                            {"other.py", "x = 1\n"},
+                            {"table.py", "import other\n"},
+                            {"main.cpp", "#include \"table.py\"\n#include \"f.hpp\"\n"
+                                         "void run() { f(); }\n"}}),
+              Targets{"f.hpp:1"});
+}
+
+// Each stretch of text between two `#include`s is kept, so they are bounded; a unit cut short
+// there proves nothing.
+TEST(CppVisits, AUnitOfTooManyLinesIsADoubt) {
+    const auto at = [](int lines) {
+        std::string wide;
+        for (int i = 0; i < lines; ++i) {
+            wide += "#include \"f.hpp\"\n";
+        }
+        std::string main;
+        for (int i = 0; i < 1000; ++i) {
+            main += "#include \"wide.hpp\"\n";
+        }
+        return targets(Files{{"f.hpp", "#pragma once\nvoid f();\n"},
+                             {"wide.hpp", wide},
+                             {"main.cpp", main + "void run() { f(); }\n"}});
+    };
+    EXPECT_EQ(at(3), Targets{"f.hpp:2"});
+    EXPECT_EQ(at(300), Targets{"? f.hpp:2"});
+}
+
 /// `g` answers what a fresh graph of `files` would.
 void expect_fresh(const CodeGraph& g, const Files& files) {
     CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};

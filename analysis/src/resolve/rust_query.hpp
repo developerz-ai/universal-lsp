@@ -9,6 +9,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,7 +18,7 @@
 namespace ulsp::analysis::resolve {
 
 /// One question and the ones it asks in turn. A re-export that leads back to a
-/// question still open adds nothing to it.
+/// question still open adds nothing to it but what is declared there.
 class RustPaths::Query {
 public:
     Query(RustPaths& paths, RustTrace& trace) : paths_(paths), ws_(paths.ws_), trace_(&trace) {}
@@ -30,10 +31,15 @@ public:
                    const RustSpace& from);
     RustFound through(FileId file, const RustUse& use, std::string_view name, RustNeed need);
     RustFound files(FileId file, const RustUse& use);
+    RustFound used(const RustSpace& from, const RustUse& use, RustNeed need);
 
-    RustFound spaces(FileId file, const RustUse& use) {
-        return path({file, use.space}, use.path, std::nullopt, {});
+    RustFound textual(FileId file, std::string_view name, std::uint32_t at) {
+        ModWalk walk;
+        return textual(file, name, at, walk);
     }
+
+    RustFound macros_of_crates(FileId file, std::string_view name);
+    RustFound crate_named(const RustSpace& from, std::string_view name);
 
     /// Keeps the answers for later questions; not those a cycle or the limit cut
     /// short, which are this question's alone.
@@ -50,14 +56,50 @@ private:
     }
 
     [[nodiscard]] SymRef ref_of(const RustSpace& space) const;
-    /// `from`: the module asking; `inside`: RustLayout::inside(from, in).
+
+    /// How the one asking stands to a module: inside it (RustLayout::inside), of its
+    /// crate (same_crate), asking by a glob, which shows what it sees alone.
+    struct Asker {
+        RustSees inside = RustSees::yes;
+        RustSees crate = RustSees::yes;
+        bool glob = false;
+    };
+
+    /// A question asked, and its answer; while there is none, what is declared there, which
+    /// a `use` that starts at the name itself is told (`mod a; pub use a::a;`).
+    struct Open {
+        std::optional<Answer> answer;
+        RustFound declared;
+    };
+
     RustFound look(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
-                   RustSees inside, bool glob);
+                   const Asker& asker, Open& open);
+    /// Some `use` of `in` binds `name` to an item of the workspace that is no `need`: a
+    /// function beside the module of its name.
+    bool bound_as_other(const RustSpace& in, std::string_view name, RustNeed need,
+                        const RustSpace& from, const Asker& asker);
+    /// Whether `asker` sees an item of that visibility. A path that compiles names what
+    /// it sees: within one crate it is taken at its word, a glob is not.
+    static RustSees seen(extract::Visibility visibility, const Asker& asker);
     /// `conditional`: some of what it adds is under an `#[cfg]`, or may not be seen.
-    /// `private_seen`: what is private there is seen (no: a glob of another
-    /// module's shows what is public alone).
-    void declared(const RustSpace& in, std::string_view name, RustNeed need, RustSees private_seen,
+    void declared(const RustSpace& in, std::string_view name, RustNeed need, const Asker& asker,
                   bool& conditional, RustFound& out);
+
+    // rust_macros.cpp
+    /// One walk along the `mod`s between files: each place it read, once, whichever files
+    /// name each other, and how many files it is in.
+    struct ModWalk {
+        static constexpr std::size_t max_depth = 128; // nobody nests modules like this
+        std::set<std::pair<FileId, std::uint32_t>> read;
+        std::size_t depth = 0;
+    };
+
+    RustFound textual(FileId file, std::string_view name, std::uint32_t at, ModWalk& walk);
+    /// The macro `name` that `#[macro_export]` puts at the root of the crate of `root`.
+    void exported(FileId root, std::string_view name, bool& conditional, RustFound& out);
+    /// The macros `name` of `file` in textual scope at byte `at`, the last one written
+    /// first, those of its `#[macro_use]` modules among them.
+    RustFound written(FileId file, std::string_view name, std::uint32_t at, ModWalk& walk);
     RustFound imported(const RustSpace& in, std::string_view name, RustNeed need,
                        const RustSpace& from, RustSees inside, bool through_globs);
     /// RustLayout::sees, and what it read: the modules that declare either file.
@@ -71,8 +113,8 @@ private:
 
     RustPaths& paths_;
     Workspace& ws_;
-    RustTrace* trace_;                          // of the innermost question being answered
-    std::map<Key, std::optional<Answer>> open_; // nullopt: being answered
+    RustTrace* trace_; // of the innermost question being answered
+    std::map<Key, Open> open_;
     int depth_ = 0;
     bool cut_ = false;
 };

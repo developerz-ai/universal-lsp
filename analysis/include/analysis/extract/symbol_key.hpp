@@ -32,9 +32,10 @@ public:
 
     core::Hash128 hash() const noexcept { return core::hash128(canonical_); }
 
-    /// `#` + the first `hex_digits` hex digits of the hash (6 by default; the
-    /// caller lengthens on collision). Throws InvariantError outside [1, 32].
-    std::string handle(unsigned hex_digits = 6) const;
+    /// `#` + the first `hex_digits` hex digits of the hash. How many tell the symbol from
+    /// every other one is for the index to say (indexer::symbol_handle), so there is no
+    /// default. Throws InvariantError outside [1, 32].
+    std::string handle(unsigned hex_digits) const;
 
     friend bool operator==(const SymbolKey&, const SymbolKey&) = default;
 

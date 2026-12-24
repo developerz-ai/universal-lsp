@@ -15,7 +15,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <string_view>
 #include <vector>
 
 namespace ulsp::session {
@@ -25,11 +24,8 @@ inline constexpr std::uint64_t max_default_budget = std::uint64_t{4} << 30;
 /// min(total_ram / 4, 4 GiB).
 std::uint64_t default_memory_budget(std::uint64_t total_ram) noexcept;
 
-/// Bytes from "<n>", "<n>K", "<n>M", "<n>G" (binary units; an optional "iB"
-/// or "B" suffix). Zero, overflow or anything else is a ConfigError.
-std::uint64_t parse_memory_budget(std::string_view text);
-
-/// `ULSP_MEMORY_BUDGET` when set (`env_value`), else the default for this machine.
+/// `ULSP_MEMORY_BUDGET` when set (`env_value`, a core::parse_size), else the default
+/// for this machine.
 std::uint64_t memory_budget(const char* env_value);
 
 /// Physical memory of this machine, in bytes.
@@ -48,9 +44,10 @@ std::vector<std::size_t> choose_evictions(std::vector<EvictionCandidate> loaded,
                                           std::uint64_t budget);
 
 /// The heap a snapshot (and the index state behind it) holds, estimated from
-/// its sizes: files, symbols, facts and graph. An estimate, consistently
-/// applied — what the budget compares, not what RSS will say.
-std::uint64_t estimate_bytes(const indexer::IndexSnapshot& snap);
+/// its sizes: files, symbols, facts and graph. `live`: with the graph and the
+/// resolver that integrate changes, not the answers alone. An estimate,
+/// consistently applied — what the budget compares, not what RSS will say.
+std::uint64_t estimate_bytes(const indexer::IndexSnapshot& snap, bool live);
 
 /// This process's resident memory, anonymous (heap) and file-backed (mapped
 /// cache, clean pages the kernel can reclaim) reported apart. Nullopt where

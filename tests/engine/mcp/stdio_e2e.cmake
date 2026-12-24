@@ -15,6 +15,8 @@ endforeach()
 file(REMOVE_RECURSE "${WORK_DIR}")
 file(MAKE_DIRECTORY "${WORK_DIR}")
 file(COPY "${FIXTURE}/" DESTINATION "${WORK_DIR}/repo")
+# A repository of its own: the build directory lies inside ours, which would be the one asked.
+file(WRITE "${WORK_DIR}/repo/.git/HEAD" "ref: refs/heads/main\n")
 set(env_cmd "${CMAKE_COMMAND}" -E env "XDG_CACHE_HOME=${WORK_DIR}/xdg" "HOME=${WORK_DIR}/home")
 
 execute_process(

@@ -71,7 +71,7 @@ FileFacts sample_facts() {
     f.refs.receiver_type = {label, {}};
     f.refs.receiver_via = {TypeVia::call_result, TypeVia::none};
     f.refs.guarded = {0, 0};
-    f.refs.singleton = {1, 0};
+    f.refs.mixin = {1, 0};
 
     f.imports.spec = {label};
     f.imports.range = {range};
@@ -93,12 +93,17 @@ FileFacts sample_facts() {
     cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}, {label}};
     cpp.macro = {label};
     cpp.macro_at = {32};
+    cpp.macro_form = {analysis::extract::MacroForm::object};
+    cpp.macro_def = {analysis::extract::kNone};
+    cpp.macro_makes = {36};
+    cpp.handed = {{0}, {1}, {name}, {3}};
     cpp.conditionals = {span};
     cpp.condition = {33};
     cpp.inline_namespaces = {0};
     cpp.argument_call = {0};
     cpp.argument_type = {label};
     cpp.arity = {{0}, {3}, {0}, {1}, {kAnyArity}, {34}, {cpp_shape::body}};
+    cpp.given = {{1}, {label}, {2}};
     cpp.angled = {0};
     cpp.include_once = true;
 
@@ -109,6 +114,8 @@ FileFacts sample_facts() {
     f.code_spans = {{label}, {6}, {name}};
     f.macro_blocks = {scope};
     f.macro_names = {name};
+    f.snippets = {scope};
+    f.snippet_languages = {name};
     f.partial = true;
     f.syntax_errors = true;
     f.cpp_preproc_sensitive = true;
@@ -117,15 +124,17 @@ FileFacts sample_facts() {
 
 cache::CheckpointState sample_state() {
     const core::Hash128 content{11, 12};
+    const std::string docs = indexer::encode_docs({"doc head", ""});
     auto record = std::make_shared<indexer::FileRecord>();
     record->path = "src/run.cpp";
     record->content = content;
     record->extracted = std::make_shared<const indexer::Extracted>(
         FactsKey{content, 13}, sample_facts(),
-        std::vector<indexer::DefDigest>{{"doc head", 14, 15, 24}, {"", 22, 23, 0}});
+        std::vector<indexer::DefDigest>{{14, 15, 24}, {22, 22, 0}}, std::string{},
+        indexer::Extracted::Beside{.words = "words", .docs = docs});
     record->file_node = 1;
     record->def_nodes = {2, 3};
-    record->keyword_targets = {{1, 2, 0}};
+    record->resolved.keyword_targets = {{1, 2, 0}};
     auto config = std::make_shared<indexer::FileRecord>();
     config->path = "tsconfig.json";
     config->content = {16, 17};
@@ -164,7 +173,7 @@ cache::CheckpointState sample_state() {
     state.languages = {{"cpp", 13}};
     state.files = {{"src/run.cpp", {18, 19, 20}, content, 21, 0, "cpp"}};
     state.resolutions = encoder.finish();
-    state.search = cache::encode_cold_block(analysis::search::SymbolSearch(model->table).save());
+    state.search = cache::encode_cold_block(analysis::search::SymbolSearch::save(model->table));
     state.model = std::move(model);
     return state;
 }
@@ -194,6 +203,11 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {21, 11209793132633523291ULL},
         {22, 18347574728257924769ULL},
         {23, 15071865831949600968ULL},
+        // 24 to 28 are layouts between two releases that no build of this tree writes:
+        // branches met there (engine/cache/ulix.hpp says what each changed).
+        {29, 5868701427210795995ULL},
+        {30, 4270511940259873762ULL},
+        {31, 17408821249886682668ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

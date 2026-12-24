@@ -1,42 +1,74 @@
 include/cache.h -imports[resolved]-> include/store.h
-include/cache.h -references[name_unique]-> include/cache.h:cache_t.cache
+include/cache.h -references[resolved]-> include/cache.h:cache
 include/cache.h -references[resolved]-> include/cache.h:cache_t
-include/cache.h:cache_ops.get -references[name_unique]-> include/cache.h:cache_t.cache
-include/cache.h:cache_ops.put -references[name_unique]-> include/cache.h:cache_t.cache
-include/cache.h:cache_t.cache.backing -references[resolved]-> include/store.h:store
-include/cache.h:cache_t.cache.ops -references[resolved]-> include/cache.h:cache_ops
+include/cache.h:cache.backing -references[resolved]-> include/store.h:store
+include/cache.h:cache.ops -references[resolved]-> include/cache.h:cache_ops
+include/cache.h:cache_ops.get -references[resolved]-> include/cache.h:cache
+include/cache.h:cache_ops.put -references[resolved]-> include/cache.h:cache
 include/store.h -references[resolved]-> include/store.h:store
 include/store.h:store.next -references[resolved]-> include/store.h:store
 include/store.h:store.ops -references[resolved]-> include/store.h:store_ops
+include/store.h:store.spares -references[resolved]-> include/store.h:store
 include/store.h:store_ops.get -references[resolved]-> include/store.h:store
 include/store.h:store_ops.put -references[resolved]-> include/store.h:store
 include/store.h:store_ref -references[resolved]-> include/store.h:store
 src/report.c -imports[resolved]-> include/cache.h
 src/report.c -imports[resolved]-> include/store.h
 src/report.c:backed -calls[resolved]-> include/store.h:store_ops.get
+src/report.c:backed -reads[resolved]-> include/cache.h:cache.backing
+src/report.c:backed -reads[resolved]-> include/store.h:store.ops
 src/report.c:backed -references[resolved]-> include/cache.h:cache_t
 src/report.c:cached -calls[resolved]-> include/cache.h:cache_ops.put
+src/report.c:cached -reads[resolved]-> include/cache.h:cache.ops
 src/report.c:cached -references[resolved]-> include/cache.h:cache_t
 src/report.c:chained -calls[resolved]-> include/store.h:store_ops.get
+src/report.c:chained -reads[resolved]-> include/store.h:store.next
+src/report.c:chained -reads[resolved]-> include/store.h:store.ops
 src/report.c:chained -references[resolved]-> include/store.h:store
+src/report.c:conditional -calls_candidate[heuristic of 2]-> include/cache.h:cache_ops.get
+src/report.c:conditional -calls_candidate[heuristic of 2]-> include/store.h:store_ops.get
+src/report.c:conditional -reads_candidate[heuristic of 2]-> include/cache.h:cache.ops
+src/report.c:conditional -reads_candidate[heuristic of 2]-> include/store.h:store.ops
 src/report.c:conditional -references[resolved]-> include/cache.h:cache_t
 src/report.c:conditional -references[resolved]-> include/store.h:store
 src/report.c:dereferenced -calls[resolved]-> include/store.h:store_ops.get
+src/report.c:dereferenced -reads[resolved]-> include/store.h:store.ops
 src/report.c:dereferenced -references[resolved]-> include/store.h:store
 src/report.c:direct -calls[resolved]-> include/store.h:store_ops.get
+src/report.c:direct -reads[resolved]-> include/store.h:store.ops
 src/report.c:direct -references[resolved]-> include/store.h:store
+src/report.c:indexed -calls_candidate[heuristic of 2]-> include/cache.h:cache_ops.get
+src/report.c:indexed -calls_candidate[heuristic of 2]-> include/store.h:store_ops.get
+src/report.c:indexed -reads[resolved]-> include/store.h:store.spares
+src/report.c:indexed -reads_candidate[heuristic of 2]-> include/cache.h:cache.ops
+src/report.c:indexed -reads_candidate[heuristic of 2]-> include/store.h:store.ops
 src/report.c:indexed -references[resolved]-> include/store.h:store
 src/report.c:local -calls[resolved]-> include/store.h:store_ops.get
+src/report.c:local -reads[resolved]-> include/store.h:store.next
+src/report.c:local -reads[resolved]-> include/store.h:store.ops
 src/report.c:local -references[resolved]-> include/store.h:store
 src/report.c:made -calls[resolved]-> include/cache.h:cache_new
+src/report.c:made -calls[resolved]-> include/cache.h:cache_ops.get
+src/report.c:made -reads[resolved]-> include/cache.h:cache.ops
 src/report.c:opened -calls[resolved]-> include/store.h:store_open
 src/report.c:opened -calls[resolved]-> include/store.h:store_ops.get
+src/report.c:opened -reads[resolved]-> include/store.h:store.ops
 src/report.c:typedefed -calls[resolved]-> include/store.h:store_ops.get
+src/report.c:typedefed -reads[resolved]-> include/store.h:store.ops
 src/report.c:typedefed -references[resolved]-> include/store.h:store_ref
+src/report.c:unknown_source -calls_candidate[heuristic of 2]-> include/cache.h:cache_ops.get
+src/report.c:unknown_source -calls_candidate[heuristic of 2]-> include/store.h:store_ops.get
+src/report.c:unknown_source -reads_candidate[heuristic of 2]-> include/cache.h:cache.ops
+src/report.c:unknown_source -reads_candidate[heuristic of 2]-> include/store.h:store.ops
 src/report.c:unknown_source -references[resolved]-> include/store.h:store
 src/store.c -imports[resolved]-> include/store.h
+src/store.c:kOps -reads[resolved]-> src/store.c:store_get
+src/store.c:kOps -reads[resolved]-> src/store.c:store_put
 src/store.c:kOps -references[resolved]-> include/store.h:store_ops
+src/store.c:store_get -reads[resolved]-> include/store.h:store.hits
 src/store.c:store_get -references[resolved]-> include/store.h:store
 src/store.c:store_open -defines[resolved]-> include/store.h:store_open
+src/store.c:store_open -reads[resolved]-> src/store.c:kOps
 src/store.c:store_open -references[resolved]-> include/store.h:store
 src/store.c:store_put -references[resolved]-> include/store.h:store
+src/store.c:store_put -writes[resolved]-> include/store.h:store.hits

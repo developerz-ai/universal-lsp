@@ -1,5 +1,6 @@
 #include "lsp/folders.hpp"
 
+#include "engine/core/path_encoding.hpp"
 #include "engine/lsp/uri.hpp"
 #include "engine/mcp/tool_env.hpp"
 
@@ -16,6 +17,10 @@ indexer::SnapshotPtr Folder::peek() const {
 
 indexer::SnapshotPtr Folder::snapshot(const std::stop_token& stop) const {
     if (host == nullptr) {
+        return nullptr;
+    }
+    if (host->state() == session::HostState::cold) {
+        host->wake(); // the first load runs, or failed and is tried again; no wait for either
         return nullptr;
     }
     host->touch();
@@ -49,37 +54,57 @@ Folder::published_or(const std::function<session::Answerable()>& prepare) const 
     }
 }
 
-void Folders::add(const WorkspaceFolder& folder) {
-    auto entry = std::make_shared<Folder>();
-    entry->uri = folder.uri;
-    const std::optional<fs::path> path = uri_to_path(folder.uri);
+FolderPtr Folders::open(const std::string& uri) const {
+    auto folder = std::make_shared<Folder>();
+    folder->uri = uri;
+    const std::optional<fs::path> path = uri_to_path(uri);
     std::error_code ec;
     if (!path || !fs::is_directory(*path, ec)) {
-        entry->problem = "workspace folder " + folder.uri + " is not a local directory";
-    } else {
-        entry->root = fs::canonical(*path);
-        try {
-            entry->config = workspace::Config::load(entry->root, "");
-            entry->host = &workspaces_.workspace(entry->root.string());
-            entry->host->load();
-        } catch (const core::ConfigError& e) {
-            entry->problem = e.what(); // reported by ulsp/status
-        }
+        folder->problem = "workspace folder " + uri + " is not a local directory";
+        return folder;
     }
+    try {
+        folder->root = fs::canonical(*path);
+        folder->config = workspace::Config::load(folder->root, "");
+        folder->lease = workspaces_.acquire(folder->root);
+        folder->host = &folder->lease.host();
+        folder->host->load();
+    } catch (const std::exception& e) {
+        // Its own: the other folders open. Reported by ulsp/status.
+        folder->host = nullptr;
+        folder->problem = e.what();
+    }
+    return folder;
+}
+
+void Folders::add(const WorkspaceFolder& folder) {
+    FolderPtr opened = open(folder.uri);
     const std::scoped_lock lock(mutex_);
     std::erase_if(folders_, [&](const FolderPtr& f) { return f->uri == folder.uri; });
-    folders_.push_back(std::move(entry));
+    folders_.push_back(std::move(opened));
+}
+
+void Folders::retry_failed() {
+    for (const FolderPtr& failed : all()) {
+        if (failed->host != nullptr) {
+            continue;
+        }
+        const FolderPtr opened = open(failed->uri);
+        const std::scoped_lock lock(mutex_);
+        // Not one the client removed, or named again, meanwhile.
+        std::ranges::replace(folders_, failed, opened);
+    }
 }
 
 void Folders::remove(std::string_view uri) {
-    // The session keeps its lease on the host: another client may share it,
-    // and an unused one is evicted after the grace period.
+    // Its lease goes with the last request that uses it: without another one, the
+    // workspace is evicted after the grace period.
     const std::scoped_lock lock(mutex_);
     std::erase_if(folders_, [&](const FolderPtr& f) { return f->uri == uri; });
 }
 
 std::optional<Folders::Hit> Folders::locate(const fs::path& path) const {
-    const std::string target = path.generic_string();
+    const std::string target = core::path_to_utf8(path);
     const std::scoped_lock lock(mutex_);
     std::optional<Hit> best;
     std::size_t best_length = 0;
@@ -87,7 +112,7 @@ std::optional<Folders::Hit> Folders::locate(const fs::path& path) const {
         if (!folder->host) {
             continue;
         }
-        const std::string root = folder->root.generic_string();
+        const std::string root = core::path_to_utf8(folder->root);
         const bool inside = target.size() > root.size() && target.starts_with(root) &&
                             (root.ends_with('/') || target[root.size()] == '/');
         if (inside && root.size() >= best_length) {

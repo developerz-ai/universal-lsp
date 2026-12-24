@@ -56,7 +56,7 @@ void OwnerKinds::replace(resolve::FileId file, const extract::FileFacts* facts) 
             continue;
         }
         const bool space = kind == DefKind::module;
-        if (!space && kind != DefKind::class_ && kind != DefKind::type) {
+        if (!space && !extract::names_type(kind)) {
             continue;
         }
         const auto key = core::hash64(facts->str(facts->defs.qualified_name[d]));

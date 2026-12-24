@@ -47,36 +47,37 @@ constexpr const char* kEnums = "namespace a { enum class Color { Red, Green }; }
                                "namespace b { enum class Color { Red, Blue }; }\n";
 
 TEST(CppScopes, UsingEnumTakesItsOwnBlockOnly) {
-    EXPECT_EQ(targets(std::string(kEnums) +
-                          "void run() { { using enum a::Color; auto x = Red; }\n"
-                          "  { using enum b::Color; auto y = Blue; auto z = Green; } }\n",
-                      "run"),
-              (Found{"m.cpp:a::Color::Red", "m.cpp:b::Color::Blue"}));
+    EXPECT_EQ(
+        targets(std::string(kEnums) +
+                    "void run() { { using enum a::Color; auto x = Red; }\n"
+                    "  { using enum b::Color; auto y = Blue; auto z = Green; } }\n",
+                "run"),
+        (Found{"m.cpp:a::Color", "m.cpp:a::Color::Red", "m.cpp:b::Color", "m.cpp:b::Color::Blue"}));
 }
 
 TEST(CppScopes, AnInnerUsingEnumHidesTheOuterOne) {
     EXPECT_EQ(targets(std::string(kEnums) + "void run() { using enum a::Color;\n"
                                             "  { using enum b::Color; auto x = Red; } }\n",
                       "run"),
-              (Found{"m.cpp:b::Color::Red"}));
+              (Found{"m.cpp:a::Color", "m.cpp:b::Color", "m.cpp:b::Color::Red"}));
 }
 
 TEST(CppScopes, AnUnrelatedUsingEnumLeavesTheOuterName) {
     EXPECT_EQ(targets(std::string(kEnums) + "enum class Light { Amber };\nusing enum Light;\n"
                                             "void run() { using enum a::Color; auto x = Amber; }\n",
                       "run"),
-              (Found{"m.cpp:Light::Amber"}));
+              (Found{"m.cpp:Light::Amber", "m.cpp:a::Color"}));
     EXPECT_EQ(
         targets(std::string(kEnums) +
                     "namespace c { enum Light { Amber }; }\n"
                     "void run() { using c::Amber; { using enum a::Color; auto x = Amber; } }\n",
                 "run"),
-        (Found{"m.cpp:c::Light::Amber"}));
+        (Found{"m.cpp:a::Color", "m.cpp:c::Light::Amber"}));
     // A local variable further out stays the one read, too.
     EXPECT_EQ(targets(std::string(kEnums) + "enum Light { Amber };\nvoid run(int Amber) {\n"
                                             "  { using enum a::Color; auto x = Amber; } }\n",
                       "run"),
-              Found{});
+              Found{"m.cpp:a::Color"});
 }
 
 TEST(CppScopes, UsingEnumNamesTheNearestEnum) {
@@ -84,7 +85,7 @@ TEST(CppScopes, UsingEnumNamesTheNearestEnum) {
                       "namespace app { enum class Color { Red };\n"
                       "void run() { using enum Color; auto x = Red; } }\n",
                       "app::run"),
-              (Found{"m.cpp:app::Color::Red"}));
+              (Found{"m.cpp:app::Color", "m.cpp:app::Color::Red"}));
 }
 
 TEST(CppScopes, AScopedEnumShowsNothingWithoutUsingEnum) {
@@ -102,7 +103,7 @@ TEST(CppScopes, ABlocksUsingDeclarationEndsWithTheBlock) {
     EXPECT_EQ(targets("namespace a { void f(); } namespace b { void f(); }\nusing a::f;\n"
                       "void run() { { using b::f; } f(); }\n",
                       "run"),
-              (Found{"m.cpp:a::f"}));
+              (Found{"m.cpp:a::f", "m.cpp:b::f"})); // named by the using, not called
     EXPECT_EQ(targets("namespace a { void f(); } namespace b { void f(); }\nusing a::f;\n"
                       "void run() { { using b::f; f(); } }\n",
                       "run"),
@@ -382,7 +383,7 @@ TEST(CppScopes, ANamespacesFunctionIsNoMemberOfAValue) {
     EXPECT_EQ(targets("namespace client { void notify(); }\nvoid client::notify() {}\n"
                       "struct W { int client; };\nvoid run(W w) { w.client.notify(); }\n",
                       "run"),
-              (Found{"m.cpp:W"}));
+              (Found{"m.cpp:W", "m.cpp:W::client"}));
 }
 
 TEST(CppScopes, ATransitiveDirectiveAfterTheCallAddsNothing) {

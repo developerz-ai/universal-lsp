@@ -21,10 +21,10 @@ export const SCRIPT_BUDGET_SECONDS = 5;
  * cost IS the property under test. Per test, never per file.
  */
 export const SCRIPT_EXEMPT: Record<string, string> = {
-  'scripts/build-speed.test.ts > a cached clang PCH > does not outlive the build tree it was made in, in another checkout or in the same one':
-    'three real CMake configures and builds with clang and ccache: what clang writes into a ' +
-    'precompiled header is in no flag to read. ~4.3 s CPU alone, too near the budget to hold ' +
-    'under load; one-line header and C++ only already',
+  'scripts/install/install.test.ts > install.ps1 > installs a binary that prints its version':
+    'one PowerShell, which burns 3 s to start and load its web and zip modules: ~4 s CPU alone',
+  'scripts/install/install.test.ts > install.ps1 > keeps the ulsp that works when the new one cannot run':
+    'one PowerShell again, for the same ~4 s: what it leaves behind is what is tested',
 };
 
 export class ScriptTestBudgetError extends Error {}

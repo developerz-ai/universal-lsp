@@ -3,6 +3,11 @@
 **Status:** Accepted
 **Date:** 2026-12-07
 
+> **Amended 2026-12-22** ([0024](0024-what-one-point-zero-promises.md)): the depth of a language is
+> the tier its plugin reaches, spelled `syntax`, `structure` or `semantics` in every answer.
+> `T1+tags` is `syntax`, `T2+T4` is `structure`, and a plugin with type rules is `semantics`. No
+> depth is declared by hand. Below, the names as they were.
+
 ## Context
 
 - Spec §12 names eleven launch languages and asks for Tier 1/2 breadth across all

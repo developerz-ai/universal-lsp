@@ -1,0 +1,98 @@
+types typescript
+4:14-4:18 name Base: typeof Base
+5:3-5:7 name name: string  <- class.field@5:10
+5:3-5:7 def name: string  <- class.field@5:10
+6:3-6:7 name area: () => number
+6:3-6:7 def area: number  <- return@7:5
+11:14-11:20 name Circle: typeof Circle
+13:3-13:8 name store: Store  <- class.field@1:1
+13:3-13:8 def store: Store  <- class.field@1:1
+15:3-15:14 name constructor: (unknown) => unknown
+17:10-17:16 receiver radius: Circle
+18:10-18:15 member cache: Store  <- member@18:5 member.write@18:5
+18:10-18:15 receiver cache: Circle
+20:10-20:14 member next: Circle | undefined  <- member@20:5 member.write@20:5
+20:10-20:14 receiver next: Circle
+24:3-24:9 name scaled: (number) => Circle
+24:3-24:9 def scaled: Circle  <- call@45:13 result@24:3
+24:10-24:12 name by: number  <- call@45:13
+25:17-25:21 receiver copy: Circle
+25:27-25:33 receiver radius: Circle
+25:36-25:38 name by: number  <- call@45:13
+28:3-28:7 name save: () => unknown
+29:10-29:15 member store: Store  <- member@29:5 class.field@1:1
+29:10-29:15 receiver store: Circle
+29:16-29:19 receiver put: Store  <- member@29:5 class.field@1:1
+29:25-29:29 member name: string  <- member@29:20 class.field@5:10
+29:25-29:29 receiver name: Circle
+30:10-30:15 member cache: Store  <- member@30:5 member.write@18:5
+30:10-30:15 receiver cache: Circle
+30:16-30:19 receiver put: Store  <- member@30:5 member.write@18:5
+30:25-30:29 member name: string  <- member@30:20 class.field@5:10
+30:25-30:29 receiver name: Circle
+33:10-33:14 name unit: () => Circle
+33:10-33:14 def unit: Circle  <- return@34:5 new@34:12
+34:16-34:22 name Circle: typeof Circle
+44:16-44:21 name build: (number, Circle, unknown, string) => Promise<Circle>  <- function@44:16
+44:16-44:21 def build: Promise<Circle>
+44:22-44:23 name n: number  <- parameter@44:22
+44:25-44:31 name around: Circle  <- parameter@44:25
+44:39-44:44 name label: string  <- default@44:47
+45:9-45:10 name c: Circle  <- binding@45:9 result@24:3
+45:9-45:10 def c: Circle  <- binding@45:9 result@24:3
+45:9-45:10 declared c: Circle  <- binding@45:9 result@24:3
+45:13-45:19 name around: Circle  <- parameter@44:25
+45:20-45:26 member scaled: (number) => Circle  <- member@45:13 class.method@24:3
+45:20-45:26 receiver scaled: Circle  <- parameter@44:25
+46:10-46:11 name c: Circle  <- binding@45:9 result@24:3
+49:7-49:12 name later: (unknown) => unknown  <- function@49:15
+50:7-50:8 name u: Circle  <- binding@50:7 call@50:11 new@34:12
+50:7-50:8 def u: Circle  <- binding@50:7 call@50:11 new@34:12
+50:7-50:8 declared u: Circle  <- binding@50:7 call@50:11 new@34:12
+50:11-50:17 name Circle: typeof Circle
+50:18-50:22 member unit: () => Circle  <- member@50:11 class.method@33:10
+50:18-50:22 receiver unit: typeof Circle
+51:1-51:2 name u: Circle  <- binding@50:7 call@50:11 new@34:12
+51:3-51:7 member save: () => unknown  <- member@51:1 class.method@28:3
+51:3-51:7 receiver save: Circle  <- binding@50:7 call@50:11 new@34:12
+54:7-54:12 name point: { nested: { ok: boolean }; x: number; y: string }  <- binding@54:7
+54:7-54:12 def point: { nested: { ok: boolean }; x: number; y: string }  <- binding@54:7
+54:7-54:12 declared point: { nested: { ok: boolean }; x: number; y: string }  <- binding@54:7
+54:17-54:18 member x: number
+54:23-54:24 member y: string
+54:33-54:39 member nested: { ok: boolean }
+54:43-54:45 member ok: boolean
+55:7-55:11 name flag: boolean  <- binding@55:7 member@55:14
+55:7-55:11 def flag: boolean  <- binding@55:7 member@55:14
+55:7-55:11 declared flag: boolean  <- binding@55:7 member@55:14
+55:14-55:19 name point: { nested: { ok: boolean }; x: number; y: string }  <- binding@54:7
+55:20-55:26 member nested: { ok: boolean }  <- member@55:14
+55:20-55:26 receiver nested: { nested: { ok: boolean }; x: number; y: string }  <- binding@54:7
+55:27-55:29 member ok: boolean  <- member@55:14
+55:27-55:29 receiver ok: { ok: boolean }  <- member@55:14
+56:7-56:11 name list: Circle[]  <- binding@56:7
+56:7-56:11 def list: Circle[]  <- binding@56:7
+56:7-56:11 declared list: Circle[]  <- binding@56:7
+56:19-56:25 name Circle: typeof Circle
+56:34-56:40 name Circle: typeof Circle
+57:7-57:12 name first: Circle  <- binding@57:7 index@57:15 new@56:15
+57:7-57:12 def first: Circle  <- binding@57:7 index@57:15 new@56:15
+57:7-57:12 declared first: Circle  <- binding@57:7 index@57:15 new@56:15
+57:15-57:19 name list: Circle[]  <- binding@56:7
+59:5-59:10 name maybe: Circle  <- annotation@59:5
+59:5-59:10 def maybe: Circle  <- annotation@59:5
+60:1-60:6 name maybe: Circle  <- annotation@59:5
+60:8-60:12 member area: () => number  <- member@60:1 class.method@6:3
+60:8-60:12 receiver area: Circle  <- annotation@59:5
+61:16-61:19 name run: () => Promise<unknown>  <- function@61:16
+61:16-61:19 def run: Promise<unknown>
+62:9-62:15 name circle: Circle  <- binding@62:9 result@44:1
+62:9-62:15 def circle: Circle  <- binding@62:9 result@44:1
+62:9-62:15 declared circle: Circle  <- binding@62:9 result@44:1
+62:24-62:29 name build: (number, Circle, unknown, string) => Promise<Circle>  <- function@44:16
+62:33-62:34 name u: Circle  <- binding@50:7 call@50:11 new@34:12
+63:3-63:9 name circle: Circle  <- binding@62:9 result@44:1
+63:10-63:14 member area: () => number  <- member@63:3 class.method@6:3
+63:10-63:14 receiver area: Circle  <- binding@62:9 result@44:1
+65:18-65:24 name Circle: typeof Circle
+error mismatch new@65:14

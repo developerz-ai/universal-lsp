@@ -22,7 +22,9 @@
 #include "engine/watch/watcher.hpp"
 #include "engine/workspace/config.hpp"
 #include "engine/workspace/file_table.hpp"
+#include "engine/workspace/git_index.hpp"
 #include "engine/workspace/gitignore.hpp"
+#include "engine/workspace/left_out.hpp"
 #include "engine/workspace/settle.hpp"
 #include "engine/workspace/walker.hpp"
 #include "engine/workspace/worktree.hpp"
@@ -131,6 +133,12 @@ public:
         return skipped_;
     }
 
+    /// What ulsp left out by its own judgement, as of the last walk or event. The same
+    /// while `left_out_version` is.
+    LeftOutReport left_out(const IsSource& is_source) const;
+
+    std::uint64_t left_out_version() const noexcept { return left_out_version_; }
+
     Epoch epoch() const noexcept { return log_.current(); }
 
     core::FileGenerations& generations() noexcept { return generations_; }
@@ -141,7 +149,17 @@ private:
     void feed(const watch::WatchEvent& event);
     void commit(const watch::Batch& batch);
     void rebuild_ignores();
-    void walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan);
+    /// Reads `.git/index` if it is another file than the one read last. What it tracked
+    /// before; nullopt when it was not read, or could not be.
+    std::optional<TrackedFiles> refresh_tracked();
+    /// Walks again when git tracks other files than it did and that decides differently.
+    void follow_git_index();
+    bool decides_otherwise(const TrackedFiles& before) const;
+    void note_left_out(std::string entry);
+    /// Drops what was left out at `path` and below it.
+    void forget_left_out(std::string_view path);
+    void walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan,
+                   bool tracked_only = false);
     void check_path(const std::string& path, Scan& scan);
     void skip(const std::string& path, SkippedFile file, Scan& scan);
     /// Drops the skip records at `path` and below `path + "/"`; of those below a
@@ -166,6 +184,13 @@ private:
     Config config_;
     std::unique_ptr<IgnoreTree> ignores_;
     const IgnoreLayer* above_root_ = nullptr; // base sources + ancestors' .gitignore
+    TrackedFiles tracked_;
+    std::optional<FileStat> tracked_stat_; // of the index read last; none: no such file
+    bool tracked_read_ = false;
+    std::string git_problem_; // why it could not be read
+    /// Workspace-relative, a directory with its '/'.
+    std::set<std::string, std::less<>> left_out_;
+    std::uint64_t left_out_version_ = 0;
     FileTable table_;
     watch::Debouncer debouncer_;
     EpochLog log_;

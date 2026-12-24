@@ -1,17 +1,18 @@
 // The session's workspace folders (multi-root from day one, spec §11), each
-// leased from the connection's session (ADR 0015): the same WorkspaceHost the
+// leased from the process's registry (ADR 0015): the same WorkspaceHost the
 // MCP tools and every other session naming that root use. Adding a folder
 // starts its load — from the cache, or indexed in the background when nobody
 // ran `ulsp init` — kept fresh by the host's watcher (out-of-editor writes are
 // the default case), and read here through published snapshots. The first
 // load is never waited for: a request answers from the open documents alone
 // meanwhile. A folder evicted later (idle, or over the memory budget) reloads
-// from its cache for the next request, which waits for it.
+// from its cache for the next request, which waits for it. One that failed to open or
+// to load is tried again by the next request: what was wrong may be fixed.
 #ifndef ULSP_ENGINE_SRC_LSP_FOLDERS_HPP
 #define ULSP_ENGINE_SRC_LSP_FOLDERS_HPP
 
 #include "engine/lsp/server.hpp"
-#include "engine/session/session.hpp"
+#include "engine/session/workspace_registry.hpp"
 #include "engine/workspace/config.hpp"
 
 #include <filesystem>
@@ -29,9 +30,10 @@ namespace ulsp::lsp::detail {
 struct Folder {
     std::string uri;
     std::filesystem::path root; // canonical
-    /// Null when the folder could not be opened; `problem` says why. Leased
-    /// by the session, which outlives the backend.
+    /// Null when the folder could not be opened; `problem` says why.
     session::WorkspaceHost* host = nullptr;
+    /// What keeps `host`: until the folder is removed and no request uses it any more.
+    session::Lease lease;
     std::string problem;
     /// As of when the folder was added, like the index's own.
     workspace::Config config;
@@ -59,10 +61,13 @@ using FolderPtr = std::shared_ptr<const Folder>;
 
 class Folders {
 public:
-    explicit Folders(session::Session& workspaces) : workspaces_(workspaces) {}
+    explicit Folders(session::WorkspaceRegistry& workspaces) : workspaces_(workspaces) {}
 
     void add(const WorkspaceFolder& folder);
     void remove(std::string_view uri);
+
+    /// Opens again the folders that could not be opened.
+    void retry_failed();
 
     struct Hit {
         FolderPtr folder;
@@ -75,7 +80,9 @@ public:
     std::vector<FolderPtr> all() const;
 
 private:
-    session::Session& workspaces_;
+    FolderPtr open(const std::string& uri) const;
+
+    session::WorkspaceRegistry& workspaces_;
     mutable std::mutex mutex_;
     std::vector<FolderPtr> folders_;
 };

@@ -1,7 +1,5 @@
 #include "analysis/parse/leading_runs.hpp"
 
-#include "analysis/parse/children.hpp"
-#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/error.hpp"
 #include "query_scanner.hpp"
@@ -201,35 +199,16 @@ LiftedQuery lift_leading_runs(std::string_view query, const TSLanguage* language
     return out;
 }
 
-void LeadingRunIndex::read_children(TSNode parent) {
-    const auto begin = static_cast<std::uint32_t>(nodes_.size());
-    for (const TSNode child : named_children(parent)) {
-        places_.emplace(key(child), Place{begin, static_cast<std::uint32_t>(nodes_.size())});
-        nodes_.push_back(child);
-    }
-}
-
 std::span<const TSNode> LeadingRunIndex::before(TSNode node, std::string_view type) {
     if (ts_node_eq(node, root_)) {
         return {}; // its siblings are outside what the query runs on
     }
-    const TSNode parent = parent_of(node);
-    if (ts_node_is_null(parent)) {
-        return {};
-    }
-    if (parents_read_.insert(key(parent)).second) {
-        read_children(parent);
-    }
-    const auto found = places_.find(key(node));
-    if (found == places_.end()) {
-        return {}; // an anonymous node: no named sibling run stands before it
-    }
-    const auto [begin, at] = found->second;
-    auto first = at;
-    while (first > begin && std::string_view(ts_node_type(nodes_[first - 1])) == type) {
+    const auto all = siblings_.before(node);
+    auto first = all.size();
+    while (first > 0 && std::string_view(ts_node_type(all[first - 1])) == type) {
         --first;
     }
-    return {nodes_.data() + first, at - first};
+    return all.subspan(first);
 }
 
 void LeadingRunIndex::put(std::uint32_t capture, std::string_view type,

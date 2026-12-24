@@ -7,12 +7,16 @@ src/shop/App.java:App.run -calls[resolved]-> src/shop/Repo.java:Repo.find
 src/shop/App.java:App.run -calls[resolved]-> src/shop/Store.java:Store.get
 src/shop/App.java:App.run -calls_candidate[heuristic of 2]-> src/shop/Cache.java:Cache.put
 src/shop/App.java:App.run -calls_candidate[heuristic of 2]-> src/shop/Store.java:Store.put
+src/shop/App.java:App.run -reads[resolved]-> src/shop/App.java:App.repo
+src/shop/App.java:App.run -references[resolved]-> src/shop/Repo.java:Repo
 src/shop/App.java:App.run -references[resolved]-> src/shop/Store.java:Store
 src/shop/Repo.java:Repo.cache -instantiates[resolved]-> src/shop/Cache.java:Cache
 src/shop/Repo.java:Repo.cache -references[resolved]-> src/shop/Cache.java:Cache
+src/shop/Repo.java:Repo.cached -reads[resolved]-> src/shop/Repo.java:Repo.cache
 src/shop/Repo.java:Repo.cached -references[resolved]-> src/shop/Cache.java:Cache
 src/shop/Repo.java:Repo.create -instantiates[resolved]-> src/shop/Repo.java:Repo
 src/shop/Repo.java:Repo.create -references[resolved]-> src/shop/Repo.java:Repo
+src/shop/Repo.java:Repo.find -reads[resolved]-> src/shop/Repo.java:Repo.store
 src/shop/Repo.java:Repo.find -references[resolved]-> src/shop/Store.java:Store
 src/shop/Repo.java:Repo.store -instantiates[resolved]-> src/shop/Store.java:Store
 src/shop/Repo.java:Repo.store -references[resolved]-> src/shop/Store.java:Store

@@ -1,8 +1,9 @@
-impact of 1 changed symbols (depth 3): 3 dependents in 4 files, 1 tests
+impact of 1 changed symbol (depth 3): 3 dependents in 4 files, 1 test
   changed  function   parseConfig                  src/config.ts:2  #ca17fc
   1 calls                  function   main                         src/main.ts:4  #3fd5ab
   1 calls                  file       test/config.test.ts
   2 calls                  function   restart                      src/log.ts:7  #8707a4
+risk: medium (fan-in 2, public API yes, tests 1)
 files:
   src/config.ts
   src/log.ts

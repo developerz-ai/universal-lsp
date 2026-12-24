@@ -6,21 +6,15 @@
 
 #include <string>
 #include <utility>
-#include <variant>
 
 namespace ulsp::analysis::parse {
 
 LanguageSpec language_spec(const plugin::Plugin& plugin, const plugin::LanguageSpec& language,
                            PluginCallbacks callbacks) {
-    const auto* named = std::get_if<plugin::OfficialGrammar>(&plugin.manifest.grammar);
-    if (named == nullptr) {
-        plugin::open_community_grammar(std::get<plugin::CommunityGrammar>(plugin.manifest.grammar),
-                                       plugin.origin);
-    }
-    const Grammar* grammar = find_grammar(named->id);
+    const Grammar* grammar = find_grammar(plugin.manifest.grammar);
     if (grammar == nullptr) {
         throw core::PluginError("parse::language_spec",
-                                plugin.origin + ": grammar '" + named->id +
+                                plugin.origin + ": grammar '" + plugin.manifest.grammar +
                                     "' is no grammar of this binary",
                                 "load the plugin with LoadOptions::official_grammars set");
     }
@@ -48,6 +42,15 @@ LanguageSpec language_spec(const plugin::Plugin& plugin, const plugin::LanguageS
             types::from_plugin(*plugin.rules.types), grammar->language);
     }
     return out;
+}
+
+void check_queries(const plugin::Plugin& plugin) {
+    for (const plugin::LanguageSpec& language : plugin.manifest.languages) {
+        std::vector<LanguageSpec> one;
+        one.push_back(language_spec(plugin, language, {}));
+        const LanguageRegistry alone(std::move(one));
+        (void)alone.find(language.id)->queries();
+    }
 }
 
 std::shared_ptr<const LanguageRegistry> with_plugins(const LanguageRegistry& base,

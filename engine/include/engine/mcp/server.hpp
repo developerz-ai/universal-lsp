@@ -4,14 +4,16 @@
 //
 // A tool answers text (ADR 0012: text with `path:line`, not JSON). A tool that
 // fails — a thrown `core::Error`, including bad arguments — answers
-// `isError: true` with the error's cause and fix, so the agent can correct
+// `isError: true` in the frame `error_text` writes, so the agent can correct
 // itself; only an unknown tool name is a JSON-RPC error (MCP 2025-11-25, tools).
 #ifndef ULSP_ENGINE_MCP_SERVER_HPP
 #define ULSP_ENGINE_MCP_SERVER_HPP
 
+#include "engine/mcp/tool_args.hpp"
 #include "engine/rpc/dispatcher.hpp"
 #include "engine/rpc/json.hpp"
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
@@ -32,17 +34,23 @@ struct ToolResult {
     bool is_error = false;
 };
 
-/// Runs on an interactive worker. `context.stop()` fires on cancellation;
-/// `context.progress()` reports to a client that asked for it.
-using ToolHandler =
-    std::function<ToolResult(const rpc::JsonValue& arguments, rpc::RequestContext& context)>;
+/// A failed call, in the frame every answer has: `status: error`, the problem as the
+/// summary, then `cause:`, `fix:` and `retry:` (after `retry` when waiting is the fix),
+/// and how to report it when it is a bug of ours.
+std::string error_text(const core::Error& error,
+                       std::optional<std::chrono::seconds> retry = std::nullopt);
+
+/// Runs on an interactive worker, `args` already checked against the tool's
+/// declaration. `context.stop()` fires on cancellation; `context.progress()` reports to
+/// a client that asked for it.
+using ToolHandler = std::function<ToolResult(const ToolArgs& args, rpc::RequestContext& context)>;
 
 struct ToolSpec {
     /// 1-128 of [A-Za-z0-9_.-] (MCP 2025-11-25). Public contract: ADR 0012.
     std::string name;
     std::string description;
-    /// JSON Schema of `arguments`, as JSON text; its "type" must be "object".
-    std::string input_schema;
+    /// What it takes, and nothing else: its input schema (tool_args.hpp).
+    Arguments arguments;
     bool read_only = true;
     bool destructive = false;
     ToolHandler handler;
@@ -54,17 +62,13 @@ struct ToolSpec {
 /// The tool set, fixed before serving (`tools.listChanged` is false).
 class ToolRegistry {
 public:
-    /// Validates name, uniqueness and schema; throws `InvariantError` — a bad
+    /// Validates name, uniqueness and arguments; throws `InvariantError` — a bad
     /// tool definition is a bug in this repo, never client input.
     void add(ToolSpec spec);
 
     struct Entry {
         ToolSpec spec;
-        rpc::JsonDoc schema;
         std::optional<rpc::JsonDoc> meta;
-        /// The schema's `properties` when it says `"additionalProperties":false`:
-        /// every call is checked against it before the handler runs.
-        std::optional<std::vector<std::string>> closed_properties;
     };
 
     const Entry* find(std::string_view name) const noexcept;

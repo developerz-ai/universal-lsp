@@ -26,10 +26,10 @@ L51 func testAddsALine
 language swift
 def interface Pricer @4:1-6:2 name@4:10-4:16 sig="protocol Pricer"
   def method Pricer.price @5:5-5:38 name@5:10-5:15 type=Int sig="func price(_ order: Order) -> Int"
-def type Status @8:1-11:2 name@8:6-8:12 sig="enum Status"
-  def constant Status.open @9:5-9:14 name@9:10-9:14 sig="case open"
-  def constant Status.paid @10:5-10:14 name@10:10-10:14 sig="case paid"
-def type Line @13:1-16:2 name@13:8-13:12 sig="struct Line"
+def enum Status @8:1-11:2 name@8:6-8:12 sig="enum Status"
+  def enum_member Status.open @9:5-9:14 name@9:10-9:14 sig="case open"
+  def enum_member Status.paid @10:5-10:14 name@10:10-10:14 sig="case paid"
+def struct Line @13:1-16:2 name@13:8-13:12 sig="struct Line"
   def field Line.sku @14:5-14:20 name@14:9-14:12 type=String sig="let sku: String"
   def field Line.quantity @15:5-15:22 name@15:9-15:17 type=Int sig="let quantity: Int"
 def class Order @18:1-34:2 name@18:7-18:12 sig="class Order"
@@ -40,7 +40,7 @@ def class Order @18:1-34:2 name@18:7-18:12 sig="class Order"
   def method Order.add @27:5-29:6 name@27:10-27:13 sig="func add(_ line: Line)"
   def method Order.region @31:5-33:6 name@31:17-31:23 mods=static type=String sig="static func region() -> String"
 def field Order.isEmpty @37:5-37:40 name@37:9-37:16 type=Bool sig="var isEmpty: Bool { lines.isEmpty }"
-def type FlatPricer @40:1-44:2 name@40:8-40:18 sig="struct FlatPricer: Pricer"
+def struct FlatPricer @40:1-44:2 name@40:8-40:18 sig="struct FlatPricer: Pricer"
   def method FlatPricer.price @41:5-43:6 name@41:10-41:15 type=Int sig="func price(_ order: Order) -> Int"
 def function total @46:1-48:2 name@46:6-46:11 type=Int sig="func total(_ pricer: Pricer, _ order: Order) -> Int"
 def class OrderTests @50:1-56:2 name@50:13-50:23 mods=final sig="final class OrderTests: XCTestCase"
@@ -52,19 +52,24 @@ ref type Int @15:19-15:22 in=Line.quantity
 ref type String @19:19-19:25 in=Order.customer
 ref type Line @20:25-20:29 in=Order.lines
 ref type Status @21:17-21:23 in=Order.status
+ref read open @21:27-21:31 in=Order.status recv=?case
 ref type String @23:20-23:26 in=Order.init
 ref write customer @24:14-24:22 in=Order.init recv=self
 ref type Line @27:22-27:26 in=Order.add
+ref read lines @28:9-28:14 in=Order.add
 ref call append @28:15-28:21 in=Order.add recv=lines rtype=Array
 ref type String @31:29-31:35 in=Order.region
+ref read ProcessInfo @32:16-32:27 in=Order.region
 ref read processInfo @32:28-32:39 in=Order.region recv=ProcessInfo
 ref read environment @32:40-32:51 in=Order.region recv=ProcessInfo.processInfo rpath=ProcessInfo . processInfo
 ref type Order @36:11-36:16
 ref type Bool @37:18-37:22 in=Order.isEmpty
+ref read lines @37:25-37:30 in=Order.isEmpty
 ref read isEmpty @37:31-37:38 in=Order.isEmpty recv=lines
 ref inherit Pricer @40:20-40:26 in=FlatPricer
 ref type Order @41:25-41:30 in=FlatPricer.price
 ref type Int @41:35-41:38 in=FlatPricer.price
+ref read Order @42:16-42:21 in=FlatPricer.price
 ref call region @42:22-42:28 in=FlatPricer.price recv=Order
 ref type Pricer @46:22-46:28 in=total
 ref type Order @46:39-46:44 in=total
@@ -100,10 +105,13 @@ Orders.swift -references[resolved]-> Orders.swift:Order
 Orders.swift:FlatPricer -extends[resolved]-> Orders.swift:Pricer
 Orders.swift:FlatPricer.price -calls[resolved]-> Orders.swift:Order.region
 Orders.swift:FlatPricer.price -references[resolved]-> Orders.swift:Order
+Orders.swift:Order.add -reads[resolved]-> Orders.swift:Order.lines
 Orders.swift:Order.add -references[resolved]-> Orders.swift:Line
 Orders.swift:Order.init -writes[resolved]-> Orders.swift:Order.customer
+Orders.swift:Order.isEmpty -reads[resolved]-> Orders.swift:Order.lines
 Orders.swift:Order.isEmpty -reads_candidate[heuristic of 1]-> Orders.swift:Order.isEmpty
 Orders.swift:Order.lines -references[resolved]-> Orders.swift:Line
+Orders.swift:Order.status -reads_candidate[heuristic of 1]-> Orders.swift:Status.open
 Orders.swift:Order.status -references[resolved]-> Orders.swift:Status
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:FlatPricer
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:Line

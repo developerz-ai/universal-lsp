@@ -3,7 +3,11 @@
  * directory is never allowlisted, so a second spawn site cannot hide beside the
  * first.
  *
- * The one entry is the shim's daemon spawn (ADR 0013): it starts this same
- * binary as `<self> daemon run`, never another tool.
+ * Both start ulsp itself, never another tool: the shim its daemon, as `<self> daemon run`
+ * (ADR 0013), and `ulsp update` the verified binary it is about to install, once, as
+ * `--version` (ADR 0016). Nothing that serves reaches the second.
  */
-export const ALLOWLIST: string[] = ['engine/src/daemon/spawn.cpp'];
+export const ALLOWLIST: string[] = [
+  'engine/src/daemon/spawn.cpp',
+  'engine/src/update/start_check.cpp',
+];

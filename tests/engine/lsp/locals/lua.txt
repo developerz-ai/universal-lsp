@@ -1,0 +1,27 @@
+local log = require("log")
+local M = {}
+
+function M.sum(‹p›items, ‹q›start, ...)
+  local ‹t›total = ‹q›start or 0
+  for ‹i›index, ‹v›item in ipairs(‹p›items) do
+    ‹t›total = ‹t›total + ‹v›item.total * ‹i›index
+  end
+  for ‹k›i = 1, 3 do
+    ‹t›total = ‹t›total + ‹k›i
+  end
+  local ‹f›add = function(‹n›n) return ‹n›n + ‹t›total end
+  ‹f›add(M.total)
+  local ‹s›total = ‹t›total + 1
+  log.info(‹s›total)
+  do
+    local ‹o›total <const> = ‹s›total * 2
+    log.info(‹o›total)
+  end
+  local ‹a›first, ‹b›second = ‹p›items[1], ‹p›items[2]
+  local ‹l›record = { total = ‹s›total, [‹a›first] = ‹b›second }
+  while ‹s›total < 10 do ‹s›total = ‹s›total + 1 end
+  repeat local ‹d›done = true until ‹d›done
+  return ‹l›record.total, ‹l›record:total(‹s›total)
+end
+
+return M

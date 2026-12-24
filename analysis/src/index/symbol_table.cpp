@@ -1,46 +1,34 @@
 #include "analysis/index/symbol_table.hpp"
 
+#include "analysis/index/vendored.hpp"
 #include "engine/core/error.hpp"
 
 #include <algorithm>
 #include <array>
+#include <functional>
+#include <map>
+#include <utility>
 
 namespace ulsp::analysis::index {
-namespace {
-
-// The first sentence-ish of a doc comment, comment markers stripped: enough
-// for BM25 to match "parses the config" without indexing whole essays.
-std::string doc_head_of(std::string_view doc) {
-    constexpr std::size_t kMax = 160;
-    std::string out;
-    bool space = false;
-    for (const char c : doc.substr(0, std::min(doc.size(), kMax * 2))) {
-        if (c == '/' || c == '*' || c == '#' || c == '"' || c == '\'' || c == '-' || c == '!') {
-            space = true;
-            continue;
+std::string_view vendored_directory(std::string_view path) {
+    // Names workspace::Config::verdict judges by: indexed because git tracks what is in
+    // them, or because a config asked, they still rank below the rest.
+    constexpr std::array<std::string_view, 14> names{
+        "third_party", "vendor",   "node_modules", "generated", "__generated__", "dist",
+        "build",       "external", "extern",       "deps",      ".yarn",         "bower_components",
+        "Pods",        "Carthage"};
+    for (std::size_t at = 0; at < path.size();) {
+        const auto slash = path.find('/', at);
+        if (slash == std::string_view::npos) {
+            break; // the file itself
         }
-        if (c == ' ' || c == '\n' || c == '\t' || c == '\r') {
-            space = true;
-            continue;
+        if (std::ranges::find(names, path.substr(at, slash - at)) != names.end()) {
+            return path.substr(at, path.rfind('/') - at);
         }
-        if (space && !out.empty()) {
-            out += ' ';
-        }
-        space = false;
-        out += c;
-        if (out.size() >= kMax) {
-            break;
-        }
+        at = slash + 1;
     }
-    return out;
+    return {};
 }
-
-std::string_view slice(std::string_view text, extract::Span s) {
-    return s.empty() || s.end > text.size() ? std::string_view{}
-                                            : text.substr(s.begin, s.end - s.begin);
-}
-
-} // namespace
 
 std::uint8_t path_flags(std::string_view path) {
     std::uint8_t out = 0;
@@ -61,15 +49,8 @@ std::uint8_t path_flags(std::string_view path) {
     if (base.starts_with("test_")) {
         out |= symbol_flags::test;
     }
-    // The trees workspace::default_excludes skips as vendored: re-included by
-    // config, they still rank below the code the user wrote.
-    for (const std::string_view seg :
-         {"/third_party/", "/vendor/", "/node_modules/", "/generated/", "/__generated__/", "/dist/",
-          "/build/", "/external/", "/extern/", "/deps/", "/.yarn/", "/bower_components/", "/Pods/",
-          "/Carthage/"}) {
-        if (p.find(seg) != std::string::npos) {
-            out |= symbol_flags::vendored;
-        }
+    if (!vendored_directory(path).empty()) {
+        out |= symbol_flags::vendored;
     }
     for (const std::string_view mark : {".generated.", ".pb.", ".min.", "_pb2."}) {
         if (base.find(mark) != std::string::npos) {
@@ -79,17 +60,56 @@ std::uint8_t path_flags(std::string_view path) {
     return out;
 }
 
+namespace {
+
+/// The docs of files whose text was at hand.
+class ReadDocs final : public DocHeads {
+public:
+    ReadDocs() = default;
+
+    explicit ReadDocs(std::map<std::string, std::vector<std::string>, std::less<>> docs)
+        : docs_(std::move(docs)) {}
+
+    std::vector<std::string> doc_heads(std::string_view path) const override {
+        const auto it = docs_.find(path);
+        return it == docs_.end() ? std::vector<std::string>{} : it->second;
+    }
+
+    /// These, and `path`'s are `docs`.
+    std::shared_ptr<const DocHeads> with(std::string_view path,
+                                         std::vector<std::string> docs) const {
+        auto all = docs_;
+        all.insert_or_assign(std::string(path), std::move(docs));
+        return std::make_shared<const ReadDocs>(std::move(all));
+    }
+
+private:
+    std::map<std::string, std::vector<std::string>, std::less<>> docs_;
+};
+
+} // namespace
+
 SymbolTable::SymbolTable() : strings_(std::make_shared<core::StringStore>()) {}
 
 void SymbolTable::add_file(std::string_view path, const extract::FileFacts& facts,
-                           std::string_view text, std::span<const std::uint64_t> nodes) {
-    if (!nodes.empty() && nodes.size() != facts.defs.size()) {
-        throw core::InvariantError("index::SymbolTable::add_file",
-                                   std::to_string(nodes.size()) + " node ids for " +
-                                       std::to_string(facts.defs.size()) + " definitions in '" +
-                                       std::string(path) + "'",
-                                   "pass one node per definition, or none");
+                           std::string_view text) {
+    add_file(path, facts);
+    auto docs = doc_heads_of(facts, text);
+    if (docs_ == nullptr && docs.empty()) {
+        return;
     }
+    const auto* read = dynamic_cast<const ReadDocs*>(docs_.get());
+    if (docs_ != nullptr && read == nullptr) {
+        throw core::InvariantError("index::SymbolTable::add_file",
+                                   "'" + std::string(path) + "' has a text, and the docs of " +
+                                       "this table are asked of whoever set_docs() named",
+                                   "give all files their text, or none");
+    }
+    docs_ = read == nullptr ? ReadDocs().with(path, std::move(docs))
+                            : read->with(path, std::move(docs));
+}
+
+void SymbolTable::add_file(std::string_view path, const extract::FileFacts& facts) {
     remove_file(path);
     auto& strings = *strings_;
     const auto path_sid = strings.intern(path);
@@ -113,14 +133,15 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
         start_line.push_back(d.range[i].start_line);
         end_line.push_back(d.range[i].end_line);
         parent.push_back(d.parent[i] == extract::kNone ? kNoRow : first + d.parent[i]);
-        node_id.push_back(nodes.empty() ? 0 : nodes[i]);
-        doc_sid.push_back(strings.intern(doc_head_of(slice(text, d.doc[i]))));
         pr_score.push_back(0.0F);
         const bool exported = (d.modifiers[i] & extract::modifier::exported) != 0 ||
                               d.visibility[i] == extract::Visibility::public_ ||
                               d.visibility[i] == extract::Visibility::package;
         flags.push_back(
             static_cast<std::uint8_t>(base_flags | (exported ? symbol_flags::exported : 0)));
+        const auto key =
+            extract::SymbolKey::make(path, facts.str(d.qualified_name[i]), d.kind[i], d.ordinal[i]);
+        key_prefix.push_back(static_cast<std::uint32_t>(key.hash().high >> 32U));
     }
     by_file_[strings.str(path_sid)] = {first, static_cast<Row>(d.size())};
     live_ += d.size();
@@ -137,15 +158,6 @@ void SymbolTable::remove_file(std::string_view path) {
     }
     live_ -= count;
     by_file_.erase(it);
-}
-
-void SymbolTable::set_text_digest(Row r, std::string_view doc_head) {
-    if (r >= size()) {
-        throw core::InvariantError("index::SymbolTable::set_text_digest",
-                                   "row " + std::to_string(r) + " of " + std::to_string(size()),
-                                   "digest only rows add_file created");
-    }
-    doc_sid.set(r, strings_->intern(doc_head));
 }
 
 extract::SymbolKey SymbolTable::key(Row r) const {
@@ -171,6 +183,26 @@ extract::SymbolKey SymbolTable::key(Row r) const {
     return extract::SymbolKey::make(path(r), qualified_name(r), *def, ordinal);
 }
 
+std::string_view DocReader::of(Row r) {
+    if (const auto path = table_.path(r); path != path_) {
+        path_ = path;
+        const auto it = table_.by_file_.find(path);
+        const auto rows = it == table_.by_file_.end() ? SymbolTable::Span{} : it->second;
+        first_ = rows.first;
+        docs_ = rows.count == 0 || table_.docs_ == nullptr ? std::vector<std::string>{}
+                                                           : table_.docs_->doc_heads(path);
+        if (!docs_.empty() && docs_.size() != rows.count) {
+            throw core::InvariantError("index::DocReader",
+                                       std::to_string(docs_.size()) + " docs for the " +
+                                           std::to_string(rows.count) + " definitions of '" +
+                                           std::string(path) + "'",
+                                       "give a file the docs of the facts its rows are from");
+        }
+    }
+    return r >= first_ && r - first_ < docs_.size() ? std::string_view(docs_[r - first_])
+                                                    : std::string_view{};
+}
+
 RowRange SymbolTable::rows_of(std::string_view path) const {
     const auto it = by_file_.find(path);
     return it == by_file_.end() ? RowRange{}
@@ -191,10 +223,10 @@ std::vector<SymbolTable::FileRows> SymbolTable::file_rows() const {
 void SymbolTable::restore(std::shared_ptr<core::StringStore> strings,
                           std::vector<std::string> languages, std::span<const FileRows> files) {
     const auto rows = size();
-    const std::array sizes{qname_sid.size(),  kind.size(),     lang.size(),       file.size(),
-                           start_byte.size(), end_byte.size(), start_line.size(), end_line.size(),
-                           parent.size(),     node_id.size(),  doc_sid.size(),    pr_score.size(),
-                           flags.size()};
+    const std::array sizes{qname_sid.size(),  kind.size(),       lang.size(),
+                           file.size(),       start_byte.size(), end_byte.size(),
+                           start_line.size(), end_line.size(),   parent.size(),
+                           pr_score.size(),   flags.size(),      key_prefix.size()};
     for (const auto n : sizes) {
         if (n != rows) {
             throw core::InvariantError("index::SymbolTable::restore",

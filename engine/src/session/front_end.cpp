@@ -1,5 +1,6 @@
 #include "engine/session/front_end.hpp"
 
+#include "engine/core/path_encoding.hpp"
 #include "engine/lsp/index_backend.hpp"
 #include "engine/lsp/server.hpp"
 #include "engine/lsp/uri.hpp"
@@ -53,14 +54,14 @@ public:
                 mcp::code_tools(session_, clock, mcp::CodeToolsOptions{context_.answer_deadline}));
             return;
         case rpc::Protocol::lsp: {
-            // One queue for the session, taken at its first message after
-            // `initialize`: a document's messages are ordered within one queue
-            // only, so the key must never change under them.
+            // One queue for the session, taken when it is first needed, once
+            // `initialize` named the folders: a document's messages are ordered
+            // within one queue only, so the key must never change under them.
             dispatcher.set_queue_key(
                 [this, queue = std::optional<std::string>()](
                     std::string_view /*method*/, const rpc::JsonValue& /*params*/) mutable {
                     if (!queue) {
-                        queue = queue_of(first_folder(*lsp_, context_.cwd));
+                        queue = queue_of(first_folder(*lsp_, session_.cwd()));
                     }
                     return *queue;
                 });
@@ -99,7 +100,7 @@ std::string queue_of(const fs::path& root) {
             key /= part;
         }
     }
-    return key.generic_string();
+    return core::path_to_utf8(key);
 }
 
 std::unique_ptr<runner::FrontEnd> make_front_end(rpc::Dispatcher& dispatcher,

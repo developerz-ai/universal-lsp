@@ -20,11 +20,11 @@
 ; Re-exports (`export * from`, `export { a, b as c } from`, `export * as ns from`):
 ; the names a barrel file exports from another module. No names: all of them.
 (export_statement source: (string) @import.source) @import.reexport
+; Without a source, `export { a, b as c }`: names of the module's own (exported_aliases).
 (export_statement
   (export_clause [
     (export_specifier alias: (_) @import.name)
-    (export_specifier name: (_) @import.name !alias)])
-  source: (_)) @import.reexport
+    (export_specifier name: (_) @import.name !alias)])) @import.reexport
 (export_statement (namespace_export (_) @import.name) source: (_)) @import.reexport
 ; `const`, `let` and `var` alike; where each holds is import_scopes.cpp's.
 ([(lexical_declaration
@@ -43,6 +43,17 @@
 (assignment_expression left: (identifier) @name) @reference.write
 ; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
 (assignment_expression left: (identifier) @reference.local)
+; `({ count } = all)`, `({ count: n } = all)`, `[count] = all` write what there is, too.
+(assignment_expression left: (object_pattern [
+  (shorthand_property_identifier_pattern) @name @reference.write @reference.local
+  (object_assignment_pattern
+    left: (shorthand_property_identifier_pattern) @name @reference.write @reference.local)
+  (pair_pattern value: (identifier) @name @reference.write @reference.local)
+  (rest_pattern (identifier) @name @reference.write @reference.local)]))
+(assignment_expression left: (array_pattern [
+  (identifier) @name @reference.write @reference.local
+  (assignment_pattern left: (identifier) @name @reference.write @reference.local)
+  (rest_pattern (identifier) @name @reference.write @reference.local)]))
 ; A bare name that no parameter or local of a function declares.
 ([(identifier) (shorthand_property_identifier)] @name @reference.read (#is-not? local))
 
@@ -53,12 +64,12 @@
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression) (class)]) @definition.constant)
+    (parenthesized_expression)]) @definition.constant)
   (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression) (class)]) @definition.constant))])
+    (parenthesized_expression)]) @definition.constant))])
 ((program [
   (lexical_declaration "const" (variable_declarator name: (identifier) @name
     value: (call_expression function: (_) @_callee)) @definition.constant)
@@ -66,6 +77,22 @@
     value: (call_expression function: (_) @_callee)) @definition.constant))])
   (#not-eq? @_callee "require"))
 
+; `const Square = class extends Shape { ... }` declares a class.
+(program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (class)) @definition.class)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (class)) @definition.class))])
+; `module.exports = { load() {}, save: () => {} }`: the module's functions, imported by
+; name; those of any other object are methods, reached through it.
+((assignment_expression
+  left: (member_expression) @_exports
+  right: (object [
+    (method_definition name: (property_identifier) @name)
+    (pair
+      key: (property_identifier) @name
+      value: [(arrow_function) (function_expression) (generator_function)])] @definition.function))
+  (#eq? @_exports "module.exports"))
 ; `this.#run()`: a private member keeps its `#`.
 (method_definition name: (private_property_identifier) @name) @definition.method
 (call_expression function: (member_expression
@@ -165,7 +192,24 @@
     value: (call_expression function: (_) @_callee)) @definition.variable))])
   (#not-eq? @_callee "require"))
 ; `const { a, b: c, ...rest } = load()`, `const [x, ...ys] = pair` at the top
-; level: each name it binds. From `require` they are imports.
+; level: each name it binds. From `require` they are imports, `@definition.skip`. The
+; value stands after the names: no pattern goes through the names and waits for it.
+((program [
+  (lexical_declaration "const" (variable_declarator
+    name: [
+      (object_pattern [
+        (shorthand_property_identifier_pattern) @name
+        (pair_pattern value: (identifier) @name)
+        (rest_pattern (identifier) @name)])
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator
+    name: [
+      (object_pattern [
+        (shorthand_property_identifier_pattern) @name
+        (pair_pattern value: (identifier) @name)
+        (rest_pattern (identifier) @name)])
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.constant))])
+  (#has-field? @definition.constant value))
 ((program [
   (lexical_declaration (variable_declarator
     name: [
@@ -173,36 +217,42 @@
         (shorthand_property_identifier_pattern) @name
         (pair_pattern value: (identifier) @name)
         (rest_pattern (identifier) @name)])
-      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]
-    value: (_) @_value) @definition.variable)
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.variable)
   (export_statement (lexical_declaration (variable_declarator
     name: [
       (object_pattern [
         (shorthand_property_identifier_pattern) @name
         (pair_pattern value: (identifier) @name)
         (rest_pattern (identifier) @name)])
-      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]
-    value: (_) @_value) @definition.variable))])
-  (#not-match? @_value "^require\\("))
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.variable))])
+  (#has-field? @definition.variable value))
+((variable_declarator name: [(object_pattern) (array_pattern)] value: (_) @_value) @definition.skip
+  (#match? @_value "^require\\("))
 ([(lexical_declaration
    (variable_declarator
-     name: (object_pattern [
-       (shorthand_property_identifier_pattern) @import.name
-       (pair_pattern value: (identifier) @import.name)])
+     name: (object_pattern)
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . (string) @import.source))))
+       arguments: (arguments . (string) @import.source))) @import.part)
   (variable_declaration
    (variable_declarator
-     name: (object_pattern [
-       (shorthand_property_identifier_pattern) @import.name
-       (pair_pattern value: (identifier) @import.name)])
+     name: (object_pattern)
      value: (call_expression
        function: (identifier) @_req
-       arguments: (arguments . (string) @import.source))))] @import
+       arguments: (arguments . (string) @import.source))) @import.part)] @import
   (#eq? @_req "require") (#is-not? local @_req))
+(variable_declarator name: (object_pattern [
+  (shorthand_property_identifier_pattern) @import.name
+  (pair_pattern value: (identifier) @import.name)])) @import.part
 ; `import("./lazy")`: the module is loaded when the call runs.
 (call_expression function: (import) arguments: (arguments . (string) @import.source)) @import
+; `require("./till")(1)`, `app.use(require("./till"))`: used where it is loaded, it has no
+; name here. A declarator's is above; a statement of its own only runs the module.
+((call_expression
+  function: (identifier) @_req
+  arguments: (arguments . (string) @import.source)) @import
+  (#eq? @_req "require") (#is-not? local @_req)
+  (#not-has-parent? @import variable_declarator expression_statement))
 
 ; Routes. Express, Koa, Fastify, Hono: app.get("/users/:id", auth, show), on
 ; what is called an app or a router, or on what this block makes one
@@ -218,7 +268,7 @@
       (#match? @route.on "([aA]pp|[rR]outer|[rR]outes?|server|fastify)$")
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
-    . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))
+    . (comment)* . (string . (string_fragment) @route.path (#match? @route.path "^/"))
     [
       (identifier) @route.handler
       (member_expression property: (property_identifier) @route.handler)
@@ -228,28 +278,30 @@
       (array) ; `[auth, show]`: its names are the handlers (below)
     ]) @definition.route
   (#set! route.text "~app|~App|~outer|~route|~routes|~Route|~Routes|~server|~fastify .get('/ .get(\"/ .post('/ .post(\"/ .put('/ .put(\"/ .patch('/ .patch(\"/ .delete('/ .delete(\"/ .head('/ .head(\"/ .options('/ .options(\"/ .del('/ .del(\"/ .all('/ .all(\"/"))
-(_
+; A router by what makes it, whatever its name: the routes of its block after it.
+((_
   [
   (lexical_declaration (variable_declarator
-    name: (identifier) @_r
+    name: (identifier) @route.router
     value: [
       (call_expression function: [(identifier) @_f (member_expression property: (property_identifier) @_f)])
       (new_expression constructor: [(identifier) @_f (member_expression property: (property_identifier) @_f)])
     ]))
   (variable_declaration (variable_declarator
-    name: (identifier) @_r
+    name: (identifier) @route.router
     value: [
       (call_expression function: [(identifier) @_f (member_expression property: (property_identifier) @_f)])
       (new_expression constructor: [(identifier) @_f (member_expression property: (property_identifier) @_f)])
     ]))
-  ]
-  (#any-of? @_f "Router" "express" "fastify" "Fastify" "Hono" "Koa" "Elysia")
+  ]) @route.block
+  (#any-of? @_f "Router" "express" "fastify" "Fastify" "Hono" "Koa" "Elysia"))
+((_
   (expression_statement (call_expression
     function: (member_expression
       object: (identifier) @route.on
       property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
     arguments: (arguments
-      . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))
+      . (comment)* . (string . (string_fragment) @route.path (#match? @route.path "^/"))
       [
         (identifier) @route.handler
         (member_expression property: (property_identifier) @route.handler)
@@ -257,8 +309,7 @@
         (function_expression)
         (call_expression)
         (array)
-      ]) @definition.route))
-  (#eq? @_r @route.on)
+      ]) @definition.route))) @route.block
   (#set! route.text "Router|express|fastify|Fastify|Hono|Koa|Elysia ("))
 (call_expression
   function: (member_expression
@@ -266,7 +317,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))
+      arguments: (arguments . (comment)* . (string . (string_fragment) @route.path (#match? @route.path "^/"))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -284,7 +335,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))
+      arguments: (arguments . (comment)* . (string . (string_fragment) @route.path (#match? @route.path "^/"))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -302,7 +353,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))
+      arguments: (arguments . (comment)* . (string . (string_fragment) @route.path (#match? @route.path "^/"))))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -320,7 +371,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))
+      arguments: (arguments . (comment)* . (string . (string_fragment) @route.path (#match? @route.path "^/"))))))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -338,7 +389,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))))
+      arguments: (arguments . (comment)* . (string . (string_fragment) @route.path (#match? @route.path "^/"))))))))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -356,7 +407,7 @@
       function: (member_expression
         object: [(identifier) (member_expression)] @route.on
         property: (property_identifier) @_route (#eq? @_route "route"))
-      arguments: (arguments . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))))))))))))))
+      arguments: (arguments . (comment)* . (string . (string_fragment) @route.path (#match? @route.path "^/"))))))))))))))
     property: (property_identifier) @route.method (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "del" "all"))
   arguments: (arguments
     [
@@ -373,7 +424,7 @@
     object: [(identifier) (member_expression)] @route.on
     property: (property_identifier) @_use (#eq? @_use "use"))
   arguments: (arguments
-    . (comment)* . (string (string_fragment) @route.path (#match? @route.path "^/"))
+    . (comment)* . (string . (string_fragment) @route.path (#match? @route.path "^/"))
     (identifier) @route.mounts .)) @route.prefix
 ; app.get('/x', [auth, show]): Express runs an array's functions in order.
 (call_expression
@@ -401,13 +452,23 @@
   (import_require_clause (identifier) @import.name source: (string) @import.source)) @import
 ; Enum members, and the properties a constructor's parameters declare:
 ; `constructor(private readonly repo: Repo, public kind: Kind)`.
-(enum_body name: (property_identifier) @name @definition.constant)
-(enum_body (enum_assignment name: (property_identifier) @name) @definition.constant)
+(enum_body name: (property_identifier) @name @definition.enum_member)
+(enum_body (enum_assignment name: (property_identifier) @name) @definition.enum_member)
 (required_parameter (accessibility_modifier) pattern: (identifier) @name) @definition.field.member
 (required_parameter "readonly" pattern: (identifier) @name) @definition.field.member
 (optional_parameter (accessibility_modifier) pattern: (identifier) @name) @definition.field.member
 (optional_parameter "readonly" pattern: (identifier) @name) @definition.field.member
 ; What a namespace declares with a value: `export const PI = 3.14`.
+(internal_module
+  body: (statement_block [
+    (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+      (string) (template_string) (number) (true) (false) (null) (object) (array)
+      (identifier) (member_expression) (new_expression) (binary_expression)
+      (call_expression)]) @definition.constant)
+    (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+      (string) (template_string) (number) (true) (false) (null) (object) (array)
+      (identifier) (member_expression) (new_expression) (binary_expression)
+      (call_expression)]) @definition.constant))]))
 (internal_module
   body: (statement_block [
     (lexical_declaration (variable_declarator name: (identifier) @name value: [
@@ -423,15 +484,24 @@
   .
   (export_statement declaration: (abstract_class_declaration name: (_) @name) @definition.class)
   (#select-adjacent! @doc @definition.class))
-(class_heritage (extends_clause value: (identifier) @name)) @reference.inherit
+; A base another module has (`extends api.Base`) is found through the import.
+(class_heritage (extends_clause value: [
+  (identifier) @name
+  (member_expression property: (property_identifier) @name)])) @reference.inherit
 (class_heritage (implements_clause [
   (type_identifier) @name
-  (generic_type name: (type_identifier) @name)])) @reference.inherit
+  (nested_type_identifier name: (type_identifier) @name)
+  (generic_type name: [
+    (type_identifier) @name
+    (nested_type_identifier name: (type_identifier) @name)])])) @reference.inherit
 (extends_type_clause [
   (type_identifier) @name
-  (generic_type name: (type_identifier) @name)]) @reference.inherit
+  (nested_type_identifier name: (type_identifier) @name)
+  (generic_type name: [
+    (type_identifier) @name
+    (nested_type_identifier name: (type_identifier) @name)])]) @reference.inherit
 (type_alias_declaration name: (type_identifier) @name) @definition.type
-(enum_declaration name: (identifier) @name) @definition.type
+(enum_declaration name: (identifier) @name) @definition.enum
 (program [
   (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
     (as_expression) (satisfies_expression) (non_null_expression)]) @definition.constant)
@@ -439,6 +509,10 @@
     (as_expression) (satisfies_expression) (non_null_expression)]) @definition.constant))])
 (public_field_definition
   name: [(property_identifier) (private_property_identifier)] @name) @definition.field
+; `static readonly LIMIT = 8`: one value, the class's.
+(public_field_definition
+  "static" "readonly"
+  name: [(property_identifier) (private_property_identifier)] @name) @definition.constant
 (property_signature name: (property_identifier) @name) @definition.field
 ; Every use of a type: an annotation, a type argument, a union member, `as T`.
 (type_identifier) @name @reference.type
@@ -449,6 +523,8 @@
 (internal_module name: (identifier) @name) @definition.module
 ; `declare global { ... }`: every file sees these names without an import.
 (ambient_declaration "global" (statement_block) @scope.global)
+(ambient_declaration "global" (statement_block
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name) @definition.constant)))
 (ambient_declaration "global" (statement_block [
   (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))

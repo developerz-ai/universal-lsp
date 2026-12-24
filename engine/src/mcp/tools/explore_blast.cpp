@@ -101,7 +101,7 @@ std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool&
         }
     }
     auto scan = name_scan(env, unexplained_wanted);
-    scan.most_parsed = explore_parses;
+    scan.most_parsed = indexer::beside_parses;
     const auto uses = indexer::unexplained_uses(snap, uncalled, scan);
     // A test that maybe calls one of them still names one to run.
     const auto tests =

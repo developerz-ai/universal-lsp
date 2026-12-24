@@ -267,8 +267,9 @@ Answer verb_symbol(Session& s) {
     for (std::size_t i = 0; i < std::min(limit, rows.size()); ++i) {
         listed.push_back(q.snap->row_node(rows[i]));
     }
-    render::add_unexplained(r, *q.snap,
-                            indexer::unproven_zeroes(*q.snap, listed, true, name_scan(s)), q.out);
+    render::add_unexplained(
+        r, *q.snap, indexer::open_uses(*q.snap, listed, true, name_scan(s), indexer::beside_parses),
+        q.out);
     Answer a = from(r, rows.empty() ? Exit::verdict_false : Exit::ok);
     if (rows.empty()) {
         a.next = no_symbol(spec).next();
@@ -283,8 +284,9 @@ Answer verb_relations(Session& s) {
     auto r = render::relations(*q.snap,
                                indexer::relations(*q.snap, node, s.args().has("--allow-heuristic")),
                                s.args().number("--limit"), q.out);
+    const auto scan = name_scan(s);
     render::add_unexplained(
-        r, *q.snap, indexer::unproven_zeroes(*q.snap, std::span(&node, 1), true, name_scan(s)),
+        r, *q.snap, indexer::open_uses(*q.snap, std::span(&node, 1), true, scan, scan.most_parsed),
         q.out);
     // Edges are one definition's: the other overloads of its name are named beside it.
     r.text += render::other_matches(*q.snap, s.args().positional.front(), rows);
@@ -332,8 +334,12 @@ Answer verb_impact(Session& s) {
     const auto im =
         indexer::impact(*q.snap, std::move(seeds), depth, args.has("--allow-heuristic"));
     auto r = render::impact(*q.snap, im, depth, args.number("--limit"), q.out);
-    render::add_unexplained(
-        r, *q.snap, indexer::unproven_zeroes(*q.snap, im.seeds, false, name_scan(s)), q.out);
+    const auto zeroes = indexer::unproven_zeroes(*q.snap, im.seeds, false, name_scan(s));
+    render::add_unexplained(r, *q.snap, zeroes, q.out);
+    const std::size_t unchecked = indexer::symbols_among(*q.snap, im.seeds) - zeroes.size();
+    r.text += render::not_looked_for(unchecked, !zeroes.empty());
+    s.doc().set(s.data(), "names_not_checked",
+                s.doc().integer(static_cast<std::int64_t>(unchecked)));
     r.text += several;
     return from(r, note_unknown(s, unknown));
 }

@@ -283,6 +283,15 @@ unexplained: unknown, the deadline stopped the search for the name: 312 files we
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
 ```
 
+One caller proven says as little of a second. Beside proven users the line is there when the code
+has uses that no edge explains, or files that were not read, and is left out when it has none:
+
+- `relations` reads every file, for one hop. Deeper it says `unexplained: not looked for past one
+  hop`.
+- `symbol` and `trace_to_symbols` parse 64 KiB of files for it, as `explore` does below.
+- `impact` does not look, for it answers in the time of a few reads of the index:
+  ``unexplained: not looked for, for 3 changed names: `relations` lists the uses no edge explains``.
+
 `explore` is about more than a zero. It stops at four uses (`at least 4 uses`), and parses
 64 KiB of files to tell what a place means. What is past that it names, and calls no zero:
 

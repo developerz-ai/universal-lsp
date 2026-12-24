@@ -108,6 +108,28 @@ TEST_F(CliAffected, AZeroNamesTheUsesNoEdgeExplains) {
     EXPECT_NE(json.out.find("\"risk\":{\"level\":"), std::string::npos) << json.out;
 }
 
+TEST_F(CliAffected, OneCallerProvenHidesNoOtherUse) {
+    for (int i = 0; i < 40; ++i) { // past the 32 candidates a reference may have
+        const std::string n = std::to_string(i);
+        spit(repo() / ("many/m" + n + ".py"),
+             "class M" + n + ":\n    def aid(self):\n        return 1\n");
+    }
+    spit(repo() / "pkg/crew.py", "class Crew:\n    def aid(self):\n        return 1\n\n"
+                                 "    def near(self):\n        return self.aid()\n");
+    spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin.aid()\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::string_view verb : {"symbol", "relations"}) {
+        const auto r = run({verb, "Crew.aid"});
+        EXPECT_NE(r.out.find("unexplained: 1 use of the name: pkg/late.py:2\n"), std::string::npos)
+            << r.out;
+    }
+    const auto impact = run({"impact", "Crew.aid"});
+    EXPECT_NE(impact.out.find("unexplained: not looked for, for 1 changed name"), std::string::npos)
+        << impact.out;
+    const auto json = run({"impact", "Crew.aid", "--json"}).json();
+    EXPECT_EQ(json.root().require("data").require("names_not_checked").as_int(), 1);
+}
+
 // What the index says of a file's words lets a scan leave it closed: not once it was written.
 TEST_F(CliAffected, AUseWrittenSinceTheLastCommandIsNoZero) {
     fs::remove_all(repo());

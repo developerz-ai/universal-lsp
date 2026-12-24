@@ -58,7 +58,7 @@ the behaviour changes, so that change updates it and this page.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as
-  often as one patches the other. A *module* that another file mixes in (`class C; prepend P; end`,
+  often as one patches the other. A _module_ that another file mixes in (`class C; prepend P; end`,
   `C.prepend(P)`) makes both candidates. `C.extend(M)` from outside the class is not read at all.
 
 ## What plain words miss

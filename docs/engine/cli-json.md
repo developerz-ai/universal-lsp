@@ -55,12 +55,13 @@ runs every command and fails on a field without a row, a row without a field, or
 
 ### unexplained
 
-What a zero leaves open ([mcp.md](mcp.md#what-a-zero-says)). One per symbol of the question that
-no proven edge reaches.
+What the edges leave open ([mcp.md](mcp.md#what-a-zero-says)). One per symbol of the question that
+no proven edge reaches; in `symbol` and `relations` also one per other symbol whose name the code has
+where no edge says why, or whose files were not all read.
 
 | Field          | Type              | Meaning                                                                      |
 | -------------- | ----------------- | ---------------------------------------------------------------------------- |
-| `symbol`       | [symbol](#symbol) | the one no proven call reaches; in `impact`, no proven dependency            |
+| `symbol`       | [symbol](#symbol) | the one asked about; in `impact`, one no proven dependency reaches           |
 | `uses`         | array             | places in the code that spell its name and that no edge explains, at most 20 |
 | `uses[]`       | [use](#use)       | -                                                                            |
 | `aliases`      | array             | imports that give it another name, at most 20                                |
@@ -183,7 +184,7 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | `symbols[].pagerank`                       | number                      | how central it is                                             |
 | `total`                                    | integer                     | how many it names                                             |
 | `truncated`                                | boolean                     | `--limit` cut the list                                        |
-| `unexplained_uses`                         | array                       | what the symbols without a proven caller leave open           |
+| `unexplained_uses`                         | array                       | the uses of their names that no edge explains                 |
 | `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                             |
 | `index`                                    | [index](#index)             | the index the answer is from                                  |
 
@@ -205,7 +206,7 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | `total_incoming`, `total_outgoing`         | integer                     | how many there are                                                          |
 | `truncated`                                | boolean                     | `--limit` cut one of the lists                                              |
 | `uncertain_incoming`, `uncertain_outgoing` | integer                     | edges that are only guesses, left out without `--allow-heuristic`           |
-| `unexplained_uses`                         | array                       | what the symbols without a proven caller leave open                         |
+| `unexplained_uses`                         | array                       | the uses of their names that no edge explains                               |
 | `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                                           |
 | `index`                                    | [index](#index)             | the index the answer is from                                                |
 
@@ -213,34 +214,35 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 
 Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer stands.
 
-| Field                    | Type                        | Meaning                                                     |
-| ------------------------ | --------------------------- | ----------------------------------------------------------- |
-| `depth`                  | integer                     | how many hops were followed                                 |
-| `changed`                | array                       | the symbols that change; every one a name given has         |
-| `changed[]`              | [symbol](#symbol)           | -                                                           |
-| `dependents`             | array                       | what depends on them, nearest first, at most `--limit`      |
-| `dependents[]`           | [symbol](#symbol)           | -                                                           |
-| `dependents[].depth`     | integer                     | hops from the change                                        |
-| `dependents[].via`       | string                      | the edge that led there                                     |
-| `dependents[].heuristic` | boolean                     | a guessed edge is on the way                                |
-| `files`                  | array                       | every file with one of either                               |
-| `files[]`                | string                      | a path                                                      |
-| `tests`                  | array                       | every test file among them                                  |
-| `tests[]`                | string                      | a path                                                      |
-| `total`                  | integer                     | how many dependents there are                               |
-| `truncated`              | boolean                     | `--limit` cut `dependents`; `files` and `tests` are whole   |
-| `deeper`                 | boolean                     | more lie beyond `--depth`                                   |
-| `uncertain`              | integer                     | dependents by a guess, left out without `--allow-heuristic` |
-| `risk`                   | object                      | how much to look at before the change                       |
-| `risk.level`             | string                      | `low`, `medium` or `high`                                   |
-| `risk.fan_in`            | integer                     | how many symbols use the changed ones directly              |
-| `risk.exported`          | boolean                     | one of the changed is public API                            |
-| `risk.tests`             | integer                     | test files that reach the change                            |
-| `not_indexed`            | array                       | files of the diff the index does not have                   |
-| `not_indexed[]`          | string                      | a path                                                      |
-| `unexplained_uses`       | array                       | what the symbols without a proven caller leave open         |
-| `unexplained_uses[]`     | [unexplained](#unexplained) | -                                                           |
-| `index`                  | [index](#index)             | the index the answer is from                                |
+| Field                    | Type                        | Meaning                                                                                             |
+| ------------------------ | --------------------------- | --------------------------------------------------------------------------------------------------- |
+| `depth`                  | integer                     | how many hops were followed                                                                         |
+| `changed`                | array                       | the symbols that change; every one a name given has                                                 |
+| `changed[]`              | [symbol](#symbol)           | -                                                                                                   |
+| `dependents`             | array                       | what depends on them, nearest first, at most `--limit`                                              |
+| `dependents[]`           | [symbol](#symbol)           | -                                                                                                   |
+| `dependents[].depth`     | integer                     | hops from the change                                                                                |
+| `dependents[].via`       | string                      | the edge that led there                                                                             |
+| `dependents[].heuristic` | boolean                     | a guessed edge is on the way                                                                        |
+| `files`                  | array                       | every file with one of either                                                                       |
+| `files[]`                | string                      | a path                                                                                              |
+| `tests`                  | array                       | every test file among them                                                                          |
+| `tests[]`                | string                      | a path                                                                                              |
+| `total`                  | integer                     | how many dependents there are                                                                       |
+| `truncated`              | boolean                     | `--limit` cut `dependents`; `files` and `tests` are whole                                           |
+| `deeper`                 | boolean                     | more lie beyond `--depth`                                                                           |
+| `uncertain`              | integer                     | dependents by a guess, left out without `--allow-heuristic`                                         |
+| `risk`                   | object                      | how much to look at before the change                                                               |
+| `risk.level`             | string                      | `low`, `medium` or `high`                                                                           |
+| `risk.fan_in`            | integer                     | how many symbols use the changed ones directly                                                      |
+| `risk.exported`          | boolean                     | one of the changed is public API                                                                    |
+| `risk.tests`             | integer                     | test files that reach the change                                                                    |
+| `not_indexed`            | array                       | files of the diff the index does not have                                                           |
+| `not_indexed[]`          | string                      | a path                                                                                              |
+| `unexplained_uses`       | array                       | what the symbols without a proven dependent leave open                                              |
+| `unexplained_uses[]`     | [unexplained](#unexplained) | -                                                                                                   |
+| `names_not_checked`      | integer                     | changed symbols with one, whose names were not looked for: `relations` has their `unexplained_uses` |
+| `index`                  | [index](#index)             | the index the answer is from                                                                        |
 
 ## `affected`
 

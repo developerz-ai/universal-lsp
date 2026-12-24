@@ -221,6 +221,41 @@ const test::Project kOverrides{
      "impl Port for Fake {\n    fn step(&self) { self.stop(); }\n    fn stop(&self) {}\n}\n"},
     {"src/port.rs", "pub trait Port {\n    fn step(&self);\n    fn stop(&self);\n}\n"}};
 
+/// Two files that define the same names, and one whose import says which it means and names
+/// nothing that it brings: what another file reads through that one changes with the import.
+const test::Project kOpenImports{
+    {"Low.cs", "using M;\nclass Low : Mid {\n    void Go() { Hit(); B.Hit(); }\n    public "
+               "override void Step() {}\n}\n"},
+    {"Mid.cs", "using X;\nnamespace M {\npublic class Mid : Base {\n    public Base B;\n}\n}\n"},
+    {"Use.cs", "using Y;\nclass Use {\n    void Go(Base b) { b.Hit(); }\n}\n"},
+    {"X.cs", "namespace X {\npublic class Base {\n    public void Hit() {}\n    public virtual "
+             "void Step() {}\n}\n}\n"},
+    {"Y.cs", "namespace Y {\npublic class Base {\n    public void Hit() {}\n    public virtual "
+             "void Step() {}\n}\n}\n"},
+    {"go.mod", "module m\n"},
+    {"l/Low.kt", "package l\n\nimport m.Mid\n\nclass Low : Mid() {\n    fun go() { hit() }\n    "
+                 "override fun step() {}\n}\n"},
+    {"low.cpp", "void Mid::go() { hit(); }\n"},
+    {"low.rb", "require_relative 'mid'\nclass Low < Mid\n  def go; hit; end\nend\n"},
+    {"low/low.go", "package low\n\nimport \"m/mid\"\n\nfunc Go(m mid.Mid) { m.Make().Hit() }\n"},
+    {"m/Mid.kt", "package m\n\nimport x.*\n\nopen class Mid : Base()\n"},
+    {"mid.cpp", "#include \"x.hpp\"\nstruct Mid : Base {\n  void go();\n};\n"},
+    {"mid.rb", "require_relative 'x'\nclass Mid < Base\nend\n"},
+    {"mid/mid.go", "package mid\n\nimport \"m/x/store\"\n\ntype Mid struct{}\n\nfunc (m Mid) "
+                   "Make() store.Item { return store.Item{} }\n"},
+    {"u/Use.kt", "package u\n\nimport y.*\n\nfun use(b: Base) { b.hit() }\n"},
+    {"use.cpp", "#include \"y.hpp\"\nvoid use(Base b) { b.hit(); }\n"},
+    {"use.rb", "require_relative 'y'\nBase.new.hit\n"},
+    {"use/use.go", "package use\n\nimport \"m/y/store\"\n\nfunc Use(i store.Item) { i.Hit() }\n"},
+    {"x.hpp", "struct Base {\n  void hit();\n};\n"},
+    {"x.rb", "class Base\n  def hit; end\nend\n"},
+    {"x/Base.kt", "package x\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
+    {"x/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"},
+    {"y.hpp", "struct Base {\n  void hit();\n};\n"},
+    {"y.rb", "class Base\n  def hit; end\nend\n"},
+    {"y/Base.kt", "package y\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
+    {"y/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"}};
+
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
@@ -247,6 +282,7 @@ const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes"
                                                             {"crates", &kRustCrates},
                                                             {"headers", &kHeaders},
                                                             {"macros", &kMacros},
+                                                            {"open_imports", &kOpenImports},
                                                             {"overrides", &kOverrides},
                                                             {"php_scopes", &kScopedPhp},
                                                             {"python_scopes", &kScopedPython},
@@ -280,6 +316,12 @@ INSTANTIATE_TEST_SUITE_P(Crates, RandomSavesOfProjects,
 
 INSTANTIATE_TEST_SUITE_P(Overrides, RandomSavesOfProjects,
                          testing::Combine(testing::Values("overrides"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("open_imports"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);

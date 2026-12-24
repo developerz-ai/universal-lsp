@@ -375,7 +375,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto name = super               ? f.defs.name[owning.first]
                           : made.name.empty() ? intern(parse::node_text(r.name, source_))
                                               : intern(made.name);
-        const auto range = range_of(r.name);
+        const auto range = place_of(made, r.name);
         if (script && receiver.text.empty() && modules.contains(f.str(name))) {
             imported_at.insert(at);
         }

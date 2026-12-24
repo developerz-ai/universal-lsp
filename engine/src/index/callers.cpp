@@ -146,9 +146,9 @@ private:
     bool binds_anew(std::uint32_t file, std::string_view name, int hops) {
         const auto& facts = snap_.files()[file]->extracted->surface();
         const auto& imports = facts.imports;
+        bool passes = false; // `export * from './till'`
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
-            // `export * from './till'`
-            bool passes = imports.reexport[i] != 0 && imports.bound_count[i] == 0;
+            passes = passes || (imports.reexport[i] != 0 && imports.bound_count[i] == 0);
             for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
                 const auto bound = facts.str(imports.bound_names[imports.first_bound[i] + k]);
                 passes = passes || bound == "*";
@@ -162,11 +162,8 @@ private:
                     return true;
                 }
             }
-            if (passes && handed_on(file, name, hops)) {
-                return true;
-            }
         }
-        return false;
+        return passes && handed_on(file, name, hops); // of every import, so once
     }
 
     /// Whether a file that `file` imports binds `name` to the symbol.

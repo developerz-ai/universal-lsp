@@ -1,6 +1,7 @@
 // What a walk over the users of users costs, counted in steps (steps.hpp): every type is asked
 // once for its constructor, and every set of candidates is put back once.
 #include "../index/index_fixture.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "steps.hpp"
 
@@ -92,6 +93,32 @@ TEST_F(WalkSteps, CallersOfManyCandidatesArePutBackOnce) {
         return taken;
     };
     EXPECT_LE(growth(cost, 3), 2) << "the callers are the work, and there are as many";
+}
+
+// `export * from './part7'`, once for each file of a package: whether one of them hands a name
+// on was asked of all of them for every line.
+TEST_F(WalkSteps, AFileThatHandsOnManyAsksEachOfThemOnce) {
+    const auto cost = [&](int files) {
+        fs::remove_all(repo());
+        spit(repo() / "shop/till.ts", "export function open() { return 1; }\n");
+        std::string text = "export { open as start } from './till';\n";
+        for (int i = 0; i < files; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / ("shop/part" + n + ".ts"), "export const p" + n + " = " + n + ";\n");
+            text += "export * from './part" + n + "';\n";
+        }
+        spit(repo() / "shop/index.ts", text);
+        spit(repo() / "use.ts", "import { start, p0 } from './shop/index';\n"
+                                "export function morning() { return start() + p0; }\n");
+        const auto snap = reopened("files" + std::to_string(files));
+        const auto seeds = nodes(*snap, "open");
+        EXPECT_EQ(seeds.size(), 1U);
+        std::vector<indexer::ReferenceSite> sites;
+        const auto taken = steps_of([&] { sites = indexer::alias_sites(*snap, seeds.front()); });
+        EXPECT_EQ(sites.size(), 1U);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 20), linear);
 }
 
 } // namespace

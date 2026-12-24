@@ -65,11 +65,20 @@ the first and names the others.
 ## Test selection in CI
 
 ```bash
-tests=$(git diff origin/main... | ulsp affected --diff -) || tests=$(ls tests/*_test.py)
+git diff origin/main... > change.diff
+tests=$(ulsp affected --diff change.diff)
+[ -z "$tests" ] || pytest $tests
 ```
 
-Exit 0 says that the list is whole: no other test here can reach the change. A test that only may
-is listed. From the change, and from everything that depends on it, `affected` follows
+After `ulsp init`, in a shell that stops at a failure (`bash -e`, as CI runs one). The diff goes
+through a file for that: of a failed `git diff` in a pipe only "nothing changed" is left.
+
+**What is printed is always a list that is safe to run.** Where the code bounds what the change can
+break, it is those tests, and no other test here can reach the change; one that only may is listed.
+Where nothing bounds it, it is every test file, with one line on stderr that says why. Nothing
+printed and exit 0: no test here can break.
+
+From the change, and from everything that depends on it, `affected` follows
 (`engine/include/engine/index/affected.hpp`)
 
 - every edge, a guessed one too;
@@ -81,28 +90,41 @@ is listed. From the change, and from everything that depends on it, `affected` f
   they take (`int size();` in a header);
 - the test file called after a file.
 
-A test file is one by its path, or one with a test in it that is reached: Rust's `mod tests`.
 What a test file defines leads to other tests alone, and the method of a class in it to whoever names
 that class: a `run` of its own is no `x.run` of the program.
 
-**Exit 1 says that a test may be missing**, with those that were found still on stdout. stderr says
-why, and so does `--json`:
+**"Every test file" is every one that ulsp recognises**: a file with a test in it, by the rule of
+its language's plugin (Rust's `mod tests`, `it "adds" do`), and a file of code with the path of a
+test (`tests/`, `spec/`, `test_x.py`, `x.test.ts`), its helpers too. A test of a language whose
+plugin has no such rule is known by its path alone: `no_test_rule` of `--json` names those that have
+files here (Bash, C). Fixtures in YAML, JSON or HTML are never listed.
+
+It is listed, and `all` of `--json` is true, when
 
 | Why                                                                                                                              | `--json`                       |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin | `not_indexed`                  |
-| files changed on disk since the last `ulsp sync`: one may be a test                                                              | `index.pending_files`          |
-| `--limit` cut the list, `--depth` stopped the walk                                                                               | `truncated`, `deeper`          |
+| nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
 | the change reaches what is started from outside the code: a route, `main`, a class nothing names                                 | `doubts[].why`: `entry_point`  |
 | it reaches a fixture or a factory, which a test framework hands to tests that do not name it                                     | `doubts[].why`: `test_support` |
-| nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
 | over 200 places spell a name and may mean it, or a file took too long to read                                                    | `doubts[].why`: `unread_uses`  |
 
-There is no doubt left when every test file is on the list. A program reaches its `main` from most
-of its code, so a pipeline for one often gets exit 1. A test that sends a request or starts the
-process names nothing of what it runs: where a repository keeps those apart and always runs them,
-`--json` tells that `entry_point` was the only reason. A changed Markdown file is no reason: that a
-test reads a document is not seen.
+The line on stderr has the first of these that holds, in this order, and how many others were met by
+then: the search ends with the first place where the program starts. `--json` searches to the end
+for them all, and for `sure`: the tests that proven edges alone tie to the change, the nearest first.
+Run those first, or alone where a quick answer is worth more than a whole one.
+
+**Exit 1 says that the list may miss a test all the same**, and stderr which:
+
+| Why                                                                                                 | `--json`              |
+| --------------------------------------------------------------------------------------------------- | --------------------- |
+| files changed on disk since the last `ulsp sync`: one may be a test                                 | `index.pending_files` |
+| `--limit` cut the list; `--depth` stopped the walk                                                  | `truncated`, `deeper` |
+| a changed file that may be a test is not in the index: no plugin reads its language, it is excluded | `tests_not_indexed`   |
+| it should be every test file, and the index knows none                                              | `all`, `total` 0      |
+
+A program reaches its `main` from most of its code, so for one the list is often every test file. A
+changed Markdown file breaks no test: that a test reads a document is not seen.
 
 `impact --diff` has exit 1 for a path that is not indexed alone. Input that is no diff is exit 2. No
 change at all is exit 0 with nothing printed.
@@ -110,8 +132,8 @@ change at all is exit 0 with nothing printed.
 `--diff` and `--stdin` read a path from the root of the index, wherever you run them: so does git
 write it, in a diff and with `--name-only`. Absolute paths are taken too. `--relative` is for the
 index of a part of the repository, in the directory of that index. Anywhere else a path it writes
-is not indexed (exit 1), or it is that of another file at the root: a line on stderr then names
-the file it was read as and the one it is from here.
+is not indexed, or it is that of another file at the root: a line on stderr then names the file it
+was read as and the one it is from here.
 
 ## A question and the files on disk
 
@@ -195,8 +217,9 @@ $ ulsp search parseConfig --limit 2
   function   parseConfig                  src/config.ts:2  #ca17fc
 $ ulsp affected pkg/store.py
 tests/test_service.py
-$ ulsp affected src/config.ts  # exit 1
+$ ulsp affected src/config.ts
 test/config.test.ts
+tests/test_service.py
 $ ulsp cycles  # exit 1
 1 import cycles
   cycle: src/log.ts src/main.ts
@@ -354,9 +377,11 @@ examples:
 ```text
 usage: ulsp affected [file...] [--stdin] [--diff <file>] [--depth <n>] [--limit <n>] [--root <dir>] [--json]
 
-the test files a change can break, one per line (CI test selection)
+the test files to run for a change, one per line (CI test selection)
 
-Follows unproven edges too: a test that may depend on the change is listed.
+The list is safe to run as it is. A test that only may depend on the change is on it; where
+nothing bounds what the change can break (a lockfile, a route, `main`), it is every test file,
+and one line on stderr says why.
 
   file...        a changed file
 
@@ -367,7 +392,7 @@ Follows unproven edges too: a test that may depend on the change is listed.
   --root <dir>   the repository (default: the one this directory is in)
   --json         print the {status, summary, data, next} envelope
 
-exit 1: a test may be missing from the list, stderr says why: run them all
+exit 1: a test may be missing from the list, stderr says which: files changed since the last sync, a cut by --limit or --depth, a changed test that is not indexed
 
 examples:
   git diff main... | ulsp affected --diff -

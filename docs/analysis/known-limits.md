@@ -39,6 +39,8 @@ the behaviour changes, so that change updates it and this page.
 - **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
   answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
   namespace.
+  The macros are not seen in a `.h` that shows no other C++ and so is read as C, nor is one with
+  no `_` in its name (`LIBEND`) above another in capitals.
 - **Java, Kotlin: a field an unindexed base may declare is not seen.**
   `Repo.create()` names the class `Repo` only where no variable `Repo` is in scope.
   Locals, fields, indexed bases and Java static imports are checked
@@ -102,12 +104,16 @@ a rename of one does not refuse for it:
 
 ## `affected`
 
-- **A test that starts the program or sends a request is not tied to what runs.** A change that
-  reaches a route or `main` gives exit 1 (`entry_point`) and not that test: no plugin says yet which
-  words of a language do so.
-- **A lockfile, `package.json` and a CI workflow are tied to no code**, so a change of one gives
-  exit 1 every time. In the last 30 commits of three repositories that was the most frequent reason.
+- **A test that starts the program or sends a request is not tied to what runs.** For a change that
+  reaches a route or `main` (`entry_point`) every test file is listed, not that test: nothing says
+  yet which they are.
+- **A fixture that a test framework hands to tests is not tied to them** (`conftest.py`, a factory):
+  every test file is listed, not those below its directory.
+- **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.
 - **A test that reads a Markdown file is not found when that file changes**, and nothing says so.
+- **`--json` can take a minute** where the text form takes one second: it goes on after the first
+  reason to list every test file, for all the reasons and for `sure`. On a Ruby repository with 572
+  test files, a commit of 9 files took 0.6 s and 36 s, one of 78 files 1.3 s and over 60 s.
 - **`impact` and `explore` call a file a test by its path alone**; `affected` also when a test in it
   is reached (Rust's `mod tests`, gtest's `size_unittest.cc`).
 
@@ -365,38 +371,36 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
 Measured against SCIP on pinned revisions (`bin/qa scip`, gated on
 `tests/corpus/scip/baseline.json`), not by a unit test. What is missing is
 whole classes of symbols ulsp does not list or resolve, not single bugs.
-TypeScript was measured 2026-12-20, C++ and C 2026-12-23, on dev builds; "before" is
+TypeScript was measured 2026-12-20, C 2026-12-23, on dev builds; "before" is
 the build before the C and C++ rules of 2026-12-22 (`bin/qa scip <repo> --explain`):
 
-- **C++ (`fmt`)**: definitions 88.8% found (before: 65.6%).
-  **References** 69.7% found and 71.6% of the answers right (0.7.0: 20.8% and 40.1%). More than
+- **C++ (`fmt`, 2026-12-24)**: definitions 88.1% found (0.7.0: 65.6%).
+  **References** 75.5% found and 77.5% of the answers right (0.7.0: 20.8% and 40.1%). More than
   half of the 2 000 asked are at the use of a macro, such as gtest's `EXPECT_EQ`: SCIP files
   there what the expansion names, beside the macro. ulsp runs no preprocessor and answers the
   macro, and an answer for any symbol SCIP has at the place counts as right. What is missing
-  most: 504 answers, at 21 places, only point back at the place. At a `TEST(...)` (374), or a
-  macro called in a class body (63), ulsp lists a definition of its own and answers with that,
-  not with the macro; at a declaration (63), such as `void PushTrace(…);` in `gtest.h`, it
-  answers the declaration, not the definition in the `.cc`. At the name itself 595 of 732 are
-  found (81.3%) and 81.5% of the answers are right (0.7.0: 55.7% and 67.2%).
-  **Certain edges**: 90.8% are right raw and 93.3% adjusted, under the plan's 95%. It was 93.4%
-  and 96.4% on 4 985 edges; there are 13 331 now. `adjusted` counts 878 wrong. On 850 of them
-  SCIP says nothing: 555 are in the text of a macro, 554 of those in the googletest that fmt
-  vendors and not in fmt itself (SCIP records mostly nothing for a macro that is never used),
-  and 295 are elsewhere, 238 of them in templates. They are not judged by the number C++ is
-  held to, which is not to say right: of 136 drawn and read by two readers 134 are right, one is
-  wrong (`MOCK_METHOD` above) and one cannot be told
-  ([scip-samples.md](../engine/scip-samples.md)). For the other 28 SCIP has another symbol of
-  the name; 25 are right all the same, and three are wrong: the call of `xsputn` and the two of
-  `detail::vformat_to` above. So of the edges SCIP has an opinion on, it confirms 99.8%
-  (12 223 of 12 251), and on 8.1% of all it has none. Outside macros 94.7% are right raw
-  (11 924 of 12 589).
+  most: 393 answers, at 15 places, only point back at the place. At a `TEST(...)` (374, at 10
+  places) ulsp lists a definition of its own and answers with that, not with the macro. At the
+  name itself 649 of 732 are found (88.7%) and 88.9% of the answers are right (0.7.0: 55.7% and
+  67.2%).
+  **Certain edges**: 90.1% are right raw and 93.1% adjusted, under the plan's 95%. It was 93.4%
+  and 96.3% on 4 985 edges in 0.7.0; there are 15 647 now. `adjusted` counts 1 057 wrong. On
+  1 018 of them SCIP says nothing: 593 are in the text of a macro, 582 of those in the googletest
+  that fmt vendors (SCIP records mostly nothing for a macro that is never used), and 425 are
+  elsewhere, most in templates and in the arguments of `EXPECT_THROW_MSG` and its like. They are
+  not judged by the number C++ is held to, which is not to say right: of 216 drawn and read 213
+  are right, one is wrong (`MOCK_METHOD` above) and two cannot be told
+  ([scip-samples.md](../engine/scip-samples.md)). For the other 39 SCIP has another symbol of
+  the name; 37 are right all the same, and two are wrong, both of the call of `xsputn` above. So
+  of the edges SCIP has an opinion on, it confirms 99.7% (14 303 of 14 342), and on 8.3% of all
+  it has none. Outside macros 93.6% are right raw (13 910 of 14 867).
 - **C (Lua 5.4, not gated)**: definitions 93.8% found, references 98.6%; at the name itself
   1 409 of 1 420 (99.2%). Which edges SCIP confirms depends on the build it indexed. With
   the default one, where `lua_assert` is empty, 87.0% of the certain edges are right raw,
   92.2% adjusted and 91.0% outside macros; with the one of Lua's own tests, 94.9%, 95.3%
   and 99.4%.
 - **What these numbers do not see**: a certain edge to a place where SCIP defines nothing,
-  such as a declaration in a header, is not judged (1 073 in `fmt`, 2 185 in Lua).
+  such as a declaration in a header, is not judged (1 224 in `fmt`, 2 185 in Lua).
 - **TypeScript (`hono`)**: definitions 49.5% found, references 68.0%. Of the
   2 439 definitions not listed, 1 568 are members of object and type literals
   (`{ Stringify: 1 }`, `type Opts = { buffer?: … }`), 290 parameters and 223

@@ -1,6 +1,6 @@
 status: ok
-summary: 5 communities, 1 import cycles, 2 layer violations, 0 stale doc references
-index: epoch 1 · pending 0 files
+summary: 6 communities, 1 import cycles, 2 layer violations, 0 stale doc references
+index: epoch 2 · pending 0 files
 
 ## communities
 - 4 files, 10 internal / 0 external edges: src/config.ts, src/log.ts, src/main.ts, test/config.test.ts
@@ -8,6 +8,7 @@ index: epoch 1 · pending 0 files
 - 1 files, 0 internal / 0 external edges: README.md
 - 1 files, 0 internal / 0 external edges: go/main.go
 - 1 files, 0 internal / 0 external edges: pkg/__init__.py
+- 1 files, 0 internal / 0 external edges: ulsp.toml
 
 ## hubs (fan-in)
 - function serve (pkg/service.py:4) #8491ac — 2

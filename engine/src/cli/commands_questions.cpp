@@ -107,8 +107,13 @@ std::vector<Command> question_commands() {
          .examples = {"ulsp impact parseConfig --depth 5", "git diff | ulsp impact --diff -"}},
         {.verb = "affected",
          .group = group,
-         .summary = "the test files a change can break, one per line (CI test selection)",
-         .details = "Follows unproven edges too: a test that may depend on the change is listed.",
+         .summary = "the test files to run for a change, one per line (CI test selection)",
+         .details =
+             "The list is safe to run as it is. A test that only may depend on the change is on "
+             "it; where\n"
+             "nothing bounds what the change can break (a lockfile, a route, `main`), it is every "
+             "test file,\n"
+             "and one line on stderr says why.",
          .operands = {{.name = "file", .help = "a changed file", .many = true}},
          .flags = in_workspace(
              {{.name = "--stdin",
@@ -123,7 +128,9 @@ std::vector<Command> question_commands() {
               git_range_flag("it would run git, and ulsp starts no process: "
                              "pipe the diff, `git diff A..B | ulsp affected "
                              "--diff -`")}),
-         .verdict = "a test may be missing from the list, stderr says why: run them all",
+         .verdict = "a test may be missing from the list, stderr says which: files changed since "
+                    "the last sync, a cut by --limit or --depth, a changed test that is not "
+                    "indexed",
          .examples = {"git diff main... | ulsp affected --diff -",
                       "git diff --name-only main... | ulsp affected --stdin"}},
         {.verb = "path",

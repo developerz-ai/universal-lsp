@@ -14,56 +14,81 @@ using cli::Exit;
 class CliAffected : public CliFixture {
 protected:
     void SetUp() override { ASSERT_EQ(run({"init"}).exit, Exit::ok); }
+
+    /// The tests that `args` proves tied to the change, the nearest first.
+    std::string sure(std::vector<std::string_view> args, const std::string& in = {}) {
+        args.push_back("--json");
+        const auto json = run(args, in).json();
+        std::string out;
+        for (const auto& path : json.root().require("data").require("sure").elements()) {
+            out += std::string(path.as_string()) + "\n";
+        }
+        return out;
+    }
+
+    /// Every test file of the fixture.
+    const std::string every_ = "test/config.test.ts\ntests/test_service.py\n";
 };
 
 // A changed line in no definition, or in one nothing proven calls, is still what
-// the file's importers run: the diff and the path name the same tests, and doubt the same
-// `main`, whose file loads this one.
+// the file's importers run: the diff and the path name the same tests, and both reach the
+// `main` whose file loads this one, which a test may start. `sure` has the importer for a line
+// at the top, and for a field of an interface (line 11) nobody, for no proven use of it is there.
 TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
     for (const std::string line : {"1", "5", "11"}) {
-        const auto by_diff =
-            run({"affected", "--diff", "-"}, "--- a/src/config.ts\n+++ b/src/config.ts\n@@ -" +
-                                                 line + " +" + line + " @@\n-x\n+y\n");
-        EXPECT_EQ(by_diff.exit, Exit::verdict_false) << "it reaches `main`: " << by_diff.err;
-        EXPECT_EQ(by_diff.out, run({"affected", "src/config.ts"}).out) << "line " << line;
-        EXPECT_NE(by_diff.out, "") << "line " << line;
+        const std::string diff =
+            "--- a/src/config.ts\n+++ b/src/config.ts\n@@ -" + line + " +" + line + " @@\n-x\n+y\n";
+        const auto by_diff = run({"affected", "--diff", "-"}, diff);
+        EXPECT_EQ(by_diff.exit, Exit::ok) << by_diff.err;
+        EXPECT_EQ(by_diff.out, every_) << "line " << line;
+        EXPECT_NE(by_diff.err.find("(src/main.ts"), std::string::npos) << by_diff.err;
+        EXPECT_EQ(sure({"affected", "--diff", "-"}, diff),
+                  line == "11" ? "" : "test/config.test.ts\n")
+            << "line " << line;
     }
+    EXPECT_EQ(sure({"affected", "src/config.ts"}), "test/config.test.ts\n");
 }
 
-// CI runs what this prints: a file it knows nothing of must fail the step, never
-// read as "no tests".
-TEST_F(CliAffected, APathThatIsNotIndexedFailsAndIsNamed) {
-    const auto named = run({"affected", "pkg/store.py", "nope/gone.py"});
-    EXPECT_EQ(named.exit, Exit::verdict_false);
-    EXPECT_EQ(named.out, "tests/test_service.py\n") << "the known ones are still answered";
-    EXPECT_NE(named.err.find("not indexed, so what depends on it is unknown: nope/gone.py\n"),
-              std::string::npos)
-        << named.err;
+// CI runs what this prints: a file it knows nothing of may break any test, and is never
+// read as "no tests". `impact` prints no list to run, and fails.
+TEST_F(CliAffected, OfAPathThatIsNotIndexedEveryTestIsListed) {
+    const auto named = run({"affected", "pkg/store.py", "nope/gone.py", "nope/more.py"});
+    EXPECT_EQ(named.exit, Exit::ok);
+    EXPECT_EQ(named.out, every_);
+    EXPECT_EQ(named.err, "ulsp: every test file is listed: nope/gone.py is not indexed, so what "
+                         "depends on it is unknown (and 1 more reason)\n");
+    EXPECT_EQ(sure({"affected", "pkg/store.py", "nope/gone.py"}), "tests/test_service.py\n");
     const std::string diff = "--- a/nope.py\n+++ b/nope.py\n@@ -1 +1 @@\n-x\n+y\n";
     for (const std::string_view verb : {"affected", "impact"}) {
         const auto r = run({verb, "--diff", "-"}, diff);
-        EXPECT_EQ(r.exit, Exit::verdict_false) << verb;
+        EXPECT_EQ(r.exit, verb == "impact" ? Exit::verdict_false : Exit::ok) << verb;
         EXPECT_NE(r.err.find("nope.py"), std::string::npos) << verb << r.err;
         const auto junk = run({verb, "--diff", "-"}, "src/config.ts\n");
         EXPECT_EQ(junk.exit, Exit::usage) << verb;
         EXPECT_NE(junk.err.find("no unified diff"), std::string::npos) << junk.err;
-        EXPECT_EQ(run({verb, "--diff", "-"}, "").exit, Exit::ok) << "no change, no tests";
+        const auto none = run({verb, "--diff", "-"}, "");
+        EXPECT_EQ(none.exit, Exit::ok) << "no change, no tests";
+        if (verb == "affected") {
+            EXPECT_EQ(none.out + none.err, "");
+        }
     }
 }
 
 // `package.json` is read for what it says of the build, and has no node: a diff of one line of
 // it was "no tests" with exit 0, which skips every test after a dependency went up.
-TEST_F(CliAffected, AChangedBuildFileIsNoAnswerByDiffNorByPath) {
+TEST_F(CliAffected, OfAChangedBuildFileEveryTestIsListedByDiffAndByPath) {
     spit(repo() / "package.json", "{\n  \"dependencies\": { \"left\": \"1.0.0\" }\n}\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     const std::string diff = "--- a/package.json\n+++ b/package.json\n@@ -2 +2 @@\n-x\n+y\n";
-    for (const auto& r : {run({"affected", "package.json"}), run({"affected", "--diff", "-"}, diff),
-                          run({"impact", "--diff", "-"}, diff)}) {
-        EXPECT_EQ(r.exit, Exit::verdict_false) << r.out;
-        EXPECT_NE(r.err.find("not indexed, so what depends on it is unknown: package.json\n"),
-                  std::string::npos)
-            << r.err;
+    for (const auto& r :
+         {run({"affected", "package.json"}), run({"affected", "--diff", "-"}, diff)}) {
+        EXPECT_EQ(r.exit, Exit::ok) << r.out;
+        EXPECT_EQ(r.out, every_);
+        EXPECT_NE(r.err.find("package.json is not indexed"), std::string::npos) << r.err;
     }
+    const auto impact = run({"impact", "--diff", "-"}, diff);
+    EXPECT_EQ(impact.exit, Exit::verdict_false) << impact.out;
+    EXPECT_NE(impact.err.find("package.json\n"), std::string::npos) << impact.err;
 }
 
 // Nothing of a lockfile is indexed, and the sync that saw it change has seen it all the same:
@@ -118,6 +143,15 @@ TEST_F(CliAffected, WhatALimitOrTheDepthLeavesOutIsSaid) {
     EXPECT_EQ(near.out, "");
     EXPECT_NE(near.err.find("beyond --depth 1"), std::string::npos) << near.err;
     expect(run({"affected", "pkg/base.py", "--depth", "1", "--json"}), 0, false, true);
+
+    // The limit cuts a list of every test file too; the depth cuts nothing of it.
+    const auto every = run({"affected", "bun.lock", "--limit", "1"});
+    EXPECT_EQ(every.exit, Exit::verdict_false);
+    EXPECT_EQ(every.out, "test/config.test.ts\n");
+    EXPECT_NE(every.err.find("1 of 4 test files are listed"), std::string::npos) << every.err;
+    const auto deep = run({"affected", "bun.lock", "pkg/base.py", "--depth", "1", "--json"});
+    EXPECT_EQ(deep.exit, Exit::ok) << deep.err;
+    expect(deep, 4, false, true);
 }
 
 // `drive` calls the interface's method, and the test calls `drive`: neither names Fake, whose
@@ -129,6 +163,8 @@ TEST_F(CliAffected, AChangedOverrideIsReachedThroughWhatItOverrides) {
                                  "  alone() {}\n}\n");
     spit(repo() / "src/drive.ts", "import { Port } from './port';\n"
                                   "export function drive(p: Port) {\n  p.step();\n}\n");
+    spit(repo() / "src/spare.ts", "import { Fake } from './fake';\n"
+                                  "function spare() {\n  return new Fake();\n}\n");
     spit(repo() / "test/drive.test.ts", "import { drive } from '../src/drive';\n"
                                         "test('drives', () => {\n  drive(null);\n});\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
@@ -321,8 +357,8 @@ TEST_F(CliAffected, AffectedDoesNotFollowAnOutsideSymlinkIntoTheCheckout) {
 #endif
     ASSERT_FALSE(error) << error.message();
     const auto result = run({"affected", "--json", outside.string()});
-    EXPECT_EQ(result.exit, Exit::verdict_false) << result.err;
-    EXPECT_EQ(result.out.find("test/config.test.ts"), std::string::npos) << result.out;
+    EXPECT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_NE(result.out.find("\"all\":true,\"sure\":[]"), std::string::npos) << result.out;
     // The checkout root is canonical, but the supplied outside path may use a
     // Windows short-name alias for a parent directory.
     const auto lexical = outside.lexically_normal().lexically_relative(fs::canonical(repo()));
@@ -355,10 +391,11 @@ TEST_F(CliAffected, StdinIsReadFromTheRootAsADiffIs) {
     EXPECT_EQ(by_absolute.out, named.out);
     EXPECT_EQ(by_absolute.err.find("--relative"), std::string::npos) << by_absolute.err;
 
-    // `--relative` names no file from the root.
+    // `--relative` names no file from the root: every test, and the reason beside it.
     const auto relative = run({"affected", "--stdin"}, "src/late.ts\n", api);
-    EXPECT_EQ(relative.exit, Exit::verdict_false);
-    EXPECT_NE(relative.err.find("unknown: src/late.ts\n"), std::string::npos) << relative.err;
+    EXPECT_EQ(relative.exit, Exit::ok);
+    EXPECT_EQ(relative.out, every_);
+    EXPECT_NE(relative.err.find("src/late.ts is not indexed"), std::string::npos) << relative.err;
     EXPECT_NE(relative.err.find("drop --relative"), std::string::npos) << relative.err;
     // An operand stays one from here.
     for (const auto& known : {run({"affected", "src/late.ts"}, {}, api),

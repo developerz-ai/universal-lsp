@@ -1,13 +1,12 @@
-// Question verbs: search, symbol, relations, impact, affected, cycles,
-// check-layers, check-docs (`path` is in verbs_path.cpp).
+// Question verbs: search, symbol, relations, impact, cycles, check-layers, check-docs
+// (`path` is in verbs_path.cpp, `affected` in verbs_affected.cpp).
 // Each opens the index read-only, reconciles with the disk (answers carry
 // the files pending since the last sync), asks engine/index/queries and
 // prints through engine/render.
+#include "cli/changed_input.hpp"
 #include "cli/verbs.hpp"
 #include "engine/core/count.hpp"
-#include "engine/core/path_encoding.hpp"
 #include "engine/core/shell_word.hpp"
-#include "engine/index/affected.hpp"
 #include "engine/index/architecture.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
@@ -76,60 +75,6 @@ std::vector<indexer::Unproven> beside(const Session& s, std::vector<indexer::Unp
     return open;
 }
 
-/// Paths as given (relative to cwd or absolute) made workspace-relative.
-std::vector<std::string> workspace_paths(const Session& s, const std::vector<std::string>& in) {
-    std::vector<std::string> out;
-    out.reserve(in.size());
-    for (const auto& p : in) {
-        out.push_back(s.workspace_path(p));
-    }
-    return out;
-}
-
-/// The lines of `--stdin`, workspace-relative. They are relative to the root, as
-/// `git diff --name-only` writes them wherever it runs and as `--diff` reads them. One that
-/// names an indexed file from the current directory was perhaps meant so (`--relative`):
-/// that is said, for the tests of the wrong file look like those of the right one.
-std::vector<std::string> read_paths(const Session& s, const IndexSnapshot& snap) {
-    std::vector<std::string> out;
-    std::size_t doubted = 0;
-    std::string first;
-    std::string line;
-    while (std::getline(s.env().in, line)) {
-        if (line.ends_with('\r')) {
-            line.pop_back(); // no indexed path ends in one: core::has_control
-        }
-        if (line.empty()) {
-            continue;
-        }
-        const auto path = core::path_from_utf8(line);
-        out.push_back(s.workspace_path(s.root() / path)); // an absolute one stays itself
-        if (const auto here = s.workspace_path(path);
-            here != out.back() && snap.file_index(here) && doubted++ == 0) {
-            first.append(line).append(" is read as ").append(out.back());
-            first.append(", not as ").append(here);
-        }
-    }
-    if (doubted != 0) {
-        s.env().err << "ulsp: --stdin takes paths from the root of the workspace: " << first
-                    << (doubted == 1 ? "" : " (and " + std::to_string(doubted - 1) + " more)")
-                    << "; for paths from here, drop --relative or pass them as operands\n";
-    }
-    return out;
-}
-
-/// The changed lines `--diff <from>` names. No diff at all (a file list, an error
-/// message piped in) is a usage error, never "nothing changed".
-indexer::LineRanges read_diff(const Session& s, const std::string& from) {
-    const std::string text = s.read_input(from);
-    auto changes = indexer::parse_unified_diff(text);
-    if (changes.empty() && text.find_first_not_of(" \t\r\n") != std::string::npos) {
-        throw VerbFailure(Exit::usage, "the input of --diff is no unified diff",
-                          "pipe `git diff`, or pass paths: `ulsp affected <path>...`");
-    }
-    return changes;
-}
-
 /// The files of the change the index does not hold. Nothing is known of what
 /// depends on them, so the answer is not whole: exit 1, each one on stderr.
 Exit note_unknown(Session& s, const std::vector<std::string>& unknown) {
@@ -141,49 +86,6 @@ Exit note_unknown(Session& s, const std::vector<std::string>& unknown) {
     }
     d.set(s.data(), "not_indexed", arr);
     return unknown.empty() ? Exit::ok : Exit::verdict_false;
-}
-
-/// What a doubt of the test list is about, for whoever reads why the step failed.
-std::string_view reason(indexer::DoubtKind kind) {
-    switch (kind) {
-    case indexer::DoubtKind::entry_point:
-        return "started from outside the code: by a request, as a process, by a framework";
-    case indexer::DoubtKind::test_support:
-        return "a test framework loads it, and no test names it";
-    case indexer::DoubtKind::unused_file:
-        return "nothing indexed uses it";
-    case indexer::DoubtKind::unread_uses:
-        return "more places spell its name than were read";
-    }
-    return "";
-}
-
-/// The places past which nothing tells what test there is, on stderr and in `doubts`.
-void note_doubts(Session& s, const IndexSnapshot& snap, const std::vector<indexer::Doubt>& doubts) {
-    constexpr std::size_t shown = 8;
-    auto& d = s.doc();
-    const auto arr = d.array();
-    if (!doubts.empty()) {
-        s.env().err << "ulsp: a test may be missing from this list. No code here shows all that "
-                       "leads to "
-                    << core::counted(doubts.size(), "place") << " the change reaches:\n";
-    }
-    for (std::size_t i = 0; i < doubts.size(); ++i) {
-        const auto& [node, kind] = doubts[i];
-        const auto item = render::node_json(d, snap, node);
-        d.set(item, "why", d.string(indexer::to_string(kind)));
-        d.push(arr, item);
-        if (i < shown) {
-            const auto v = indexer::view(snap, node);
-            s.env().err << "  " << v.kind << (v.name.empty() ? "" : " " + v.name) << " (" << v.path
-                        << (v.row ? ":" + std::to_string(v.line) : "") << "): " << reason(kind)
-                        << '\n';
-        }
-    }
-    if (doubts.size() > shown) {
-        s.env().err << "  and " << doubts.size() - shown << " more: `--json` has them all\n";
-    }
-    d.set(s.data(), "doubts", arr);
 }
 
 using Symbols = std::vector<std::vector<indexer::Row>>;
@@ -359,50 +261,6 @@ Answer verb_impact(Session& s) {
                 s.doc().integer(static_cast<std::int64_t>(unchecked)));
     r.text += several;
     return from(r, note_unknown(s, unknown));
-}
-
-Answer verb_affected(Session& s) {
-    auto q = open(s);
-    const auto& args = s.args();
-    std::vector<std::string> files = workspace_paths(s, args.positional);
-    if (args.has("--stdin")) {
-        const auto listed = read_paths(s, *q.snap);
-        files.insert(files.end(), listed.begin(), listed.end());
-    }
-    std::vector<std::uint32_t> seeds;
-    std::vector<std::string> unknown;
-    if (const auto diff = args.value("--diff")) {
-        seeds = indexer::seeds_for_changes(*q.snap, read_diff(s, *diff), unknown);
-    }
-    auto more = indexer::seeds_for_files(*q.snap, files, unknown);
-    seeds.insert(seeds.end(), more.begin(), more.end());
-    // Test selection over-selects on purpose: a test that maybe depends on
-    // the change runs (a skipped one is a red build nobody saw).
-    const auto depth = args.has("--depth") ? static_cast<std::uint32_t>(args.number("--depth"))
-                                           : indexer::kAnyDepth;
-    const auto tests = indexer::affected_tests(*q.snap, seeds, depth, s.root());
-    const std::size_t limit = args.number("--limit");
-    Answer a = from(render::path_list("affected tests", tests.files, limit, q.out),
-                    note_unknown(s, unknown));
-    a.raw = true;
-    s.doc().set(s.data(), "deeper", s.doc().boolean(tests.deeper));
-    // stdout is a list for a test runner: what is not on it is said beside it.
-    if (tests.files.size() > limit) {
-        s.env().err << "ulsp: " << limit << " of " << tests.files.size()
-                    << " test files are listed: --limit cut the others\n";
-    }
-    if (tests.deeper) {
-        s.env().err << "ulsp: more depends on the change beyond --depth " << args.text("--depth")
-                    << ": a test there is not listed\n";
-    }
-    note_doubts(s, *q.snap, tests.doubts);
-    // Whoever skips the other tests does it on this exit code. A changed file that is not
-    // indexed yet may be a test, or lead to one.
-    if (tests.files.size() > limit || tests.deeper || !tests.doubts.empty() ||
-        q.snap->status().pending != 0) {
-        a.exit = Exit::verdict_false;
-    }
-    return a;
 }
 
 Answer verb_cycles(Session& s) {

@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -101,6 +102,30 @@ TEST(PrefixMacros, ACallInAClassWithoutASemicolonIsOne) {
     EXPECT_EQ(macros("class X { Q_OBJECT CALL(int a B c)\n CALL(A) CALL(1) public: int n; };"),
               (Words{"Q_OBJECT", "CALL(int a B c)", "CALL(A)", "CALL(1)"}));
     EXPECT_TRUE(parses("class X {\n  CALL(int a\n       READ b)\n  int n;\n};"));
+}
+
+// What stands above decides whether `LIB_BEGIN` is seen, and so what is in `lib`.
+TEST(PrefixMacros, AWordOnALineOfItsOwnIsOneWhateverIsAboveAndBelow) {
+    for (const std::string above :
+         {"", "PRAGMA(push)\n", "PRAGMA(push)\n\nPRAGMA(\"Og\")\n", "int n;\n",
+          "TEST(a, b) { f(); }\n", "#if A\nPRAGMA(x)\n#endif\n"}) {
+        for (const std::string below :
+             {"int f();", "TEST(a, b) { f(); }", "BENCH(f);", "BOOL f(int);", "BOOL WINAPI f(int);",
+              "template <class T> void f();", "namespace a {}", "PRAGMA(pop)"}) {
+            const auto source = above + "LIB_END\n\n" + below + "\n";
+            const auto found = macros(source);
+            EXPECT_EQ(std::ranges::count(found, "LIB_END"), 1) << source;
+        }
+    }
+    EXPECT_EQ(macros("PRAGMA(push)\nAPI int f();"), Words{"API"});
+    EXPECT_EQ(macros("LIB_BEGIN\nLIB_EXPORT\nint f();"), (Words{"LIB_BEGIN", "LIB_EXPORT"}));
+    for (const std::string_view source :
+         {"BOOL\nIS_OPEN(int n) { return n; }", "MY_TYPE IS_OPEN(int n);", "MY_TYPE\nopen(int n);",
+          "PRAGMA(push)\nBOOL f(int);", "class X { MY_TYPE\nIS_OPEN(int n); };",
+          "void f() { MY_CALL\nTWO(1); }", "TYPE(int)\nf(int n);", "TEST(a, b)\n{ f(); }"}) {
+        EXPECT_EQ(macros(source), Words{}) << source;
+    }
+    EXPECT_EQ(macros("LONG\nWINAPI f(int);"), Words{"WINAPI"}) << "the first is its type";
 }
 
 TEST(PrefixMacros, ACallThatMayDeclareStays) {

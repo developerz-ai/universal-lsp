@@ -122,8 +122,33 @@ TEST_F(WalkSteps, AFileThatHandsOnManyAsksEachOfThemOnce) {
     EXPECT_LE(growth(cost, 20), linear);
 }
 
+// A changed lockfile has every test file listed, whatever else changed: the graph is not asked.
+// With a `main` reached, the names of what was reached are not looked for.
+TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
+    const auto cost = [&](int functions, const indexer::AffectedAsk& ask) {
+        fs::remove_all(repo());
+        std::string text = "def main():\n    return leaf(1)\n\n\ndef leaf(x):\n    return 1\n";
+        for (int i = 0; i < functions; ++i) {
+            text += "\n\ndef c" + std::to_string(i) + "(x):\n    return leaf(x.run)\n";
+        }
+        spit(repo() / "shop.py", text);
+        spit(repo() / "tests/test_other.py", "def test_other():\n    assert 1\n");
+        const auto snap = reopened("every" + std::to_string(functions));
+        const auto changed = nodes(*snap, "leaf");
+        indexer::AffectedTests found;
+        const auto taken =
+            steps_of([&] { found = indexer::affected_tests(*snap, changed, repo(), ask); });
+        EXPECT_TRUE(found.all);
+        EXPECT_EQ(found.files, std::vector<std::string>{"tests/test_other.py"});
+        return taken;
+    };
+    EXPECT_LE(growth([&](int n) { return cost(n, {.unknown = true}); }, 40), 2);
+    EXPECT_LT(cost(300, {}) * 4, cost(300, {.reasons = true}));
+}
+
 // A lockfile has a thousand definitions and as many places that write a name of one: what each
-// place is in was looked for among all of them.
+// place is in was looked for among all of them, and whether a decorator is on a function among all
+// references of the file.
 TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
     const auto cost = [&](int functions) {
         fs::remove_all(repo());
@@ -140,12 +165,12 @@ TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
             changed.push_back(snap->row_node(row));
         }
         indexer::AffectedTests found;
-        const auto taken = steps_of(
-            [&] { found = indexer::affected_tests(*snap, changed, indexer::kAnyDepth, repo()); });
-        EXPECT_TRUE(found.files.empty());
+        const auto taken =
+            steps_of([&] { found = indexer::affected_tests(*snap, changed, repo()); });
+        EXPECT_TRUE(found.all) << "nothing outside uses the file";
         return taken;
     };
-    EXPECT_LE(growth(cost, 100), in_order);
+    EXPECT_LE(growth(cost, 200), linear);
 }
 
 } // namespace

@@ -47,13 +47,6 @@ std::string_view word_before(std::string_view text, std::size_t end) {
     return text.substr(begin, end - begin);
 }
 
-/// Text that says how things are set up, or is written for people: no code that makes a page.
-bool is_data(std::string_view language) {
-    constexpr std::array<std::string_view, 9> data{"json",    "yaml", "toml", "markdown",  "proto",
-                                                   "graphql", "sql",  "hcl",  "dockerfile"};
-    return one_of(language, data);
-}
-
 /// The groups whose values a template in an `.html` file shows: Jinja, Go's html/template,
 /// Thymeleaf, Tera, Liquid.
 bool fills_templates(std::string_view group) {
@@ -99,6 +92,12 @@ bool names_a_sheet(std::string_view spec) {
 }
 
 } // namespace
+
+bool is_data(std::string_view language) {
+    constexpr std::array<std::string_view, 9> data{"json",    "yaml", "toml", "markdown",  "proto",
+                                                   "graphql", "sql",  "hcl",  "dockerfile"};
+    return one_of(language, data);
+}
 
 bool uses_names_of(std::string_view language, std::string_view group) {
     if (group == speech("css")) {
@@ -226,8 +225,15 @@ bool FileNames::apart(const NameSubject& subject) const {
 }
 
 NameVerdict FileNames::by_page(const NameSubject& subject, std::uint32_t begin, std::uint32_t end) {
-    return subject.page_name != PageName::none ? class_or_id(subject, begin, end)
-                                               : guest(subject, begin, end);
+    if (subject.page_name != PageName::none) {
+        return class_or_id(subject, begin, end);
+    }
+    // Hundreds of methods have one name, and each asks it of the same place.
+    if (!guest_ || guest_->begin != begin || guest_->end != end ||
+        guest_->language != subject.language) {
+        guest_ = {begin, end, subject.language, guest(subject.language, begin, end)};
+    }
+    return guest_->verdict;
 }
 
 /// A class or an id is spelled in an attribute or in a string, whatever the language.
@@ -302,10 +308,10 @@ bool FileNames::reads_a_sheet(std::uint32_t begin) const {
 }
 
 /// A name of a language that is not the file's.
-NameVerdict FileNames::guest(const NameSubject& subject, std::uint32_t begin, std::uint32_t end) {
+NameVerdict FileNames::guest(std::string_view language, std::uint32_t begin, std::uint32_t end) {
     const std::string_view here = language_->id();
-    const bool script = speech(subject.language) == speech("typescript");
-    if (is_sheet(subject.language)) {
+    const bool script = speech(language) == speech("typescript");
+    if (is_sheet(language)) {
         return NameVerdict::explained; // SCSS's `$gap` and `@mixin card` are its own
     }
     const auto node = syntax().node(begin, end);

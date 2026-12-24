@@ -32,23 +32,25 @@ target_link_libraries(graph_lite_internal PRIVATE graph_lite_xxhash ulsp_warning
 if(WIN32)
     target_link_libraries(graph_lite_internal PRIVATE advapi32 ntdll)
 endif()
-set(graph_lite_internal_gtest GTest::gtest_main)
+# The Debug STL of Microsoft allocates iterator proxies inside noexcept container
+# constructors. The allocation sweeps must exercise the graph's own failure
+# behavior using the production iterator ABI, and so with a gtest of that ABI.
+set(graph_lite_internal_gtest graph_lite_probe_gtest)
 if(ULSP_ALLOC_PROBE_RELEASE_STL)
-    # The Debug STL allocates iterator proxies inside noexcept container
-    # constructors. The allocation sweeps must exercise the graph's own
-    # failure behavior using the production iterator ABI.
     set(gtest_src "${googletest_SOURCE_DIR}/googletest")
     add_library(graph_lite_probe_gtest STATIC
         "${gtest_src}/src/gtest-all.cc" "${gtest_src}/src/gtest_main.cc")
     target_include_directories(graph_lite_probe_gtest SYSTEM PUBLIC "${gtest_src}/include")
     target_include_directories(graph_lite_probe_gtest PRIVATE "${gtest_src}")
-    target_compile_definitions(graph_lite_probe_gtest PUBLIC _ITERATOR_DEBUG_LEVEL=0)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         target_compile_options(graph_lite_probe_gtest PRIVATE /EHsc)
     endif()
-    target_compile_definitions(graph_lite_internal PUBLIC _ITERATOR_DEBUG_LEVEL=0)
-    set(graph_lite_internal_gtest graph_lite_probe_gtest)
+else()
+    add_library(graph_lite_probe_gtest INTERFACE)
+    target_link_libraries(graph_lite_probe_gtest INTERFACE GTest::gtest_main)
 endif()
+ulsp_stl_abi(graph_lite_probe_gtest release)
+ulsp_stl_abi(graph_lite_internal release)
 # The same sources as graph-lite, compiled a second time: kept out of
 # compile_commands.json so tooling (clang-tidy in CI, clangd) sees each library
 # source once, under the library's own flags, instead of linting it twice.
@@ -156,8 +158,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # it is labelled `integration`, not `unit` — hence not ulsp_add_test, whose
     # label is fixed. Same registration otherwise.
     add_executable(graph_lite_persistence_big_file_test persistence_big_file_test.cpp)
+    ulsp_test_objects(objects GTest::gtest_main graph-lite::graph-lite graph_lite_xxhash)
     target_link_libraries(graph_lite_persistence_big_file_test PRIVATE graph-lite::graph-lite
-        graph_lite_xxhash GTest::gtest_main ulsp_test_record ulsp_warnings ulsp_sanitizers)
+        graph_lite_xxhash GTest::gtest_main ${objects} ulsp_warnings ulsp_sanitizers)
     gtest_discover_tests(graph_lite_persistence_big_file_test
         TEST_PREFIX "graph_lite_persistence_big_file_test."
         PROPERTIES LABELS "integration"

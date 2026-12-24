@@ -288,6 +288,8 @@ add_library(ulsp_index
     src/cli/cli.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
+    src/cli/changed_input.cpp
+    src/cli/verbs_affected.cpp
     src/cli/verbs_bench.cpp
     src/cli/verbs_cache.cpp
     src/cli/verbs_doctor.cpp
@@ -345,15 +347,18 @@ add_library(ulsp_index
     src/index/query_edge.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
+    src/index/program_starts.cpp
     src/index/same_name.cpp
     src/index/scan_progress.cpp
     src/index/scip_import.cpp
     src/index/site_meanings.cpp
     src/index/structural.cpp
     src/index/structural_rules.cpp
+    src/index/sure_tests.cpp
     src/index/symbol_diff.cpp
     src/index/symbol_parts.cpp
     src/index/symbol_spec.cpp
+    src/index/test_files.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp
     src/index/trace_location.cpp

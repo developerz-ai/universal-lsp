@@ -74,6 +74,20 @@ export function listedTests(json: string): ListedTest[] {
 const FILTER = '--gtest_filter=';
 
 /**
+ * What ctest prints and no run is any different for: notes for a dashboard, the place a test is
+ * defined at, for an editor (gtest_discover_tests writes it from CMake 4.2 on), and what orders
+ * ctest's own runs. Of all test properties up to CMake 4.5 (cmake-properties(7)) there are no
+ * more. ctest prints one it does not know itself too, so a new name says nothing: it is refused.
+ */
+const INFORMATION = [
+  'ATTACHED_FILES',
+  'ATTACHED_FILES_ON_FAIL',
+  'COST',
+  'DEF_SOURCE_LINE',
+  'MEASUREMENT',
+];
+
+/**
  * What to run of `listed`, a disabled test left out. A property this runner does not know throws:
  * a test that asked for a timeout or a lock and got neither would pass for the wrong reason.
  */
@@ -105,7 +119,7 @@ export function testsOf(listed: readonly ListedTest[]): Test[] {
           test.env[pair.slice(0, at)] = pair.slice(at + 1);
         }
       // gtest_discover_tests sets it: what a skipped test prints. The recorder says it.
-      else if (property !== 'SKIP_REGULAR_EXPRESSION')
+      else if (property !== 'SKIP_REGULAR_EXPRESSION' && !INFORMATION.includes(property))
         throw new CtestListError(
           `ctest gives '${name}' the property ${property}, which scripts/ctest.ts does not run ` +
             'by. Fix: teach testsOf (scripts/lib/ctest-list.ts), and the runner, what it means.',

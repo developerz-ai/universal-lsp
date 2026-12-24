@@ -9,7 +9,8 @@ it in step with the disk, including edits no editor reported.
   would have found, in one round trip.
 - **Before changing a symbol, run `impact`** (`mcp__ulsp__impact` with `handles` or a
   `diff`; `ulsp impact <symbol>` / `ulsp impact --diff -`): what depends on it, a risk
-  class, and the tests that cover it. `ulsp affected --diff -` prints just the test files.
+  class, and the tests that cover it. `ulsp affected --diff -` prints just the test files
+  to run, all of them where nothing bounds the change.
 - **Use the graph to look ahead.** A bug in one caller is often in its siblings: check
   every caller `impact` lists, fix the cause where they meet, and run the tests it names.
   Before you finish, `impact` on your diff shows what you changed without meaning to.

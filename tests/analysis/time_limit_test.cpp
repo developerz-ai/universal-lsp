@@ -5,6 +5,7 @@
 #include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/thread_time.hpp"
+#include "held_clock.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -63,17 +64,19 @@ TEST(TimeLimit, CheckStopsAWalkOfOurOwn) {
 }
 
 TEST(TimeLimit, APauseCountsForNothing) {
+    test::HeldClock clock;
     const parse::TimeLimit limit(50ms); // const, as its owners write it: the thread changes it
     {
         const parse::TimeLimit::Pause pause;
         const parse::TimeLimit::Pause again; // what is paused calls what pauses
         parse::TimeLimit other(60ms);
-        while (!other.over()) {
-        }
+        clock.pass(60ms);
+        EXPECT_TRUE(other.over());
     }
+    clock.pass(49ms);
     EXPECT_FALSE(limit.over());
-    while (!parse::TimeLimit::reached()) { // it is the thread's again, and goes on
-    }
+    clock.pass(1ms);
+    EXPECT_TRUE(parse::TimeLimit::reached()) << "it is the thread's again, and goes on";
     EXPECT_TRUE(limit.over());
     const parse::TimeLimit::Pause pause;
     EXPECT_FALSE(parse::TimeLimit::reached()) << "a spent limit stops nothing in a pause";

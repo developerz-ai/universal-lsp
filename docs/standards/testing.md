@@ -117,6 +117,9 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
     or 12.6 at 250, by the build, against a bound of 12; at 500 they grew 14.4;
   - _how soon it stops_: `AtStep` asks for the stop at any step of the work, and the steps
     after it are what still ran (`tests/analysis/stop_steps_test.cpp`);
+  - _that a limit holds_: `HeldClock` (`tests/analysis/held_clock.hpp`) is what the time a file
+    may take goes by: so much for each look at it, or what the test says. A limit of 20 ms on
+    the processor's clock also stopped, beside a build, the file that must not be;
   - _whether it waited_: `thread_waits()` (`tests/support/waits.hpp`), or hold the work it must
     not wait for behind a `Gate` and ask (`tests/engine/core/gate.hpp`).
 

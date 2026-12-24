@@ -4,7 +4,7 @@
 // (steps.hpp).
 #include "analysis/parse/time_limit.hpp"
 #include "analysis/resolve/resolver.hpp"
-#include "engine/core/error.hpp"
+#include "held_clock.hpp"
 #include "steps.hpp"
 #include "support.hpp"
 
@@ -28,7 +28,7 @@ using Files = std::map<std::string, std::string>;
 using Facts = std::map<std::string, std::shared_ptr<const extract::FileFacts>>;
 using Edges = std::vector<resolve::ResolvedEdge>;
 
-constexpr std::chrono::milliseconds kLimit = 150ms; // far above what these files take
+constexpr std::chrono::milliseconds kLimit = 1ms;
 
 struct Resolved {
     std::vector<Edges> edges; // by file
@@ -37,23 +37,13 @@ struct Resolved {
     std::uint64_t first = 0; // of them, until the first file was done
 };
 
-/// Works on until the time of the file being resolved is out; returns at once between files.
-void spend() {
-    try {
-        const parse::TimeLimit none(0ms); // one a thread
-        return;
-    } catch (const ulsp::core::InvariantError&) {
-        while (!parse::TimeLimit::reached()) {
-        }
-    }
-}
-
 /// `files` resolved; the time of the file at step `out_at` runs out there.
 Resolved resolved(const Facts& files, std::uint64_t out_at = 0) {
     resolve::Resolver resolver{parse::LanguageRegistry::builtin()};
     for (const auto& [path, facts] : files) {
         (void)resolver.upsert(path, resolve::in_memory(facts));
     }
+    test::HeldClock clock;
     Resolved out;
     out.edges.resize(files.size());
     const auto run = [&] {
@@ -68,7 +58,8 @@ Resolved resolved(const Facts& files, std::uint64_t out_at = 0) {
     if (out_at == 0) {
         out.steps = ulsp::test::steps_of(run);
     } else {
-        const ulsp::test::AtStep at(out_at, spend);
+        // The time of the file being resolved; of none, between two.
+        const ulsp::test::AtStep at(out_at, [&] { clock.pass(kLimit); });
         run();
     }
     out.cut.assign(resolver.cut_short().begin(), resolver.cut_short().end());

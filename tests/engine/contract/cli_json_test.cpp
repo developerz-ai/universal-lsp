@@ -111,6 +111,8 @@ void CliJson::question_commands() {
     }
     spit(repo() / "pkg/late.py", "def _asked():\n    return 1\n\n\n"
                                  "def late(plugin):\n    return plugin._spare(\"_asked\")\n");
+    spit(repo() / "tests/run.sh", "one() { echo 1; }\none\n");
+    spit(repo() / "tests/run.unheard", "one\n");
     spit(repo() / "native/put.cpp", "int put(int a) { return a; }\n"
                                     "int put(int a, int b) { return put(a + b); }\n");
     spit(repo() / "web/store.js", "export default function createStore() {}\n");
@@ -130,7 +132,9 @@ void CliJson::question_commands() {
                              "--- a/src/gone.ts\n+++ b/src/gone.ts\n@@ -1,1 +1,1 @@\n-x\n+y\n";
     // src/gone.ts is not indexed, so what depends on it is not in the answer.
     answers("impact", {"impact", "--diff", "-"}, Exit::verdict_false, diff);
-    answers("affected", {"affected", "--diff", "-"}, Exit::verdict_false, diff);
+    // `tests_not_indexed`, and Bash, whose plugin does not say what a test is.
+    answers("affected", {"affected", "tests/run.unheard", "--diff", "-"}, Exit::verdict_false,
+            diff);
     answers("path", {"path", "src/main.ts:main", "defaults"});
     answers("path", {"path", "src/main.ts:main", "defaults", "--k", "3"});
     answers("path", {"path", "defaults", "src/main.ts:main"}, Exit::verdict_false);

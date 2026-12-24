@@ -50,6 +50,24 @@ TEST_F(CliAffected, APathThatIsNotIndexedFailsAndIsNamed) {
     }
 }
 
+// Nothing of a lockfile is indexed, and the sync that saw it change has seen it all the same:
+// it was "changed since the last sync" for every command until some code changed too.
+TEST_F(CliAffected, AChangedLockfileIsNotPendingAfterASync) {
+    const auto pending = [&] {
+        const auto r = run({"affected", "pkg/store.py", "--json"});
+        EXPECT_EQ(r.exit, Exit::ok) << r.out;
+        return r.json().root().require("data").require("index").require("pending_files").as_int();
+    };
+    for (const std::string text : {"{ \"left\": 1 }\n", "{ \"left\": 2, \"right\": 1 }\n"}) {
+        spit(repo() / "bun.lock", text);
+        ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+        EXPECT_EQ(pending(), 0) << text;
+    }
+    fs::remove(repo() / "bun.lock");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    EXPECT_EQ(pending(), 0) << "deleted";
+}
+
 // A list that is short of a test says so: whoever runs it believes it is all.
 TEST_F(CliAffected, WhatALimitOrTheDepthLeavesOutIsSaid) {
     spit(repo() / "pkg/base.py", "def base_value():\n    return 1\n");

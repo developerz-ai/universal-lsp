@@ -2,24 +2,27 @@
 // backend over a scratch copy of the polyglot fixture and a scratch cache,
 // its folders leased from a real session and workspace registry (what the
 // daemon and runner mode serve), driven through the dispatcher exactly as the
-// transport would. The watcher
-// is a NullWatcher (the kernel is the outside); the diagnostics debounce runs
-// on a FakeClock the test advances. Waits are on condition variables over
-// the messages the session sends — never on sleep.
+// transport would. The watcher is a RescanWatcher (the kernel is the outside):
+// what a test writes is in the index once `settle_index` returns, and before
+// that only if a load finds it. The diagnostics debounce runs on a FakeClock
+// the test advances. Waits are on condition variables over the messages the
+// session sends — never on sleep.
 #ifndef ULSP_TESTS_ENGINE_LSP_LSP_FIXTURE_HPP
 #define ULSP_TESTS_ENGINE_LSP_LSP_FIXTURE_HPP
 
 #include "../index/index_fixture.hpp"
 #include "../rpc/harness.hpp"
+#include "../workspace/rescan_watcher.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "engine/lsp/index_backend.hpp"
 #include "engine/lsp/server.hpp"
 #include "engine/lsp/uri.hpp"
-#include "engine/watch/null_watcher.hpp"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -144,7 +147,7 @@ protected:
             if (on_load_) {
                 on_load_();
             }
-            return std::make_unique<watch::NullWatcher>();
+            return std::make_unique<RescanWatcher>(looks_);
         };
         registry_.emplace(std::move(registry));
         session_.emplace(*registry_, repo(), process_);
@@ -226,8 +229,9 @@ protected:
                                            json_string(text) + "}}");
     }
 
-    /// Waits until every folder's index integrated the disk.
+    /// Waits until every folder's index integrated the disk as it is now.
     void settle_index() {
+        looks_.fetch_add(1);
         const auto ms = std::chrono::milliseconds{settle_limit}.count();
         const Reply r = request("ulsp/settle", R"({"timeoutMs":)" + std::to_string(ms) + "}");
         ASSERT_EQ(r.error(), 0) << r.message();
@@ -283,6 +287,8 @@ protected:
 
     TempDir scratch_;
     core::FakeClock clock_;
+    /// Raised by `settle_index`; the watchers read it.
+    std::atomic<std::uint64_t> looks_{0};
     /// Runs on the host thread as it begins to load an index; set while none is.
     std::function<void()> on_load_;
     /// Runs in each background extraction job before its file is parsed.

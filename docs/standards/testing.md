@@ -144,6 +144,9 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
 - **Fake the outside, run the inside for real.** graph-lite's own storage in a
   graph-lite test: real. A filesystem watcher's kernel events: injected. Fakes,
   not mocks — a small real implementation beats a pile of call-shape assertions.
+  A test that writes to a workspace which is loaded, or loading, needs a fake that
+  reports the write (`rescan_watcher.hpp`, `fake_watcher.hpp`): `settle` reads what the
+  watcher reports, so under a `NullWatcher` it passes only while it outruns the load.
 - **Embarrassingly parallel.** No shared files, no fixed ports, no global
   singletons, no order dependencies. A test that only passes when it runs first is
   a bug in the test.

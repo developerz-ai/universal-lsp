@@ -177,7 +177,7 @@ ulsp_add_test(analysis_packed_edges_test
 target_include_directories(analysis_packed_edges_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 
 ulsp_add_test(analysis_code_words_test
-    SOURCES code_words_test.cpp
+    SOURCES code_words_test.cpp format_names_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_search_test
@@ -230,8 +230,9 @@ target_compile_definitions(analysis_types_golden_test PRIVATE
 # Receiver typing in resolution: golden edges for types/projects/, and the
 # candidate -> certain gain over Tier 2 pinned (no certain edge lost).
 ulsp_add_test(analysis_types_receiver_test
+    LISTED_CASES
     SOURCES types/receiver_test.cpp types/gain_test.cpp types/case_labels_test.cpp
-            types/static_receivers_test.cpp
+            types/static_receivers_test.cpp types/doubts_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"

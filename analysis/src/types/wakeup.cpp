@@ -28,6 +28,7 @@ std::uint32_t Solver::add(Constraint constraint) {
     log_.push_back(constraint);
     wakeup_.state.push_back(State::done);
     wakeup_.parks.push_back(0);
+    doubts_.told.push_back(kNoId);
     if (exhausted_) {
         return index;
     }

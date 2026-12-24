@@ -676,6 +676,7 @@ has the design; the files:
 | `types/extensions` · `receiver_methods`            | What a member read gives when the type has no such member; methods declared outside it  |
 | `types/hoist`                                      | The names a block declares, known before it is read                                     |
 | `types/solver` · `members` · `calls` · `wakeup`    | Worklist unification, occurs check, budget; waiting constraints, each woken on a change |
+| `types/doubts`                                     | What rests on a value nothing typed has no type: marks, after the solver is done        |
 | `types/rules`                                      | One row per node type, from each plugin's `types`                                       |
 | `types/parts`                                      | What a row's `name`, `value`, ... select: a field, or a path of child types and tokens  |
 | `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables, generics      |

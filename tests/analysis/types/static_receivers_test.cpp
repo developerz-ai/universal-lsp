@@ -41,6 +41,24 @@ Files project(std::string app) {
 
 const std::string kCall = "var made = Repo.create(); made.cached().put(); }\n";
 
+// `p.repo` is a member of `p`, not the class that is called `repo`.
+TEST(StaticReceivers, AValuesMemberIsNotTheClassOfItsName) {
+    const auto python = edges({{"a.py", "class Repo:\n    def run(self):\n        return 1\n\n\n"
+                                        "class repo:\n    def run(self):\n        return 2\n\n\n"
+                                        "def use(p):\n    p.repo.run()\n"}});
+    EXPECT_EQ(python.find("use -calls[resolved]-> a.py:repo.run"), std::string::npos) << python;
+    const auto csharp = edges({{"A.cs", "class First { public void Run() { } }\n"
+                                        "class Second { public void Run() { } }\n"
+                                        "class Box { void F(dynamic d) { d.Second.Run(); } }\n"}});
+    EXPECT_EQ(csharp.find("F -calls[resolved]"), std::string::npos) << csharp;
+    // Through a module it is the class.
+    const auto module = edges({{"shop.py", "class Repo:\n    @staticmethod\n    def run():\n"
+                                           "        return 1\n"},
+                               {"a.py", "import shop\n\n\ndef use():\n    shop.Repo.run()\n"}});
+    EXPECT_NE(module.find("a.py:use -calls[resolved]-> shop.py:Repo.run"), std::string::npos)
+        << module;
+}
+
 TEST(StaticReceivers, AClassOfAnotherFileTypesWhatItsStaticMethodReturns) {
     const auto found =
         edges(project("package shop;\nclass App {\n  void run() { " + kCall + "}\n"));

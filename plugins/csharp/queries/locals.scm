@@ -57,6 +57,12 @@
 
 ; A name used as a value: never a member's (`user.Id`), a type's or a label's.
 (lvalue_expression) @local.reference
+; `case red:`, `n is red or blue`, `n switch { red => 1 }`, `goto case red;`: a constant. A
+; member of an enum is spelled `Color.Red` there, so a bare name is the local where one is.
+(constant_pattern (identifier) @local.reference)
+; `{ X: 1 }` and `{ Home.X: 1 }` name a member of the value that is matched.
+(subpattern . (identifier) @local.member)
+(subpattern . (member_access_expression expression: (identifier) @local.member))
 (assignment_expression left: (identifier) @local.reference.write)
 (postfix_unary_expression (identifier) @local.reference.write ["++" "--"])
 (prefix_unary_expression ["++" "--"] (identifier) @local.reference.write)

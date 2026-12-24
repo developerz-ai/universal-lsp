@@ -120,4 +120,22 @@ TEST_F(EngineMcpWriteGuard, ABodyThatDeclaresAnotherNameIsADelete) {
     EXPECT_TRUE(has(r, "pkg/service.py:5")) << r.text;
 }
 
+class EngineMcpDefaultExport : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "web/store.js", "export default function openShop(n) {\n  return n;\n}\n");
+        spit(repo() / "web/same.js", "import openShop from './store';\nopenShop(1);\n");
+        spit(repo() / "web/boot.js", "import make from './store';\nmake(1);\n");
+        start();
+    }
+};
+
+// What `relations` says of an import beside a proven caller, `rename` says too.
+TEST_F(EngineMcpDefaultExport, AnImportByTheNameItselfIsNoOtherName) {
+    const auto r = call("rename", R"({"handle":"openShop","new_name":"openStall","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "web/same.js"), "import openStall from './store';\nopenStall(1);\n");
+    EXPECT_TRUE(has(r, "imported under another name, which stays (1):\n- web/boot.js:1")) << r.text;
+}
+
 } // namespace

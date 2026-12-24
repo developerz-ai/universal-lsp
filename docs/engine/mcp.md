@@ -292,6 +292,10 @@ unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call 
 unexplained: it overrides a method that is not indexed, and may be called through that
 ```
 
+Asked again in the session, the search goes on where the deadline stopped it: the files judged
+are not judged again. A `rename` whose time went into the search is `refused` and says so; the
+same call again goes on.
+
 One caller proven says as little of a second. Beside proven users the line is there when the code
 has uses that no edge explains, or files that were not read, and is left out when it has none:
 

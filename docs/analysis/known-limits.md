@@ -245,8 +245,31 @@ What a request about one place leaves out. Each answers less, never something wr
 - **A local is renamed only where every use is proven.** Go's `sizes{total: 1}` is
   a member or a map key by the type of `sizes`: where that type is not in the
   workspace, a local `total` in scope there is not renamed, and the refusal names
-  the line. A variable of the whole file that is no definition of its language's
+  the line. Java's `case red:` is an enum's member or a constant, and is not told apart
+  either. A variable of the whole file that is no definition of its language's
   index (PHP's `$total` outside every function) is not either.
+- **A parameter that calls name is renamed only where each such call is proven to be of its
+  function.** Refused, with the lines: an override, an overload with a parameter of the name, a
+  constructor a subclass inherits, `super(size: 1)`, C#'s `new(size: 1)`, `partial(total, size=1)`.
+
+## What a rename leaves without a word
+
+Each of these breaks the program, and nothing in the answer says so.
+
+- **C and C++: a local in the body of a macro**: `#define FAIL ret = -1; goto out;` in a function
+  with an `int ret`. The compiler says so. A name that is the whole body does stop the rename.
+- **A label in a table that is handed on**: `opts = { price: 3 }; total(**opts)` in Ruby and
+  Python. No call names the parameter there.
+- **A class made through a value** in a file that never names it: `kind.new(size: 1)`.
+
+## Types of a value
+
+A value nothing types has no type, whatever its name is given later (`types/doubts.hpp`). Still a
+certain edge, and wrong, each pinned in `types/doubts_test.cpp` (`StillCertain`), in Python:
+
+- **A name taken by a `match` or an import in the function**: `case api:`, `from lib import api`.
+- **A list that is added to later**: `xs = [Second()]; xs.append(api); xs[0].run()`.
+- **A field another file writes**: `box.api = First()` beside `self.api = Second()`.
 
 ## Rust
 
@@ -256,8 +279,9 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   `bitflags!`' type) is no definition, so a use of it has no answer. In a macro the engine does not
   know, every use is a candidate: `select! { x = size() => x }` may call `size`. The macros it knows
   to take expressions are listed in `extract/rust_macro_names.cpp`.
-- **A name inside a format string.** `println!("{LIMIT}")` reads `LIMIT` for rustc; the string is
-  one token here, and no use is recorded.
+- **A name inside a format string** is an unexplained use, no edge: `println!("{LIMIT}")` reads
+  `LIMIT`, the string is one token here, and what a macro of its own does with one is not known.
+  `rename` and `edit_symbol` stop at it.
 - **What cargo decides.** A crate a `[patch]` may replace, a dependency that differs by target:
   candidates. A root a build script writes to `OUT_DIR` is not here.
 - **An item under `#[cfg]`** is a candidate, the only one of its name too, and from code under the

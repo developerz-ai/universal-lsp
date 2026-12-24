@@ -339,7 +339,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         }
         if (auto o = members(qualified(receiver.substr(cut + 1), name, context, extract::kNone));
             o.kind != Outcome::Kind::none) {
-            if (o.certain() && unimported(o)) {
+            // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
+            if (o.certain() &&
+                (unimported(o) ||
+                 held_in_function(receiver.substr(0, receiver.find_first_of(".-?!&")),
+                                  enclosing))) {
                 o.demote();
             }
             return o;

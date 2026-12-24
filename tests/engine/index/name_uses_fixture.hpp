@@ -68,6 +68,13 @@ protected:
         return out;
     }
 
+    /// Every use the answer about `spec` names: by an edge, or as unexplained.
+    std::set<std::string> told(const std::string& spec) const {
+        auto out = listed(spec);
+        out.merge(unexplained(spec));
+        return out;
+    }
+
     std::unique_ptr<indexer::WorkspaceIndex> index_;
     indexer::SnapshotPtr snap_;
 };

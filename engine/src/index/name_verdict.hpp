@@ -130,11 +130,11 @@ private:
 
     struct Reach {
         bool subject = false;
-        bool along = false;   // the subject by another definition (NameVerdict::along)
-        bool again = false;   // a definition that may be the subject's
-        bool guessed = false; // candidate edges, none to the subject
-        std::size_t others = 0;
-        std::size_t receivers = 0;
+        bool along = false;     // the subject by another definition (NameVerdict::along)
+        bool again = false;     // a definition that may be the subject's
+        bool guessed = false;   // edges to others that are not certain
+        std::size_t others = 0; // by certain edges
+        std::size_t ways = 0;   // written_way() of its references
     };
 
     void extract();
@@ -146,6 +146,7 @@ private:
     const std::vector<std::uint32_t>& references(const std::string& name);
     std::optional<std::uint32_t> reference(const NameSubject& subject, std::uint32_t begin);
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin) const;
+    bool may_take_a_member(const NameSubject& subject, std::uint32_t begin) const;
     /// The name of a constructor or destructor, and the types before that of a member
     /// defined outside them: `ns::Gate::Gate(int n)`.
     std::optional<NameVerdict> by_head(const NameSubject& subject, std::uint32_t begin) const;

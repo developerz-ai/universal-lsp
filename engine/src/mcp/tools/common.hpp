@@ -44,7 +44,8 @@ std::string location(const indexer::IndexSnapshot& snap, std::uint32_t node);
 bool is_test_path(std::string_view path);
 
 /// How far an answer over `env` looks for uses of a name (index/name_uses.hpp):
-/// the workspace on disk, until the deadline. `env` outlives the scan.
+/// the workspace on disk, until the deadline; asked again in the session, it goes on from
+/// there. `env` outlives the scan.
 indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit);
 /// The same for a call that writes on the strength of it: every file is read as it is on
 /// disk, whatever the index says of its words.

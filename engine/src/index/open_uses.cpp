@@ -1,14 +1,15 @@
-// What an answer about some symbols leaves open: those that nothing proven uses, and the uses
-// beside the proven ones (NameUses, name_uses.hpp).
+// What an answer says beside what the edges prove: which symbols a zero would be claimed of,
+// and what else the code may do with those that have a user. It asks one scan
+// (unexplained_uses), so every answer and every write has the same verdict on a use.
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
-#include "engine/index/reference_sites.hpp"
 #include "index/name_syntax.hpp"
 
 #include <algorithm>
 #include <iterator>
 #include <set>
+#include <string>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -25,7 +26,6 @@ ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node) {
 
 namespace {
 
-/// Nothing proven uses `node`: a zero, to be checked against the code.
 bool claims_zero(const IndexSnapshot& snap, std::uint32_t node, bool calls_only) {
     const ProvenUses proven = proven_uses(snap, node);
     return calls_only ? proven.calls == 0 : proven.none();

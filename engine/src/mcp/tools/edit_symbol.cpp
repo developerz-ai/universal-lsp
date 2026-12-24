@@ -137,7 +137,9 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin
     }
     if (!uses.complete || uses.more) {
         out.count += 1;
-        out.lines += "- the search for other uses stopped early: there may be more\n";
+        out.lines += std::string("- the search for other uses stopped early") +
+                     (env.deadline.passed() ? " (asked again, it goes on from there)" : "") +
+                     ": there may be more\n";
     }
     return out;
 }

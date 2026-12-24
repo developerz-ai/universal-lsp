@@ -55,6 +55,11 @@ the behaviour changes, so that change updates it and this page.
   partial class, two local classes of one method) are told apart by nothing. Pinned:
   `NestedTypes`.
 
+- **TypeScript, JavaScript and Rust: a member of a call's result can be a guess where the class
+  stands below the use.** `async function run() { (await load()).area() }`, then `load`, then
+  `class Circle`: the engine asks for `area` before it has read `Circle`, and gives up. With
+  `Circle` above, the same call is certain. It is never certain for another class's. Pinned:
+  `DeclarationOrder`, `known()`.
 - **A member of a value of a type that a base declares is a guess, in Java, C#, Kotlin and
   Swift.** `class Base { static class Kit {} }`, `class Spec extends Base { int run(Kit k) {
   return k.size(); } }`: `Kit` is certain for `Base.Kit`, `k.size()` is not. Tier 3 has a type of

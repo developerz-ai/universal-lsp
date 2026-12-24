@@ -1,15 +1,21 @@
-// In Java, C#, Kotlin and Swift the members of a class, and the declarations of a file, may stand
-// in any order: a program written in the opposite one has the same edges, by name. Held over
-// every fixture of these languages, so a rule that asks what was declared before is found by
-// whatever program a test of something else brings.
+// In Java, C#, Kotlin, Swift, Go, Rust, PHP, TypeScript and JavaScript the members of a class,
+// and the declarations of a file, may stand in any order: a program written in the opposite one
+// has the same edges, by name. Held over every fixture of these languages, so a rule that asks
+// what was declared before is found by whatever program a test of something else brings.
 //
-// Not covered yet: PHP, TypeScript, JavaScript, Go and Rust (reversed.hpp, movable()).
+// Not covered: the overloads of TypeScript, which stand together (reversed.hpp), and the
+// languages where the order means something (C, C++, Python, Ruby, Lua, Elixir).
 #include "project.hpp"
 #include "reversed.hpp"
 
+#include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <map>
 #include <ostream>
+#include <set>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -48,16 +54,31 @@ std::pair<Files, int> backwards(const Files& files) {
     return {std::move(out), moved};
 }
 
-std::string sorted_edges(const Files& files) {
+std::vector<std::string> sorted_edges(const Files& files) {
     graph::CodeGraph g{parse::LanguageRegistry::builtin(), test::kFixtureRoot};
     test::load(g, files);
     auto edges = g.dump_edges();
     std::ranges::sort(edges);
-    std::string out;
-    for (const auto& e : edges) {
-        out += e + '\n';
-    }
-    return out;
+    return edges;
+}
+
+/// PINNED: a member of a value whose class stands below is asked for before that class is read,
+/// and a call's result does not wait for it (docs/analysis/known-limits.md). Where it is proven
+/// in one order it is a guess in the other, never another edge. By program, those edges.
+const std::map<std::string, std::set<std::string>>& known() {
+    static const std::map<std::string, std::set<std::string>> edges{
+        {"typescript_types_shapes",
+         {"shapes.ts -calls[resolved]-> shapes.ts:Circle.save",
+          "shapes.ts -calls_candidate[heuristic of 1]-> shapes.ts:Circle.save",
+          "shapes.ts:run -calls[resolved]-> shapes.ts:Base.area",
+          "shapes.ts:run -calls_candidate[heuristic of 1]-> shapes.ts:Base.area"}},
+        {"javascript_types_shapes",
+         {"shapes.js:run -calls[resolved]-> shapes.js:Base.area",
+          "shapes.js:run -calls_candidate[heuristic of 1]-> shapes.js:Base.area"}},
+        {"rust_plugin_main",
+         {"main.rs:show_user -reads[resolved]-> main.rs:User::name",
+          "main.rs:show_user -reads_candidate[heuristic of 1]-> main.rs:User::name"}}};
+    return edges;
 }
 
 class DeclarationOrder : public ::testing::TestWithParam<Program> {};
@@ -66,7 +87,12 @@ TEST_P(DeclarationOrder, LeavesTheEdges) {
     const auto& files = GetParam().files;
     const auto [other, moved] = backwards(files);
     EXPECT_GT(moved, 0) << "nothing of it changed places";
-    EXPECT_EQ(sorted_edges(files), sorted_edges(other));
+    std::vector<std::string> differ;
+    std::ranges::set_symmetric_difference(sorted_edges(files), sorted_edges(other),
+                                          std::back_inserter(differ));
+    const auto pinned = known().find(GetParam().name);
+    EXPECT_EQ(std::set<std::string>(differ.begin(), differ.end()),
+              pinned == known().end() ? std::set<std::string>{} : pinned->second);
 }
 
 /// Every project and lone file among the fixtures that is another text backwards.
@@ -85,11 +111,15 @@ std::vector<Program> fixtures() {
             }
         }
     };
-    for (const std::string language : {"java", "csharp", "kotlin", "swift"}) {
-        out.push_back(
-            {language + "_resolve", test::read_tree(root / "fixtures" / language / "resolve")});
-        out.push_back(
-            {language + "_project", test::read_tree(root / "types" / "projects" / language)});
+    for (const std::string language : {"java", "csharp", "kotlin", "swift", "go", "rust", "php",
+                                       "typescript", "tsx", "javascript"}) {
+        for (const auto& [name, dir] :
+             {std::pair{"_resolve", root / "fixtures" / language / "resolve"},
+              std::pair{"_project", root / "types" / "projects" / language}}) {
+            if (fs::exists(dir)) {
+                out.push_back({language + name, test::read_tree(dir)});
+            }
+        }
         lone(language + "_facts_", root / "fixtures" / language);
         lone(language + "_types_", root / "types" / "fixtures" / language);
         lone(language + "_plugin_", plugins / language);
@@ -107,7 +137,7 @@ INSTANTIATE_TEST_SUITE_P(Fixtures, DeclarationOrder, ::testing::ValuesIn(fixture
                          [](const auto& program) { return program.param.name; });
 
 TEST(DeclarationOrderFixtures, AreThere) {
-    EXPECT_GE(fixtures().size(), 24U) << "a fixture directory that moved is not read";
+    EXPECT_GE(fixtures().size(), 60U) << "a fixture directory that moved is not read";
 }
 
 /// A class that has a type of its own by a name the file around it has too, in the uses a type

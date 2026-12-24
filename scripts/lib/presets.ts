@@ -36,7 +36,15 @@ export async function testPreset(name: string, root: string = REPO_ROOT): Promis
   const file = (await Bun.file(`${root}/CMakePresets.json`).json()) as PresetFile;
   const found = file.testPresets?.find((preset) => preset.name === name);
   if (found === undefined) throw new PresetError(`CMakePresets.json has no test preset '${name}'`);
-  const { name: _, configurePreset, environment = {}, output, execution = {}, ...others } = found;
+  const { name: _, configurePreset, output, execution = {}, ...others } = found;
+  // The one macro of CMake's that is expanded here: the directory of CMakePresets.json.
+  const environment = Object.fromEntries(
+    Object.entries((others.environment ?? {}) as object).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? value.replace(/\$\{sourceDir\}/g, () => root) : value,
+    ]),
+  );
+  delete others.environment;
   const {
     jobs,
     noTestsAction,
@@ -46,8 +54,8 @@ export async function testPreset(name: string, root: string = REPO_ROOT): Promis
   const unknown = [
     ...Object.keys(others),
     ...Object.keys(more),
-    // `$env{X}`, `${sourceDir}`: CMake's to expand, and a null unsets.
-    ...Object.entries(environment as object)
+    // `$env{X}`, `${presetName}`: CMake's to expand, and a null unsets.
+    ...Object.entries(environment)
       .filter(([, value]) => typeof value !== 'string' || value.includes('$'))
       .map(([key]) => `environment.${key}`),
   ];

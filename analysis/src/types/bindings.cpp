@@ -298,7 +298,7 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
                          .a = object,
                          .b = written,
                          .member = name,
-                         .first = 0,
+                         .first = annotated != kNoId ? 1U : 0U,
                          .count = 0,
                          .why = why(target, "member.write")});
         }

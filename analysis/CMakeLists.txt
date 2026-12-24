@@ -185,6 +185,7 @@ add_library(ulsp_analysis
     src/types/declarators.cpp
     src/types/diagnostics.cpp
     src/types/doc_types.cpp
+    src/types/doubts.cpp
     src/types/expressions.cpp
     src/types/extensions.cpp
     src/types/generalize.cpp

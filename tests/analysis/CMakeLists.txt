@@ -227,7 +227,7 @@ target_compile_definitions(analysis_types_golden_test PRIVATE
 # candidate -> certain gain over Tier 2 pinned (no certain edge lost).
 ulsp_add_test(analysis_types_receiver_test
     SOURCES types/receiver_test.cpp types/gain_test.cpp types/case_labels_test.cpp
-            types/static_receivers_test.cpp
+            types/static_receivers_test.cpp types/doubts_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"

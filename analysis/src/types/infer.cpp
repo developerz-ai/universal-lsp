@@ -88,8 +88,15 @@ std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::strin
     const auto& rules = index.rules();
     auto out = std::make_unique<FileTypes>(rules, options.budget);
     detail::Checks checks;
+    auto& doubts = out->solver_.doubts();
+    doubts.dynamic = rules.style == Style::python || rules.style == Style::typescript ||
+                     rules.style == Style::lua;
+    doubts.declared_functions = doubts.dynamic && rules.closed_classes;
     detail::Generator generator(index, source, out->solver_, out->sites_, checks, options.stop);
     out->cancelled_ = !generator.run(root);
+    if (!out->exhausted()) {
+        out->solver_.find_doubts();
+    }
     if (!out->exhausted() && !ts_node_has_error(root)) {
         detail::check(checks, out->solver_, rules, out->diagnostics_);
         if (out->exhausted()) {

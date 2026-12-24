@@ -290,7 +290,7 @@ void WorkspaceHost::close_index() {
 
 void WorkspaceHost::return_memory() {
     const std::uint64_t replaced = loaded_->index->replaced();
-    if (loaded_->returned && replaced - *loaded_->returned < return_memory_after) {
+    if (const auto& last = loaded_->returned; last && replaced - *last < return_memory_after) {
         return;
     }
     loaded_->returned = replaced;

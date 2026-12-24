@@ -252,7 +252,7 @@ public:
                 std::ranges::upper_bound(hides->second, at, {}, &extract::Span::begin);
             hidden = after != hides->second.begin() && at < std::prev(after)->end;
         }
-        return hidden ? std::string(extract::kFileType) + hint : hint;
+        return hidden ? std::string(extract::kFileType) + hint : std::move(hint);
     }
 
 private:
@@ -306,7 +306,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     // `hint`, behind the members that its type rests on.
     const auto held = [&](const Site& s, std::string hint) {
         const auto on = types.rests_on(s.origin);
-        return on.empty() ? hint : std::string(extract::kHeld) + on + ";" + hint;
+        return on.empty() ? std::move(hint) : std::string(extract::kHeld) + on + ";" + hint;
     };
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.receiver[r].length == 0 || refs.receiver_is_path[r] != 0 ||

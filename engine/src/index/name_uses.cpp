@@ -9,6 +9,7 @@
 #include "index/file_text.hpp"
 #include "index/files_ahead.hpp"
 #include "index/known_words.hpp"
+#include "index/name_pages.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -139,10 +140,24 @@ bool may_hand_out_otherwise(std::string_view text, std::string_view group) {
                [&](std::string_view word) { return text.find(word) != std::string_view::npos; });
 }
 
+/// The languages whose files are read for a name: a style sheet's for a class or an id, even
+/// one of a page's own `<style>`.
+std::string_view group_of(const NameSubject& subject) {
+    return speech(subject.page_name == PageName::none ? std::string_view(subject.language) : "css");
+}
+
 /// Whether `file` can spell a name of the languages `group`.
 bool can_spell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
     const auto& record = *snap.files()[file];
-    return !record.is_config() && speech(record.language()) == group;
+    return !record.is_config() &&
+           (speech(record.language()) == group || uses_names_of(record.language(), group));
+}
+
+/// Whether the code words of `file` say that it has no name of `group`: what stands in a
+/// string of a program is not among them.
+bool words_tell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
+    const auto language = snap.files()[file]->language();
+    return speech(language) == group || words_are_whole(language);
 }
 
 /// The files a scan did not read, or not to their end.
@@ -248,7 +263,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         }
         subjects[i].emplace(snap, nodes[i], lists, parts);
         first[i] = families.insert(&subjects[i]->parts()).second;
-        groups[speech(subjects[i]->language)].push_back(i);
+        groups[group_of(*subjects[i])].push_back(i);
     }
     for (const auto& [group, members] : groups) {
         std::vector<Wanted> wanted;
@@ -264,8 +279,11 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::vector<std::string_view> spelled;
         std::ranges::transform(wanted, std::back_inserter(spelled), &Wanted::name);
         KnownWords known(snap, scan, std::move(spelled));
+        const auto may_have_one = [&](std::uint32_t file) {
+            return !words_tell(snap, file, group) || known.may_have_one(file);
+        };
         const auto reads = [&](std::uint32_t file) {
-            return can_spell(snap, file, group) && known.may_have_one(file);
+            return can_spell(snap, file, group) && may_have_one(file);
         };
         std::size_t active = members.size();
         bool stopped = false;
@@ -287,7 +305,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 late(file);
                 continue; // the last round
             }
-            if (!known.may_have_one(file)) {
+            if (!may_have_one(file)) {
                 continue;
             }
             ahead.before(file, snap, reads);

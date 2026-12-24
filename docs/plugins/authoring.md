@@ -133,6 +133,9 @@ the Zed/Helix conventions, so existing query files port as they are.
 | `injections` | embedded languages                                                               | `@injection.content`, `@injection.language`                                                                |
 | `facts`      | FileFacts beyond `tags`                                                          | `@import`, `@test`, `@definition.route`, `@literal.<kind>`, `@qualifier`, `@name.path`, `@name.declarator` |
 
+An `injections` query whose every pattern has a `#set! injection.text "~H|~L"` is run only on a
+file with one of the texts: a language that seldom holds another says so.
+
 As of 2026-12 the LSP builds `documentSymbol` from the extracted definitions and
 `foldingRange` from the syntax tree (`engine/src/lsp/syntax.cpp`), not from
 `outline` or `folds`. Leave them out of a new plugin: nothing reads them.

@@ -110,7 +110,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path) {
     FileRecord r;
     r.live = true;
-    r.language = facts->surface().language;
+    r.language = program_of(facts->surface().language);
     r.family = ws.strings.intern(family(r.language));
     const auto& rules = rules_of(ws, r.language);
     r.sep = rules.qualifier;

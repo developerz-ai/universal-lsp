@@ -19,6 +19,9 @@
 - One scan (`engine/include/engine/index/name_uses.hpp`) reads the indexed files of the
   symbol's languages for whole-word occurrences of its name and drops each one that it can
   show means something else. What is left is an **unexplained use**.
+- A file of another language is read too when it can use the name: a page a script's
+  function, any code a style sheet's class (`engine/src/index/name_pages.hpp`). Where such a
+  name can stand is all that is known there, so what stands there is reported.
 - A rule that drops an occurrence has to say what it means instead: a comment, another
   definition, a reference bound to another symbol, a local variable, an import from
   outside the workspace, a place the language cannot name the symbol by. "This file does

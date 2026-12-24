@@ -219,6 +219,10 @@
           "tier": "syntax"
         },
         {
+          "languageId": "heex",
+          "tier": "syntax"
+        },
+        {
           "languageId": "solidity",
           "tier": "syntax"
         }

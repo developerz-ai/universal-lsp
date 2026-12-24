@@ -11,9 +11,11 @@
 //   - another definition of the name, or a reference proven to mean one,
 //   - in a comment or a string, a local variable, a name from outside the
 //     workspace, or a place the language cannot mean the symbol by
-// is an unexplained use. Those of a type that its constructors, its destructor and its
-// members outside it spell are listed apart (NameUses::along). What tells them apart:
-// name_syntax.hpp (the syntax), FileFacts (definitions, imports), the graph (what a scope reaches).
+// is an unexplained use. In a page, a string and an attribute may use a name of another
+// language, and are read for it (index/name_pages.hpp). Those of a type that its constructors, its
+// destructor and its members outside it spell are listed apart (NameUses::along). What tells them
+// apart: name_syntax.hpp (the syntax), FileFacts (definitions, imports), the graph (what a scope
+// reaches).
 //
 // `rename` (MCP, LSP), `edit_symbol`, and every answer that reports a zero
 // read this one scan. What a file's code has as words is indexed with its facts

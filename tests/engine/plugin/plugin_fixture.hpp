@@ -18,14 +18,14 @@ namespace ulsp::test {
 inline plugin::LoadOptions options(plugin::Budget budget = {}) {
     return {.budget = budget,
             .official_grammars = {
-                "astro",      "bash",   "c",          "clojure", "cmake", "cpp",   "csharp",
-                "css",        "dart",   "dockerfile", "elixir",  "elm",   "erb",   "erlang",
-                "gdscript",   "go",     "graphql",    "haskell", "hcl",   "html",  "java",
-                "javascript", "json",   "julia",      "kotlin",  "lua",   "luau",  "make",
-                "markdown",   "nix",    "objc",       "ocaml",   "perl",  "php",   "powershell",
-                "proto",      "python", "r",          "ruby",    "rust",  "scala", "scss",
-                "solidity",   "sql",    "svelte",     "swift",   "toml",  "tsx",   "typescript",
-                "vue",        "yaml",   "zig"}};
+                "astro",      "bash",       "c",          "clojure", "cmake",  "cpp",  "csharp",
+                "css",        "dart",       "dockerfile", "elixir",  "elm",    "erb",  "erlang",
+                "gdscript",   "go",         "graphql",    "haskell", "hcl",    "heex", "html",
+                "java",       "javascript", "json",       "julia",   "kotlin", "lua",  "luau",
+                "make",       "markdown",   "nix",        "objc",    "ocaml",  "perl", "php",
+                "powershell", "proto",      "python",     "r",       "ruby",   "rust", "scala",
+                "scss",       "solidity",   "sql",        "svelte",  "swift",  "toml", "tsx",
+                "typescript", "vue",        "yaml",       "zig"}};
 }
 
 /// A valid manifest for `name` serving `.<name>` files, plus `extra` fields.

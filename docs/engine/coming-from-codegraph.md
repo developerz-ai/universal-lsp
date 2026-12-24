@@ -81,7 +81,7 @@ all of its tools. An argument it does not know is refused: `maxFiles` is now `ma
 | `callers`, `callees`   | `relations <symbol>`: both at once                            |
 | `implementations`      | `relations <symbol>`; MCP `direction: "implementations"`      |
 | `impact` (depth 2)     | `impact` (depth 3)                                            |
-| `affected` (depth 5)   | `affected` (depth 8)                                          |
+| `affected` (depth 5)   | `affected` (to the end; `--depth` cuts it)                    |
 | `cycles`               | `cycles`                                                      |
 | `files`                | `map --mode file_tree`                                        |
 | `serve --mcp`          | `serve --mcp`                                                 |
@@ -95,8 +95,9 @@ all of its tools. An argument it does not know is refused: `maxFiles` is now `ma
 In scripts and CI:
 
 - Run `ulsp init` before `ulsp affected`.
-- `affected` exits 1 when a changed file is not indexed (deleted, excluded, no plugin); the tests
-  of the other files are still printed.
+- `affected` exits 1 when a test may be missing from the list: a changed file is not indexed
+  (deleted, a lockfile, no plugin), the change reaches a route or `main`
+  ([why else](cli.md#test-selection-in-ci)). The tests it found are still printed.
 - `--json` is one `{status, summary, data, next}` line: rewrite what parsed CodeGraph's
   ([cli-json.md](cli-json.md)).
 

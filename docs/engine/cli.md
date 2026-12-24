@@ -82,8 +82,8 @@ is listed. From the change, and from everything that depends on it, `affected` f
 - the test file called after a file.
 
 A test file is one by its path, or one with a test in it that is reached: Rust's `mod tests`.
-What a test defines leads to other tests alone, unless an edge proves more: a `run` of its own is
-no `x.run` of the program.
+What a test file defines leads to other tests alone, and the method of a class in it to whoever names
+that class: a `run` of its own is no `x.run` of the program.
 
 **Exit 1 says that a test may be missing**, with those that were found still on stdout. stderr says
 why, and so does `--json`:

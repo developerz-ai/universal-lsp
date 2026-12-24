@@ -224,12 +224,12 @@
   arguments: (argument_list (simple_symbol) @name @definition.method.setter))
   (#strip! @name "^:"))
 
-; RSpec, minitest/test-unit.
+; RSpec, minitest/test-unit, shoulda (`should "close" do`).
 (call
   method: (identifier) @_m (#any-of? @_m "describe" "context")
   arguments: (argument_list . [(string) (constant) (scope_resolution)] @name)) @test.suite
 (call
-  method: (identifier) @_m (#any-of? @_m "it" "specify" "test")
+  method: (identifier) @_m (#any-of? @_m "it" "specify" "test" "should")
   arguments: (argument_list . (string) @name)) @test
 ((method name: (identifier) @name) @test (#match? @name "^test_"))
 

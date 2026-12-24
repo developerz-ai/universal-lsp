@@ -113,22 +113,54 @@ TEST_F(CliAffectedWhole, ANameNoEdgeExplainsIsFollowedFromEveryHop) {
     expect_whole(affected(files, "pkg/leaf.py"), "tests/test_late.py\n");
 }
 
-// A test's own `run` is what no `x.run()` of the program means, and following it there was
-// following it to every test there is. What helps the tests is used by its name.
-TEST_F(CliAffectedWhole, ANameInATestLeadsToTestsAlone) {
+// Who has one of a test's class wrote the name of that class: no `x.run_one` elsewhere means the
+// `run_one` in it, in the program or in a test. Following it was following it to every test there
+// is. What helps the tests is used by its name, and so is a function of a test file.
+TEST_F(CliAffectedWhole, AMethodInATestLeadsToWhoNamesItsClass) {
+    const std::string test_it = " < Minitest::Test\n  def test_it\n    assert ";
     const Files files{
         {"lib/pool.rb", "class Pool\n  def drain(job)\n    job.run_one\n  end\nend\n"},
         {"lib/base.rb", "class Base\n  def run_one\n  end\nend\n"},
         {"test/setup_test.rb", "class SetupTest < Minitest::Test\n  def run_one\n    1\n  end\n\n"
                                "  def test_it\n    assert run_one\n  end\nend\n"},
-        {"test/pool_test.rb", "class PoolTest < Minitest::Test\n  def test_it\n"
-                              "    assert Pool.new.drain(Base.new)\n  end\nend\n"},
+        {"test/more_test.rb",
+         "class MoreTest < SetupTest\n  def test_more\n    assert 1\n  end\nend\n"},
+        {"test/pool_test.rb",
+         "class PoolTest" + test_it + "Pool.new.drain(Base.new)\n  end\nend\n"},
+        {"test/given_test.rb",
+         "class GivenTest" + test_it + "go(1)\n  end\n\n  def go(x) = x.run_one\nend\n"},
         {"test/support/jobs.rb", "class FakeJob\n  def run_one\n    2\n  end\nend\n"},
-        {"test/fake_test.rb", "class FakeTest < Minitest::Test\n  def test_it\n"
-                              "    assert FakeJob.new\n  end\nend\n"}};
-    expect_whole(affected(files, "test/setup_test.rb"), "test/setup_test.rb\n");
-    EXPECT_NE(run({"affected", "test/support/jobs.rb"}).out.find("test/pool_test.rb"),
-              std::string::npos);
+        {"test/fake_test.rb", "class FakeTest" + test_it + "FakeJob.new\n  end\nend\n"}};
+    expect_whole(affected(files, "test/setup_test.rb"), "test/more_test.rb\ntest/setup_test.rb\n");
+    const auto support = run({"affected", "test/support/jobs.rb"});
+    for (const std::string test :
+         {"test/fake_test.rb\n", "test/given_test.rb\n", "test/pool_test.rb\n"}) {
+        EXPECT_NE(support.out.find(test), std::string::npos) << test << support.out;
+    }
+}
+
+// `should 'shut' do` is a test of shoulda's, and its file no fixture that others may use.
+TEST_F(CliAffectedWhole, AFileOfShouldaTestsIsATestFile) {
+    const Files files{{"app/till.rb", "class Till\n  def shut = 1\nend\n"},
+                      {"test/till_test.rb",
+                       "class TillTest < ActiveSupport::TestCase\n  context '#shut' do\n"
+                       "    should 'shut' do\n      assert Till.new.shut\n    end\n"
+                       "  end\nend\n"},
+                      {"test/other_test.rb", "class OtherTest < ActiveSupport::TestCase\n"
+                                             "  should 'add' do\n    assert 1 + 1\n  end\nend\n"}};
+    expect_whole(affected(files, "app/till.rb"), "test/till_test.rb\n");
+    expect_whole(run({"affected", "test/till_test.rb"}), "test/till_test.rb\n");
+}
+
+TEST_F(CliAffectedWhole, AFunctionOfATestFileLeadsToTheTestsThatWriteItsName) {
+    const Files files{{"tests/test_make.py", "def make():\n    return 1\n\n\n"
+                                             "def test_make():\n    assert make()\n"},
+                      {"tests/test_given.py", "def test_given(helpers):\n    helpers.make()\n"},
+                      {"pkg/shop.py", "def open_it(x):\n    return x.make()\n"},
+                      {"tests/test_shop.py", "from pkg.shop import open_it\n\n\n"
+                                             "def test_shop():\n    open_it(1)\n"}};
+    expect_whole(affected(files, "tests/test_make.py"),
+                 "tests/test_given.py\ntests/test_make.py\n");
 }
 
 // Rust's tests stand in the file they test, and GoogleTest's where the project puts them.

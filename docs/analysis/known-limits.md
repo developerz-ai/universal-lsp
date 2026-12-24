@@ -105,6 +105,8 @@ a rename of one does not refuse for it:
 - **A test that starts the program or sends a request is not tied to what runs.** A change that
   reaches a route or `main` gives exit 1 (`entry_point`) and not that test: no plugin says yet which
   words of a language do so.
+- **A lockfile, `package.json` and a CI workflow are tied to no code**, so a change of one gives
+  exit 1 every time. In the last 30 commits of three repositories that was the most frequent reason.
 - **A test that reads a Markdown file is not found when that file changes**, and nothing says so.
 - **`impact` and `explore` call a file a test by its path alone**; `affected` also when a test in it
   is reached (Rust's `mod tests`, gtest's `size_unittest.cc`).

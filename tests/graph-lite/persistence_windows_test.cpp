@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <sddl.h>
 #include <windows.h>
+#include <winioctl.h> // FSCTL_SET_REPARSE_POINT: WIN32_LEAN_AND_MEAN leaves it out
 
 #include <atomic>
 #include <chrono>

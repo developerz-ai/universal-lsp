@@ -61,7 +61,7 @@ export class ScipText {
   private readonly split = new Map<string, string[]>();
 
   constructor(
-    idx: ScipIndex,
+    private readonly idx: ScipIndex,
     private readonly encoding: Encoding,
     private readonly source: ReadonlyMap<string, string>,
   ) {
@@ -107,6 +107,23 @@ export class ScipText {
   symbolsOf(node: GraphNode): Set<string> {
     const here = this.defsAt.get(`${node.path}:${node.line - 1}`) ?? [];
     return new Set(here.filter((o) => names(o, shortName(node.name))).map((o) => o.symbol));
+  }
+
+  /**
+   * Whether `node` implements or overrides one of `targets`, itself or through another; null
+   * where SCIP says nothing of it (scip-clang: a member of a template).
+   */
+  implementsOne(node: GraphNode, targets: ReadonlySet<string>): boolean | null {
+    const open = [...this.symbolsOf(node)];
+    const seen = new Set<string>();
+    for (let s = open.pop(); s !== undefined; s = open.pop()) {
+      for (const up of this.idx.implementations?.get(s) ?? []) {
+        if (targets.has(up)) return true;
+        if (!seen.has(up)) open.push(up);
+        seen.add(up);
+      }
+    }
+    return seen.size === 0 ? null : false;
   }
 
   /** Every occurrence inside `node`'s lines; the whole file for a file node. */

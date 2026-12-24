@@ -1,9 +1,10 @@
 /**
  * The SCIP decoder behind `bin/qa scip`: reads only the fields scoring needs
  * (scip.proto v0.10: Index.metadata=1, documents=2; Metadata.project_root=3;
- * Document.relative_path=1, occurrences=2, position_encoding=6; Occurrence.range=1,
- * symbol=2, symbol_roles=3, single_line_range=8, multi_line_range=9) and skips the
- * rest by wire type.
+ * Document.relative_path=1, occurrences=2, symbols=3, position_encoding=6;
+ * Occurrence.range=1, symbol=2, symbol_roles=3, single_line_range=8, multi_line_range=9;
+ * SymbolInformation.symbol=1, relationships=4; Relationship.symbol=1, is_implementation=3)
+ * and skips the rest by wire type.
  */
 import { realpathSync } from 'node:fs';
 import { isAbsolute, posix, relative, sep } from 'node:path';
@@ -34,6 +35,8 @@ export interface ScipIndex {
   /** Metadata.project_root (a file URI): documents' paths are relative to it. */
   projectRoot?: string;
   documents: ScipDocument[];
+  /** What a symbol implements or overrides, where the indexer says it. */
+  implementations?: Map<string, string[]>;
 }
 
 // scip.proto PositionEncoding: 0 unspecified, 1 UTF-8, 2 UTF-16, 3 UTF-32 code units.
@@ -156,11 +159,36 @@ function occurrence(r: Reader): Occurrence {
   return { line, character, end, symbol, roles };
 }
 
-function document(r: Reader): ScipDocument {
+/** Adds to `all` what one SymbolInformation says its symbol implements. */
+function implementations(r: Reader, all: Map<string, string[]>): void {
+  let symbol = '';
+  const targets: string[] = [];
+  r.fields((field, wire) => {
+    if (wire !== 2) return false;
+    if (field === 1) symbol = r.string();
+    else if (field === 4) {
+      let target = '';
+      let implementation = false;
+      const relation = r.sub();
+      relation.fields((f, w) => {
+        if (f === 1 && w === 2) target = relation.string();
+        else if (f === 3 && w === 0) implementation = relation.varint() !== 0;
+        else return false;
+        return true;
+      });
+      if (implementation) targets.push(target);
+    } else return false;
+    return true;
+  });
+  if (targets.length > 0) all.set(symbol, [...(all.get(symbol) ?? []), ...targets]);
+}
+
+function document(r: Reader, implemented: Map<string, string[]>): ScipDocument {
   const d: ScipDocument = { path: '', encoding: 'unspecified', occurrences: [] };
   r.fields((field, wire) => {
     if (field === 1 && wire === 2) d.path = r.string();
     else if (field === 2 && wire === 2) d.occurrences.push(occurrence(r.sub()));
+    else if (field === 3 && wire === 2) implementations(r.sub(), implemented);
     else if (field === 6 && wire === 0) {
       const e = r.varint();
       const enc = ENCODINGS[e];
@@ -174,6 +202,7 @@ function document(r: Reader): ScipDocument {
 
 export function decodeScip(buf: Uint8Array): ScipIndex {
   const out: ScipIndex = { documents: [] };
+  const implemented = new Map<string, string[]>();
   const r = new Reader(buf);
   r.fields((field, wire) => {
     if (wire !== 2) return false;
@@ -184,10 +213,11 @@ export function decodeScip(buf: Uint8Array): ScipIndex {
         out.projectRoot = m.string();
         return true;
       });
-    } else if (field === 2) out.documents.push(document(r.sub()));
+    } else if (field === 2) out.documents.push(document(r.sub(), implemented));
     else return false;
     return true;
   });
+  if (implemented.size > 0) out.implementations = implemented;
   return out;
 }
 

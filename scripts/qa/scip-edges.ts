@@ -7,7 +7,9 @@
  * An edge A -> B is right when the source of A (its lines; the whole file for a file
  * node) holds a reference to the symbol SCIP defines at B's name. An edge is one fact
  * per definition, not per call, so this is slightly generous. SCIP's locals count as
- * symbols here. Edges whose target SCIP defines nothing at are `unjudged`, not scored.
+ * symbols here. Edges whose target SCIP defines nothing at are `unjudged`, not scored. An
+ * `overrides` edge names nothing in the source: SCIP's own relation says whether it is
+ * right, and where SCIP has none for the method it is `unjudged`.
  *
  * `raw` applies that rule alone. `adjusted` also accepts the edges in ADJUSTMENTS: only
  * places where SCIP and ulsp give one declaration two names, recognised from the SCIP
@@ -326,8 +328,13 @@ export function scoreEdges(
       if (e.certain) unjudged++;
       continue;
     }
+    const overrides = e.kind === 'overrides' ? scip.implementsOne(from, target) : undefined;
+    if (overrides === null) {
+      if (e.certain) unjudged++;
+      continue;
+    }
     const refs = scip.inside(from).filter((o) => !o.def);
-    const hit = refs.some((o) => target.has(o.symbol));
+    const hit = overrides ?? refs.some((o) => target.has(o.symbol));
     if (!e.certain) {
       guesses++;
       if (hit) guessed++;

@@ -115,7 +115,7 @@ ref call map @69:18-69:21 in=Canvas.draw recv=? rcall=shapes
 ref read area @69:29-69:33 in=Canvas.draw recv=Shape
 ref call shapes @70:9-70:15 in=Canvas.draw
 ref call forEach @70:18-70:25 in=Canvas.draw recv=? rcall=shapes
-ref read show @70:28-70:32 in=Canvas.draw recv=?
+ref read show @70:28-70:32 in=Canvas.draw
 ref type Int @73:26-73:29 in=Canvas.paint
 ref type Int @73:34-73:37 in=Canvas.paint
 ref decorate GetMapping @75:6-75:16 in=GET /a
@@ -156,7 +156,7 @@ Shapes.kt:Canvas.draw -calls[resolved]-> Shapes.kt:Store.put
 Shapes.kt:Canvas.draw -calls_candidate[heuristic of 2]-> Shapes.kt:Circle.area
 Shapes.kt:Canvas.draw -calls_candidate[heuristic of 2]-> Shapes.kt:Shape.area
 Shapes.kt:Canvas.draw -reads[resolved]-> Shapes.kt:Shape.area
-Shapes.kt:Canvas.draw -reads_candidate[heuristic of 1]-> Shapes.kt:show
+Shapes.kt:Canvas.draw -reads[resolved]-> Shapes.kt:show
 Shapes.kt:Canvas.draw -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Canvas.draw -references[resolved]-> Shapes.kt:Shape
 Shapes.kt:Circle -decorates[resolved]-> Shapes.kt:Audited

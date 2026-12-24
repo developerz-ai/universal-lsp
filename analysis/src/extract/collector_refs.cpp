@@ -156,6 +156,21 @@ bool implicit_member(TSNode name, std::string_view source) {
     return type(around) != "consume_expression";
 }
 
+/// Kotlin's `::helper`: named with nothing before it, a function is what a call of it here is.
+bool bare_reference(TSNode name) {
+    const auto whole = parse::parent_of(name);
+    return !ts_node_is_null(whole) &&
+           std::string_view(ts_node_type(whole)) == "callable_reference" &&
+           std::string_view(ts_node_type(ts_node_child(whole, 0))) == "::";
+}
+
+/// Kotlin's `x::grow` is a member of the value `x`; `Store::grow` is of the class.
+Receiver on_value(Receiver receiver) {
+    const bool lower = !receiver.text.empty() && receiver.text[0] >= 'a' && receiver.text[0] <= 'z';
+    receiver.path = receiver.path && !lower;
+    return receiver;
+}
+
 bool ecmascript(std::string_view language) {
     return language == "javascript" || language == "typescript" || language == "tsx";
 }
@@ -247,6 +262,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const bool java = f.language == "java";
     const bool swift = f.language == "swift";
     const bool go = f.language == "go";
+    const bool kotlin = f.language == "kotlin";
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     const MemberSyntax syntax{.arrow = receivers.arrow,
@@ -313,7 +329,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto receiver =
             selector ? *selector
             : wanted ? Receiver{.text = kCaseLabel, .path = false}
+            : kotlin && r.context == RefContext::read && bare_reference(r.name) ? Receiver{}
             : stated ? stated_receiver(r.owner, source_, rust, r.context == RefContext::call)
+            : kotlin ? on_value(receiver_before(source_, r.name, syntax))
                      : receiver_before(source_, r.name, syntax);
         // `N` of Rust's `fn f<const N: usize>()` is read as a value is.
         if ((r.context == RefContext::type || (rust && r.context == RefContext::read)) &&

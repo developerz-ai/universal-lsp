@@ -239,6 +239,11 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
                    ? NameVerdict::open
                    : NameVerdict::explained;
     }
+    if (behind_its_package(subject, place.receiver) ||
+        (!import_at(begin, begin + static_cast<std::uint32_t>(subject.name.size())) &&
+         import_writes(root, subject))) {
+        return NameVerdict::open;
+    }
     const auto at = static_cast<std::uint32_t>(root.data() - text_.data());
     const auto end = at + static_cast<std::uint32_t>(root.size());
     const bool value =

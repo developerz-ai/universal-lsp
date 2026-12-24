@@ -1,0 +1,9 @@
+# What ThreadSanitizer reports and cannot know (CMakePresets.json, test preset `tsan`).
+#
+# An exception that two threads hold through a std::exception_ptr (a promise and the thread that
+# catches what its future throws) is freed by the last one to let go. The count that orders the
+# two is decremented inside libstdc++.so, which is built without TSan: the sanitizer sees the
+# reader's e.what() and the destructor, and not what lies between them. 25 lines of standard
+# C++ report the same. Only frames that release an exception_ptr are named here; a race on
+# anything else an error touches is still an error.
+race:std::__exception_ptr::exception_ptr::_M_release

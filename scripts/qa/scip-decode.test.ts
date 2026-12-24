@@ -63,6 +63,15 @@ describe('decodeScip', () => {
     ]);
   });
 
+  it('reads what a symbol implements, and no other relation', () => {
+    const relation = (symbol: string, flag: number) =>
+      bytes(4, [...str(1, symbol), ...int(flag, 1)]);
+    const symbols = bytes(3, [...str(1, 'B#m().'), ...relation('A#m().', 3), ...relation('x', 2)]);
+    const read = decodeScip(index([doc('a.py', [], symbols), doc('b.py', [], symbols)]));
+    expect(read.implementations).toEqual(new Map([['B#m().', ['A#m().', 'A#m().']]]));
+    expect(decodeScip(index([doc('a.py', [])])).implementations).toBeUndefined();
+  });
+
   it('reads the project root the document paths are relative to', () => {
     const meta = bytes(1, [...int(1, 0), ...str(3, 'file:///tmp/x/fastapi')]);
     expect(decodeScip(index([], meta)).projectRoot).toBe('file:///tmp/x/fastapi');

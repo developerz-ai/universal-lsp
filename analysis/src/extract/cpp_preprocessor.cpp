@@ -153,6 +153,14 @@ void CppPreprocessor::opened(std::string_view macro, const MacroBody& body, Span
 
 /// The macros with a line of their own and nothing around them.
 void CppPreprocessor::alone(std::span<const parse::MacroSpan> macros) {
+    // `LIB_BEGIN` above `int f();` is taken for a part of that, and is in front of it.
+    const auto inside = [&](std::uint32_t at) {
+        auto def = definition_at(f_, at);
+        while (def != kNone && at < f_.defs.name_range[def].bytes.begin) {
+            def = f_.defs.parent[def];
+        }
+        return def != kNone;
+    };
     for (const auto at : macros) {
         const auto line = source_.rfind('\n', at.begin);
         const auto begin = line == std::string_view::npos ? 0 : line + 1;
@@ -162,8 +170,7 @@ void CppPreprocessor::alone(std::span<const parse::MacroSpan> macros) {
         const bool ends = next == std::string_view::npos || after.substr(next).starts_with("//") ||
                           after.substr(next).starts_with("/*");
         if (at.kind == parse::MacroSpan::Kind::word && ends &&
-            before.find_first_not_of(" \t") == std::string_view::npos &&
-            definition_at(f_, at.begin) == kNone) {
+            before.find_first_not_of(" \t") == std::string_view::npos && !inside(at.begin)) {
             space("#" + std::string(source_.substr(at.begin, at.end - at.begin)), {},
                   {at.begin, at.end});
         }

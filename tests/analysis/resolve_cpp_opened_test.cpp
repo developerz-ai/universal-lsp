@@ -162,4 +162,64 @@ TEST(CppOpened, TheMacroSaysWhatItOpens) {
               (Told{"#LIB_BEGIN=", "#LIB_END="}));
 }
 
+/// What comes first behind the macro is read with it, and is behind it all the same: with an
+/// empty line between them or none, and where the macro is the file's own.
+TEST(CppOpened, WhateverComesFirstBehindTheMacroIsInIt) {
+    for (const std::string first :
+         {"int f(int n);", "struct view {};", "template <bool B> using t = int;", "class API box;",
+          "template <class T> int g(T t);", "namespace detail {}", "// a comment"}) {
+        for (const std::string gap : {"\n", "\n\n"}) {
+            const std::string body = "LIB_BEGIN" + gap + first + "\nvoid print(int n);\nLIB_END\n";
+            const std::string main = "#include \"lib.hpp\"\nvoid run() { lib::print(1); }\n";
+            const auto line = [](std::size_t n) { return std::to_string(n); };
+            const Targets apart{"lib.hpp:" + line(4 + gap.size())};
+            EXPECT_EQ(targets(Files{{"base.hpp", kBase},
+                                    {"lib.hpp", "#pragma once\n#include \"base.hpp\"\n" + body},
+                                    {"main.cpp", main}}),
+                      apart)
+                << body;
+            const Targets own{"lib.hpp:" + line(11 + gap.size())};
+            EXPECT_EQ(targets(Files{{"lib.hpp", kBase + body}, {"main.cpp", main}}), own) << body;
+        }
+    }
+}
+
+/// Two headers, each with an overload: a call has both to choose from.
+TEST(CppOpened, EveryFilesOverloadIsSeen) {
+    const Files files{{"base.hpp", kBase + "LIB_BEGIN\nint put(char* p, int f);\nLIB_END\n"},
+                      {"lib.hpp",
+                       "#pragma once\n#include \"base.hpp\"\nLIB_BEGIN\nstruct loc {};\n"
+                       "int put(char* p, loc l);\nint put(char* p, loc l, int f);\nLIB_END\n"},
+                      {"main.cpp", "#include \"lib.hpp\"\nvoid run(char* p) { lib::put(p, 1); }\n"
+                                   "void three(char* p) { lib::put(p, {}, 1); }\n"}};
+    EXPECT_EQ(targets(files), (Targets{"? base.hpp:11", "? lib.hpp:5"}));
+    EXPECT_EQ(targets(files, "main.cpp:three"), Targets{"lib.hpp:6"});
+}
+
+/// `lib::view` is no `view`, though it is read as one: a member defined outside the macros
+/// is of the class outside, and one between them of the class there.
+TEST(CppOpened, AMemberIsOfTheClassInItsOwnNamespace) {
+    const std::string view = "template <class T> struct view {\n  int size();\n  int all;\n};";
+    const Files outside = with(view, "struct view : lib::view<int> {\n  int size();\n  int all;\n"
+                                     "};\nint view::size() {\n  return all; }\n");
+    EXPECT_EQ(targets(outside, "main.cpp:view::size"), (Targets{"main.cpp:2", "main.cpp:4"}));
+    EXPECT_EQ(targets(outside, "main.cpp:view"), Targets{"lib.hpp:5"});
+    const Files inside{{"base.hpp", kBase},
+                       {"aaa.hpp", "struct view {\n  int size();\n  int all;\n};\n"},
+                       {"main.cpp", "#include \"base.hpp\"\n#include \"aaa.hpp\"\nLIB_BEGIN\n"
+                                    "struct view {\n  int size();\n  int all;\n};\n"
+                                    "int view::size() {\n  return all; }\nLIB_END\n"}};
+    EXPECT_EQ(targets(inside, "main.cpp:view::size"), (Targets{"main.cpp:4", "main.cpp:6"}));
+}
+
+/// A class with the name of the one it derives from, behind the end of the namespace: the end
+/// may stand right above the next declaration, and is read as a part of it (`base.hpp:6`).
+TEST(CppOpened, AClassIsNotItsOwnBase) {
+    const std::string own = "LIB_BEGIN\ntemplate <> struct facet<char> {};\nLIB_END\n";
+    EXPECT_EQ(targets(with("template <class T> struct facet {};",
+                           own + "struct facet : lib::facet<int> {\n  int put(); };\n"),
+                      "main.cpp:facet"),
+              (Targets{"base.hpp:6", "lib.hpp:5"}));
+}
+
 } // namespace

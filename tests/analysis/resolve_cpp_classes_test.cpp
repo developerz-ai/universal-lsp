@@ -136,4 +136,27 @@ TEST(CppClasses, NamingANestedClassDefinesNothing) {
     }
 }
 
+// --- enums
+
+/// `enum class Why : int;` is `class Why;` for an enum: whoever names it means the one with
+/// the enumerators, and a namespace nearer by has one of its own.
+TEST(CppClasses, AnEnumDeclaredAheadIsTheOneWithTheEnumerators) {
+    const Files files{
+        {"rail.hpp", "namespace rail {\nenum class Why : int {\n  none };\n}\n"},
+        {"sim.hpp", "namespace sim {\nenum class Why : int {\n  dead };\n}\n"},
+        {"tick.hpp", "namespace sim {\nenum class Why : int;\nvoid set(Why w);\n}\n"},
+        {"main.cpp", "#include \"rail.hpp\"\n#include \"sim.hpp\"\n#include \"tick.hpp\"\n"
+                     "namespace sim::detail {\nbool dead(Why w) { return w == Why::dead; }\n}\n"}};
+    EXPECT_EQ(targets(files, "main.cpp:sim::detail::dead"), (Targets{"sim.hpp:2", "sim.hpp:3"}));
+    EXPECT_EQ(targets(files, "tick.hpp:sim::set"), Targets{"sim.hpp:2"});
+}
+
+/// Two with enumerators are two enums, and a declaration says of neither that it is meant.
+TEST(CppClasses, AnEnumWrittenOutTwiceIsAGuess) {
+    EXPECT_EQ(targets(Files{{"a/kind.hpp", "enum class Kind : int {\n  a };\n"},
+                            {"b/kind.hpp", "enum class Kind : int {\n  b };\n"},
+                            {"main.cpp", "enum class Kind : int;\nvoid run(Kind k);\n"}}),
+              (Targets{"? a/kind.hpp:1", "? b/kind.hpp:1", "? main.cpp:1"}));
+}
+
 } // namespace

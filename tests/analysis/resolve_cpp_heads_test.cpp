@@ -122,4 +122,20 @@ TEST(CppHeads, AnAliasOfAnotherBlockIsNotMeant) {
     EXPECT_FALSE(holds(found, "main.cpp:7")) << testing::PrintToString(found);
 }
 
+/// `int test::open() {` in a file that reads a `namespace test`: a `struct test` of another
+/// program is not what it names. Where no namespace of the name is read, it may be.
+TEST(CppHeads, ANamespaceInViewIsNoClassOfAnotherProgram) {
+    const std::string other = "struct test {};\n";
+    EXPECT_EQ(targets(test::Files{{"other.cpp", other},
+                                  {"mock.hpp", "namespace test {\nint open(int);\n}\n"},
+                                  {"main.cpp", "#include \"mock.hpp\"\nint test::open(int a) {\n"
+                                               "  return a; }\n"}},
+                      "main.cpp:test::open"),
+              Targets{});
+    EXPECT_EQ(targets(test::Files{{"other.cpp", "struct test {\n  int open(int); };\n"},
+                                  {"main.cpp", "int test::open(int a) {\n  return a; }\n"}},
+                      "main.cpp:test::open"),
+              Targets{"? other.cpp:1"});
+}
+
 } // namespace

@@ -135,7 +135,7 @@ ref type string @14:12-14:18 in=shop recv=std
 ref read SHOP_LIMIT @17:31-17:41 in=shop::kLimit
 ref type T @25:34-25:35 in=shop::HasArea
 ref call area @26:9-26:13 in=shop::HasArea recv=t rpath=T{}
-ref type convertible_to @26:26-26:40 in=shop::HasArea recv=?
+ref type convertible_to @26:26-26:40 in=shop::HasArea recv=std
 ref type Point @32:27-32:32 in=shop::Point
 ref type Point @34:5-34:10 in=shop::Point
 ref type Point @34:27-34:32 in=shop::Point
@@ -159,6 +159,7 @@ ref type Shape @61:33-61:38 in=shop::Shape::Ptr
 ref type string @64:5-64:11 in=shop::Shape::name_
 ref inherit Shape @71:29-71:34 in=shop::Square
 ref inherit Point @71:44-71:49 in=shop::Square
+ref type Shape @73:11-73:16 in=shop::Square
 ref type Shape @73:18-73:23 in=shop::Square recv=Shape
 ref write Shape @75:27-75:32 in=shop::Square::Square recv=this rpath=this *
 ref write side_ @75:44-75:49 in=shop::Square::Square recv=this rpath=this *
@@ -185,7 +186,10 @@ ref read items_ @101:5-101:11 in=shop::Stack<T, N>::pop
 ref call pop_back @101:12-101:20 in=shop::Stack<T, N>::pop recv=items_ rpath=items_
 ref type Stack @109:14-109:19 in=shop::Pile
 ref type T @109:20-109:21 in=shop::Pile
+ref type Shape @111:5-111:10 in=shop
 ref write count_ @111:12-111:18 in=shop recv=Shape
+ref type Shape @113:6-113:11 in=shop::Shape::scale
+ref type Square @115:6-115:12 in=shop::Square::scale
 ref write side_ @116:5-116:10 in=shop::Square::scale
 ref type Shape @119:22-119:27 in=shop
 ref type Shape @119:38-119:43 in=shop
@@ -197,10 +201,13 @@ ref type T @124:32-124:33 in=shop::total
 ref call add @128:15-128:18 in=shop::total
 ref call area @128:30-128:34 in=shop::total recv=shape rpath=std::vector<T>{} each
 ref read kLimit @136:20-136:26 in=shop::detail::v1::helper
+ref type detail @143:12-143:18 in=shop::hidden
 ref call helper @143:20-143:26 in=shop::hidden recv=detail
-ref type Ptr @149:34-149:37 in=shop::make recv=?
+ref type Shape @149:27-149:32 in=shop::make
+ref type Ptr @149:34-149:37 in=shop::make recv=Shape
 ref call make_unique @150:24-150:35 in=shop::make recv=std
 ref type Square @150:36-150:42 in=shop::make
+ref type store @151:23-151:28 in=shop::make
 ref call open @151:30-151:34 in=shop::make recv=store
 ref write counter @152:9-152:16 in=shop::make
 ref call hidden @152:20-152:26 in=shop::make
@@ -209,9 +216,11 @@ ref type Point @154:11-154:16 in=shop::make
 ref call push @155:12-155:16 in=shop::make recv=points rpath=Stack<Point>{}
 ref type Point @155:17-155:22 in=shop::make
 ref type Point @155:31-155:36 in=shop::make
+ref type shop @162:29-162:33 in=shop_main
 ref call make @162:35-162:39 in=shop_main recv=shop
 ref call area @162:47-162:51 in=shop_main recv=? rpath=shop::make() *
 ref read low @170:38-170:41 in=Meter::level
+ref type Meter @176:5-176:10 in=Meter::read
 ref read level @177:12-177:17 in=Meter::read
 ref read high @177:21-177:25 in=Meter::read
 ref read unit_ @177:28-177:33 in=Meter::read
@@ -250,6 +259,7 @@ constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::Level::high
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::level
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::unit_
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:main_meter
+constructs.cpp:Meter::read -references[resolved]-> constructs.cpp:Meter
 constructs.cpp:shop -calls[resolved]-> constructs.cpp:shop::Shape::area
 constructs.cpp:shop -references[resolved]-> constructs.cpp:shop::HasArea
 constructs.cpp:shop -references[resolved]-> constructs.cpp:shop::Shape
@@ -267,6 +277,7 @@ constructs.cpp:shop::Shape::Shape -writes[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Shape::count -reads[resolved]-> constructs.cpp:shop::Shape::count_
 constructs.cpp:shop::Shape::name -reads[resolved]-> constructs.cpp:shop::Shape::name_
 constructs.cpp:shop::Shape::scale -defines[resolved]-> constructs.cpp:shop::Shape::scale
+constructs.cpp:shop::Shape::scale -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Point
 constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Square -references[resolved]-> constructs.cpp:shop::Shape
@@ -275,6 +286,7 @@ constructs.cpp:shop::Square::area -overrides[resolved]-> constructs.cpp:shop::Sh
 constructs.cpp:shop::Square::area -reads[resolved]-> constructs.cpp:shop::Square::side_
 constructs.cpp:shop::Square::scale -defines[resolved]-> constructs.cpp:shop::Square::scale
 constructs.cpp:shop::Square::scale -overrides[resolved]-> constructs.cpp:shop::Shape::scale
+constructs.cpp:shop::Square::scale -references[resolved]-> constructs.cpp:shop::Square
 constructs.cpp:shop::Square::scale -writes[resolved]-> constructs.cpp:shop::Square::side_
 constructs.cpp:shop::Stack::push -reads[resolved]-> constructs.cpp:shop::Stack::items_
 constructs.cpp:shop::Stack<T, N>::pop -reads[resolved]-> constructs.cpp:shop::Stack::items_
@@ -285,6 +297,8 @@ constructs.cpp:shop::kLimit -reads[resolved]-> constructs.cpp:SHOP_LIMIT
 constructs.cpp:shop::make -calls[resolved]-> constructs.cpp:shop::hidden
 constructs.cpp:shop::make -calls_candidate[heuristic of 1]-> constructs.cpp:shop::Stack::push
 constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Point
+constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Shape
+constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Shape::Ptr
 constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Square
 constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Stack
 constructs.cpp:shop::make -writes[resolved]-> constructs.cpp:shop::counter

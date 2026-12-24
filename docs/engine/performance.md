@@ -830,9 +830,14 @@ The limit set for 1.0.0 was 1.5 times the CPU of 0.7.0.
 | gson (Java)           | 15   | 5.4 → 7.1 G    | **1.32** | 2.38 → 3.03 s | **1.27** | 0.8 → 1.3 s  | 59 → 60 MB       | 2.19 → 2.07 MB |
 | this repository       | 5    | 71.0 → 106.5 G | **1.50** | 21 → 34 s     | **1.62** | 7.0 → 12.9 s | 227 → 260 MB     | 13.5 → 15.5 MB |
 
-- **The limit is reached, and C++ is over it.** By instructions this repository, mostly C++,
-  stands at the limit; of the C++ corpora fmt takes 1.53 times and Redis 1.61 times what it
-  did, for more than twice the certain edges. An earlier series of five gave django 21 → 26 s, 1.25.
+- **The limit is reached, and C++ is at it or over it.** By instructions this repository, mostly
+  C++, stands at the limit; Redis takes 1.61 times what it did. Two corpora counted again, with
+  one worker, 0.7.0 against `c3525a72`: fmt 12.0 → 17.7 G, 1.48, and railroads, a game of 90,000
+  lines, 14.2 → 26.8 G, **1.89**. An earlier series of five gave django 21 → 26 s, 1.25.
+- **Count C++ with cachegrind (`--cache-sim=no`), not callgrind.** A file may take 10 s of
+  processor time. Under callgrind fmt's largest take longer and are cut short: it counted 12.7 G
+  of the 17.7, and gave the 1.53 that stood here. The column above is callgrind's; django counted
+  again gives 52.9 → 76.6 G, 1.45.
 - **4 to 5% of it is the filter for names** and what the cache of format 31 works out before it
   writes: the price of an `explore` that leaves files closed, and of a smaller cache.
 - **System time is left out.** It says more about the machine: one binary on one small

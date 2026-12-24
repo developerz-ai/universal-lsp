@@ -93,8 +93,10 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
     }
     std::optional<SymRef> best;
     int best_rank = 0;
+    bool space = false;
     for (const auto& e : ws_.names.by_qname(*sid)) {
         ws_.candidates_examined.step();
+        space = space || (e.kind == DefKind::module && in_unit(e.ref.file));
         if (e.family != rec(root_).family || !extract::names_type(e.kind) ||
             (e.file_local && e.ref.file != root_ && !unit_->tu.first(e.ref.file, 0))) {
             continue;
@@ -104,14 +106,21 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
         const auto& facts = rec(e.ref.file).surface();
         const bool seen = shown(e.ref.file, facts.defs.name_range[e.ref.def].bytes.end, at);
         const int rank = 1 + (seen ? 2 : 0) + (cpp_has_body(facts, e.ref.def) ? 1 : 0);
-        // Between equals the first path, whichever file was read first.
-        if (!best || rank > best_rank ||
-            (rank == best_rank && ws_.files.path(e.ref.file) < ws_.files.path(best->file))) {
+        // Between equals the one in the same namespace of a macro's, then the first path,
+        // whichever file was read first.
+        const auto nearer = [&](SymRef a, SymRef b) {
+            const bool with_a = together(a, at);
+            return with_a != together(b, at) ? with_a
+                                             : ws_.files.path(a.file) < ws_.files.path(b.file);
+        };
+        if (!best || rank > best_rank || (rank == best_rank && nearer(e.ref, *best))) {
             best = e.ref;
             best_rank = rank;
         }
     }
-    return best;
+    // `int test::open() {` with a `namespace test` here is of no class another program has.
+    constexpr int seen_rank = 3;
+    return space && best_rank < seen_rank ? std::nullopt : best;
 }
 
 std::optional<SymRef> CppLookup::defined_here(std::span<const SymRef> members) const {
@@ -173,6 +182,8 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
     if (context != RefContext::call && cpp_accepts(context, facts.defs.kind[cls.def]) &&
         facts.str(facts.defs.name[cls.def]) == name) {
         add_target(out, cls, at); // inside a class its own name is the class
+        // `int Store::size() {`, and no include shows a `Store`: a class of that name is one.
+        out.uncertain = out.uncertain || !in_unit(cls.file);
         return out;
     }
     auto members = lookup_.member_of(cls, name, context, 0);

@@ -303,6 +303,11 @@ private:
     /// Of `scopes`, what stands behind `opener`.
     Scopes behind(Scopes scopes, Sid opener) const;
     bool behind(SymRef def, Sid opener) const;
+    /// The macros whose namespaces are open at a place, the outermost first.
+    std::vector<std::string_view> openers(FileId file, std::uint32_t at) const;
+    /// Whether `def` and the place are in the same of them: `lib::view` behind `LIB_BEGIN` is
+    /// filed as `view`, and is not the one of `int view::size() {` outside.
+    bool together(SymRef def, const From& at) const;
 
     /// What another file says is asked of the unit's alone: whoever includes one is resolved
     /// again when it changes.

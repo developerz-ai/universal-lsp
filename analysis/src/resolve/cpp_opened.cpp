@@ -54,25 +54,34 @@ bool CppLookup::macro_does(std::string_view use, char does) const {
                                        [&](const CppName& e) { return in_unit(e.file); });
 }
 
-bool CppLookup::behind(SymRef def, Sid opener) const {
-    const auto& facts = rec(def.file).surface();
+std::vector<std::string_view> CppLookup::openers(FileId file, std::uint32_t at) const {
+    const auto& facts = rec(file).surface();
     const auto& aliases = facts.namespace_aliases;
-    const auto at = facts.defs.name_range[def.def].bytes.begin;
-    const auto wanted = ws_.strings.str(opener);
-    std::vector<bool> open; // the namespaces macros have opened: whether it is that one
+    std::vector<std::string_view> open;
     for (std::size_t i = 0; i < aliases.size() && aliases.statement[i].begin < at; ++i) {
         ws_.candidates_examined.step();
         const auto use = facts.str(aliases.name[i]);
         if (!use.starts_with('#')) {
             continue;
         }
-        if (use == wanted || macro_does(use, '{')) {
-            open.push_back(use == wanted);
+        if (macro_does(use, '{')) {
+            open.push_back(use);
         } else if (!open.empty() && macro_does(use, '}')) {
             open.pop_back();
         }
     }
-    return std::ranges::find(open, true) != open.end();
+    return open;
+}
+
+bool CppLookup::behind(SymRef def, Sid opener) const {
+    const auto at = rec(def.file).surface().defs.name_range[def.def].bytes.begin;
+    const auto open = openers(def.file, at);
+    return std::ranges::find(open, ws_.strings.str(opener)) != open.end();
+}
+
+bool CppLookup::together(SymRef def, const From& at) const {
+    const auto place = rec(def.file).surface().defs.name_range[def.def].bytes.begin;
+    return openers(def.file, place) == openers(at.file, at.offset);
 }
 
 } // namespace ulsp::analysis::resolve

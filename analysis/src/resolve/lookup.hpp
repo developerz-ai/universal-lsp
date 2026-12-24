@@ -310,7 +310,7 @@ private:
                                        extract::RefContext context, bool static_only);
     void remove_shadowed_java_imports(std::span<const SymRef> named,
                                       std::vector<SymRef>& on_demand);
-    bool same_java_parameters(SymRef derived, SymRef inherited);
+    Tri same_java_parameters(SymRef derived, SymRef inherited);
     /// The class a `self`/`this` inside `enclosing` means: a class-like
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).
@@ -465,6 +465,7 @@ private:
     friend class CppLookup;
     friend class RubyLookup;
     friend class PythonSuper;
+    friend class Overrides;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }

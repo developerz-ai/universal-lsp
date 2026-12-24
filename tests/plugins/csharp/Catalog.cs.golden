@@ -136,6 +136,7 @@ Catalog.cs:Shop.Catalog.Store -extends[resolved]-> Catalog.cs:Shop.Catalog.IStor
 Catalog.cs:Shop.Catalog.Store -references[resolved]-> Catalog.cs:Shop.Catalog.Item
 Catalog.cs:Shop.Catalog.Store.Cast -references[resolved]-> Catalog.cs:Shop.Catalog.Entity
 Catalog.cs:Shop.Catalog.Store.Cast -references[resolved]-> Catalog.cs:Shop.Catalog.Item
+Catalog.cs:Shop.Catalog.Store.Find -overrides[resolved]-> Catalog.cs:Shop.Catalog.IStore.Find
 Catalog.cs:Shop.Catalog.Store.Find -reads[resolved]-> Catalog.cs:Shop.Catalog.Store._items
 Catalog.cs:Shop.Catalog.Store.Find -references[resolved]-> Catalog.cs:Shop.Catalog.Item
 Catalog.cs:Shop.Catalog.Store.Sold -references[resolved]-> Catalog.cs:Shop.Catalog.Sold

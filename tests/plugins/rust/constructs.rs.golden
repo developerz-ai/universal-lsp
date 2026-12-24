@@ -164,7 +164,10 @@ constructs.rs:load -reads[resolved]-> constructs.rs:Event::Started
 constructs.rs:load -references[resolved]-> constructs.rs:Event
 constructs.rs:load -references[resolved]-> constructs.rs:Id
 constructs.rs:shapes::Shape -extends[resolved]-> constructs.rs:Area
+constructs.rs:shapes::Shape::Output -overrides[resolved]-> constructs.rs:Area::Output
+constructs.rs:shapes::Shape::SIDES -overrides[resolved]-> constructs.rs:Area::SIDES
 constructs.rs:shapes::Shape::area -calls[resolved]-> constructs.rs:square
+constructs.rs:shapes::Shape::area -overrides[resolved]-> constructs.rs:Area::area
 constructs.rs:shapes::Shape::area -reads_candidate[heuristic of 1]-> constructs.rs:shapes::Shape::side
 constructs.rs:total -calls[resolved]-> constructs.rs:total::add
 constructs.rs:total -calls_candidate[heuristic of 2]-> constructs.rs:Area::area

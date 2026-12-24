@@ -218,4 +218,27 @@ Outcome RubyLookup::super_call(SymRef owner, std::string_view name, bool on_clas
     return o; // none: a method of a class that is not here, never any other of the name
 }
 
+Outcome RubyLookup::overridden(SymRef owner, std::string_view name, bool on_class) {
+    if (on_class) {
+        return super_call(owner, name, true);
+    }
+    const auto& order = ancestors(owner);
+    const auto at = std::ranges::find(order, owner, &RubyAncestor::ref);
+    for (auto each = at; each != order.end(); ++each) {
+        if (each == at || !each->known()) {
+            continue;
+        }
+        auto found = lookup_.direct_members(each->ref, name, RefContext::call, false);
+        std::erase_if(found, [&](SymRef m) { return rec(m.file).is_static(m.def); });
+        if (!found.empty()) {
+            auto o = Outcome::of(std::move(found), graph::Provenance::resolved);
+            if (each->maybe) {
+                o.demote(); // `include M if x`
+            }
+            return o;
+        }
+    }
+    return {};
+}
+
 } // namespace ulsp::analysis::resolve

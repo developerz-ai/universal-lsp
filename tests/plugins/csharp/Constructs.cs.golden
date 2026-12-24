@@ -293,11 +293,14 @@ Constructs.cs:Example.Shop.Square -extends[resolved]-> Constructs.cs:Example.Sho
 Constructs.cs:Example.Shop.Square -extends_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Base
 Constructs.cs:Example.Shop.Square -extends_candidate[heuristic of 2]-> Constructs.cs:Example.Shop.Base
 Constructs.cs:Example.Shop.Square -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Square.Area -overrides[resolved]-> Constructs.cs:Example.Shop.IShape.Area
 Constructs.cs:Example.Shop.Square.Area -reads[resolved]-> Constructs.cs:Example.Shop.Square.side
 Constructs.cs:Example.Shop.Square.CompareTo -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.Square.CompareTo
 Constructs.cs:Example.Shop.Square.CompareTo -reads[resolved]-> Constructs.cs:Example.Shop.Square.side
 Constructs.cs:Example.Shop.Square.CompareTo -references[resolved]-> Constructs.cs:Example.Shop.Square
 Constructs.cs:Example.Shop.Square.Deconstruct -reads[resolved]-> Constructs.cs:Example.Shop.Square.Name
 Constructs.cs:Example.Shop.Square.Deconstruct -reads[resolved]-> Constructs.cs:Example.Shop.Square.side
+Constructs.cs:Example.Shop.Square.Make -overrides[heuristic]-> Constructs.cs:Example.Shop.Base.Make
 Constructs.cs:Example.Shop.Square.Make -references[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Square.Name -overrides[resolved]-> Constructs.cs:Example.Shop.IShape.Name
 Constructs.cs:Example.Shop.Square.Square -writes[resolved]-> Constructs.cs:Example.Shop.Square.side

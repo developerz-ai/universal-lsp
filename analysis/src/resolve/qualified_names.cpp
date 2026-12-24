@@ -194,6 +194,14 @@ bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
     return false;
 }
 
+/// A method of a Go interface (QualifiedNames::interface_methods).
+static bool asked_for(const FileRecord& record, std::uint32_t def) {
+    const auto& defs = record.surface().defs;
+    return record.language == "go" && defs.kind[def] == extract::DefKind::method &&
+           defs.parent[def] != extract::kNone &&
+           defs.kind[defs.parent[def]] == extract::DefKind::interface;
+}
+
 void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& record) {
     if (!record.surface().package.empty()) {
         packages_[record.package].push_back(file);
@@ -214,6 +222,9 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
         add_entry(qnames_, record.def_qname[d], entry(d));
         if (defs.kind[d] == extract::DefKind::enum_member && !nested_in_body(record.surface(), d)) {
             constants_[family_key(record.family, record.def_name[d])].push_back({file, d});
+        }
+        if (asked_for(record, d)) {
+            interface_methods_[family_key(record.family, record.def_name[d])].push_back({file, d});
         }
         if ((defs.modifiers[d] & extract::modifier::receiver) != 0) {
             bucket_of(strings, extensions_[record.def_name[d]], receivers.of(d))
@@ -238,6 +249,12 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     }
 }
 
+std::span<const SymRef> QualifiedNames::interface_methods(Sid family, Sid name) const {
+    const auto it = interface_methods_.find(family_key(family, name));
+    return it == interface_methods_.end() ? std::span<const SymRef>{}
+                                          : std::span<const SymRef>(it->second);
+}
+
 std::span<const Inclusion> QualifiedNames::included(Sid family, Sid name) const {
     const auto it = included_.find(family_key(family, name));
     return it == included_.end() ? std::span<const Inclusion>{}
@@ -257,6 +274,7 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
     for (const auto name : distinct(record.def_name)) {
         erase_file(names_, name, file);
         erase_refs(constants_, family_key(record.family, name), file);
+        erase_refs(interface_methods_, family_key(record.family, name), file);
     }
     for (const auto name : distinct(record.def_qname)) {
         erase_file(qnames_, name, file);

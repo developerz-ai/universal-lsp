@@ -62,6 +62,27 @@ the behaviour changes, so that change updates it and this page.
   stack a lookup stands on. Tested: `AChainNobodyWritesEndsInAGuess`,
   `resolve_deep_bases_test.cpp`.
 
+- **A base that is computed is not seen**: Python's `class A(make_base(B))` and
+  `class A(*bases)`, a mixin applied by a call in JavaScript, `type("A", (B,), {})`. `super().f()`
+  in such a class is a guess; behind another base that is written out, the other's.
+
+## What overrides what
+
+Where no `overrides` edge is made, `impact` of the base's method does not reach the other one, and
+a rename of one does not refuse for it:
+
+- **A method that a class inherits implements no interface.** `class Fake : Base, IPort` with
+  `Step` in Base: Base's `Step` runs for `port.Step()`, and Base names no `IPort`. The same of a Go
+  type that gets a method from an embedded one, a mixin of Scala or a prepended Ruby module.
+- **An object without a class has none**: a Java anonymous class, an object literal in TypeScript,
+  Kotlin's `object : Port { }`, a lambda for an interface of one method.
+- **A Swift type that conforms in an extension in another file** (`extension Fake: Port {}`): only
+  what names the protocol in the type's own file counts.
+- **A C# class or base in `partial` parts, and a type parameter's method** (`Save(T)` and
+  `Save(User)` without `override`) are guesses. Which `T` stands for what is not worked out.
+- **PHP's names in another case** (`function STEP()`), a Go interface among more than 256 that ask
+  for the method, and Dart's `_name` across the files of one library.
+
 ## What plain words miss
 
 A question in words (`search`, `explore`) is answered from names, holders, doc comments
@@ -159,9 +180,10 @@ What a request about one place leaves out. Each answers less, never something wr
   file than the type, and extension functions (`fun Store.size()`). Nothing is
   listed for a receiver whose type Tier 3 does not know and no declaration spells.
   No fact says that Python's `self.repo = ...` makes a field, in a class with no base.
-- **Go's `implementation` and `typeHierarchy` follow what a type names**: an
+- **Go's `implementation` and `typeHierarchy` of a type follow what it names**: an
   embedded struct or interface. A type that satisfies an interface by its methods
-  alone has no edge to it, so an interface nothing embeds answers nothing.
+  alone has no edge to it, so an interface nothing embeds answers nothing. Of a method
+  they answer: it has an edge to the interface's.
 - **A local is renamed only where every use is proven.** Go's `sizes{total: 1}` is
   a member or a map key by the type of `sizes`: where that type is not in the
   workspace, a local `total` in scope there is not renamed, and the refusal names

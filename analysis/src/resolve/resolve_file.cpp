@@ -5,6 +5,7 @@
 #include "imports.hpp"
 #include "keyword_args.hpp"
 #include "lookup.hpp"
+#include "overrides.hpp"
 #include "records.hpp"
 #include "synthesize.hpp"
 
@@ -155,6 +156,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         }
         synthesize_tests(ws, file, lookup, edges);
         synthesize_routes(file, facts, lookup, edges);
+        Overrides(ws, file, lookup, edges).add();
     } catch (const core::Cancelled&) { // parse::TimeLimit, in a lookup or between two
         rec.over_cap += static_cast<std::uint32_t>(facts.refs.size()) - r;
         cut_short_.push_back(file);

@@ -60,6 +60,7 @@ literal env_var "SHOP_REGION" @19:43-19:56
 
 ## edges
 Orders.scala:FlatPricer -extends[resolved]-> Orders.scala:Pricer
+Orders.scala:FlatPricer.price -overrides[heuristic]-> Orders.scala:Pricer.price
 Orders.scala:OrderSuite -calls[heuristic]-> Orders.scala:Order.add
 Orders.scala:OrderSuite -calls[resolved]-> Orders.scala:Line
 Orders.scala:OrderSuite -calls[resolved]-> Orders.scala:total

@@ -78,6 +78,7 @@ literal env_var "SHOP_REGION" @41:55-41:68
 ## edges
 Orders.cs:Shop.Orders.FlatPricer -extends[resolved]-> Orders.cs:Shop.Orders.IPricer
 Orders.cs:Shop.Orders.FlatPricer.Price -calls[resolved]-> Orders.cs:Shop.Orders.Order.Region
+Orders.cs:Shop.Orders.FlatPricer.Price -overrides[resolved]-> Orders.cs:Shop.Orders.IPricer.Price
 Orders.cs:Shop.Orders.FlatPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
 Orders.cs:Shop.Orders.IPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
 Orders.cs:Shop.Orders.Order.Add -reads[resolved]-> Orders.cs:Shop.Orders.Order._lines

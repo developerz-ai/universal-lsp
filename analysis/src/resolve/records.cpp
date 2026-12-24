@@ -5,6 +5,7 @@
 #include "paths.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <string_view>
 
@@ -82,6 +83,15 @@ std::vector<Entry> entries(const FileRecord& r) {
                 // `T`'s type names the struct; of two called that, this is the one.
                 takes[d] |= (std::uint64_t{defs.ordinal[*held]} + 1U) << 2U;
             }
+        }
+    }
+    for (std::uint32_t d = 0; r.language == "go" && d < defs.size(); ++d) {
+        // What an interface asks for: a method more, and a type has not all of them.
+        if (const auto p = defs.parent[d];
+            p != kNone && defs.kind[p] == extract::DefKind::interface) {
+            takes[p] =
+                (takes[p] + std::hash<std::string_view>{}(r.surface().str(defs.name[d]))) * 31U +
+                std::hash<std::string_view>{}(r.surface().parameters_of(d));
         }
     }
     const bool cpp = r.language == "cpp";

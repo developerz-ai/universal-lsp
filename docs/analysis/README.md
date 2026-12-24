@@ -423,6 +423,20 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
   for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
   calls `level=`.
+- <a id="what-overrides-what"></a>**What overrides what** (`resolve/overrides.cpp`, an `overrides`
+  edge from a method to the nearest one of its name on each way up its class's bases, 64 deep at
+  most). In Python, Ruby, PHP, Dart, GDScript and JavaScript a class has one method of a name, so a
+  proven base is proof. In Java, C#, Kotlin, Swift and C++ the parameters have to be the same types,
+  each as its own file names it (`Defs::parameters`, C++'s `CppArity`): other types are no
+  override, a type parameter or an alias leaves a `heuristic` edge, unless `override` is written,
+  every base is known and one method can be meant. A Rust method overrides the item of the trait its
+  `impl` is of. A Go type overrides an interface's methods where it has all of them, embedded ones
+  too, with the same types by package (`resolve/go_interfaces.cpp`). Private, `final` and static
+  methods and constructors override nothing where the language says so. Of any other language the
+  edge is `heuristic`, but where the word `override` proves it.
+- **Python's `super().f()`** (`resolve/python_super.cpp`) is the first class behind the one it is
+  written in that has `f`, in Python's order (C3), of that class and of every class built on it with
+  several bases: one method from all of them is certain, two are candidates.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
   around a reference does not hold is looked for in the ancestors of the class around it (included
   modules before the superclass, as `RubyLookup::member` orders them), then at the top level, for a bare

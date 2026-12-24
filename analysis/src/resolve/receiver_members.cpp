@@ -124,18 +124,22 @@ void Lookup::remove_shadowed_java_imports(std::span<const SymRef> named,
     // JLS 6.4.1: a single static import shadows on-demand methods of the same signature.
     std::erase_if(on_demand, [&](SymRef candidate) {
         return std::ranges::any_of(named, [&](SymRef explicit_import) {
-            return candidate == explicit_import || same_java_parameters(explicit_import, candidate);
+            return candidate == explicit_import ||
+                   same_java_parameters(explicit_import, candidate) == Tri::yes;
         });
     });
 }
 
-bool Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
+Tri Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     ws_.candidates_examined.step(); // asked of every two
     auto left = rec(derived.file).surface().parameters_of(derived.def);
     auto right = rec(inherited.file).surface().parameters_of(inherited.def);
-    if (!left.starts_with('(') || !left.ends_with(')') || !right.starts_with('(') ||
-        !right.ends_with(')')) {
-        return false;
+    if (left.empty() || right.empty()) {
+        return Tri::maybe;
+    }
+    if (std::ranges::count(left, ',') != std::ranges::count(right, ',') ||
+        (left == "()") != (right == "()")) {
+        return Tri::no;
     }
     left = left.substr(1, left.size() - 2);
     right = right.substr(1, right.size() - 2);
@@ -181,27 +185,29 @@ bool Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
         }
         return platform;
     };
-    while (!left.empty() && !right.empty()) {
+    auto same = Tri::yes;
+    while (!left.empty()) {
         const auto a = take_parameter(left);
         const auto b = take_parameter(right);
         const auto a_type = a.substr(0, a.find('['));
         const auto b_type = b.substr(0, b.find('['));
-        if (a.substr(a_type.size()) != b.substr(b_type.size())) {
-            return false;
+        const bool dimensions = a.substr(a_type.size()) == b.substr(b_type.size());
+        if (primitive(a_type) && primitive(b_type)) {
+            if (a_type != b_type || !dimensions) {
+                return Tri::no;
+            }
+            continue;
         }
-        if (primitive(a_type) || primitive(b_type)) {
-            if (a_type != b_type) {
-                return false;
-            }
-        } else {
-            const auto a_named = named(derived, a_type);
-            const auto b_named = named(inherited, b_type);
-            if (std::holds_alternative<std::monostate>(a_named) || a_named != b_named) {
-                return false;
-            }
+        const auto a_named = primitive(a_type) ? TypeIdentity(a_type) : named(derived, a_type);
+        const auto b_named = primitive(b_type) ? TypeIdentity(b_type) : named(inherited, b_type);
+        if (std::holds_alternative<std::monostate>(a_named) ||
+            std::holds_alternative<std::monostate>(b_named)) {
+            same = Tri::maybe; // a type parameter stands for any type, an array's too
+        } else if (a_named != b_named || !dimensions) {
+            return Tri::no;
         }
     }
-    return left.empty() && right.empty();
+    return same;
 }
 
 std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, RefContext context,
@@ -393,7 +399,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
         if (java_overloads) {
             for (const auto member : *inherited) {
                 if (std::ranges::none_of(std::span(found).first(declared), [&](SymRef local) {
-                        return same_java_parameters(local, member);
+                        return same_java_parameters(local, member) == Tri::yes;
                     })) {
                     found.push_back(member);
                 }

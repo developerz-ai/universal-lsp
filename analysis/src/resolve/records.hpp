@@ -27,7 +27,8 @@ const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view l
 
 // What a file's definitions look like to every other file's resolution:
 // their Tier 3 type too, which a typed receiver elsewhere may have read,
-// whether their file is a script, what a C++ function takes or whether a tag names a C
+// whether their file is a script, what a C++ function takes, what a Go interface asks for
+// or whether a tag names a C
 // type, the receiver an extension is called on (whether it is one, and the name that
 // spells it), its place among the definitions of its name and kind (an edge finds it by
 // that: two of one name may trade theirs), and the kind and visibility of every

@@ -133,7 +133,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_constants_test.cpp
             resolve_inherited_test.cpp
-            resolve_rust_inherent_test.cpp resolve_python_super_test.cpp
+            resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
             resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
             resolve_swift_values_test.cpp
@@ -359,7 +359,8 @@ if(ULSP_COUNT_STEPS)
         src/resolve/cpp_lookup.cpp src/resolve/cpp_macros.cpp src/resolve/cpp_names.cpp
         src/resolve/cpp_overloads.cpp src/resolve/cpp_receivers.cpp src/resolve/imports.cpp
         src/resolve/invalidation.cpp src/resolve/lookup.cpp
-        src/resolve/proven_bases.cpp src/resolve/qualified_names.cpp
+        src/resolve/go_interfaces.cpp src/resolve/override_rules.cpp src/resolve/overrides.cpp
+        src/resolve/proven_bases.cpp src/resolve/python_super.cpp src/resolve/qualified_names.cpp
         src/resolve/receiver_members.cpp src/resolve/receivers.cpp
         src/resolve/resolve_file.cpp src/resolve/resolver.cpp
         src/resolve/rust_layout.cpp src/resolve/rust_modules.cpp src/resolve/rust_moved.cpp

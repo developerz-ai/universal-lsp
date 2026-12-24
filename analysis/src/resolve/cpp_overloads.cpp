@@ -2,6 +2,7 @@
 // takes as many arguments as the call passes.
 #include "cpp_lookup.hpp"
 #include "lookup.hpp"
+#include "overrides.hpp"
 
 #include <algorithm>
 #include <map>
@@ -35,6 +36,21 @@ bool fits(Takes t, std::uint8_t passed) {
 }
 
 } // namespace
+
+Tri cpp_same_parameters(const extract::FileFacts& own, std::uint32_t def,
+                        const extract::FileFacts& base, std::uint32_t overridden) {
+    const auto mine = takes(own, def);
+    const auto its = takes(base, overridden);
+    if (!mine || !its || mine->parameters == extract::kUnknownParameters ||
+        its->parameters == extract::kUnknownParameters) {
+        return Tri::maybe;
+    }
+    if (mine->parameters == its->parameters) {
+        return Tri::yes;
+    }
+    // `const std::string&` may be `Name const&`; with no parameters only a `const` differs.
+    return mine->most != its->most || mine->most == 0 ? Tri::no : Tri::maybe;
+}
 
 bool Lookup::takes_arguments(SymRef target) {
     if (!passed_) {

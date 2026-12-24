@@ -271,8 +271,10 @@ constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Point
 constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Square -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Square::Square -writes[resolved]-> constructs.cpp:shop::Square::side_
+constructs.cpp:shop::Square::area -overrides[resolved]-> constructs.cpp:shop::Shape::area
 constructs.cpp:shop::Square::area -reads[resolved]-> constructs.cpp:shop::Square::side_
 constructs.cpp:shop::Square::scale -defines[resolved]-> constructs.cpp:shop::Square::scale
+constructs.cpp:shop::Square::scale -overrides[resolved]-> constructs.cpp:shop::Shape::scale
 constructs.cpp:shop::Square::scale -writes[resolved]-> constructs.cpp:shop::Square::side_
 constructs.cpp:shop::Stack::push -reads[resolved]-> constructs.cpp:shop::Stack::items_
 constructs.cpp:shop::Stack<T, N>::pop -reads[resolved]-> constructs.cpp:shop::Stack::items_

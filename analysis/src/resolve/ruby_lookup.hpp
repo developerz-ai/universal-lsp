@@ -59,6 +59,10 @@ public:
     /// `super` in the method `name` of `owner`.
     Outcome super_call(SymRef owner, std::string_view name, bool on_class);
 
+    /// What the method `name` of class `owner` overrides: the first one behind it in the
+    /// order of its ancestors, one that is not here or not.
+    Outcome overridden(SymRef owner, std::string_view name, bool on_class);
+
     // ruby_constants.cpp
     /// `found` in `owner`, and where an ancestor of it may not be there (`include M if x`),
     /// what the lookup finds past the class too, neither certain.

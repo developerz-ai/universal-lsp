@@ -112,6 +112,7 @@ add_library(ulsp_analysis
     src/resolve/cpp_standard.cpp
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
+    src/resolve/go_interfaces.cpp
     src/resolve/imported_names.cpp
     src/resolve/imports.cpp
     src/resolve/imports_csharp.cpp
@@ -138,6 +139,8 @@ add_library(ulsp_analysis
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp
     src/resolve/module_names.cpp
+    src/resolve/override_rules.cpp
+    src/resolve/overrides.cpp
     src/resolve/proven_bases.cpp
     src/resolve/python_super.cpp
     src/resolve/receiver_members.cpp

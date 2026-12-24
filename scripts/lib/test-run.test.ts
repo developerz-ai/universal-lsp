@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Test } from './ctest-list.ts';
 import { scratchDir } from './scratch.ts';
-import { finishRun, lastRun, startRun, testTimes } from './test-run.ts';
+import { finishRun, lastFailed, lastRun, startRun, testTimes } from './test-run.ts';
 import type { Verdict } from './test-runner.ts';
 
 const test = (name: string) => ({ name, suite: 'a_test' }) as Test;
@@ -30,6 +30,16 @@ describe('what a run leaves in its tree', () => {
     startRun(build.dir);
     finishRun(build.dir, [{ ...passed('a_test.A.t', 0.5), outcome: 'failed' }]);
     expect(() => lastRun(build.dir)).toThrow('bun run scripts/ctest.ts');
+    expect(lastFailed(build.dir)).toEqual(['a_test.A.t']);
+  });
+
+  it("drops ctest's own list of failures: its --rerun-failed would run another run's", () => {
+    using build = scratchDir('ulsp-test-run-');
+    const list = join(build.dir, 'Testing/Temporary/LastTestsFailed.log');
+    mkdirSync(join(list, '..'), { recursive: true });
+    writeFileSync(list, '3:a_test.A.t\n');
+    startRun(build.dir);
+    expect(existsSync(list)).toBe(false);
   });
 
   it('is what each test last took, in whichever run', () => {

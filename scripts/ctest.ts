@@ -6,6 +6,7 @@
  * runs the same list, a process a test.
  *
  *   bun run scripts/ctest.ts --preset dev [-R|-E|-L|-LE <regex>]… [-j <workers>]
+ *   bun run scripts/ctest.ts --preset dev --rerun-failed
  *   bun run scripts/ctest.ts --preset dev --shuffle 3
  *
  * Every test keeps its own verdict (lib/test-runner.ts) and its own cost: the run is written to
@@ -21,17 +22,28 @@ import { join } from 'node:path';
 import { cli, usageExit } from './lib/cli.ts';
 import { CtestListError, ctestList, listedTests, type Test, testsOf } from './lib/ctest-list.ts';
 import { REPO_ROOT } from './lib/git.ts';
-import { fail, ok, step } from './lib/log.ts';
+import { fail, ok, step, warn } from './lib/log.ts';
 import { PresetError, testPreset } from './lib/presets.ts';
 import { COSTS, costLane, parseCosts } from './lib/suite-shards.ts';
 import { batchesOf, type Times } from './lib/test-batches.ts';
 import { runProcess, TestRecordError } from './lib/test-process.ts';
-import { finishRun, startRun, TestRunError, testTimes } from './lib/test-run.ts';
+import { failedOf, finishRun, startRun, TestRunError, testTimes } from './lib/test-run.ts';
 import { runBatches, type Verdict } from './lib/test-runner.ts';
 
 const USAGE =
-  'bun run scripts/ctest.ts --preset <name> [-R|-E|-L|-LE <regex>]… [-j <workers>] [--shuffle <orders>]';
+  'bun run scripts/ctest.ts --preset <name> [-R|-E|-L|-LE <regex>]… [-j <workers>] ' +
+  '[--rerun-failed | --shuffle <orders>]';
 const SELECT = ['-R', '-E', '-L', '-LE'];
+
+/** Seconds from which a test that passed is named, with what it took: the budget is 10 of CPU. */
+const SLOW_SECONDS = 5;
+
+/** What to type, before its regex, to run some tests of `preset`. */
+const COMMANDS: Record<string, string> = {
+  dev: 'bin/dev test',
+  asan: 'bin/dev asan',
+  tsan: 'bin/dev tsan',
+};
 
 const count = (n: number, one: string) =>
   `${n} ${one}${n === 1 ? '' : one.endsWith('s') ? 'es' : 's'}`;
@@ -51,7 +63,7 @@ async function expected(build: string, preset: string, tests: readonly Test[]): 
   return times;
 }
 
-/** Prints a suite when its last test is in, and a failure at once. */
+/** Prints a suite when its last test is in, and a failure or a slow test at once. */
 function reporter(tests: readonly Test[], note = '') {
   const suites = new Map(
     [...Map.groupBy(tests, ({ suite }) => suite)].map(([suite, { length }]) => [
@@ -60,13 +72,17 @@ function reporter(tests: readonly Test[], note = '') {
     ]),
   );
   return (verdicts: readonly Verdict[]) => {
-    for (const { test, outcome, wall, why, output = '' } of verdicts) {
+    for (const { test, outcome, wall, cpu, why, output = '' } of verdicts) {
       const suite = suites.get(test.suite);
       if (suite === undefined)
         throw new Error(`a verdict on ${test.name}, which was not asked for`);
       suite.left--;
       suite.seconds += wall;
-      if (outcome !== 'failed') continue;
+      if (outcome !== 'failed') {
+        const burned = cpu === undefined ? '' : `, ${cpu.toFixed(1)} s of CPU`;
+        if (wall > SLOW_SECONDS) warn(`slow: ${test.name} took ${wall.toFixed(1)} s${burned}`);
+        continue;
+      }
       suite.failed++;
       fail(`test ${test.name}: ${why}${note}`);
       for (const line of output.trimEnd().split('\n')) console.error(`   ${line}`);
@@ -83,9 +99,10 @@ function reporter(tests: readonly Test[], note = '') {
 }
 
 async function main(): Promise<number> {
-  const { values } = cli({
+  const { values, switches } = cli({
     usage: USAGE,
     about: 'Run the tests ctest lists, those of one suite in as few processes as they need.',
+    switches: ['--rerun-failed'],
     valued: ['--preset', '-j', '--shuffle', ...SELECT],
   });
   const number = (flag: string) => {
@@ -105,7 +122,15 @@ async function main(): Promise<number> {
   const build = join(REPO_ROOT, 'build', preset.tree);
 
   const select = SELECT.flatMap((flag) => (values[flag] === undefined ? [] : [flag, values[flag]]));
-  const tests = testsOf(listedTests(await ctestList(['--preset', name, ...select])));
+  const rerun = switches.has('--rerun-failed');
+  if (rerun && (select.length > 0 || orders !== undefined))
+    usageExit('--rerun-failed selects by itself', USAGE);
+  const listed = testsOf(listedTests(await ctestList(['--preset', name, ...select])));
+  const tests = rerun ? failedOf(build, listed) : listed;
+  if (rerun && tests.length === 0) {
+    ok('no test failed in the last run: nothing to run again');
+    return 0;
+  }
   if (tests.length === 0) {
     fail(`ctest lists no test of ${['--preset', name, ...select].join(' ')}. Built? bin/dev build`);
     return 1;
@@ -164,7 +189,10 @@ async function main(): Promise<number> {
   fail(`${failed.length} of ${count(verdicts.length, 'test')} failed ${summary}`);
   for (const { test } of failed) console.error(`   ${test.name}`);
   const pattern = `^${failed[0]?.test.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`;
-  console.error(`One of them alone: bin/dev test '${pattern}'`);
+  const again = COMMANDS[name];
+  const script = `bun run scripts/ctest.ts --preset ${name}`;
+  console.error(`One of them alone: ${again ?? `${script} -R`} '${pattern}'`);
+  console.error(`All of them: ${again ?? script} --rerun-failed`);
   return 1;
 }
 

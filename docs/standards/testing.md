@@ -43,6 +43,10 @@ labels and `-R` select as they always did, and a plain `ctest` still gives each 
   (`tests/support/test_record.cpp`). A crash or a hang (ten minutes without a test that begins or
   ends) is the failure of the test it happened in; those after it run in another process. A
   process that fails as it exits, as with a leak, has each of its tests run alone to find the one.
+- A suite that passes is one line. A test that fails is named with what it printed, and one that
+  passes in more than five seconds with what it took.
+- `bin/dev test --rerun-failed` (`asan` and `tsan` too) builds and runs what failed last time, by
+  name. A plain `ctest --rerun-failed` knows its own runs only, and runs all after one of these.
 - **Leave the process as you found it.** What a test sets, it puts back in a destructor. A test
   that fails beside others is run again alone; `PASSES ALONE` in its message says that a
   neighbour left something behind, or that the test fails now and then.

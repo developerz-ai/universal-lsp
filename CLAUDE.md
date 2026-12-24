@@ -158,7 +158,7 @@ the full gate runs before push.
 ```bash
 bin/setup                       # prerequisites → configure build/dev (.clangd reads its compile db)
 bin/dev build [preset]          # build (dev | asan | release)
-bin/dev test [regex]            # build + run the suite, or just matching tests
+bin/dev test [regex]            # build + run the suite, just matching tests, or --rerun-failed
 bin/dev asan                    # configure + build + test under ASan/UBSan
 bin/dev tsan [regex]            # ThreadSanitizer build + test
 bin/dev bench                   # bench preset build + run

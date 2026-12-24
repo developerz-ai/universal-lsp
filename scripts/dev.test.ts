@@ -141,6 +141,21 @@ describe('a fresh checkout', () => {
     const red = await command(['bin/dev', 'test']);
     expect(red.code).toBe(1);
     expect(red.stderr).toContain('✖  test suite: exit 8\n   why\n');
+    // Built again and run by name: this one is no suite of the compile database.
+    write('build/dev/tests/CTestTestfile.cmake', 'add_test([=[suite]=] "suite")\n');
+    const again = await command(['bin/dev', 'test', '--rerun-failed']);
+    expect(again.calls).toEqual([
+      'cmake --build --preset dev --target build.ninja',
+      `cmake --build --preset dev ${YIELDS}`,
+      'ctest --preset dev --show-only=json-v1',
+      'suite ',
+    ]);
+    expect(again.stdout).toContain('suite is not a gtest suite');
+    stub('suite', ':');
+    expect((await command(['bin/dev', 'test', '--rerun-failed'])).code).toBe(0);
+    const none = await command(['bin/dev', 'test', '--rerun-failed']);
+    expect(none).toMatchObject({ code: 0, calls: [] });
+    expect(none.stdout).toContain('nothing to run again');
     stub('cmake', 'echo "CMake Error: why"; exit 3');
     const failed = await command(['bin/dev', 'build']);
     expect(failed).toMatchObject({ code: 3, calls: ['cmake --preset dev'] });

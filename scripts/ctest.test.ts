@@ -32,13 +32,21 @@ for (const name of names) {
   if (bad) console.log('left behind');
   failed ||= bad;
   left ||= name === 'Pool.leaks';
-  say('end ' + name + (bad ? ' failed' : ' passed') + ' 0.01 12.5');
+  say('end ' + name + (bad ? ' failed' : ' passed') + (name === 'Pool.slow' ? ' 6.5 1.5' : ' 0.01 12.5'));
 }
 process.exit(failed ? 1 : 0);
 `;
 
-/** The driver in a copy of this checkout, whose ctest lists `names`, tests of that suite. */
-async function drive(names: string[], args: string[] = [], env: Record<string, string> = {}) {
+/**
+ * The driver in a copy of this checkout, whose ctest lists `names`, tests of that suite. `failed`
+ * did in the run before.
+ */
+async function drive(
+  names: string[],
+  args: string[] = [],
+  env: Record<string, string> = {},
+  failed?: string[],
+) {
   using scratch = scratchDir('ulsp-ctest-driver-');
   const root = scratch.dir;
   for (const path of ['scripts', 'CMakePresets.json', 'package.json'])
@@ -52,6 +60,7 @@ async function drive(names: string[], args: string[] = [], env: Record<string, s
     properties: [{ name: 'WORKING_DIRECTORY', value: root }],
   }));
   await Bun.write(join(root, 'list.json'), JSON.stringify({ tests }));
+  if (failed) await Bun.write(join(root, 'build/dev/Testing/failed.json'), JSON.stringify(failed));
   const ctest = `#!/usr/bin/env bun
     require('node:fs').writeFileSync(${JSON.stringify(join(root, 'asked'))}, process.argv.slice(2).join(' '));
     process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(join(root, 'list.json'))}, 'utf8'));`;
@@ -75,6 +84,7 @@ async function drive(names: string[], args: string[] = [], env: Record<string, s
   return {
     ...result,
     ran,
+    failed: await read('build/dev/Testing/failed.json'),
     asked: await read('asked'),
     processes: (await read('runs')).trim().split('\n'),
   };
@@ -102,7 +112,30 @@ describe('scripts/ctest.ts', () => {
     expect(got.stderr).toContain('✖  1 of 3 tests failed');
     expect(got.stderr).toContain("bin/dev test '^engine_pool_test\\.Pool\\.crashes'");
     expect(got.processes).toEqual(['Pool.one Pool.crashes Pool.two', 'Pool.crashes', 'Pool.two']);
+    expect(got.stderr).toContain('All of them: bin/dev test --rerun-failed\n');
+    expect(got.failed).toBe('["engine_pool_test.Pool.crashes"]');
     expect(got.ran).toBeUndefined();
+  });
+
+  it('names a test that is slow though it passed, and none that is not', async () => {
+    const got = await drive(['Pool.one', 'Pool.slow']);
+    expect(got.code).toBe(0);
+    expect(got.stderr).toBe('!  slow: engine_pool_test.Pool.slow took 6.5 s, 1.5 s of CPU\n');
+  });
+
+  it('runs again what failed last time, by name, and nothing else', async () => {
+    const names = ['Pool.one', 'Pool.two'];
+    const rerun = (failed?: string[]) => drive(names, ['--rerun-failed'], {}, failed);
+    const one = await rerun(['engine_pool_test.Pool.two']);
+    expect(one).toMatchObject({ code: 0, processes: ['Pool.two'], failed: '[]' });
+    // Its suite is built now, so that its tests are what did not run.
+    expect((await rerun(['engine_pool_test_NOT_BUILT'])).processes).toEqual(['Pool.one Pool.two']);
+    expect(await rerun([])).toMatchObject({ code: 0, processes: [''] });
+    // Never green over a test it did not find, nor without a run before it.
+    const gone = await rerun(['engine_pool_test.Pool.two', 'engine_pool_test.Pool.three']);
+    expect(gone).toMatchObject({ code: 1, processes: [''] });
+    expect(gone.stderr).toContain('engine_pool_test.Pool.three');
+    expect(await rerun()).toMatchObject({ code: 1, processes: [''] });
   });
 
   it('shuffles each suite whole, and names a test that leans on a neighbour', async () => {
@@ -119,5 +152,6 @@ describe('scripts/ctest.ts', () => {
     expect(await drive([])).toMatchObject({ code: 1 });
     expect(await drive(['Pool.one'], ['--output-on-failure'])).toMatchObject({ code: 2 });
     expect(await drive(['Pool.one'], ['-j', '0'])).toMatchObject({ code: 2 });
+    expect(await drive(['Pool.one'], ['--rerun-failed', '-R', 'x'])).toMatchObject({ code: 2 });
   });
 });

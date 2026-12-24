@@ -120,6 +120,9 @@ private:
                there.is_static(m.def) != *on_class_;
     }
 
+    /// Demotes a certain answer that is a class's method of the side not asked.
+    void doubt_other_side(Outcome& o) const;
+
     /// Lookup::direct_members; a class's, of the side asked alone.
     std::vector<SymRef> own_methods(SymRef owner, std::string_view name,
                                     extract::RefContext context);

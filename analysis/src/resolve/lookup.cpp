@@ -128,6 +128,7 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
                    {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
         if (self_.language == "ruby") {
             ruby().class_call(receiver, o);
+            ruby().instance_call(o); // `self.f`
         }
         return o;
     }

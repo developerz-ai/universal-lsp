@@ -83,27 +83,27 @@ const std::string kGuess = "candidate rec.rb:2, candidate rec.rb:6";
 
 INSTANTIATE_TEST_SUITE_P(
     Calls, RubySides,
-    ::testing::Values(rec("a class", "Rec.call(1)", "certain rec.rb:2"),
-                      rec("a class that inherits it", "Sub.call(1)", "certain rec.rb:2"),
-                      rec("an instance", "Rec.new(1).call", "certain rec.rb:6"),
-                      rec("a variable that holds one", "x = Rec.new(1)\n    x.call",
-                          "certain rec.rb:6"),
-                      // Nothing here says what `rec` is, nor what a class called `Other` has.
-                      rec("anything", "rec.call", kGuess),
-                      rec("a class not here", "Other.call(1)", kGuess),
-                      bare("in an instance method", kBoth + "  def go\n    status\n  end\n",
-                           "status", "certain c.rb:4"),
-                      bare("in a class method", kBoth + "  def self.go\n    status\n  end\n",
-                           "status", "certain c.rb:2"),
-                      bare("on self", kBoth + "  def self.go\n    self.status\n  end\n", "status",
-                           "certain c.rb:2"),
-                      bare("the class's own hides nothing an instance inherits",
-                           "  def self.status\n  end\n  def go\n    status\n  end\n", "status",
-                           "certain base.rb:2"),
-                      bare("an instance has no `def self.open`", "  def go\n    open\n  end\n",
-                           "open", ""),
-                      bare("a class method inherits one", "  def self.go\n    open\n  end\n",
-                           "open", "certain base.rb:4")));
+    ::testing::Values(
+        rec("a class", "Rec.call(1)", "certain rec.rb:2"),
+        rec("a class that inherits it", "Sub.call(1)", "certain rec.rb:2"),
+        rec("an instance", "Rec.new(1).call", "certain rec.rb:6"),
+        rec("a variable that holds one", "x = Rec.new(1)\n    x.call", "certain rec.rb:6"),
+        // Nothing here says what `rec` is, nor what a class called `Other` has.
+        rec("anything", "rec.call", kGuess), rec("a class not here", "Other.call(1)", kGuess),
+        bare("in an instance method", kBoth + "  def go\n    status\n  end\n", "status",
+             "certain c.rb:4"),
+        bare("in a class method", kBoth + "  def self.go\n    status\n  end\n", "status",
+             "certain c.rb:2"),
+        bare("on self", kBoth + "  def self.go\n    self.status\n  end\n", "status",
+             "certain c.rb:2"),
+        bare("the class's own hides nothing an instance inherits",
+             "  def self.status\n  end\n  def go\n    status\n  end\n", "status",
+             "certain base.rb:2"),
+        bare("an instance has no `def self.open`", "  def go\n    open\n  end\n", "open", ""),
+        bare("nor has `self` there", "  def self.tally\n  end\n  def go\n    self.tally\n  end\n",
+             "tally", "candidate c.rb:2"),
+        bare("a class method inherits one", "  def self.go\n    open\n  end\n", "open",
+             "certain base.rb:4")));
 
 // A module's method is of the instances of who includes it, and of who extends it itself.
 TEST(RubyModules, AConcernsClassMethodReachesThoseOfWhoIncludesIt) {

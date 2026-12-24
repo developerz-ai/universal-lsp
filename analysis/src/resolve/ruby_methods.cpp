@@ -124,7 +124,13 @@ void RubyLookup::keep_asked(std::vector<SymRef>& found) const {
 }
 
 void RubyLookup::instance_call(Outcome& o) const {
-    if (!o.certain() || on_class_.value_or(true) || !other_side(o.targets.front())) {
+    if (on_class_ == false) {
+        doubt_other_side(o);
+    }
+}
+
+void RubyLookup::doubt_other_side(Outcome& o) const {
+    if (!o.certain() || !other_side(o.targets.front())) {
         return;
     }
     const auto target = o.targets.front();
@@ -305,6 +311,7 @@ void RubyLookup::class_call(std::string_view receiver, Outcome& o) {
         if (doubts_.contains(question(name, owner, RefContext::call))) {
             o.demote();
         }
+        doubt_other_side(o);
     } else if (!there.is_static(target.def)) {
         o.demote();
     }

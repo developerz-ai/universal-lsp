@@ -107,7 +107,7 @@ public:
     NameVerdict by_syntax(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
     /// NameScan::imports_told of the place at `begin`.
-    bool told_by_a_use(const NameSubject& subject, std::uint32_t begin);
+    bool told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
     /// Whether by_syntax() may be asked of the place at `begin`: something is known of it
     /// (ReadPlaces), or `budget` has had enough left to parse the file. What costs nothing is
@@ -196,6 +196,10 @@ private:
     /// Whether what the imports bind the subject's name to at `begin` may be the subject;
     /// nothing where none binds it.
     std::optional<bool> imported(const NameSubject& subject, std::uint32_t begin);
+    /// The first import statement around the place at bytes [begin, end).
+    std::optional<std::uint32_t> import_at(std::uint32_t begin, std::uint32_t end) const;
+    /// What the subject's name in import statement `import` means, where it stands for itself.
+    NameVerdict by_import(const NameSubject& subject, std::uint32_t import);
     /// Whether import statement `import` may bring `subject` in.
     bool brings(const NameSubject& subject, std::uint32_t import);
     /// The files import statement `import` may name; `sure`: only those its

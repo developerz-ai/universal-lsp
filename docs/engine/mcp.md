@@ -293,6 +293,10 @@ unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call 
 unexplained: it overrides a method that is not indexed, and may be called through that
 ```
 
+An import of the name is no line of its own where a proven edge from the same file is: that use
+tells of it. Where the file only imports it, hands it on, or has a guessed use alone, the import is
+listed. `rename` and `edit_symbol` go by every import.
+
 Asked again in the session, the search goes on where the deadline stopped it: the files judged
 are not judged again. A `rename` whose time went into the search is `refused` and says so; the
 same call again goes on.

@@ -200,19 +200,18 @@ TEST_F(NameUses, APlaceThatNoAnswerListsAsAGuessStays) {
     FAIL() << "no guessed read";
 }
 
-/// Files that import `Till` and a file that hands it on, in languages whose imports are no
-/// references of the index.
+/// Files that import `Till`, in a language whose imports are not all references of the index:
+/// `use {crate::till::{Till}};` is none.
 class AnImportOfTheName : public NameUses {
 protected:
-    void load_till() {
-        load({{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
-              {"src/lib.rs", "pub mod till;\npub mod user;\npub mod other;\npub mod bare;\n"},
+    static constexpr const char* crate = "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n";
+
+    void load_till(const std::string& user) {
+        load({{"Cargo.toml", crate},
+              {"src/lib.rs", "pub mod till;\npub mod other;\npub mod user;\n"},
               {"src/till.rs", "pub struct Till {\n    pub sum: u32,\n}\n\npub struct Drawer;\n"},
-              {"src/other.rs", "pub struct Till;\n\npub fn unused() {}\n"},
-              {"src/user.rs", "use crate::till::{\n    Drawer, Till,\n};\n\n"
-                              "pub fn total(till: &Till, _: Drawer) -> u32 {\n    till.sum\n}\n\n"
-                              "made!(Till);\n"},
-              {"src/bare.rs", "pub use crate::till::{Drawer, Till};\n"}});
+              {"src/other.rs", "pub struct Till;\n"},
+              {"src/user.rs", user}});
     }
 
     std::set<std::string> open(bool imports_told) const {
@@ -225,62 +224,64 @@ protected:
         return out;
     }
 
+    std::size_t proven() const {
+        const auto uses = indexer::proven_uses(*snap_, node("src/till.rs:Till"));
+        return uses.calls + uses.others;
+    }
+
     std::uint64_t parses() const { return snap_->read_places().parses(); }
 };
 
-// `use grep_searcher::{Searcher, Sink};` in each of nine files that call it stood among the
-// uses no edge explains, and each of those files was parsed to say so.
+// `use {grep_searcher::{Searcher, Sink}};` of four files that call it stood among the uses no
+// edge explains, and each of them was parsed to say so.
 TEST_F(AnImportOfTheName, IsToldByAUseInItsFile) {
-    load_till();
-    // Handed on by a file that does not use it, and a use that the index makes nothing of.
-    EXPECT_EQ(open(true), (std::set<std::string>{"src/bare.rs:1", "src/user.rs:9"}));
-}
-
-// What is written names every place: a rename that leaves the import breaks the file.
-TEST_F(AnImportOfTheName, IsStillAPlaceToWrite) {
-    load_till();
-    EXPECT_EQ(open(false),
-              (std::set<std::string>{"src/bare.rs:1", "src/user.rs:2", "src/user.rs:9"}));
-}
-
-TEST_F(AnImportOfTheName, IsKnownWithoutAParse) {
-    load({{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
-          {"src/lib.rs", "pub mod till;\npub mod user;\n"},
-          {"src/till.rs", "pub struct Till;\n"},
-          {"src/user.rs", "use crate::till::{Till};\n\npub fn total(_: Till) {}\n"}});
+    load_till("use {\n    crate::till::{Drawer, Till},\n};\n\npub fn total(t: &Till) -> u32 {\n"
+              "    t.sum\n}\n");
+    ASSERT_EQ(proven(), 1U);
     EXPECT_TRUE(open(true).empty());
-    EXPECT_EQ(parses(), 0U);
-    EXPECT_EQ(open(false), std::set<std::string>{"src/user.rs:1"});
+    EXPECT_EQ(parses(), 0U) << "the facts have where the imports stand";
+    // What is written names every place: a rename that leaves the import breaks the file.
+    EXPECT_EQ(open(false), std::set<std::string>{"src/user.rs:2"});
     EXPECT_EQ(parses(), 1U);
 }
 
-// Counter-example: the use in the file is of another symbol of that name.
-TEST_F(AnImportOfTheName, OfAnotherSymbolTellsNothing) {
-    load({{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
-          {"src/lib.rs", "pub mod till;\npub mod user;\npub mod other;\n"},
-          {"src/till.rs", "pub struct Till {\n    pub sum: u32,\n}\n"},
-          {"src/other.rs", "pub struct Till;\n"},
-          {"src/user.rs", "use crate::till::Till;\n\npub fn total(t: &crate::other::Till) {}\n"}});
+// Of the file's places the import alone is told: what the index makes nothing of stays.
+TEST_F(AnImportOfTheName, HidesNoOtherUseInItsFile) {
+    load_till("use crate::till::Till;\n\npub fn total(t: &Till) -> u32 {\n    t.sum\n}\n\n"
+              "impl Till {\n}\n\n"
+              "pub mod inner {\n    use {crate::till::{Till}};\n}\n");
+    ASSERT_EQ(proven(), 1U);
+    EXPECT_EQ(open(true), std::set<std::string>{"src/user.rs:7"});
+    EXPECT_EQ(open(false), (std::set<std::string>{"src/user.rs:11", "src/user.rs:7"}));
+}
+
+TEST_F(AnImportOfTheName, OfAFileThatDoesNotUseItIsTold) {
+    load_till("pub use {crate::till::{Drawer, Till}};\n");
+    ASSERT_EQ(proven(), 0U);
+    EXPECT_EQ(open(true), std::set<std::string>{"src/user.rs:1"});
+}
+
+TEST_F(AnImportOfTheName, BesideAUseOfAnotherSymbolIsTold) {
+    load_till("use {crate::till::{Till}};\n\npub fn total(t: &crate::other::Till) {}\n");
+    ASSERT_EQ(proven(), 0U);
     EXPECT_EQ(open(true), std::set<std::string>{"src/user.rs:1"});
 }
 
 // A guess is no use the answer vouches for: the import may be all there is to see.
 TEST_F(AnImportOfTheName, BesideAGuessAloneIsTold) {
-    load({{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
+    load({{"Cargo.toml", crate},
           {"src/lib.rs", "pub mod till;\npub mod other;\npub mod pick;\npub mod user;\n"},
           {"src/till.rs", "pub struct Till;\n"},
           {"src/other.rs", "pub struct Till;\n"},
           {"src/pick.rs", "pub use crate::till::*;\npub use crate::other::*;\n"},
-          {"src/user.rs", "use crate::pick::Till;\n\npub fn total(_: Till) {}\n"}});
+          {"src/user.rs", "use {crate::pick::{Till}};\n\npub fn total(_: Till) {}\n"}});
     std::size_t guesses = 0;
     for (const auto& e : snap_->graph().entity_in(node("src/till.rs:Till"))) {
-        if (indexer::is_dependency(e.kind)) {
-            EXPECT_FALSE(indexer::certain(e)) << "no guess: nothing is tested";
-            ++guesses;
-        }
+        guesses += indexer::is_dependency(e.kind) && !indexer::certain(e) ? 1U : 0U;
     }
-    EXPECT_EQ(guesses, 1U);
-    EXPECT_TRUE(open(true).contains("src/user.rs:1"));
+    ASSERT_EQ(guesses, 1U) << "no guess: nothing is tested";
+    ASSERT_EQ(proven(), 0U);
+    EXPECT_EQ(open(true), std::set<std::string>{"src/user.rs:1"});
 }
 
 } // namespace

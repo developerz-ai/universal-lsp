@@ -339,7 +339,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                     const auto told = names->in_time(std::optional(NameVerdict::open), [&] {
                         auto by_facts = names->by_facts(*subjects[i], begin);
                         if (!by_facts && scan.imports_told &&
-                            names->told_by_a_use(*subjects[i], begin)) {
+                            names->told_by_a_use(*subjects[i], begin, end)) {
                             by_facts = NameVerdict::known;
                         }
                         return by_facts || !names->may_ask(begin, budget)

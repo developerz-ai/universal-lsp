@@ -141,6 +141,15 @@ const std::vector<Case> cases{
       {"src/other.rs", "pub const LIMIT: usize = 3;\n"}},
      "src/conf.rs:LIMIT",
      {"src/lib.rs:5", "src/conf.rs:4"}},
+    // A type's name is a variable's only as an argument: `Grid<ROWS>` of the function's own.
+    {"RustTypeBesideAConstParameter",
+     {{"Cargo.toml", "[package]\nname = \"shop\"\n"},
+      {"src/lib.rs", "pub mod till;\n\npub struct Grid<const N: usize>;\n\n"
+                     "pub const ROWS: usize = 3;\n\npub fn wide() -> Grid<ROWS> {\n    Grid\n}\n\n"
+                     "pub fn any<const ROWS: usize>() -> Grid<ROWS> {\n    Grid\n}\n"},
+      {"src/till.rs", "use {crate::{ROWS}};\n\npub fn f() -> usize {\n    ROWS\n}\n"}},
+     "src/lib.rs:ROWS",
+     {"src/lib.rs:7", "src/till.rs:1", "src/till.rs:4"}},
     {"CMacroAndAFunctionTable",
      {{"src/op.h", "#define LIMIT 10\nint run(int n);\n#define TWICE(x) run(run(x))\n"},
       {"src/op.c", "#include \"op.h\"\nint run(int n) { return n < LIMIT; }\n"

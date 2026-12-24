@@ -196,6 +196,29 @@ INSTANTIATE_TEST_SUITE_P(
               "class Base { private static class Kit { int size() { return 2; } } }\n"},
              {"Spec.java", "class Spec extends Base { int run(Kit k) { return k.size(); } }\n"}},
             "Spec.java:Spec.run -calls[resolved]-> Kit.java:Kit.size"},
+        // What follows is what javac 27 and kotlinc 2.5 compile it as.
+        Use{"Java: one of another package is not, unless it says so",
+            {{"p1/Base.java",
+              "package p1;\npublic class Base { static class Kit { int size() { return 1; } } }\n"},
+             {"p2/Kit.java", "package p2;\nclass Kit { int size() { return 2; } }\n"},
+             {"p2/Spec.java", "package p2;\nimport p1.Base;\nclass Spec extends Base {\n"
+                              "  int run(Kit k) { return k.size(); }\n}\n"}},
+            "p2/Spec.java:Spec.run -calls[resolved]-> p2/Kit.java:Kit.size"},
+        Use{"Java: a protected one of another package",
+            {{"p1/Base.java",
+              "package p1;\npublic class Base {\n"
+              "  protected static class Kit { public int size() { return 1; } }\n}\n"},
+             {"p2/Kit.java", "package p2;\nclass Kit { int size() { return 2; } }\n"},
+             {"p2/Spec.java", "package p2;\nimport p1.Base;\nclass Spec extends Base {\n"
+                              "  int run(Kit k) { return k.size(); }\n}\n"}},
+            "p2/Spec.java:Spec.run -references[resolved]-> p1/Base.java:Base.Kit"},
+        Use{"Java: an interface's is public without a word",
+            {{"p1/Port.java", "package p1;\npublic interface Port {\n"
+                              "  class Kit { public int size() { return 1; } }\n}\n"},
+             {"p2/Kit.java", "package p2;\nclass Kit { int size() { return 2; } }\n"},
+             {"p2/Spec.java", "package p2;\nimport p1.Port;\nclass Spec implements Port {\n"
+                              "  int run(Kit k) { return k.size(); }\n}\n"}},
+            "p2/Spec.java:Spec.run -references[resolved]-> p1/Port.java:Port.Kit"},
         Use{"Java: another class's is not",
             {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
              {"Base.java", kJavaBase},
@@ -216,6 +239,22 @@ INSTANTIATE_TEST_SUITE_P(
              {"Base.kt", "open class Base { class Kit { fun size(): Int { return 2 } } }\n"},
              {"Spec.kt", "class Spec : Base() { fun run(k: Kit): Int { return k.size() } }\n"}},
             "Spec.kt:Spec.run -calls[heuristic]-> Base.kt:Base.Kit.size"},
+        Use{"Kotlin: an interface's is not inherited",
+            {{"Kit.kt", "class Kit { fun size(): Int { return 1 } }\n"},
+             {"Port.kt", "interface Port { class Kit { fun size(): Int { return 2 } } }\n"},
+             {"Spec.kt", "class Spec : Port { fun run(k: Kit): Int { return k.size() } }\n"}},
+            "Spec.kt:Spec.run -calls[resolved]-> Kit.kt:Kit.size"},
+        Use{"Kotlin: nor by an interface, nor through a class",
+            {{"Kit.kt", "class Kit { fun size(): Int { return 1 } }\n"},
+             {"Port.kt", "interface Port { class Kit { fun size(): Int { return 2 } } }\n"
+                         "abstract class Low : Port\n"},
+             {"Spec.kt", "class Spec : Low() { fun run(k: Kit): Int { return k.size() } }\n"}},
+            "Spec.kt:Spec.run -calls[resolved]-> Kit.kt:Kit.size"},
+        Use{"C#: a class does not inherit an interface's",
+            {{"Kit.cs", "class Kit { public int Size() { return 1; } }\n"},
+             {"Port.cs", "interface IPort { class Kit { public int Size() { return 2; } } }\n"},
+             {"Spec.cs", "class Spec : IPort { int Run(Kit k) { return k.Size(); } }\n"}},
+            "Spec.cs:Spec.Run -calls[resolved]-> Kit.cs:Kit.Size"},
         Use{"Swift: in a package",
             {{"Package.swift",
               "// swift-tools-version:5.9\nimport PackageDescription\n"

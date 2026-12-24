@@ -35,11 +35,23 @@ bool InheritedTypes::too_many(Sid name) const {
     return in_.ws_.names.by_name(name).size() > std::size_t{4} * kCandidateCap;
 }
 
-void InheritedTypes::drop_private(std::vector<SymRef>& types) const {
+void InheritedTypes::drop_unseen(std::vector<SymRef>& types, std::uint32_t scope) const {
+    const auto is_interface = [](const extract::FileFacts& facts, std::uint32_t def) {
+        return def != extract::kNone && facts.defs.kind[def] == extract::DefKind::interface;
+    };
     std::erase_if(types, [&](SymRef type) {
-        const auto shown = in_.rec(type.file).surface().defs.visibility[type.def];
-        return shown == extract::Visibility::private_ ||
-               (in_.self_.language == "csharp" && shown == extract::Visibility::unspecified);
+        const auto& there = in_.rec(type.file).surface();
+        const auto shown = there.defs.visibility[type.def];
+        const bool of_interface = is_interface(there, there.defs.parent[type.def]);
+        const bool unsaid = shown == extract::Visibility::unspecified;
+        const std::string_view language = in_.self_.language;
+        if (language == "kotlin" && of_interface) {
+            return true;
+        }
+        if (language == "csharp" && (of_interface ? !is_interface(in_.facts_, scope) : unsaid)) {
+            return true; // what an interface holds is public, for the interfaces built on it
+        }
+        return shown == extract::Visibility::private_;
     });
 }
 
@@ -75,7 +87,7 @@ Outcome InheritedTypes::named(std::string_view text, RefContext context, std::ui
             continue;
         }
         auto found = in_.member_of(here, text, RefContext::type, 0);
-        drop_private(found);
+        drop_unseen(found, scope);
         if (!found.empty()) {
             return Outcome::of(std::move(found), Provenance::resolved);
         }
@@ -97,7 +109,7 @@ Outcome InheritedTypes::named(std::string_view text, RefContext context, std::ui
                 }
             }
         }
-        drop_private(found);
+        drop_unseen(found, scope);
         if (!found.empty()) {
             return guess(std::move(found));
         }

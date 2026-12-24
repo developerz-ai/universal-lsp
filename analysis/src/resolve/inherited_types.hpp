@@ -29,7 +29,9 @@ private:
     bool too_many(Sid name) const;
     /// Whether every type of the workspace called `name` is `type`.
     bool only_type(Sid name, SymRef type) const;
-    void drop_private(std::vector<SymRef>& types) const;
+    /// Leaves out of `types` those that `scope`, a class of the file, does not inherit: a private
+    /// one, and one of an interface in Kotlin and in a C# class.
+    void drop_unseen(std::vector<SymRef>& types, std::uint32_t scope) const;
 
     Lookup& in_;
 };

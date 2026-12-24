@@ -74,6 +74,9 @@ PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
     if (!sheet && !page) {
         return PageName::none;
     }
+    if (kind == NodeKind::variable && t.name(row).starts_with("--")) {
+        return PageName::other; // `--gap: 1px`, a name no script can have
+    }
     // Where a selector defines something, its name is all of the definition: a class of a
     // page's `<style>`, not one of its script.
     if (!sheet && t.end_byte[row] - t.start_byte[row] != t.name(row).size()) {
@@ -82,10 +85,7 @@ PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
     if (kind == NodeKind::class_) {
         return PageName::class_;
     }
-    return kind == NodeKind::constant ||
-                   (kind == NodeKind::variable && t.name(row).starts_with("--"))
-               ? PageName::other
-               : PageName::none;
+    return kind == NodeKind::constant ? PageName::other : PageName::none;
 }
 
 /// The simple name of the type `row` is declared in, "" for none.

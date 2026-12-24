@@ -108,12 +108,16 @@ ref read JSON @73:10-73:14 in=load.named
 ref call parse @73:15-73:20 in=load.named recv=JSON
 ref read fs @73:21-73:23 in=load.named
 ref call readFileSync @73:24-73:36 in=load.named recv=fs
+ref read first @77:9-77:14 in=ids
 ref write name @81:8-81:12 in=Legacy recv=this
 ref read Legacy @84:1-84:7 in=greet
 ref read prototype @84:8-84:17 in=greet recv=Legacy
 ref read name @85:23-85:27 in=greet recv=this
 ref read Legacy @88:1-88:7 in=create
 ref instantiate Legacy @88:31-88:37 in=create
+ref read third @93:12-93:17 in=object.method
+ref read renamed @95:16-95:23 in=object.arrow
+ref read a @96:17-96:18 in=object
 ref read module @100:1-100:7
 ref write exports @100:8-100:15 recv=module
 ref read total @100:20-100:25
@@ -125,10 +129,13 @@ ref call res @102:23-102:26 in=other
 ref call join @102:27-102:31 in=other
 ref write hoisted @105:3-105:10 in=iife
 ref read legacy @105:13-105:19 in=iife
+ref read rest @108:27-108:31
 ref read console @112:5-112:12
 ref call error @112:13-112:18 recv=console
 ref call helper @117:20-117:26 in=store
 ref read object @118:36-118:42 in=others
+ref read first @119:26-119:31 in=tail
+ref read third @119:33-119:38 in=tail
 import "node:fs" @2:1-2:26 names=fs
 import "node:path" @3:1-3:35 names=path
 import "./helper.js" @4:1-4:62 names=Default,helper,Rec=Record
@@ -142,6 +149,7 @@ export help = helper @291-317
 
 ## edges
 constructs.js -reads[resolved]-> constructs.js:Legacy
+constructs.js -reads[resolved]-> constructs.js:rest
 constructs.js -reads[resolved]-> constructs.js:total
 constructs.js:Base -reads[resolved]-> constructs.js:Base
 constructs.js:Base -writes[resolved]-> constructs.js:Base.count
@@ -154,8 +162,14 @@ constructs.js:Square -extends[resolved]-> constructs.js:Base
 constructs.js:create -reads[resolved]-> constructs.js:Legacy
 constructs.js:greet -reads[resolved]-> constructs.js:Legacy
 constructs.js:greet -reads_candidate[heuristic of 1]-> constructs.js:Base.name
+constructs.js:ids -reads[resolved]-> constructs.js:first
 constructs.js:iife -writes[resolved]-> constructs.js:hoisted
+constructs.js:object -reads[resolved]-> constructs.js:a
+constructs.js:object.arrow -reads[resolved]-> constructs.js:renamed
+constructs.js:object.method -reads[resolved]-> constructs.js:third
 constructs.js:others -reads[resolved]-> constructs.js:object
+constructs.js:tail -reads[resolved]-> constructs.js:first
+constructs.js:tail -reads[resolved]-> constructs.js:third
 constructs.js:total -calls[resolved]-> constructs.js:total.add
 constructs.js:total -calls[resolved]-> constructs.js:total.double
 constructs.js:total -calls_candidate[heuristic of 1]-> constructs.js:Square.area

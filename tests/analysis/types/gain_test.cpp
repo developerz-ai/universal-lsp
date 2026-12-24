@@ -32,9 +32,9 @@ TEST_P(TypedGain, IsPinnedAndLosesNoCertainEdge) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Languages, TypedGain,
-                         ::testing::Values(Gain{"ruby", 12, 2, 0}, Gain{"csharp", 11, 6, 0},
+                         ::testing::Values(Gain{"ruby", 13, 2, 0}, Gain{"csharp", 11, 6, 0},
                                            Gain{"kotlin", 4, 10, 0}, Gain{"php", 8, 11, 0},
-                                           Gain{"swift", 11, 11, 0}, Gain{"c", 18, 6, 0}),
+                                           Gain{"swift", 12, 11, 0}, Gain{"c", 18, 6, 0}),
                          [](const auto& param_info) { return param_info.param.language; });
 
 } // namespace

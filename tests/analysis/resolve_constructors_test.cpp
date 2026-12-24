@@ -153,11 +153,25 @@ TEST(ResolveConstructors, OverloadsOfOneArityStayCandidates) {
                                 "class Child extends Base { Child() { super(1); } }\n"}},
                     "A.java", 5),
               (Calls{"? 2 Base.Base", "? 3 Base.Base"}));
-    // A spread argument may be any number.
     EXPECT_EQ(calls({{"A.kt", "open class Base {\n    constructor(vararg x: Int) {}\n"
-                              "    constructor(a: Int, b: String) {}\n}\n"
+                              "    constructor(a: String) {}\n}\n"
                               "class Child : Base { constructor(v: IntArray) : super(*v) {} }\n"}},
                     "A.kt", 5),
+              (Calls{"? 2 Base.constructor", "? 3 Base.constructor"}));
+}
+
+// Kotlin gives `*v` to a `vararg` alone: two parameters that need a value each cannot be meant.
+TEST(ResolveConstructors, ASpreadArgumentIsAVarargs) {
+    const auto base = [](const std::string& other, const std::string& passed) {
+        return calls(
+            {{"A.kt", "open class Base {\n    constructor(vararg x: Int) {}\n    " + other +
+                          " {}\n}\nclass Child : Base { constructor(v: IntArray) : super(" +
+                          passed + ") {} }\n"}},
+            "A.kt", 5);
+    };
+    EXPECT_EQ(base("constructor(a: Int, b: String)", "*v"), Calls{"2 Base.constructor"});
+    EXPECT_EQ(base("constructor(a: Int, b: String, c: Int)", "1, *v"), Calls{"2 Base.constructor"});
+    EXPECT_EQ(base("constructor(a: Int, vararg b: Int)", "1, *v"),
               (Calls{"? 2 Base.constructor", "? 3 Base.constructor"}));
 }
 

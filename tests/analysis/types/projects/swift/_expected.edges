@@ -43,8 +43,7 @@ Sources/Shop/App/Report.swift:Report.inferred -reads[resolved]-> Sources/Shop/Da
 Sources/Shop/App/Report.swift:Report.init -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
 Sources/Shop/App/Report.swift:Report.init -references[resolved]-> Sources/Shop/Data/Repo.swift:Repo
 Sources/Shop/App/Report.swift:Report.init -writes[resolved]-> Sources/Shop/App/Report.swift:Report.repo
-Sources/Shop/App/Report.swift:Report.looped -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
-Sources/Shop/App/Report.swift:Report.looped -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Store.swift:Store.put
+Sources/Shop/App/Report.swift:Report.looped -calls[resolved]-> Sources/Shop/Data/Cache.swift:Cache.put
 Sources/Shop/App/Report.swift:Report.looped -references[resolved]-> Sources/Shop/Data/Cache.swift:Cache
 Sources/Shop/App/Report.swift:Report.made -calls[resolved]-> Sources/Shop/Data/Repo.swift:makeRepo
 Sources/Shop/App/Report.swift:Report.overloaded -calls_candidate[heuristic of 2]-> Sources/Shop/Data/Cache.swift:Cache.put
@@ -81,6 +80,7 @@ Sources/Shop/Data/Repo+Spare.swift:Repo.spareStore -references[resolved]-> Sourc
 Sources/Shop/Data/Repo.swift:Finder.find -references[resolved]-> Sources/Shop/Data/Store.swift:Store
 Sources/Shop/Data/Repo.swift:Repo -extends[resolved]-> Sources/Shop/Data/Repo.swift:Finder
 Sources/Shop/Data/Repo.swift:Repo.cache -calls[resolved]-> Sources/Shop/Data/Cache.swift:Cache
+Sources/Shop/Data/Repo.swift:Repo.find -overrides[resolved]-> Sources/Shop/Data/Repo.swift:Finder.find
 Sources/Shop/Data/Repo.swift:Repo.find -reads[resolved]-> Sources/Shop/Data/Repo.swift:Repo.primary
 Sources/Shop/Data/Repo.swift:Repo.find -reads[resolved]-> Sources/Shop/Data/Repo.swift:Repo.spare
 Sources/Shop/Data/Repo.swift:Repo.find -references[resolved]-> Sources/Shop/Data/Store.swift:Store

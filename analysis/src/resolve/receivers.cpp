@@ -375,16 +375,14 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
             return kotlin_qualified_member(type, name, context, enclosing);
         }
-        if (self_.language == "java" || self_.language == "csharp") {
-            // `Lamp.State s`: the nested type of a class this file resolves. Else, in Java,
-            // the receiver heuristics use the simple class name.
-            if (type.find('.') != std::string_view::npos) {
-                if (auto o = nested_type_member(type, name, context, enclosing);
-                    o.kind != Outcome::Kind::none) {
-                    return o;
-                }
+        if (self_.language == "java" && type.find('.') != std::string_view::npos) {
+            // `Lamp.State s`: the nested type of a class this file resolves. Else the
+            // receiver heuristics use the simple class name.
+            if (auto o = nested_type_member(type, name, context, enclosing);
+                o.kind != Outcome::Kind::none) {
+                return o;
             }
-            type = self_.language == "java" ? type.substr(type.rfind('.') + 1) : type;
+            type = type.substr(type.rfind('.') + 1);
         }
         const auto here = at_;
         at_ = facts_.bindings.at.empty() ? at_ : facts_.bindings.at[*b];

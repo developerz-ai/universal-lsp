@@ -34,7 +34,7 @@ ref inherit Router @13:33-13:39 in=UserRoutes
 ref call post @15:12-15:16 in=UserRoutes.mount recv=router
 ref call loadUser @15:27-15:35 in=POST /users
 ref read app @19:1-19:4
-ref call get @19:5-19:8 recv=app
+ref call get @19:5-19:8 recv=app rcall=express
 ref call json @19:47-19:51 in=GET /users/:id recv=res
 ref call loadUser @19:58-19:66 in=GET /users/:id
 ref read params @19:71-19:77 in=GET /users/:id recv=req

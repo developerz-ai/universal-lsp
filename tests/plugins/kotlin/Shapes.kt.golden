@@ -164,6 +164,7 @@ Shapes.kt:Circle -extends[resolved]-> Shapes.kt:Shape
 Shapes.kt:Circle -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.area -overrides[resolved]-> Shapes.kt:Shape.area
 Shapes.kt:Circle.compareTo -references[resolved]-> Shapes.kt:Circle
+Shapes.kt:Circle.constructor -calls[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.relabel -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.relabel -writes[heuristic]-> Shapes.kt:Circle.label
 Shapes.kt:Circle.relabel -writes[resolved]-> Shapes.kt:Circle.label

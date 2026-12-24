@@ -1,4 +1,5 @@
 src/Data/Cache.php:Shop\Data\Cache -extends[resolved]-> src/Data/Base.php:Shop\Data\Base
+src/Data/Cache.php:Shop\Data\Cache::flush -overrides[resolved]-> src/Data/Base.php:Shop\Data\Base::flush
 src/Data/Repo.php:Shop\Data\Repo::__construct -references[resolved]-> src/Data/Cache.php:Shop\Data\Cache
 src/Data/Repo.php:Shop\Data\Repo::__construct -references[resolved]-> src/Data/Store.php:Shop\Data\Store
 src/Data/Repo.php:Shop\Data\Repo::__construct -writes[resolved]-> src/Data/Repo.php:Shop\Data\Repo::cache

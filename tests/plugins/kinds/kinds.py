@@ -39,7 +39,7 @@ class Point:  # defs: class Point
     tags = []  # defs: field Point.tags
 
     def __init__(self):  # defs: method Point.__init__
-        self.y = 0
+        self.y = 0  # defs: field Point.y
 
     @staticmethod
     def zero():  # defs: method Point.zero

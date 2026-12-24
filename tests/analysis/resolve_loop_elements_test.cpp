@@ -43,10 +43,9 @@ INSTANTIATE_TEST_SUITE_P(
            "func run(items map[string]Item) {\n\tfor _, it := range items {\n"
            "\t\tit.Label()\n\t}\n}\n",
            "candidate"),
-        go("another value after the loop",
-           "func run(items []Item, it any) {\n\tfor _, it := range items {\n\t\t_ = it\n\t}\n"
-           "\tit.Label()\n}\n",
-           "candidate")));
+        go("the parameter's again after the loop",
+           "func run(items []Other, it Item) {\n\tfor _, it := range items {\n\t\t_ = it\n"
+           "\t}\n\tit.Label()\n}\n")));
 
 EdgeCase ts(const char* what, const std::string& run, const std::string& expected = "certain") {
     return {what,

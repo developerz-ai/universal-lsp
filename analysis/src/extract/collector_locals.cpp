@@ -250,7 +250,8 @@ private:
 /// definition, or gets one assigned before it (`let run; run = () => {}`), or
 /// anywhere when the use is in a function that runs later: those resolve.
 /// Nor one with a definition of the name nearer than the local. What a read
-/// means by a parameter is no reference: that one is hidden.
+/// means by a parameter is no reference: that one is hidden. A name is not read
+/// where it is declared: `[a]` of `const [a] = all`, `b` of `export { a as b }`.
 void Collector::find_locals(const parse::LocalsIndex& locals) {
     std::pmr::unordered_set<std::uint32_t> known(scratch_);      // locals that resolve, by position
     std::pmr::unordered_set<std::uint32_t> parameters(scratch_); // for all but a read
@@ -298,7 +299,15 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
         }
     }
     std::ranges::sort(declared);
+    std::pmr::unordered_set<std::uint32_t> declares(scratch_);
+    for (const auto& d : locals.definitions()) {
+        declares.insert(d.position);
+    }
     for (const auto& [use, read] : maybe_local_) {
+        if (read && declares.contains(ts_node_start_byte(use))) {
+            hidden_reads_.insert(span_key(use));
+            continue;
+        }
         const auto* local = locals.inner_definition(use, source_);
         if (local == nullptr || known.contains(local->position) ||
             (!read && parameters.contains(local->position))) {

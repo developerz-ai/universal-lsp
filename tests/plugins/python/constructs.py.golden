@@ -50,6 +50,8 @@ def class Square @30:1-63:43 name@30:7-30:13 sig="class Square:" doc="\"\"\"A sq
   def class Square.Meta @38:5-39:28 name@38:11-38:15 sig="class Meta:"
     def field Square.Meta.ordering @39:9-39:28 name@39:9-39:17 type=held:Meta.ordering;list sig="ordering = [\"side\"]"
   def method Square.__post_init__ @41:5-43:43 name@41:9-41:22 sig="def __post_init__(self) -> None:"
+  def field Square.label @42:9-42:39 name@42:14-42:19 sig="self.label = self.name.upper()"
+  def field Square._cache @43:9-43:43 name@43:14-43:20 vis=private sig="self._cache: dict[str, float] = {}"
   def method Square.area @46:5-47:28 name@46:9-46:13 sig="def area(self) -> float:"
   def method Square.area#1 @50:5-51:36 name@50:9-50:13 sig="def area(self, value: float) -> None:"
   def method Square.unit @54:5-55:24 name@54:9-54:13 sig="def unit(cls) -> \"Square\":"
@@ -103,8 +105,6 @@ ref import Repo @11:20-11:24
 ref import Row @11:36-11:39
 ref import * @12:20-12:21
 ref type str @17:15-17:18 in=DEFAULT_NAME
-ref read first @18:1-18:6
-ref read second @18:8-18:14
 ref call TypeVar @19:5-19:12 in=T
 ref read list @20:10-20:14 in=Vector
 ref read float @20:15-20:20 in=Vector
@@ -123,8 +123,10 @@ ref type str @35:16-35:19 in=Square.tags
 ref call field @35:23-35:28 in=Square.tags
 ref read default_factory @35:29-35:44 in=Square.tags
 ref read list @35:45-35:49 in=Square.tags
+ref write label @42:14-42:19 in=Square.__post_init__ recv=self rtype=Square
 ref read name @42:27-42:31 in=Square.__post_init__ recv=self rtype=Square
 ref call upper @42:32-42:37 in=Square.__post_init__ recv=name
+ref write _cache @43:14-43:20 in=Square.__post_init__ recv=self rtype=Square
 ref read dict @43:22-43:26 in=Square.__post_init__
 ref type str @43:27-43:30 in=Square.__post_init__
 ref type float @43:32-43:37 in=Square.__post_init__
@@ -226,6 +228,8 @@ constructs.py -reads[resolved]-> constructs.py:Square
 constructs.py:Square -reads_candidate[heuristic of 2]-> constructs.py:Square.area
 constructs.py:Square -reads_candidate[heuristic of 2]-> constructs.py:Square.area
 constructs.py:Square.__post_init__ -reads[resolved]-> constructs.py:Square.name
+constructs.py:Square.__post_init__ -writes[resolved]-> constructs.py:Square._cache
+constructs.py:Square.__post_init__ -writes[resolved]-> constructs.py:Square.label
 constructs.py:Square.area -reads[resolved]-> constructs.py:Square.side
 constructs.py:Square.name -reads[resolved]-> constructs.py:DEFAULT_NAME
 constructs.py:Square.parse -calls[resolved]-> constructs.py:Square

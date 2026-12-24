@@ -48,7 +48,7 @@ ref call get @7:20-7:23 in=DEBUG recv=os.environ rpath=os . environ
 ref inherit ModelBase @10:12-10:21 in=User
 ref read name @16:21-16:25 in=User.display recv=self rtype=User
 ref read router @19:2-19:8 in=GET /users/{user_id}
-ref decorate get @19:9-19:12 in=GET /users/{user_id} recv=@router rcall=APIRouter
+ref decorate get @19:9-19:12 in=GET /users/{user_id} recv=@router rcall=held:.router;APIRouter
 ref type int @20:30-20:33 in=show_user
 ref type User @20:38-20:42 in=show_user
 ref call load @21:12-21:16 in=show_user

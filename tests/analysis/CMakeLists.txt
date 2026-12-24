@@ -154,6 +154,7 @@ ulsp_add_test(analysis_resolve_test
             csharp_project_updates_test.cpp csharp_using_items_test.cpp
             resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
             resolve_kinds_test.cpp resolve_limits_test.cpp resolve_constructors_test.cpp
+            resolve_file_names_test.cpp
             resolve_imported_values_test.cpp resolve_nested_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp

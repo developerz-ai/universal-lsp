@@ -12,6 +12,7 @@
 #include "cpp_locals.hpp"
 #include "cpp_preprocessor.hpp"
 #include "cpp_receivers.hpp"
+#include "cpp_type_defaults.hpp"
 #include "cpp_uses.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
@@ -202,6 +203,8 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
     case Act::template_:
         arities_.templated(node, source_);
         uses_.templated(node);
+        cpp_type_defaults(node, source_, scopes_.back().span, scopes_.back().kind,
+                          f_.namespace_aliases, intern_);
         push(span_of(node), CppScope::block, depth);
         scopes_.back().awaits_template_parameters = true;
         break;

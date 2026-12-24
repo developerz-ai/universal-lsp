@@ -120,7 +120,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_overloads_test.cpp resolve_cpp_entity_test.cpp
             resolve_cpp_class_names_test.cpp resolve_cpp_classes_test.cpp
             resolve_cpp_opened_test.cpp resolve_cpp_heads_test.cpp
-            resolve_cpp_aliases_test.cpp
+            resolve_cpp_aliases_test.cpp resolve_cpp_associated_test.cpp
             resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
             resolve_cpp_includes_test.cpp resolve_cpp_scopes_test.cpp resolve_inheritance_test.cpp
             resolve_c_uses_test.cpp resolve_c_receivers_test.cpp resolve_c_doubt_test.cpp

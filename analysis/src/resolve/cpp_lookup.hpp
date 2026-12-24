@@ -232,12 +232,6 @@ private:
     /// `qualified`: not beyond one that has it.
     CppFound in_namespaces(std::vector<Nominated> spaces, Spaces seen, std::string_view name,
                            extract::RefContext context, const From& at, bool qualified);
-    void associated(CppFound& found, std::uint32_t call, std::string_view name, const From& at);
-    /// The functions `name` of every namespace, as far as `at` has read them.
-    std::vector<SymRef> in_some_namespace(std::string_view name, const From& at) const;
-    /// `asked`: the (class, depth)s asked before.
-    void associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown, int depth,
-                           std::set<std::tuple<FileId, std::uint32_t, int>>& asked);
     std::optional<SymRef> class_named(const std::string& qualified, const From& at) const;
 
     // cpp_declarations.cpp
@@ -277,6 +271,28 @@ private:
     /// `name` in a class or an enum, or in the one an alias `type` stands for.
     CppFound in_type(SymRef type, std::string_view name, extract::RefContext context,
                      const From& at);
+
+    // cpp_associated.cpp
+    /// The namespaces the arguments of a call associate.
+    struct Associated {
+        std::vector<std::string> spaces;
+        /// An argument's type, or a base of it, is not told.
+        bool unknown = false;
+        /// It is one of these files', or nobody knows whose.
+        bool open = false;
+        /// The (class, depth)s asked before.
+        std::set<std::tuple<FileId, std::uint32_t, int>> asked;
+    };
+
+    /// Argument-dependent lookup of `name`, called by reference `call`.
+    void associated(CppFound& found, std::uint32_t call, std::string_view name, const From& at);
+    void associate(std::string_view type, const From& at, Associated& out);
+    /// What the parameters of the template `cls` default to that `given` arguments leave out.
+    void associate_defaults(SymRef cls, std::uint32_t given, const From& at, Associated& out);
+    void associate_class(SymRef type, int depth, Associated& out);
+    /// The functions `name` outside classes that take what the call passes, as far as `at` has
+    /// read them.
+    std::vector<SymRef> free_functions(std::string_view name, const From& at) const;
 
     // cpp_opened.cpp
     /// `name` in `scope`, a namespace or a class.

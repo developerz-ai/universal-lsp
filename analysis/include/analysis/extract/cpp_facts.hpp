@@ -42,7 +42,9 @@ struct NamespaceDirectives {
 /// C++, also the namespaces a macro opens, which no file that uses the macro shows: of
 /// `#define LIB_BEGIN namespace lib {`, the names `lib`, with the target `#LIB_BEGIN`, and
 /// `{LIB_BEGIN`; `}LIB_END` of `#define LIB_END }`; and `#LIB_BEGIN` and `#LIB_END` where
-/// each stands alone on a line outside everything. These have no target.
+/// each stands alone on a line outside everything. These have no target. And the type a class
+/// template's parameter defaults to: of `template <class V = N::T> struct Box`, the name `<Box`
+/// with the target `0 N::T`, the number of the parameter first.
 /// TypeScript and JavaScript: a name an export clause without a source gives another
 /// (`export { make as open };`: `open`, whose target is `make`) or the same.
 struct NamespaceAliases {

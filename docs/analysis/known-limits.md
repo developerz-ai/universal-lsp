@@ -24,13 +24,9 @@ the behaviour changes, so that change updates it and this page.
   `ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase`,
   `resolve_csharp_records_test.cpp`.
 
-- **C++: a type a template's parameter defaults to brings in no namespace.** With
-  `template <class V = N::T> struct Box`, a bare `g(b)` on a `Box<> b` looks `g` up in
-  `N` too; here only the arguments a use spells are asked, so a `g` in view that takes
-  the call is taken for the one meant. A value parameter's default brings in none, and
-  that is right. Reading defaults needs the template's own facts at every such call,
-  for a call with a namesake in both places. Pinned:
-  `PinnedADefaultTypeTemplateArgumentAssociatesNoNamespace`.
+- **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
+  view and one in the namespace of `b`'s type has two candidates. So has a call that is given what
+  nobody tells the type of (`g(x.y)`), where another namespace has a `g` that takes as many.
 - **C++: a member that a macro makes is not seen.** Beside gmock's
   `MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize))`, a call of `xsputn`
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is

@@ -11,8 +11,7 @@ Sources/Geometry/Circle.swift:Circle -extends[resolved]-> Sources/Geometry/Circl
 Sources/Geometry/Circle.swift:Circle.doubled -calls[resolved]-> Sources/Geometry/Circle.swift:Circle.scale
 Sources/Geometry/Circle.swift:Circle.label -calls[resolved]-> Sources/Geometry/Circle.swift:Label
 Sources/Geometry/Circle.swift:Circle.label -references[resolved]-> Sources/Geometry/Circle.swift:Label
-Sources/Geometry/Circle.swift:printTags -calls_candidate[heuristic of 2]-> Sources/Geometry/Circle.swift:Label.text
-Sources/Geometry/Circle.swift:printTags -calls_candidate[heuristic of 2]-> Sources/Geometry/Circle.swift:Tag.text
+Sources/Geometry/Circle.swift:printTags -calls[resolved]-> Sources/Geometry/Circle.swift:Tag.text
 Sources/Geometry/Circle.swift:printTags -references[resolved]-> Sources/Geometry/Circle.swift:Tag
 Sources/Shapes/Circle.swift:Circle -extends[resolved]-> Sources/Shapes/Shape.swift:Shape
 Sources/Shapes/Circle.swift:Circle.area -calls[resolved]-> Sources/Shapes/Circle.swift:Circle.scale

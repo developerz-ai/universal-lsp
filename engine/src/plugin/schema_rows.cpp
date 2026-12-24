@@ -16,7 +16,7 @@ using enum FieldType;
 constexpr std::array rows = std::to_array<FieldSpec>({
     {"name", string, true, "Plugin name: lowercase letters, digits, `-` and `_`. Unique among loaded plugins.", {}},
     {"version", string, true, "The plugin's own version, `MAJOR.MINOR.PATCH`.", {}},
-    {"engine", string, true, "The engine the plugin is written for, `>=MAJOR.MINOR`: that minor or a later one of the same major. Any other engine refuses it. An engine 0.x is a preview of the next major and answers as its `.0`.", {}},
+    {"engine", string, true, "The engine the plugin is written for, `>=MAJOR.MINOR`: that minor or a later one of the same major. Any other engine refuses it: 1.0 refuses `>=0.5`. An engine 0.x is a preview of the next major and answers as its `.0`: 0.8 takes `>=1.0`.", {}},
     {"description", string, false, "One line, printed by `ulsp plugin check`.", {}},
 
     {"languages", list, true, "The languages this plugin serves; at least one.", {}},

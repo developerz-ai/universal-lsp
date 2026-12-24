@@ -167,8 +167,9 @@ left out of the index (a line under [index] in ulsp.toml brings one back):
 answer misses. `exclude = ["/vendor/"]`, without the `!`, says you know: it stays out and is
 no longer mentioned. What git ignores and does not track is not listed.
 
-The line re-includes that directory whole: a `.gitattributes` line about files in it no
-longer counts, while git's ignore rules and the names above still do. Re-included vendored
+The line decides for that directory (step 1 above), whatever its name and size, and a
+`.gitattributes` line about files in it no longer counts. What is inside is still judged by
+git's ignore rules and the names above: a `node_modules/` in it stays out. Re-included vendored
 trees rank below the user's own code in search and explore (`analysis::index::path_flags`).
 
 #### `.git/index`

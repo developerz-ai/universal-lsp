@@ -21,10 +21,10 @@ ulsp plugin list                        name, ref, commit, installed | missing |
 ulsp plugin check <dir>                 validate a plugin directory as the daemon loads it
 ```
 
-Every command takes `--root <dir>`: the project whose `ulsp.lock` is meant.
+Every command but `check` takes `--root <dir>`: the project whose `ulsp.lock` is meant.
 Default: [the one the current directory is in](../engine/cli.md#which-repository).
-Exit code 0; 1 when `check` finds the plugin invalid; 2 for bad usage or a bad
-lockfile; 4 when a command failed (the network, integrity, a plugin that cannot be
+Exit code 0; 1 when `check` finds the plugin invalid; 2 for bad usage; 3 when `ulsp.lock` is
+wrong, or missing where it is needed; 4 when a command failed (the network, integrity, a plugin that cannot be
 installed).
 
 - `<git-url>` is the repository's https URL, as you would open it in a browser,

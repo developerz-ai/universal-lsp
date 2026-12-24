@@ -57,6 +57,7 @@ Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Store.cs:Sho
 Services/Report.cs:Shop.Services.Report.Run -calls[resolved]-> Data/Store.cs:Shop.Data.Store.Where
 Services/Report.cs:Shop.Services.Report.Run -calls_candidate[heuristic of 2]-> Data/Cache.cs:Shop.Data.Cache.Get
 Services/Report.cs:Shop.Services.Report.Run -calls_candidate[heuristic of 2]-> Data/Store.cs:Shop.Data.Store.Get
+Services/Report.cs:Shop.Services.Report.Run -overrides[resolved]-> Services/Report.cs:Shop.Services.IReport.Run
 Services/Report.cs:Shop.Services.Report.Run -reads[resolved]-> Data/Repo.cs:Shop.Data.Repo.Cache
 Services/Report.cs:Shop.Services.Report.Run -reads[resolved]-> Data/Repo.cs:Shop.Data.Repo.Primary
 Services/Report.cs:Shop.Services.Report.Run -reads[resolved]-> Data/RepoExtras.cs:Shop.Data.RepoBase.Shared

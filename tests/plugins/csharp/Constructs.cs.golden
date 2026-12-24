@@ -305,4 +305,6 @@ Constructs.cs:Example.Shop.Square.Deconstruct -reads[resolved]-> Constructs.cs:E
 Constructs.cs:Example.Shop.Square.Make -overrides[heuristic]-> Constructs.cs:Example.Shop.Base.Make
 Constructs.cs:Example.Shop.Square.Make -references[resolved]-> Constructs.cs:Example.Shop.Square
 Constructs.cs:Example.Shop.Square.Name -overrides[resolved]-> Constructs.cs:Example.Shop.IShape.Name
+Constructs.cs:Example.Shop.Square.Square -calls[resolved]-> Constructs.cs:Example.Shop.Square.Square
+Constructs.cs:Example.Shop.Square.Square -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.Base.Base
 Constructs.cs:Example.Shop.Square.Square -writes[resolved]-> Constructs.cs:Example.Shop.Square.side

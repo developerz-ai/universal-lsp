@@ -19,6 +19,7 @@ app/Report.kt:Report.run -calls_candidate[heuristic of 2]-> data/Cache.kt:Cache.
 app/Report.kt:Report.run -calls_candidate[heuristic of 2]-> data/Cache.kt:Cache.put
 app/Report.kt:Report.run -calls_candidate[heuristic of 2]-> data/Store.kt:Store.get
 app/Report.kt:Report.run -calls_candidate[heuristic of 2]-> data/Store.kt:Store.put
+app/Report.kt:Report.run -overrides[resolved]-> app/Report.kt:Run.run
 app/Report.kt:Report.run -reads[resolved]-> app/Report.kt:Report.made
 app/Report.kt:Report.run -reads[resolved]-> app/Report.kt:Report.repo
 app/Report.kt:Report.run -reads[resolved]-> data/Repo.kt:Repo.cache

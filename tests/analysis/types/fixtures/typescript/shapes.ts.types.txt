@@ -112,3 +112,6 @@ types typescript
 62:3-62:9 name loaded: Circle  <- binding@61:9 result@57:22
 62:10-62:14 member area: () => number  <- member@62:3 class.method@6:3
 62:10-62:14 receiver area: Circle  <- binding@61:9 result@57:22
+64:12-64:15 name big: number  <- index@64:1 array@64:20
+65:3-65:6 name big: number  <- index@64:1 array@64:20
+65:7-65:14 receiver toFixed: number  <- index@64:1 array@64:20

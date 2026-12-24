@@ -310,6 +310,7 @@ Constructs.kt:Base -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Base -writes[resolved]-> Constructs.kt:counter
 Constructs.kt:Base.Cursor.next -reads[resolved]-> Constructs.kt:Base.cache
 Constructs.kt:Base.cache -references[resolved]-> Constructs.kt:Id
+Constructs.kt:Base.constructor -calls[resolved]-> Constructs.kt:Base
 Constructs.kt:Base.create -reads[resolved]-> Constructs.kt:LIMIT
 Constructs.kt:Base.with -calls[resolved]-> Constructs.kt:Base.make
 Constructs.kt:Color.label -reads[resolved]-> Constructs.kt:Color.code

@@ -665,6 +665,12 @@ answers for.
 rendering, budget. Targets: `relations` / `impact` at depth 5 p99 ≤ 50 ms,
 `explore` p99 ≤ 300 ms.
 
+It asks about 200 symbols that something calls (`samples`), and `relations` and `impact` about five
+times as many: the first by the hash of their key, so that an index with more symbols asks about
+nearly the same ones. By row, 916 more symbols on django moved a hub into the 200 and the p99 of
+`impact` from 0.6 to 2.3 ms, while the same calls had become faster. Each line ends with the slowest
+call, which says whose change it is.
+
 `engine_structural_bench <root> <lang> <ext> <pattern> [inside-rule] [rounds]` (same
 build) times `structural_search`'s scan with and without the literal prefilter, and a
 rule with one parse per pattern against one parse for all. On this repository,

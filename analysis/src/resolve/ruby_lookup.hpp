@@ -64,7 +64,7 @@ public:
     Outcome self_call(SymRef owner, std::string_view name, extract::RefContext context,
                       bool on_class);
     /// `o`, what `receiver.name` gave: an instance method is no answer on a class.
-    void class_call(std::string_view receiver, Outcome& o) const;
+    void class_call(std::string_view receiver, Outcome& o);
     /// `cls` or a superclass may have a `new` from `extend M` (facts.scm).
     bool extended(SymRef cls, int depth = 0);
 
@@ -88,6 +88,15 @@ private:
         bool sure = false;         // one has it whatever is loaded
         bool doubt = false;        // more than one may, or one that is not here
         bool unseen = false;       // one asked is not here, and is an ancestor for certain
+        /// All of `found` is of a class where another file opens it again, and nothing
+        /// after that has the name.
+        bool again = false;
+    };
+
+    /// Bases of one class that one file has, in its order.
+    struct Mixins {
+        FileId file = 0;
+        std::vector<BaseRow> rows;
     };
 
     /// What a bare call can mean, and what each module asked so far said.
@@ -121,14 +130,27 @@ private:
     /// `owner` among its ancestors: what it prepends, itself, what it includes, then its
     /// superclass's.
     const RubyAncestors& ancestors(SymRef owner, int depth = 0);
-    /// Puts the modules of base rows `rows` of `file` around `order`, whose first is the
-    /// class itself; `above`: its superclass's ancestors, which it adds none of again.
-    void mix_in(FileId file, std::span<const BaseRow> rows, const RubyAncestors& above,
-                RubyAncestors& order, int depth = 0);
+    /// The bases of every body of `owner`, or of its `singleton` class, and what is mixed
+    /// into it from outside (`C.prepend(M)`), by file; those of its own file first.
+    std::vector<Mixins> mixed_into(SymRef owner, bool singleton);
+    /// Whether a module is asked before the class itself.
+    bool prepended(SymRef owner, bool singleton);
+    /// Puts the modules of `mixins` around `self` in `order`; `above`: its superclass's
+    /// ancestors, which it adds none of again. Those of another file than `self`'s may
+    /// not be there: it may be another program's, or a test's.
+    void mix_in(SymRef self, const Mixins& mixins, const RubyAncestors& above, RubyAncestors& order,
+                int depth = 0);
+    /// The class's own: its singleton class's modules, around the class itself.
+    RubyAncestors singleton_order(SymRef owner);
+    /// What `owner` has under `name` where another file opens it again.
+    std::vector<SymRef> opened_again(SymRef owner, std::string_view name,
+                                     extract::RefContext context);
     /// Asks `order` for `name`; `on_class`: of the classes in it, a `def self.name` or none.
     Answer first(std::span<const RubyAncestor> order, std::string_view name,
                  extract::RefContext context, std::optional<bool> on_class = {});
-    void class_super(SymRef owner, std::string_view name, Answer& out);
+    /// What `name` is for the class `owner` after its own methods, and with them where
+    /// `itself` is true.
+    void class_methods(SymRef owner, std::string_view name, bool itself, Answer& out);
     // ruby_methods.cpp
     /// Adds what has a name and includes `module`; false when something without
     /// one does, or too much does.
@@ -147,8 +169,9 @@ private:
     FlatMap<Question, std::optional<std::vector<SymRef>>> members_;
     std::set<Question> doubts_; // a module that is not here may stand before the answer
     std::map<std::uint64_t, RubyAncestors> order_; // file << 32 | def
-    std::set<Question> open_;                      // a guarded base's only: may be none
-    StringMap<std::vector<SymRef>> top_;           // past a guarded base: what a name finds
+    std::map<std::pair<std::uint64_t, bool>, bool> prepended_;
+    std::set<Question> open_;               // a guarded base's only: may be none
+    StringMap<std::vector<SymRef>> top_;    // past a guarded base: what a name finds
     FlatMap<std::uint32_t, bool> unpinned_; // a class of this file -> a base may hold any name
 };
 

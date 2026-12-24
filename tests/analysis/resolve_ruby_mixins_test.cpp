@@ -157,6 +157,106 @@ INSTANTIATE_TEST_SUITE_P(
                  "        super\n      end\n    end\n  end\nend\n",
                  "c.rb:C::save", "base.rb:Base::save", "none")));
 
+/// C#go calls `status`, which C has and Base has not where `own`, else the other way round;
+/// `patch` is another file.
+EdgeCase reopened(const char* what, bool own, const std::string& patch, const std::string& to,
+                  const std::string& expected) {
+    const std::string status = "  def status\n  end\n";
+    return {what,
+            {{"a.rb", "module A\n" + status + "end\n"},
+             {"base.rb", "class Base\n" + (own ? std::string{} : status) + "end\n"},
+             {"c.rb", "class C < Base\n" + (own ? status : std::string{}) +
+                          "  def go\n    status\n  end\nend\n"},
+             {"patch.rb", patch}},
+            "c.rb:C::go",
+            to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    AClassOpenedAgain, RubyMixins,
+    ::testing::Values(
+        reopened("prepends a module", true, "class C\n  prepend A\nend\n", "a.rb:A::status",
+                 "candidate"),
+        reopened("so its own is no certain answer", true, "class C\n  prepend A\nend\n",
+                 "c.rb:C::status", "candidate"),
+        reopened("prepend called on it", true, "C.prepend(A)\n", "a.rb:A::status", "candidate"),
+        reopened("prepend sent to it", true, "C.send(:prepend, A)\n", "c.rb:C::status",
+                 "candidate"),
+        reopened("includes a module", false, "class C\n  include A\nend\n", "a.rb:A::status",
+                 "candidate"),
+        reopened("so the superclass's is no certain answer", false, "class C\n  include A\nend\n",
+                 "base.rb:Base::status", "candidate"),
+        reopened("include called on it", false, "C.include(A)\n", "a.rb:A::status", "candidate"),
+        reopened("include sent to it", false, "C.send(:include, A)\n", "base.rb:Base::status",
+                 "candidate"),
+        reopened("its own comes before a module it includes", true, "C.include(A)\n",
+                 "c.rb:C::status", "certain"),
+        reopened("another class's mixin is not its", true,
+                 "module Other\n  class C\n    prepend A\n  end\nend\n", "c.rb:C::status",
+                 "certain"),
+        reopened("nor one called on another", true, "Other::C.prepend(A)\n", "c.rb:C::status",
+                 "certain"),
+        reopened("a method of its own where the superclass has one too", false,
+                 "class C\n  def status\n  end\nend\n", "base.rb:Base::status", "candidate"),
+        reopened("another class there changes nothing", true, "class Late\nend\n", "c.rb:C::status",
+                 "certain"),
+        EdgeCase{"prepends in the same file",
+                 {{"a.rb", "module A\n  def status\n    super\n  end\nend\n"},
+                  {"c.rb", "class C\n  def status\n  end\n  def go\n    status\n  end\nend\n"
+                           "class C\n  prepend A\nend\n"}},
+                 "c.rb:C::go",
+                 "a.rb:A::status",
+                 "certain"},
+        EdgeCase{"and the module's super is the class's",
+                 {{"a.rb", "module A\n  def status\n    super\n  end\nend\n"},
+                  {"c.rb", "class C\n  def status\n  end\nend\nclass C\n  prepend A\nend\n"}},
+                 "a.rb:A::status",
+                 "c.rb:C::status",
+                 "certain"},
+        EdgeCase{"prepends in its singleton class",
+                 {{"a.rb", "module A\n  def open\n  end\nend\n"},
+                  {"c.rb", "class C\n  class << self\n    prepend A\n  end\n"
+                           "  def self.open\n  end\nend\n"},
+                  {"u.rb", "def go\n  C.open\nend\n"}},
+                 "u.rb:go",
+                 "a.rb:A::open",
+                 "certain"},
+        EdgeCase{"never its own class method then",
+                 {{"a.rb", "module A\n  def open\n  end\nend\n"},
+                  {"c.rb", "class C\n  class << self\n    prepend A\n  end\n"
+                           "  def self.open\n  end\nend\n"},
+                  {"u.rb", "def go\n  C.open\nend\n"}},
+                 "u.rb:go",
+                 "c.rb:C::open",
+                 "none"}));
+
+// The answer moves when only the other file's mixins do.
+TEST(RubyAncestors, AMixinComingAndGoingElsewhereLeavesNothingStale) {
+    const std::string own = "c.rb:C::go -calls[resolved]-> c.rb:C::status";
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, {{"a.rb", "module A\n  def status\n  end\nend\n"},
+                   {"c.rb", "class C\n  def status\n  end\n  def go\n    status\n  end\nend\n"},
+                   {"patch.rb", "class C\nend\n"}});
+    const auto certain = [&] { return test::reference_edges(g).find(own) != std::string::npos; };
+    EXPECT_TRUE(certain());
+    for (const std::string mixin : {"class C\n  prepend A\nend\n", "C.prepend(A)\n"}) {
+        SCOPED_TRACE(mixin);
+        test::feed(g, "patch.rb", mixin);
+        g.settle();
+        EXPECT_FALSE(certain());
+        test::feed(g, "patch.rb", "class C\nend\n");
+        g.settle();
+        EXPECT_TRUE(certain());
+    }
+    test::feed(g, "patch.rb", "C.prepend(A)\n");
+    g.settle();
+    EXPECT_FALSE(certain());
+    g.remove("patch.rb");
+    g.settle();
+    EXPECT_TRUE(certain());
+}
+
 // Superclasses of superclasses, and modules that include each other: neither runs away.
 TEST(RubyAncestors, ALongChainAndACycleEnd) {
     std::string chain = "class C0\n  def status\n  end\nend\n";

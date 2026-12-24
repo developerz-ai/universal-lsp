@@ -157,10 +157,8 @@ std::optional<std::vector<SymRef>> RubyLookup::member(SymRef owner, std::string_
     if (const auto asked = members_.find(key); asked != members_.end()) {
         return asked->second;
     }
-    const auto& record = rec(owner.file);
-    if (std::ranges::none_of(record.bases.find(owner.def), [&](BaseRow row) {
-            return record.base(row).mixin == extract::Mixin::prepended;
-        })) {
+    const bool on_class = context == RefContext::call && on_class_ == true;
+    if (!prepended(owner, on_class)) {
         // Its own comes first: no need to know its ancestors.
         if (auto own = own_methods(owner, name, context); !own.empty()) {
             return members_[key] = std::move(own);
@@ -168,13 +166,21 @@ std::optional<std::vector<SymRef>> RubyLookup::member(SymRef owner, std::string_
     }
     members_[key] = std::vector<SymRef>{}; // what a module that includes itself is told
     Answer answer;
-    if (context == RefContext::call && on_class_ == true) {
-        class_super(owner, name, answer); // what it extends, its superclass's own
+    if (on_class) {
+        class_methods(owner, name, true, answer);
     }
     if (answer.found.empty()) {
         const bool instance = context == RefContext::call && on_class_ == false;
         answer =
             first(ancestors(owner), name, context, instance ? std::optional(false) : std::nullopt);
+    }
+    if (answer.again) {
+        // Its own, in another file: found by its qualified name, as before (Lookup::nested).
+        const auto own = rec(owner.file).def_qname[owner.def];
+        std::erase_if(answer.found, [&](SymRef m) {
+            const auto parent = rec(m.file).surface().defs.parent[m.def];
+            return parent != extract::kNone && rec(m.file).def_qname[parent] == own;
+        });
     }
     if (answer.found.empty() && answer.unseen) {
         members_[key] = std::nullopt; // one that is not here may have it
@@ -212,6 +218,13 @@ bool RubyLookup::includers_of(SymRef module, std::vector<SymRef>& includers) {
         }
         if (const auto around = there.base(use.base).enclosing; around == extract::kNone) {
             every = false; // `Class.new { include M }`: what its self has is not known
+            auto p = Provenance::resolved;
+            const auto base = there.base(use.base);
+            in.at_ = base.begin;
+            if (const auto cls = base.into.empty() ? std::nullopt
+                                                   : in.type_named(base.into, extract::kNone, p)) {
+                includers.push_back(*cls); // `C.include(M)`
+            }
         } else {
             includers.push_back({use.file, around});
         }
@@ -257,10 +270,9 @@ Outcome RubyLookup::self_call(SymRef owner, std::string_view name, RefContext co
     if (on_class && self.found.empty()) {
         // `def self.open; tally; end`: what `extend M` in the class's body
         // gives the class itself (facts.scm credits it to no definition).
-        const auto rows = rec(owner.file).extends.find(owner.def);
-        RubyAncestors order{RubyAncestor{owner}};
-        mix_in(owner.file, rows, {}, order);
-        auto given = first(std::span(order).subspan(1), name, context);
+        auto order = singleton_order(owner);
+        std::erase_if(order, [&](const RubyAncestor& each) { return each.ref == owner; });
+        auto given = first(order, name, context);
         every = given.found.empty() || given.sure;
         // `extend M if x`: the class may not have M's; a gem's may stand before.
         self.doubt = self.doubt || given.doubt;
@@ -275,14 +287,25 @@ Outcome RubyLookup::self_call(SymRef owner, std::string_view name, RefContext co
 
 // `Request.priority` is `def self.priority`, or a method `module_function` or
 // `extend self` exposes (static in the facts): an instance method is not it.
-void RubyLookup::class_call(std::string_view receiver, Outcome& o) const {
+void RubyLookup::class_call(std::string_view receiver, Outcome& o) {
     if (!o.certain() || !names_constant(receiver)) {
         return;
     }
     const auto target = o.targets.front();
     const auto& there = rec(target.file);
-    if (target.def != extract::kNone && there.surface().defs.kind[target.def] == DefKind::method &&
-        !there.is_static(target.def)) {
+    if (target.def == extract::kNone || there.surface().defs.kind[target.def] != DefKind::method) {
+        return;
+    }
+    // Found by its qualified name, which knows nothing of `class << self; prepend M; end`.
+    const SymRef owner{target.file, there.surface().defs.parent[target.def]};
+    const auto name = there.surface().str(there.surface().defs.name[target.def]);
+    if (owner.def != extract::kNone && prepended(owner, true)) {
+        auto all = member(owner, name, RefContext::call).value_or(std::vector<SymRef>{target});
+        o = Outcome::of(std::move(all), Provenance::resolved);
+        if (doubts_.contains(question(name, owner, RefContext::call))) {
+            o.demote();
+        }
+    } else if (!there.is_static(target.def)) {
         o.demote();
     }
 }

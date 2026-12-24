@@ -95,6 +95,8 @@ enum class BaseRow : std::uint32_t {};
 struct BaseRef {
     std::string_view name;
     std::string_view receiver;
+    /// `C` of Ruby's `C.prepend(M)`, where no definition is around it; else empty.
+    std::string_view into;
     std::uint32_t begin = 0;
     std::uint32_t enclosing = extract::kNone;
     bool guarded = false;
@@ -155,6 +157,9 @@ struct FileRecord : Resolved {
         const auto row = static_cast<std::uint32_t>(at);
         return {.name = surface().str(refs.name[row]),
                 .receiver = surface().str(refs.receiver[row]),
+                .into = refs.enclosing[row] == extract::kNone
+                            ? surface().str(refs.receiver_type[row])
+                            : std::string_view{},
                 .begin = refs.range[row].bytes.begin,
                 .enclosing = refs.enclosing[row],
                 .guarded = refs.guarded[row] != 0,
@@ -270,6 +275,9 @@ struct FileRecord : Resolved {
     /// Ruby: what its classes inherit or include, name -> reference row. One
     /// with no enclosing definition has an includer nobody can name.
     std::vector<std::pair<Sid, BaseRow>> mixins;
+    /// Ruby: the same rows by the last name of the class or module that has each, for its
+    /// other bodies: a class is opened again in any file, `C.prepend(M)` anywhere.
+    std::vector<std::pair<Sid, BaseRow>> mixed_into;
 
     /// C++ only: the owners of its using statements, aliases, hidden names.
     OnDemand<CppOwners> cpp_owners;

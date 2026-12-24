@@ -81,24 +81,58 @@ void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
 
 } // namespace
 
-std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended) {
-    const auto is = [](TSNode n, std::string_view type) {
-        return !ts_node_is_null(n) && type == ts_node_type(n);
-    };
-    auto module = name; // `Web::Helpers`: the path is the argument, its last name the base
-    auto around = parse::parent_of(module);
-    while (is(around, "scope_resolution")) {
-        module = around;
-        around = parse::parent_of(module);
+namespace {
+
+bool is(TSNode node, std::string_view type) {
+    return !ts_node_is_null(node) && type == ts_node_type(node);
+}
+
+/// The argument a module's name is the last of: all of `Web::Helpers`.
+TSNode ruby_argument(TSNode name) {
+    for (auto around = parse::parent_of(name); is(around, "scope_resolution");
+         around = parse::parent_of(name)) {
+        name = around;
     }
-    if (!is(around, "argument_list")) {
+    return name;
+}
+
+/// `include`, `prepend` or `extend`, called or sent; empty for the superclass.
+std::string_view ruby_mixes(TSNode argument, std::string_view source) {
+    const auto list = parse::parent_of(argument);
+    if (!is(list, "argument_list")) {
+        return {};
+    }
+    const auto call = parse::parent_of(list);
+    const auto method = parse::node_text(ts_node_child_by_field_name(call, "method", 6), source);
+    if (const auto first = ts_node_named_child(list, 0); is(first, "simple_symbol")) {
+        return parse::node_text(first, source).substr(1); // `send(:include, M)`
+    }
+    return method;
+}
+
+} // namespace
+
+TSNode ruby_mixed_into(TSNode name, std::string_view source) {
+    const auto argument = ruby_argument(name);
+    const auto mixes = ruby_mixes(argument, source);
+    if (mixes != "include" && mixes != "prepend") {
+        return {};
+    }
+    const auto on =
+        ts_node_child_by_field_name(parse::parent_of(parse::parent_of(argument)), "receiver", 8);
+    return is(on, "constant") || is(on, "scope_resolution") ? on : TSNode{};
+}
+
+std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended) {
+    const auto module = ruby_argument(name); // of `Web::Helpers` the last name is the base
+    const auto mixes = ruby_mixes(module, source);
+    if (mixes.empty()) {
         return static_cast<std::uint8_t>(Mixin::none); // the superclass
     }
-    const auto call = parse::parent_of(around);
-    const auto method = ts_node_child_by_field_name(call, "method", 6);
-    const auto kind = extended                                        ? Mixin::extended
-                      : parse::node_text(method, source) == "prepend" ? Mixin::prepended
-                                                                      : Mixin::included;
+    const bool first = mixes == "prepend";
+    const auto kind = extended ? (first ? Mixin::extended_first : Mixin::extended)
+                      : first  ? Mixin::prepended
+                               : Mixin::included;
     const auto after = parse::siblings_after(module);
     const auto next =
         std::ranges::find_if(after, [&](TSNode sibling) { return !is(sibling, "comment"); });

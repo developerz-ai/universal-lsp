@@ -33,6 +33,9 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
 
 /// Refs::mixin of the base `name` of a Ruby class. `extended`: of its singleton class.
 std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended);
+/// `C`, a constant, of `C.include(name)`, `C.prepend(name)` and `C.send(:include, name)`; a
+/// null node for any other call.
+TSNode ruby_mixed_into(TSNode name, std::string_view source);
 
 /// `"x"`, `'x'`, `` `x` ``, `<x>`, `"""x"""` -> `x`; anything else unchanged.
 std::string_view unquote(std::string_view text);

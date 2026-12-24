@@ -97,6 +97,10 @@ and paths. What it cannot find, seen on tokio in 2026-12:
   Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`), what a method
   of another file returns (`range s.All()`), and in Java, C# and Kotlin a loop variable with
   no type written. Pinned: `LoopElements`.
+- **Elixir: the fields of `defstruct` and `defexception` are no definitions.** `search` finds no
+  `age` of `defstruct name: "", age: 0`, and `user.age`, `%User{age: 1}` and `%{user | age: 1}`
+  are no uses. The name in `age:` ends before the node that holds it does, which no capture can
+  say, and `user.age` is a call to the grammar.
 - **Lua: a module's table under another name is a guess.** After `local data =
 require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
   `return d`, which would say that the table is `d`. Under its own name it is

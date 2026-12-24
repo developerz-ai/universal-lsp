@@ -50,6 +50,21 @@ TEST_F(CliAffected, APathThatIsNotIndexedFailsAndIsNamed) {
     }
 }
 
+// `package.json` is read for what it says of the build, and has no node: a diff of one line of
+// it was "no tests" with exit 0, which skips every test after a dependency went up.
+TEST_F(CliAffected, AChangedBuildFileIsNoAnswerByDiffNorByPath) {
+    spit(repo() / "package.json", "{\n  \"dependencies\": { \"left\": \"1.0.0\" }\n}\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const std::string diff = "--- a/package.json\n+++ b/package.json\n@@ -2 +2 @@\n-x\n+y\n";
+    for (const auto& r : {run({"affected", "package.json"}), run({"affected", "--diff", "-"}, diff),
+                          run({"impact", "--diff", "-"}, diff)}) {
+        EXPECT_EQ(r.exit, Exit::verdict_false) << r.out;
+        EXPECT_NE(r.err.find("not indexed, so what depends on it is unknown: package.json\n"),
+                  std::string::npos)
+            << r.err;
+    }
+}
+
 // Nothing of a lockfile is indexed, and the sync that saw it change has seen it all the same:
 // it was "changed since the last sync" for every command until some code changed too.
 TEST_F(CliAffected, AChangedLockfileIsNotPendingAfterASync) {

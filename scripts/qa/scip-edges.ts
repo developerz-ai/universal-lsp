@@ -34,6 +34,7 @@
  * macro where that is expanded, so mostly nothing for one that is never used. Pure.
  */
 import { type CxxEdge, CxxRules, isCxx, withoutArguments } from './scip-cxx.ts';
+import { ownAttribute } from './scip-python.ts';
 import { symbolKind } from './scip-score.ts';
 import {
   type Graph,
@@ -182,6 +183,10 @@ export const ADJUSTMENTS = {
     rule: 'TypeScript: SCIP keeps a member of a type literal local to its file, so another file reads it as a local it never defines',
     accepts: localMember,
   },
+  own_attribute: {
+    rule: 'Python: `self.x = v` that defines `x` is one definition in SCIP, and in ulsp a write as well',
+    accepts: ownAttribute,
+  },
   own_class: {
     rule: "C++: a class's own name inside its body, where SCIP records nothing",
     accepts: (e: Judged) => isCxx(e.target) && e.cxx.ownClass(e),
@@ -319,6 +324,7 @@ export function scoreEdges(
     module_function: 0,
     inherited_ivar: 0,
     local_member: 0,
+    own_attribute: 0,
     own_class: 0,
     using: 0,
     impl: 0,

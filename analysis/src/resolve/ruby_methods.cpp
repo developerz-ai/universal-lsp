@@ -150,8 +150,12 @@ RubyLookup::Question RubyLookup::question(std::string_view name, SymRef owner, R
 std::vector<SymRef> RubyLookup::own_methods(SymRef owner, std::string_view name,
                                             RefContext context) {
     auto found = lookup_.direct_members(owner, name, context, false);
-    if (context == RefContext::call &&
-        rec(owner.file).surface().defs.kind[owner.def] != DefKind::module) {
+    if (context != RefContext::call) {
+        return found;
+    }
+    if (rec(owner.file).surface().defs.kind[owner.def] == DefKind::module) {
+        keep_asked(found); // `extend self` may expose the other: kept where it is alone
+    } else {
         std::erase_if(found, [&](SymRef m) { return other_side(m); });
     }
     return found;

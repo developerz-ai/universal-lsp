@@ -307,9 +307,6 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
                                       int depth, bool static_only) {
     auto found =
         find_member(owner, name, context, depth, static_only).value_or(std::vector<SymRef>{});
-    if (self_.language == "ruby") {
-        ruby().keep_asked(found);
-    }
     keep_viable(found);
     return found;
 }

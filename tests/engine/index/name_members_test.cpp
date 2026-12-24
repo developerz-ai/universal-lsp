@@ -22,6 +22,17 @@ TEST_F(NameMembers, APatternThatDeclaresAFilesOwnName) {
     EXPECT_FALSE(told("Till.shut").contains("plain.js:1")) << "a list has no names";
 }
 
+// Behind a brace or a comma as well, and each a definition of its own: 40 classes with a
+// method of the name were 40 uses to look at.
+TEST_F(NameMembers, TheFirstMemberOfAnotherIsNoPattern) {
+    load({{"till.ts", "export class Till {\n  shut() { return 1; }\n}\n"},
+          {"door.ts", "export class Door {\n  shut() { return 1; }\n}\n"
+                      "export class Gate {\n  shut = 1;\n}\n"
+                      "export interface Lid {\n  shut(): number;\n}\n"
+                      "export enum State { shut, open }\n"}});
+    EXPECT_EQ(told("Till.shut"), Lines{});
+}
+
 TEST_F(NameMembers, AFunctionGivenToAnObject) {
     load({{"till.js", "function Till() {}\nTill.prototype.shut = function () { return 1; };\n"
                       "module.exports = { Till };\n"},

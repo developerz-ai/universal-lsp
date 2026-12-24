@@ -139,8 +139,7 @@ std::vector<std::size_t> scopes_before(std::string_view text, std::size_t at) {
 
 } // namespace
 
-std::optional<NameVerdict> FileNames::by_head(const NameSubject& subject,
-                                              std::uint32_t begin) const {
+std::optional<NameVerdict> FileNames::by_head(const NameSubject& subject, std::uint32_t begin) {
     if (!subject.type) {
         return std::nullopt;
     }
@@ -158,12 +157,18 @@ std::optional<NameVerdict> FileNames::by_head(const NameSubject& subject,
         return same_template(t.qualified_name(type), subject) ? NameVerdict::open
                                                               : NameVerdict::explained;
     };
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+    if (!heads_) {
+        heads_.emplace(defs.size(), [&](std::uint32_t d) {
+            return analysis::extract::callable(defs.kind[d])
+                       ? analysis::extract::Span{defs.range[d].bytes.begin,
+                                                 defs.name_range[d].bytes.end}
+                       : analysis::extract::Span{};
+        });
+    }
+    for (const auto d : heads_->at(begin)) {
         const auto name = defs.name_range[d].bytes;
         const auto said = facts_->str(defs.name[d]);
-        if (begin < defs.range[d].bytes.begin || begin >= name.end ||
-            !analysis::extract::callable(defs.kind[d]) ||
-            !text_.substr(0, name.end).ends_with(said)) {
+        if (!text_.substr(0, name.end).ends_with(said)) {
             continue;
         }
         // A definition newer than the index is still in the type its text is in.

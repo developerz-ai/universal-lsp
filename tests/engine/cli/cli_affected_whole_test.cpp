@@ -113,6 +113,24 @@ TEST_F(CliAffectedWhole, ANameNoEdgeExplainsIsFollowedFromEveryHop) {
     expect_whole(affected(files, "pkg/leaf.py"), "tests/test_late.py\n");
 }
 
+// A test's own `run` is what no `x.run()` of the program means, and following it there was
+// following it to every test there is. What helps the tests is used by its name.
+TEST_F(CliAffectedWhole, ANameInATestLeadsToTestsAlone) {
+    const Files files{
+        {"lib/pool.rb", "class Pool\n  def drain(job)\n    job.run_one\n  end\nend\n"},
+        {"lib/base.rb", "class Base\n  def run_one\n  end\nend\n"},
+        {"test/setup_test.rb", "class SetupTest < Minitest::Test\n  def run_one\n    1\n  end\n\n"
+                               "  def test_it\n    assert run_one\n  end\nend\n"},
+        {"test/pool_test.rb", "class PoolTest < Minitest::Test\n  def test_it\n"
+                              "    assert Pool.new.drain(Base.new)\n  end\nend\n"},
+        {"test/support/jobs.rb", "class FakeJob\n  def run_one\n    2\n  end\nend\n"},
+        {"test/fake_test.rb", "class FakeTest < Minitest::Test\n  def test_it\n"
+                              "    assert FakeJob.new\n  end\nend\n"}};
+    expect_whole(affected(files, "test/setup_test.rb"), "test/setup_test.rb\n");
+    EXPECT_NE(run({"affected", "test/support/jobs.rb"}).out.find("test/pool_test.rb"),
+              std::string::npos);
+}
+
 // Rust's tests stand in the file they test, and GoogleTest's where the project puts them.
 TEST_F(CliAffectedWhole, AFileWithATestInItIsATestFile) {
     const Files rust{{"Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\n"},
@@ -128,6 +146,20 @@ TEST_F(CliAffectedWhole, AFileWithATestInItIsATestFile) {
                     {"src/size_unittest.cc", "#include \"size.h\"\n#include <gtest/gtest.h>\n"
                                              "TEST(Size, IsOne) { EXPECT_EQ(size(), 1); }\n"}};
     expect_whole(affected(cpp, "src/size.cc"), "src/size_unittest.cc\n");
+}
+
+// `int size();` alone in a header is C's, which says nothing of the parameters, and no edge joins
+// it to the definition (ADR 0020). The other function of the file has users: without this the
+// list was short of a test and the exit code 0.
+TEST_F(CliAffectedWhole, AFunctionThatMayBeTheOneDeclaredElsewhereIsFollowed) {
+    const Files files{{"src/size.h", "int size();\nint area(int side);\n"},
+                      {"src/size.cc", "#include \"size.h\"\nint size() { return 1; }\n"
+                                      "int area(int side) { return side * side; }\n"},
+                      {"tests/area_test.cc", "#include \"../src/size.h\"\n"
+                                             "TEST(Area, Squares) { EXPECT_EQ(area(2), 4); }\n"},
+                      {"tests/measure_test.cc", "#include \"../src/size.h\"\n"
+                                                "TEST(Size, IsOne) { EXPECT_EQ(size(), 1); }\n"}};
+    expect_whole(affected(files, "src/size.cc"), "tests/area_test.cc\ntests/measure_test.cc\n");
 }
 
 TEST_F(CliAffectedWhole, TheWalkGoesToItsEndUnlessDepthSaysLess) {
@@ -199,7 +231,8 @@ TEST_F(CliAffectedWhole, AChangedFileNothingUsesIsADoubtAndADocumentIsNot) {
     Files files = python("pkg/one.py", "def one():\n    return leaf()\n");
     files.emplace_back("config/app.yml", "name: x\n");
     files.emplace_back("tests/fixtures/users.yml", "one: 1\n");
-    files.emplace_back("README.md", "# Shop\n");
+    files.emplace_back("README.md", "# Shop\n\n```python\nfrom pkg.one import one\n\n"
+                                    "def main():\n    one()\n\nmain()\n```\n");
     expect_doubt(affected(files, "config/app.yml"), "  file (config/app.yml): nothing indexed "
                                                     "uses it");
     expect_doubt(run({"affected", "tests/fixtures/users.yml"}),

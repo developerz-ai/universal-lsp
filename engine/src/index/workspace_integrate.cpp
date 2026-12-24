@@ -275,8 +275,10 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     }
     if (report.changed != 0) {
         ++epoch_;
-        dirty_ = true;
     }
+    // Also for a `bun.lock`, of which nothing is indexed: a table that was not written back has it
+    // as it was, and every process after this one finds it changed again.
+    dirty_ = dirty_ || !paths.empty();
     if (pending_.empty()) {
         reuse_.clear(); // the records have what they needed of it
     }

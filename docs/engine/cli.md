@@ -77,22 +77,26 @@ is listed. From the change, and from everything that depends on it, `affected` f
 - from a method to who has its class: `SyncJob.perform_later` runs `perform`, and a
   `Port` runs the `step` of what implements it, without writing the name;
 - from what nothing proven uses to who loads its file;
+- from a C or C++ function to one of its name that may be it, where the syntax does not say what
+  they take (`int size();` in a header);
 - the test file called after a file.
 
 A test file is one by its path, or one with a test in it that is reached: Rust's `mod tests`.
+What a test defines leads to other tests alone, unless an edge proves more: a `run` of its own is
+no `x.run` of the program.
 
 **Exit 1 says that a test may be missing**, with those that were found still on stdout. stderr says
 why, and so does `--json`:
 
-| Why                                                                                              | `--json`                       |
-| ------------------------------------------------------------------------------------------------ | ------------------------------ |
-| a changed path is not in the index: deleted, excluded, of a language without a plugin            | `not_indexed`                  |
-| files changed on disk since the last `ulsp sync`: one may be a test                              | `index.pending_files`          |
-| `--limit` cut the list, `--depth` stopped the walk                                               | `truncated`, `deeper`          |
-| the change reaches what is started from outside the code: a route, `main`, a class nothing names | `doubts[].why`: `entry_point`  |
-| it reaches a fixture or a factory, which a test framework hands to tests that do not name it     | `doubts[].why`: `test_support` |
-| nothing indexed uses a changed file: a configuration, a template                                 | `doubts[].why`: `unused_file`  |
-| over 200 places spell a name and may mean it, or a file took too long to read                    | `doubts[].why`: `unread_uses`  |
+| Why                                                                                                                              | `--json`                       |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin | `not_indexed`                  |
+| files changed on disk since the last `ulsp sync`: one may be a test                                                              | `index.pending_files`          |
+| `--limit` cut the list, `--depth` stopped the walk                                                                               | `truncated`, `deeper`          |
+| the change reaches what is started from outside the code: a route, `main`, a class nothing names                                 | `doubts[].why`: `entry_point`  |
+| it reaches a fixture or a factory, which a test framework hands to tests that do not name it                                     | `doubts[].why`: `test_support` |
+| nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
+| over 200 places spell a name and may mean it, or a file took too long to read                                                    | `doubts[].why`: `unread_uses`  |
 
 There is no doubt left when every test file is on the list. A program reaches its `main` from most
 of its code, so a pipeline for one often gets exit 1. A test that sends a request or starts the

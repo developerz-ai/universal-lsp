@@ -1,6 +1,7 @@
 // What a walk over the users of users costs, counted in steps (steps.hpp): every type is asked
 // once for its constructor, and every set of candidates is put back once.
 #include "../index/index_fixture.hpp"
+#include "engine/index/affected.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "steps.hpp"
@@ -119,6 +120,32 @@ TEST_F(WalkSteps, AFileThatHandsOnManyAsksEachOfThemOnce) {
         return taken;
     };
     EXPECT_LE(growth(cost, 20), linear);
+}
+
+// A lockfile has a thousand definitions and as many places that write a name of one: what each
+// place is in was looked for among all of them.
+TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
+    const auto cost = [&](int functions) {
+        fs::remove_all(repo());
+        std::string text = "class Till:\n    def shut(self):\n        return 1\n";
+        for (int i = 0; i < functions; ++i) {
+            text += "\n\ndef c" + std::to_string(i) + "(x):\n    return x.shut()\n";
+        }
+        spit(repo() / "shop.py", text);
+        spit(repo() / "tests/test_other.py", "def test_other():\n    assert 1\n");
+        const auto snap = reopened("functions" + std::to_string(functions));
+        const auto file = snap->file_index("shop.py").value();
+        std::vector<std::uint32_t> changed{snap->file_node(file)};
+        for (const auto row : snap->rows_of_file(file)) {
+            changed.push_back(snap->row_node(row));
+        }
+        indexer::AffectedTests found;
+        const auto taken = steps_of(
+            [&] { found = indexer::affected_tests(*snap, changed, indexer::kAnyDepth, repo()); });
+        EXPECT_TRUE(found.files.empty());
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
 }
 
 } // namespace

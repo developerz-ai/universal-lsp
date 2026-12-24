@@ -254,7 +254,10 @@ std::vector<std::uint32_t> seeds_for_changes(const IndexSnapshot& snap, const Li
     const auto& t = snap.symbols();
     std::set<std::uint32_t> seeds;
     for (const auto& [path, ranges] : changes) {
-        const auto file = snap.file_index(path);
+        auto file = snap.file_index(path);
+        if (file && snap.file_node(*file) == kNoIndex) {
+            file.reset(); // `package.json`: read for its settings, and nothing in it is a node
+        }
         const bool whole = ranges.empty() ||
                            std::ranges::any_of(ranges, [](const auto& r) { return r.first == 0; });
         if (whole || !file) {

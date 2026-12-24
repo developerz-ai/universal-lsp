@@ -30,6 +30,21 @@ public:
         });
     }
 
+    /// The same in a repository of several projects, below the directory of one of them:
+    /// `rails/app/controllers/`.
+    bool file_below(std::string_view language, std::string_view path) {
+        for (;;) {
+            if (file(language, path)) {
+                return true;
+            }
+            const auto slash = path.find('/');
+            if (slash == std::string_view::npos) {
+                return false;
+            }
+            path.remove_prefix(slash + 1);
+        }
+    }
+
     bool function(std::string_view language, std::string_view name) {
         const auto& functions = of(language).functions;
         return std::ranges::find(functions, name) != functions.end();

@@ -100,26 +100,27 @@ std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
     return innermost;
 }
 
-const std::vector<std::uint32_t>& FileNames::references(const std::string& name) {
+const FileNames::Spelled& FileNames::references(const std::string& name) {
     const auto [it, fresh] = references_.try_emplace(name);
-    for (std::uint32_t i = 0; fresh && i < facts_->refs.size(); ++i) {
-        if (facts_->str(facts_->refs.name[i]) == name) {
-            it->second.push_back(i);
+    const auto& refs = facts_->refs;
+    for (std::uint32_t i = 0; fresh && i < refs.size(); ++i) {
+        if (facts_->str(refs.name[i]) != name) {
+            continue;
         }
+        const auto span = refs.range[i].bytes;
+        const auto begin = identifier_in(text_, span, name).begin;
+        if (span.begin <= begin && begin < span.end) {
+            it->second.at.try_emplace(begin, i);
+        }
+        it->second.in[refs.enclosing[i]].push_back(i);
     }
     return it->second;
 }
 
 std::optional<std::uint32_t> FileNames::reference(const NameSubject& subject, std::uint32_t begin) {
-    const auto& refs = facts_->refs;
-    for (const auto i : references(subject.name)) {
-        if (const auto span = refs.range[i].bytes;
-            span.begin <= begin && begin < span.end &&
-            identifier_in(text_, span, subject.name).begin == begin) {
-            return i;
-        }
-    }
-    return std::nullopt;
+    const auto& at = references(subject.name).at;
+    const auto it = at.find(begin);
+    return it == at.end() ? std::nullopt : std::optional(it->second);
 }
 
 const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32_t scope) {
@@ -160,9 +161,10 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
     out.proven = out.others + (mine ? 1 : 0);
     std::set<WrittenWay> ways;
     const auto& refs = facts_->refs;
-    for (const auto i : references(subject.name)) {
-        if (refs.enclosing[i] == scope && refs.keyword_owner(i) == nullptr &&
-            refs.context[i] != RefContext::import) {
+    const auto& in = references(subject.name).in;
+    const auto here = in.find(scope);
+    for (const auto i : here == in.end() ? std::vector<std::uint32_t>{} : here->second) {
+        if (refs.keyword_owner(i) == nullptr && refs.context[i] != RefContext::import) {
             ways.insert(written_way(*facts_, i, out.guessed || subject.crowded));
         }
     }
@@ -181,14 +183,15 @@ bool FileNames::may_take_a_member(const NameSubject& subject, std::uint32_t begi
 }
 
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
-                                                    std::uint32_t begin) const {
-    const auto inside = [&](analysis::extract::Span span) {
-        return span.begin <= begin && begin < span.end;
-    };
-    for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
-        if (!inside(facts_->defs.name_range[d].bytes)) {
-            continue;
-        }
+                                                    std::uint32_t begin) {
+    if (!names_) {
+        const auto& defs = facts_->defs;
+        names_.emplace(defs.size(), [&](std::uint32_t d) { return defs.name_range[d].bytes; });
+        parameters_.emplace(facts_->params.size(),
+                            [&](std::uint32_t p) { return facts_->params.span[p]; });
+    }
+    if (const auto named = names_->at(begin); !named.empty()) {
+        const auto d = named.front();
         const auto node = node_of(d);
         if (node == kNoIndex) {
             return NameVerdict::explained;
@@ -234,8 +237,7 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         }
         return linked ? NameVerdict::open : NameVerdict::explained;
     }
-    return std::ranges::any_of(facts_->params.span, inside) ? std::optional(NameVerdict::explained)
-                                                            : std::nullopt;
+    return parameters_->at(begin).empty() ? std::nullopt : std::optional(NameVerdict::explained);
 }
 
 std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, std::uint32_t ref) {

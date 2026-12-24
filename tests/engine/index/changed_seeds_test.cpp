@@ -2,9 +2,13 @@
 // definitions those lines are.
 #include "engine/index/affected.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/trace.hpp"
+#include "index/innermost_rows.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <set>
 #include <vector>
 
 namespace ulsp::test {
@@ -139,6 +143,30 @@ TEST_F(ChangedSeeds, APathTheIndexDoesNotHoldIsNamed) {
     std::vector<std::string> unknown;
     EXPECT_TRUE(indexer::seeds_for_changes(*snap_, {{"app/gone.py", {{1, 2}}}}, unknown).empty());
     EXPECT_EQ(unknown, Names{"app/gone.py"});
+}
+
+/// Over the polyglot fixture: every byte of every file is in what enclosing_definition() says.
+TEST_F(IndexFixture, InnermostRowsAreTheEnclosingDefinitions) {
+    spit(repo() / "nested.py", "TOP = 1\n\n\nclass Till:\n    class Slot:\n        def put(self):\n"
+                               "            def one():\n                return 1\n"
+                               "            return one()\n\n    def shut(self):\n"
+                               "        return 1\n\n\nEND = 2\n");
+    const auto index = open();
+    const auto snap = index->settle().snapshot;
+    std::set<std::uint32_t> innermost;
+    for (std::uint32_t file = 0; file < snap->files().size(); ++file) {
+        const indexer::InnermostRows rows(*snap, file);
+        const auto size = fs::file_size(repo() / snap->files()[file]->path);
+        for (std::uint32_t byte = 0; byte <= size; ++byte) {
+            const auto row = rows.at(byte);
+            ASSERT_EQ(row, indexer::enclosing_definition(*snap, file, 0, byte))
+                << snap->files()[file]->path << " at byte " << byte;
+            if (row && snap->files()[file]->path == "nested.py") {
+                innermost.insert(*row);
+            }
+        }
+    }
+    EXPECT_EQ(innermost.size(), 7U) << "TOP, Till, Slot, put, one, shut, END";
 }
 
 } // namespace

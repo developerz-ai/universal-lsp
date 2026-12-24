@@ -129,7 +129,8 @@ private:
     /// Demotes a certain answer that is a class's method of the side not asked.
     void doubt_other_side(Outcome& o) const;
 
-    /// Lookup::direct_members; a class's, of the side asked alone.
+    /// Lookup::direct_members; a class's, of the side asked alone. What a module gives who
+    /// extends it is no question of sides: its `def f` is the class's own then.
     std::vector<SymRef> own_methods(SymRef owner, std::string_view name,
                                     extract::RefContext context);
 

@@ -11,7 +11,10 @@
 //     its `perform` through `perform_now`, a `Port` runs the `step` of what implements it:
 //     nobody there writes the name of the method;
 //   - who loads the file, for what nothing proven uses;
+//   - the C or C++ function of its name that may be the same one (index/same_name.hpp);
 //   - the test file called after the file (`tests`).
+// What a test defines leads to other tests alone, but by a proven edge: `x.run` in the program is
+// a test's `run` where that test hands it one, and says so.
 // Where a route leaves the code (a request, a process, a runner that loads a file) no walk
 // goes on: that is a Doubt.
 #ifndef ULSP_ENGINE_INDEX_AFFECTED_HPP

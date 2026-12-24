@@ -136,6 +136,9 @@ struct NameScan {
     /// of it breaks the code. A module opened in thousands of files has as many for each of
     /// its definitions asked about, so who does not read it does not ask.
     bool again = false;
+    /// True for a place that whoever asks learns nothing from: it is not judged, for any of the
+    /// symbols of its name. Null: each is.
+    std::function<bool(std::uint32_t file, std::uint32_t begin)> settled{};
     /// What earlier scans judged, and where this one adds what it does (scan_progress.hpp).
     /// Asked for one symbol, without `most_parsed`. Null: nobody asks again.
     ScanProgress* progress = nullptr;

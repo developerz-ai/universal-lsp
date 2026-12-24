@@ -176,6 +176,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/dz-cutover.ts',
   'scripts/lib/gate.ts',
   'scripts/lib/git.ts',
+  'scripts/lib/judged-tree.ts',
   'scripts/lib/log.ts',
   'scripts/lib/measured.ts',
   'scripts/lib/mem-budget.ts',
@@ -204,6 +205,20 @@ export const BUILD_LANE_SCRIPTS = [
 ];
 
 /**
+ * What plans the lanes or runs in every one: a green run that had another of these may have left
+ * out a lane that this one runs, or run it otherwise (judged-tree.ts).
+ */
+const LANES = [
+  '.github/workflows/ci.yml',
+  // A preload here is code Bun runs inside every script of every lane.
+  'bunfig.toml',
+  ...BUILD_LANE_SCRIPTS,
+];
+/** Also what each lane starts from, whatever it builds: its Bun, and the bytes git checks out. */
+export const decidesLanes = (file: string): boolean =>
+  [UNKNOWN_BASE, '.bun-version', '.gitattributes', ...LANES].includes(file);
+
+/**
  * A change to any of these re-verifies everything — the build itself moved. The
  * sentinel from `changedFiles()` when the base ref does not resolve is in the
  * list on purpose: an unknown diff must widen to the full gate, never narrow to
@@ -218,13 +233,10 @@ const FULL_GATE_PATHS = [
   // Helpers any suite may include (tests/CMakeLists.txt puts them on every one's path),
   // some with per-platform code: the whole suite, on every platform.
   'tests/support/',
-  '.github/workflows/ci.yml',
   // Third-party code is compiled into several subsystems (cmake/ThirdParty.cmake); a pin
   // bump is a build change of unknown reach.
   'third_party/',
-  // A preload here is code Bun runs inside every script of every lane.
-  'bunfig.toml',
-  ...BUILD_LANE_SCRIPTS,
+  ...LANES,
 ];
 
 const OWNERS: Array<[string, Subsystem]> = [
@@ -240,9 +252,11 @@ const OWNERS: Array<[string, Subsystem]> = [
   ['cli/', 'cli'],
   ['plugins/', 'plugins'],
   ['tests/plugins/', 'plugins'],
-  // Outside every subsystem, but embedded in the binary or read by a suite. Guard:
-  // affected.test.ts holds every path the CMake files name against this table.
+  // Outside every subsystem, but embedded in the binary, or read by a suite or a build lane.
+  // Guard: affected.test.ts holds every path the CMake files and the lanes name against this table.
+  ['bindings/', 'graph-lite'],
   ['docs/engine/cli.md', 'engine'],
+  ['docs/engine/dz-cutover.md', 'engine'],
   ['docs/engine/cli-json.md', 'engine'],
   ['docs/engine/config.md', 'engine'],
   ['docs/engine/stability.md', 'engine'],

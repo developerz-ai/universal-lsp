@@ -590,23 +590,24 @@ differs from it (it reads through `gh api` and writes nothing).
 
 ```json
 {
-  "description": "One static binary that gives editors (LSP) and AI agents (MCP) code intelligence for 50+ languages: definitions, references, call graphs, impact of a change. No external language servers, ever. Ships graph-lite, an embeddable property-graph library with a C ABI.",
-  "homepage": "https://github.com/developerz-ai/universal-lsp/blob/main/docs/README.md",
+  "description": "Code intelligence for AI agents (MCP) and editors (LSP) in one static binary: definitions, callers, call paths and the impact of a change, in 52 languages. No language servers needed, no telemetry. Ships graph-lite, an embeddable graph library with a C ABI. Maintained by developerz.ai.",
+  "homepage": "https://www.developerz.ai",
   "topics": [
     "ai-agents",
     "call-graph",
+    "claude-code",
+    "code-graph",
     "code-intelligence",
     "code-navigation",
+    "code-search",
     "cpp",
-    "cpp20",
     "developer-tools",
     "embedded-database",
     "graph-database",
-    "knowledge-graph",
+    "impact-analysis",
     "language-server",
     "language-server-protocol",
     "lsp",
-    "lua",
     "mcp",
     "mcp-server",
     "model-context-protocol",
@@ -624,14 +625,13 @@ differs from it (it reads through `gh api` and writes nothing).
   (`COMMIT_OR_PR_TITLE`) a single-commit PR is merged under its commit's subject,
   which `pr-title.yml` never saw.
 - `has_discussions`: questions and plugin show-and-tell belong there, not in
-  issues. Once it is on, add a Discussions link to
-  `.github/ISSUE_TEMPLATE/config.yml`.
+  issues; `.github/ISSUE_TEMPLATE/config.yml` links it.
 
 To apply:
 
 ```bash
 gh repo edit developerz-ai/universal-lsp --description "<description>" --homepage "<homepage>" \
-  --enable-discussions --enable-squash-merge --add-topic call-graph,mcp-server
+  --enable-discussions --enable-squash-merge --add-topic <topic>,<topic>
 gh api -X PATCH repos/developerz-ai/universal-lsp -f squash_merge_commit_title=PR_TITLE
 ```
 

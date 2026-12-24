@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 
 import { run } from './cmd.ts';
 import { type Fixture, fixture } from './fixture.ts';
-import { changedFiles, workingTreeFiles } from './git.ts';
+import { changedFiles, filesBetween, mergedTree, UNKNOWN_BASE, workingTreeFiles } from './git.ts';
 
 /**
  * git C-quotes a path with a non-ASCII byte unless asked for NUL-delimited
@@ -48,5 +48,38 @@ describe('git path listings', () => {
     const changed = await changedFiles('base', repo.root);
     expect(changed).toContain('README.md');
     expect(changed).toContain('READ.md');
+  });
+
+  it('filesBetween names what differs between two trees, and says when git cannot', async () => {
+    const both = ['README.md', 'READ.md', ODD, SPACED];
+    expect(await filesBetween('base', 'main', repo.root)).toEqual(
+      expect.arrayContaining(['README.md', 'READ.md', ODD]),
+    );
+    expect(both).toEqual(expect.arrayContaining(await filesBetween('base', 'main', repo.root)));
+    expect(await filesBetween('main', 'main', repo.root)).toEqual([]);
+    expect(await filesBetween('no-such-tree', 'main', repo.root)).toEqual([UNKNOWN_BASE]);
+  });
+});
+
+describe('the tree a merge gives', () => {
+  const text = async (...args: string[]) => (await run(['git', ...args], repo.root)).stdout.trim();
+  const commitOn = async (branch: string, file: string, content: string) => {
+    await git('switch', '-q', '-c', branch, 'base');
+    await Bun.write(`${repo.root}/${file}`, content);
+    await git('add', file);
+    await git('commit', '-q', '-m', branch);
+  };
+
+  it('is the one the merge commit has, and none when the two conflict', async () => {
+    await commitOn('one', 'one.txt', '1\n');
+    await commitOn('two', 'two.txt', '2\n');
+    await commitOn('clash', 'one.txt', 'other\n');
+    const tree = await mergedTree('one', 'two', repo.root);
+    await git('switch', '-q', 'one');
+    await git('merge', '-q', '--no-ff', '-m', 'merge', 'two');
+    expect(tree).toBe(await text('rev-parse', 'HEAD^{tree}'));
+    expect(await filesBetween(tree ?? '', 'HEAD', repo.root)).toEqual([]);
+    expect(await mergedTree('one', 'clash', repo.root)).toBeUndefined();
+    expect(await mergedTree('one', 'no-such-commit', repo.root)).toBeUndefined();
   });
 });

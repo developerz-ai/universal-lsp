@@ -178,6 +178,7 @@ describe('the lanes of a CI run', () => {
       ['$' + `{{ ${given} && strategy.job-index != 0 }}`, `${tidyPack} --keep --own`],
     ]);
     // Main's caches take nothing a pull request made, through the proof either.
-    expect(detector).toContain('donor_runs=$' + '{JSON.stringify(await donors(event))}');
+    expect(detector).toContain('const earlier = await donors(event);');
+    expect(detector).toContain('donor_runs=$' + '{JSON.stringify(earlier.map(({ id }) => id))}');
   });
 });

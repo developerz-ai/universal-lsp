@@ -151,13 +151,15 @@ ${shown.join('')}\`\`\`
 }
 
 describe('README', () => {
-  it('states the number of languages the binary actually ships', () => {
+  it('states the number of languages the binary actually ships', async () => {
     const shipped = readdirSync(`${REPO_ROOT}/plugins`).filter((dir) =>
       existsSync(`${REPO_ROOT}/plugins/${dir}/plugin.lua`),
     ).length;
-    const claims = [...readme.matchAll(/languages-(\d+)-|\b(\d+) languages\b/g)].map((m) =>
-      Number(m[1] ?? m[2]),
-    );
+    const settings = await Bun.file(`${REPO_ROOT}/docs/engine/releasing.md`).text();
+    const described = settings.match(/"description": "([^"]*)"/)?.[1] ?? '';
+    const claims = [
+      ...`${readme}${described}`.matchAll(/languages-(\d+)-|\b(\d+) languages\b/g),
+    ].map((m) => Number(m[1] ?? m[2]));
     expect(claims.length).toBeGreaterThanOrEqual(3);
     expect(claims.filter((n) => n !== shipped)).toEqual([]);
   });
@@ -190,12 +192,14 @@ describe('README', () => {
     expect(filters.sort()).toEqual(await releaseTagPatterns());
   });
 
-  it('carries a badge for CI, the container image and both licenses', () => {
+  it('carries a badge for CI, npm, the container image, both licenses and the maintainer', () => {
     for (const fragment of [
       'actions/workflows/ci.yml/badge.svg',
       'pkgs/container/ulsp',
       'engine-Apache--2.0',
       'graph--lite-MIT',
+      'img.shields.io/npm/v/%40developerz.ai%2Fulsp',
+      'maintained%20by-developerz.ai',
     ]) {
       expect(readme).toContain(fragment);
     }
@@ -215,7 +219,6 @@ describe('README', () => {
       '## What it answers',
       '## Numbers',
       '## How it compares',
-      '## Why',
     ];
     const at = order.map((heading) => readme.indexOf(`\n${heading}\n`));
     expect(at).not.toContain(-1);

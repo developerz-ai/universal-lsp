@@ -66,6 +66,12 @@ COPY --from=build /out/ulsp /out/ulsp.debug /
 COPY --from=build /out/licenses /licenses
 
 FROM scratch
+LABEL org.opencontainers.image.title="ulsp" \
+      org.opencontainers.image.description="Code intelligence for agents (MCP) and editors (LSP) from one native binary." \
+      org.opencontainers.image.vendor="developerz.ai" \
+      org.opencontainers.image.url="https://www.developerz.ai" \
+      org.opencontainers.image.source="https://github.com/developerz-ai/universal-lsp" \
+      org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build /out/ulsp /ulsp
 # MCP over stdio, in this process: no daemon to outlive the container. The
 # workspace is the working directory: `docker run -i -v "$PWD:/work" -w /work`.

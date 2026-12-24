@@ -51,6 +51,22 @@ export async function changedFiles(baseRef = 'origin/main', root = REPO_ROOT): P
   return [...merged].sort();
 }
 
+/** Files that differ between two trees, a rename as both its paths. `[UNKNOWN_BASE]` when git cannot say. */
+export async function filesBetween(from: string, to: string, root = REPO_ROOT): Promise<string[]> {
+  const diff = await run(['git', 'diff', '-z', '--no-renames', '--name-only', from, to], root);
+  return diff.code === 0 ? splitPaths(diff.stdout).sort() : [UNKNOWN_BASE];
+}
+
+/** The tree that merging `commit` into `base` gives; undefined for one with conflicts. */
+export async function mergedTree(
+  base: string,
+  commit: string,
+  root = REPO_ROOT,
+): Promise<string | undefined> {
+  const merge = await run(['git', 'merge-tree', '--write-tree', base, commit], root);
+  return merge.code === 0 ? merge.stdout.trim() : undefined;
+}
+
 /**
  * NUL-delimited (`-z`) output, split. Without `-z` git C-quotes any path with a
  * non-ASCII byte, and the quoted form matches no prefix and no extension.

@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Question, or a plugin to show
+    url: https://github.com/developerz-ai/universal-lsp/discussions
+    about: Ask in Discussions. Issues are for bugs and proposals.
   - name: Security vulnerability
     url: https://github.com/developerz-ai/universal-lsp/security/advisories/new
     about: Report privately. Never open a public issue for a vulnerability.

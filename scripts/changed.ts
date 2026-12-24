@@ -10,9 +10,10 @@ import { computeAffected } from './lib/affected.ts';
 import { type CiEvent, planCi } from './lib/ci-plan.ts';
 import { cli } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
-import { donorRuns } from './lib/donor-runs.ts';
-import { changedFiles } from './lib/git.ts';
-import { portableChange } from './lib/portable-change.ts';
+import { type DonorRun, donorRuns } from './lib/donor-runs.ts';
+import { changedFiles, filesBetween, mergedTree } from './lib/git.ts';
+import { type Judged, judgedTree } from './lib/judged-tree.ts';
+import { portableChange, portableSince } from './lib/portable-change.ts';
 import { releaseOnly } from './lib/release-only.ts';
 import { type Proof, provenBy } from './lib/verified-tree.ts';
 
@@ -37,10 +38,15 @@ if (GITHUB_OUTPUT) {
   const base =
     event === 'pull_request' ? (await run(['git', 'rev-parse', 'HEAD^1'])).stdout.trim() : '';
   const proof = event === 'push' ? await proven(tree, baseRef) : undefined;
+  const earlier = await donors(event);
+  const judged = event === 'pull_request' ? await judgedBy(base, earlier) : undefined;
+  const changed = judged?.since ?? files;
   const facts = {
     event,
-    changed: files,
-    portable: await portableChange(baseRef, files),
+    changed,
+    portable: await (judged === undefined
+      ? portableChange(baseRef, changed)
+      : portableSince(judged.tree, changed)),
     releaseOnly: bump,
     proven: proof !== undefined,
   };
@@ -51,6 +57,10 @@ if (GITHUB_OUTPUT) {
   if (bump) console.log('only the version bump release-please writes: the guards alone run');
   if (proof)
     console.log(`tree ${tree} was green in run ${proof.run} of #${proof.pull}: not run again`);
+  if (judged)
+    console.log(
+      `run ${judged.run} was green over the same base: planned for the ${changed.length} file(s) since`,
+    );
   console.log(JSON.stringify({ ...plan, narrow }, null, 2));
   // APPEND: $GITHUB_OUTPUT accumulates across every step in the job; writing truncates the
   // ones before.
@@ -67,7 +77,7 @@ if (GITHUB_OUTPUT) {
       `portability=${JSON.stringify(plan.portability)}`,
       `portability_narrow=${JSON.stringify(narrow.portability)}`,
       `tidy_scope=${plan.tidy ?? ''}`,
-      `donor_runs=${JSON.stringify(await donors(event))}`,
+      `donor_runs=${JSON.stringify(earlier.map(({ id }) => id))}`,
       `fill=${JSON.stringify(plan.fill)}`,
     ].join('\n')}\n`,
   );
@@ -98,8 +108,20 @@ async function proven(tree: string, before: string): Promise<Proof | undefined> 
   }
 }
 
+/** The tree an earlier push proved over `base`. An error is none: it costs a full run. */
+async function judgedBy(base: string, earlier: DonorRun[]): Promise<Judged | undefined> {
+  try {
+    const merged = (sha: string) => mergedTree(base, sha);
+    const since = (tree: string) => filesBetween(tree, 'HEAD');
+    return await judgedTree(api, GITHUB_REPOSITORY ?? '', base, earlier, merged, since);
+  } catch (error) {
+    console.log(`::warning::cannot ask what an earlier push proved, so all is planned: ${error}`);
+    return undefined;
+  }
+}
+
 /** This pull request's earlier runs. An error is none: the lanes compile what they miss. */
-async function donors(event: CiEvent): Promise<number[]> {
+async function donors(event: CiEvent): Promise<DonorRun[]> {
   if (event !== 'pull_request') return [];
   try {
     const { pull_request: pull } = (await Bun.file(process.env.GITHUB_EVENT_PATH ?? '').json()) as {

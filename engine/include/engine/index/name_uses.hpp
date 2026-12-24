@@ -188,6 +188,11 @@ std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
                                       std::span<const std::uint32_t> nodes, bool calls_only,
                                       const NameScan& scan);
 
+/// Leaves out of `node`'s NameUses::aliases what is no other name: `import createStore from
+/// './store'` gives what is exported as `default` the name it has, and where an edge comes from
+/// that file the import is what it goes by. One beside it, by another name, stays.
+void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases);
+
 /// How many of `nodes` are symbols, and so have a name to look for: a file has none.
 std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
 

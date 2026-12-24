@@ -416,9 +416,8 @@ bool claims_zero(const IndexSnapshot& snap, std::uint32_t node, bool calls_only)
     return calls_only ? proven.calls == 0 : proven.none();
 }
 
-/// `import createStore from './store'` gives what is exported as `default` the name it has: where
-/// an edge comes from that file, the import is what it goes by. One beside it, by another name,
-/// stays.
+} // namespace
+
 void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases) {
     if (aliases.empty()) {
         return;
@@ -436,8 +435,6 @@ void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<N
                whole_word(use.code, at, at + name.size());
     });
 }
-
-} // namespace
 
 std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
                                       std::span<const std::uint32_t> nodes, bool calls_only,

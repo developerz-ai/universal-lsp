@@ -120,6 +120,9 @@ TEST_F(EngineMcpZero, OneCallerProvenHidesNoOtherUse) {
     EXPECT_TRUE(has(trace, "    caller: ")) << trace.text;
     EXPECT_TRUE(has(trace, used)) << trace.text;
 
+    const auto open = call("explore", R"({"query":"Crew._aid"})");
+    EXPECT_TRUE(has(open, " — 1 caller in `pkg/crew.py`; " + std::string(used))) << open.text;
+
     const auto deep = call("relations", R"({"handle":"Crew._aid","depth":2})");
     EXPECT_TRUE(has(deep, "unexplained: not looked for past one hop: ")) << deep.text;
     const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
@@ -131,6 +134,8 @@ TEST_F(EngineMcpZero, OneCallerProvenHidesNoOtherUse) {
         const auto drain = call(tool, R"({"handle":"Store.drain"})");
         EXPECT_FALSE(has(drain, "unexplained")) << drain.text;
     }
+    const auto drain = call("explore", R"({"query":"Store.drain"})");
+    EXPECT_TRUE(has(drain, " — 1 caller in `pkg/pools.py`; no tests found")) << drain.text;
 }
 
 // A file was saved and the watcher has said nothing: the index is complete by its own

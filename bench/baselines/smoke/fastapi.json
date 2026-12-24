@@ -1,6 +1,6 @@
 {
   "corpus": "fastapi 0.115.6@bb8c2a64981d",
-  "box": "GitHub ubuntu-latest, release preset, `Corpus smoke`: medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (main and three PRs off it), 2026-12-08",
+  "box": "GitHub ubuntu-latest, release preset, `Corpus smoke`: medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (main and three PRs off it), 2026-12-08; re-pinned 2026-12-24 from `bin/check --deep` before 1.0.0, 8 cores, idle: init_rss_mib 139 -> 116, index_to_source 2.456 -> 0.86 (the cache has been compressed since; its size does not depend on the machine)",
   "metrics": {
     "index_ms": {
       "value": 1290,
@@ -8,12 +8,12 @@
       "better": "lower"
     },
     "init_rss_mib": {
-      "value": 139,
+      "value": 116,
       "tolerance": 0.15,
       "better": "lower"
     },
     "index_to_source": {
-      "value": 2.456,
+      "value": 0.86,
       "tolerance": 0.05,
       "better": "lower"
     }

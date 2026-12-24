@@ -91,6 +91,27 @@ void Generator::declare_unknown(TSNode pattern) {
     // Iterative: a name too deep to declare would be read as an outer one's.
     std::vector<TSNode> pending;
     if (!ts_node_is_null(pattern)) {
+bool Generator::writes_var(TSNode target) {
+    const auto name = text(target);
+    auto at = scopes_.size() - 1;
+    while (at > 0 && !scopes_[at].function && !scopes_[at].names.contains(name)) {
+        --at;
+    }
+    if (scopes_[at].names.contains(name)) {
+        return true;
+    }
+    const auto body = scopes_[at].function ? at + 1 : at;
+    if (scopes_.size() - 1 <= body) {
+        return false;
+    }
+    const auto x = store_.fresh_var(solver_.level()); // in a block, and read past it too
+    scopes_[at].names.emplace(
+        std::string(name),
+        Binding{.type = x, .annotated = false, .scheme = std::nullopt, .arity = kNoId});
+    new_variable(target, x, true, false);
+    return true;
+}
+
         pending.push_back(pattern);
     }
     while (!pending.empty() && !cancelled()) {
@@ -141,7 +162,7 @@ void Generator::overwrite_with(TSNode target, TermId value, bool declares, int d
     const auto& here = scopes_.back();
     const bool python = rules_.style == Style::python;
     if (here.names.contains(name) || here.outer.contains(name) ||
-        (!python && !declares && lookup(name) != nullptr)) {
+        (!python && (declares ? writes_var(target) : lookup(name) != nullptr))) {
         (void)bind_target(target, value, kNoId, false, false, depth + 1);
         return;
     }

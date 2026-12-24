@@ -186,7 +186,6 @@ TEST_F(LspSyntax, QuotedPythonTypeAnnotationsKeepDefinitionNavigation) {
 }
 
 TEST_F(LspFixture, PythonLocalImportsNavigateToTheImportedDefinition) {
-    // The fixture's NullWatcher cannot report files added after the initial scan.
     spit(repo() / "pkg/entity.py", "class Entity: pass\n");
     const std::string text = "def use():\n    from pkg.entity import Entity\n    return Entity()\n";
     spit(repo() / "pkg/use.py", text);
@@ -371,6 +370,17 @@ TEST_F(LspSyntax, MissingTokensAreNamed) {
         messages += std::string(item.require("message").as_string()) + "\n";
     }
     EXPECT_NE(messages.find("syntax error"), std::string::npos) << messages;
+}
+
+// The host loads behind `start()`: what a test writes next lands before the walk of that load
+// or after it, and is in the index either way.
+TEST_F(LspFixture, SettleIndexHasWhatWasWrittenAfterTheLoad) {
+    start();
+    settle_index(); // the walk is over
+    spit(repo() / "src/log.ts", "export function writtenLate(): void {}\n");
+    settle_index();
+    const auto found = request("workspace/symbol", R"({"query":"writtenLate"})");
+    EXPECT_EQ(found.result().elements().size(), 1U);
 }
 
 TEST_F(LspSyntax, DeclaredLayerViolationsAreWarnings) {

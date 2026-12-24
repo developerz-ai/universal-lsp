@@ -6,6 +6,7 @@
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/scan_progress.hpp"
 #include "index/file_text.hpp"
 #include "index/files_ahead.hpp"
 #include "index/known_words.hpp"
@@ -243,6 +244,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     std::set<const void*> families;
     const auto files = static_cast<std::uint32_t>(snap.files().size());
     ParseBudget budget(scan.most_parsed);
+    ResumedScan resumed(snap, nodes, scan);
     std::map<std::string_view, std::size_t> all; // the files of a group
     const auto files_of = [&](std::string_view group) {
         const auto [it, fresh] = all.try_emplace(group, 0);
@@ -314,6 +316,10 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 continue; // it names nothing any more
             }
             const std::string_view text = held.view();
+            if (resumed.knows(file, text, out.front())) {
+                continue;
+            }
+            resumed.enter(out.front());
             analysis::parse::TimeLimit limit(kNamesTime);
             Lines lines(text);
             std::optional<FileNames> names; // read only when a word is found
@@ -361,6 +367,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             };
             if (!occurrences(text, wanted, words, found) || stopped) {
                 late(file);
+            } else if (names && active != 0 && !analysis::parse::TimeLimit::reached()) {
+                resumed.leave(file, text, out.front());
             }
         }
         for (; stopped && file < files; ++file) {

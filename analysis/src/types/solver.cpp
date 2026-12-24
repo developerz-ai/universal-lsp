@@ -168,6 +168,9 @@ bool Solver::scan(TermId t, std::uint32_t level, VarId root) {
 }
 
 void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
+    if (a == log_[reason].b) {
+        doubts_.told[reason] = b; // the result of a read or a call
+    }
     pairs_.clear();
     pairs_.push_back({.a = a, .b = b, .owner = kNoId});
     auto root_of = [this](TermId t) {
@@ -222,8 +225,13 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
         }
         const auto xs = store_.args(x);
         const auto ys = store_.args(y);
+        const bool functions =
+            doubts_.declared_functions && store_.term(x).kind == TermKind::function;
         for (std::size_t i = xs.size(); i-- > 0;) {
             pairs_.push_back({.a = xs[i], .b = ys[i], .owner = owner});
+            if (functions && i + 1 < xs.size()) {
+                same_parameter(xs[i], ys[i]);
+            }
         }
     }
 }

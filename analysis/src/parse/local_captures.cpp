@@ -1,5 +1,6 @@
 #include "local_captures.hpp"
 
+#include "analysis/parse/format_names.hpp"
 #include "engine/core/error.hpp"
 
 #include <algorithm>
@@ -106,31 +107,10 @@ bool contains(const Region& r, std::uint32_t at) {
     return r.begin <= at && at < r.end;
 }
 
-bool word(char c) {
-    const auto u = static_cast<unsigned char>(c);
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
-           u >= 0x80U;
-}
-
-/// The names `text` reads in braces, `{total}` and `{total:>8}`: Rust's format strings.
+/// The names the format string `text` reads.
 void interpolated(std::string_view text, std::uint32_t at, std::vector<Use>& out) {
-    for (std::size_t open = text.find('{'); open != std::string_view::npos;
-         open = text.find('{', open)) {
-        std::size_t begin = open + 1;
-        if (begin < text.size() && text[begin] == '{') { // `{{` is a brace
-            open = begin + 1;
-            continue;
-        }
-        std::size_t end = begin;
-        while (end < text.size() && word(text[end])) {
-            ++end;
-        }
-        if (end > begin && end < text.size() && (text[end] == '}' || text[end] == ':') &&
-            (text[begin] < '0' || text[begin] > '9')) {
-            out.push_back({.name = text.substr(begin, end - begin),
-                           .position = at + static_cast<std::uint32_t>(begin)});
-        }
-        open = end;
+    for (const auto& read : format_names(text)) {
+        out.push_back({.name = read.name, .position = at + read.begin});
     }
 }
 

@@ -1,5 +1,6 @@
-// What the certain edges of a symbol leave open, as an answer tells of it: its guessed edges,
-// and the uses of its name that no edge explains (name_uses.cpp finds those). No place in both.
+// What an answer says beside what the edges prove: which symbols a zero would be claimed of,
+// their guessed edges, and what else the code may do with any of them, no place in both. It asks
+// one scan (unexplained_uses), so every answer and every write has the same verdict on a use.
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"

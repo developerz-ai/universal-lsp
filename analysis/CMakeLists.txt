@@ -74,6 +74,7 @@ add_library(ulsp_analysis
     src/index/symbol_table.cpp
     src/parse/extraction_query.cpp
     src/parse/extractor_version.cpp
+    src/parse/format_names.cpp
     src/parse/injections.cpp
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp
@@ -188,6 +189,7 @@ add_library(ulsp_analysis
     src/types/declarators.cpp
     src/types/diagnostics.cpp
     src/types/doc_types.cpp
+    src/types/doubts.cpp
     src/types/expressions.cpp
     src/types/extensions.cpp
     src/types/generalize.cpp

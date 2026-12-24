@@ -8,6 +8,7 @@
 
 #include "engine/core/clock.hpp"
 #include "engine/index/index_snapshot.hpp"
+#include "engine/index/scan_progress.hpp"
 #include "engine/render/budget.hpp"
 #include "engine/render/text_frame.hpp"
 
@@ -64,12 +65,16 @@ public:
     void note_focus(const std::vector<std::string>& items);
     std::vector<std::string> focus() const;
 
+    /// Where the last scan for a name stopped: the next call for it goes on from there.
+    indexer::ScanProgress& scanned() noexcept { return scanned_; }
+
 private:
     static constexpr std::size_t max_focus = 32;
 
     mutable std::mutex mutex_;
     std::set<std::string, std::less<>> sent_;
     std::vector<std::string> focus_;
+    indexer::ScanProgress scanned_;
 };
 
 struct ToolEnv {

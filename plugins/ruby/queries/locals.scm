@@ -41,6 +41,6 @@
 (singleton_method name: (identifier) @local.member)
 (alias (identifier) @local.member)
 (undef (identifier) @local.member)
-(argument_list (pair key: (hash_key_symbol) @local.label value: (_)))
+(argument_list (pair key: [(hash_key_symbol) (simple_symbol)] @local.label value: (_)))
 ; `call(name:)`: a key and the variable in one word.
 (pair key: (hash_key_symbol) @local.unsure !value)

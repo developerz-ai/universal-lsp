@@ -160,6 +160,7 @@ void CliJson::check_commands() {
                                "[layers.store]\npaths = [\"pkg/store.py\"]\nmay_use = []\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     answers("check-docs", {"check-docs"}, Exit::verdict_false);
+    answers("affected", {"affected", "docs/drift.md"}); // `documents`
     answers("check-layers", {"check-layers"}, Exit::verdict_false);
 }
 

@@ -268,6 +268,8 @@ or `all` is true and `total` 0.
 | `not_indexed[]`       | string            | a path                                                                                                |
 | `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                          |
 | `tests_not_indexed[]` | string            | a path                                                                                                |
+| `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                   |
+| `documents[]`         | string            | a path                                                                                                |
 | `doubts`              | array             | what the change reaches, and no code here shows all that leads to                                     |
 | `doubts[]`            | [symbol](#symbol) | -                                                                                                     |
 | `doubts[].why`        | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                         |

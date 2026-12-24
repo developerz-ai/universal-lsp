@@ -1,6 +1,8 @@
-// `ulsp affected`: the test files to run for a change. What it prints is always a list that is
-// safe to run (engine/index/affected.hpp), so a pipeline needs no case for "it does not know".
-// Exit 1 says that a test may be missing all the same.
+// `ulsp affected`: the test files to run for a change. What it prints is a list that is safe to
+// run (engine/index/affected.hpp), so a pipeline needs no case for "it does not know". Exit 1 says
+// that a test may be missing all the same. A test that reads a document is the one kind that no
+// code ties to the change: a line on stderr says so when a document is what changed.
+#include "analysis/index/beside_code.hpp"
 #include "cli/changed_input.hpp"
 #include "cli/verbs.hpp"
 #include "engine/core/count.hpp"
@@ -10,6 +12,8 @@
 
 #include <algorithm>
 #include <iterator>
+#include <set>
+#include <span>
 
 namespace ulsp::cli {
 namespace {
@@ -64,6 +68,20 @@ std::string reason(const IndexSnapshot& snap, const std::vector<std::string>& un
     return first + (others == 0 ? "" : " (and " + core::counted(others, "more reason") + ")");
 }
 
+/// The changed documents. A test may read one, and nothing the index has says which test.
+std::vector<std::string> documents(const IndexSnapshot& snap,
+                                   std::span<const std::uint32_t> changed) {
+    std::set<std::string> out;
+    for (const auto node : changed) {
+        const auto file = node == indexer::kNoIndex ? node : snap.graph().ref(node).file;
+        if (file != indexer::kNoIndex &&
+            analysis::index::is_document(snap.files()[file]->language())) {
+            out.emplace(snap.files()[file]->path);
+        }
+    }
+    return {out.begin(), out.end()};
+}
+
 rpc::MutVal strings(rpc::MutDoc& d, const std::vector<std::string>& all) {
     const auto arr = d.array();
     for (const auto& each : all) {
@@ -74,13 +92,15 @@ rpc::MutVal strings(rpc::MutDoc& d, const std::vector<std::string>& all) {
 
 /// The fields of `--json` beside those of the list.
 void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTests& tests,
-                const std::vector<std::string>& unknown, const std::vector<std::string>& unseen) {
+                const std::vector<std::string>& unknown, const std::vector<std::string>& unseen,
+                const std::vector<std::string>& read) {
     auto& d = s.doc();
     d.set(s.data(), "all", d.boolean(tests.all));
     d.set(s.data(), "sure", strings(d, tests.sure));
     d.set(s.data(), "deeper", d.boolean(tests.deeper));
     d.set(s.data(), "not_indexed", strings(d, unknown));
     d.set(s.data(), "tests_not_indexed", strings(d, unseen));
+    d.set(s.data(), "documents", strings(d, read));
     const auto doubts = d.array();
     for (const auto& [node, kind] : tests.doubts) {
         const auto item = render::node_json(d, snap, node);
@@ -132,6 +152,14 @@ Answer verb_affected(Session& s) {
         a.summary += ": " + because;
         err << "ulsp: every test file is listed: " << because << '\n';
     }
+    const auto read = documents(*snap, seeds);
+    if (!tests.all && !read.empty()) {
+        err << "ulsp: a test that reads " << read.front()
+            << (read.size() == 1
+                    ? ""
+                    : " or " + core::counted(read.size() - 1, "other changed document"))
+            << " is not looked for\n";
+    }
 
     // What even that list may miss. A changed file that is not indexed yet may be a test, or lead
     // to one: the note on those is Session's.
@@ -159,7 +187,7 @@ Answer verb_affected(Session& s) {
         misses("more depends on the change beyond --depth " + args.text("--depth") +
                ": a test there is not listed");
     }
-    set_fields(s, *snap, tests, unknown, unseen);
+    set_fields(s, *snap, tests, unknown, unseen, read);
     return a;
 }
 

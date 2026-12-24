@@ -120,7 +120,8 @@ a rename of one does not refuse for it:
 - **A fixture that a test framework hands to tests is not tied to them** (`conftest.py`, a factory):
   every test file is listed, not those below its directory.
 - **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.
-- **A test that reads a Markdown file is not found when that file changes**, and nothing says so.
+- **A test that reads a Markdown file is not found when that file changes.** A line on stderr says
+  that it was not looked for.
 - **`--json` can take a quarter of a minute** where the text form takes less than a second: it goes
   on after the first reason to list every test file, for all the reasons and for `sure`. On a Ruby
   repository with 572 test files, a commit of 9 files took 0.1 s and 14 s, one of 78 files 0.3 s

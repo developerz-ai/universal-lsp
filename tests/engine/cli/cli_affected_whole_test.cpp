@@ -277,7 +277,26 @@ TEST_F(CliAffectedWhole, AChangedFileNothingUsesBoundsNothingAndADocumentBreaksN
                  "nothing indexed uses the changed file (config/app.yml)");
     expect_every(run({"affected", "tests/fixtures/users.yml"}), "tests/test_other.py\n",
                  "file (tests/fixtures/users.yml), which a test framework loads");
-    expect_whole(run({"affected", "README.md"}), "");
+    // A test may read it, and that is said.
+    const auto readme = run({"affected", "README.md"});
+    EXPECT_EQ(readme.out, "");
+    EXPECT_EQ(readme.exit, Exit::ok) << readme.err;
+    EXPECT_EQ(readme.err, "ulsp: a test that reads README.md is not looked for\n");
+    // Of every test, none is missing.
+    expect_every(run({"affected", "README.md", "config/app.yml"}), "tests/test_other.py\n",
+                 "nothing indexed uses the changed file (config/app.yml)");
+}
+
+TEST_F(CliAffectedWhole, SeveralChangedDocumentsAreOneLine) {
+    Files files = python("pkg/one.py", "def one():\n    return leaf()\n");
+    files.emplace_back("README.md", "# Shop\n");
+    files.emplace_back("docs/a.md", "# A\n\n## B\n");
+    files.emplace_back("docs/c.md", "# C\n");
+    static_cast<void>(affected(files, "pkg/one.py"));
+    EXPECT_EQ(run({"affected", "docs/a.md", "README.md", "docs/c.md"}).err,
+              "ulsp: a test that reads README.md or 2 other changed documents is not looked for\n");
+    EXPECT_EQ(run({"affected", "docs/a.md", "docs/c.md"}).err,
+              "ulsp: a test that reads docs/a.md or 1 other changed document is not looked for\n");
 }
 
 // The one zero that is proven: no code here has the name of what the change reaches.

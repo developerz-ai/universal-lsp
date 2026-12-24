@@ -42,9 +42,8 @@ std::optional<unsigned> passed(TSNode list) {
         if (ts_node_is_extra(argument)) {
             continue;
         }
-        const auto type = type_of(argument);
-        // `...args`; Kotlin's `*args`.
-        if (type == "spread_element" || (type == "value_argument" && has_token(argument, "*"))) {
+        // `...args`. Kotlin's `*args` can only be a `vararg`'s, which takes one or more.
+        if (type_of(argument) == "spread_element") {
             return std::nullopt;
         }
         ++count;

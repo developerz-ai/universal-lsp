@@ -54,7 +54,8 @@ What runs today:
   `tests/analysis/search_bench.cpp`, the workflow). The JSON and the table are the
   run's artifact and summary. Hosted runners differ by up to 2.7 in speed, so under the table
   stands the median change of all wall-clock rows, and each red one against it; the verdicts go by
-  the pins alone, and the wall-clock pins of a corpus are taken from one run.
+  the pins alone, and a wall-clock pin is the median of several runs: one alone is of the fast kind
+  of runner or of the slow, and red or loose by luck.
 - **Micro (PR gate)**: `.github/workflows/micro.yml` runs `scripts/perf/micro.ts`: each
   kernel of `tests/engine/perf/micro_kernels.cpp` (`position`: UTF-16 ↔ byte offsets;
   `interner`: the read model's string store; `search_build` / `search_query`: symbol
@@ -404,15 +405,18 @@ from 46,217 to 90,367 and both memory targets were missed. Parameters are now
 extraction of that file: 141M before Python type inference (53135e7), 193M after it
 (674df53: the types pass re-runs over the whole file on every save), 212M with #159, 207M
 now. The save is the extraction: on the runner p50 went from 7.5–14.8 ms to 18.9–22 ms with
-674df53, before #159 landed. django's ceiling is 30 ms until type inference is incremental;
-ripgrep keeps the 20 ms product target.
+674df53, before #159 landed. django's ceiling was 30 ms until type inference is incremental;
+ripgrep keeps the 20 ms product target. 40 since 2026-12-24: one code read 19.4 and 25.7 ms on two
+fast runners, and 32.2 and 32.7 on two slow ones.
 
 ² The change does not touch cold init: callgrind of `ulsp init` on django counts 63.389G
 instructions before the review fixes and 63.407G after (+0.03%). The spread is the runner:
 2,657 ms on an AWS us-east-1 runner and 4,465 ms on Azure westus2 for the same code. The old
 8,000 target sat inside the metric's own ±50% band (9,205), so main's 0cb4c9e failed it at
 8,609 on eastus2. 10,000 clears the slowest runner measured; the ±50% tolerance still
-catches a real regression.
+catches a real regression. 12,000 since 2026-12-24: 6,256 and 7,030 on two fast runners, 9,839 and
+10,572 on two slow ones. Part of that is work, not the runner: 1.0 takes 1.46 times the
+instructions of 0.7.0 on django ([below](#measured-a-cold-index-2026-12-24)).
 
 ## Measured: lazy loading, startup and idle memory (2026-12-14)
 

@@ -244,18 +244,22 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 
 ## `affected`
 
-Exit 1: `not_indexed` is not empty; `paths` are the tests of the other files.
+Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci)). `not_indexed` or
+`doubts` is not empty, `truncated` or `deeper` is true, or `index.pending_files` is not 0.
 
-| Field           | Type            | Meaning                                                                     |
-| --------------- | --------------- | --------------------------------------------------------------------------- |
-| `paths`         | array           | the test files to run, at most `--limit`                                    |
-| `paths[]`       | string          | a path                                                                      |
-| `total`         | integer         | how many there are                                                          |
-| `truncated`     | boolean         | `--limit` cut `paths`                                                       |
-| `deeper`        | boolean         | more depends on the change beyond `--depth`: a test there is not in `paths` |
-| `not_indexed`   | array           | files given that the index does not have                                    |
-| `not_indexed[]` | string          | a path                                                                      |
-| `index`         | [index](#index) | the index the answer is from                                                |
+| Field           | Type              | Meaning                                                                     |
+| --------------- | ----------------- | --------------------------------------------------------------------------- |
+| `paths`         | array             | the test files to run, at most `--limit`                                    |
+| `paths[]`       | string            | a path                                                                      |
+| `total`         | integer           | how many there are                                                          |
+| `truncated`     | boolean           | `--limit` cut `paths`                                                       |
+| `deeper`        | boolean           | more depends on the change beyond `--depth`: a test there is not in `paths` |
+| `not_indexed`   | array             | files given that the index does not have                                    |
+| `not_indexed[]` | string            | a path                                                                      |
+| `doubts`        | array             | what the change reaches, and no code here shows all that leads to           |
+| `doubts[]`      | [symbol](#symbol) | -                                                                           |
+| `doubts[].why`  | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`               |
+| `index`         | [index](#index)   | the index the answer is from                                                |
 
 ## `path`
 

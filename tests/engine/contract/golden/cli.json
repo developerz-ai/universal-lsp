@@ -376,9 +376,9 @@
         },
         {
           "name": "--depth",
-          "help": "at most this many hops away",
+          "help": "at most this many hops away (default: all of them)",
           "value": "<n>",
-          "default": "8",
+          "default": "",
           "min": 1,
           "max": 100,
           "choices": [],
@@ -422,7 +422,7 @@
           "repeatable": false
         }
       ],
-      "exit_1": "a changed file is not indexed (named on stderr); the tests of the others are printed",
+      "exit_1": "a test may be missing from the list, stderr says why: run them all",
       "mcp_tool": "",
       "examples": [
         "git diff main... | ulsp affected --diff -",

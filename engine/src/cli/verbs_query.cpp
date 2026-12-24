@@ -4,8 +4,10 @@
 // the files pending since the last sync), asks engine/index/queries and
 // prints through engine/render.
 #include "cli/verbs.hpp"
+#include "engine/core/count.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/shell_word.hpp"
+#include "engine/index/affected.hpp"
 #include "engine/index/architecture.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
@@ -128,6 +130,49 @@ Exit note_unknown(Session& s, const std::vector<std::string>& unknown) {
     }
     d.set(s.data(), "not_indexed", arr);
     return unknown.empty() ? Exit::ok : Exit::verdict_false;
+}
+
+/// What a doubt of the test list is about, for whoever reads why the step failed.
+std::string_view reason(indexer::DoubtKind kind) {
+    switch (kind) {
+    case indexer::DoubtKind::entry_point:
+        return "started from outside the code: by a request, as a process, by a framework";
+    case indexer::DoubtKind::test_support:
+        return "a test framework loads it, and no test names it";
+    case indexer::DoubtKind::unused_file:
+        return "nothing indexed uses it";
+    case indexer::DoubtKind::unread_uses:
+        return "more places spell its name than were read";
+    }
+    return "";
+}
+
+/// The places past which nothing tells what test there is, on stderr and in `doubts`.
+void note_doubts(Session& s, const IndexSnapshot& snap, const std::vector<indexer::Doubt>& doubts) {
+    constexpr std::size_t shown = 8;
+    auto& d = s.doc();
+    const auto arr = d.array();
+    if (!doubts.empty()) {
+        s.env().err << "ulsp: a test may be missing from this list. No code here shows all that "
+                       "leads to "
+                    << core::counted(doubts.size(), "place") << " the change reaches:\n";
+    }
+    for (std::size_t i = 0; i < doubts.size(); ++i) {
+        const auto& [node, kind] = doubts[i];
+        const auto item = render::node_json(d, snap, node);
+        d.set(item, "why", d.string(indexer::to_string(kind)));
+        d.push(arr, item);
+        if (i < shown) {
+            const auto v = indexer::view(snap, node);
+            s.env().err << "  " << v.kind << (v.name.empty() ? "" : " " + v.name) << " (" << v.path
+                        << (v.row ? ":" + std::to_string(v.line) : "") << "): " << reason(kind)
+                        << '\n';
+        }
+    }
+    if (doubts.size() > shown) {
+        s.env().err << "  and " << doubts.size() - shown << " more: `--json` has them all\n";
+    }
+    d.set(s.data(), "doubts", arr);
 }
 
 using Symbols = std::vector<std::vector<indexer::Row>>;
@@ -310,25 +355,29 @@ Answer verb_affected(Session& s) {
     seeds.insert(seeds.end(), more.begin(), more.end());
     // Test selection over-selects on purpose: a test that maybe depends on
     // the change runs (a skipped one is a red build nobody saw).
-    // For the same reason to its end, however long that takes: no deadline.
-    seeds =
-        indexer::seeds_to_test(*q.snap, std::move(seeds), {.root = s.root(), .limit = uses_wanted});
-    // The whole walk, as in `impact`: a test the limit cuts is still counted.
-    const auto im = indexer::impact(*q.snap, std::move(seeds),
-                                    static_cast<std::uint32_t>(args.number("--depth")), true);
+    const auto depth = args.has("--depth") ? static_cast<std::uint32_t>(args.number("--depth"))
+                                           : indexer::kAnyDepth;
+    const auto tests = indexer::affected_tests(*q.snap, seeds, depth, s.root());
     const std::size_t limit = args.number("--limit");
-    Answer a =
-        from(render::path_list("affected tests", im.tests, limit, q.out), note_unknown(s, unknown));
+    Answer a = from(render::path_list("affected tests", tests.files, limit, q.out),
+                    note_unknown(s, unknown));
     a.raw = true;
-    s.doc().set(s.data(), "deeper", s.doc().boolean(im.deeper));
+    s.doc().set(s.data(), "deeper", s.doc().boolean(tests.deeper));
     // stdout is a list for a test runner: what is not on it is said beside it.
-    if (im.tests.size() > limit) {
-        s.env().err << "ulsp: " << limit << " of " << im.tests.size()
+    if (tests.files.size() > limit) {
+        s.env().err << "ulsp: " << limit << " of " << tests.files.size()
                     << " test files are listed: --limit cut the others\n";
     }
-    if (im.deeper) {
+    if (tests.deeper) {
         s.env().err << "ulsp: more depends on the change beyond --depth " << args.text("--depth")
                     << ": a test there is not listed\n";
+    }
+    note_doubts(s, *q.snap, tests.doubts);
+    // Whoever skips the other tests does it on this exit code. A changed file that is not
+    // indexed yet may be a test, or lead to one.
+    if (tests.files.size() > limit || tests.deeper || !tests.doubts.empty() ||
+        q.snap->status().pending != 0) {
+        a.exit = Exit::verdict_false;
     }
     return a;
 }

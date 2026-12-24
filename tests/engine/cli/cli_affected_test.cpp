@@ -23,7 +23,7 @@ TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
         const auto by_diff =
             run({"affected", "--diff", "-"}, "--- a/src/config.ts\n+++ b/src/config.ts\n@@ -" +
                                                  line + " +" + line + " @@\n-x\n+y\n");
-        EXPECT_EQ(by_diff.exit, Exit::ok) << by_diff.err;
+        EXPECT_EQ(by_diff.exit, Exit::verdict_false) << "it reaches `main`: " << by_diff.err;
         EXPECT_EQ(by_diff.out, run({"affected", "src/config.ts"}).out) << "line " << line;
         EXPECT_NE(by_diff.out, "") << "line " << line;
     }
@@ -74,12 +74,13 @@ TEST_F(CliAffected, WhatALimitOrTheDepthLeavesOutIsSaid) {
 
     // One dependent more than one: the walk itself is never cut.
     const auto cut = run({"affected", "pkg/base.py", "--limit", "1"});
-    EXPECT_EQ(cut.exit, Exit::ok);
+    EXPECT_EQ(cut.exit, Exit::verdict_false);
     EXPECT_EQ(cut.out, "tests/test_one.py\n");
     EXPECT_NE(cut.err.find("1 of 2 test files are listed"), std::string::npos) << cut.err;
     expect(run({"affected", "pkg/base.py", "--limit", "1", "--json"}), 2, true, false);
 
     const auto near = run({"affected", "pkg/base.py", "--depth", "1"});
+    EXPECT_EQ(near.exit, Exit::verdict_false);
     EXPECT_EQ(near.out, "");
     EXPECT_NE(near.err.find("beyond --depth 1"), std::string::npos) << near.err;
     expect(run({"affected", "pkg/base.py", "--depth", "1", "--json"}), 0, false, true);
@@ -209,7 +210,7 @@ TEST_F(CliAffected, AffectedKeepsTheChangedPathWhenItNowNamesASymlink) {
     ASSERT_FALSE(error) << error.message();
     const auto expect_config_test = [&](const auto& path, const auto& cwd) {
         const auto result = run({"affected", path}, {}, cwd);
-        EXPECT_EQ(result.exit, Exit::ok) << result.err;
+        EXPECT_EQ(result.err.find("not indexed"), std::string::npos) << result.err;
         EXPECT_TRUE(result.out.starts_with("test/config.test.ts\n")) << result.out;
     };
     expect_config_test("src/config.ts", repo());
@@ -255,7 +256,7 @@ TEST_F(CliAffected, StdinIsReadFromTheRootAsADiffIs) {
     ASSERT_NE(named.out, "");
 
     const auto listed = run({"affected", "--stdin"}, "src/config.ts\n", api);
-    EXPECT_EQ(listed.exit, Exit::ok) << listed.err;
+    EXPECT_EQ(listed.err.find("not indexed"), std::string::npos) << listed.err;
     EXPECT_EQ(listed.out, named.out);
     // It may have been meant from here, and both are files: said, with both.
     EXPECT_NE(listed.err.find("src/config.ts is read as src/config.ts, not as "
@@ -273,13 +274,15 @@ TEST_F(CliAffected, StdinIsReadFromTheRootAsADiffIs) {
     EXPECT_NE(relative.err.find("unknown: src/late.ts\n"), std::string::npos) << relative.err;
     EXPECT_NE(relative.err.find("drop --relative"), std::string::npos) << relative.err;
     // An operand stays one from here.
-    EXPECT_EQ(run({"affected", "src/late.ts"}, {}, api).exit, Exit::ok);
-    EXPECT_EQ(run({"affected", "--stdin"}, "src/config.ts\n").err, "");
+    for (const auto& known : {run({"affected", "src/late.ts"}, {}, api),
+                              run({"affected", "--stdin"}, "src/config.ts\n")}) {
+        EXPECT_EQ(known.err.find("not indexed"), std::string::npos) << known.err;
+        EXPECT_EQ(known.err.find("is read as"), std::string::npos) << known.err;
+    }
 }
 
 TEST_F(CliAffected, AffectedReadsAListWithWindowsLineEnds) {
     const auto result = run({"affected", "--json", "--stdin"}, "\r\nsrc/config.ts\r\n");
-    EXPECT_EQ(result.exit, Exit::ok) << result.err;
     EXPECT_NE(result.out.find("\"not_indexed\":[]"), std::string::npos) << result.out;
     EXPECT_NE(result.out.find("test/config.test.ts"), std::string::npos) << result.out;
 }

@@ -327,8 +327,10 @@ private:
 
     bool escape(std::string& out) {
         ++at_;
-        const char c = peek();
-        ++at_;
+        if (at_ == text_.size()) {
+            return fail("a string that does not end");
+        }
+        const char c = text_[at_++];
         constexpr std::string_view names = "btnfre\"\\";
         constexpr std::string_view values = "\b\t\n\f\r\x1b\"\\";
         if (const auto i = names.find(c); i != std::string_view::npos && c != '\0') {

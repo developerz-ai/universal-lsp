@@ -302,8 +302,8 @@ Where the shortcuts come from, and what holds them:
 - **clang-tidy shards are planned from what is left to lint**, at most six, balanced by
   `scripts/lib/tidy-costs.json`. An all-cached run used to start six jobs of 30 s each. CI
   passes `--enforced`: only the checks that can fail the run. When the shards drift more than
-  a minute or two apart, refresh the table from two or more full runs (a test fails once it
-  misses a fifth of the files):
+  a minute or two apart, refresh the table from two or more runs that linted much (a test fails
+  once it misses a fifth of the files; a file those runs do not have keeps its cost):
   `(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/tidy-costs.ts`.
 - **A clean clang-tidy verdict is replayed** while every input is byte-identical: the binary,
   `.clang-tidy`/`.clang-format`, the compile flags and each header the last run opened

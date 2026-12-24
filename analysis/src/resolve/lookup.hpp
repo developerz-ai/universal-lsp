@@ -186,6 +186,7 @@ private:
     /// `o` without what this file may not name; a candidate where it is not sure.
     void limit_to_seen(Outcome& o) const;
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
+    Outcome inherited_type(Sid name, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false,
                    std::uint32_t enclosing = extract::kNone);
     /// The members of the name, but for those of `owner`: `super.f()` is none of its own.

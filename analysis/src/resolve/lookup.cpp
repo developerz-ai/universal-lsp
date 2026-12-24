@@ -259,6 +259,12 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         return php_named(text, context, enclosing);
     }
     const auto name = consult(text);
+    if (context == RefContext::type || context == RefContext::inherit ||
+        context == RefContext::instantiate) {
+        if (auto o = inherited_type(name, context, enclosing); o.certain()) {
+            return o; // before the file's and the package's
+        }
+    }
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }

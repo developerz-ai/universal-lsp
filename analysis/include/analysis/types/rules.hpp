@@ -132,6 +132,13 @@ enum class Style : std::uint8_t {
     c
 };
 
+/// Whether a type written among a class's members is a name of the whole class, methods and
+/// all, wherever in it the type stands. Python's is one of the class's body alone.
+constexpr bool classes_scope_types(Style style) noexcept {
+    return style == Style::java || style == Style::csharp || style == Style::kotlin ||
+           style == Style::swift;
+}
+
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
 static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::declarator) + 1);

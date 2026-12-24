@@ -88,6 +88,158 @@ INSTANTIATE_TEST_SUITE_P(
                  "  void run(int n) { class Loc { void go() {} } Loc l = new Loc(); l.go(); }\n"),
             "A.java:A.run -calls[heuristic]-> A.java:A.run.Loc.go"}));
 
+// The class's own type stands below its use, and another file has one of the name at its top:
+// a class sees its types wherever they are written.
+INSTANTIATE_TEST_SUITE_P(
+    BelowTheirUse, NestedTypes,
+    ::testing::Values(
+        Use{"Java: a parameter",
+            {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
+             {"Spec.java", "class Spec {\n  int run(Kit k) { return k.size(); }\n"
+                           "  static class Kit { int size() { return 2; } }\n}\n"}},
+            "Spec.java:Spec.run -calls[resolved]-> Spec.java:Spec.Kit.size"},
+        Use{"Java: a constructor's parameter, a field of it",
+            {{"Kit.java", "class Kit { int size; }\n"},
+             {"Spec.java", "class Spec {\n  private Spec(Kit k) { int n = k.size; }\n"
+                           "  static class Kit { int size; }\n}\n"}},
+            "Spec.java:Spec.Spec -reads[resolved]-> Spec.java:Spec.Kit.size"},
+        Use{"Java: what a method of the class gives another file",
+            {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
+             {"Spec.java", "class Spec {\n  static Kit make() { return new Kit(); }\n"
+                           "  static class Kit { int size() { return 2; } }\n}\n"},
+             {"Use.java", "class Use { int run() { return Spec.make().size(); } }\n"}},
+            "Use.java:Use.run -calls[resolved]-> Spec.java:Spec.Kit.size"},
+        Use{"Java: in an enum",
+            {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
+             {"Spec.java", "enum Spec {\n  A;\n  int run(Kit k) { return k.size(); }\n"
+                           "  static class Kit { int size() { return 2; } }\n}\n"}},
+            "Spec.java:Spec.run -calls[resolved]-> Spec.java:Spec.Kit.size"},
+        Use{"C#",
+            {{"Kit.cs", "class Kit { public int Size() { return 1; } }\n"},
+             {"Spec.cs", "class Spec {\n  int Run(Kit k) { return k.Size(); }\n"
+                         "  class Kit { public int Size() { return 2; } }\n}\n"}},
+            "Spec.cs:Spec.Run -calls[resolved]-> Spec.cs:Spec.Kit.Size"},
+        Use{"Kotlin",
+            {{"Kit.kt", "class Kit { fun size(): Int { return 1 } }\n"},
+             {"Spec.kt", "class Spec {\n  fun run(k: Kit): Int { return k.size() }\n"
+                         "  class Kit { fun size(): Int { return 2 } }\n}\n"}},
+            "Spec.kt:Spec.run -calls[resolved]-> Spec.kt:Spec.Kit.size"},
+        Use{"Kotlin: the companion's",
+            {{"Kit.kt", "class Kit { fun size(): Int { return 1 } }\n"},
+             {"Spec.kt", "class Spec {\n  fun run(k: Kit): Int { return k.size() }\n"
+                         "  companion object { class Kit { fun size(): Int { return 2 } } }\n}\n"}},
+            "Spec.kt:Spec.run -calls[resolved]-> Spec.kt:Spec.Kit.size"},
+        Use{"Swift",
+            {{"Kit.swift", "class Kit { func size() -> Int { return 1 } }\n"},
+             {"Spec.swift", "class Spec {\n  func run(k: Kit) -> Int { return k.size() }\n"
+                            "  class Kit { func size() -> Int { return 2 } }\n}\n"}},
+            "Spec.swift:Spec.run -calls[resolved]-> Spec.swift:Spec.Kit.size"}));
+
+const std::string kJavaBase = "class Base { static class Kit { int size() { return 2; } } }\n";
+
+/// 200 classes of 200 packages, each with a `Kit`, beside the two that `Spec` may mean.
+std::map<std::string, std::string> crowd() {
+    std::map<std::string, std::string> files{
+        {"Kit.java", "class Kit { int size() { return 1; } }\n"},
+        {"Base.java", kJavaBase},
+        {"Spec.java", "class Spec extends Base { int run(Kit k) { return k.size(); } }\n"}};
+    for (int i = 0; i < 200; ++i) {
+        const auto package = "q" + std::to_string(i);
+        files[package + "/C.java"] =
+            "package " + package + ";\nclass C { static class Kit { int size() { return 0; } } }\n";
+    }
+    return files;
+}
+
+// A class sees the types of its bases before the package's. What a value was typed as may have
+// been named elsewhere, so a member of it is a guess; the name itself is none.
+INSTANTIATE_TEST_SUITE_P(
+    OfABase, NestedTypes,
+    ::testing::Values(
+        Use{"Java: the name",
+            {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
+             {"Base.java", kJavaBase},
+             {"Spec.java", "class Spec extends Base { int run(Kit k) { return k.size(); } }\n"}},
+            "Spec.java:Spec.run -references[resolved]-> Base.java:Base.Kit"},
+        Use{"Java: a member",
+            {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
+             {"Base.java", kJavaBase},
+             {"Spec.java", "class Spec extends Base { int run(Kit k) { return k.size(); } }\n"}},
+            "Spec.java:Spec.run -calls[heuristic]-> Base.java:Base.Kit.size"},
+        // The one type of the name there is: nothing else can be meant.
+        Use{"Java: a member, and no other type of the name",
+            {{"Base.java", kJavaBase},
+             {"Spec.java", "class Spec extends Base { int run(Kit k) { return k.size(); } }\n"}},
+            "Spec.java:Spec.run -calls[resolved]-> Base.java:Base.Kit.size"},
+        Use{"Java: a member, in one file",
+            {{"Spec.java",
+              kJavaBase + "class Spec extends Base { int run(Kit k) { return k.size(); } }\n"}},
+            "Spec.java:Spec.run -calls[resolved]-> Spec.java:Base.Kit.size"},
+        Use{"Java: a name of more types than are looked through", crowd(),
+            "Spec.java:Spec.run -calls[heuristic]-> Base.java:Base.Kit.size"},
+        // `Helper` stands outside `Spec`: its `Kit` is the package's.
+        Use{"Java: named in another class of the file",
+            {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
+             {"Base.java", kJavaBase},
+             {"Spec.java",
+              "class Helper { Kit make() { return new Kit(); } }\n"
+              "class Spec extends Base { int run(Helper h) { return h.make().size(); } }\n"}},
+            "Spec.java:Helper.make -references[resolved]-> Kit.java:Kit"},
+        Use{"Java: the class's own is nearer",
+            {{"Base.java", kJavaBase},
+             {"Spec.java", "class Spec extends Base {\n  int run(Kit k) { return k.size(); }\n"
+                           "  static class Kit { int size() { return 3; } }\n}\n"}},
+            "Spec.java:Spec.run -calls[resolved]-> Spec.java:Spec.Kit.size"},
+        Use{"Java: a private one is not inherited",
+            {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
+             {"Base.java",
+              "class Base { private static class Kit { int size() { return 2; } } }\n"},
+             {"Spec.java", "class Spec extends Base { int run(Kit k) { return k.size(); } }\n"}},
+            "Spec.java:Spec.run -calls[resolved]-> Kit.java:Kit.size"},
+        Use{"Java: another class's is not",
+            {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
+             {"Base.java", kJavaBase},
+             {"Spec.java", "class Spec { int run(Kit k) { return k.size(); } }\n"}},
+            "Spec.java:Spec.run -calls[resolved]-> Kit.java:Kit.size"},
+        Use{"C#",
+            {{"Kit.cs", "class Kit { public int Size() { return 1; } }\n"},
+             {"Base.cs", "class Base { public class Kit { public int Size() { return 2; } } }\n"},
+             {"Spec.cs", "class Spec : Base { int Run(Kit k) { return k.Size(); } }\n"}},
+            "Spec.cs:Spec.Run -calls[heuristic]-> Base.cs:Base.Kit.Size"},
+        Use{"C#: one with no access level is private",
+            {{"Kit.cs", "class Kit { public int Size() { return 1; } }\n"},
+             {"Base.cs", "class Base { class Kit { public int Size() { return 2; } } }\n"},
+             {"Spec.cs", "class Spec : Base { int Run(Kit k) { return k.Size(); } }\n"}},
+            "Spec.cs:Spec.Run -calls[resolved]-> Kit.cs:Kit.Size"},
+        Use{"Kotlin",
+            {{"Kit.kt", "class Kit { fun size(): Int { return 1 } }\n"},
+             {"Base.kt", "open class Base { class Kit { fun size(): Int { return 2 } } }\n"},
+             {"Spec.kt", "class Spec : Base() { fun run(k: Kit): Int { return k.size() } }\n"}},
+            "Spec.kt:Spec.run -calls[heuristic]-> Base.kt:Base.Kit.size"},
+        Use{"Swift: in a package",
+            {{"Package.swift",
+              "// swift-tools-version:5.9\nimport PackageDescription\n"
+              "let package = Package(name: \"P\", targets: [.target(name: \"App\")])\n"},
+             {"Sources/App/Kit.swift", "class Kit { func size() -> Int { return 1 } }\n"},
+             {"Sources/App/Base.swift",
+              "class Base { class Kit { func size() -> Int { return 2 } } }\n"},
+             {"Sources/App/Spec.swift",
+              "class Spec: Base { func run(k: Kit) -> Int { return k.size() } }\n"}},
+            "Sources/App/Spec.swift:Spec.run -calls[heuristic]-> "
+            "Sources/App/Base.swift:Base.Kit.size"},
+        // Files of no package: which `Base` is meant is not proven, nor then whose `Kit`.
+        Use{"Swift: of a base that is not proven",
+            {{"Kit.swift", "class Kit { func size() -> Int { return 1 } }\n"},
+             {"Base.swift", "class Base { class Kit { func size() -> Int { return 2 } } }\n"},
+             {"Spec.swift", "class Spec: Base { func run(k: Kit) -> Int { return k.size() } }\n"}},
+            "Spec.swift:Spec.run -calls_candidate[heuristic of 2]-> Base.swift:Base.Kit.size"},
+        // An extension sees the types of what it extends: `Out.Kit`, not the file's `Kit`.
+        Use{"Swift: of the extended type",
+            {{"Kit.swift", "class Kit { func size() -> Int { return 1 } }\n"},
+             {"Out.swift", "class Out { class Kit { func size() -> Int { return 2 } } }\n"
+                           "extension Out { func run(k: Kit) -> Int { return k.size() } }\n"}},
+            "Out.swift:Out.run -calls_candidate[heuristic of 2]-> Out.swift:Out.Kit.size"}));
+
 INSTANTIATE_TEST_SUITE_P(
     Others, NestedTypes,
     ::testing::Values(

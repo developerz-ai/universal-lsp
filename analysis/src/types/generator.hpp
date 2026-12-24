@@ -70,6 +70,9 @@ private:
     };
 
     void hoist(TSNode block, int depth, Assigned* assigned = nullptr);
+    /// The types that stand among a class's `members`: names of its whole body, wherever in it
+    /// they are written.
+    void hoist_types(std::span<const TSNode> members, int depth = 0);
     /// Python: the names `block` imports or assigns, each with the start byte of
     /// its last such binding. A class or function of that name is not what the
     /// name is wherever it is read.

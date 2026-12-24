@@ -15,6 +15,10 @@
     "agent"
   ],
   "mcpName": "io.github.developerz-ai/ulsp",
+  "author": {
+    "name": "developerz.ai",
+    "url": "https://www.developerz.ai"
+  },
   "license": "Apache-2.0",
   "homepage": "https://github.com/developerz-ai/universal-lsp#readme",
   "bugs": "https://github.com/developerz-ai/universal-lsp/issues",

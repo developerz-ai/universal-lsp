@@ -2,6 +2,8 @@
 
 <p align="center"><strong>One static binary. Code intelligence for 52 languages. For editors over LSP, for agents over MCP.</strong></p>
 
+<p align="center">Maintained by <a href="https://www.developerz.ai">developerz.ai</a></p>
+
 <p align="center">
   <a href="docs/spec.md">spec</a> ·
   <a href="docs/README.md">docs</a> ·
@@ -17,10 +19,12 @@
   <a href="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/developerz-ai/universal-lsp/releases/latest"><img alt="ulsp release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=v*&label=ulsp"></a>
   <a href="https://github.com/developerz-ai/universal-lsp/releases?q=graph-lite"><img alt="graph-lite release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=graph-lite-v*&label=graph-lite"></a>
+  <a href="https://www.npmjs.com/package/@developerz.ai/ulsp"><img alt="npm version" src="https://img.shields.io/npm/v/%40developerz.ai%2Fulsp"></a>
   <a href="https://github.com/developerz-ai/universal-lsp/pkgs/container/ulsp"><img alt="Container image on GHCR" src="https://img.shields.io/badge/ghcr.io-developerz--ai%2Fulsp-blue?logo=docker&logoColor=white"></a>
   <a href="docs/plugins/languages.md"><img alt="52 languages" src="https://img.shields.io/badge/languages-52-blue"></a>
   <a href="LICENSE"><img alt="Engine license: Apache-2.0" src="https://img.shields.io/badge/engine-Apache--2.0-green"></a>
   <a href="graph-lite/LICENSE"><img alt="graph-lite license: MIT" src="https://img.shields.io/badge/graph--lite-MIT-green"></a>
+  <a href="https://www.developerz.ai"><img alt="Maintained by developerz.ai" src="https://img.shields.io/badge/maintained%20by-developerz.ai-blue"></a>
 </p>
 
 ---
@@ -35,10 +39,13 @@ over a tree-sitter grammar, compiled into the binary; it never spawns, proxies t
 or depends on rust-analyzer, pyright, clangd or any other server. A language with
 thin rules gives fewer answers, never a "not installed" error.
 
-The graph lives in **graph-lite**, an embeddable property-graph library with a C
-ABI that ships from this repository under its own version and its own MIT
-license. It knows nothing about code, and
-[guards keep it that way](docs/architecture/graph-lite-boundary.md).
+- **Already have language servers?** Each serves its own language. ulsp is one process for
+  all of them, needs none installed, reads edits straight from disk with no editor open, and
+  answers for the whole repository: what a change reaches, which tests cover it. Where a
+  compiler-grade answer matters, theirs is [the more precise](#how-it-compares).
+- **Another code-graph MCP server?** One static binary with no runtime and no telemetry. It
+  indexes on the first call, says `partial` when an answer is, and marks what it only guessed.
+  [Compared](#how-it-compares) · [coming from CodeGraph](docs/engine/coming-from-codegraph.md).
 
 ## A first answer in under a minute
 
@@ -52,7 +59,7 @@ ulsp install --client claude              # and your agent asks it from now on; 
 
 The script puts one checksum-verified file in `~/.local/bin`, without sudo, and says so if that
 is not on your `PATH`. `--client` is `claude`, `codex`, `cursor`, `opencode`, `zed` or `vscode`;
-`--dry-run` shows the diff, `ulsp uninstall` takes it out byte for byte.
+`--dry-run` shows the diff, `ulsp uninstall --client claude` takes it out again.
 
 **You are an agent, or configure one by hand?** This is the whole MCP entry, with nothing
 installed first but Node 18:
@@ -158,7 +165,8 @@ Django, 0.49 million lines, on a shared GitHub runner:
 
 <!-- /numbers -->
 
-Each release is measured against these pins. Method, larger repositories and the gaps:
+Source: [`bench/baselines/django.json`](bench/baselines/django.json), the pins each release is
+measured against. Method, larger repositories and the gaps:
 [docs/engine/performance.md](docs/engine/performance.md).
 
 ## How it compares
@@ -169,7 +177,7 @@ Each release is measured against these pins. Method, larger repositories and the
 | Needs at run time | nothing                                                         | `git` (it shells out to list files)                    | a language server per language                     | nothing                                                     |
 | Answers           | definitions, references, call and import graph, impact, paths   | the same class: explore, callers, callees, impact      | symbol lookup, references, symbol-addressed edits  | definitions (a tags file)                                   |
 | How it resolves   | declared per-language rules; the rest kept as marked candidates | name-matching heuristics                               | each language's own server: the most accurate here | no resolution: names only                                   |
-| Languages         | [the table below](#languages)                                   | about 31 grammars, plus Vue, Svelte, Astro, Liquid     | those with a language server it supports           | well over 100                                               |
+| Languages         | [the table below](#languages)                                   | 35 in its own table, some with no plugin here          | those with a language server it supports           | well over 100                                               |
 | Storage           | graph-lite: CSR adjacency, mmap                                 | one SQLite file, FTS5                                  | the language servers' own                          | a flat text file                                            |
 | Speaks            | LSP, MCP, CLI                                                   | MCP, CLI                                               | MCP                                                | CLI                                                         |
 | Maturity          | released; [a 1.x contract](docs/engine/stability.md)            | released, in daily use                                 | released, in daily use                             | decades                                                     |
@@ -178,20 +186,9 @@ Where the others are ahead: Serena's answers come from real compilers' front
 ends, so where a language server exists they are more precise than rule-based
 resolution; ctags covers more languages; codegraph and Serena are shipped
 products with users. What this project adds is the combination in the first
-column. Sources and measurements for the codegraph, Serena and ctags rows:
+column. codegraph's language count is its README's at 1.6.7. Sources and measurements for the rest
+of the codegraph, Serena and ctags rows:
 [research notes](docs/plans/2026/12/07/101-finish-engine-replace-codegraph/research.md).
-
-## Why
-
-Today every language brings its own server, its own process, its own memory
-footprint and its own idea of what "go to definition" costs. Open four projects in
-four languages and you are running a dozen processes that share nothing — no cache,
-no index, no relationship graph. And none of them were designed for the client that
-now does most of the reading and editing: an AI agent working in a terminal, with no
-editor attached, making bursts of changes directly on disk.
-
-Universal LSP is one process for all of it. Adding a language means writing
-declarative Lua rules, not a new server.
 
 ## The tiers
 
@@ -209,33 +206,6 @@ Tier 4 is what an agent actually wants: _what calls this, transitively_ and _wha
 breaks if I change this_ — answered from a pre-computed graph instead of a hundred
 file reads.
 
-## Architecture
-
-```
-      editor  ──stdio LSP──┐
-      agent   ──MCP────────┤
-      CI      ──batch CLI──┘
-                           │
-                    ┌──────▼──────┐
-                    │  shim/cli   │  thin entrypoints, no logic
-                    └──────┬──────┘
-                           │ unix socket
-                  ┌────────▼─────────┐
-                  │     daemon       │  one per user, many sessions,
-                  │  engine/         │  warm caches, per-workspace state
-                  └────┬────────┬────┘
-              tree-sitter        │
-              + Lua rules        │
-                   │             │
-              ┌────▼─────┐  ┌────▼─────┐
-              │ analysis │──▶ graph-lite│  generic nodes + typed edges
-              └──────────┘  └──────────┘  (knows nothing about code)
-```
-
-Dependencies flow one way and only one way: `analysis → graph-lite`, never back.
-Two lint guards and a standalone-build CI job keep it that way, because the
-alternative — noticing at extraction time — is a rewrite.
-
 ## Build from source
 
 ```bash
@@ -250,35 +220,17 @@ Requires CMake ≥ 3.24, Ninja, a C++20 compiler, clang-format, and
 [Bun](https://bun.sh) for the repo tooling. `bin/setup` names anything missing and
 how to install it.
 
-## Embedding graph-lite alone
+## graph-lite, on its own
 
-graph-lite builds with no knowledge of this repository — that is asserted on every
-PR, so that extracting it later stays a `git mv` rather than a rewrite:
+The graph lives in **graph-lite**, an embeddable property-graph library with a C ABI
+(`graph-lite.h`, header-only C++ over it in `graph-lite.hpp`, any FFI from Ruby, JS, Python,
+Rust or Go). It has its own version and MIT license, knows nothing about code
+([guards keep it that way](docs/architecture/graph-lite-boundary.md)) and builds alone:
 
 ```bash
 cmake -S graph-lite -B build/graph-lite -G Ninja
 cmake --build build/graph-lite
 ```
-
-```c
-#include "graph-lite.h"     /* the contract: C linkage, opaque handles, status codes */
-```
-
-```cpp
-#include "graph-lite.hpp"   // C++ ergonomics over the same entry points, header-only
-```
-
-```ruby
-require "ffi"               # and the same from Ruby, JS, Python, Rust, Go
-module GraphLite
-  extend FFI::Library
-  ffi_lib "graph-lite"
-  attach_function :graph_lite_version_string, [], :string
-end
-```
-
-A C translation unit in the test suite is compiled **as C** and linked, so a header
-that stops being C-compatible fails our build instead of your integration.
 
 API and data model: [`docs/graph-lite/README.md`](docs/graph-lite/README.md) ·
 why C: [ADR 0004](docs/architecture/decisions/0004-graph-lite-c-abi.md).
@@ -307,17 +259,6 @@ An uncertain reference is kept as a candidate and marked `(heuristic)`, never pa
 certain. Adding a language is a grammar pin, a `plugin.lua` and query files, no C++:
 [docs/plugins/authoring.md](docs/plugins/authoring.md).
 
-## Documentation
-
-| Read                                                                 | For                                                           |
-| -------------------------------------------------------------------- | ------------------------------------------------------------- |
-| [`docs/spec.md`](docs/spec.md)                                       | the full scope contract — goals, non-goals, build phases      |
-| [`docs/research/things-to-know.md`](docs/research/things-to-know.md) | the pitfalls already paid for by other people's shipped bugs  |
-| [`docs/graph-lite/`](docs/graph-lite/README.md)                      | the library, written as if it already stood alone             |
-| [`docs/engine/`](docs/engine/README.md)                              | position encoding, filesystem-change handling, daemon design  |
-| [`docs/plugins/authoring.md`](docs/plugins/authoring.md)             | teaching it a new language                                    |
-| [`CLAUDE.md`](CLAUDE.md)                                             | how this repo is worked on — read it before your first change |
-
 ## Contributing
 
 Read [`CONTRIBUTING.md`](CONTRIBUTING.md), then [`CLAUDE.md`](CLAUDE.md). PR titles
@@ -331,3 +272,11 @@ repo; a complete one to copy, with its test:
 The engine is [Apache-2.0](LICENSE). **graph-lite is [MIT](graph-lite/LICENSE)** and
 versioned independently, deliberately: embedding a single header should never
 require thinking about the license of the thing that happened to grow it.
+
+## Maintainer
+
+Universal LSP and graph-lite are built and maintained by
+[developerz.ai](https://www.developerz.ai). Bugs and ideas:
+[issues](https://github.com/developerz-ai/universal-lsp/issues) and
+[discussions](https://github.com/developerz-ai/universal-lsp/discussions); vulnerabilities:
+[SECURITY.md](SECURITY.md).

@@ -51,3 +51,4 @@ install script runs. Published from the release workflow with npm provenance. Up
 [what is stable](https://github.com/developerz-ai/universal-lsp/blob/main/docs/engine/stability.md) ·
 [security](https://github.com/developerz-ai/universal-lsp/blob/main/SECURITY.md) ·
 [issues](https://github.com/developerz-ai/universal-lsp/issues). Apache-2.0.
+Maintained by [developerz.ai](https://www.developerz.ai).

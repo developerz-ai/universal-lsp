@@ -7,15 +7,16 @@ stood alone, because that is what catches a leak before it becomes a rewrite.
 
 ## Start here
 
-| If you want to                                               | Read                                                          |
-| ------------------------------------------------------------ | ------------------------------------------------------------- |
-| know what is in scope, and what is deliberately not          | [`spec.md`](spec.md)                                          |
-| build on ulsp: what is stable, supported, and how to upgrade | [`engine/stability.md`](engine/stability.md)                  |
-| install it, or connect an agent or editor                    | [`engine/distribution.md`](engine/distribution.md)            |
-| design a subsystem without repeating a known mistake         | [`research/things-to-know.md`](research/things-to-know.md)    |
-| work in this repo                                            | [`../CLAUDE.md`](../CLAUDE.md)                                |
-| know why something is the way it is                          | [`architecture/decisions/`](architecture/decisions/README.md) |
-| debug a symptom                                              | [`gotchas.md`](gotchas.md)                                    |
+| If you want to                                               | Read                                                                 |
+| ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| know what is in scope, and what is deliberately not          | [`spec.md`](spec.md)                                                 |
+| build on ulsp: what is stable, supported, and how to upgrade | [`engine/stability.md`](engine/stability.md)                         |
+| install it, or connect an agent or editor                    | [`engine/distribution.md`](engine/distribution.md)                   |
+| replace CodeGraph with ulsp                                  | [`engine/coming-from-codegraph.md`](engine/coming-from-codegraph.md) |
+| design a subsystem without repeating a known mistake         | [`research/things-to-know.md`](research/things-to-know.md)           |
+| work in this repo                                            | [`../CLAUDE.md`](../CLAUDE.md)                                       |
+| know why something is the way it is                          | [`architecture/decisions/`](architecture/decisions/README.md)        |
+| debug a symptom                                              | [`gotchas.md`](gotchas.md)                                           |
 
 ## The subsystems
 

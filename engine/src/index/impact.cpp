@@ -52,7 +52,7 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
         const std::uint32_t n = queue.front();
         queue.pop_front();
         for (const QueryEdge& e : uses.uses_of(n)) {
-            if (!is_dependency(e.kind) || seen[e.node] != kNoIndex) {
+            if (!carries_change(e.kind) || seen[e.node] != kNoIndex) {
                 continue;
             }
             if (certain_only && !certain(e)) {
@@ -115,7 +115,7 @@ public:
                     break;
                 }
                 for (const QueryEdge& e : uses_.uses_of(level[i], from[i])) {
-                    if (is_dependency(e.kind)) {
+                    if (carries_change(e.kind)) {
                         reach(e.node, from[i], next);
                     }
                 }

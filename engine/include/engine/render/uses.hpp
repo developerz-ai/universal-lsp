@@ -13,6 +13,11 @@
 //   unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the
 //     name: 312 files were not read
 //
+// A method that overrides another may run where that one is called, so its zero is no "none":
+//
+//   unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
+//   unexplained: it overrides a method that is not indexed, and may be called through that
+//
 // An answer about more than the zero (`explore`) parses a few files for it and leaves the rest:
 //
 //   unexplained: unknown, 12 files that may use the name were not read: `relations` reads all
@@ -29,6 +34,7 @@
 #include "engine/render/answers.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -41,6 +47,10 @@ inline constexpr std::size_t uses_shown = 5;
 std::string unexplained(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses,
                         std::size_t shown = uses_shown);
 
+/// `  overrides Port.step (src/port.ts:3): a call of that may run this one`, a line; "" for a
+/// method that overrides none.
+std::string overrides(const indexer::IndexSnapshot& snap, std::uint32_t node);
+
 /// Of a search that is not `complete`: "the deadline stopped the search for the name: 312 files
 /// were not read", or that they were left for `relations` (indexer::NameUses::left).
 std::string cut_short(const indexer::NameUses& uses);
@@ -51,7 +61,7 @@ std::string use_lines(const indexer::IndexSnapshot& snap, const std::vector<inde
 
 /// The CLI's part: a line `unexplained: …` per symbol under `answer`, named when
 /// there are several, and `data.unexplained_uses`: [{symbol, uses: [{path, line,
-/// code}], aliases: […], strings: […], more, complete, unread_files}].
+/// code}], aliases: […], strings: […], through_overridden, more, complete, unread_files}].
 void add_unexplained(Rendered& answer, const indexer::IndexSnapshot& snap,
                      const std::vector<indexer::Unproven>& zeroes, JsonOut out);
 

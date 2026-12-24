@@ -27,6 +27,8 @@ struct Reached {
     indexer::QueryEdge edge;
     /// No route of certain edges reaches it within the depth.
     bool uncertain = false;
+    /// `overrides` goes both ways: this one is overridden, by the one it is reached from.
+    bool base = false;
 };
 
 bool wanted(std::string_view direction, EdgeKind kind) {
@@ -34,8 +36,10 @@ bool wanted(std::string_view direction, EdgeKind kind) {
         return analysis::graph::is_call(kind); // a trait implemented or a type named is no call
     }
     if (direction == "references" || direction == "tests") {
-        return indexer::is_dependency(kind) && kind != EdgeKind::imports &&
-               kind != EdgeKind::exports;
+        // A test of what overrides a method is one of the method; no use of it is.
+        const bool leads =
+            direction == "tests" ? indexer::carries_change(kind) : indexer::is_dependency(kind);
+        return leads && kind != EdgeKind::imports && kind != EdgeKind::exports;
     }
     if (direction == "implementations") {
         return kind == EdgeKind::implements || kind == EdgeKind::extends ||
@@ -109,11 +113,13 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         }
         const bool both = direction == "overrides";
         auto edges = in || both ? uses.uses_of(n) : g.entity_out(n);
+        const std::size_t ins = edges.size();
         if (both) {
             const auto outgoing = g.entity_out(n);
             edges.insert(edges.end(), outgoing.begin(), outgoing.end());
         }
-        for (const auto& e : edges) {
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            const auto& e = edges[i];
             if (!wanted(direction, e.kind) || seen[e.node]) {
                 continue;
             }
@@ -122,7 +128,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
                 continue;
             }
             mark(e.node);
-            out.push_back({e.node, d + 1, e, false});
+            out.push_back({e.node, d + 1, e, false, both && i >= ins});
             queue.emplace_back(e.node, d + 1);
         }
     }
@@ -133,6 +139,13 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         }
     }
     return {std::move(out), unseen.size()};
+}
+
+/// What the line of `r` says it is to the one it is reached from.
+std::string relation(std::string_view direction, const Reached& r) {
+    return direction == "overrides" && !r.base
+               ? "overridden_by"
+               : std::string(analysis::graph::to_string(r.edge.kind));
 }
 
 struct RelationsParams {
@@ -219,8 +232,8 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         const auto v = indexer::view(snap, r.node);
         const std::string line =
             (v.path == current ? "" : "\n" + v.path + "\n") + "  " + std::to_string(r.depth) + " " +
-            std::string(analysis::graph::to_string(r.edge.kind)) + "  " +
-            detail::node_line(snap, r.node) + render::provenance(r.edge) +
+            relation(p.direction, r) + "  " + detail::node_line(snap, r.node) +
+            render::provenance(r.edge) +
             (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") + "\n";
         if (!pg.takes(i, f, line)) {
             break;

@@ -60,7 +60,7 @@ std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::
     std::string out;
     for (const auto& zero :
          indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted))) {
-        named += zero.uses.none() ? 0U : 1U;
+        named += zero.uses.unnamed() ? 0U : 1U;
         out += "- " + detail::node_line(*env.snap, zero.node) + ": " +
                render::unexplained(*env.snap, zero.uses) + "\n";
     }
@@ -99,7 +99,7 @@ std::string verdict(const ToolEnv& env, const indexer::Impact& im, const std::st
                     const std::vector<std::string>& unknown, std::size_t& unproven) {
     std::string out = "changed (" + std::to_string(im.seeds.size()) + "):\n";
     for (const auto s : im.seeds) {
-        out += "- " + detail::node_line(*env.snap, s) + "\n";
+        out += "- " + detail::node_line(*env.snap, s) + "\n" + render::overrides(*env.snap, s);
     }
     out += several;
     out += "\nrisk: " + indexer::risk(*env.snap, im).describe() + "\n";

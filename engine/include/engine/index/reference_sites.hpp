@@ -41,8 +41,13 @@ struct ReferenceSite {
 analysis::extract::Span identifier_in(std::string_view text, analysis::extract::Span span,
                                       std::string_view name);
 
-/// Edges a change propagates along (not structure, not history).
+/// Edges of code that uses what they lead to (not structure, not history). A method that
+/// overrides another does not: nothing in it names that one.
 bool is_dependency(analysis::graph::EdgeKind kind) noexcept;
+
+/// Edges a change propagates along: the uses, and from a method to what overrides it, which
+/// has to change along and runs where the method is called.
+bool carries_change(analysis::graph::EdgeKind kind) noexcept;
 
 /// A parameter: row `parameter` of FileFacts::params of snapshot file `file`.
 struct ParameterRef {

@@ -76,6 +76,12 @@ struct NameUses {
     /// Strings that spell the name (`"app.tasks.run"`), which a framework may
     /// look it up by. No use by themselves; at most NameScan::limit.
     std::vector<NameUse> quoted;
+    /// The methods it overrides (overridden_by, callers.hpp), as dense nodes, and how many
+    /// definitions and files use those: each may run this one, and none says so.
+    std::vector<std::uint32_t> overridden;
+    std::size_t through = 0;
+    /// It is said to override one, and none is here: a library's, which calls it.
+    bool overrides_unseen = false;
     /// Every file that can spell the name was read. False when the deadline
     /// stopped the scan, one file alone took too long to search, or
     /// NameScan::most_parsed was used up: an empty `unexplained` then proves nothing.
@@ -87,8 +93,11 @@ struct NameUses {
     /// All of those were left for NameScan::most_parsed: a scan without it reads them.
     bool left = false;
 
-    /// Nothing in the code uses it that the index does not know of.
-    bool none() const noexcept { return unexplained.empty() && aliases.empty(); }
+    /// Nothing in the code spells it that the index does not know of.
+    bool unnamed() const noexcept { return unexplained.empty() && aliases.empty(); }
+
+    /// Nor may anything run it through a method it overrides.
+    bool none() const noexcept { return unnamed() && through == 0 && !overrides_unseen; }
 };
 
 struct NameScan {

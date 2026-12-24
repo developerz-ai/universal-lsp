@@ -264,6 +264,13 @@ names. A constructor (`__init__`, `initialize`, `constructor`, `Till.Till`: the 
 says which, `receivers.constructors`) therefore has the callers of its class, whichever of
 its overloads each of them runs, and those of every subclass that declares none of its own.
 
+A method that overrides or implements another (an `overrides` edge, [analysis](../analysis/README.md#what-overrides-what))
+has the callers of that one too, as guesses: `port.step()` names the interface's method and may
+run any that implements it. They are counted as uncertain and followed with `allow_heuristic`.
+The other way round the edge is certain: `impact` of `Port.step` reaches `Fake.step` and who
+calls that, and `impact` of `Fake.step` says `overrides Port.step (…): a call of that may run
+this one`. `relations` with `overrides` lists both, `overrides` and `overridden_by`.
+
 ### What a zero says
 
 An edge is a use the index recorded and resolved. "0 callers" is therefore a claim about
@@ -281,6 +288,8 @@ unexplained: none found in the indexed files
 unexplained: none, but 1 string spells the name: app/conf.py:1
 unexplained: unknown, the deadline stopped the search for the name: 312 files were not read
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
+unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
+unexplained: it overrides a method that is not indexed, and may be called through that
 ```
 
 `explore` is about more than a zero. It stops at four uses (`at least 4 uses`), and parses

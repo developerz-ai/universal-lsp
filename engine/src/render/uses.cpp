@@ -1,6 +1,7 @@
 #include "engine/render/uses.hpp"
 
 #include "engine/core/count.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/render/left_out.hpp"
 
 #include <algorithm>
@@ -43,10 +44,8 @@ std::string of_the_indexed(const IndexSnapshot& snap, std::string said) {
     return said;
 }
 
-} // namespace
-
-std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses,
-                        std::size_t shown) {
+/// What code writes of the name, for unexplained().
+std::string spelled(const IndexSnapshot& snap, const indexer::NameUses& uses, std::size_t shown) {
     const std::size_t n = uses.unexplained.size();
     const std::size_t imports = uses.aliases.size();
     const std::string aliases =
@@ -69,6 +68,44 @@ std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses
         return imports == 0 ? of_the_indexed(snap, "none, but " + spell) : aliases + "; " + spell;
     }
     return imports == 0 ? of_the_indexed(snap, "none found in the indexed files") : aliases;
+}
+
+/// `Port.step (src/port.ts:3)`, and how many more it overrides.
+std::string named(const IndexSnapshot& snap, const std::vector<std::uint32_t>& overridden) {
+    const auto v = indexer::view(snap, overridden.front());
+    return v.name + " (" + v.path + ":" + std::to_string(v.line) + ")" +
+           (overridden.size() == 1 ? ""
+                                   : " and " + std::to_string(overridden.size() - 1) + " more");
+}
+
+/// What may run it by the name of a method it overrides; "" when nothing does.
+std::string through(const IndexSnapshot& snap, const indexer::NameUses& uses) {
+    if (uses.overrides_unseen) {
+        return "it overrides a method that is not indexed, and may be called through that";
+    }
+    return uses.through == 0
+               ? ""
+               : core::counted(uses.through, "user") + " of " + named(snap, uses.overridden) +
+                     ", which it overrides, may call it";
+}
+
+} // namespace
+
+std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses,
+                        std::size_t shown) {
+    const std::string base = through(snap, uses);
+    if (base.empty()) {
+        return spelled(snap, uses, shown);
+    }
+    const bool nothing = uses.unnamed() && uses.quoted.empty() && uses.complete;
+    return nothing ? of_the_indexed(snap, base) : spelled(snap, uses, shown) + "; " + base;
+}
+
+std::string overrides(const IndexSnapshot& snap, std::uint32_t node) {
+    const auto overridden = indexer::overridden_by(snap, node);
+    return overridden.empty()
+               ? ""
+               : "  overrides " + named(snap, overridden) + ": a call of that may run this one\n";
 }
 
 std::string cut_short(const indexer::NameUses& uses) {
@@ -105,6 +142,8 @@ void add_unexplained(Rendered& answer, const IndexSnapshot& snap,
         doc.set(item, "uses", list(doc, snap, zero.uses.unexplained));
         doc.set(item, "aliases", list(doc, snap, zero.uses.aliases));
         doc.set(item, "strings", list(doc, snap, zero.uses.quoted));
+        doc.set(item, "through_overridden",
+                doc.integer(static_cast<std::int64_t>(zero.uses.through)));
         doc.set(item, "more", doc.boolean(zero.uses.more));
         doc.set(item, "complete", doc.boolean(zero.uses.complete));
         doc.set(item, "unread_files", doc.integer(static_cast<std::int64_t>(zero.uses.unread)));

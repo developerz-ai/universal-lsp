@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
+#include <string>
 #include <string_view>
 
 namespace ulsp::test {
@@ -206,6 +208,44 @@ TEST_F(Callers, AnotherImportsNameIsNoAliasOfThis) {
     const auto sites = indexer::alias_sites(*snap_, nodes("till/a.py", "open_till").front());
     ASSERT_EQ(sites.size(), 1U);
     EXPECT_EQ(sites[0].as, "start");
+}
+
+// `port.step()` may run any method that overrides Port's: it uses each of them, and none
+// for certain. Of what overrides Port's the certain edge leads the other way.
+TEST_F(Callers, ACallOfTheOverriddenMethodMayRunTheOverride) {
+    spit(repo() / "till/a.py", "class Port:\n    def step(self): ...\n\n\n"
+                               "class Mid(Port):\n    def step(self): ...\n\n\n"
+                               "class Low(Mid):\n    def step(self): super().step()\n\n\n"
+                               "class Duck:\n    def step(self): ...\n\n\n"
+                               "def drive(p: Port):\n    p.step()\n\n\n"
+                               "def lower(p: Low):\n    p.step()\n");
+    settle();
+    const auto low = nodes("till/a.py", "Low.step").front();
+    const auto over = indexer::overridden_by(*snap_, low);
+    ASSERT_EQ(over.size(), 2U);
+    EXPECT_EQ(indexer::view(*snap_, over[0]).line, 6U) << "the nearest first";
+    const auto certain_of = [&](std::uint32_t node) {
+        std::map<std::string, bool> out;
+        for (const auto& e : indexer::uses_of(*snap_, node)) {
+            if (analysis::graph::is_call(e.kind)) {
+                out[std::string(indexer::view(*snap_, e.node).name)] = indexer::certain(e);
+            }
+        }
+        return out;
+    };
+    using Users = std::map<std::string, bool>;
+    EXPECT_EQ(certain_of(low), (Users{{"drive", false}, {"lower", true}}))
+        << "its own super().step() runs Mid's";
+    EXPECT_EQ(certain_of(nodes("till/a.py", "Duck.step").front()), Users{});
+    EXPECT_EQ(dependents(nodes("till/a.py", "Port.step")).size(), 2U) << "drive and Mid's";
+    // Asked of many, each user is given once.
+    indexer::UsesWalk walk(*snap_);
+    const auto calls = [&](std::uint32_t node) {
+        return std::ranges::count_if(
+            walk.uses_of(node), [](const auto& e) { return analysis::graph::is_call(e.kind); });
+    };
+    EXPECT_EQ(calls(nodes("till/a.py", "Mid.step").front()), 2) << "Low.step and drive";
+    EXPECT_EQ(calls(low), 1) << "lower; drive was given with Mid's";
 }
 
 TEST_F(Callers, AnInheritedConstructorIsRunByItsSubclasses) {

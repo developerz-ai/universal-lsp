@@ -214,6 +214,28 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
     }
 }
 
+/// What may run `node` by the name of a method it overrides.
+void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out) {
+    const auto& g = snap.graph();
+    out.overridden = overridden_by(snap, node);
+    std::set<std::uint32_t> users;
+    for (const auto base : out.overridden) {
+        for (const QueryEdge& e : g.entity_in(base)) {
+            if (is_dependency(e.kind) && g.canonical(e.node) != g.canonical(node)) {
+                users.insert(e.node);
+            }
+        }
+    }
+    out.through = users.size();
+    out.overrides_unseen =
+        out.overridden.empty() && std::ranges::any_of(g.entity(node), [&](std::uint32_t twin) {
+            const auto& ref = g.ref(twin);
+            const auto& defs = snap.files()[ref.file]->extracted->surface().defs;
+            return (defs.modifiers[snap.row_def(ref.row)] &
+                    analysis::extract::modifier::override_) != 0;
+        });
+}
+
 } // namespace
 
 std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
@@ -241,6 +263,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         if (row == kNoIndex) {
             continue;
         }
+        through_bases(snap, nodes[i], out[i]);
         if (scan.expired && scan.expired()) {
             out[i].complete = false; // nothing was looked for
             out[i].unread = files_of(speech(snap.symbols().language(row)));

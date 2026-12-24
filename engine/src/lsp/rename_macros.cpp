@@ -115,7 +115,7 @@ private:
         std::set<std::string> paths;
         for_same_name_rows(*ctx_.snap, word, own_->language()->id(), [&](Row row) {
             if (t.kind[row] == analysis::graph::NodeKind::macro) {
-                paths.insert(ctx_.snap->files()[t.file[row]]->path);
+                paths.insert(ctx_.snap->files()[ctx_.snap->row_file(row)]->path);
             }
             return true;
         });

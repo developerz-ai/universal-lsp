@@ -115,4 +115,23 @@ TEST(CppClasses, WhatIsWrittenOutsideItsClassIsFound) {
               (Targets{"main.cpp:15", "main.cpp:2", "main.cpp:5"}));
 }
 
+/// Two classes with a `State` each: a member is its own `State`'s, never the other's.
+TEST(CppClasses, OneWrittenOutsideItsClassIsNotTheOthers) {
+    const std::string two = "struct A {\n  struct State;\n};\nstruct B {\n  struct State;\n};\n"
+                            "struct A::State {\n  int req;\n  int own() { return req; }\n};\n"
+                            "struct B::State {\n  int req;\n  int own() { return req; }\n};\n";
+    EXPECT_EQ(targets_in(two, "main.cpp:A::State::own"), Targets{"main.cpp:8"});
+    EXPECT_EQ(targets_in(two, "main.cpp:B::State::own"), Targets{"main.cpp:12"});
+}
+
+/// `struct Job::State* s` names the class, and has no body: it is no definition.
+TEST(CppClasses, NamingANestedClassDefinesNothing) {
+    const auto f = test::extract("cpp", "struct Job {\n  struct State;\n};\n"
+                                        "void go(struct Job::State* s);\n"
+                                        "struct Job::State* one;\n");
+    for (const auto name : f.defs.qualified_name) {
+        EXPECT_NE(f.str(name), "Job::State");
+    }
+}
+
 } // namespace

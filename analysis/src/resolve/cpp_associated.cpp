@@ -63,7 +63,9 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
         merge(added, declared(space, name, RefContext::call, at));
     }
     if (of.open || (of.unknown && !found.any() && added.targets.empty())) {
-        for (const auto t : free_functions(name, at)) { // one of them may be the argument's
+        const auto others = free_functions(name, at); // one of them may be the argument's
+        found.uncertain = found.uncertain || !others;
+        for (const auto t : others.value_or(std::vector<SymRef>{})) {
             if (std::ranges::find(added.targets, t) == added.targets.end()) {
                 added.targets.push_back(t);
             }
@@ -97,7 +99,7 @@ void CppLookup::associate(std::string_view type, const From& at, Associated& out
             const auto cls = scope.type.front();
             if (rec(cls.file).surface().defs.kind[cls.def] == DefKind::type) {
                 const auto of = spelled(cls, at); // an alias is no type of its own
-                if (of) {
+                if (of && out.read.emplace(cls.file, cls.def, 0).second) {
                     associate(of->type, of->at, out);
                 }
                 known = of.has_value();
@@ -119,7 +121,7 @@ void CppLookup::associate_defaults(SymRef cls, std::uint32_t given, const From& 
     const auto& facts = rec(cls.file).surface();
     const auto name = ws_.strings.find("<" + std::string(facts.str(facts.defs.name[cls.def])));
     const auto owner = ws_.strings.find(cpp_parent(facts.str(facts.defs.qualified_name[cls.def])));
-    if (!name || !owner) {
+    if (!name || !owner || !out.read.emplace(cls.file, cls.def, given).second) {
         return;
     }
     // `template <class V = N::T> struct Box;` may say it, where the class itself does not.
@@ -174,11 +176,12 @@ void CppLookup::associate_class(SymRef type, int depth, Associated& out) {
     }
 }
 
-std::vector<SymRef> CppLookup::free_functions(std::string_view name, const From& at) const {
+std::optional<std::vector<SymRef>> CppLookup::free_functions(std::string_view name,
+                                                             const From& at) const {
     std::vector<SymRef> out;
     const auto all = ws_.names.by_name(ws_.strings.intern(name));
     if (all.size() > std::size_t{4} * kCandidateCap) {
-        return out;
+        return std::nullopt;
     }
     for (const auto& e : all) {
         ++ws_.candidates_examined;

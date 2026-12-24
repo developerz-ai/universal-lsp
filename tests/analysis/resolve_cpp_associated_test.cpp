@@ -63,6 +63,17 @@ TEST(CppAssociated, AnArgumentOfAnUnknownTypeMayBeOfAnother) {
     EXPECT_EQ(targets_in(kBoth + "template <class T> void run(T t) { g(t); }\n"), kEither);
 }
 
+/// A name with more definitions than are looked at: that none of them is meant is not proven.
+TEST(CppAssociated, OneOfVeryManyIsNotRuledOut) {
+    std::string many;
+    for (int i = 0; i < 80; ++i) {
+        many += "struct S" + std::to_string(i) + " { void g(); };\n";
+    }
+    const auto found = targets_in(kBoth + "N::T made();\n" + many + "void run() { g(made()); }\n");
+    EXPECT_NE(std::ranges::find(found, "? main.cpp:6"), found.end())
+        << testing::PrintToString(found);
+}
+
 /// No other namespace has one that takes the call, or shows it: the one in view is meant.
 TEST(CppAssociated, WithNoOtherTheOneInViewIsMeant) {
     EXPECT_EQ(targets_in("namespace N {\nvoid g(int, int);\n}\nvoid g(int);\nint made();\n"

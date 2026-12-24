@@ -282,6 +282,8 @@ private:
         bool open = false;
         /// The (class, depth)s asked before.
         std::set<std::tuple<FileId, std::uint32_t, int>> asked;
+        /// The aliases, and the templates with how many arguments they are given.
+        std::set<std::tuple<FileId, std::uint32_t, std::uint32_t>> read;
     };
 
     /// Argument-dependent lookup of `name`, called by reference `call`.
@@ -291,8 +293,8 @@ private:
     void associate_defaults(SymRef cls, std::uint32_t given, const From& at, Associated& out);
     void associate_class(SymRef type, int depth, Associated& out);
     /// The functions `name` outside classes that take what the call passes, as far as `at` has
-    /// read them.
-    std::vector<SymRef> free_functions(std::string_view name, const From& at) const;
+    /// read them. Empty when the name has too many definitions to look at.
+    std::optional<std::vector<SymRef>> free_functions(std::string_view name, const From& at) const;
 
     // cpp_opened.cpp
     /// `name` in `scope`, a namespace or a class.

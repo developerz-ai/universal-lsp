@@ -63,6 +63,19 @@ indexer::NameScan name_scan(const Session& s) {
             .indexed_words = true};
 }
 
+/// What of `nodes` nothing certain uses: with their guesses, unless --allow-heuristic has
+/// put those into the answer.
+std::vector<indexer::Unproven> zeroes(const Session& s, const IndexSnapshot& snap,
+                                      std::span<const std::uint32_t> nodes, bool calls_only) {
+    auto out = indexer::unproven_zeroes(snap, nodes, calls_only, name_scan(s));
+    for (auto& zero : out) {
+        if (s.args().has("--allow-heuristic")) {
+            zero.guesses.clear();
+        }
+    }
+    return out;
+}
+
 /// Paths as given (relative to cwd or absolute) made workspace-relative.
 std::vector<std::string> workspace_paths(const Session& s, const std::vector<std::string>& in) {
     std::vector<std::string> out;
@@ -238,9 +251,7 @@ Answer verb_relations(Session& s) {
     auto r = render::relations(*q.snap,
                                indexer::relations(*q.snap, node, s.args().has("--allow-heuristic")),
                                s.args().number("--limit"), q.out);
-    render::add_unexplained(
-        r, *q.snap, indexer::unproven_zeroes(*q.snap, std::span(&node, 1), true, name_scan(s)),
-        q.out);
+    render::add_unexplained(r, *q.snap, zeroes(s, *q.snap, std::span(&node, 1), true), q.out);
     // Edges are one definition's: the other overloads of its name are named beside it.
     r.text += render::other_matches(*q.snap, s.args().positional.front(), rows);
     const auto overloads = s.doc().array();
@@ -287,8 +298,7 @@ Answer verb_impact(Session& s) {
     const auto im =
         indexer::impact(*q.snap, std::move(seeds), depth, args.has("--allow-heuristic"));
     auto r = render::impact(*q.snap, im, depth, args.number("--limit"), q.out);
-    render::add_unexplained(
-        r, *q.snap, indexer::unproven_zeroes(*q.snap, im.seeds, false, name_scan(s)), q.out);
+    render::add_unexplained(r, *q.snap, zeroes(s, *q.snap, im.seeds, false), q.out);
     r.text += several;
     return from(r, note_unknown(s, unknown));
 }

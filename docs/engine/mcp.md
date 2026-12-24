@@ -291,6 +291,17 @@ unexplained: unknown, 12 files that may use the name were not read: `relations` 
 unexplained: at least 1 use of the name: app/a.py:3; 12 files that may use the name were not read: `relations` reads all
 ```
 
+What only may use it stands under the zero, marked, twenty in an answer
+([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md#amendment-2026-12-24)):
+
+```text
+uncertain (1, none proven):
+- calls_candidate function guess (pkg/a.py:12) #1f0c2a (candidate 1 of 2)
+```
+
+`relations` pages them as its list, one hop away, unless `allow_heuristic` asks for more. Beside
+a proven caller they are a number.
+
 In a file whose extraction failed, or that takes over 2 s of processor time to judge, every
 place that spells the name is unexplained.
 

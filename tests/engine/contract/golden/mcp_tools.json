@@ -161,7 +161,7 @@
     },
     {
       "name": "relations",
-      "description": "One symbol's callers, references (every use: calls, reads, writes, types), callees, implementations, overrides, tests, imports or importers, up to 5 hops away, by file. Guessed edges are counted; allow_heuristic follows them. A zero lists the uses of the name no edge explains.",
+      "description": "One symbol's callers, references (every use: calls, reads, writes, types), callees, implementations, overrides, tests, imports or importers, up to 5 hops away, by file. Guessed edges are counted, and listed where nothing is proven; allow_heuristic follows them. A zero lists the uses of the name no edge explains.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -221,7 +221,7 @@
     },
     {
       "name": "impact",
-      "description": "What a change affects, before it is made. Takes #handles, a unified diff or file ranges; returns the changed symbols, everything that depends on them, the tests they reach and a risk class. Guessed edges are counted; allow_heuristic follows them.",
+      "description": "What a change affects, before it is made. Takes #handles, a unified diff or file ranges; returns the changed symbols, everything that depends on them, the tests they reach and a risk class. Guessed edges are counted, and listed where nothing is proven; allow_heuristic follows them.",
       "inputSchema": {
         "type": "object",
         "properties": {

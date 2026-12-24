@@ -19,6 +19,9 @@
 //   unexplained: at least 1 use of the name: app/a.py:3; 12 files that may use the name were not
 //     read: `relations` reads all
 //
+// A zero with uncertain edges is never their number alone: they are listed under it (`guesses`),
+// in every answer but `explore`, whose blast radius counts and names them among the callers.
+//
 // A "none" also names the source git tracks that is not indexed (render/left_out.hpp):
 //
 //   unexplained: none found in the indexed files; 1 source file git tracks is not indexed: vendor/
@@ -30,6 +33,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::render {
@@ -49,9 +53,24 @@ std::string cut_short(const indexer::NameUses& uses);
 std::string use_lines(const indexer::IndexSnapshot& snap, const std::vector<indexer::NameUse>& uses,
                       std::size_t shown);
 
+/// How many guesses an answer about `symbols` zeroes lists under each: twenty in all, and
+/// one at the least.
+std::size_t guesses_shown(std::size_t symbols) noexcept;
+
+/// What may use a symbol that nothing certain does (indexer::Unproven::guesses), `shown` of
+/// them, each line after `indent` and marked with what it is short of proven by. Empty for
+/// none, and when none is shown.
+///
+///   uncertain (2, none proven):
+///   - calls_candidate function guess (pkg/a.py:12) #1f0c2a (candidate 1 of 2)
+///   - +1 more
+std::string guesses(const indexer::IndexSnapshot& snap, const std::vector<indexer::QueryEdge>& may,
+                    std::string_view indent, std::size_t shown);
+
 /// The CLI's part: a line `unexplained: …` per symbol under `answer`, named when
-/// there are several, and `data.unexplained_uses`: [{symbol, uses: [{path, line,
-/// code}], aliases: […], strings: […], more, complete, unread_files}].
+/// there are several, with its guesses, and `data.unexplained_uses`: [{symbol, uses: [{path,
+/// line, code}], aliases: […], strings: […], more, complete, unread_files, guesses: [an edge
+/// as in `relations`], total_guesses}].
 void add_unexplained(Rendered& answer, const indexer::IndexSnapshot& snap,
                      const std::vector<indexer::Unproven>& zeroes, JsonOut out);
 

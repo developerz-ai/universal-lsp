@@ -19,8 +19,8 @@ constexpr std::size_t max_trace = 200'000;
 constexpr std::size_t max_frames = 60;
 constexpr std::size_t max_callers = 5;
 
-/// Certain callers, listed; uncertain ones (heuristic, candidate) counted —
-/// the default of `relations` and `impact`, whose allow_heuristic lists them.
+/// Certain callers, listed; uncertain ones (heuristic, candidate) counted, and listed
+/// where no certain one is — the default of `relations` and `impact`.
 /// None: what of the name no edge explains (render/uses.hpp), from `zeroes`.
 std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node,
                     const std::vector<indexer::Unproven>& zeroes) {
@@ -52,6 +52,9 @@ std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node,
                    ? std::string()
                    : ", unexplained: " + render::unexplained(snap, zero->uses, max_callers)) +
               "\n";
+        if (zero != zeroes.end()) {
+            return out + render::guesses(snap, zero->guesses, "    ", max_callers);
+        }
     }
     if (uncertain != 0) {
         out += "    +" + std::to_string(uncertain) +

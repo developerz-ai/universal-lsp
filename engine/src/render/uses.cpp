@@ -90,16 +90,45 @@ std::string use_lines(const IndexSnapshot& snap, const std::vector<NameUse>& use
                                : out;
 }
 
+std::size_t guesses_shown(std::size_t symbols) noexcept {
+    constexpr std::size_t in_all = 20;
+    return std::max<std::size_t>(1, in_all / std::max<std::size_t>(1, symbols));
+}
+
+std::string guesses(const IndexSnapshot& snap, const std::vector<indexer::QueryEdge>& may,
+                    std::string_view indent, std::size_t shown) {
+    if (may.empty() || shown == 0) {
+        return {};
+    }
+    std::string out(indent);
+    out += "uncertain (" + std::to_string(may.size()) + ", none proven):\n";
+    for (std::size_t i = 0; i < may.size() && i < shown; ++i) {
+        const auto v = indexer::view(snap, may[i].node);
+        out.append(indent).append("- ").append(analysis::graph::to_string(may[i].kind));
+        out += " " + v.kind + " " +
+               (v.row ? v.name + " (" + v.path + ":" + std::to_string(v.line) + ") " +
+                            indexer::symbol_handle(snap, *v.row)
+                      : v.path) +
+               provenance(may[i]) + "\n";
+    }
+    if (may.size() > shown) {
+        out.append(indent).append("- +" + std::to_string(may.size() - shown) + " more\n");
+    }
+    return out;
+}
+
 void add_unexplained(Rendered& answer, const IndexSnapshot& snap,
                      const std::vector<indexer::Unproven>& zeroes, JsonOut out) {
     auto& doc = out.doc;
     const auto all = doc.array();
+    const std::size_t shown = guesses_shown(zeroes.size());
     for (const auto& zero : zeroes) {
         const auto view = indexer::view(snap, zero.node);
         const std::string of = zeroes.size() == 1 ? ""
                                                   : " " + view.name + " (" + view.path + ":" +
                                                         std::to_string(view.line) + ")";
-        answer.text += "unexplained" + of + ": " + unexplained(snap, zero.uses) + "\n";
+        answer.text += "unexplained" + of + ": " + unexplained(snap, zero.uses) + "\n" +
+                       guesses(snap, zero.guesses, "", shown);
         const auto item = doc.object();
         doc.set(item, "symbol", node_json(doc, snap, zero.node));
         doc.set(item, "uses", list(doc, snap, zero.uses.unexplained));
@@ -108,6 +137,12 @@ void add_unexplained(Rendered& answer, const IndexSnapshot& snap,
         doc.set(item, "more", doc.boolean(zero.uses.more));
         doc.set(item, "complete", doc.boolean(zero.uses.complete));
         doc.set(item, "unread_files", doc.integer(static_cast<std::int64_t>(zero.uses.unread)));
+        const auto may = doc.array();
+        for (std::size_t i = 0; i < zero.guesses.size() && i < shown; ++i) {
+            doc.push(may, edge_json(doc, snap, zero.guesses[i].node, zero.guesses[i]));
+        }
+        doc.set(item, "guesses", may);
+        doc.set(item, "total_guesses", doc.integer(static_cast<std::int64_t>(zero.guesses.size())));
         doc.push(all, item);
     }
     doc.set(out.data, "unexplained_uses", all);

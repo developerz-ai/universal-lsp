@@ -58,18 +58,21 @@ runs every command and fails on a field without a row, a row without a field, or
 What a zero leaves open ([mcp.md](mcp.md#what-a-zero-says)). One per symbol of the question that
 no proven edge reaches.
 
-| Field          | Type              | Meaning                                                                      |
-| -------------- | ----------------- | ---------------------------------------------------------------------------- |
-| `symbol`       | [symbol](#symbol) | the one no proven call reaches; in `impact`, no proven dependency            |
-| `uses`         | array             | places in the code that spell its name and that no edge explains, at most 20 |
-| `uses[]`       | [use](#use)       | -                                                                            |
-| `aliases`      | array             | imports that give it another name, at most 20                                |
-| `aliases[]`    | [use](#use)       | -                                                                            |
-| `strings`      | array             | strings that spell it: a framework may look it up by one                     |
-| `strings[]`    | [use](#use)       | -                                                                            |
-| `more`         | boolean           | there are more `uses` than listed                                            |
-| `complete`     | boolean           | false: the search stopped early, so an empty `uses` says nothing             |
-| `unread_files` | integer           | the files it did not read, or not to the end: 0 when `complete`              |
+| Field           | Type                | Meaning                                                                                                                                      |
+| --------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `symbol`        | [symbol](#symbol)   | the one no proven call reaches; in `impact`, no proven dependency                                                                            |
+| `uses`          | array               | places in the code that spell its name and that no edge explains, at most 20                                                                 |
+| `uses[]`        | [use](#use)         | -                                                                                                                                            |
+| `aliases`       | array               | imports that give it another name, at most 20                                                                                                |
+| `aliases[]`     | [use](#use)         | -                                                                                                                                            |
+| `strings`       | array               | strings that spell it: a framework may look it up by one                                                                                     |
+| `strings[]`     | [use](#use)         | -                                                                                                                                            |
+| `more`          | boolean             | there are more `uses` than listed                                                                                                            |
+| `complete`      | boolean             | false: the search stopped early, so an empty `uses` says nothing                                                                             |
+| `unread_files`  | integer             | the files it did not read, or not to the end: 0 when `complete`                                                                              |
+| `guesses`       | array               | edges to it that are only guesses, 20 for all the symbols of the answer; empty with `--allow-heuristic`, which has them in the answer itself |
+| `guesses[]`     | [related](#related) | -                                                                                                                                            |
+| `total_guesses` | integer             | how many there are                                                                                                                           |
 
 ### use
 

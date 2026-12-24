@@ -95,7 +95,8 @@ and keeps a question read-only. The gates (`check-layers`, `check-docs`, `sg --r
 
 A list a `--limit` cuts says out of how many, in text and as `total` and `truncated`.
 
-Certain edges answer by default. An edge that is only a guess is counted, and followed with
+Certain edges answer by default. An edge that is only a guess is counted, listed as `uncertain`
+where nothing certain is, and followed with
 `--allow-heuristic` ([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md)).
 `relations`, `symbol` and `impact` print an `unexplained:` line for a symbol no proven call (for
 `impact`, dependency) reaches: a zero is checked against the text

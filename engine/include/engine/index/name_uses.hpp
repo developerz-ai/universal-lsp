@@ -177,11 +177,18 @@ struct ProvenUses {
 
 ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node);
 
+/// What may use a symbol that no certain call reaches: its uncertain edges, by place. The
+/// calls alone where something else is certain. Empty where a certain call reaches it.
+std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, std::uint32_t node);
+
 /// The unexplained uses of each symbol of `nodes` that a zero would be claimed
 /// of: no certain call reaches it (`calls_only`), or no certain dependency.
 struct Unproven {
     std::uint32_t node = 0;
     NameUses uses;
+    /// guessed_uses(): a zero beside them is shown with them, never with their number
+    /// alone (ADR 0010).
+    std::vector<QueryEdge> guesses{};
 };
 
 std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,

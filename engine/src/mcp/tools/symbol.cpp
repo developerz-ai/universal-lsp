@@ -133,7 +133,9 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             "\n";
         if (const auto zero = std::ranges::find(zeroes, node, &indexer::Unproven::node);
             zero != zeroes.end()) {
-            f.body += "unexplained: " + render::unexplained(snap, zero->uses) + "\n";
+            f.body +=
+                "unexplained: " + render::unexplained(snap, zero->uses) + "\n" +
+                render::guesses(snap, zero->guesses, "", render::guesses_shown(zeroes.size()));
         }
         f.body += history.describe(indexer::symbol_handle(snap, row), v.path, "");
         f.body += indexer::describe_mentions(docs.rows[i], "");

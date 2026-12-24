@@ -2,7 +2,8 @@
 // grouped by file, every uncertain edge tagged with its provenance. Heuristic
 // edges (anything not certain) are counted, walked only with allow_heuristic
 // (ADR 0010); a node no certain route reaches is uncertain, whatever edge
-// reached it.
+// reached it. With nothing certain to list, what is one uncertain edge away is the
+// answer: a count of it beside a zero reads as a zero.
 #include "engine/index/callers.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
@@ -158,24 +159,31 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     // Certain first: a node a certain route reaches keeps that route's depth
     // and edge; with allow_heuristic the wider walk adds the rest, uncertain.
     auto [reached, heuristic] = walk(snap, start, p.direction, p.depth, true);
-    if (p.allow_heuristic) {
-        std::set<std::uint32_t> proven;
-        for (const auto& r : reached) {
-            proven.insert(r.node);
+    const auto keep_tests = [&] {
+        if (p.direction == "tests") {
+            std::erase_if(reached, [&](const Reached& r) {
+                return !detail::is_test_path(indexer::view(snap, r.node).path);
+            });
         }
-        for (auto r : walk(snap, start, p.direction, p.depth, false).reached) {
+    };
+    std::set<std::uint32_t> proven;
+    for (const auto& r : reached) {
+        proven.insert(r.node);
+    }
+    keep_tests();
+    const bool guessing = !p.allow_heuristic && reached.empty() && heuristic != 0;
+    // One hop is what the zero is about; a test is at the end of several.
+    const bool far = p.depth == 1 || p.direction == "tests";
+    if (p.allow_heuristic || guessing) {
+        const auto depth = p.allow_heuristic || far ? p.depth : 1;
+        for (auto r : walk(snap, start, p.direction, depth, false).reached) {
             if (!proven.contains(r.node)) {
                 r.uncertain = true;
                 reached.push_back(r);
             }
         }
         heuristic = 0;
-    }
-    if (p.direction == "tests") {
-        std::erase_if(reached, [&](const Reached& r) {
-            const auto v = indexer::view(snap, r.node);
-            return !detail::is_test_path(v.path);
-        });
+        keep_tests();
     }
 
     // Certain edges first, then by file and line: what to trust leads. Keys
@@ -232,10 +240,12 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         " within " + std::to_string(p.depth) + (p.depth == 1 ? " hop" : " hops");
     const std::string not_followed =
         heuristic == 0 ? "" : "+" + std::to_string(heuristic) + " uncertain not followed";
-    if (reached.empty() && claims_unused(p.direction)) {
+    if ((reached.empty() || guessing) && claims_unused(p.direction)) {
         // A zero is what the index proved, never that nothing uses the symbol.
+        const std::string listed =
+            reached.empty() ? "" : "+" + std::to_string(reached.size()) + " uncertain";
         f.summary = "0 " + p.direction + " proven" + hops +
-                    (heuristic == 0 ? "" : " (" + not_followed + ")") +
+                    (heuristic == 0 && listed.empty() ? "" : " (" + listed + not_followed + ")") +
                     (p.direction == "callers" ? other_uses(snap, start) : "");
         auto uses = indexer::unexplained_uses(snap, start, detail::name_scan(env, scan_limit));
         if (p.direction == "tests") {
@@ -262,7 +272,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
                     (heuristic == 0 ? "" : "; " + not_followed) + ")";
     }
     f.body += render::other_matches(snap, p.spec, detail::lookup(snap, p.spec));
-    if (heuristic != 0) {
+    if (heuristic != 0 || (guessing && !far)) {
         f.next.push_back(env.call.without("cursor").with("allow_heuristic", "true"));
     }
     if (const auto& cursor = pg.next_cursor) {
@@ -279,8 +289,9 @@ ToolSpec relations_tool(const ToolContext& ctx) {
         .name = "relations",
         .description = "One symbol's callers, references (every use: calls, reads, writes, types), "
                        "callees, implementations, overrides, tests, imports or importers, up to 5 "
-                       "hops away, by file. Guessed edges are counted; allow_heuristic follows "
-                       "them. A zero lists the uses of the name no edge explains.",
+                       "hops away, by file. Guessed edges are counted, and listed where nothing "
+                       "is proven; allow_heuristic follows them. A zero lists the uses of the name "
+                       "no edge explains.",
         .arguments = {detail::handle_argument(),
                       arg::choice("direction",
                                   {"callers", "references", "callees", "implementations",

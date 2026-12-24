@@ -1,8 +1,8 @@
 // `impact`: what breaks if this changes. The change is named by handles, a
 // unified diff, or file ranges; all seeds walk together (one multi-source
-// reverse BFS) over certain edges, the others counted (`+K`) and followed only
-// with allow_heuristic (ADR 0010), then the affected tests and a risk class. The
-// dependents are paged; what they come to is on the first page.
+// reverse BFS) over certain edges, the others counted (`+K`), listed under a symbol that
+// nothing certain leads to, and followed only with allow_heuristic (ADR 0010), then the affected
+// tests and a risk class. The dependents are paged; what they come to is on the first page.
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
@@ -50,19 +50,23 @@ void parse_range(const ToolArgs& args, std::string_view spec, indexer::LineRange
     out[std::string(spec.substr(0, colon))].emplace_back(first, last);
 }
 
-/// `unexplained <name>: …` per changed symbol no certain edge leads to. How many
-/// of them the code still names.
+/// `unexplained <name>: …` per changed symbol no certain edge leads to, and what may lead
+/// to it, unless the dependents have that. How many of them the code still names.
 std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::string& body) {
     constexpr std::size_t symbols = 50; // a change larger than that is read by its tests
     constexpr std::size_t wanted = 20;
     const auto seeds = std::span(im.seeds).first(std::min(im.seeds.size(), symbols));
     std::size_t named = 0;
     std::string out;
-    for (const auto& zero :
-         indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted))) {
+    const auto zeroes =
+        indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted));
+    const bool followed = std::ranges::any_of(im.items, &indexer::ImpactItem::heuristic);
+    const std::size_t shown = followed ? 0 : render::guesses_shown(zeroes.size());
+    for (const auto& zero : zeroes) {
         named += zero.uses.none() ? 0U : 1U;
         out += "- " + detail::node_line(*env.snap, zero.node) + ": " +
-               render::unexplained(*env.snap, zero.uses) + "\n";
+               render::unexplained(*env.snap, zero.uses) + "\n" +
+               render::guesses(*env.snap, zero.guesses, "  ", shown);
     }
     if (!out.empty()) {
         body += "\nunexplained (changed symbols with no proven dependents):\n" + out;
@@ -247,7 +251,8 @@ ToolSpec impact_tool(const ToolContext& ctx) {
         .description =
             "What a change affects, before it is made. Takes #handles, a unified diff or file "
             "ranges; returns the changed symbols, everything that depends on them, the tests they "
-            "reach and a risk class. Guessed edges are counted; allow_heuristic follows them.",
+            "reach and a risk class. Guessed edges are counted, and listed where nothing is "
+            "proven; allow_heuristic follows them.",
         .arguments = {arg::list("handles", max_handles, "#handles or names"),
                       arg::text("diff", "Output of git diff", max_diff),
                       arg::list("files_ranges", 500, "path, path:12 or path:12-40"),

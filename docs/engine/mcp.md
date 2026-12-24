@@ -327,7 +327,7 @@ The last line is about what is not listed: when it finds nothing it says `unexpl
 use found in the indexed files`. `relations` pages the guesses as its list, one hop away, unless
 `allow_heuristic` asks for more. Beside a proven caller they are a number. A guess that is no call
 (`on(x.fetch)`) is no caller either: `relations` and `explore` say `+1 uncertain other use`, and
-`references` lists it.
+`references` lists it. The `tests` edge of a test named after the symbol is not in that number.
 
 Every answer has one order: what is proven, what may be, what no edge explains; and each place
 once: one with a guessed edge is not unexplained. A list ends early enough to leave room for the

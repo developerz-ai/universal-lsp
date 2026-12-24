@@ -25,6 +25,11 @@ ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node) {
     return out;
 }
 
+bool guesses_other_use(const QueryEdge& e) noexcept {
+    return is_dependency(e.kind) && !analysis::graph::is_call(e.kind) &&
+           e.kind != analysis::graph::EdgeKind::tests && !certain(e);
+}
+
 namespace {
 
 /// Whether an answer tells of the guess `e`: of every one where nothing is proven, else of a call.

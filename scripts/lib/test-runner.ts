@@ -30,9 +30,10 @@ export type Start = (tests: readonly Test[]) => Promise<ProcessResult>;
 const CHOSEN = /^exit \d{1,3}$/;
 
 /** Whether a program that is no gtest, or no recorder's, passed: as ctest has it. */
-const said = (test: Test, { died, output }: ProcessResult) =>
+const said = (test: Test, { died, hung, output }: ProcessResult) =>
   test.passes.length > 0
-    ? (died === undefined || CHOSEN.test(died)) &&
+    ? !hung &&
+      (died === undefined || CHOSEN.test(died)) &&
       test.passes.some((expression) => new RegExp(expression).test(output))
     : died === undefined;
 

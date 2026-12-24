@@ -43,14 +43,19 @@ public:
 
 private:
     /// Another file may write it: not JavaScript's `#api`, nor Python's `__api` of a class.
-    /// A Lua table's function is its method, which no more than a class's is taken to change.
+    /// A method is not taken to change: Ruby's other members, a Lua table's function.
     bool in_reach(const OpenMember& m) const {
         const auto name = store_.name(m.name);
-        const bool mangled = style_ == Style::python && m.klass != kNoId &&
-                             name.starts_with("__") && !name.ends_with("__");
-        const bool method =
-            style_ == Style::lua && store_.term(store_.shallow(m.slot)).kind == TermKind::function;
-        return !mangled && !method && !name.starts_with('#');
+        switch (style_) {
+        case Style::python:
+            return m.klass == kNoId || !name.starts_with("__") || name.ends_with("__");
+        case Style::ruby:
+            return name.starts_with('@');
+        case Style::lua:
+            return store_.term(store_.shallow(m.slot)).kind != TermKind::function;
+        default:
+            return !name.starts_with('#');
+        }
     }
 
     static std::uint64_t bit(std::size_t member) { return std::uint64_t{1} << (member % 64U); }

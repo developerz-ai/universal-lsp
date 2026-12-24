@@ -186,6 +186,11 @@ INSTANTIATE_TEST_SUITE_P(
              kScriptEdge, "b.js", "export function put(box, other) { box.api = other; }\n"},
         Case{"RubyAnotherClass", "a.rb", kRuby, kRubyEdge, "b.rb",
              "class Shop\n  def put; @api = First.new; end\nend\n"},
+        Case{"RubyAnotherClassesMethod", "a.rb",
+             kRuby + "class Shop\n  def self.unit = Second.new\nend\n"
+                     "class Till\n  def use; Shop.unit.run; end\nend\n",
+             "a.rb:Till::use -calls[resolved]-> a.rb:Second::run", "b.rb",
+             "class Other\n  def self.unit; 1; end\nend\ndef unit; 2; end\n"},
         // Every Lua class has a `new`.
         Case{"LuaAnotherClassesMethod", "a.lua",
              kLua + "function use()\n  local api = Second.new()\n  api:run()\nend\n",

@@ -101,50 +101,51 @@ extract::FileFacts extract_sample(std::string_view sample = kSample) {
     const analysis::parse::Language language(std::move(ls_spec));
     EXPECT_NE(language.highlights(), nullptr) << "highlights.scm compiles against " << grammar.id;
     return extract::extract_file_facts(language, sample, {}).value();
+}
 
-    TEST(CommunityPlugins, StarlarkExtractsDefinitionsImportsAndTests) {
-        const extract::FileFacts f = extract_sample();
-        EXPECT_FALSE(f.syntax_errors);
+TEST(CommunityPlugins, StarlarkExtractsDefinitionsImportsAndTests) {
+    const extract::FileFacts f = extract_sample();
+    EXPECT_FALSE(f.syntax_errors);
 
-        std::vector<std::string> defs;
-        for (std::size_t i = 0; i < f.defs.size(); ++i) {
-            defs.push_back(std::string(extract::to_string(f.defs.kind[i])) + " " +
-                           std::string(f.str(f.defs.qualified_name[i])) + " " +
-                           std::string(extract::to_string(f.defs.visibility[i])));
-        }
-        // underscore_is_private marks `_impl` private and says nothing of the rest (`-`).
-        EXPECT_EQ(defs, (std::vector<std::string>{
-                            "constant DEFAULT_VISIBILITY -",
-                            "function _impl private",
-                            "function stamp -",
-                            "function util_library -",
-                            "constant util -",
-                            "constant util_test -",
-                        }));
-
-        ASSERT_EQ(f.imports.size(), 1U);
-        EXPECT_EQ(f.str(f.imports.spec[0]), "//tools:cc.bzl");
-        std::vector<std::string> bound;
-        for (std::uint32_t i = 0; i < f.imports.bound_count[0]; ++i) {
-            bound.emplace_back(f.str(f.imports.bound_names[f.imports.first_bound[0] + i]));
-        }
-        EXPECT_EQ(bound, (std::vector<std::string>{"cc_wrapper", "copts"}));
-
-        ASSERT_EQ(f.tests.size(), 1U);
-        EXPECT_EQ(f.str(f.tests.name[0]), "util_test");
+    std::vector<std::string> defs;
+    for (std::size_t i = 0; i < f.defs.size(); ++i) {
+        defs.push_back(std::string(extract::to_string(f.defs.kind[i])) + " " +
+                       std::string(f.str(f.defs.qualified_name[i])) + " " +
+                       std::string(extract::to_string(f.defs.visibility[i])));
     }
+    // underscore_is_private marks `_impl` private and says nothing of the rest (`-`).
+    EXPECT_EQ(defs, (std::vector<std::string>{
+                        "constant DEFAULT_VISIBILITY -",
+                        "function _impl private",
+                        "function stamp -",
+                        "function util_library -",
+                        "constant util -",
+                        "constant util_test -",
+                    }));
 
-    // MODULE.bazel: `name` names the module and its dependencies, no target.
-    TEST(CommunityPlugins, StarlarkModuleDirectivesAreNoTargets) {
-        const extract::FileFacts f = extract_sample(R"(module(name = "shop", version = "1.0")
+    ASSERT_EQ(f.imports.size(), 1U);
+    EXPECT_EQ(f.str(f.imports.spec[0]), "//tools:cc.bzl");
+    std::vector<std::string> bound;
+    for (std::uint32_t i = 0; i < f.imports.bound_count[0]; ++i) {
+        bound.emplace_back(f.str(f.imports.bound_names[f.imports.first_bound[0] + i]));
+    }
+    EXPECT_EQ(bound, (std::vector<std::string>{"cc_wrapper", "copts"}));
+
+    ASSERT_EQ(f.tests.size(), 1U);
+    EXPECT_EQ(f.str(f.tests.name[0]), "util_test");
+}
+
+// MODULE.bazel: `name` names the module and its dependencies, no target.
+TEST(CommunityPlugins, StarlarkModuleDirectivesAreNoTargets) {
+    const extract::FileFacts f = extract_sample(R"(module(name = "shop", version = "1.0")
 
 bazel_dep(name = "rules_cc", version = "0.0.9")
 
 cc_library(name = "util")
 )");
-        ASSERT_EQ(f.defs.size(), 1U);
-        EXPECT_EQ(f.str(f.defs.qualified_name[0]), "util");
-    }
+    ASSERT_EQ(f.defs.size(), 1U);
+    EXPECT_EQ(f.str(f.defs.qualified_name[0]), "util");
+}
 
 } // namespace
 } // namespace ulsp

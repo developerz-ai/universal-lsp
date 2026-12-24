@@ -331,6 +331,43 @@ bool Lookup::rust_impl_of(SymRef member, SymRef type) {
     return !found.doubt && found.refs == std::vector{type};
 }
 
+void Lookup::prefer_inherent(std::vector<SymRef>& found) const {
+    std::optional<SymRef> own;
+    for (const auto each : found) {
+        const auto& facts = rec(each.file).surface();
+        if (facts.defs.kind[each.def] != DefKind::method) {
+            return;
+        }
+        if (!facts.receiver_of(each.def).empty()) {
+            continue; // a trait's
+        }
+        if (own || rec(each.file).rust_conditional(each.def)) {
+            return; // an `impl` for some of its values, or for some builds
+        }
+        own = each;
+    }
+    if (!own || found.size() == 1) {
+        return;
+    }
+    const auto takes = [&](SymRef each) {
+        return rec(each.file).surface().parameters_of(each.def);
+    };
+    // `x.load()` looks for what takes `x`, then for what takes `&x`: only of two that take the
+    // same is a type's own first. A path (`Store::load`) names its own whatever that takes.
+    const auto how = takes(*own);
+    if (how.empty() || (rust_value_ && !std::ranges::all_of(found, [&](SymRef each) {
+                            return takes(each) == how;
+                        }))) {
+        return;
+    }
+    // One the caller may not name is passed over.
+    const auto seen = rec(own->file).surface().defs.visibility[own->def];
+    if (seen == extract::Visibility::public_ ||
+        ws_.rust.sees_private({ws_.asking, {}}, *own, seen == extract::Visibility::internal)) {
+        found.assign(1, *own);
+    }
+}
+
 std::optional<SymRef> Lookup::rust_impl_type(std::uint32_t def, std::string_view name) {
     const auto& defs = facts_.defs;
     const auto parent = defs.parent[def];

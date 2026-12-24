@@ -85,6 +85,8 @@ struct Workspace {
     std::vector<std::uint64_t> bases_open;
     /// Cycles met, and walks cut short: an answer worked out meanwhile may be of its place alone.
     std::uint64_t base_cycles = 0;
+    /// The file whose references are being resolved, whichever file's scope is asked in.
+    FileId asking = kNoFile;
     /// Classes being asked for a member, one inside another (OpenClass).
     int classes_open = 0;
     /// What each base reference was proven to name, in Java by the depth of the member lookup

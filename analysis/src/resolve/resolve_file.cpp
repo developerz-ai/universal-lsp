@@ -91,6 +91,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     }
     FlatSet<Sid> consulted;
     ws.bases_proven.clear(); // each file consults what they took itself
+    ws.asking = file;
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
     std::uint32_t r = 0;

@@ -267,6 +267,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     if (rust) { // an `impl` stands anywhere in the crate, whatever the type's own file has
         std::erase_if(out_of_line, [&](SymRef member) { return !rust_impl_of(member, owner); });
         local.insert(local.end(), out_of_line.begin(), out_of_line.end());
+        prefer_inherent(local);
         return local;
     }
     if (!local.empty()) {

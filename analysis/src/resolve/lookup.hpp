@@ -428,6 +428,8 @@ private:
                                 extract::RefContext context);
     /// `member` is of an `impl` for `type`, not for one called the same.
     bool rust_impl_of(SymRef member, SymRef type);
+    /// Of one type's methods of a name, its own and not a trait's, where rustc takes that.
+    void prefer_inherent(std::vector<SymRef>& found) const;
     /// The type the `impl` around definition `def` of this file is for, whose qualified
     /// name is `name`.
     std::optional<SymRef> rust_impl_type(std::uint32_t def, std::string_view name);

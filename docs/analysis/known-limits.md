@@ -191,8 +191,10 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   recorded: what `Kind` has is not found through it.
 - **`#[path]` in an inline module** (`mod a { #[path = "x.rs"] mod b; }`) leads to the file, but the
   file itself does not know whose module it is: its `super` is a guess, and a candidate.
-- **Which `impl` is a trait's** is not told: where a type and a trait it has both have a `load`, a
-  call of it has two candidates, though rustc takes the type's own.
+- **A type's own method and a trait's of the same name** are two candidates where they take `self`
+  differently (`&self` and `self`: which rustc tries first depends on the value), where the type's
+  own is for some of its values (`impl Store<u8>`), under an `#[cfg]` or private to another module.
+  Else the type's own is the answer, as for rustc. A trait implemented for `&Store` is not read.
 - **`extern crate self as app;`** is no syntax the grammar knows: `app::f()` after it finds
   nothing, `crate::f()` does.
 

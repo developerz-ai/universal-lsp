@@ -273,6 +273,27 @@ describe("own_class: a class's own name inside its body", () => {
     }
   });
 
+  it('stays wrong when a discarded argument is returned on its own line', () => {
+    const text = 'class $D:C#$C {\n  bool m() {\n    return drop(1, C);\n  }\n};';
+    const certain = run(text, ['method', 'C::m', 'a.h', 2, 4], ['class', 'C', 'a.h', 1, 5]);
+    expect([certain.adjusted, certain.adjustments.own_class]).toEqual([WRONG, 0]);
+  });
+
+  // #267: a lower-case macro's argument need not be a declaration, even when compound.
+  it('stays wrong anywhere in the argument of an undefined lower-case macro', () => {
+    for (const body of [
+      'void m() { ignore(C + 1); }',
+      'void m() { drop(C * 2, 1); }',
+      'void m() { ignore(1 + C); }',
+      'void m() { ignore(C{}); }',
+      'void m() { if (x) ignore(C + 1); }',
+      'void m() { while (x) drop(C + 1, 2); }',
+    ]) {
+      const certain = run(`class $D:C#$C {\n  ${body}\n};`, method, cls);
+      expect([body, certain.adjusted, certain.adjustments.own_class]).toEqual([body, WRONG, 0]);
+    }
+  });
+
   // #380: the source defines the macro, so whatever its argument spells may be dropped.
   it('stays wrong in the argument of a macro some file defines, whatever its case', () => {
     const use = (body: string, macro: string) => ({

@@ -131,7 +131,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_crates_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
-            resolve_ruby_constants_test.cpp
+            resolve_ruby_constants_test.cpp resolve_ruby_sides_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
             resolve_swift_values_test.cpp

@@ -24,6 +24,15 @@ std::pair<FileId, std::uint32_t> position(SymRef s) {
     return {s.file, s.def};
 }
 
+/// `Repo`, `Shop::Repo`; not `Repo.new`, which is what that gives.
+bool names_constant(std::string_view receiver) {
+    const auto last = receiver.substr(receiver.rfind(':') + 1); // npos + 1 is 0
+    return !last.empty() && last.front() >= 'A' && last.front() <= 'Z' &&
+           last.find_first_not_of(
+               "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") ==
+               std::string_view::npos;
+}
+
 } // namespace
 
 RubyLookup::RubyLookup(Lookup& lookup) : lookup_(lookup), ws_(lookup.ws_), self_(lookup.self_) {}
@@ -73,9 +82,78 @@ bool RubyLookup::extended(SymRef cls, int depth) {
     return false;
 }
 
+void RubyLookup::ask(std::uint32_t ref) {
+    const auto& refs = lookup_.facts_.refs;
+    const auto& defs = lookup_.facts_.defs;
+    const auto receiver = lookup_.facts_.str(refs.receiver[ref]);
+    on_class_.reset();
+    if (refs.context[ref] != RefContext::call) {
+        return;
+    }
+    if (names_constant(receiver)) {
+        on_class_ = true;
+        return;
+    }
+    if (!receiver.empty() && receiver != "self") {
+        return; // a value: its type tells (ask_of), if any does
+    }
+    auto def = refs.enclosing[ref];
+    while (def != extract::kNone && defs.kind[def] != DefKind::method &&
+           !extract::owns_members(defs.kind[def])) {
+        def = defs.parent[def];
+    }
+    if (def == extract::kNone) {
+        return;
+    }
+    if (extract::owns_members(defs.kind[def]) || self_.is_static(def)) {
+        on_class_ = true; // a class's body runs on the class
+        return;
+    }
+    // Who includes a module has its `def f` in its instances, who extends it has it itself.
+    const auto owner = lookup_.owner_of(def);
+    if (owner && extract::names_type(rec(owner->file).surface().defs.kind[owner->def])) {
+        on_class_ = false;
+    }
+}
+
+void RubyLookup::keep_asked(std::vector<SymRef>& found) const {
+    const auto other = [&](SymRef m) { return other_side(m); };
+    if (!std::ranges::all_of(found, other)) {
+        std::erase_if(found, other);
+    }
+}
+
+void RubyLookup::instance_call(Outcome& o) const {
+    if (!o.certain() || on_class_.value_or(true) || !other_side(o.targets.front())) {
+        return;
+    }
+    const auto target = o.targets.front();
+    const auto& defs = rec(target.file).surface().defs;
+    const auto owner = defs.parent[target.def];
+    if (owner != extract::kNone && extract::names_type(defs.kind[owner])) {
+        o.demote(); // a module's may be exposed both ways (`module_function`)
+    }
+}
+
+RubyLookup::Question RubyLookup::question(std::string_view name, SymRef owner, RefContext context) {
+    const bool method = context == RefContext::call;
+    return {lookup_.consult(name), owner.file, owner.def, context,
+            method ? on_class_ : std::nullopt};
+}
+
+std::vector<SymRef> RubyLookup::own_methods(SymRef owner, std::string_view name,
+                                            RefContext context) {
+    auto found = lookup_.direct_members(owner, name, context, false);
+    if (context == RefContext::call &&
+        rec(owner.file).surface().defs.kind[owner.def] != DefKind::module) {
+        std::erase_if(found, [&](SymRef m) { return other_side(m); });
+    }
+    return found;
+}
+
 std::optional<std::vector<SymRef>> RubyLookup::member(SymRef owner, std::string_view name,
                                                       RefContext context) {
-    const Question key{lookup_.consult(name), owner.file, owner.def, context};
+    const auto key = question(name, owner, context);
     if (const auto asked = members_.find(key); asked != members_.end()) {
         return asked->second;
     }
@@ -84,12 +162,20 @@ std::optional<std::vector<SymRef>> RubyLookup::member(SymRef owner, std::string_
             return record.base(row).mixin == extract::Mixin::prepended;
         })) {
         // Its own comes first: no need to know its ancestors.
-        if (auto own = lookup_.direct_members(owner, name, context, false); !own.empty()) {
+        if (auto own = own_methods(owner, name, context); !own.empty()) {
             return members_[key] = std::move(own);
         }
     }
     members_[key] = std::vector<SymRef>{}; // what a module that includes itself is told
-    auto answer = first(ancestors(owner), name, context);
+    Answer answer;
+    if (context == RefContext::call && on_class_ == true) {
+        class_super(owner, name, answer); // what it extends, its superclass's own
+    }
+    if (answer.found.empty()) {
+        const bool instance = context == RefContext::call && on_class_ == false;
+        answer =
+            first(ancestors(owner), name, context, instance ? std::optional(false) : std::nullopt);
+    }
     if (answer.found.empty() && answer.unseen) {
         members_[key] = std::nullopt; // one that is not here may have it
         return std::nullopt;
@@ -142,8 +228,7 @@ bool RubyLookup::on_self(SymRef owner, std::string_view name, RefContext context
     }
     const auto own = lookup_.member_of(owner, name, context, 0);
     self.found.insert(self.found.end(), own.begin(), own.end());
-    self.doubt =
-        self.doubt || doubts_.contains({lookup_.consult(name), owner.file, owner.def, context});
+    self.doubt = self.doubt || doubts_.contains(question(name, owner, context));
     self.seen[key] = !own.empty();
     if (rec(owner.file).surface().defs.kind[owner.def] != DefKind::module || depth == kMaxDepth ||
         self.found.size() > kCandidateCap) {
@@ -191,11 +276,8 @@ Outcome RubyLookup::self_call(SymRef owner, std::string_view name, RefContext co
 // `Request.priority` is `def self.priority`, or a method `module_function` or
 // `extend self` exposes (static in the facts): an instance method is not it.
 void RubyLookup::class_call(std::string_view receiver, Outcome& o) const {
-    const auto last = receiver.substr(receiver.rfind(':') + 1); // npos + 1 is 0
-    if (!o.certain() || last.empty() || last.front() < 'A' || last.front() > 'Z' ||
-        last.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") !=
-            std::string_view::npos) {
-        return; // `Repo.new.find`: called on what `Repo.new` gives, not on the class
+    if (!o.certain() || !names_constant(receiver)) {
+        return;
     }
     const auto target = o.targets.front();
     const auto& there = rec(target.file);

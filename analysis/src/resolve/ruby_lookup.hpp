@@ -44,6 +44,19 @@ public:
     explicit RubyLookup(Lookup& lookup);
 
     // ruby_methods.cpp
+    /// Reference `ref` is what is asked for from here on. A class and its instances each
+    /// have a method of their own called `call`: `Repo.call` and a bare one in a `def
+    /// self.f` are the class's, `Repo.new.call` and one in a `def f` an instance's.
+    void ask(std::uint32_t ref);
+
+    /// The same of a receiver whose type is known: of the class `itself`, or an instance.
+    void ask_of(bool itself) { on_class_ = itself; }
+
+    /// Of methods one owner has under one name, the ones what was asked of has: all of
+    /// them where it is not known, or where it has none of its own.
+    void keep_asked(std::vector<SymRef>& found) const;
+    /// `o`, what a bare call gave: a class method is no answer in an instance's.
+    void instance_call(Outcome& o) const;
     /// Lookup::find_member() for Ruby.
     std::optional<std::vector<SymRef>> member(SymRef owner, std::string_view name,
                                               extract::RefContext context);
@@ -84,7 +97,23 @@ private:
         bool doubt = false;                // doubts_ has one of them
     };
 
-    using Question = std::tuple<Sid, FileId, std::uint32_t, extract::RefContext>;
+    using Question =
+        std::tuple<Sid, FileId, std::uint32_t, extract::RefContext, std::optional<bool>>;
+
+    /// `name` in `owner`, asked as `ref` is (ask).
+    Question question(std::string_view name, SymRef owner, extract::RefContext context);
+
+    /// Whether `m` is a method of the side that was not asked: `def self.f`, or `def f`.
+    bool other_side(SymRef m) const {
+        const auto& there = rec(m.file);
+        return on_class_ && m.def != extract::kNone &&
+               there.surface().defs.kind[m.def] == extract::DefKind::method &&
+               there.is_static(m.def) != *on_class_;
+    }
+
+    /// Lookup::direct_members; a class's, of the side asked alone.
+    std::vector<SymRef> own_methods(SymRef owner, std::string_view name,
+                                    extract::RefContext context);
 
     const FileRecord& rec(FileId file) const { return ws_.records[file]; }
 
@@ -112,6 +141,7 @@ private:
     Lookup& lookup_;
     Workspace& ws_;
     const FileRecord& self_;
+    std::optional<bool> on_class_; // ask()
 
     // What this file's lookups have asked, and what each said.
     FlatMap<Question, std::optional<std::vector<SymRef>>> members_;

@@ -46,7 +46,7 @@ void prefer_zeitwerk(const Workspace& ws, std::string_view constant, std::vector
 
 Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext context,
                                std::uint32_t enclosing, std::vector<SymRef> found) {
-    const Question asked{lookup_.consult(text), owner.file, owner.def, context};
+    const auto asked = question(text, owner, context);
     if (!doubts_.contains(asked)) {
         return Outcome::of(std::move(found), Provenance::resolved);
     }
@@ -60,6 +60,7 @@ Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext c
     key += ' ';
     key += std::to_string(owner.def);
     key += static_cast<char>('0' + static_cast<int>(context));
+    key += !on_class_ ? '?' : *on_class_ ? '.' : '#';
     auto cached = top_.find(key);
     if (cached == top_.end()) {
         auto past = lookup_.nested(text, context, enclosing);
@@ -102,8 +103,7 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
                 if (!members) {
                     return false;
                 }
-                unsure =
-                    unsure || doubts_.contains({lookup_.consult(segment), h.file, h.def, asked});
+                unsure = unsure || doubts_.contains(question(segment, h, asked));
                 held.insert(held.end(), members->begin(), members->end());
             }
             if (last) {
@@ -170,7 +170,7 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
             return none; // an ancestor the workspace does not show may hold it
         }
     }
-    const Question asked{lookup_.consult(first), owner->file, owner->def, RefContext::type};
+    const auto asked = question(first, *owner, RefContext::type);
     if (open_.contains(asked)) {
         // Held only through an ancestor that may not be there: the search goes
         // on to the top level's path, an answer too. Asked once per file.
@@ -200,6 +200,7 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
         return o;
     }
     // The ancestor's holds the first name but not the rest: Ruby stops there.
+    keep_asked(found);
     auto o = Outcome::of(std::move(found), Provenance::resolved);
     if (o.kind == Outcome::Kind::none) {
         return none;

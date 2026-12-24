@@ -78,6 +78,7 @@ bool Solver::gives_doubt(const Constraint& c) {
     }
     const auto held = store_.shallow(result); // an async one: `Promise<...>` of it
     return store_.term(held).kind == TermKind::nominal &&
+           store_.term(held).name == builtins_.promise &&
            std::ranges::any_of(store_.args(held), [this](TermId t) { return doubtful(t); });
 }
 
@@ -89,10 +90,25 @@ bool Solver::spread_doubt(std::uint32_t index) {
         return doubtful(c.b) && doubt(c.a);
     case ConstraintKind::flows:
         return false; // into what is declared, or a parameter: that says its type itself
-    case ConstraintKind::member_write:
-        return doubts_.dynamic && told != kNoId && !doubtful(told) &&
-               !doubts_.declared.contains(store_.term(told).name) && !agrees(c.b, told) &&
-               doubt(told);
+    case ConstraintKind::member_write: {
+        const auto wrote = [&](TermId slot) {
+            return !doubtful(slot) && !doubts_.declared.contains(store_.term(slot).name) &&
+                   !agrees(c.b, slot) && doubt(slot);
+        };
+        if (!doubts_.dynamic || told != kNoId) {
+            return doubts_.dynamic && wrote(told);
+        }
+        // `def put(box): box.api = First()`: an object of any class here that has an `api`.
+        const auto slots = doubts_.slots.find(c.member);
+        const auto on = store_.term(subject(c.a)).kind;
+        bool more = false;
+        if (slots != doubts_.slots.end() && on != TermKind::nominal && on != TermKind::statics) {
+            for (const auto slot : slots->second) {
+                more = wrote(slot) || more;
+            }
+        }
+        return more;
+    }
     case ConstraintKind::agree:
     case ConstraintKind::narrow:
     case ConstraintKind::member_read:
@@ -123,6 +139,19 @@ void Solver::find_doubts() {
         const auto met = doubts_.wanted.find(parameter);
         if (met == doubts_.wanted.end() || open.contains(met->second)) {
             doubts_.found[parameter] = true;
+        }
+    }
+    for (auto list : doubts_.elements.empty() ? std::vector<TermId>{} : doubts_.handed) {
+        list = store_.shallow(list);
+        while (store_.term(list).kind == TermKind::nominal &&
+               store_.term(list).name == builtins_.array && !store_.args(list).empty()) {
+            const auto element = store_.args(list).front();
+            const Term& held = store_.term(element);
+            if (held.kind == TermKind::var && doubts_.elements.contains(held.name) &&
+                !doubt(element)) {
+                break; // seen, with all that is in it
+            }
+            list = store_.shallow(element);
         }
     }
     // The log is in the order of the text, so a doubt is mostly found before what holds it.

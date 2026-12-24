@@ -33,7 +33,7 @@ L97 def walk
 
 ## facts
 language python
-def variable __all__ @14:1-14:39 name@14:1-14:8 type=list sig="__all__ = [\"Shape\", \"Square\", \"total\"]"
+def variable __all__ @14:1-14:39 name@14:1-14:8 type=held:.__all__;list sig="__all__ = [\"Shape\", \"Square\", \"total\"]"
 def constant LIMIT @16:1-16:10 name@16:1-16:6 sig="LIMIT = 8"
 def constant DEFAULT_NAME @17:1-17:28 name@17:1-17:13 sig="DEFAULT_NAME: str = \"shape\""
 def constant T @19:1-19:17 name@19:1-19:2 sig="T = TypeVar(\"T\")"
@@ -48,7 +48,7 @@ def class Square @30:1-63:43 name@30:7-30:13 sig="class Square:" doc="\"\"\"A sq
   def field Square.tags @35:5-35:50 name@35:5-35:9 type=list sig="tags: list[str] = field(default_factory=list)"
   def field Square.count @36:5-36:14 name@36:5-36:10 sig="count = 0"
   def class Square.Meta @38:5-39:28 name@38:11-38:15 sig="class Meta:"
-    def field Square.Meta.ordering @39:9-39:28 name@39:9-39:17 type=list sig="ordering = [\"side\"]"
+    def field Square.Meta.ordering @39:9-39:28 name@39:9-39:17 type=held:Meta.ordering;list sig="ordering = [\"side\"]"
   def method Square.__post_init__ @41:5-43:43 name@41:9-41:22 sig="def __post_init__(self) -> None:"
   def method Square.area @46:5-47:28 name@46:9-46:13 sig="def area(self) -> float:"
   def method Square.area#1 @50:5-51:36 name@50:9-50:13 sig="def area(self, value: float) -> None:"

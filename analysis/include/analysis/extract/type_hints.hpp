@@ -61,8 +61,30 @@ inline constexpr std::string_view kLocalType = "local:";
 /// `file:struct:node`. With neither mark it is what the name means where it stands.
 inline constexpr std::string_view kFileType = "file:";
 
+/// In front of a type that rests on members no declaration types, which any code that has
+/// the object may write: `held:Box.api,.client;Second`. Each is a class and its member; the
+/// class is `?` where it has no name to tell, and empty for a member of a module, a table or
+/// an object of no class.
+inline constexpr std::string_view kHeld = "held:";
+
+struct Held {
+    std::string_view members;
+    std::string_view type;
+};
+
+/// A hint and the members it rests on; none for most.
+constexpr Held held(std::string_view hint) noexcept {
+    if (!hint.starts_with(kHeld)) {
+        return {.members = {}, .type = hint};
+    }
+    hint.remove_prefix(kHeld.size());
+    const auto end = hint.find(';');
+    return {.members = hint.substr(0, end), .type = hint.substr(end + 1)}; // npos + 1 is 0
+}
+
 /// The name in a hint, whatever stands in front of it.
 constexpr std::string_view untagged(std::string_view hint) noexcept {
+    hint = held(hint).type;
     for (const auto mark : {kFileType, kLocalType, kTag}) {
         hint.remove_prefix(hint.starts_with(mark) ? mark.size() : 0);
     }

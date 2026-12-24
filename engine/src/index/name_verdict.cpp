@@ -284,7 +284,7 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     if (scope.others != 0 && scope.others >= scope.ways) {
         return NameVerdict::explained;
     }
-    if (excludes(receiver_type(ref), subject)) {
+    if (excludes(proven_type(subject, ref), subject)) {
         return NameVerdict::explained;
     }
     return std::nullopt;
@@ -413,7 +413,7 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (import || (certain && reach(subject, refs.enclosing[*ref]).ways <= 1)) {
             return SiteMeaning::listed;
         }
-        if (const auto type = receiver_type(*ref); !type.empty() && subject.member) {
+        if (const auto type = proven_type(subject, *ref); !type.empty() && subject.member) {
             return last_part(type) == subject.owner ? SiteMeaning::subject
                    : excludes(type, subject)        ? SiteMeaning::other
                                                     : SiteMeaning::open;

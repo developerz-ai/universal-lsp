@@ -100,7 +100,9 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .cpp_names = cpp_name_set(ws.strings, record),
             .include_signature =
                 includes_headers(record) ? include_signature(ws.strings, record, ws.files) : 0,
-            .project_usings = project_usings(facts)};
+            .project_usings = project_usings(facts),
+            .member_writes = record.member_writes,
+            .class_bases = record.class_bases};
 }
 
 void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty) {
@@ -119,6 +121,17 @@ void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId
     }
     if (const auto last = ws.strings.find(whole.substr(dot + 1))) {
         ws.reverse.dependents_of_name(*last, dirty);
+    }
+}
+
+void dependents_of_members(const Workspace& ws, std::span<const MemberWrite> writes,
+                           std::span<const ClassBase> bases, FlatSet<FileId>& dirty) {
+    for (const auto& w : writes) {
+        ws.reverse.dependents_of_name(w.member, dirty);
+    }
+    for (const auto& b : bases) {
+        ws.reverse.dependents_of_name(b.klass, dirty);
+        ws.reverse.dependents_of_name(b.base, dirty);
     }
 }
 
@@ -225,6 +238,8 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
         dirty_readers(std::get<0>(base));
         dirty_readers(std::get<1>(base));
     }
+    dependents_of_members(ws, changed(before.member_writes, after.member_writes),
+                          changed(before.class_bases, after.class_bases), dirty);
     // A keyword label consulted its own text: it binds again when the
     // parameter it names appears, disappears, moves or changes eligibility.
     for (const auto& parameter : changed(before.parameters, after.parameters)) {

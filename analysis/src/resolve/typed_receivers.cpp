@@ -224,10 +224,10 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
     }
     const auto& facts = rec(target.file).surface();
     // A class called (`Store()`, Python) makes an instance of itself.
-    const auto type = extract::owns_members(facts.defs.kind[target.def])
-                          ? facts.str(facts.defs.name[target.def])
-                          : facts.str(facts.defs.type[target.def]);
-    if (type.empty()) {
+    const auto [members, type] = extract::held(extract::owns_members(facts.defs.kind[target.def])
+                                                   ? facts.str(facts.defs.name[target.def])
+                                                   : facts.str(facts.defs.type[target.def]));
+    if (type.empty() || written_elsewhere(ws_, target.file, members, consulted_)) {
         return std::nullopt;
     }
     // A C unit is one file scope: what a header calls `struct S` is what this file does.

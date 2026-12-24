@@ -1,0 +1,98 @@
+// Who writes a member that no declaration types. `self.api = Api()` says what `self.api` is
+// for as long as no other code gives the object another one, and any file may
+// (`box.api = Fake()`). A type that rests on such members comes with their names
+// (extract::kHeld); this says whether another file, or another class, may write one.
+#ifndef ULSP_ANALYSIS_SRC_RESOLVE_MEMBER_WRITES_HPP
+#define ULSP_ANALYSIS_SRC_RESOLVE_MEMBER_WRITES_HPP
+
+#include "analysis/extract/file_facts.hpp"
+#include "analysis/resolve/types.hpp"
+#include "analysis/support/strings.hpp"
+
+#include <compare>
+#include <limits>
+#include <map>
+#include <span>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+
+struct FileRecord;
+struct Workspace;
+
+/// `api` of `x.api = ...`, and the class whose instance `x` is, by its own name.
+struct MemberWrite {
+    /// The file does not tell what the object is.
+    static constexpr Sid any = std::numeric_limits<Sid>::max();
+
+    Sid member = 0;
+    Sid on = any;
+
+    friend auto operator<=>(const MemberWrite&, const MemberWrite&) = default;
+};
+
+/// `class Sub(Base)`, both by their own names, whatever an import calls them.
+struct ClassBase {
+    Sid klass = 0;
+    Sid base = 0;
+
+    friend auto operator<=>(const ClassBase&, const ClassBase&) = default;
+};
+
+/// Row `r` of the references writes a member by its name. Kept in a surface.
+bool writes_member(const extract::FileFacts& facts, std::uint32_t r);
+
+/// The language the file's code writes members in, interned: a page's script is JavaScript.
+Sid speech_of(StringPool& strings, const FileRecord& record);
+
+/// Both sorted, each once; empty for a language whose types declare their members.
+std::vector<MemberWrite> member_writes(StringPool& strings, const FileRecord& record);
+std::vector<ClassBase> class_bases(StringPool& strings, const FileRecord& record);
+
+class MemberWrites {
+public:
+    struct Writer {
+        FileId file = 0;
+        Sid family = 0;
+        Sid on = MemberWrite::any;
+    };
+
+    struct Kin {
+        FileId file = 0;
+        Sid name = 0;
+    };
+
+    void add(FileId file, const FileRecord& record);
+    void remove(FileId file, const FileRecord& record);
+
+    std::span<const Writer> writers(Sid member) const;
+    /// What is written as a base of the classes called `klass`, and under those called `base`.
+    std::span<const Kin> bases(Sid klass) const;
+    std::span<const Kin> heirs(Sid base) const;
+
+private:
+    FlatMap<Sid, std::vector<Writer>> writers_;
+    FlatMap<Sid, std::vector<Kin>> bases_;
+    FlatMap<Sid, std::vector<Kin>> heirs_;
+};
+
+/// Per file and member asked about, for one batch: the answer and the names it depends on.
+struct WrittenAnswer {
+    bool written = false;
+    std::vector<Sid> asked;
+};
+
+using WrittenAnswers = std::map<std::pair<FileId, std::string>, WrittenAnswer, std::less<>>;
+
+/// Whether code that the types of `home` were not compared with may write one of `members`
+/// (extract::Held::members, of a type in `home`): a type that rests on it is not proven.
+/// `consulted` gains every name the answer depends on.
+bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,
+                       FlatSet<Sid>& consulted);
+
+} // namespace ulsp::analysis::resolve
+
+#endif // ULSP_ANALYSIS_SRC_RESOLVE_MEMBER_WRITES_HPP

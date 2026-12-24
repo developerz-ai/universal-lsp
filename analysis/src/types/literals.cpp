@@ -119,6 +119,7 @@ TermId Generator::record(TSNode n, const NodeRule& r, int depth) {
             labels.push_back(store_.intern(text(c)));
             auto* b = lookup(text(c));
             types.push_back(b == nullptr ? store_.unknown() : b->type);
+            hand_on(types.back());
         } else {
             (void)expr(c, depth + 1); // a spread or a method: the shape is not all known
             closed = false;

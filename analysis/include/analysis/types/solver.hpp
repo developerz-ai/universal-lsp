@@ -253,17 +253,17 @@ public:
 
     const std::vector<Constraint>& log() const noexcept { return log_; }
 
+    std::span<const TermId> call_args() const noexcept { return call_args_; }
+
     const std::vector<TypeError>& errors() const noexcept { return errors_; }
 
     /// The constraints still waiting after solve(), in log order: a member
     /// read whose member no class gave, a call whose callee has no shape.
     std::vector<std::uint32_t> undecided() const;
 
-    /// The class declaring `member` for a `klass` receiver (its bases
-    /// searched; statics are not inherited), or kNoId.
+    /// The class declaring `member` for `klass`: itself or a base, never for statics; or kNoId.
     Sym member_owner(Sym klass, Sym member, bool statics);
 
-    /// `t` resolved, with null-like members dropped from a union.
     /// The members of a union that are null-like, or that are not.
     struct Parts {
         std::vector<TermId> null_like;

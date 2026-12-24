@@ -87,6 +87,25 @@ TEST_F(EngineMcpWriteGuard, RenameRefusesOnACandidateReference) {
     EXPECT_TRUE(has(allowed, "+    return store.fetch(\"k\")")) << allowed.text;
 }
 
+// Another file puts something else into the field, so whose `latch` it calls is not told.
+TEST_F(EngineMcpWriteGuard, RenameRefusesOnAFieldThatAnotherFileWrites) {
+    const std::string boxes = "class Gate:\n    def latch(self):\n        return 1\n\n\n"
+                              "class Box:\n    def __init__(self):\n        self.gate = Gate()\n\n"
+                              "    def use(self):\n        self.gate.latch()\n";
+    spit(repo() / "pkg/boxes.py", boxes);
+    call("settle", "{}");
+    const auto proven = call("rename", R"({"handle":"Gate.latch","new_name":"bolt"})");
+    EXPECT_TRUE(has(proven, "+        self.gate.bolt()")) << proven.text;
+    EXPECT_FALSE(has(proven, "apply is refused")) << proven.text;
+
+    spit(repo() / "pkg/fakes.py", "def fake(box, gate):\n    box.gate = gate\n");
+    call("settle", "{}");
+    const auto r = call("rename", R"({"handle":"Gate.latch","new_name":"bolt","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_TRUE(has(r, "- pkg/boxes.py:11  self.gate.latch()")) << r.text;
+    EXPECT_EQ(slurp(repo() / "pkg/boxes.py"), boxes);
+}
+
 TEST_F(EngineMcpWriteGuard, ADeleteRefusesWhileTheNameIsUsed) {
     const std::string before = slurp(repo() / "pkg/store.py");
     const auto preview = call("edit_symbol", R"({"handle":"open_store","op":"delete"})");

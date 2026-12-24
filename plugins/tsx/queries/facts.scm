@@ -447,6 +447,13 @@
 (augmented_assignment_expression
   left: (member_expression
     property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+; `[box.total] = all`, `({ sum: box.total } = all)`, `for (box.total of all)`.
+(array_pattern (member_expression
+  property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+(pair_pattern value: (member_expression
+  property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+(for_in_statement left: (member_expression
+  property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
 
 ; TypeScript only (plugins/typescript, plugins/tsx).
 ; `import data = require("./data.json")`.

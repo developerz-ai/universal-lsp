@@ -125,6 +125,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     self_.push_back(is_static ? store_.statics(klass) : self);
     if (r->role == Role::field) {
         const auto s = slot(solver_, klass, member, is_static);
+        solver_.doubts().open_member(s, klass, member);
         // TypeScript `title?: string`: an object may have none, read as undefined.
         member_value(s, field(m, r->annotation), field(m, r->value), depth, optional(m, *r),
                      documented(m, "type", depth));
@@ -372,8 +373,9 @@ void Generator::class_binding(TSNode m, const NodeRule& r, Sym klass, int depth)
         visit(m, depth);
         return;
     }
-    const auto s =
-        field_slot(solver_, klass, property_symbol(text(target)), modified(m, r.modifier));
+    const auto member = property_symbol(text(target));
+    const auto s = field_slot(solver_, klass, member, modified(m, r.modifier));
+    solver_.doubts().open_member(s, klass, member);
     const auto value = field(m, r.value);
     with_header(value, [&] { member_value(s, field(m, r.annotation), value, depth); });
     site(target, SiteKind::name, s);

@@ -28,6 +28,8 @@ struct FileSurface {
     std::uint64_t include_signature = 0;
     /// The specs of its project-wide imports (C# `global using`), sorted.
     std::vector<std::string_view> project_usings;
+    std::vector<MemberWrite> member_writes;
+    std::vector<ClassBase> class_bases;
 };
 
 FileSurface surface_of(Workspace& ws, const FileRecord& record);
@@ -50,6 +52,11 @@ void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
 /// Whoever asked by a name `entry` answers to: its own, the whole one, and for a
 /// namespace declared as `A.B` its last part.
 void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty);
+
+/// Whoever asked who may write one of these members, or what is above and below one of
+/// these classes (written_elsewhere).
+void dependents_of_members(const Workspace& ws, std::span<const MemberWrite> writes,
+                           std::span<const ClassBase> bases, FlatSet<FileId>& dirty);
 
 /// Whoever asked whether a namespace `facts` names in a C# `global using` is in
 /// scope (csharp_in_scope): those answers change when the file goes.

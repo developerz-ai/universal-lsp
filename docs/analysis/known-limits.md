@@ -274,20 +274,27 @@ What a request about one place leaves out. Each answers less, never something wr
 
 Each of these breaks the program, and nothing in the answer says so.
 
-- **C and C++: a local in the body of a macro**: `#define FAIL ret = -1; goto out;` in a function
-  with an `int ret`. The compiler says so. A name that is the whole body does stop the rename.
-- **A label in a table that is handed on**: `opts = { price: 3 }; total(**opts)` in Ruby and
-  Python. No call names the parameter there.
-- **A class made through a value** in a file that never names it: `kind.new(size: 1)`.
+- **C and C++: a macro of a header outside the workspace** whose text names a local of the function
+  that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
+- **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
+  parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
 
 ## Types of a value
 
-A value nothing types has no type, whatever its name is given later (`types/doubts.hpp`). Still a
-certain edge, and wrong, each pinned in `types/doubts_test.cpp` (`StillCertain`), in Python:
+A value nothing types has no type, whatever its name is given later (`types/doubts.hpp`). In Python,
+JavaScript, Lua and Ruby a member that nothing declares has a type for certain only while no other
+file, and no class that may share an object with its own, writes one of that name
+(`resolve/member_writes.hpp`). A list's element has one only while the list is just read by index.
+Then:
 
-- **A name taken by a `match` or an import in the function**: `case api:`, `from lib import api`.
-- **A list that is added to later**: `xs = [Second()]; xs.append(api); xs[0].run()`.
-- **A field another file writes**: `box.api = First()` beside `self.api = Second()`.
+- **More is uncertain than has to be.** A `None` or a test's fake written into `box.api` makes every
+  `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again.
+- **A write that names no member** is not seen, and the edge stays certain: `setattr(box, name, x)`,
+  `box.__dict__`, `mock.patch.object`, `Object.assign(box, all)`, `instance_variable_set`.
+- **A class whose base is a value** (`class Low(make_base())`, a base imported and then given another
+  name by an assignment) is not known to share an object with the class it extends.
+- **An inline script of a PHP or ERB page** that writes a member is not read for this.
+- **PHP: an argument taken by reference** (`function fill(&$x)`) keeps the type it had before the call.
 
 ## Rust
 

@@ -44,6 +44,19 @@ const std::vector<Refusal>& refusals() {
          "class R10 {\n  int red;\n  R10 f(int n) {\n    final int |red = 1;\n"
          "    switch (n) { case red: return this; }\n    return null;\n  }\n}\n",
          "blue", "R10.java:5"},
+        // The text of a macro names a variable of the function that uses it.
+        {"CMacroOfTheFile", "src/m1.c", "c",
+         "#define CHECK_M1(x) if (!(x)) { ret = -1; goto out; }\n\nint f(int n)\n{\n"
+         "  int |ret = 0;\n  CHECK_M1(n);\nout:\n  return ret;\n}\n",
+         "rc", "m1.c:1"},
+        {"CMacroOfAHeader", "src/m2.c", "c",
+         "#include \"m2.h\"\n\nint f(int n)\n{\n  int |ret = 0;\n  CHECK_M2(n);\nout:\n"
+         "  return ret;\n}\n",
+         "rc", "m2.h:1"},
+        {"CMacroUsedByAMacro", "src/m3.cpp", "cpp",
+         "#define FAIL_M3 ret = -1\n#define CHECK_M3(x) if (!(x)) { FAIL_M3; }\n"
+         "int f(int n) {\n  int |ret = 0;\n  CHECK_M3(n);\n  return ret;\n}\n",
+         "rc", "m3.cpp:1"},
         {"RustLet", "src/r8.rs", "rust", "fn f(|a: u32) -> u32 { let b = 1; a + b }\n", "b",
          "already means"},
     };
@@ -62,6 +75,7 @@ protected:
              "import { lone } from \"./lone\";\n"
              "export function both(o: any) { return lone + o.lone; }\n");
         spit(repo() / "src/Point.java", saved(kRecord));
+        spit(repo() / "src/m2.h", "#define CHECK_M2(x) if (!(x)) { ret = -1; goto out; }\n");
         LspNavigation::SetUp();
     }
 
@@ -157,6 +171,18 @@ TEST_F(LspLocalRename, AJavaRecordComponentTakesItsAccessorWithIt) {
     ASSERT_EQ(reply.error(), 0) << reply.message();
     EXPECT_EQ(reply.result().require("changes").require(uri("src/Point.java")).elements().size(),
               3U)
+        << dump(reply);
+}
+
+// Its parameter, a member, and a macro that the function does not use: none is the variable.
+TEST_F(LspLocalRename, AMacroThatMeansSomethingElseIsNoUse) {
+    const auto reply = rename("src/m4.c", "c",
+                              "#define LEN_M4(len) ((len)->size)\n#define SIZE_M4(v) ((v)->len)\n"
+                              "#define FAR_M4 len = 1\n\nint f(struct v *v)\n{\n"
+                              "  int |len = SIZE_M4(v);\n  return len + LEN_M4(v);\n}\n",
+                              "n");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(reply.result().require("changes").require(uri("src/m4.c")).elements().size(), 2U)
         << dump(reply);
 }
 

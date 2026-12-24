@@ -272,6 +272,10 @@ void Generator::visit(TSNode n, int depth) {
         return;
     }
     const auto* r = rule(n);
+    if (rules_.style == Style::python && (r == nullptr || r->role == Role::declares) &&
+        rebinds(n, depth)) {
+        return;
+    }
     if (r == nullptr) {
         children(n, depth);
         return;

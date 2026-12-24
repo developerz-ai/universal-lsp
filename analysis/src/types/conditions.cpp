@@ -121,6 +121,18 @@ bool Generator::preprocessed(TSNode n, const NodeRule& r, int depth) {
     return true;
 }
 
+TermId Generator::element_of(TermId subject, TSNode n) {
+    const auto out = store_.fresh_var(solver_.level());
+    solver_.add({.kind = ConstraintKind::element,
+                 .a = subject,
+                 .b = out,
+                 .member = 0,
+                 .first = 0,
+                 .count = 0,
+                 .why = why(n, "index")});
+    return out;
+}
+
 TSNode Generator::element_name(TSNode target) {
     const auto is_name = [&](TSNode n) {
         const auto* r = rule(n);
@@ -153,7 +165,11 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
     // `for _, item := range items`: what the names are given one of; not `for (key in object)`.
     const bool each = r.operators.empty() ||
                       std::ranges::find(r.operators, text(field(n, r.field))) != r.operators.end();
-    const auto whole = each && !r.assign ? field(n, r.object) : TSNode{};
+    const auto whole = each ? field(n, r.object) : TSNode{};
+    // `for (api of all)`, `for (var api of all)`: the `api` there is.
+    const auto word = field(n, r.modifier);
+    const bool written =
+        r.assign || (!r.modifier.empty() && (ts_node_is_null(word) || text(word) == "var"));
     // `if let a = x, let b = y` (Swift): the field may hold more names.
     const auto more = fields(n, r.name);
     const auto listed = [&](TSNode c) {
@@ -170,11 +186,12 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
     if (!ts_node_is_null(value)) {
         visit(value, depth + 1);
     }
-    const auto element = ts_node_is_null(whole) ? kNoId : element_of(expr(whole, depth + 1), n);
+    const auto element =
+        ts_node_is_null(whole) ? kNoId : element_of(read_list(whole, depth + 1), n);
     // With `body`, the names are in force there only, in a scope of its own;
     // whatever else the node holds is read outside it. An empty body may be no
     // node at all (Kotlin `catch (e: E) { }`): the names still end here.
-    const bool scoped = !r.body.empty();
+    const bool scoped = !r.body.empty() && !written;
     if (scoped) {
         for (const auto c : named(n)) {
             if (!part(c) && !listed(c) && !ts_node_eq(c, body)) {
@@ -183,13 +200,18 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
         }
         push_scope({});
     }
-    if (r.assign) {
+    if (written) {
         // `for x in all`, `rescue => e`: names of the scope around, written to.
         if (ts_node_is_null(target)) {
             overwrite_unknown(n, depth);
             return;
         }
-        overwrite_unknown(target, depth);
+        if (const auto name = element == kNoId ? TSNode{} : element_name(target);
+            ts_node_is_null(name)) {
+            overwrite_unknown(target, depth);
+        } else {
+            overwrite_with(name, element, !ts_node_is_null(word), depth);
+        }
         for (const auto c : named(n)) {
             if (!part(c)) {
                 visit(c, depth + 1);
@@ -207,7 +229,10 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
         given = element == kNoId ? TSNode{} : element_name(target);
         if (!ts_node_is_null(given)) {
             declare(text(given),
-                    {.type = element, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
+                    {.type = element,
+                     .annotated = !holds_anything(), // `for (let x of xs) { x = other; }`
+                     .scheme = std::nullopt,
+                     .arity = kNoId});
             site(given, SiteKind::name, element);
         }
     }

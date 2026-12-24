@@ -97,6 +97,99 @@ const std::vector<Program> doubtful{
     {"JavaScriptDefault", "a.js", "export function use(api = new Second()) { api.run(); }\n"},
     {"JavaScriptClosure", "a.js",
      "export function use(api) { const go = () => api.run(); api = new Second(); go(); }\n"},
+    // A name that is given something else by no assignment.
+    {"PythonMatchCapture", "a.py",
+     "def use(x):\n    api = Second()\n    match x:\n        case api:\n            pass\n"
+     "    api.run()\n"},
+    {"PythonMatchInAClassPattern", "a.py",
+     "def use(x):\n    api = Second()\n    match x:\n        case First(kind=api):\n"
+     "            pass\n    api.run()\n"},
+    {"PythonMatchAs", "a.py",
+     "def use(x):\n    api = Second()\n    match x:\n        case First() as api:\n"
+     "            pass\n    api.run()\n"},
+    {"PythonMatchRest", "a.py",
+     "def use(x):\n    api = Second()\n    match x:\n        case [1, *api]:\n"
+     "            pass\n    api.run()\n"},
+    {"PythonImportInAFunction", "a.py",
+     "def use():\n    api = Second()\n    from lib import api\n    api.run()\n"},
+    {"PythonImportThatHidesTheFilesOwn", "a.py",
+     "api = Second()\n\n\ndef use():\n    from lib import api\n    api.run()\n"},
+    {"PythonImportOrElse", "a.py",
+     "try:\n    from lib import api\nexcept ImportError:\n    api = Second()\n\n\n"
+     "def use():\n    api.run()\n"},
+    {"PythonStarImport", "a.py",
+     "def use():\n    api.run()\n\n\napi = Second()\nfrom lib import *\napi.run()\n"},
+    {"PythonLoopVariable", "a.py",
+     "def use(xs):\n    api = Second()\n    while xs:\n        api.run()\n"
+     "        for api in xs:\n            pass\n"},
+    {"PythonWithTarget", "a.py",
+     "def use(xs):\n    api = Second()\n    while xs:\n        api.run()\n"
+     "        with xs as api:\n            pass\n"},
+    {"PythonTupleOfAGlobal", "a.py",
+     "api = Second()\n\n\ndef put():\n    global api\n    api, n = make(), 1\n\n\n"
+     "def use():\n    api.run()\n"},
+    {"PythonGlobalWrittenAbove", "a.py",
+     "def put():\n    global api\n    api = make()\n\n\napi = Second()\n\n\n"
+     "def use():\n    api.run()\n"},
+    {"PythonCompoundAssignment", "a.py",
+     "def use(x):\n    api = Second()\n    api += x\n    api.run()\n"},
+    {"PythonTupleOfAField", "a.py",
+     "class Box:\n    def __init__(self):\n        self.api = Second()\n\n"
+     "    def put(self):\n        self.api, n = make(), 1\n\n"
+     "    def use(self):\n        self.api.run()\n"},
+    {"PythonFieldOfAnObjectNothingTypes", "a.py",
+     "class Box:\n    def __init__(self):\n        self.api = Second()\n\n"
+     "    def use(self):\n        self.api.run()\n\n\ndef put(box):\n    box.api = First()\n"},
+    {"JavaScriptOrAssignment", "a.js",
+     "export function use() { let api = new Second(); api ||= make(); api.run(); }\n"},
+    {"JavaScriptFieldOrAssignment", "a.js",
+     "class Box {\n  constructor() { this.api = new Second(); }\n"
+     "  put() { this.api ?\?= make(); }\n  use() { this.api.run(); }\n}\n"},
+    {"JavaScriptDestructuring", "a.js",
+     "export function use(xs) {\n  let api = new Second();\n"
+     "  while (xs) { api.run(); [api] = xs; }\n}\n"},
+    {"JavaScriptLoopOverAnOuterName", "a.js",
+     "export function use(xs) {\n  let api = new Second();\n"
+     "  while (xs) { api.run(); for (api of xs) {} }\n}\n"},
+    {"JavaScriptFunctionAboveTheName", "a.js",
+     "function put() { api = make(); }\nlet api = new Second();\n"
+     "export function use() { api.run(); }\n"},
+    {"LuaSecondValue", "a.lua",
+     "local function use()\n  local api = Second.new()\n  err, api = make()\n  api:run()\nend\n"},
+    {"LuaSecondValueOfALocal", "a.lua",
+     "local function use()\n  local err, api = make()\n  api:run()\n  api = Second.new()\nend\n"},
+    {"PythonLoopNameAssignedInTheLoop", "a.py",
+     "def use(xs: list[Second]):\n    for api in xs:\n        api = make(api)\n"
+     "        api.run()\n"},
+    {"PythonLoopNameOfAnotherType", "a.py",
+     "def use(xs: list[First]):\n    api = Second()\n    while xs:\n        api.run()\n"
+     "        for api in xs:\n            pass\n"},
+    {"JavaScriptLoopNameAssignedInTheLoop", "a.js",
+     "export function use() {\n  for (let api of [new Second()]) { api = make(api); api.run(); }\n"
+     "}\n"},
+    {"JavaScriptLoopOverAVar", "a.js",
+     "export function use(xs) {\n  var api = new Second();\n"
+     "  while (xs) { api.run(); for (var api of xs) {} }\n}\n"},
+    // A list that others have holds anything.
+    {"PythonListAppendedTo", "a.py",
+     "def use(api):\n    xs = [Second()]\n    xs.append(api)\n    xs[0].run()\n"},
+    {"PythonListAppendedToAndLoopedOver", "a.py",
+     "def use(x):\n    xs = [Second()]\n    xs.append(x)\n    for api in xs:\n        api.run()\n"},
+    {"PythonListHandedOn", "a.py",
+     "def fill(xs):\n    xs.append(First())\n\n\ndef use():\n    xs = [Second()]\n    fill(xs)\n"
+     "    xs[0].run()\n"},
+    {"PythonListByAnotherName", "a.py",
+     "def use(api):\n    xs = [Second()]\n    ys = xs\n    ys.append(api)\n    xs[0].run()\n"},
+    {"PythonListWrittenByIndex", "a.py",
+     "def use(api):\n    xs = [Second()]\n    xs[0] = api\n    xs[0].run()\n"},
+    {"PythonListOfTheFile", "a.py", "xs = [Second()]\n\n\ndef use():\n    xs[0].run()\n"},
+    {"PythonListOfAField", "a.py",
+     "class Box:\n    def __init__(self):\n        self.all = [Second()]\n\n"
+     "    def use(self):\n        self.all[0].run()\n"},
+    {"JavaScriptListPushedTo", "a.js",
+     "export function use(x) { const xs = [new Second()]; xs.push(x); xs[0].run(); }\n"},
+    {"JavaScriptListExported", "a.js",
+     "export const xs = [new Second()];\nexport function use() { xs[0].run(); }\n"},
     {"SwiftElement", "a.swift",
      "func use() {\n  var api = far[1]\n  api.run()\n  api = Second()\n}\n"},
 };
@@ -142,6 +235,42 @@ const std::vector<Proof> proven{
      "class Box:\n    api: Second\n\n    def __init__(self, api):\n        self.api = api\n\n"
      "    def use(self):\n        self.api.run()\n",
      "Box.use"},
+    // Not the same name, or not a name at all.
+    {"PythonMatchOnAMember", "a.py",
+     "def use(x):\n    api = Second()\n    match x:\n        case api.kind:\n            pass\n"
+     "        case First(api=1):\n            pass\n    api.run()\n",
+     "use"},
+    {"PythonImportOfAnotherName", "a.py",
+     "def use():\n    api = Second()\n    from lib import api as other\n    api.run()\n", "use"},
+    {"PythonComprehensionVariable", "a.py",
+     "def use(xs):\n    api = Second()\n    all = [api for api in xs]\n    api.run()\n", "use"},
+    {"PythonAnotherFunctionsLoop", "a.py",
+     "api = Second()\n\n\ndef other(xs):\n    for api in xs:\n        pass\n\n\n"
+     "def use():\n    api.run()\n",
+     "use"},
+    {"PythonFieldOfTheSameClassElsewhere", "a.py",
+     "class Box:\n    def __init__(self):\n        self.api = Second()\n\n"
+     "    def use(self):\n        self.api.run()\n\n\ndef put(box):\n    box.api = Second()\n",
+     "Box.use"},
+    {"PythonListOnlyRead", "a.py", "def use():\n    xs = [Second()]\n    xs[0].run()\n", "use"},
+    {"PythonListOfADeclaredType", "a.py",
+     "def use(xs: list[Second], x):\n    xs.append(x)\n    xs[0].run()\n", "use"},
+    {"JavaScriptLoopWithItsOwnName", "a.js",
+     "export function use(xs) {\n  const api = new Second();\n"
+     "  while (xs) { api.run(); for (const api of xs) {} }\n}\n",
+     "use"},
+    {"JavaScriptAfterALoopWithItsOwnName", "a.js",
+     "export function use(xs) {\n  const api = new Second();\n"
+     "  for (const api of xs) {}\n  api.run();\n}\n",
+     "use"},
+    {"PythonLoopOverAList", "a.py",
+     "def use():\n    xs = [Second()]\n    for api in xs:\n        api.run()\n", "use"},
+    {"JavaScriptLoopOverAList", "a.js",
+     "export function use() {\n  const xs = [new Second()];\n"
+     "  for (const api of xs) { api.run(); }\n}\n",
+     "use"},
+    {"JavaScriptListOnlyRead", "a.js",
+     "export function use() { const xs = [new Second()]; xs[0].run(); }\n", "use"},
     // TypeScript gives a parameter the type of its default, and checks what is written to it.
     {"TypeScriptDefault", "a.ts", "export function use(api = new Second()) { api.run(); }\n",
      "use"},
@@ -153,31 +282,5 @@ const std::vector<Proof> proven{
 
 INSTANTIATE_TEST_SUITE_P(Cases, Proven, testing::ValuesIn(proven),
                          [](const auto& test) { return test.param.name; });
-
-// Known bad (docs/analysis/known-limits.md): the name may hold anything by the time of the
-// call, and the edge says that it is a `Second`.
-TEST(StillCertain, WhatAMatchAnImportOrAListGives) {
-    for (const std::string body :
-         {"def use(x):\n    api = Second()\n    match x:\n        case api:\n            pass\n"
-          "    api.run()\n",
-          "def use():\n    api = Second()\n    from lib import api\n    api.run()\n",
-          "def use(api):\n    xs = [Second()]\n    xs.append(api)\n    xs[0].run()\n"}) {
-        const auto found = edges({"", "a.py", body});
-        EXPECT_NE(found.find("a.py:use -calls[resolved]-> a.py:Second.run"), std::string::npos)
-            << body << found;
-    }
-}
-
-TEST(StillCertain, AFieldThatAnotherFileWrites) {
-    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
-    test::load(g, {{"a.py", classes("a.py") + "class Box:\n    def __init__(self):\n"
-                                              "        self.api = Second()\n\n"
-                                              "    def use(self):\n        self.api.run()\n"},
-                   {"b.py", "from a import Box, First\n\nbox = Box()\nbox.api = First()\n"
-                            "box.use()\n"}});
-    const auto found = test::reference_edges(g);
-    EXPECT_NE(found.find("a.py:Box.use -calls[resolved]-> a.py:Second.run"), std::string::npos)
-        << found;
-}
 
 } // namespace

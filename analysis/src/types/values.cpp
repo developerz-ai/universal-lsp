@@ -279,46 +279,4 @@ void Generator::close_slots() {
     }
 }
 
-void Generator::overwrite_unknown(TSNode pattern, int depth) {
-    if (too_deep(depth) || cancelled()) {
-        incomplete_ = true;
-        return;
-    }
-    const auto* r = rule(pattern);
-    if (r != nullptr && r->role == Role::identifier) {
-        if (r->constant) {
-            return; // `in String => name` matches String, and binds `name`
-        }
-        if (auto* existing = lookup(text(pattern)); existing != nullptr) {
-            write(existing->type, store_.unknown(), pattern, "assignment");
-        } else {
-            declare_unknown(pattern);
-        }
-        return;
-    }
-    if (r != nullptr && r->role == Role::member) {
-        bind_target(pattern, store_.unknown(), kNoId, false, false, depth + 1);
-        return;
-    }
-    if (r != nullptr && r->role == Role::call) {
-        visit(pattern, depth + 1);
-        return;
-    }
-    if (r != nullptr && !r->value.empty() && ts_node_is_null(field(pattern, r->value))) {
-        const auto key = field(pattern, r->name); // `in {store:}` binds `store`
-        if (auto* existing = lookup(text(key)); existing != nullptr) {
-            write(existing->type, store_.unknown(), key, "assignment");
-        } else if (!ts_node_is_null(key)) {
-            declare(text(key), {.type = store_.unknown(),
-                                .annotated = false,
-                                .scheme = std::nullopt,
-                                .arity = kNoId});
-        }
-        return;
-    }
-    for (const auto c : named(pattern)) {
-        overwrite_unknown(c, depth + 1);
-    }
-}
-
 } // namespace ulsp::analysis::types::detail

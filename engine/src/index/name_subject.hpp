@@ -168,6 +168,8 @@ std::string_view last_part(std::string_view chain);
 std::string_view template_part(std::string_view qualified);
 /// The simple name of what a qualified name is declared in: `A.b.run` -> `b`.
 std::string_view owner_part(std::string_view qualified);
+/// Languages in which a name may be given a value of another type than it was made with.
+bool holds_anything(std::string_view language);
 /// Languages whose compiler refuses a private member's name outside its outermost type.
 bool enforces_private(std::string_view language);
 

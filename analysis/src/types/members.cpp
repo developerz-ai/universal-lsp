@@ -287,6 +287,7 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
         return true; // a member nothing typed: unknown, never a shared variable
     }
     unify(c.b, instantiate_at(found, replace, 0), index);
+    doubts_.told[index] = found; // the copy says nothing of what the member rests on
     return true;
 }
 
@@ -295,6 +296,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     const Term term = store_.term(obj);
     const auto written = [&](TermId to) {
         doubts_.told[index] = to;
+        doubts_.open_member(to, term.kind == TermKind::table ? kNoId : real(term.name), c.member);
         if (c.first != 0) {
             declare_member(to); // Python `self.count: int = 0`
         }

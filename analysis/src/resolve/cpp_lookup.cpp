@@ -106,9 +106,14 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
         const auto& facts = rec(e.ref.file).surface();
         const bool seen = shown(e.ref.file, facts.defs.name_range[e.ref.def].bytes.end, at);
         const int rank = 1 + (seen ? 2 : 0) + (cpp_has_body(facts, e.ref.def) ? 1 : 0);
-        // Between equals the first path, whichever file was read first.
-        if (!best || rank > best_rank ||
-            (rank == best_rank && ws_.files.path(e.ref.file) < ws_.files.path(best->file))) {
+        // Between equals the one in the same namespace of a macro's, then the first path,
+        // whichever file was read first.
+        const auto nearer = [&](SymRef a, SymRef b) {
+            const bool with_a = together(a, at);
+            return with_a != together(b, at) ? with_a
+                                             : ws_.files.path(a.file) < ws_.files.path(b.file);
+        };
+        if (!best || rank > best_rank || (rank == best_rank && nearer(e.ref, *best))) {
             best = e.ref;
             best_rank = rank;
         }

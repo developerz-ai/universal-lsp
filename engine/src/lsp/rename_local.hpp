@@ -20,6 +20,17 @@ struct Edit {
     std::string replacement;
 };
 
+[[noreturn]] void refuse_local(std::string problem, std::string fix);
+
+/// `uri:line` of a place, 1-based.
+std::string line_in(const Places::Text& text, std::uint32_t offset);
+
+/// `places` as a refusal lists them.
+std::string first_ten(const std::vector<std::string>& places);
+
+/// How a label spells the parameter: `total` for PHP's `$total` and Ruby's `:total`.
+std::string_view bare_name(std::string_view name);
+
 /// What a use is written as, and where in it the new name stands.
 struct Written {
     std::string text;

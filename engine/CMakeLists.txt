@@ -374,6 +374,7 @@ add_library(ulsp_index
     src/lsp/references.cpp
     src/lsp/rename.cpp
     src/lsp/rename_local.cpp
+    src/lsp/rename_labels.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
     src/lsp/syntax.cpp

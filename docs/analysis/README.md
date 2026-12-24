@@ -279,7 +279,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   directory named `include`, unless it is vendored or the system has a header of that name; Lua dotted `require` over root, `lua/`, `src/`. A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
-  out-of-line `Foo::m` bodies) → imported names (named, then wildcard) → same
+  out-of-line `Foo::m` bodies) → imported names (named, then wildcard; in Java
+  and Kotlin the package's own names stand before the wildcard's) → same
   module (Go's package directory; the declared package in Java and Kotlin, in the source sets
   the file sees: `src/test` sees `src/main`, `jvmTest` sees `jvmMain` and `commonMain`,
   `resolve/imports_jvm_php.cpp`) → enclosing qualified scopes → what

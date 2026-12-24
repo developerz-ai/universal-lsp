@@ -189,6 +189,9 @@ private:
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
+    // name_prefixes.cpp
+    bool behind_its_package(const NameSubject& subject, std::string_view path) const;
+    bool import_writes(std::string_view name, const NameSubject& subject);
     /// The rows of the import statements that bind `name`; `at`: for code there, which
     /// an import in another function or module does not reach.
     std::vector<std::uint32_t> binding(std::string_view name,

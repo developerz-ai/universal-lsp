@@ -465,6 +465,7 @@ private:
     friend class Overrides;
     friend class Constructors;
     friend class InheritedTypes;
+    friend class PackagePaths;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }

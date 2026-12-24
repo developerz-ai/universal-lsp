@@ -403,6 +403,10 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
             receiver.remove_prefix(1); // a decorator:
                                        // `@module.run`
         }
+        if (const auto cut = receiver.rfind("::");
+            cut != std::string_view::npos && tree.language->id() == "julia") {
+            receiver.remove_prefix(cut + 2); // `x::P1.Base`: `x` is of the type behind it
+        }
         if (accessor.kind == Accessor::Kind::path) {
             return {Kind::path, receiver, false};
         }

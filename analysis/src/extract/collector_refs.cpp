@@ -8,6 +8,7 @@
 #include "engine/core/error.hpp"
 #include "interner.hpp"
 #include "java_switch.hpp"
+#include "jvm_receiver.hpp"
 #include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
 #include "nested_spans.hpp"
@@ -156,21 +157,6 @@ bool implicit_member(TSNode name, std::string_view source) {
         around = parse::parent_of(around);
     }
     return type(around) != "consume_expression";
-}
-
-/// Kotlin's `::helper`: named with nothing before it, a function is what a call of it here is.
-bool bare_reference(TSNode name) {
-    const auto whole = parse::parent_of(name);
-    return !ts_node_is_null(whole) &&
-           std::string_view(ts_node_type(whole)) == "callable_reference" &&
-           std::string_view(ts_node_type(ts_node_child(whole, 0))) == "::";
-}
-
-/// Kotlin's `x::grow` is a member of the value `x`; `Store::grow` is of the class.
-Receiver on_value(Receiver receiver) {
-    const bool lower = !receiver.text.empty() && receiver.text[0] >= 'a' && receiver.text[0] <= 'z';
-    receiver.path = receiver.path && !lower;
-    return receiver;
 }
 
 bool ecmascript(std::string_view language) {
@@ -337,9 +323,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             : wanted ? Receiver{.text = kCaseLabel, .path = false}
             : kotlin && r.context == RefContext::read && bare_reference(r.name) ? Receiver{}
             : stated ? stated_receiver(r.owner, source_, rust, r.context == RefContext::call)
-            : kotlin ? on_value(receiver_before(source_, r.name, syntax))
-                     : receiver_before(source_, r.name,
-                                       r.context == RefContext::type ? type_syntax : syntax);
+            : kotlin || java
+                ? jvm_receiver_before(source_, r.name, syntax, kotlin)
+                : receiver_before(source_, r.name,
+                                  r.context == RefContext::type ? type_syntax : syntax);
         // `N` of Rust's `fn f<const N: usize>()` is read as a value is.
         if ((r.context == RefContext::type || (rust && r.context == RefContext::read)) &&
             receiver.text.empty() && type_parameter(parse::node_text(r.name, source_), r.name)) {

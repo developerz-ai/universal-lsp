@@ -330,6 +330,7 @@ add_library(ulsp_index
     src/index/name_exports.cpp
     src/index/name_pages.cpp
     src/index/name_places.cpp
+    src/index/name_prefixes.cpp
     src/index/name_subject.cpp
     src/index/name_syntax.cpp
     src/index/name_tokens.cpp

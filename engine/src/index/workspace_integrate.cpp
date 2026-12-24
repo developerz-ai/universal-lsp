@@ -29,6 +29,7 @@ void WorkspaceIndex::discard_cache(const std::string& why, bool keep_base) {
     committer_.run([&](Committer& committer) {
         committer = {.live = LiveIndex(root_.string(), options_.registry)};
     });
+    replaced_ += held_.records().size();
     held_ = {};
     reuse_.clear();
     segments_.clear();
@@ -88,6 +89,7 @@ ApplyStats WorkspaceIndex::commit(const std::vector<std::shared_ptr<FileRecord>>
         return committer.live.model();
     });
     held_.commit(std::move(model), upserts, removals);
+    replaced_ += stats.compacted ? held_.records().size() : upserts.size() + removals.size();
     return stats;
 }
 

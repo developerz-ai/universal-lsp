@@ -20,6 +20,11 @@ namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
+/// Files replaced before the pools' threads are woken to give their heaps back: a
+/// millisecond of work for each, against the parse of as many files. What sleeping threads
+/// hold for nobody is then at most what so many files take.
+constexpr std::uint64_t return_memory_after = 64;
+
 HostOptions checked(HostOptions options) {
     if (options.clock == nullptr || options.first_chunk == 0 ||
         options.max_chunk < options.first_chunk) {
@@ -283,6 +288,18 @@ void WorkspaceHost::close_index() {
     // index: the next one may not give the same number to another state.
     min_epoch_ = index.epoch() + (index.dirty() ? 1 : 0);
     loaded_->index.reset();
+    loaded_->returned.reset();
+}
+
+void WorkspaceHost::return_memory() {
+    const std::uint64_t replaced = loaded_->index->replaced();
+    if (loaded_->returned && replaced - *loaded_->returned < return_memory_after) {
+        return;
+    }
+    loaded_->returned = replaced;
+    loaded_->pool->release_free_heaps();
+    loaded_->bulk_pool->release_free_heaps();
+    core::release_thread_heap();
 }
 
 void WorkspaceHost::unload() {
@@ -400,6 +417,7 @@ bool WorkspaceHost::background_step() {
     }
     try {
         follow_lockfile();
+        return_memory();
         auto& index = *loaded_->index;
         doing("reading what changed on disk");
         index.pump_events(0ms);

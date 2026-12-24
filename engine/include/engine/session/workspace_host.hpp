@@ -359,6 +359,10 @@ private:
     /// Drops the index, checkpointed first when this process writes.
     void close_index();
     void unload();
+    /// Has the threads of both pools, and this one, give back the heap that replaced
+    /// versions held, once enough were. Between requests, after `publish_status` let the
+    /// version before go.
+    void return_memory();
     /// Integrates everything pending, or one chunk of it while that is bulk work:
     /// with the caller's slot or the background's, else not at all. Done only when
     /// nothing is pending afterwards. `first` takes in what changed on disk.

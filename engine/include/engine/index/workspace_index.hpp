@@ -264,6 +264,12 @@ public:
 
     const ExtractCounters& counters() const noexcept { return counters_; }
 
+    /// Files whose data was replaced by a commit, or all of them where the whole index was
+    /// laid out anew or encoded for a checkpoint. What is let go then was allocated on
+    /// threads of the pools, which may be asleep since: their allocator holds it until they
+    /// collect (core/heap.hpp).
+    std::uint64_t replaced() const noexcept { return replaced_; }
+
     const std::filesystem::path& root() const noexcept { return root_; }
 
     /// Null before `reconcile`.
@@ -406,6 +412,7 @@ private:
     std::shared_ptr<DecodeHealth> health_ = std::make_shared<DecodeHealth>();
     std::uint64_t discards_ = 0;
     ExtractCounters counters_;
+    std::uint64_t replaced_ = 0;
     /// `prepare_live`, until it finished.
     std::shared_future<void> prepared_;
     std::stop_source stop_preparing_;

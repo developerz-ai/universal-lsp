@@ -237,7 +237,11 @@ else:
 - **Memory goes back.** Unloading a workspace collects the heap its threads left behind
   and has every interactive worker collect its own: what another thread frees of a
   worker's heap stays resident until that worker's allocator runs, and an idle one's
-  never does. Once nothing is loaded, sessions or not, the compiled queries go.
+  never does. A loaded workspace does the same between requests, each time 64 files were
+  replaced (`WorkspaceHost::return_memory`): the bulk pool allocates the facts of a whole
+  index and then sleeps, while saves replace them one by one, and without this a session
+  that touched every file held them all a second time. `engine_daemon_returned_memory_test`
+  counts the bytes. Once nothing is loaded, sessions or not, the compiled queries go.
   Going at rest drops every compiled tree-sitter query
   (`LanguageRegistry::drop_queries`: the next parse compiles them again), then calls
   `mi_collect(true)` (mimalloc, the release allocator) and `malloc_trim(0)` (glibc).

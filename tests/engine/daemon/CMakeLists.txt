@@ -96,6 +96,15 @@ ulsp_add_test(engine_daemon_index_slots_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
+# What a workspace frees goes back whichever thread allocated it, counted by replacing the
+# global allocator and mi_collect (which heap.cpp does not call on Windows).
+if(NOT WIN32)
+    ulsp_add_test(engine_daemon_returned_memory_test
+        SOURCES returned_memory_test.cpp ../perf/heap_owners.cpp
+        LINK    ulsp::daemon
+        LABELS  integration)
+endif()
+
 # A cache whose entries do not decode, in one of two workspaces (docs/engine/cache.md).
 ulsp_add_test(engine_daemon_damaged_cache_test
     SOURCES damaged_cache_test.cpp

@@ -353,6 +353,7 @@ std::uint64_t WorkspaceIndex::end_checkpoint() {
         publish_signed(relaid);
     }
     held_.relaid(std::move(model));
+    replaced_ += held_.records().size(); // what was encoded, and the layout before
     if (usage_) {
         usage_->note_written(options_.clock->wall_now()); // names the root as it is now
     }

@@ -26,8 +26,18 @@ export interface Head extends BranchPull {
   holds: (sha: string) => Promise<boolean>;
 }
 
+export interface DonorRun {
+  id: number;
+  /** The pull request's head it ran for. */
+  sha: string;
+  /** Finished, and every lane it planned passed. */
+  green: boolean;
+}
+
 interface WorkflowRun {
   id: number;
+  status: string;
+  conclusion: string | null;
   head_sha: string;
   head_branch: string | null;
   head_repository: { id: number } | null;
@@ -38,7 +48,7 @@ export async function donorRuns(
   graph: Graph,
   repo: string,
   head: Head,
-): Promise<number[]> {
+): Promise<DonorRun[]> {
   if (!head.protectedBase || !(await onlyEverInto(graph, repo, head))) return [];
   const { workflow_runs: runs } = (await api(
     `repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&per_page=30` +
@@ -52,8 +62,9 @@ export async function donorRuns(
         r.head_repository?.id === head.repository,
     )
     .sort((a, b) => b.id - a.id);
-  const donors: number[] = [];
-  for (const { id, head_sha } of earlier)
-    if (donors.length < MAX_DONORS && (await head.holds(head_sha))) donors.push(id);
+  const donors: DonorRun[] = [];
+  for (const { id, head_sha: sha, status, conclusion } of earlier)
+    if (donors.length < MAX_DONORS && (await head.holds(sha)))
+      donors.push({ id, sha, green: status === 'completed' && conclusion === 'success' });
   return donors;
 }

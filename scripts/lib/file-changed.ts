@@ -113,3 +113,26 @@ export async function fileChangedAt(
   const absolute = isAbsolute(path) ? path : `${process.cwd()}${sep}${path}`;
   return (await walk(absolute)) === undefined ? undefined : latest;
 }
+
+/** Further ahead than this, a change time is another clock's, not this run's own last write. */
+const OWN_WRITE_MS = 1000;
+
+/**
+ * Now, for a run that has just written `path`: once the clock is past that write. A file's time
+ * has fractions of a millisecond and the clock has none, so a run that began in the millisecond
+ * of its own last write took that write for an edit made during it, and clang-tidy then linted
+ * every replayed file again: 829 of them on 2026-12-24, until the job's time was up.
+ */
+export async function startAfter(
+  path: string,
+  clock: () => number = Date.now,
+  changedAt: (path: string) => Promise<number | undefined> = fileChangedAt,
+): Promise<number> {
+  const written = (await changedAt(path)) ?? 0;
+  let now = clock();
+  while (now <= written && written - now < OWN_WRITE_MS) {
+    await Bun.sleep(1);
+    now = clock();
+  }
+  return now;
+}

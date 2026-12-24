@@ -5,6 +5,8 @@ import { donorRuns, MAX_DONORS } from './donor-runs.ts';
 
 const run = (id: number, branch: string | null = 'feat/a', repository: number | null = 1) => ({
   id,
+  status: 'completed',
+  conclusion: 'success' as string | null,
   head_sha: `sha${id}`,
   head_branch: branch,
   head_repository: repository === null ? null : { id: repository },
@@ -30,13 +32,24 @@ const graphOf =
     }));
     return { data: { repository: { pullRequests: { totalCount: nodes.length, nodes } } } };
   };
-const ask = (runs: ReturnType<typeof run>[], graph = graphOf()) =>
-  donorRuns(async () => ({ workflow_runs: runs }), graph, 'o/r', head);
+const ask = async (runs: ReturnType<typeof run>[], graph = graphOf()) =>
+  (await donorRuns(async () => ({ workflow_runs: runs }), graph, 'o/r', head)).map(({ id }) => id);
 
 describe("a pull request's earlier runs", () => {
   it('are named newest first, and only so many', async () => {
     expect(await ask([41, 44, 42, 40, 43, 39].map((id) => run(id)))).toEqual([44, 43, 42, 41]);
     expect(MAX_DONORS).toBe(4);
+  });
+
+  it('say of which commit they are, and which passed', async () => {
+    const red = { ...run(44), conclusion: 'failure' };
+    const busy = { ...run(43), status: 'in_progress', conclusion: null };
+    const answer = async () => ({ workflow_runs: [red, busy, run(42)] });
+    expect(await donorRuns(answer, graphOf(), 'o/r', head)).toEqual([
+      { id: 44, sha: 'sha44', green: false },
+      { id: 43, sha: 'sha43', green: false },
+      { id: 42, sha: 'sha42', green: true },
+    ]);
   });
 
   it('are neither this run, a newer one, another branch nor a fork with the same branch name', async () => {
@@ -50,7 +63,7 @@ describe("a pull request's earlier runs", () => {
     const holds = async (sha: string) => sha !== 'sha44' && sha !== 'sha42';
     const answer = async () => ({ workflow_runs: runs });
     const given = await donorRuns(answer, graphOf(), 'o/r', { ...head, holds });
-    expect(given).toEqual([43, 41, 40, 39]);
+    expect(given.map(({ id }) => id)).toEqual([43, 41, 40, 39]);
   });
 
   it('are none once the branch also went into another base: whose they are cannot be told', async () => {

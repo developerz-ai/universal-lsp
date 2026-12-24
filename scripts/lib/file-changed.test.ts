@@ -3,7 +3,7 @@ import { mkdtemp, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { fileChangedAt, standingAbove } from './file-changed.ts';
+import { fileChangedAt, standingAbove, startAfter } from './file-changed.ts';
 import {
   compileDirectory,
   compileFlags,
@@ -221,5 +221,32 @@ describe('TidyCache over a moving tree', () => {
     });
     await run.store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
+  });
+});
+
+describe('when a run begins', () => {
+  it('is after its own last write, in the same millisecond too', async () => {
+    // At a real clock: this was wrong in one of four rounds. As the driver asks: what others
+    // write above the tree, in /tmp here, is no change to it.
+    const standing = await standingAbove([root]);
+    for (let round = 0; round < 100; round += 1) {
+      await tree({ 'db/compile_commands.json': `[${round}]` });
+      const path = join(root, 'db/compile_commands.json');
+      const began = await startAfter(path);
+      expect(await fileChangedAt(path, undefined, standing)).toBeLessThan(began);
+    }
+  });
+
+  it('waits for the clock, and not for a time that another clock wrote', async () => {
+    const begin = (written: number, ...ticks: number[]) =>
+      startAfter(
+        'a',
+        () => ticks.shift() ?? Number.NaN,
+        async () => written,
+      );
+    expect(await begin(5000.7, 4999, 5000, 5001)).toBe(5001);
+    expect(await begin(5000.7, 5001)).toBe(5001);
+    // An hour ahead: no run waits an hour for it. Its verdicts are then made again, as before.
+    expect(await begin(3_605_000, 5000)).toBe(5000);
   });
 });

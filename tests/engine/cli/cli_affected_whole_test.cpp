@@ -1,0 +1,236 @@
+// What exit 0 of `ulsp affected` says: no other test can reach the change. Each case has a
+// route no edge of the graph shows. Its test is on the list, or the exit code is 1.
+#include "cli_fixture.hpp"
+
+#include <utility>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+using cli::Exit;
+using Files = std::vector<std::pair<std::string, std::string>>;
+
+class CliAffectedWhole : public CliFixture {
+protected:
+    /// What `affected changed` answers in a repository of `files` alone.
+    CliRun affected(const Files& files, const std::string& changed) {
+        fs::remove_all(repo());
+        for (const auto& [path, text] : files) {
+            spit(repo() / path, text);
+        }
+        EXPECT_EQ(run({"init"}).exit, Exit::ok);
+        return run({"affected", changed});
+    }
+
+    static void expect_whole(const CliRun& r, const std::string& tests) {
+        EXPECT_EQ(r.out, tests);
+        EXPECT_EQ(r.exit, Exit::ok) << r.err;
+        EXPECT_EQ(r.err, "");
+    }
+
+    static void expect_doubt(const CliRun& r, const std::string& place) {
+        EXPECT_EQ(r.exit, Exit::verdict_false) << r.out;
+        EXPECT_NE(r.err.find(place), std::string::npos) << r.err;
+    }
+
+    /// `def leaf()` in Python and one that calls it from `path`.
+    static Files python(const std::string& path, const std::string& text) {
+        return {{"pkg/leaf.py", "def leaf():\n    return 1\n"},
+                {path, "from pkg.leaf import leaf\n\n\n" + text},
+                {"tests/test_other.py", "def test_other(browser):\n    browser.get(\"/\")\n"}};
+    }
+};
+
+// ActiveJob runs `perform`, and nobody writes that name.
+TEST_F(CliAffectedWhole, AMethodAFrameworkCallsLeadsToWhoHasItsClass) {
+    const Files files{
+        {"app/sync_job.rb", "class SyncJob < ApplicationJob\n  def perform(id)\n"
+                            "    Dep.call(id)\n  end\nend\n"},
+        {"app/dep.rb", "class Dep\n  def self.call(x) = new(x).call\n"
+                       "  def initialize(x)\n    @x = x\n  end\n"
+                       "  def call = @x\nend\n"},
+        {"test/sync_job_test.rb", "class SyncJobTest < ActiveSupport::TestCase\n  test 'runs' do\n"
+                                  "    SyncJob.perform_now(1)\n  end\nend\n"},
+        {"test/other_test.rb", "class OtherTest < ActiveSupport::TestCase\n  test 'adds' do\n"
+                               "    assert 1 + 1\n  end\nend\n"}};
+    expect_whole(affected(files, "app/dep.rb"), "test/sync_job_test.rb\n");
+}
+
+// The class is opened twice; the method stands where no test looks.
+TEST_F(CliAffectedWhole, AClassOpenedAgainIsStillOneClass) {
+    const Files files{
+        {"app/sync_job.rb", "class SyncJob\n  def name\n    1\n  end\nend\n"},
+        {"app/sync_job/run.rb", "class SyncJob\n  def perform(id)\n    Dep.make(id)\n  end\nend\n"},
+        {"app/dep.rb", "class Dep\n  def self.make(x)\n    x\n  end\nend\n"},
+        {"test/jobs_test.rb", "class JobsTest < ActiveSupport::TestCase\n  test 'runs' do\n"
+                              "    SyncJob.perform_now(1)\n  end\nend\n"}};
+    expect_whole(affected(files, "app/dep.rb"), "test/jobs_test.rb\n");
+}
+
+// The same in Java: the pool runs `run`.
+TEST_F(CliAffectedWhole, AnInterfaceOfALibraryRunsItsMethod) {
+    const Files files{
+        {"src/main/java/shop/Leaf.java",
+         "package shop;\nclass Leaf {\n  static int size() { return 1; }\n}\n"},
+        {"src/main/java/shop/Job.java", "package shop;\nclass Job implements Runnable {\n  public "
+                                        "void run() { Leaf.size(); }\n}\n"},
+        {"src/test/java/shop/PoolTest.java",
+         "package shop;\nclass PoolTest {\n  @Test void runs() { pool.submit(new Job()); }\n}\n"}};
+    expect_whole(affected(files, "src/main/java/shop/Leaf.java"),
+                 "src/test/java/shop/PoolTest.java\n");
+}
+
+// In Go nothing says which types an interface is of. Its method changes along with theirs, and
+// who calls the interface's runs them.
+TEST_F(CliAffectedWhole, AnOverriddenMethodAndWhatOverridesItAreReachedFromEachOther) {
+    const Files files{
+        {"go.mod", "module m\n"},
+        {"move/mover.go", "package move\n\ntype Mover interface {\n\tMove(n int)\n}\n"},
+        {"move/drive.go", "package move\n\nfunc Drive(m Mover) {\n\tm.Move(1)\n}\n"},
+        {"move/robot.go", "package move\n\ntype Robot struct{}\n\nfunc (r Robot) Move(n int) {}\n"},
+        {"move/drive_test.go", "package move\n\nimport \"testing\"\n\n"
+                               "func TestDrive(t *testing.T) {\n\tDrive(nil)\n}\n"},
+        {"move/robot_test.go", "package move\n\nimport \"testing\"\n\n"
+                               "func TestRobot(t *testing.T) {\n\tRobot{}.Move(1)\n}\n"},
+        {"count/count.go", "package count\n\nfunc Count() int {\n\treturn 1\n}\n"},
+        {"count/count_test.go", "package count\n\nimport \"testing\"\n\n"
+                                "func TestCount(t *testing.T) {\n\tCount()\n}\n"}};
+    const std::string both = "move/drive_test.go\nmove/robot_test.go\n";
+    EXPECT_EQ(affected(files, "move/mover.go").out, both);
+    EXPECT_EQ(affected(files, "move/robot.go").out, both);
+}
+
+// A call past the candidates one reference may have is no edge, however far from the change.
+TEST_F(CliAffectedWhole, ANameNoEdgeExplainsIsFollowedFromEveryHop) {
+    Files files = python("pkg/all.py", "def serve_all():\n    return leaf()\n");
+    for (int i = 0; i < 40; ++i) {
+        files.emplace_back("many/m" + std::to_string(i) + ".py",
+                           "def serve_all():\n    return 1\n");
+    }
+    files.emplace_back("tests/test_late.py",
+                       "def test_late(plugin):\n    assert plugin.serve_all()\n");
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/test_late.py\n");
+}
+
+// Rust's tests stand in the file they test, and GoogleTest's where the project puts them.
+TEST_F(CliAffectedWhole, AFileWithATestInItIsATestFile) {
+    const Files rust{{"Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\n"},
+                     {"src/lib.rs", "mod a;\nmod b;\n"},
+                     {"src/a.rs", "pub fn size() -> u32 {\n    1\n}\n"},
+                     {"src/b.rs", "use crate::a::size;\n\npub fn twice() -> u32 {\n"
+                                  "    size() * 2\n}\n\n#[cfg(test)]\nmod tests {\n"
+                                  "    use super::*;\n\n    #[test]\n    fn doubles() {\n"
+                                  "        assert_eq!(twice(), 2);\n    }\n}\n"}};
+    expect_whole(affected(rust, "src/a.rs"), "src/b.rs\n");
+    const Files cpp{{"src/size.h", "int size();\n"},
+                    {"src/size.cc", "#include \"size.h\"\nint size() { return 1; }\n"},
+                    {"src/size_unittest.cc", "#include \"size.h\"\n#include <gtest/gtest.h>\n"
+                                             "TEST(Size, IsOne) { EXPECT_EQ(size(), 1); }\n"}};
+    expect_whole(affected(cpp, "src/size.cc"), "src/size_unittest.cc\n");
+}
+
+TEST_F(CliAffectedWhole, TheWalkGoesToItsEndUnlessDepthSaysLess) {
+    Files files = python("pkg/f0.py", "def f0():\n    return leaf()\n");
+    for (int i = 1; i <= 12; ++i) {
+        const auto n = std::to_string(i);
+        const auto last = "f" + std::to_string(i - 1);
+        files.emplace_back("pkg/f" + n + ".py", "from pkg." + last + " import " + last +
+                                                    "\n\n\ndef f" + n + "():\n    return " + last +
+                                                    "()\n");
+    }
+    files.emplace_back("tests/test_far.py",
+                       "from pkg.f12 import f12\n\n\ndef test_far():\n    assert f12()\n");
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/test_far.py\n");
+    const auto near = run({"affected", "pkg/leaf.py", "--depth", "8"});
+    EXPECT_EQ(near.exit, Exit::verdict_false);
+    EXPECT_EQ(near.out, "");
+}
+
+// Who asks for `/size` names no function of the program.
+TEST_F(CliAffectedWhole, ARouteIsADoubt) {
+    const auto r = affected(python("pkg/web.py", "from flask import Flask\n\n"
+                                                 "app = Flask(__name__)\n\n\n"
+                                                 "@app.route(\"/size\")\ndef size():\n"
+                                                 "    return leaf()\n"),
+                            "pkg/leaf.py");
+    expect_doubt(r, "  route GET /size (pkg/web.py:");
+    const auto json = run({"affected", "pkg/leaf.py", "--json"}).json();
+    EXPECT_EQ(json.root().require("status").as_string(), "false");
+    const auto doubts = json.root().require("data").require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
+    EXPECT_EQ(doubts[0].require("why").as_string(), "entry_point");
+    EXPECT_EQ(doubts[0].require("path").as_string(), "pkg/web.py");
+}
+
+// A test may start the program, though another calls its `main` too.
+TEST_F(CliAffectedWhole, WhereTheProgramStartsIsADoubt) {
+    Files files = python("pkg/cli.py", "def main():\n    return leaf()\n\n\n"
+                                       "if __name__ == \"__main__\":\n    main()\n");
+    files.emplace_back("tests/test_cli.py",
+                       "from pkg.cli import main\n\n\ndef test_cli():\n    assert main()\n");
+    const auto r = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(r.out, "tests/test_cli.py\n");
+    expect_doubt(r, "  function main (pkg/cli.py:4)");
+}
+
+TEST_F(CliAffectedWhole, AClassNothingNamesIsADoubt) {
+    const Files files{{"app/dep.rb", "class Dep\n  def self.make(x)\n    x\n  end\nend\n"},
+                      {"app/admin_policy.rb", "class AdminPolicy < ApplicationPolicy\n"
+                                              "  def show?\n    Dep.make(1)\n  end\nend\n"},
+                      {"test/other_test.rb",
+                       "class OtherTest < ActiveSupport::TestCase\n  test 'adds' do\n"
+                       "    assert 1 + 1\n  end\nend\n"}};
+    expect_doubt(affected(files, "app/dep.rb"), "  class AdminPolicy (app/admin_policy.rb:1)");
+}
+
+// pytest hands `one` to every test with a parameter called so.
+TEST_F(CliAffectedWhole, AFixtureIsADoubt) {
+    Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
+    files.emplace_back("tests/test_one.py", "def test_one(one):\n    assert one\n");
+    for (const std::string changed : {"pkg/leaf.py", "tests/conftest.py"}) {
+        SCOPED_TRACE(changed);
+        expect_doubt(affected(files, changed), "  function one (tests/conftest.py:5): a test "
+                                               "framework loads it");
+    }
+}
+
+TEST_F(CliAffectedWhole, AChangedFileNothingUsesIsADoubtAndADocumentIsNot) {
+    Files files = python("pkg/one.py", "def one():\n    return leaf()\n");
+    files.emplace_back("config/app.yml", "name: x\n");
+    files.emplace_back("tests/fixtures/users.yml", "one: 1\n");
+    files.emplace_back("README.md", "# Shop\n");
+    expect_doubt(affected(files, "config/app.yml"), "  file (config/app.yml): nothing indexed "
+                                                    "uses it");
+    expect_doubt(run({"affected", "tests/fixtures/users.yml"}),
+                 "  file (tests/fixtures/users.yml): a test framework loads it");
+    expect_whole(run({"affected", "README.md"}), "");
+}
+
+// The one zero that is proven: no code here has the name of what the change reaches.
+TEST_F(CliAffectedWhole, APlainFunctionNothingNamesIsNoDoubt) {
+    expect_whole(affected(python("pkg/one.py", "def one():\n    return leaf()\n"), "pkg/leaf.py"),
+                 "");
+}
+
+// With every test on the list, none is missing.
+TEST_F(CliAffectedWhole, NothingIsInDoubtWhenEveryTestIsListed) {
+    auto files = python("pkg/cli.py", "def main():\n    return leaf()\n");
+    files.back() = {"tests/test_cli.py",
+                    "from pkg.cli import main\n\n\ndef test_cli():\n    assert main()\n"};
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/test_cli.py\n");
+}
+
+// A test written since the last `ulsp sync` is in no index.
+TEST_F(CliAffectedWhole, AnIndexBehindTheDiskVouchesForNothing) {
+    ASSERT_EQ(affected(python("pkg/one.py", "def one():\n    return leaf()\n"), "pkg/leaf.py").exit,
+              Exit::ok);
+    spit(repo() / "tests/test_new.py",
+         "from pkg.leaf import leaf\n\n\ndef test_new():\n    assert leaf()\n");
+    const auto r = run({"affected", "pkg/leaf.py"});
+    EXPECT_EQ(r.exit, Exit::verdict_false) << r.out;
+    EXPECT_NE(r.err.find("1 file changed on disk since the last sync"), std::string::npos) << r.err;
+}
+
+} // namespace
+} // namespace ulsp::test

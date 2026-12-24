@@ -61,9 +61,9 @@ const TIDY_SCOPE = '$' + "{{ github.event_name == 'pull_request' && '--changed' 
 const DRIVER = 'bun run scripts/suite-shard.ts';
 const SHARDED: Record<string, [job: string, command: string]> = {
   build: ['build', `${DRIVER} build dev "$SHARD"`],
-  test: ['build', `CTEST_PARALLEL_LEVEL="$(nproc)" ${DRIVER} test dev "$SHARD"`],
+  test: ['build', `${DRIVER} test dev "$SHARD"`],
   'asan-build': ['sanitizers', `${DRIVER} build asan "$SHARD"`],
-  'asan-test': ['sanitizers', `CTEST_PARALLEL_LEVEL="$(nproc)" ${DRIVER} test asan "$SHARD"`],
+  'asan-test': ['sanitizers', `${DRIVER} test asan "$SHARD"`],
 };
 
 /** Gate steps CI runs in another form, and the line of that form. */

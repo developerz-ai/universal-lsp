@@ -25,6 +25,7 @@ const PLAIN: Record<string, RegExp> = {
   LINK: /^(?:(?:ulsp|vendor|graph-lite)::[\w-]+|(?:ulsp|graph_lite|analysis)_\w+)$/,
   LABELS: /^\w+$/,
   PROCESSORS: /^\d+$/,
+  ISOLATED: /^"[^"]*"$/,
   LISTED_CASES: /^$/,
 };
 

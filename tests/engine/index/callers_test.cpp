@@ -237,7 +237,8 @@ TEST_F(Callers, ACallOfTheOverriddenMethodMayRunTheOverride) {
     EXPECT_EQ(certain_of(low), (Users{{"drive", false}, {"lower", true}}))
         << "its own super().step() runs Mid's";
     EXPECT_EQ(certain_of(nodes("till/a.py", "Duck.step").front()), Users{});
-    EXPECT_EQ(dependents(nodes("till/a.py", "Port.step")).size(), 2U) << "drive and Mid's";
+    EXPECT_EQ(dependents(nodes("till/a.py", "Port.step")),
+              (std::vector<std::string>{"Low.step", "Mid.step", "drive"}));
     // Asked of many, each user is given once.
     indexer::UsesWalk walk(*snap_);
     const auto calls = [&](std::uint32_t node) {
@@ -246,6 +247,35 @@ TEST_F(Callers, ACallOfTheOverriddenMethodMayRunTheOverride) {
     };
     EXPECT_EQ(calls(nodes("till/a.py", "Mid.step").front()), 2) << "Low.step and drive";
     EXPECT_EQ(calls(low), 1) << "lower; drive was given with Mid's";
+}
+
+// What a method calls is no matter of what overrides it: `Sub.run` changes along with
+// `Base.run`, and has no part in `leaf`.
+TEST_F(Callers, OnlyWhatOverridesTheChangeItselfChangesAlong) {
+    spit(repo() / "till/a.py", "def leaf():\n    return 1\n\n\n"
+                               "class Base:\n    def run(self):\n        return leaf()\n\n\n"
+                               "class Sub(Base):\n    def run(self):\n        return 2\n\n\n"
+                               "class Deep(Sub):\n    def run(self):\n        return 3\n");
+    spit(repo() / "tests/test_sub.py", "from till.a import Deep\n\n\n"
+                                       "def test_deep():\n    assert Deep().run() == 3\n");
+    settle();
+    using Names = std::vector<std::string>;
+    const auto names = [&](std::uint32_t node) {
+        Names out;
+        for (const auto& item : indexer::impact(*snap_, {node}, 5, false).items) {
+            out.push_back(indexer::view(*snap_, item.node).name);
+        }
+        std::ranges::sort(out);
+        return out;
+    };
+    const auto leaf = nodes("till/a.py", "leaf").front();
+    const auto run = nodes("till/a.py", "Base.run").front();
+    EXPECT_EQ(names(leaf), Names{"Base.run"});
+    EXPECT_EQ(names(run), (Names{"Deep.run", "Sub.run", "test_deep"}));
+    const std::vector<std::uint32_t> asked{leaf, run};
+    const auto tests = indexer::tests_reaching(*snap_, asked, 3, {});
+    EXPECT_EQ(tests[0].files, Names{});
+    EXPECT_EQ(tests[1].files, Names{"tests/test_sub.py"});
 }
 
 TEST_F(Callers, AnInheritedConstructorIsRunByItsSubclasses) {

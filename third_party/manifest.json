@@ -986,11 +986,11 @@
     },
     {
       "name": "grammar-scss",
-      "url": "https://github.com/serenadeai/tree-sitter-scss",
-      "tag": "v1.0.0",
-      "commit": "c478c6868648eff49eb04a4df90d703dc45b312a",
-      "archive": "https://github.com/serenadeai/tree-sitter-scss/archive/c478c6868648eff49eb04a4df90d703dc45b312a.tar.gz",
-      "sha256": "d2178b5ba07e1fea9be0dd2d2c4c083805cc19678362e619144505e14f61dfa2",
+      "url": "https://github.com/savetheclocktower/tree-sitter-scss",
+      "tag": "master",
+      "commit": "f5dfc3b4609d01fb11af8c97f3948fffeff25e92",
+      "archive": "https://github.com/savetheclocktower/tree-sitter-scss/archive/f5dfc3b4609d01fb11af8c97f3948fffeff25e92.tar.gz",
+      "sha256": "1ec08dff4ef210c041b3e3c49dee7723b78d04dcc5c1170daf6278fc29c72a00",
       "spdx": "MIT",
       "license": "LICENSE",
       "languages": [
@@ -1080,6 +1080,26 @@
           "src": "src",
           "tags": [
             "plugins/erb/queries/tags.scm"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grammar-heex",
+      "url": "https://github.com/phoenixframework/tree-sitter-heex",
+      "tag": "v0.9.0",
+      "commit": "5842537f734d7c12685bf27d6005313e3e5a47a0",
+      "archive": "https://github.com/phoenixframework/tree-sitter-heex/archive/5842537f734d7c12685bf27d6005313e3e5a47a0.tar.gz",
+      "sha256": "ea6d91cfc8db1e6cee48c4a9ed65af1a2b0b5c2dcc339142c982c7cd51e7de70",
+      "spdx": "MIT",
+      "license": "LICENSE.md",
+      "languages": [
+        {
+          "id": "heex",
+          "symbol": "tree_sitter_heex",
+          "src": "src",
+          "tags": [
+            "plugins/heex/queries/tags.scm"
           ]
         }
       ]

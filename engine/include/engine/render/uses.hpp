@@ -1,9 +1,10 @@
 // What a zero is worth, said one way by every answer that reports one. "0
 // callers" is a claim about the index; beside it stands what the code says
 // (index/name_uses.hpp): the uses of the name no edge explains, the imports that
-// give it another name, or that there are none. MCP answers carry it as the line `unexplained: …`,
-// and inside a one-line answer (`explore`'s blast radius) as the same words; the CLI's JSON as
-// `unexplained_uses`.
+// give it another name, or that there are none. "3 callers" says as little of a fourth: the
+// same line is there when the code has more than the edges say, and not when it has none. MCP
+// answers carry it as the line `unexplained: …`, and inside a one-line answer (`explore`'s blast
+// radius) as the same words; the CLI's JSON as `unexplained_uses`.
 //
 //   unexplained: 3 uses of the name: app/a.py:3, app/b.py:9, app/c.py:4
 //   unexplained: 2 imports under another name: src/app.js:1, src/boot.js:1
@@ -50,6 +51,11 @@ std::string unexplained(const indexer::IndexSnapshot& snap, const indexer::NameU
 /// `  overrides Port.step (src/port.ts:3): a call of that may run this one`, a line; "" for a
 /// method that overrides none.
 std::string overrides(const indexer::IndexSnapshot& snap, std::uint32_t node);
+
+/// The line of an answer that did not look for the uses of `names` changed names, `other` than
+/// those it tells of; empty for none. `impact` answers in the time of a few reads of the index,
+/// and to look takes a stat of every file.
+std::string not_looked_for(std::size_t names, bool other);
 
 /// Of a search that is not `complete`: "the deadline stopped the search for the name: 312 files
 /// were not read", or that they were left for `relations` (indexer::NameUses::left).

@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef Array(char) Text;
 
@@ -22,7 +23,11 @@ print(Text* out, const char* format, ...) {
     if (length < 0 || (size_t)length >= sizeof(line)) {
         abort();
     }
-    array_extend(out, (uint32_t)length, line);
+    // Not array_extend: it reallocates to the size it needs, so for every line, and a sanitizer's
+    // realloc copies all that was written before it.
+    const uint32_t at = out->size;
+    array_grow_by(out, (uint32_t)length);
+    memcpy(out->contents + at, line, (size_t)length);
 }
 
 static void describe_step(Text* out, uint32_t index, const QueryStep* step) {

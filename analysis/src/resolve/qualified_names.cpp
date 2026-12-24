@@ -242,6 +242,9 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     for (const auto& [name, ref] : record.mixins) {
         included_[family_key(record.family, name)].push_back({file, ref});
     }
+    for (const auto& [name, ref] : record.mixed_into) {
+        mixed_into_[name].push_back({file, ref});
+    }
     for (std::uint32_t i = 0; i < record.surface().imports.size(); ++i) {
         if (const auto spec = project_namespace(record.surface(), i); !spec.empty()) {
             project_usings_[family_key(record.family, strings.intern(spec))].push_back(file);
@@ -259,6 +262,12 @@ std::span<const Inclusion> QualifiedNames::included(Sid family, Sid name) const 
     const auto it = included_.find(family_key(family, name));
     return it == included_.end() ? std::span<const Inclusion>{}
                                  : std::span<const Inclusion>(it->second);
+}
+
+std::span<const Inclusion> QualifiedNames::mixed_into(Sid name) const {
+    const auto it = mixed_into_.find(name);
+    return it == mixed_into_.end() ? std::span<const Inclusion>{}
+                                   : std::span<const Inclusion>(it->second);
 }
 
 void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& record) {
@@ -306,14 +315,19 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
         erase_file(names_, f.name, file);
         erase_file(qnames_, f.qname, file);
     }
-    for (const auto& [name, ref] : record.mixins) {
-        if (const auto it = included_.find(family_key(record.family, name));
-            it != included_.end()) {
+    const auto forget = [file](auto& all, auto key) {
+        if (const auto it = all.find(key); it != all.end()) {
             std::erase_if(it->second, [file](const Inclusion& r) { return r.file == file; });
             if (it->second.empty()) {
-                included_.erase(it);
+                all.erase(it);
             }
         }
+    };
+    for (const auto& [name, ref] : record.mixins) {
+        forget(included_, family_key(record.family, name));
+    }
+    for (const auto& [name, ref] : record.mixed_into) {
+        forget(mixed_into_, name);
     }
     for (std::uint32_t i = 0; i < record.surface().imports.size(); ++i) {
         if (const auto spec = project_namespace(record.surface(), i); !spec.empty()) {

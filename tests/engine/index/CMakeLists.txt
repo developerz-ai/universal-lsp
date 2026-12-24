@@ -39,6 +39,13 @@ ulsp_add_test(engine_damaged_cache_test
     LABELS  concurrency)
 target_compile_definitions(engine_damaged_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+# An index killed before its first checkpoint (docs/engine/cache.md).
+ulsp_add_test(engine_facts_parts_test
+    SOURCES facts_parts_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_facts_parts_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
 # Cache hygiene: whose directory is whose, the last-use stamp and the sweep
 # (docs/engine/cache.md).
 ulsp_add_test(engine_cache_usage_test
@@ -55,7 +62,8 @@ target_compile_definitions(engine_cache_sweep_test PRIVATE ULSP_POLYGLOT_FIXTURE
 if(NOT WIN32)
     ulsp_add_test(engine_cache_failure_test
         SOURCES cache_failure_test.cpp
-        LINK    ulsp::index)
+        LINK    ulsp::index
+        ISOLATED "its tests set a limit and the handlers of two signals")
 endif()
 
 ulsp_add_test(engine_pack_store_test
@@ -65,7 +73,8 @@ ulsp_add_test(engine_pack_store_test
 ulsp_add_test(engine_ulix_test
     SOURCES ulix_test.cpp ulix_container_test.cpp atomic_writer_test.cpp marker_test.cpp
             marker_directory_test.cpp marker_made_directory_test.cpp
-    LINK    ulsp::index)
+    LINK    ulsp::index
+    ISOLATED "its tests set the umask and TMPDIR")
 target_include_directories(engine_ulix_test PRIVATE "${PROJECT_SOURCE_DIR}/engine/src")
 
 # Single save -> settled, in-process (docs/engine/performance.md: p50 <= 20 ms).
@@ -154,7 +163,9 @@ target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTU
 ulsp_add_test(engine_name_uses_test
     LISTED_CASES
     SOURCES name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
+            open_uses_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
+        name_pages_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"

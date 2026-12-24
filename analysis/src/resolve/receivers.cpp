@@ -115,6 +115,9 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                     found.push_back(e.ref);
                 }
             }
+            if (self_.language == "ruby") {
+                ruby().keep_asked(found);
+            }
             prefer_file(found, file_);
         }
         const bool seen = self_.language != "swift" || prefer_swift_module(found);

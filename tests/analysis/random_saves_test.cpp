@@ -204,6 +204,11 @@ const test::Project kOverrides{
                   "        super().step()\n        super().stop()\n"},
     {"r/both.py", "from r.port import Port\nfrom r.fake import Fake as F\nclass Side(Port):\n"
                   "    def step(self): ...\nclass Both(F, Side):\n    pass\n"},
+    {"r/port.rb", "class Port\n  def step; end\n  def self.make; end\nend\nmodule Loud\n"
+                  "  def step; end\nend\n"},
+    {"r/fake.rb", "class Fake < Port\n  include Loud if ENV['x']\n  def step; super; end\n"
+                  "  def self.make; new.step; end\nend\n"},
+    {"r/more.rb", "class Fake\n  include Loud\n  def step; end\nend\nPort.prepend(Loud)\n"},
     {"s/port.hpp",
      "struct Port {\n  virtual void step(int n);\n  virtual void stop() const;\n};\n"},
     {"s/fake.cpp", "#include \"port.hpp\"\nstruct Fake : Port {\n  void step(int n) override;\n"

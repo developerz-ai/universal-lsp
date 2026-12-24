@@ -107,7 +107,7 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         }
     }
     auto scan = name_scan(env, 0);
-    scan.most_parsed = explore_parses;
+    scan.most_parsed = indexer::beside_parses;
     auto settled = indexer::settled_sites(snap, nodes, scan, false);
     for (std::size_t n = 0; n < shown.size(); ++n) {
         const Row row = shown[n];

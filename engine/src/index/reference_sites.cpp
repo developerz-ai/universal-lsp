@@ -38,10 +38,6 @@ bool is_dependency(EdgeKind kind) noexcept {
            kind != EdgeKind::defines && kind != EdgeKind::overrides;
 }
 
-bool carries_change(EdgeKind kind) noexcept {
-    return is_dependency(kind) || kind == EdgeKind::overrides;
-}
-
 std::optional<ParameterRef> keyword_parameter(const IndexSnapshot& snap, std::uint32_t file,
                                               std::uint32_t reference) {
     const auto& targets = snap.files()[file]->resolved.keyword_targets;

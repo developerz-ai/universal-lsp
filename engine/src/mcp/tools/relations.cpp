@@ -36,10 +36,8 @@ bool wanted(std::string_view direction, EdgeKind kind) {
         return analysis::graph::is_call(kind); // a trait implemented or a type named is no call
     }
     if (direction == "references" || direction == "tests") {
-        // A test of what overrides a method is one of the method; no use of it is.
-        const bool leads =
-            direction == "tests" ? indexer::carries_change(kind) : indexer::is_dependency(kind);
-        return leads && kind != EdgeKind::imports && kind != EdgeKind::exports;
+        return indexer::is_dependency(kind) && kind != EdgeKind::imports &&
+               kind != EdgeKind::exports;
     }
     if (direction == "implementations") {
         return kind == EdgeKind::implements || kind == EdgeKind::extends ||
@@ -103,6 +101,17 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
     };
     mark(start);
     std::deque<std::pair<std::uint32_t, std::uint32_t>> queue{{start, 0}};
+    if (direction == "tests") { // one of what overrides a method is of what that promises
+        for (const auto& e : indexer::overriders_of(snap, start)) {
+            if (certain_only && !indexer::certain(e)) {
+                guessed.insert(e.node);
+                continue;
+            }
+            mark(e.node);
+            out.push_back({e.node, 1, e, false});
+            queue.emplace_back(e.node, 1);
+        }
+    }
     const bool in = incoming(direction);
     indexer::UsesWalk uses(snap);
     while (!queue.empty()) {
@@ -146,6 +155,42 @@ std::string relation(std::string_view direction, const Reached& r) {
     return direction == "overrides" && !r.base
                ? "overridden_by"
                : std::string(analysis::graph::to_string(r.edge.kind));
+}
+
+/// The line `unexplained: …` of `start`, and `summary` with its counts. Empty where the code
+/// has nothing the edges do not say, but beside a `zero`, which is a claim to be checked.
+std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::string_view direction,
+                             bool zero, std::string& summary) {
+    const auto& snap = *env.snap;
+    const auto scan = detail::name_scan(env, scan_limit);
+    indexer::NameUses uses;
+    if (zero) {
+        uses = indexer::unexplained_uses(snap, start, scan);
+    } else if (auto open = indexer::open_uses(snap, std::span(&start, 1), direction == "callers",
+                                              scan, scan.most_parsed);
+               !open.empty()) {
+        uses = std::move(open.front().uses);
+    }
+    if (direction == "tests") {
+        const auto elsewhere = [&](const indexer::NameUse& use) {
+            return !detail::is_test_path(snap.files()[use.file]->path);
+        };
+        std::erase_if(uses.unexplained, elsewhere);
+        std::erase_if(uses.aliases, elsewhere);
+        std::erase_if(uses.quoted, elsewhere);
+    }
+    if (!zero && uses.none() && uses.complete) {
+        return {};
+    }
+    const std::size_t n = uses.unexplained.size();
+    summary += n == 0 ? ""
+                      : "; " + std::to_string(n) + (uses.more ? "+" : "") + " unexplained use" +
+                            (n == 1 ? "" : "s") + " of the name";
+    const std::size_t renamed = uses.aliases.size();
+    summary += renamed == 0 ? ""
+                            : "; " + std::to_string(renamed) + " import" +
+                                  (renamed == 1 ? "" : "s") + " under another name";
+    return "unexplained: " + render::unexplained(snap, uses) + "\n";
 }
 
 struct RelationsParams {
@@ -222,6 +267,14 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     reached = std::move(ordered);
     auto pg = detail::page(reached.size(), p.offset, p.limit);
     f.body = "subject: " + detail::node_line(snap, start) + "\n";
+    // One proven user says nothing of the others. Before the list, whose end the size cap cuts.
+    std::string also;
+    if (!reached.empty() && claims_unused(p.direction) && p.offset == 0) {
+        f.body += p.depth == 1
+                      ? unexplained_line(env, start, p.direction, false, also)
+                      : "unexplained: not looked for past one hop: depth 1 lists the uses of the "
+                        "name no edge explains\n";
+    }
     std::string current;
     std::size_t uncertain = 0;
     for (const auto& r : reached) {
@@ -250,29 +303,13 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         f.summary = "0 " + p.direction + " proven" + hops +
                     (heuristic == 0 ? "" : " (" + not_followed + ")") +
                     (p.direction == "callers" ? other_uses(snap, start) : "");
-        auto uses = indexer::unexplained_uses(snap, start, detail::name_scan(env, scan_limit));
-        if (p.direction == "tests") {
-            const auto elsewhere = [&](const indexer::NameUse& use) {
-                return !detail::is_test_path(snap.files()[use.file]->path);
-            };
-            std::erase_if(uses.unexplained, elsewhere);
-            std::erase_if(uses.aliases, elsewhere);
-            std::erase_if(uses.quoted, elsewhere);
-        }
-        const std::size_t n = uses.unexplained.size();
-        f.summary += n == 0 ? ""
-                            : "; " + std::to_string(n) + (uses.more ? "+" : "") +
-                                  " unexplained use" + (n == 1 ? "" : "s") + " of the name";
-        const std::size_t renamed = uses.aliases.size();
-        f.summary += renamed == 0 ? ""
-                                  : "; " + std::to_string(renamed) + " import" +
-                                        (renamed == 1 ? "" : "s") + " under another name";
-        f.body += "unexplained: " + render::unexplained(snap, uses) + "\n";
+        f.body += unexplained_line(env, start, p.direction, true, f.summary);
     } else {
         f.summary = std::to_string(reached.size()) + " " + p.direction + hops + " (" +
                     std::to_string(reached.size() - uncertain) + " certain, " +
                     std::to_string(uncertain) + " uncertain" +
                     (heuristic == 0 ? "" : "; " + not_followed) + ")";
+        f.summary += also;
     }
     f.body += render::other_matches(snap, p.spec, detail::lookup(snap, p.spec));
     if (heuristic != 0) {

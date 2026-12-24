@@ -112,7 +112,8 @@ ulsp_add_test(analysis_routes_test
 # What a file's routes may cost: it reads the process's memory (PLATFORM_SUITES).
 ulsp_add_test(analysis_routes_budget_test
     SOURCES routes_budget_test.cpp
-    LINK    ulsp::analysis)
+    LINK    ulsp::analysis
+    ISOLATED "a test asks for the most memory its process has held")
 
 ulsp_add_test(analysis_resolve_test
     SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
@@ -125,13 +126,14 @@ ulsp_add_test(analysis_resolve_test
             resolve_c_misread_test.cpp
             resolve_macro_arguments_test.cpp
             resolve_cpp_uses_test.cpp resolve_candidate_reads_test.cpp
-            resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_rust_test.cpp capture_vocabulary_test.cpp
+            resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_templates_test.cpp scss_grammar_test.cpp
+            resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
             resolve_rust_doubt_test.cpp
             resolve_rust_crates_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
-            resolve_ruby_constants_test.cpp
+            resolve_ruby_constants_test.cpp resolve_ruby_sides_test.cpp
             resolve_inherited_test.cpp
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
             resolve_swift_test.cpp resolve_csharp_test.cpp

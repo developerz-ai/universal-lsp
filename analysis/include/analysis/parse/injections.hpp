@@ -1,7 +1,8 @@
 // Embedded languages, found by an injections query (tree-sitter's
 // injections.scm vocabulary): `@injection.content` marks the embedded text,
 // `@injection.language` (or `#set! injection.language "x"`) names its language,
-// `#set! injection.combined` parses every match of one language as one document.
+// `#set! injection.combined` parses every match of one language as one document. When every
+// pattern has a `#set! injection.text "a|b"`, a file with none of the texts is not searched.
 //
 // An injected tree is parsed over the HOST text restricted to the content
 // ranges (ts_parser_set_included_ranges), so every node it yields already

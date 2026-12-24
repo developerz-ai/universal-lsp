@@ -57,6 +57,9 @@ export function whyNotRun(
   );
 }
 
+/** Runs the tests ctest lists for a preset, neighbours of one suite in one process. */
+export const TESTS = ['bun', 'run', 'scripts/ctest.ts'];
+
 export const GATE_STEPS: GateStep[] = [
   {
     id: 'dependencies',
@@ -133,10 +136,9 @@ export const GATE_STEPS: GateStep[] = [
   },
   {
     id: 'test',
-    label: 'ctest (dev)',
+    label: 'tests (dev)',
     tree: 'dev',
-    // ctest, in a run of its own that the budget below reads each test's CPU from.
-    argv: ['bun', 'run', 'scripts/ctest.ts', '--preset', 'dev'],
+    argv: [...TESTS, '--preset', 'dev'],
     scope: 'build',
   },
   {
@@ -292,9 +294,9 @@ export const GATE_STEPS: GateStep[] = [
   },
   {
     id: 'asan-test',
-    label: 'ctest under ASan + UBSan',
+    label: 'tests under ASan + UBSan',
     tree: 'asan',
-    argv: ['ctest', '--preset', 'asan'],
+    argv: [...TESTS, '--preset', 'asan'],
     scope: 'full',
   },
 ];

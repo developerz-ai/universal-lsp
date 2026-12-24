@@ -4,10 +4,10 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/path_scope.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/entrypoints.hpp"
 
 #include <algorithm>
 #include <filesystem>
-#include <map>
 #include <numeric>
 #include <set>
 #include <tuple>
@@ -56,47 +56,6 @@ std::tuple<std::string, std::uint32_t, std::string> order_key(const IndexSnapsho
     const auto v = view(snap, node);
     return {v.path, v.line, v.name};
 }
-
-/// Per language id: its plugin's entrypoint file globs, compiled once.
-class Entrypoints {
-public:
-    explicit Entrypoints(const analysis::parse::LanguageRegistry& languages)
-        : languages_(languages) {}
-
-    bool covers(std::string_view language, std::string_view path, std::string_view name) {
-        const auto& rules = of(language);
-        return std::any_of(
-                   rules.files.begin(), rules.files.end(),
-                   [&](const workspace::PathPattern& p) { return p.matches(path, false); }) ||
-               std::find(rules.functions.begin(), rules.functions.end(), name) !=
-                   rules.functions.end();
-    }
-
-private:
-    struct Rules {
-        std::vector<workspace::PathPattern> files;
-        std::vector<std::string> functions;
-    };
-
-    const Rules& of(std::string_view language) {
-        if (const auto it = cache_.find(language); it != cache_.end()) {
-            return it->second;
-        }
-        Rules rules;
-        if (const auto* lang = languages_.find_by_name(language)) {
-            for (const auto& glob : lang->spec().entrypoints.files) {
-                if (auto p = workspace::PathPattern::parse(glob, "")) {
-                    rules.files.push_back(std::move(*p));
-                }
-            }
-            rules.functions = lang->spec().entrypoints.functions;
-        }
-        return cache_.emplace(std::string(language), std::move(rules)).first->second;
-    }
-
-    const analysis::parse::LanguageRegistry& languages_;
-    std::map<std::string, Rules, std::less<>> cache_;
-};
 
 } // namespace
 

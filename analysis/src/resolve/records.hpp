@@ -91,6 +91,10 @@ using BaseEntry = std::tuple<std::string, std::string, std::string, std::string,
                              bool, std::uint8_t>;
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts);
 
+/// The last name of what Ruby's base `row` is of (FileRecord::mixed_into); empty where nothing
+/// says it.
+std::string_view ruby_holder(const extract::FileFacts& facts, std::uint32_t row);
+
 /// Owner's qualified name, parameter name and its FileFacts::params row: a
 /// keyword label stores the row, so a moved row re-resolves it too.
 using KeywordParameter = std::tuple<std::string, std::string, std::uint32_t>;

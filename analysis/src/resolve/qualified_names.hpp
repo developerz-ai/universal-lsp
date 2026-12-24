@@ -82,6 +82,8 @@ public:
     const Extensions* extensions(Sid name) const;
     /// Those of something called `name`, by the files of `family`.
     std::span<const Inclusion> included(Sid family, Sid name) const;
+    /// The bases of what is called `name`, in all its bodies (FileRecord::mixed_into).
+    std::span<const Inclusion> mixed_into(Sid name) const;
     /// The methods called `name` that interfaces of a family's files ask for: Go's, whose
     /// types name no interface they implement.
     std::span<const SymRef> interface_methods(Sid family, Sid name) const;
@@ -98,7 +100,8 @@ private:
     FlatMap<std::uint64_t, std::vector<SymRef>> constants_;         // family << 32 | name
     FlatMap<std::uint64_t, std::vector<SymRef>> interface_methods_; // family << 32 | name
     FlatMap<Sid, Extensions> extensions_;
-    FlatMap<std::uint64_t, std::vector<Inclusion>> included_;    // family << 32 | name
+    FlatMap<std::uint64_t, std::vector<Inclusion>> included_; // family << 32 | name
+    FlatMap<Sid, std::vector<Inclusion>> mixed_into_;
     FlatMap<std::uint64_t, std::vector<FileId>> project_usings_; // family << 32 | spec
 };
 

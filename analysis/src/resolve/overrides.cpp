@@ -252,10 +252,9 @@ void Overrides::ruby(SymRef cls, std::uint32_t def) {
     if (ws_.names.by_name(self_.def_name[def]).size() < 2) {
         return;
     }
-    const auto o =
-        lookup_.ruby().overridden(cls, facts_.str(facts_.defs.name[def]), self_.is_static(def));
-    for (const auto to : o.targets) {
-        edge(def, to, o.certain());
+    for (const auto& [to, sure] :
+         lookup_.ruby().overridden(cls, facts_.str(facts_.defs.name[def]), self_.is_static(def))) {
+        edge(def, to, sure);
     }
 }
 

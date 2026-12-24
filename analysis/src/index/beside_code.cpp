@@ -4,8 +4,12 @@ namespace ulsp::analysis::index {
 
 using graph::NodeKind;
 
+bool is_document(std::string_view language) noexcept {
+    return language == "markdown";
+}
+
 bool in_document(const SymbolTable& table, Row row) noexcept {
-    return table.language(row) == "markdown";
+    return is_document(table.language(row));
 }
 
 bool data_key(const SymbolTable& table, Row row) noexcept {

@@ -5,12 +5,37 @@
 #include <string>
 
 namespace ulsp::analysis::parse {
+namespace {
+
+/// Whether each pattern says the text it needs (`#set! injection.text "~H|~L"`) and `source`
+/// has none of it: most files of a language that can hold a template hold none.
+bool holds_none(const CompiledQuery& injections, std::string_view source) {
+    for (std::uint32_t pattern = 0; pattern < injections.pattern_count(); ++pattern) {
+        auto texts = injections.property(pattern, "injection.text").value_or("");
+        if (texts.empty()) {
+            return false;
+        }
+        while (!texts.empty()) {
+            const auto end = std::min(texts.find('|'), texts.size());
+            if (source.find(texts.substr(0, end)) != std::string_view::npos) {
+                return false;
+            }
+            texts.remove_prefix(std::min(end + 1, texts.size()));
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 InjectionScan find_injections(const CompiledQuery& injections, TSNode root, std::string_view source,
                               const RunOptions& options) {
     const auto content_id = injections.capture_id("injection.content");
     const auto language_id = injections.capture_id("injection.language");
     InjectionScan scan;
+    if (holds_none(injections, source)) {
+        return scan;
+    }
     std::map<std::string, std::size_t> combined; // language name -> region index
 
     scan.run = run_query(injections, root, source, options, [&](const Match& match) {

@@ -44,6 +44,22 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
         mark(s, 0);
         queue.push_back(s);
     }
+    for (const auto s : seeds) { // what overrides a changed method, one hop away each
+        for (const QueryEdge& e : overriders_of(snap, s)) {
+            if (seen[e.node] != kNoIndex) {
+                continue;
+            }
+            if (depth == 0) {
+                out.deeper = true;
+            } else if (certain_only && !certain(e)) {
+                guessed.insert(e.node);
+            } else {
+                mark(e.node, 1);
+                out.items.push_back({e.node, 1, e.kind, false});
+                queue.push_back(e.node);
+            }
+        }
+    }
     while (!queue.empty()) {
         if (stop && stop()) {
             out.cut = true;
@@ -52,7 +68,7 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
         const std::uint32_t n = queue.front();
         queue.pop_front();
         for (const QueryEdge& e : uses.uses_of(n)) {
-            if (!carries_change(e.kind) || seen[e.node] != kNoIndex) {
+            if (!is_dependency(e.kind) || seen[e.node] != kNoIndex) {
                 continue;
             }
             if (certain_only && !certain(e)) {
@@ -97,6 +113,9 @@ public:
         for (std::size_t i = 0; i < nodes.size(); ++i) {
             const auto by = Origins{1} << i;
             reach(nodes[i], by, level);
+            for (const QueryEdge& e : overriders_of(snap_, nodes[i])) {
+                reach(e.node, by, level); // their tests are of what it promises
+            }
             for (const auto twin : g.entity(nodes[i])) {
                 files_[g.ref(twin).file] |= by;
             }
@@ -115,7 +134,7 @@ public:
                     break;
                 }
                 for (const QueryEdge& e : uses_.uses_of(level[i], from[i])) {
-                    if (carries_change(e.kind)) {
+                    if (is_dependency(e.kind)) {
                         reach(e.node, from[i], next);
                     }
                 }

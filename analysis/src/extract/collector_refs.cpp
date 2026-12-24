@@ -364,9 +364,15 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);
         }
-        const std::uint8_t mixin = ruby && (owned || singleton) && r.context == RefContext::inherit
+        const auto into = ruby && r.unnamed && context == RefContext::inherit
+                              ? ruby_mixed_into(r.name, source_)
+                              : TSNode{};
+        const bool mixes = owned || singleton || !ts_node_is_null(into);
+        const std::uint8_t mixin = ruby && mixes && r.context == RefContext::inherit
                                        ? ruby_mixin(r.name, source_, singleton)
                                        : std::uint8_t{0};
+        const auto mixed_into =
+            ts_node_is_null(into) ? StrRef{} : intern(parse::node_text(into, source_));
         const auto count = owned ? owning.count : 1U;
         for (std::uint32_t i = 0; i < count; ++i) {
             f.refs.context.push_back(context);
@@ -382,7 +388,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             }
             f.refs.receiver.push_back(receiver_name);
             f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
-            f.refs.receiver_type.emplace_back();
+            f.refs.receiver_type.push_back(mixed_into);
             f.refs.receiver_via.push_back(TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.
             // Any other use keeps it: what becomes of it is a macro's to say (Rust).

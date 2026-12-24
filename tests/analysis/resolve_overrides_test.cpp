@@ -5,9 +5,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -300,11 +302,54 @@ TEST(Overrides, RubyAsksItsAncestors) {
          {{"a.rb", "module Loud\n  def step; end\nend\nclass Fake\n"
                    "  include Loud if ENV['x']\n  def step; end\nend\n"}},
          "Fake::step>Loud::step?"},
+        {"under a condition, and what is behind it",
+         {{"a.rb", "module Loud\n  def step; end\nend\nclass Port\n  def step; end\nend\n"
+                   "class Fake < Port\n  include Loud if ENV['x']\n  def step; end\nend\n"}},
+         "Fake::step>Loud::step? Fake::step>Port::step"},
+        {"a class that another file opens again",
+         {{"a.rb", "class Port\n  def step; end\nend\nclass Fake < Port\nend\n"},
+          {"b.rb", "class Fake\n  def step; end\nend\n"}},
+         "Fake::step>Port::step?"},
         {"a class's own",
          {{"a.rb", "class Port\n  def self.make; end\n  def step; end\nend\n"
                    "class Fake < Port\n  def self.make; end\n  def self.step; end\nend\n"}},
          "Fake::make>Port::make"},
     });
+}
+
+// `super` runs what the method overrides: two lookups read one order of ancestors, and where the
+// call is certain the edge is there, as certain.
+TEST(Overrides, WhatSuperCertainlyCallsIsCertainlyOverridden) {
+    const std::string port = "class Port\n  def self.make; end\n  def step; end\nend\n";
+    const std::string loud = "module Loud\n  def step; super; end\nend\n";
+    const std::string fake = "class Fake < Port\n  def self.make; super; end\n"
+                             "  def step; super; end\nend\n";
+    const std::string python = "class T:\n    def step(self): ...\nclass L(T):\n"
+                               "    def step(self): super().step()\nclass R(T):\n"
+                               "    def step(self): super().step()\n";
+    for (const auto& [files, certain] : std::vector<std::pair<Files, std::size_t>>{
+             {{{"a.rb", port + fake}}, 2},
+             {{{"a.rb", port + "module Loud\n  def step; end\nend\nclass Fake < Port\n"
+                               "  include Loud\n  def step; super; end\nend\n"}},
+              1},
+             {{{"a.rb", port + loud + fake}, {"b.rb", "Fake.include(Loud)\n"}}, 1},
+             {{{"a.rb", port + fake}, {"b.rb", "class Port\n  def halt; end\nend\n"}}, 0},
+             {{{"a.py", python}}, 2},
+             {{{"a.py", python + "class D(L, R):\n    def step(self): super().step()\n"}}, 2},
+         }) {
+        const auto edges = edges_of(files);
+        std::size_t found = 0;
+        std::istringstream lines(edges);
+        const std::string call = " -calls[resolved]-> ";
+        for (std::string line; std::getline(lines, line);) {
+            if (const auto at = line.find(call); at != std::string::npos) {
+                ++found;
+                const auto same = line.replace(at, call.size(), " -overrides[resolved]-> ") + "\n";
+                EXPECT_NE(edges.find(same), std::string::npos) << same << "not in\n" << edges;
+            }
+        }
+        EXPECT_GE(found, certain) << edges;
+    }
 }
 
 // ---- Go

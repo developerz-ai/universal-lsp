@@ -1,6 +1,7 @@
 // The `ulsp` binary. Wiring only: the command line and `serve` live in
 // engine/daemon/entry, `update` in engine/update (the one module allowed the network,
 // ADR 0016), `install`, `uninstall` and `plugin` in engine/install.
+#include "allocator.hpp"
 #include "engine/core/stdio.hpp"
 #include "engine/daemon/entry.hpp"
 #include "engine/install/command.hpp"
@@ -14,6 +15,9 @@
 
 int main(int argc, char** argv) {
     ulsp::core::use_binary_stdio();
+#if defined(ULSP_MIMALLOC)
+    ulsp::cli::set_up_allocator();
+#endif
     ulsp::daemon::record_crashes();
     const std::span<char*> raw(argv, static_cast<std::size_t>(argc));
     const std::vector<std::string_view> args(raw.begin() + 1, raw.end());

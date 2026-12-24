@@ -100,6 +100,11 @@ public:
     /// time they are put back, so a walk puts back each once (index/callers.hpp).
     std::vector<QueryEdge> entity_in(std::uint32_t node, std::vector<std::uint32_t>& sets) const;
 
+    /// The edges of `kind` into and out of the whole entity, of a kind that no candidate has
+    /// (`overrides`): asked of every node a walk comes by, so no set is put back to look for one.
+    std::vector<QueryEdge> entity_in(std::uint32_t node, analysis::graph::EdgeKind kind) const;
+    std::vector<QueryEdge> entity_out(std::uint32_t node, analysis::graph::EdgeKind kind) const;
+
     /// The candidate sets that entity_in() can name are [0, that).
     std::size_t set_count() const noexcept { return sets_.size(); }
 

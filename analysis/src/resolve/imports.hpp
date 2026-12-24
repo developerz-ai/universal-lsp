@@ -92,8 +92,6 @@ bool swift_same_package(std::string_view a, std::string_view b, const FileSet& f
 
 namespace detail {
 ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files);
-void watch_java_bases(Workspace& ws, const FileRecord& record, const FactsSource* previous,
-                      FlatSet<FileId>& dirty);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_go(const ImportRequest& r, Workspace& ws);

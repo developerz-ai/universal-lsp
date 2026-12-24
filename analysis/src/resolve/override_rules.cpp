@@ -180,10 +180,6 @@ bool Overrides::may_be_overridden(SymRef own, SymRef base) const {
         there.package != self_.package) {
         return false; // its package's alone
     }
-    if (self_.language == "cpp") {
-        constexpr auto virtually = modifier::virtual_ | modifier::override_;
-        return (modifiers & virtually) != 0;
-    }
     // C#: `public`, or `void IPort.Step()`, which says no visibility.
     return !rule_.marked || (mine.modifiers[own.def] & modifier::override_) != 0 ||
            (asked &&

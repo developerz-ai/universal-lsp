@@ -227,7 +227,8 @@ std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
 
 /// Leaves out of `node`'s `uses` each place of a guess that the answer lists or counts, so that
 /// none is told twice, and says so (NameUses::guessed, through_guessed). Of a guess it does not
-/// tell the place stays. For an answer alone: who writes on the strength of it asks
+/// tell the place stays. And the definition of what it overrides, where that is told with who
+/// uses it. For an answer alone: who writes on the strength of it asks
 /// unexplained_uses.
 void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses);
 

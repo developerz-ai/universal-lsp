@@ -2,10 +2,12 @@
  * `bin/qa soak [minutes] [--repo name] [--clients N]` — one runner-mode MCP process
  * under concurrent scripted clients while an edit storm rewrites a scratch copy and
  * `ulsp sync` integrates it (the out-of-editor path, docs/engine/filesystem-changes.md).
- * Memory is sampled every 5 s. Passes when the heap's resting level is flat, nothing
- * broke the protocol, and the tool-call p99 is within budget (plan 101 slice 22 §Soak).
+ * Memory is sampled every 5 s, once the resting level has settled. Passes when it did
+ * settle and stays flat, nothing broke the protocol, and the tool-call p99 is within
+ * budget (plan 101 slice 22 §Soak).
  */
 import { appendFileSync } from 'node:fs';
+import { availableParallelism, loadavg } from 'node:os';
 import { join } from 'node:path';
 
 import { ok, step, warn } from '../lib/log.ts';
@@ -45,6 +47,10 @@ export const SOAK_BUDGET = {
   /** "`explore` end-to-end p99 ≤ 300 ms" — the slowest tool's budget bounds them all. */
   callP99Ms: 300,
   editEveryMs: 250,
+  /** Files of one warm-up save: few enough that a request integrates them, as in the storm. */
+  warmupBatch: 8,
+  /** Passes over every file before a level that still rises is called a leak. */
+  warmupPasses: 6,
   syncEveryMs: 5000,
 } as const;
 
@@ -66,6 +72,10 @@ export interface SoakMeasure {
   /** [minutes since start, RssAnon MiB]: the heap and stacks, gated by its floor. */
   anon: Array<[number, number]>;
   callMs: number[];
+  /** The resting RssAnon, MiB, before the first warm-up pass and after each. */
+  warmup: number[];
+  /** How many files a warm-up pass saves. */
+  passFiles: number;
   protocolErrors: string[];
   syncProblems: string[];
   edits: number;
@@ -73,6 +83,23 @@ export interface SoakMeasure {
   exitedEarly: boolean;
   /** The run's length: the sampler may tick once more while a call finishes. */
   minutes: number;
+  /** The host's 1-minute load average when the run ended: what the p99 is read beside. */
+  hostLoad: number;
+}
+
+/**
+ * What a warm-up pass may add to the resting level, MiB: the slope the run is held to,
+ * over the time the storm takes for as many edits. A leak per edit that the gate would
+ * catch in the run never gets under it.
+ */
+export function passBudgetMib(files: number): number {
+  return (SOAK_BUDGET.rssSlopeMibPerMin * files * SOAK_BUDGET.editEveryMs) / 60_000;
+}
+
+/** The last pass raised the resting level by no more than its budget. */
+export function levelSettled(levels: number[], files: number): boolean {
+  const [before, after] = levels.slice(-2);
+  return before !== undefined && after !== undefined && after - before <= passBudgetMib(files);
 }
 
 export function soakChecks(m: SoakMeasure): Check[] {
@@ -90,6 +117,11 @@ export function soakChecks(m: SoakMeasure): Check[] {
   return [
     add('server alive for the whole run', !m.exitedEarly, m.exitedEarly ? 'exited early' : 'alive'),
     add(
+      `resting level settled within ${SOAK_BUDGET.warmupPasses} passes over every file`,
+      levelSettled(m.warmup, m.passFiles),
+      `${m.warmup.map((l) => l.toFixed(0)).join(' → ')} MiB, a pass may add ${passBudgetMib(m.passFiles).toFixed(1)}`,
+    ),
+    add(
       `anon RSS floor flat (slope ≤ ${SOAK_BUDGET.rssSlopeMibPerMin} MiB/min after warm-up)`,
       floor.length >= 2 && drift <= SOAK_BUDGET.rssSlopeMibPerMin,
       floor.length < 2
@@ -105,7 +137,9 @@ export function soakChecks(m: SoakMeasure): Check[] {
     add(
       `tool-call p99 ≤ ${SOAK_BUDGET.callP99Ms} ms`,
       p99 !== null && p99 <= SOAK_BUDGET.callP99Ms,
-      p99 === null ? 'no calls' : ms(p99),
+      p99 === null
+        ? 'no calls'
+        : `${ms(p99)}, host load ${m.hostLoad.toFixed(0)} on ${availableParallelism()} cores`,
     ),
     add(
       'every sync during the storm clean',
@@ -147,6 +181,55 @@ async function settleAll(c: McpClient): Promise<void> {
   throw new QaError(`warm-up: still integrating after ${attempts} settles`);
 }
 
+/** `items` in a random order. */
+function shuffled<T>(items: T[], rand: () => number): T[] {
+  return items
+    .map((item) => ({ item, at: rand() }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ item }) => item);
+}
+
+/** The lowest of a few readings: the level under what the last call left in flight. */
+async function restingMib(pid: number): Promise<number> {
+  let lowest = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 10; i++) {
+    await Bun.sleep(300);
+    const mem = memoryOf(pid);
+    if (mem === null) throw new QaError('warm-up: the server exited');
+    lowest = Math.min(lowest, mem.anonKib / 1024);
+  }
+  return lowest;
+}
+
+/**
+ * Warm-up by state, not by clock. Two one-time costs are bounded by the index and would
+ * read as drift for the first 20 minutes, while random edits reach the last files:
+ * - the first write to a file moves it from the loaded checkpoint into live,
+ *   re-extracted state. Every file is written once, in one go.
+ * - that bulk extraction leaves the facts of all files packed in the pages of a few
+ *   threads, and saves replace them one by one: until most files were saved again,
+ *   nearly every such page still has something live in it and stays, half empty.
+ * So passes of small saves over every file follow, until one leaves the level where it was.
+ * Returns the level before the first and after each.
+ */
+async function warmUp(c: McpClient, root: string, sources: string[]): Promise<number[]> {
+  const rand = mulberry32(0xa11);
+  for (const f of sources) appendFileSync(join(root, f), '\n');
+  await settleAll(c);
+  const levels = [await restingMib(c.pid)];
+  while (levels.length <= SOAK_BUDGET.warmupPasses && !levelSettled(levels, sources.length)) {
+    const order = shuffled(sources, rand);
+    for (let i = 0; i < order.length; i += SOAK_BUDGET.warmupBatch) {
+      for (const f of order.slice(i, i + SOAK_BUDGET.warmupBatch)) {
+        appendFileSync(join(root, f), '\n');
+      }
+      await settleAll(c);
+    }
+    levels.push(await restingMib(c.pid));
+  }
+  return levels;
+}
+
 export async function soakMain(args: string[]): Promise<number> {
   const p = parseArgs(args, ['--repo', '--clients']);
   const minutes = minutesArg(p, 'soak', 10);
@@ -170,12 +253,15 @@ export async function soakMain(args: string[]): Promise<number> {
     rss: [],
     anon: [],
     callMs: [],
+    warmup: [],
+    passFiles: 0,
     protocolErrors: [],
     syncProblems: [],
     edits: 0,
     syncs: 0,
     exitedEarly: false,
     minutes,
+    hostLoad: 0,
   };
   await using c = new McpClient([bin, 'serve', '--mcp', '--no-daemon'], root, {
     XDG_CACHE_HOME: scratch.cacheHome,
@@ -196,14 +282,9 @@ export async function soakMain(args: string[]): Promise<number> {
   const argCtx = { symbols: symbols.slice(0, 50), files: files.slice(0, 50) };
   const sources = files.filter((f) => languageOf(f));
 
-  // Warm-up by state, not by clock: the storm's first write to a file moves it from
-  // the loaded checkpoint into live, re-extracted state — a one-time cost bounded by
-  // the index — and random edits reach the last files minutes into the run, where
-  // the gate would read that migration as drift. Write every stormed file once and
-  // settle; the run then measures the steady state.
-  step(`${target.name}: warm-up — ${sources.length} files written once, then settle`);
-  for (const f of sources) appendFileSync(join(root, f), '\n');
-  await settleAll(c);
+  step(`${target.name}: warm-up — ${sources.length} files saved until the memory settles`);
+  m.passFiles = sources.length;
+  m.warmup = await warmUp(c, root, sources);
 
   const started = performance.now();
   const deadline = started + minutes * 60_000;
@@ -259,6 +340,7 @@ export async function soakMain(args: string[]): Promise<number> {
   await Promise.all([...Array.from({ length: clients }, (_, n) => client(n)), syncer()]);
   clearInterval(sampler);
   clearInterval(storm);
+  m.hostLoad = loadavg()[0] ?? 0;
   if (c.unparsable.length) m.protocolErrors.push(`${c.unparsable.length} non-JSON stdout lines`);
 
   const checks = soakChecks(m);

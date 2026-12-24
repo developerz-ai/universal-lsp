@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 
 import { QaError, slope } from './lib/stats.ts';
-import { mulberry32, type SoakMeasure, settleVerdict, soakChecks } from './soak.ts';
+import {
+  levelSettled,
+  mulberry32,
+  passBudgetMib,
+  SOAK_BUDGET,
+  type SoakMeasure,
+  settleVerdict,
+  soakChecks,
+} from './soak.ts';
 
 const flat = Array.from({ length: 20 }, (_, i) => [i / 12, 50] as [number, number]);
 // The run ends one 5 s sample period after the last sample unless a test says when.
@@ -9,11 +17,14 @@ const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   rss: flat,
   anon: flat,
   callMs: Array.from({ length: 100 }, () => 10),
+  warmup: [220, 250, 251],
+  passFiles: 2400,
   protocolErrors: [],
   syncProblems: [],
   edits: 10,
   syncs: 2,
   exitedEarly: false,
+  hostLoad: 3,
   minutes: Math.max(...(o.anon ?? flat).map(([t]) => t)) + 1 / 12,
   ...o,
 });
@@ -83,6 +94,25 @@ describe('soak verdicts', () => {
     expect(verdict(measure({ protocolErrors: ['x'] }), 'zero protocol')).toBe('fail');
     expect(verdict(measure({ syncProblems: ['x'] }), 'every sync')).toBe('fail');
     expect(verdict(measure({ exitedEarly: true }), 'server alive')).toBe('fail');
+  });
+});
+
+describe('warm-up level', () => {
+  it('is settled once a pass adds no more than the run may drift over as many edits', () => {
+    // 2400 edits at four a second are ten minutes: 1 MiB/min allows 10 MiB.
+    expect(passBudgetMib(2400)).toBeCloseTo(10 * SOAK_BUDGET.rssSlopeMibPerMin);
+    expect(levelSettled([], 2400)).toBe(false);
+    expect(levelSettled([220], 2400)).toBe(false);
+    expect(levelSettled([220, 250], 2400)).toBe(false);
+    expect(levelSettled([220, 250, 259], 2400)).toBe(true);
+    expect(levelSettled([220, 250, 240], 2400)).toBe(true);
+  });
+
+  it('fails a leak per edit that never settles, however flat the run after it looks', () => {
+    // 5 KiB an edit, over the 4.3 KiB that 1 MiB/min is at four edits a second.
+    const warmup = Array.from({ length: 7 }, (_, i) => 220 + (i * 2400 * 5) / 1024);
+    expect(verdict(measure({ warmup }), 'resting level settled')).toBe('fail');
+    expect(verdict(measure(), 'resting level settled')).toBe('pass');
   });
 });
 

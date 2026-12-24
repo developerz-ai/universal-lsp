@@ -109,6 +109,15 @@ reported, not gated.
   slope over raw samples follows where the last spikes happened to land. The
   resting level under them is what a long-lived process keeps, and a leak raises
   it just the same.
+- **From a settled level, not from the first minute.** A bulk index leaves every file's
+  facts packed in the pages of a few threads. Saves then replace them file by file, and
+  until most files were saved again nearly every such page still holds something live and
+  stays, half empty: on this repository 40 MiB over 20 minutes, then flat. So the warm-up
+  saves every file in small batches, pass after pass, until one raises the resting level
+  by no more than 1 MiB/min allows for as many edits (10 MiB for 2,470 files). A level
+  that still rises after 6 passes fails the run: that is a leak per edit. The report has
+  the level after each pass. Measured on 2026-12-24 over 30 minutes from the bulk index,
+  slope of the floor by ten minutes: 4.7, 1.1, -0.6 MiB/min.
 
 A leak the soak would miss for being slow is the in-process guard's job:
 `engine_mcp_memory_test` drives the soak's op mix and holds the live heap and the

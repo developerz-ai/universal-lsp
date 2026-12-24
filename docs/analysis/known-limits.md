@@ -58,8 +58,30 @@ the behaviour changes, so that change updates it and this page.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as
-  often as one patches the other. A _module_ that another file mixes in (`class C; prepend P; end`,
-  `C.prepend(P)`) makes both candidates. `C.extend(M)` from outside the class is not read at all.
+  often as one patches the other. Pinned in `resolve_ruby_mixins_test.cpp`. A _module_ that another
+  file mixes in (`class C; prepend P; end`, `C.prepend(P)`, `C.extend(P)`) makes both candidates.
+- **Ruby: `::Rec.call`, with the leading `::`, stays a candidate** where `Rec` has a `def self.call`
+  and a `def call`; `Rec.call` is certain.
+
+## What has no edge
+
+`relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
+`affected` follows them. `impact` counts edges alone and says that it did not look.
+
+- **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
+  `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
+  alone it would hide the use it is.
+- **Ruby: `SyncJob.perform_later` is no call of `SyncJob#perform`**, nor `perform_now` or
+  `perform_async`. A plugin has no way yet to say that one method of a class runs another.
+
+## `affected`
+
+- **A test that starts the program or sends a request is not tied to what runs.** A change that
+  reaches a route or `main` gives exit 1 (`entry_point`) and not that test: no plugin says yet which
+  words of a language do so.
+- **A test that reads a Markdown file is not found when that file changes**, and nothing says so.
+- **`impact` and `explore` call a file a test by its path alone**; `affected` also when a test in it
+  is reached (Rust's `mod tests`, gtest's `size_unittest.cc`).
 
 ## What plain words miss
 

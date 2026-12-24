@@ -115,7 +115,7 @@ std::string_view ruby_mixes(TSNode argument, std::string_view source) {
 TSNode ruby_mixed_into(TSNode name, std::string_view source) {
     const auto argument = ruby_argument(name);
     const auto mixes = ruby_mixes(argument, source);
-    if (mixes != "include" && mixes != "prepend") {
+    if (mixes != "include" && mixes != "prepend" && mixes != "extend") {
         return {};
     }
     const auto on =
@@ -130,6 +130,7 @@ std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended) {
         return static_cast<std::uint8_t>(Mixin::none); // the superclass
     }
     const bool first = mixes == "prepend";
+    extended = extended || mixes == "extend";
     const auto kind = extended ? (first ? Mixin::extended_first : Mixin::extended)
                       : first  ? Mixin::prepended
                                : Mixin::included;

@@ -236,7 +236,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         }
         if (refs.enclosing[i] != kNone) {
             bases.emplace_back(refs.enclosing[i], BaseRow{i});
-        } else if (extract::of_singleton_class(refs.mixed(i))) {
+        } else if (extract::of_singleton_class(refs.mixed(i)) &&
+                   refs.receiver_type[i].length == 0) { // else `C.extend(M)`, wherever it stands
             if (const auto around = definition_at(r.surface(), refs.range[i].bytes.begin);
                 around != kNone) {
                 extends.emplace_back(around, BaseRow{i});
@@ -307,14 +308,13 @@ bool exports_all(const extract::FileFacts& facts, std::uint32_t i) {
 std::string_view ruby_holder(const extract::FileFacts& facts, std::uint32_t row) {
     const auto& refs = facts.refs;
     auto def = refs.enclosing[row];
+    if (const auto into = facts.str(refs.receiver_type[row]); def == kNone && !into.empty()) {
+        return into.substr(into.rfind(':') + 1); // npos + 1 is 0
+    }
     if (def == kNone && extract::of_singleton_class(refs.mixed(row))) {
         def = definition_at(facts, refs.range[row].bytes.begin);
     }
-    if (def != kNone) {
-        return facts.str(facts.defs.name[def]);
-    }
-    const auto into = facts.str(refs.receiver_type[row]);
-    return into.substr(into.rfind(':') + 1); // npos + 1 is 0
+    return def == kNone ? std::string_view{} : facts.str(facts.defs.name[def]);
 }
 
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
@@ -334,15 +334,15 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
             // `extend M` is credited to no class, but its readers are the
             // class's around it (RubyLookup::extended); `other.extend M` no class's.
             // Its qualified name tells `A::C`'s from `B::C`'s.
-            const auto around = extract::of_singleton_class(refs.mixed(r))
+            const auto made_into = facts.str(refs.receiver_type[r]);
+            const auto around = extract::of_singleton_class(refs.mixed(r)) && made_into.empty()
                                     ? definition_at(facts, refs.range[r].bytes.begin)
                                     : kNone;
             const auto name = [&](const auto& names) {
                 return around == kNone ? std::string_view{} : facts.str(names[around]);
             };
             // `C.prepend M` is read by whoever asks C.
-            const auto into = around == kNone ? facts.str(refs.receiver_type[r])
-                                              : name(facts.defs.qualified_name);
+            const auto into = around == kNone ? made_into : name(facts.defs.qualified_name);
             out.emplace_back(ruby_holder(facts, r), facts.str(refs.name[r]), into,
                              facts.str(refs.receiver[r]), unnamed++, refs.guarded[r] != 0,
                              refs.mixin[r]);

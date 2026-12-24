@@ -265,7 +265,7 @@ These captures say what a shape alone does not:
   `Class.new { include M }`, `base.extend(M)`, an `include` in a script. No definition gets the
   base, the file refers to `M`, and a call in `M` that depends on its includers is a candidate. A
   plain `@reference.inherit` on the same name wins, so a broad `unnamed` pattern can follow the
-  precise ones. Where the call is on a constant, as in Ruby's `C.prepend(M)` and
+  precise ones. Where the call is on a constant, as in Ruby's `C.prepend(M)`, `C.extend(M)` and
   `C.send(:include, M)`, `C` may have it: its methods are candidates beside the ones of `M`.
 - `@scope.other_self`: a block whose `self` is not the class around it: a class with no name
   (Ruby's `Class.new { ... }`, `Struct.new(:a) do`) or a block run on another object

@@ -227,9 +227,12 @@ bool RubyLookup::includers_of(SymRef module, std::vector<SymRef>& includers) {
             auto p = Provenance::resolved;
             const auto base = there.base(use.base);
             in.at_ = base.begin;
-            if (const auto cls = base.into.empty() ? std::nullopt
-                                                   : in.type_named(base.into, extract::kNone, p)) {
-                includers.push_back(*cls); // `C.include(M)`
+            // `C.include(M)`; of `C.extend(M)` the self is C, as of an `extend M` in its body.
+            const bool of_instances =
+                !base.into.empty() && !extract::of_singleton_class(base.mixin);
+            if (const auto cls =
+                    of_instances ? in.type_named(base.into, extract::kNone, p) : std::nullopt) {
+                includers.push_back(*cls);
             }
         } else {
             includers.push_back({use.file, around});

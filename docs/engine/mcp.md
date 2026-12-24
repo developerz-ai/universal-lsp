@@ -283,6 +283,10 @@ unexplained: unknown, the deadline stopped the search for the name: 312 files we
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
 ```
 
+Asked again in the session, the search goes on where the deadline stopped it: the files judged
+are not judged again. A `rename` whose time went into the search is `refused` and says so; the
+same call again goes on.
+
 `explore` is about more than a zero. It stops at four uses (`at least 4 uses`), and parses
 64 KiB of files to tell what a place means. What is past that it names, and calls no zero:
 

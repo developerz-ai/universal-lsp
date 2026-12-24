@@ -272,15 +272,16 @@ struct FileFacts {
     /// parameters follow its parent's).
     Params params;
     Imports imports;
-    NamespaceDirectives namespace_directives;
-    NamespaceAliases namespace_aliases;
-    /// Empty, and one pointer wide, for every other language.
+    /// These, `routes` and `code_spans` too: empty, and one pointer wide, for the files that have
+    /// none, which are most. A daemon holds the facts of each file, and a column is 24 bytes.
+    OnDemand<NamespaceDirectives> namespace_directives;
+    OnDemand<NamespaceAliases> namespace_aliases;
     OnDemand<CppFacts> cpp;
     Literals literals;
     TestMarkers tests;
-    Routes routes;
+    OnDemand<Routes> routes;
     Bindings bindings;
-    CodeSpans code_spans;
+    OnDemand<CodeSpans> code_spans;
     /// Rust: the blocks that call a macro where an item may stand, which may write any
     /// item into them (rust_attributes.hpp), sorted; one row per block and name.
     std::vector<Span> macro_blocks;

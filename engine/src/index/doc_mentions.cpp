@@ -155,7 +155,7 @@ DocMentions doc_mentions(const IndexSnapshot& snap, std::span<const analysis::in
                 return short_of_limit(w) && text.find(w.word) != std::string_view::npos;
             });
         };
-        const auto& spans = facts.code_spans;
+        const auto& spans = *facts.code_spans;
         // Span texts stand whole in the string pool: one search skips most files.
         const std::size_t size = in_file(facts.strings) ? spans.size() : 0;
         for (std::size_t i = 0; i < size; ++i) {
@@ -223,7 +223,7 @@ DocDrifts doc_drift(const IndexSnapshot& snap, const std::function<bool()>& expi
     // Docs repeat the names they use: the answers for the bare ones, and the calls.
     std::array<std::unordered_map<std::string, bool>, 2> known;
     out.complete = each_doc(snap, expired, [&](const std::string& path, const FileFacts& facts) {
-        const auto& spans = facts.code_spans;
+        const auto& spans = *facts.code_spans;
         for (std::size_t i = 0; i < spans.size(); ++i) {
             const auto text = facts.str(spans.text[i]);
             const bool call = text.ends_with(')');

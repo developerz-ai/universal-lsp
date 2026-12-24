@@ -82,7 +82,8 @@ class CodeSpanCollector {
 public:
     CodeSpanCollector(FileFacts& facts, std::string_view source, const std::stop_token& stop,
                       std::pmr::memory_resource* scratch)
-        : out_(facts.code_spans), source_(source), stop_(stop), intern_(facts.strings, scratch) {}
+        : out_(facts.code_spans.edit()), source_(source), stop_(stop),
+          intern_(facts.strings, scratch) {}
 
     bool run(TSNode root) {
         walk(root, [&](TSNode node) {

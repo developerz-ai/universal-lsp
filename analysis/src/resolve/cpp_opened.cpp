@@ -56,7 +56,7 @@ bool CppLookup::macro_does(std::string_view use, char does) const {
 
 std::vector<std::string_view> CppLookup::openers(FileId file, std::uint32_t at) const {
     const auto& facts = rec(file).surface();
-    const auto& aliases = facts.namespace_aliases;
+    const auto& aliases = *facts.namespace_aliases;
     std::vector<std::string_view> open;
     for (std::size_t i = 0; i < aliases.size() && aliases.statement[i].begin < at; ++i) {
         ws_.candidates_examined.step();

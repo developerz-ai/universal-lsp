@@ -52,7 +52,9 @@ What runs today:
   gate itself (`bench/**`, `scripts/perf/**`, the bench sources
   `tests/engine/index/settle_bench.cpp`, `tests/engine/mcp/mcp_bench.cpp` and
   `tests/analysis/search_bench.cpp`, the workflow). The JSON and the table are the
-  run's artifact and summary.
+  run's artifact and summary. Hosted runners differ by up to 2.7 in speed, so under the table
+  stands the median change of all wall-clock rows, and each red one against it; the verdicts go by
+  the pins alone, and the wall-clock pins of a corpus are taken from one run.
 - **Micro (PR gate)**: `.github/workflows/micro.yml` runs `scripts/perf/micro.ts`: each
   kernel of `tests/engine/perf/micro_kernels.cpp` (`position`: UTF-16 ↔ byte offsets;
   `interner`: the read model's string store; `search_build` / `search_query`: symbol
@@ -87,7 +89,9 @@ What runs today:
   `relations` / `impact` depth 5 — `explore_p99_ms`, `relations_p99_ms`, `impact_p99_ms`
   (`engine_mcp_bench`, through the tool handlers: best-of-5 replay latency, each call keeping
   the fastest of 5 runs, so a preempted call on a shared runner is not the p99, #348; the
-  first pass's p99 is printed beside it, ungated — a cold first call is `warm_search_ms`'s);
+  first pass's p99 is printed beside it, ungated — a cold first call is `warm_search_ms`'s;
+  1,000 symbols for the two walks and 200 for `explore`, the first by the hash of their key, so
+  an index with more symbols asks about nearly the same ones);
   symbol search at 1M —
   `search_exact_p99_ms`, `search_fuzzy_p99_ms` (`analysis_search_bench`, ripgrep cell);
   anon RSS — `live_anon_mb_per_mloc`; on-disk index — `cache_ratio`; binary —

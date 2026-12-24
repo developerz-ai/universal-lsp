@@ -74,8 +74,8 @@ bool Lookup::cpp_plain(std::uint32_t function) {
     if (first) {
         const auto cuts = [&](Span s) { return in(s.begin) || in(s.end); };
         plain->second = std::ranges::none_of(facts_.cpp->usings.statement, cuts) &&
-                        std::ranges::none_of(facts_.namespace_aliases.statement, cuts) &&
-                        std::ranges::none_of(facts_.namespace_directives.statement, cuts) &&
+                        std::ranges::none_of(facts_.namespace_aliases->statement, cuts) &&
+                        std::ranges::none_of(facts_.namespace_directives->statement, cuts) &&
                         std::ranges::none_of(facts_.cpp->conditionals, cuts) &&
                         std::ranges::none_of(facts_.imports.range, cuts, &extract::Range::bytes);
     }

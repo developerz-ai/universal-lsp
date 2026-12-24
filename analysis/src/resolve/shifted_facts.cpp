@@ -182,10 +182,10 @@ bool Comparison::files() {
     static_cast<void>(literals);
     static_cast<void>(code_spans);
     const auto& [owner, param_name, param_span, keyword] = params;
-    const auto& [directive, statement, scope, scope_kind] = directives;
-    const auto& [alias, target, alias_statement, alias_scope, alias_kind] = aliases;
+    const auto& [directive, statement, scope, scope_kind] = *directives;
+    const auto& [alias, target, alias_statement, alias_scope, alias_kind] = *aliases;
     const auto& [test_kind, test_name, test_range, test_def] = tests;
-    const auto& [route_def, handler, controller, action, exact] = routes;
+    const auto& [route_def, handler, controller, action, exact] = *routes;
     return language == b.language && package == b.package && partial == b.partial &&
            syntax_errors == b.syntax_errors && unparsed == b.unparsed &&
            preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip && defs(defs_a, b.defs) &&
@@ -194,18 +194,18 @@ bool Comparison::files() {
            refs(refs_a, b.refs) && imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) &&
            bindings(bindings_a, b.bindings) && same(owner, b.params.owner) &&
            same(param_name, b.params.name) && same(keyword, b.params.keyword) &&
-           moved(param_span, b.params.span) && same(directive, b.namespace_directives.name) &&
-           same(scope_kind, b.namespace_directives.scope_kind) &&
-           moved(statement, b.namespace_directives.statement) &&
-           moved(scope, b.namespace_directives.scope) && same(alias, b.namespace_aliases.name) &&
-           same(target, b.namespace_aliases.target) &&
-           same(alias_kind, b.namespace_aliases.scope_kind) &&
-           moved(alias_statement, b.namespace_aliases.statement) &&
-           moved(alias_scope, b.namespace_aliases.scope) && same(test_kind, b.tests.kind) &&
+           moved(param_span, b.params.span) && same(directive, b.namespace_directives->name) &&
+           same(scope_kind, b.namespace_directives->scope_kind) &&
+           moved(statement, b.namespace_directives->statement) &&
+           moved(scope, b.namespace_directives->scope) && same(alias, b.namespace_aliases->name) &&
+           same(target, b.namespace_aliases->target) &&
+           same(alias_kind, b.namespace_aliases->scope_kind) &&
+           moved(alias_statement, b.namespace_aliases->statement) &&
+           moved(alias_scope, b.namespace_aliases->scope) && same(test_kind, b.tests.kind) &&
            same(test_name, b.tests.name) && same(test_def, b.tests.def) &&
-           moved(test_range, b.tests.range) && same(route_def, b.routes.def) &&
-           same(handler, b.routes.handler) && same(controller, b.routes.controller) &&
-           same(action, b.routes.action) && same(exact, b.routes.exact) && shift_.keeps_order();
+           moved(test_range, b.tests.range) && same(route_def, b.routes->def) &&
+           same(handler, b.routes->handler) && same(controller, b.routes->controller) &&
+           same(action, b.routes->action) && same(exact, b.routes->exact) && shift_.keeps_order();
 }
 
 } // namespace

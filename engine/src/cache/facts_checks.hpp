@@ -10,6 +10,8 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace ulsp::cache::detail {
@@ -55,7 +57,7 @@ inline void check_parents(const ByteReader& in, const std::vector<std::uint32_t>
 
 /// A route row is about a route: what attaches it to its handler is a route's row.
 inline void check_routes(const ByteReader& in, const analysis::extract::FileFacts& f) {
-    if (std::ranges::any_of(f.routes.def, [&](std::uint32_t def) {
+    if (std::ranges::any_of(f.routes->def, [&](std::uint32_t def) {
             return def >= f.defs.size() || f.defs.kind[def] != analysis::extract::DefKind::route;
         })) {
         in.fail("a route row is about no route definition");
@@ -73,9 +75,10 @@ inline void check_bound_names(const ByteReader& in, const analysis::extract::Imp
 
 /// Every string reference column of `f`, which the decoder checks against its pool.
 /// facts_codec_test counts them against file_facts.hpp and cpp_facts.hpp: a column
-/// added there and not here fails it. `cpp`: what `f.cpp` has.
-template <class Facts, class Cpp>
-auto string_columns(Facts& f, Cpp& cpp) {
+/// added there and not here fails it. The others are what `f` has on demand.
+template <class Facts, class Directives, class Aliases, class Cpp, class Routes, class Spans>
+auto string_columns(Facts& f, Directives& directives, Aliases& aliases, Cpp& cpp, Routes& routes,
+                    Spans& spans) {
     return std::array{&f.defs.name,
                       &f.defs.qualified_name,
                       &f.defs.type,
@@ -89,9 +92,9 @@ auto string_columns(Facts& f, Cpp& cpp) {
                       &f.imports.restriction,
                       &f.imports.bound_names,
                       &f.imports.exported_names,
-                      &f.namespace_directives.name,
-                      &f.namespace_aliases.name,
-                      &f.namespace_aliases.target,
+                      &directives.name,
+                      &aliases.name,
+                      &aliases.target,
                       &cpp.usings.path,
                       &cpp.hidden.name,
                       &cpp.hidden.type,
@@ -102,18 +105,19 @@ auto string_columns(Facts& f, Cpp& cpp) {
                       &f.literals.label,
                       &f.literals.value,
                       &f.tests.name,
-                      &f.routes.controller,
-                      &f.routes.action,
+                      &routes.controller,
+                      &routes.action,
                       &f.bindings.name,
                       &f.bindings.type,
-                      &f.code_spans.text,
-                      &f.code_spans.section,
+                      &spans.text,
+                      &spans.section,
                       &f.macro_names,
                       &f.snippet_languages};
 }
 
 inline auto string_columns(const analysis::extract::FileFacts& f) {
-    return string_columns(f, *f.cpp);
+    return string_columns(f, *f.namespace_directives, *f.namespace_aliases, *f.cpp, *f.routes,
+                          *f.code_spans);
 }
 
 inline void check_strings(const ByteReader& in, const analysis::extract::FileFacts& f) {
@@ -136,8 +140,13 @@ inline void drop_unused_strings(analysis::extract::FileFacts& f) {
             name.offset = whole.offset + whole.length - name.length;
         }
     }
-    analysis::extract::CppFacts none;
-    const auto columns = string_columns(f, f.cpp.allocated() ? f.cpp.edit() : none);
+    using namespace analysis::extract;
+    std::tuple<NamespaceDirectives, NamespaceAliases, CppFacts, Routes, CodeSpans> none;
+    const auto held = [&]<class T>(analysis::OnDemand<T>& table) -> T& {
+        return table.allocated() ? table.edit() : std::get<T>(none);
+    };
+    const auto columns = string_columns(f, held(f.namespace_directives), held(f.namespace_aliases),
+                                        held(f.cpp), held(f.routes), held(f.code_spans));
     std::vector<std::uint32_t> at(f.strings.size() + 1); // of a byte: how many name it
     for (const auto* column : columns) {
         for (const auto s : *column) {

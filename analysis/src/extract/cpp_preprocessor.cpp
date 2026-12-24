@@ -128,7 +128,7 @@ void CppPreprocessor::add(StrRef name, MacroForm form, std::uint32_t end, const 
 }
 
 void CppPreprocessor::space(std::string_view name, std::string_view target, Span statement) {
-    auto& out = f_.namespace_aliases;
+    auto& out = f_.namespace_aliases.edit();
     out.name.push_back(intern_(name));
     out.target.push_back(target.empty() ? StrRef{} : intern_(target));
     out.statement.push_back(statement);
@@ -208,7 +208,7 @@ void CppPreprocessor::finish(std::span<const parse::MacroSpan> macros) {
         alone(macros);
     }
     if (spaces_) {
-        sort_aliases(f_.namespace_aliases);
+        sort_aliases(f_.namespace_aliases.edit());
     }
     regions_.finish(cpp_, static_cast<std::uint32_t>(source_.size()));
     std::vector<std::pair<std::uint32_t, std::uint32_t>> rows; // name start -> row

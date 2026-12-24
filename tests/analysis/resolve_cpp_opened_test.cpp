@@ -136,9 +136,9 @@ TEST(CppOpened, AnEditOfTheMacroIsSeen) {
 std::vector<std::string> aliases(const std::string& source) {
     const auto f = test::extract("cpp", source);
     std::vector<std::string> out;
-    for (std::size_t i = 0; i < f.namespace_aliases.size(); ++i) {
-        out.push_back(std::string(f.str(f.namespace_aliases.name[i])) + "=" +
-                      std::string(f.str(f.namespace_aliases.target[i])));
+    for (std::size_t i = 0; i < f.namespace_aliases->size(); ++i) {
+        out.push_back(std::string(f.str(f.namespace_aliases->name[i])) + "=" +
+                      std::string(f.str(f.namespace_aliases->target[i])));
     }
     return out;
 }

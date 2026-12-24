@@ -42,15 +42,15 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     analysis::extract::FileFacts facts;
     facts.language = "cpp";
     facts.strings = "libStorefs";
-    facts.namespace_directives.name.push_back({0, 3});
-    facts.namespace_directives.statement.push_back({2, 22});
-    facts.namespace_directives.scope.push_back({0, 40});
-    facts.namespace_directives.scope_kind.push_back(analysis::extract::CppScope::anonymous);
-    facts.namespace_aliases.name.push_back({8, 2});
-    facts.namespace_aliases.target.push_back({0, 3});
-    facts.namespace_aliases.statement.push_back({9, 20});
-    facts.namespace_aliases.scope.push_back({0, 40});
-    facts.namespace_aliases.scope_kind.push_back(analysis::extract::CppScope::space);
+    facts.namespace_directives.edit().name.push_back({0, 3});
+    facts.namespace_directives.edit().statement.push_back({2, 22});
+    facts.namespace_directives.edit().scope.push_back({0, 40});
+    facts.namespace_directives.edit().scope_kind.push_back(analysis::extract::CppScope::anonymous);
+    facts.namespace_aliases.edit().name.push_back({8, 2});
+    facts.namespace_aliases.edit().target.push_back({0, 3});
+    facts.namespace_aliases.edit().statement.push_back({9, 20});
+    facts.namespace_aliases.edit().scope.push_back({0, 40});
+    facts.namespace_aliases.edit().scope_kind.push_back(analysis::extract::CppScope::space);
     facts.refs.context.push_back(analysis::extract::RefContext::type);
     facts.refs.name.push_back({3, 5});
     facts.refs.range.push_back({.bytes = {28, 33}});
@@ -64,20 +64,21 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     const RoundTrip trip(facts);
     const auto& extracted = trip.written;
     const auto& restored = trip.eager->facts();
-    ASSERT_EQ(restored.namespace_directives.size(), 1U);
-    EXPECT_EQ(restored.str(restored.namespace_directives.name[0]), "lib");
-    EXPECT_EQ(restored.namespace_directives.statement,
-              extracted.facts().namespace_directives.statement);
-    EXPECT_EQ(restored.namespace_directives.scope, extracted.facts().namespace_directives.scope);
-    EXPECT_EQ(restored.namespace_directives.scope_kind,
-              extracted.facts().namespace_directives.scope_kind);
-    ASSERT_EQ(restored.namespace_aliases.size(), 1U);
-    EXPECT_EQ(restored.str(restored.namespace_aliases.name[0]), "fs");
-    EXPECT_EQ(restored.str(restored.namespace_aliases.target[0]), "lib");
-    EXPECT_EQ(restored.namespace_aliases.statement, extracted.facts().namespace_aliases.statement);
-    EXPECT_EQ(restored.namespace_aliases.scope, extracted.facts().namespace_aliases.scope);
-    EXPECT_EQ(restored.namespace_aliases.scope_kind,
-              extracted.facts().namespace_aliases.scope_kind);
+    ASSERT_EQ(restored.namespace_directives->size(), 1U);
+    EXPECT_EQ(restored.str(restored.namespace_directives->name[0]), "lib");
+    EXPECT_EQ(restored.namespace_directives->statement,
+              extracted.facts().namespace_directives->statement);
+    EXPECT_EQ(restored.namespace_directives->scope, extracted.facts().namespace_directives->scope);
+    EXPECT_EQ(restored.namespace_directives->scope_kind,
+              extracted.facts().namespace_directives->scope_kind);
+    ASSERT_EQ(restored.namespace_aliases->size(), 1U);
+    EXPECT_EQ(restored.str(restored.namespace_aliases->name[0]), "fs");
+    EXPECT_EQ(restored.str(restored.namespace_aliases->target[0]), "lib");
+    EXPECT_EQ(restored.namespace_aliases->statement,
+              extracted.facts().namespace_aliases->statement);
+    EXPECT_EQ(restored.namespace_aliases->scope, extracted.facts().namespace_aliases->scope);
+    EXPECT_EQ(restored.namespace_aliases->scope_kind,
+              extracted.facts().namespace_aliases->scope_kind);
 }
 
 // The last context, every TypeVia beside it, the path flag and the guarded
@@ -302,13 +303,15 @@ TEST(FactsCodec, RefusesColumnsThatPointPastEachOther) {
                    }));
     const auto route = facts("python", "from fastapi import FastAPI\napp = FastAPI()\n"
                                        "@app.get(\"/x\")\ndef x():\n    pass\n");
-    ASSERT_EQ(route.routes.size(), 1U);
-    ASSERT_NE(route.routes.handler[0], analysis::extract::kNone);
+    ASSERT_EQ(route.routes->size(), 1U);
+    ASSERT_NE(route.routes->handler[0], analysis::extract::kNone);
     EXPECT_NO_THROW(RoundTrip(route).eager->facts());
-    expect_refused("a route row on its handler",
-                   broken(route, [](FileFacts& f) { f.routes.def[0] = f.routes.handler[0]; }));
-    expect_refused("a route row on no definition",
-                   broken(route, [](FileFacts& f) { f.routes.def[0] = analysis::extract::kNone; }));
+    expect_refused("a route row on its handler", broken(route, [](FileFacts& f) {
+                       f.routes.edit().def[0] = f.routes->handler[0];
+                   }));
+    expect_refused("a route row on no definition", broken(route, [](FileFacts& f) {
+                       f.routes.edit().def[0] = analysis::extract::kNone;
+                   }));
 }
 
 // A cached string reference the resolver reads through FileFacts::str is refused at
@@ -380,6 +383,14 @@ analysis::extract::FileFacts extracted(const char* language, const std::string& 
         .value();
 }
 
+std::size_t times(std::string_view word, std::string_view text) {
+    std::size_t out = 0;
+    for (auto at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
+        ++out;
+    }
+    return out;
+}
+
 // A daemon holds the surface of every file: the names of the references it has not are a third
 // of the text.
 TEST(FactsCodec, ASurfaceKeepsTheTextItNamesAndNoOther) {
@@ -410,8 +421,7 @@ TEST(FactsCodec, ASurfaceKeepsTheTextItNamesAndNoOther) {
             }
         }
         EXPECT_EQ(std::ranges::count(named, false), 0) << language << ": " << surface.strings;
-        EXPECT_EQ(surface.strings.find("totalself"), std::string::npos)
-            << "once, in its whole name";
+        EXPECT_LE(times("total", surface.strings), 1U) << "a name, and the end of its whole name";
         EXPECT_EQ(surface.strings.find("only_read"), std::string::npos) << language;
         EXPECT_EQ(trip.lazy->full()->strings, trip.written.facts().strings) << "what is written";
     }

@@ -49,7 +49,7 @@ CppScope CppLookup::scope_kind(const CppName& entry) const {
     const auto& facts = ws_.records[entry.file].surface();
     switch (entry.kind) {
     case CppName::Kind::alias:
-        return facts.namespace_aliases.scope_kind[entry.row];
+        return facts.namespace_aliases->scope_kind[entry.row];
     case CppName::Kind::using_name:
     case CppName::Kind::using_enum:
         return facts.cpp->usings.scope_kind[entry.row];
@@ -66,7 +66,7 @@ CppScope CppLookup::scope_kind(const CppName& entry) const {
 std::optional<CppLookup::From> CppLookup::read_from(const CppName& entry, const From& at) const {
     const auto& facts = ws_.records[entry.file].surface();
     const auto statement = entry.kind == CppName::Kind::alias
-                               ? facts.namespace_aliases.statement[entry.row]
+                               ? facts.namespace_aliases->statement[entry.row]
                                : facts.cpp->usings.statement[entry.row];
     if (at.depth >= kMaxHops || !unit_->tu.last(entry.file, statement.end, at.point) ||
         excluded(entry.file, statement.begin, at)) {
@@ -282,7 +282,7 @@ CppLookup::Scopes CppLookup::alias_target(const CppName& entry, const From& at) 
         return {};
     }
     const auto& facts = rec(entry.file).surface();
-    const auto target = facts.str(facts.namespace_aliases.target[entry.row]);
+    const auto target = facts.str(facts.namespace_aliases->target[entry.row]);
     if (target.starts_with('#')) {
         // Which `#if` branch defines the macro is no question: whoever names the namespace
         // has it.
@@ -324,7 +324,7 @@ CppLookup::Scopes CppLookup::scope_in(const std::string& space, std::string_view
         if (e.kind == CppName::Kind::alias && owner && e.owner == *owner &&
             !local_scope(scope_kind(e))) {
             const auto& facts = rec(e.file).surface();
-            const auto target = facts.str(facts.namespace_aliases.target[e.row]);
+            const auto target = facts.str(facts.namespace_aliases->target[e.row]);
             if (std::ranges::find(followed, target) != followed.end()) {
                 continue;
             }
@@ -374,7 +374,7 @@ CppLookup::Scopes CppLookup::first_segment(std::string_view name, const From& at
         if (e.kind != CppName::Kind::alias || e.file != at.file || !local_scope(scope_kind(e))) {
             continue;
         }
-        const auto& aliases = rec(e.file).surface().namespace_aliases;
+        const auto& aliases = *rec(e.file).surface().namespace_aliases;
         const auto scope = aliases.scope[e.row];
         if (holds(scope, at.offset) && aliases.statement[e.row].end <= at.offset &&
             !excluded(e.file, aliases.statement[e.row].begin, at) &&

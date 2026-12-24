@@ -7,6 +7,8 @@
 #include "index/entrypoints.hpp"
 
 #include <cstdint>
+#include <map>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -28,7 +30,7 @@ public:
     bool loaded(std::uint32_t file) const;
 
     /// Whether a decorator is on it: `@fixture`, `@shared_task`, `@Component`.
-    bool decorated(Row row) const;
+    bool decorated(Row row);
 
     /// Whether a framework finds the file by its place: `app/controllers/`.
     bool found_by_place(Row row);
@@ -36,6 +38,7 @@ public:
 private:
     const IndexSnapshot& snap_;
     Entrypoints entrypoints_;
+    std::map<std::uint32_t, std::vector<bool>> decorated_; // by file asked of, then definition
 };
 
 } // namespace ulsp::indexer

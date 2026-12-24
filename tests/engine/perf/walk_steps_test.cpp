@@ -147,7 +147,8 @@ TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
 }
 
 // A lockfile has a thousand definitions and as many places that write a name of one: what each
-// place is in was looked for among all of them.
+// place is in was looked for among all of them, and whether a decorator is on a function among all
+// references of the file.
 TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
     const auto cost = [&](int functions) {
         fs::remove_all(repo());
@@ -169,7 +170,7 @@ TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
         EXPECT_TRUE(found.all) << "nothing outside uses the file";
         return taken;
     };
-    EXPECT_LE(growth(cost, 100), in_order);
+    EXPECT_LE(growth(cost, 200), linear);
 }
 
 } // namespace

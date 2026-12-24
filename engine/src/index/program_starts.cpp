@@ -3,6 +3,7 @@
 #include "analysis/index/beside_code.hpp"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace ulsp::indexer {
 namespace {
@@ -26,6 +27,28 @@ bool calls_at_its_top(const FileFacts& facts) {
         }
     }
     return false;
+}
+
+/// By definition of the file: whether a decorator is on it. Of all of them at once, for a file of
+/// a thousand functions has as many references to look through.
+std::vector<bool> decorated_in(const FileFacts& facts) {
+    const auto& refs = facts.refs;
+    std::vector<bool> out(facts.defs.size(), false);
+    for (std::uint32_t i = 0; i < refs.size(); ++i) {
+        if (refs.context[i] != RefContext::decorate) {
+            continue;
+        }
+        // On the definition it is in, or, as in Python, before: the next one there is.
+        if (refs.enclosing[i] != kNone) {
+            out[refs.enclosing[i]] = true;
+        }
+        const auto next = std::ranges::lower_bound(facts.defs.range, refs.range[i].bytes.end, {},
+                                                   [](const auto& def) { return def.bytes.begin; });
+        if (next != facts.defs.range.end()) {
+            out[static_cast<std::size_t>(next - facts.defs.range.begin())] = true;
+        }
+    }
+    return out;
 }
 
 } // namespace
@@ -55,23 +78,12 @@ bool ProgramStarts::loaded(std::uint32_t file) const {
     });
 }
 
-bool ProgramStarts::decorated(Row row) const {
-    const auto facts = snap_.files()[snap_.row_file(row)]->extracted->full();
-    const auto& refs = facts->refs;
-    const auto def = snap_.row_def(row);
-    for (std::uint32_t i = 0; i < refs.size(); ++i) {
-        if (refs.context[i] != RefContext::decorate) {
-            continue;
-        }
-        // In the definition, or, as in Python, before it: the next one there is.
-        const auto next = std::ranges::find_if(facts->defs.range, [&](const auto& range) {
-            return range.bytes.begin >= refs.range[i].bytes.end;
-        });
-        if (refs.enclosing[i] == def || next - facts->defs.range.begin() == def) {
-            return true;
-        }
+bool ProgramStarts::decorated(Row row) {
+    const auto [at, fresh] = decorated_.try_emplace(snap_.row_file(row));
+    if (fresh) {
+        at->second = decorated_in(*snap_.files()[at->first]->extracted->full());
     }
-    return false;
+    return at->second[snap_.row_def(row)];
 }
 
 bool ProgramStarts::found_by_place(Row row) {

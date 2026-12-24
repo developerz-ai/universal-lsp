@@ -84,8 +84,8 @@
 ; Attributes: `self.side = 1`, `order.total += tax`.
 ([(assignment left: (attribute attribute: (identifier) @name))
   (augmented_assignment left: (attribute attribute: (identifier) @name))] @reference.write)
-; It declares the attribute as well, where neither the class's body nor a base may
-; (extract/collector_attributes.cpp).
+; It declares the attribute as well, where the class's body does not and no base may, or
+; where it says a type (extract/collector_attributes.cpp).
 ((assignment
   left: (attribute object: (identifier) @_self attribute: (identifier) @name))
   @definition.field.member

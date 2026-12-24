@@ -170,18 +170,23 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 
 ## Reads
 
-- **Python: an attribute assigned through `self` is no definition in a class with a base.**
-  In a class with none, `self.side = 1` declares `side`, at the first assignment in
-  `__init__`, else at the first. With a base, which may be in another file and declare it,
-  a file on its own cannot tell: its uses lead to the base's `side` when that has one, and
-  nowhere when not. Nor is `for self.side in all`, `self.a, self.b = pair` or `setattr` a
-  definition. Tier 3 has the types all the same: `self.repo.find()` resolves. Pinned:
+- **Python: an attribute assigned through `self` without a type is no definition in a class
+  with a base.** In a class with none, `self.side = 1` declares `side`, at the first assignment
+  in `__init__`, else at the first; `self.side: int = 1` declares it in any class. Without a
+  type a base, which may be in another file, may declare it, and a file on its own cannot tell:
+  its uses lead to the base's `side` when that has one, and nowhere when not. Nor is
+  `for self.side in all`, `self.a, self.b = pair` or `setattr` a definition. Tier 3 has the
+  types all the same: `self.repo.find()` resolves. Pinned:
   `PinnedAPythonAttributeBesideAnUnseenBaseIsNoDefinition`.
 - **JavaScript: a member of a module's default export, of an exported `let` and of
   `require("./store").shared` is a guess.** `import store from './store'` after
   `export default new Store()`: the facts hold no name for the default. A `let` holds what
   it was given last. An exported `const` with a proven type is certain, by `import` or by
   `const { shared } = require(...)`. Pinned: `ImportedValues`.
+- **Python: `self.kind` is the nearest class's `kind`, with a type or without.** With `kind: Kind`
+  in a base and `kind = Kind.path` in the class, a method of the class reads the latter, which
+  is the one Python finds. Pyright and scip-python go to the base's, the one that says a type.
+  Pinned: `PythonAttributes`.
 - **A loop gives its name a type over arrays only.** `for _, it := range items` with
   `items []Item`, `for (const it of items)`, Python's `for it in items`, Swift's: certain.
   Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`), what a method

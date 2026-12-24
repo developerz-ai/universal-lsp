@@ -1,5 +1,6 @@
 // Python declares an instance's attributes by assigning them: `self.side = 1`. Which of those
 // assignments is the definition, for a class has one `side` however often it is assigned.
+// One with a type, `self.side: int`, declares it whatever a base has.
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
@@ -59,6 +60,11 @@ bool attribute_name(TSNode name) {
     return !ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "attribute";
 }
 
+/// `self.side: int = 1`, `self.side: int`.
+bool says_type(TSNode assignment) {
+    return !ts_node_is_null(ts_node_child_by_field_name(assignment, "type", 4));
+}
+
 } // namespace
 
 void Collector::keep_attributes() {
@@ -102,7 +108,7 @@ void Collector::keep_attributes() {
         if (asked) {
             base->second = has_base(home_of(d.node).cls, source_);
         }
-        if (base->second) {
+        if (base->second && !says_type(d.node)) {
             continue; // a base in another file may declare it (own_attributes)
         }
         const auto [known, added] = first.try_emplace(attribute, place);

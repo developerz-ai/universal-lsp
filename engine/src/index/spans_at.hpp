@@ -34,7 +34,11 @@ public:
     std::vector<std::uint32_t> at(std::uint32_t offset) const {
         std::vector<std::uint32_t> rows;
         auto it = std::ranges::upper_bound(held_, offset, {}, &Held::begin);
-        while (it != held_.begin() && (--it)->farthest > offset) {
+        while (it != held_.begin()) {
+            --it;
+            if (it->farthest <= offset) {
+                break;
+            }
             if (it->end > offset) {
                 rows.push_back(it->row);
             }

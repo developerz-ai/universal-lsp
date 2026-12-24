@@ -104,7 +104,7 @@ public:
             place.loaded = (place.shorthand || place.kind == NamePlace::Kind::key ||
                             place.kind == NamePlace::Kind::member) &&
                            beside_import(*tree, begin, end);
-            last_ = std::move(place);
+            last_ = place;
             last_begin_ = begin;
             last_end_ = end;
         }

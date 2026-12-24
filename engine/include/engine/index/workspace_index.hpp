@@ -353,7 +353,7 @@ private:
     std::vector<ExtractOutcome> extract_bulk(const std::vector<ExtractRequest>& requests);
     /// Takes up the facts an index that was killed before its checkpoint left in this
     /// cache. Once, and only for a batch worth it: a warm start does not look.
-    void take_up_parts();
+    void take_up_parts(const std::filesystem::path& cache_dir);
     /// Nothing the opened cache said is used from here on: back to an empty index
     /// with every file pending. The overlay base goes too unless `keep_base`.
     void discard_cache(const std::string& why, bool keep_base = false);
@@ -382,12 +382,6 @@ private:
     /// A checkpoint whose body is not decoded yet (see `load_answers`).
     std::unique_ptr<cache::CheckpointReader> body_;
     std::future<cache::LoadedCheckpoint> prefetch_;
-    /// The body must be decoded even when nothing changed on disk: stale
-    /// language versions, an incomplete or base-started checkpoint.
-    bool needs_body_ = false;
-    /// The checkpoint was taken with other languages, or other versions of them,
-    /// than this index has: `queue_redetected` runs on adopt.
-    bool languages_moved_ = false;
     workspace::FileTable seed_;
     std::unique_ptr<workspace::Workspace> ws_;
     /// `ws_->left_out()` at that version of it.
@@ -403,11 +397,9 @@ private:
     std::set<std::string, std::less<>> pending_;
     /// The checkpoint on disk this index was opened from or wrote last.
     std::optional<core::Hash128> own_checkpoint_;
-    bool dirty_ = false;
     /// Facts of a checkpoint whose view could not be used, or of an index that never got
     /// one, for reuse by content while files are pending.
     cache::FactsMap reuse_;
-    bool parts_taken_up_ = false;
     /// The own checkpoint's facts segments and packs, which the next
     /// checkpoint extends or keeps.
     std::vector<cache::FactsSegment> segments_;
@@ -417,8 +409,6 @@ private:
     std::chrono::steady_clock::time_point checkpoint_not_before_{};
     /// When the cache on disk last matched this index: written, or loaded warm.
     std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;
-    /// The cache on disk is a complete, current checkpoint of this workspace.
-    bool cache_complete_ = false;
     LoadReport load_;
     /// Shared with every lazy entry of the cache in use, and of its base.
     std::shared_ptr<DecodeHealth> health_ = std::make_shared<DecodeHealth>();
@@ -428,6 +418,17 @@ private:
     /// `prepare_live`, until it finished.
     std::shared_future<void> prepared_;
     std::stop_source stop_preparing_;
+    /// The body must be decoded even when nothing changed on disk: stale
+    /// language versions, an incomplete or base-started checkpoint.
+    bool needs_body_ = false;
+    /// The checkpoint was taken with other languages, or other versions of them,
+    /// than this index has: `queue_redetected` runs on adopt.
+    bool languages_moved_ = false;
+    /// The cache on disk is a complete, current checkpoint of this workspace.
+    bool cache_complete_ = false;
+    bool dirty_ = false;
+    /// `reuse_` has what it could take from the cache, or must not take any.
+    bool parts_taken_up_ = false;
     bool committer_live_ = false;
     /// The trees of the files edited last: their next save reparses incrementally.
     RecentTrees recent_trees_;

@@ -140,14 +140,14 @@ PathSet WorkspaceIndex::take_pending(const PathSet* only) {
     return paths;
 }
 
-void WorkspaceIndex::take_up_parts() {
+void WorkspaceIndex::take_up_parts(const std::filesystem::path& cache_dir) {
     if (std::exchange(parts_taken_up_, true) || !options_.load_cache) {
         return;
     }
     std::size_t files = 0;
-    for (const std::string& name : cache::unnamed_segments(*options_.cache_dir, segments_)) {
+    for (const std::string& name : cache::unnamed_segments(cache_dir, segments_)) {
         try {
-            cache::FactsPart part = cache::read_part(*options_.cache_dir, name);
+            cache::FactsPart part = cache::read_part(cache_dir, name);
             for (auto& facts : part.facts) {
                 files += reuse_.try_emplace(facts->key, std::move(facts)).second ? 1U : 0U;
             }
@@ -166,7 +166,7 @@ std::vector<ExtractOutcome>
 WorkspaceIndex::extract_bulk(const std::vector<ExtractRequest>& requests) {
     std::optional<cache::FactsParts> parts;
     if (options_.cache_dir && options_.write_cache) {
-        take_up_parts();
+        take_up_parts(*options_.cache_dir);
         parts.emplace(*options_.cache_dir, options_.checkpoint_fault,
                       [this](const std::string& why) { log(core::LogLevel::warn, why); });
     }

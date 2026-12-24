@@ -187,8 +187,6 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
     if (!names_) {
         const auto& defs = facts_->defs;
         names_.emplace(defs.size(), [&](std::uint32_t d) { return defs.name_range[d].bytes; });
-        parameters_.emplace(facts_->params.size(),
-                            [&](std::uint32_t p) { return facts_->params.span[p]; });
     }
     if (const auto named = names_->at(begin); !named.empty()) {
         const auto d = named.front();
@@ -236,6 +234,10 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             return std::nullopt;
         }
         return linked ? NameVerdict::open : NameVerdict::explained;
+    }
+    if (!parameters_) {
+        parameters_.emplace(facts_->params.size(),
+                            [&](std::uint32_t p) { return facts_->params.span[p]; });
     }
     return parameters_->at(begin).empty() ? std::nullopt : std::optional(NameVerdict::explained);
 }

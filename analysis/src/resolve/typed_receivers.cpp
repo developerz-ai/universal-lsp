@@ -79,6 +79,13 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
             const auto type = type_at(name, enclosing); // `store.Finder`, of a module imported here
             return type ? Outcome::of({*type}, Provenance::resolved) : Outcome{};
         }
+        // C#'s `Shop.Order` is what a reference spelled so means: a nested type, one of a
+        // namespace, of an alias.
+        if (const auto dot = name.rfind('.');
+            self_.language == "csharp" && dot != std::string_view::npos) {
+            return member(name.substr(0, dot), false, name.substr(dot + 1), RefContext::type,
+                          enclosing, {});
+        }
         // From the root, whatever is nearer; in Rust from a crate, which rust_path knows.
         if (self_.language != "cpp" && self_.language != "rust" && name.starts_with("::")) {
             const auto path = name.substr(2);

@@ -73,4 +73,19 @@ bool Lookup::variable_named(std::string_view text, std::uint32_t enclosing) {
     return false;
 }
 
+bool Lookup::held_in_function(std::string_view name, std::uint32_t enclosing) {
+    const auto& defs = facts_.defs;
+    for (auto d = enclosing; d != extract::kNone; d = defs.parent[d]) {
+        if (facts_.parameter(d, name) != extract::kNone) {
+            return true;
+        }
+    }
+    const auto seen = facts_.binding_at(bindings_around(consult(name), enclosing), enclosing, at_);
+    if (!seen.row) {
+        return false;
+    }
+    const auto scope = facts_.bindings.scope[*seen.row];
+    return scope != extract::kNone && extract::callable(defs.kind[scope]);
+}
+
 } // namespace ulsp::analysis::resolve

@@ -154,4 +154,30 @@ const std::vector<Proof> proven{
 INSTANTIATE_TEST_SUITE_P(Cases, Proven, testing::ValuesIn(proven),
                          [](const auto& test) { return test.param.name; });
 
+// Known bad (docs/analysis/known-limits.md): the name may hold anything by the time of the
+// call, and the edge says that it is a `Second`.
+TEST(StillCertain, WhatAMatchAnImportOrAListGives) {
+    for (const std::string body :
+         {"def use(x):\n    api = Second()\n    match x:\n        case api:\n            pass\n"
+          "    api.run()\n",
+          "def use():\n    api = Second()\n    from lib import api\n    api.run()\n",
+          "def use(api):\n    xs = [Second()]\n    xs.append(api)\n    xs[0].run()\n"}) {
+        const auto found = edges({"", "a.py", body});
+        EXPECT_NE(found.find("a.py:use -calls[resolved]-> a.py:Second.run"), std::string::npos)
+            << body << found;
+    }
+}
+
+TEST(StillCertain, AFieldThatAnotherFileWrites) {
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, {{"a.py", classes("a.py") + "class Box:\n    def __init__(self):\n"
+                                              "        self.api = Second()\n\n"
+                                              "    def use(self):\n        self.api.run()\n"},
+                   {"b.py", "from a import Box, First\n\nbox = Box()\nbox.api = First()\n"
+                            "box.use()\n"}});
+    const auto found = test::reference_edges(g);
+    EXPECT_NE(found.find("a.py:Box.use -calls[resolved]-> a.py:Second.run"), std::string::npos)
+        << found;
+}
+
 } // namespace

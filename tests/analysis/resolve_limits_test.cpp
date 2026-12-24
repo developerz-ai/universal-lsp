@@ -1,6 +1,7 @@
 // One file's references may take only so much time to look up (Resolver::resolve): the
-// files after it wait. The time is counted, a millisecond for each look a lookup takes at it, so
-// that a file with little to look up is within it on any machine.
+// files after it wait. The time is counted, a microsecond for each look at it, so that a file with
+// little to look up is within it on any machine: the limit is 20,000 looks, the files to cut short
+// take over 100,000, and one with 3,000 definitions and nothing to look up takes one for each.
 #include "analysis/resolve/resolver.hpp"
 #include "held_clock.hpp"
 #include "support.hpp"
@@ -33,7 +34,7 @@ protected:
     }
 
     resolve::Resolver resolver_{parse::LanguageRegistry::builtin()};
-    test::HeldClock clock_{1ms};
+    test::HeldClock clock_{1us};
 };
 
 TEST_F(ResolveLimits, AFileThatTakesTooLongDoesNotHoldTheOthers) {

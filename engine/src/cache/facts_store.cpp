@@ -16,12 +16,35 @@ using analysis::extract::FactsKeyHash;
 
 constexpr std::uint32_t entries_section = 1;
 
-bool plain_name(std::string_view name) {
+} // namespace
+
+bool is_segment_name(std::string_view name) noexcept {
     return name.starts_with("facts-") && name.ends_with(".ulf") &&
            name.find('/') == std::string_view::npos;
 }
 
-} // namespace
+EncodedSegment encode_segment(std::span<const indexer::Extracted* const> facts) {
+    EncodedSegment out;
+    out.keys.reserve(facts.size());
+    ByteWriter w;
+    w.u32(static_cast<std::uint32_t>(facts.size()));
+    for (const auto* ex : facts) {
+        encode_extracted(w, *ex);
+        out.keys.push_back(ex->key);
+    }
+    UlixWriter ulix;
+    ulix.add(entries_section, w.take());
+    out.bytes = ulix.bytes();
+    return out;
+}
+
+FactsSegment store_segment(const fs::path& dir, std::uint64_t sequence, EncodedSegment encoded,
+                           const FaultHook& fault) {
+    FactsSegment out{"facts-" + std::to_string(sequence) + ".ulf", std::move(encoded.keys),
+                     encoded.bytes.size()};
+    write_atomic(dir / out.file, encoded.bytes, fault);
+    return out;
+}
 
 FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
                        const std::vector<indexer::RecordPtr>& records,
@@ -37,9 +60,12 @@ FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
             live.emplace(rec->extracted->key, rec->extracted.get());
         }
     }
-    // Segments a concurrent writer's cleanup removed no longer count.
+    // Segments a concurrent writer's cleanup removed no longer count, nor does one that
+    // writer has given the name of a removed one: its size tells it apart.
     std::error_code ec;
-    std::erase_if(previous, [&](const FactsSegment& s) { return !fs::exists(dir / s.file, ec); });
+    std::erase_if(previous, [&](const FactsSegment& s) {
+        return fs::file_size(dir / s.file, ec) != s.bytes || ec;
+    });
     std::size_t total = 0;
     std::size_t dead = 0;
     std::unordered_set<FactsKey, FactsKeyHash> stored;
@@ -59,9 +85,6 @@ FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
         previous.clear();
         stored.clear();
     }
-    FactsSegment fresh;
-    fresh.file = "facts-" + std::to_string(sequence) + ".ulf";
-    ByteWriter w;
     std::vector<const indexer::Extracted*> unique;
     for (const auto& [key, ex] : live) {
         if (!stored.contains(key)) {
@@ -72,54 +95,53 @@ FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
     if (unique.empty()) {
         return out;
     }
-    w.u32(static_cast<std::uint32_t>(unique.size()));
-    for (const auto* ex : unique) {
-        encode_extracted(w, *ex);
-        fresh.keys.push_back(ex->key);
-    }
-    UlixWriter ulix;
-    ulix.add(entries_section, w.take());
-    const std::string bytes = ulix.bytes();
-    write_atomic(dir / fresh.file, bytes);
-    fresh.bytes = bytes.size();
-    out.written = bytes.size();
-    out.segments.push_back(std::move(fresh));
+    out.segments.push_back(store_segment(dir, sequence, encode_segment(unique)));
+    out.written = out.segments.back().bytes;
     return out;
 }
 
-std::uint64_t read_facts(const fs::path& dir, const std::vector<FactsSegment>& segments,
-                         FactsMap& out, const std::shared_ptr<indexer::DecodeHealth>& health) {
+std::uint64_t read_segment(const fs::path& dir, const std::string& file,
+                           const std::shared_ptr<indexer::DecodeHealth>& health,
+                           const EachEntry& each) {
     /// What a lazy entry keeps alive: its bytes, and whom it reports to.
     struct Mapped {
         UlixFile file;
         std::shared_ptr<indexer::DecodeHealth> health;
     };
 
+    if (!is_segment_name(file)) {
+        throw CacheRejected("cache::read_facts", "segment name '" + file + "' is not plain");
+    }
+    // Kept mapped by every entry it holds: their facts decode on first use.
+    const auto mapped = std::make_shared<const Mapped>(Mapped{UlixFile::open(dir / file), health});
+    ByteReader r(mapped->file.require(entries_section, "FACTS entries"), file);
+    const auto n = r.count(16 + 8);
+    for (std::uint32_t i = 0; i < n; ++i) {
+        each(decode_extracted(r, mapped, health.get()));
+    }
+    r.expect_done();
+    return mapped->file.size();
+}
+
+std::uint64_t read_facts(const fs::path& dir, const std::vector<FactsSegment>& segments,
+                         FactsMap& out, const std::shared_ptr<indexer::DecodeHealth>& health) {
     std::uint64_t bytes = 0;
     for (const auto& s : segments) {
-        if (!plain_name(s.file)) {
-            throw CacheRejected("cache::read_facts", "segment name '" + s.file + "' is not plain");
+        std::size_t at = 0;
+        bytes +=
+            read_segment(dir, s.file, health, [&](std::shared_ptr<const indexer::Extracted> ex) {
+                if (at == s.keys.size() || !(ex->key == s.keys[at])) {
+                    throw CacheRejected("cache::read_facts", s.file + ": entry " +
+                                                                 std::to_string(at) +
+                                                                 " is not the key the index lists");
+                }
+                out.emplace(s.keys[at++], std::move(ex));
+            });
+        if (at != s.keys.size()) {
+            throw CacheRejected("cache::read_facts", s.file + ": " + std::to_string(at) +
+                                                         " entries, the index lists " +
+                                                         std::to_string(s.keys.size()));
         }
-        // Kept mapped by every entry it holds: their facts decode on first use.
-        const auto mapped =
-            std::make_shared<const Mapped>(Mapped{UlixFile::open(dir / s.file), health});
-        const UlixFile& file = mapped->file;
-        ByteReader r(file.require(entries_section, "FACTS entries"), s.file);
-        const auto n = r.count(16 + 8);
-        if (n != s.keys.size()) {
-            r.fail(std::to_string(n) + " entries, the index lists " +
-                   std::to_string(s.keys.size()));
-        }
-        for (std::uint32_t i = 0; i < n; ++i) {
-            auto ex = decode_extracted(r, mapped, health.get());
-            if (!(ex->key == s.keys[i])) {
-                r.fail("entry " + std::to_string(i) + " is not the key the index lists");
-            }
-            const FactsKey key = ex->key;
-            out.emplace(key, std::move(ex));
-        }
-        r.expect_done();
-        bytes += file.size();
     }
     return bytes;
 }
@@ -142,7 +164,7 @@ std::vector<FactsSegment> decode_segments(std::string_view bytes) {
         s.file = std::string(r.str());
         s.bytes = r.u64();
         s.keys = r.pods<FactsKey>();
-        if (!plain_name(s.file)) {
+        if (!is_segment_name(s.file)) {
             r.fail("segment name '" + s.file + "' is not plain");
         }
     }

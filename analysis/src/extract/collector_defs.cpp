@@ -160,18 +160,6 @@ static void with_macros(Range& at, std::span<const parse::MacroSpan> macros,
     }
 }
 
-/// The innermost `block` around a Rust item, below `owner` (its parent definition's
-/// node; null at the top): all that sees it. Empty for an item in no block.
-static Span rust_item_block(TSNode item, TSNode owner) {
-    for (auto up = parse::parent_of(item); !ts_node_is_null(up) && !ts_node_eq(up, owner);
-         up = parse::parent_of(up)) {
-        if (std::string_view(ts_node_type(up)) == "block") {
-            return {ts_node_start_byte(up), ts_node_end_byte(up)};
-        }
-    }
-    return {};
-}
-
 /// By owner, c_item_block() of what stands in each node asked through: of nested `#if`s, once each.
 using ItemBlocks = std::unordered_map<const void*, std::unordered_map<const void*, Span>>;
 
@@ -419,7 +407,8 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
-            defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+            const auto aliased = rust_aliased(d.node, source_);
+            defs.type.push_back(aliased.empty() ? StrRef{} : intern(aliased)); // else Tier 3's
             if (f.language == "rust" && rust_conditional(d.node, source_)) {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::conditional);

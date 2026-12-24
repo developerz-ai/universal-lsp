@@ -199,8 +199,9 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   the module.
 - **A type parameter's associated type** (`S::Error` with `S: Sink`) has no answer: only a path
   that starts at a type or a trait does.
-- **A path through a type alias** (`type K = Kind; K::new()`, `K::One`) ends at the alias, which is
-  recorded: what `Kind` has is not found through it.
+- **A path through a type alias** (`type K = Kind; K::new()`, `K::One`) goes on in what the alias
+  names. An associated type (`type Output = Item;` in an `impl`), one made by a macro and an
+  alias of what is no path (`type P = &'static Kind`) end where they stand.
 - **`#[path]` in an inline module** (`mod a { #[path = "x.rs"] mod b; }`) leads to the file, but the
   file itself does not know whose module it is: its `super` is a guess, and a candidate.
 - **Which `impl` is a trait's** is not told: where a type and a trait it has both have a `load`, a

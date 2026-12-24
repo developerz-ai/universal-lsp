@@ -130,8 +130,7 @@ private:
     std::optional<extract::MacroArgument>
     cpp_hands(const extract::FileFacts& facts, std::uint32_t row, std::uint32_t index, int depth);
     // cpp_bare.cpp
-    /// Reference `ref`, in the body of a `#define`: it is looked up where the macro is
-    /// used, of which only what no scope there changes is known.
+    /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
     Outcome cpp_macro_body(std::uint32_t ref);
     CppLookup& cpp();
     RubyLookup& ruby();
@@ -325,9 +324,8 @@ private:
     /// receiver (`receivers.implicit_self`), and in Ruby only in the innermost
     /// class. TypeScript's `name` in a method is never its class's `name`.
     bool bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing);
-    /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do:
-    /// inside each class-like scope enclosing `enclosing`, innermost first,
-    /// then at the top level (`cache::f` in `ulsp::cli` finds `ulsp::cache::f`).
+    /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do: in each class-like
+    /// scope around `enclosing`, then at the top (`cache::f` in `ulsp::cli`: `ulsp::cache::f`).
     /// PHP `Shop\Store`: a class (`Shop\Store::m`), else a namespace (`Shop\Store\f`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
@@ -433,6 +431,8 @@ private:
     Outcome rust_path(std::string_view path, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
     Outcome rust_outcome(RustFound found) const;
+    /// What `type K = Kind;` stands for; `type` itself when it is no alias of the workspace's.
+    SymRef rust_unaliased(SymRef type);
     /// The members `name` of every type a candidate `types` may be: candidates.
     Outcome rust_members_of_any(const Outcome& types, std::string_view name,
                                 extract::RefContext context);
@@ -460,8 +460,7 @@ private:
 
     Sid consult(std::string_view text);
 
-    /// A read or write of `text` inside a function declaring a parameter of
-    /// that name: a local binding, never a reference to anything indexed.
+    /// A read or write of `text` in a function with a parameter of that name: no reference.
     bool parameter_bound(std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) const;
 

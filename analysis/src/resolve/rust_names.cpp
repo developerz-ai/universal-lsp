@@ -293,7 +293,8 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
     }
     RustFound found{.refs = {}, .external = at.external, .doubt = at.doubt};
     const bool of_value = std::exchange(rust_value_, false); // `Shape::Square` is no value
-    for (const auto ref : at.refs) {
+    for (const auto spelled : at.refs) {
+        const auto ref = rust_unaliased(spelled);
         const auto& facts = rec(ref.file).surface();
         if (ref.def != kNone && facts.defs.kind[ref.def] != DefKind::module) {
             found.add(
@@ -309,6 +310,29 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
     rust_value_ = of_value;
     rust_depend(trace);
     return rust_outcome(std::move(found));
+}
+
+SymRef Lookup::rust_unaliased(SymRef type) {
+    // `type A = B; type B = C;`, and cycles in broken source (`type A = A::B;`).
+    for (auto walks = walks_; walks < kMaxWalks && type.def != kNone; ++walks) {
+        const auto& facts = rec(type.file).surface();
+        const auto target = facts.str(facts.defs.type[type.def]);
+        const auto parent = facts.defs.parent[type.def];
+        // `type Output = Item;` in an `impl`: another one of the trait may say another.
+        if (facts.defs.kind[type.def] != DefKind::type || target.empty() ||
+            (parent != kNone && facts.defs.kind[parent] != DefKind::module)) {
+            break;
+        }
+        Lookup there(ws_, type.file, facts, consulted_, stems_);
+        there.walks_ = static_cast<std::uint8_t>(walks + 1);
+        auto provenance = graph::Provenance::resolved;
+        const auto next = there.type_named(target, parent, provenance);
+        if (!next || provenance != graph::Provenance::resolved) {
+            break;
+        }
+        type = *next;
+    }
+    return type;
 }
 
 Outcome Lookup::rust_members_of_any(const Outcome& types, std::string_view name,

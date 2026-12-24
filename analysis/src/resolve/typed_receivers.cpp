@@ -148,6 +148,8 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
     if (auto cls = type_named(type, enclosing, p)) {
         if (self_.language == "c") {
             cls = c_typedef_target(*cls, p);
+        } else if (self_.language == "rust") {
+            cls = rust_unaliased(*cls);
         }
         return cls ? Outcome::of(member_of(*cls, name, context, 0), p) : Outcome{};
     }

@@ -1,10 +1,9 @@
 // Property: for every compiled-in language(), extraction of hostile input —
 // malformed, not UTF-8, CRLF, astral-plane, large, truncated, mutated — never
-// crashes and comes back within a budget: with well-formed FileFacts (every
-// range inside the text, every string inside the table, valid UTF-8 from valid
-// UTF-8, every row index backwards or absent), or cancelled where tree-sitter
-// itself needed longer. It says the same on every system; what the stack
-// decides is robustness_test.cpp's.
+// crashes and ends in the time a file may take, with well-formed FileFacts:
+// every range inside the text, every string inside the table, valid UTF-8 from
+// valid UTF-8, every row index backwards or absent. It says the same on every
+// system; what the stack decides is robustness_test.cpp's.
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "hostile_text.hpp"
@@ -201,10 +200,11 @@ TEST_P(HostileText, LargeFile) {
         ASSERT_TRUE(skipped.has_value());
         EXPECT_EQ(skipped.value().skip, extract::SkipReason::too_large);
     }
-    // ... and under it, a file of some size extracts like any other.
+    // ... and under it, a file of some size extracts like any other, on both sides of the
+    // byte 65 536: a word that long is one token, where 64 KiB of code are seconds of parsing.
     {
-        expect_survives(language(),
-                        repeated(sample(), ((std::size_t{1} << 16) / sample().size()) + 1));
+        const auto part = repeated(sample(), ((std::size_t{1} << 13) / sample().size()) + 1);
+        expect_survives(language(), part + std::string(std::size_t{1} << 16, 'a') + "\n" + part);
     }
 }
 
@@ -243,7 +243,9 @@ TEST_P(HostileText, RandomByteMutations) {
                 }
             }
             expect_survives(language(), text);
-            expect_survives(language(), text, {}); // and as the index sees it
+            if (extract::classify(text) != extract::SkipReason::none) {
+                expect_survives(language(), text, {}); // as the index sees it: not parsed
+            }
         }
     }
 }

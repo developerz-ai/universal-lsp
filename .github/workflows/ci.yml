@@ -311,9 +311,7 @@ jobs:
       - name: Verify cutover CTest registrations
         run: bun run scripts/dz-cutover-inventory.ts
       - name: Test
-        # One worker per core: the test presets leave `jobs` unset (see
-        # scripts/lib/presets.test.ts), and unset means serial.
-        run: CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/suite-shard.ts test dev "$SHARD"
+        run: bun run scripts/suite-shard.ts test dev "$SHARD"
       # No test over the per-test budget: one slow test bounds the parallel
       # suite. Reads the run above (scripts/lib/test-budget.ts).
       - name: Per-test time budget
@@ -432,10 +430,7 @@ jobs:
       - name: Build
         run: bun run scripts/suite-shard.ts build asan "$SHARD"
       - name: Test
-        # `ctest --preset asan`, filtered to this shard. One worker per core: the
-        # test presets leave `jobs` unset (see scripts/lib/presets.test.ts), and
-        # unset means serial.
-        run: CTEST_PARALLEL_LEVEL="$(nproc)" bun run scripts/suite-shard.ts test asan "$SHARD"
+        run: bun run scripts/suite-shard.ts test asan "$SHARD"
       - name: ccache statistics
         id: ccache-stats
         run: |

@@ -55,7 +55,8 @@ target_compile_definitions(engine_cache_sweep_test PRIVATE ULSP_POLYGLOT_FIXTURE
 if(NOT WIN32)
     ulsp_add_test(engine_cache_failure_test
         SOURCES cache_failure_test.cpp
-        LINK    ulsp::index)
+        LINK    ulsp::index
+        ISOLATED "its tests set a limit and the handlers of two signals")
 endif()
 
 ulsp_add_test(engine_pack_store_test
@@ -65,7 +66,8 @@ ulsp_add_test(engine_pack_store_test
 ulsp_add_test(engine_ulix_test
     SOURCES ulix_test.cpp ulix_container_test.cpp atomic_writer_test.cpp marker_test.cpp
             marker_directory_test.cpp marker_made_directory_test.cpp
-    LINK    ulsp::index)
+    LINK    ulsp::index
+    ISOLATED "its tests set the umask and TMPDIR")
 target_include_directories(engine_ulix_test PRIVATE "${PROJECT_SOURCE_DIR}/engine/src")
 
 # Single save -> settled, in-process (docs/engine/performance.md: p50 <= 20 ms).

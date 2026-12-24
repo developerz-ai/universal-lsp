@@ -11,12 +11,14 @@ import { Glob } from 'bun';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { attach, run, runOrThrow } from './lib/cmd.ts';
 import { fuzzTargets } from './lib/fuzz.ts';
+import { TESTS } from './lib/gate.ts';
 import { REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import { planEnv, planWorkers } from './lib/mem-budget.ts';
 import { runPool } from './lib/pool.ts';
 import { presetNames } from './lib/presets.ts';
 import { languageParams, plainTests, suitesOf } from './lib/suites.ts';
+import { lastFailed } from './lib/test-run.ts';
 import { selectTargets } from './lib/test-targets.ts';
 import { lockTree, type TreeLock } from './lib/tree-lock.ts';
 
@@ -80,17 +82,31 @@ const compile = (preset: string, held: TreeLock, targets: string[] = [], ninja: 
 
 /**
  * Build what `regex` selects (scripts/lib/test-targets.ts), then run it; returns
- * ctest's exit code. `golden` selects every suite that can rewrite its expectations, and
+ * the run's exit code. `golden` selects every suite that can rewrite its expectations, and
  * lists what changed while the tree was ours: another run's changes are not this one's.
+ * `rerun` selects the tests that failed last time, by name (failedOf, scripts/lib/test-run.ts).
  */
-async function test(preset: string, regex: string | undefined, golden = false): Promise<number> {
+async function test(
+  preset: string,
+  regex: string | undefined,
+  { golden = false, rerun = false } = {},
+): Promise<number> {
   using held = await lock(preset);
   const before = golden ? await testFiles() : undefined;
   await ensureConfigured(preset, held);
   const tree = `${REPO_ROOT}/build/${preset}`;
   let pattern = regex;
   let targets: string[] = [];
-  if (regex !== undefined || golden) {
+  if (rerun) {
+    const failed = lastFailed(tree);
+    if (failed.length === 0) {
+      ok(`no test of build/${preset} failed in the last run: nothing to run again`);
+      return 0;
+    }
+    const suites = new Set(failed.map((name) => name.split('.')[0]?.replace(/_NOT_BUILT$/, '')));
+    pattern = `^(${[...suites].sort().join('|')})(\\.|$)`;
+  }
+  if (pattern !== undefined || golden) {
     // The database and the test files are only as new as the last configure.
     const refresh = ['cmake', '--build', '--preset', preset, '--target', 'build.ninja'];
     await quietly(refresh, held);
@@ -111,8 +127,9 @@ async function test(preset: string, regex: string | undefined, golden = false): 
     } else step(`building every target: ${selected.reason}`);
   }
   await compile(preset, held, targets);
+  const select = pattern === undefined ? [] : ['-R', pattern];
   const code = await attach(
-    ['ctest', '--preset', preset, ...(pattern === undefined ? [] : ['-R', pattern])],
+    [...TESTS, '--preset', preset, ...(rerun ? ['--rerun-failed'] : select)],
     REPO_ROOT,
   );
   if (before !== undefined) await listChanges(before);
@@ -235,6 +252,14 @@ async function deps(offline: boolean) {
   ok(`dependency cache: ${/^CPM_SOURCE_CACHE:PATH=(.*)$/m.exec(cache.stdout)?.[1]}`);
 }
 
+/** The `run` of the commands that take a regex or --rerun-failed: the suite of `preset`, or a part. */
+const suiteOf = (preset: string) =>
+  async function run(this: Command, { args: [regex], switches }: Parsed) {
+    const rerun = switches.has('--rerun-failed');
+    if (rerun && regex !== undefined) usageExit('--rerun-failed selects by itself', this.usage);
+    process.exit(await test(preset, regex, { rerun }));
+  };
+
 /** In the order `bin/dev help` prints them. The first word after bin/dev is the name. */
 export const COMMANDS: Command[] = [
   {
@@ -252,25 +277,28 @@ export const COMMANDS: Command[] = [
     },
   },
   {
-    usage: 'bin/dev test [regex]',
-    about: 'the whole suite, or build and run only the suites a ctest regex selects',
+    usage: 'bin/dev test [regex | --rerun-failed]',
+    about: 'the whole suite, or build and run only what a ctest regex selects or failed last time',
     args: [0, 1],
+    switches: ['--rerun-failed'],
     builds: true,
-    run: async ({ args: [regex] }) => process.exit(await test('dev', regex)),
+    run: suiteOf('dev'),
   },
   {
-    usage: 'bin/dev asan [regex]',
+    usage: 'bin/dev asan [regex | --rerun-failed]',
     about: 'the same under ASan + UBSan (clang)',
     args: [0, 1],
+    switches: ['--rerun-failed'],
     builds: true,
-    run: async ({ args: [regex] }) => process.exit(await test('asan', regex)),
+    run: suiteOf('asan'),
   },
   {
-    usage: 'bin/dev tsan [regex]',
+    usage: 'bin/dev tsan [regex | --rerun-failed]',
     about: 'the same under ThreadSanitizer',
     args: [0, 1],
+    switches: ['--rerun-failed'],
     builds: true,
-    run: async ({ args: [regex] }) => process.exit(await test('tsan', regex)),
+    run: suiteOf('tsan'),
   },
   {
     usage: 'bin/dev golden [regex]',
@@ -279,7 +307,7 @@ export const COMMANDS: Command[] = [
     builds: true,
     async run({ args: [regex] }) {
       process.env.ULSP_UPDATE_GOLDEN = '1';
-      process.exit(await test('dev', regex, true));
+      process.exit(await test('dev', regex, { golden: true }));
     },
   },
   {

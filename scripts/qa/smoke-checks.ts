@@ -32,7 +32,7 @@ export const BUDGET = {
   rssFloorMib: 64,
   /** "On-disk index ≤ 0.5× source size". */
   indexToSource: 0.5,
-  /** Files the indexer saw but did not parse, as a share of those it changed. */
+  /** Files the engine calls `unparsed` or `failed`, as a share of the index. */
   unparsedShare: 0.05,
 } as const;
 
@@ -259,14 +259,15 @@ export function evaluate(m: SmokeMeasure, baseline: Baseline | null = null): Che
     `${files} files, ${symbols} symbols`,
   );
 
-  const changed = n(at(m.init.data, 'changed'));
-  const parsed = n(at(m.init.data, 'parsed'));
-  if (changed && parsed !== null) {
-    const share = (changed - parsed) / changed;
+  const unparsed = n(at(m.init.data, 'index', 'unparsed'));
+  const failed = n(at(m.init.data, 'index', 'failed'));
+  if (files) {
+    const reported = unparsed !== null && failed !== null;
+    const lost = (unparsed ?? 0) + (failed ?? 0);
     add(
       `unparsed share ≤ ${BUDGET.unparsedShare * 100}%`,
-      share <= BUDGET.unparsedShare,
-      `${changed - parsed} of ${changed} (${(share * 100).toFixed(1)}%)`,
+      reported && lost / files <= BUDGET.unparsedShare,
+      reported ? `${lost} of ${files} (${((100 * lost) / files).toFixed(1)}%)` : 'not reported',
     );
   }
   const gaps = statusGaps(m.status.data);

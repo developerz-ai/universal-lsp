@@ -112,7 +112,8 @@ ulsp_add_test(analysis_routes_test
 # What a file's routes may cost: it reads the process's memory (PLATFORM_SUITES).
 ulsp_add_test(analysis_routes_budget_test
     SOURCES routes_budget_test.cpp
-    LINK    ulsp::analysis)
+    LINK    ulsp::analysis
+    ISOLATED "a test asks for the most memory its process has held")
 
 ulsp_add_test(analysis_resolve_test
     SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp

@@ -1,6 +1,6 @@
 // Which lines a diff changes, in every shape git writes one, and which
 // definitions those lines are.
-#include "engine/index/name_uses.hpp"
+#include "engine/index/affected.hpp"
 #include "engine/index/queries.hpp"
 #include "index_fixture.hpp"
 
@@ -130,10 +130,9 @@ TEST_F(ChangedSeeds, ALineIsTheInnermostDefinitionAroundIt) {
 
 TEST_F(ChangedSeeds, AChangeNoEdgeLeadsToIsTestedByWhoImportsOrNamesIt) {
     std::vector<std::string> unknown;
-    auto seeds = indexer::seeds_for_changes(*snap_, {{"app/pool.py", {{1, 1}}}}, unknown);
-    seeds = indexer::seeds_to_test(*snap_, std::move(seeds), {.root = repo(), .limit = 20});
-    const auto im = indexer::impact(*snap_, seeds, 8, true);
-    EXPECT_EQ(im.tests, Names{"tests/test_pool.py"});
+    const auto seeds = indexer::seeds_for_changes(*snap_, {{"app/pool.py", {{1, 1}}}}, unknown);
+    const auto tests = indexer::affected_tests(*snap_, seeds, indexer::kAnyDepth, repo());
+    EXPECT_EQ(tests.files, Names{"tests/test_pool.py"});
 }
 
 TEST_F(ChangedSeeds, APathTheIndexDoesNotHoldIsNamed) {

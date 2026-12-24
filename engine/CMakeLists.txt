@@ -301,6 +301,7 @@ add_library(ulsp_index
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
+    src/index/affected.cpp
     src/index/architecture.cpp
     src/index/candidate_sets.cpp
     src/index/changed_seeds.cpp

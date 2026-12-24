@@ -50,16 +50,17 @@ void parse_range(const ToolArgs& args, std::string_view spec, indexer::LineRange
     out[std::string(spec.substr(0, colon))].emplace_back(first, last);
 }
 
-/// `unexplained <name>: …` per changed symbol no certain edge leads to. How many
-/// of them the code still names.
+/// `unexplained <name>: …` per changed symbol no certain edge leads to, and that the others
+/// were not looked at. How many of the first the code still names.
 std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::string& body) {
     constexpr std::size_t symbols = 50; // a change larger than that is read by its tests
     constexpr std::size_t wanted = 20;
     const auto seeds = std::span(im.seeds).first(std::min(im.seeds.size(), symbols));
     std::size_t named = 0;
     std::string out;
-    for (const auto& zero :
-         indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted))) {
+    const auto zeroes =
+        indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted));
+    for (const auto& zero : zeroes) {
         named += zero.uses.none() ? 0U : 1U;
         out += "- " + detail::node_line(*env.snap, zero.node) + ": " +
                render::unexplained(*env.snap, zero.uses) + "\n";
@@ -67,6 +68,8 @@ std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::
     if (!out.empty()) {
         body += "\nunexplained (changed symbols with no proven dependents):\n" + out;
     }
+    body += render::not_looked_for(indexer::symbols_among(*env.snap, im.seeds) - zeroes.size(),
+                                   !zeroes.empty());
     return named;
 }
 

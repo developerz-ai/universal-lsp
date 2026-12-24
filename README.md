@@ -124,6 +124,7 @@ files:
   tests/test_service.py
 tests:
   tests/test_service.py
+unexplained: not looked for, for 1 changed name: `relations` lists the uses no edge explains
 $ ulsp path src/main.ts:main defaults
 2 hops from src/main.ts:main to defaults
                          function   main                         src/main.ts:4  #3fd5ab

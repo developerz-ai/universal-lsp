@@ -190,6 +190,25 @@ std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
                                       std::span<const std::uint32_t> nodes, bool calls_only,
                                       const NameScan& scan);
 
+/// Leaves out of `node`'s NameUses::aliases what is no other name: `import createStore from
+/// './store'` gives what is exported as `default` the name it has, and where an edge comes from
+/// that file the import is what it goes by. One beside it, by another name, stays.
+void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases);
+
+/// How many of `nodes` are symbols, and so have a name to look for: a file has none.
+std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
+
+/// NameScan::most_parsed of an answer that is about more than who uses a name. A word used
+/// everywhere stands in megabytes of files where only the syntax tells what it means: past
+/// this the answer says what is not known, and `relations` reads that.
+inline constexpr std::size_t beside_parses = std::size_t{64} << 10;
+
+/// Those zeroes, and each other symbol of `nodes` that the code may use where no edge says so,
+/// or whose files were not all read: that one caller is proven says nothing of the others. For
+/// these at most `proven_parses` are parsed. In the order of `nodes`.
+std::vector<Unproven> open_uses(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                                bool calls_only, const NameScan& scan, std::size_t proven_parses);
+
 } // namespace ulsp::indexer
 
 #endif // ULSP_ENGINE_INDEX_NAME_USES_HPP

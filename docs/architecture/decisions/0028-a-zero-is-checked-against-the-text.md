@@ -39,6 +39,11 @@
 - What is written on the strength of the scan (`rename`, `edit_symbol`) reads every file.
 - `explore` is about more than the zero. It parses 64 KiB of files for it, says how many it
   did not read, and never calls that a zero; `relations` has no such bound.
+- **2026-12-24:** the same holds beside a proven caller. Of 60 called methods each of two Rails
+  repositories, 31 and 26 had a use no edge explains, and the first proven caller hid it.
+  `relations`, `symbol`, `explore` and `trace_to_symbols` tell of them, in the same words, and say nothing
+  when there are none. `impact` says that it did not look: its limit is 2 ms on a repository
+  where asking the disk of each file takes 15.
 
 ## Consequences
 

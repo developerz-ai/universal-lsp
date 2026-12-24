@@ -413,13 +413,17 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   unless one that is not here or that may not have run (`include M if x`) stands before it.
   `super` is a call of the method it is written in, answered by the ancestors after that class;
   in a module, by those after it in what includes it. `extend` orders a class's own methods the
-  same way.
+  same way. A class is opened again anywhere (`FileRecord::mixed_into`): all its bodies in one file
+  are one; what another file mixes in, or `C.prepend(M)` does, may not be loaded with it, so its
+  method and the class's are candidates.
 - **Ruby calls on self** (`resolve/ruby_methods.cpp`): the class around the call and its ancestors
   answer, never the class that one is nested in. In a module, every class that includes it is asked:
   one common method is certain, several or a missing one give candidates, and so does a method the
-  module has itself when an includer overrides it. `Request.load` is certain for `def self.load` and
-  for what `module_function` or `extend self` exposes, not for an instance method. `x.level = v`
-  calls `level=`.
+  module has itself when an includer overrides it. Where a class has a `def self.call` and a
+  `def call`, the receiver says which is meant (`RubyLookup::ask`): `Rec.call` and a bare call in a
+  `def self.f` the first, `Rec.new.call` and one in a `def f` the second. `Request.load` is certain
+  for `def self.load` and for what `module_function` or `extend self` exposes, not for an instance
+  method. `x.level = v` calls `level=`.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
   around a reference does not hold is looked for in the ancestors of the class around it (included
   modules before the superclass, as `RubyLookup::member` orders them), then at the top level, for a bare

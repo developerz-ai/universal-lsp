@@ -127,8 +127,15 @@ inline void check_strings(const ByteReader& in, const analysis::extract::FileFac
 }
 
 /// Leaves of the pool what some column still names: a surface has few of its file's references
-/// (reduce_to_surface), and would keep the names of them all.
+/// (reduce_to_surface), and would keep the names of them all. `total` is the end of `Till.total`.
 inline void drop_unused_strings(analysis::extract::FileFacts& f) {
+    for (std::size_t d = 0; d < f.defs.size(); ++d) {
+        auto& name = f.defs.name[d];
+        const auto whole = f.defs.qualified_name[d];
+        if (f.str(whole).ends_with(f.str(name))) {
+            name.offset = whole.offset + whole.length - name.length;
+        }
+    }
     analysis::extract::CppFacts none;
     const auto columns = string_columns(f, f.cpp.allocated() ? f.cpp.edit() : none);
     std::vector<std::uint32_t> at(f.strings.size() + 1); // of a byte: how many name it

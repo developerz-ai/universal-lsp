@@ -19,8 +19,8 @@ class ShortList {
     static_assert(alignof(T) <= alignof(T*));
 
 public:
-    /// So many rows need no allocation.
-    static constexpr std::uint32_t kHere = sizeof(T*) / sizeof(T);
+    /// So many rows need no allocation: those that take no more room than the pointer to one.
+    static constexpr std::uint32_t kHere = 8 / sizeof(T);
     static_assert(kHere != 0);
 
     ShortList() noexcept = default;

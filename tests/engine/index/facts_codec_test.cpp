@@ -7,10 +7,10 @@
 #include "engine/core/arena.hpp"
 #include "index_fixture.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <memory>
-#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -399,20 +399,19 @@ TEST(FactsCodec, ASurfaceKeepsTheTextItNamesAndNoOther) {
         const auto& surface = trip.lazy->surface();
         const auto expected = cache::detail::string_columns(std::as_const(whole));
         const auto columns = cache::detail::string_columns(surface);
-        std::set<std::string_view> named;
+        std::vector<bool> named(surface.strings.size());
         for (std::size_t c = 0; c < columns.size(); ++c) {
             ASSERT_EQ(columns[c]->size(), expected[c]->size()) << language << " column " << c;
             for (std::size_t row = 0; row < columns[c]->size(); ++row) {
-                const auto said = surface.str((*columns[c])[row]);
-                EXPECT_EQ(said, whole.str((*expected[c])[row])) << language << " column " << c;
-                named.insert(said);
+                const auto at = (*columns[c])[row];
+                EXPECT_EQ(surface.str(at), whole.str((*expected[c])[row]))
+                    << language << " column " << c;
+                std::fill_n(named.begin() + at.offset, at.length, true);
             }
         }
-        std::size_t bytes = 0;
-        for (const auto each : named) {
-            bytes += each.size();
-        }
-        EXPECT_LE(surface.strings.size(), bytes) << language << ": " << surface.strings;
+        EXPECT_EQ(std::ranges::count(named, false), 0) << language << ": " << surface.strings;
+        EXPECT_EQ(surface.strings.find("totalself"), std::string::npos)
+            << "once, in its whole name";
         EXPECT_EQ(surface.strings.find("only_read"), std::string::npos) << language;
         EXPECT_EQ(trip.lazy->full()->strings, trip.written.facts().strings) << "what is written";
     }

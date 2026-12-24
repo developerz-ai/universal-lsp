@@ -105,11 +105,27 @@ std::vector<Row> with_handle(const SymbolTable& table, std::string_view hex) {
     const std::uint32_t first = value << spare;
     const std::uint32_t more = (std::uint32_t{1} << spare) - 1;
     std::vector<Row> out;
-    each_live(table, [&](std::uint32_t prefix, Row row) {
-        if (prefix - first <= more &&
-            (hex.size() <= column_digits ||
-             table.key(row).handle(static_cast<unsigned>(hex.size())).substr(1) == hex)) {
-            out.push_back(row);
+    const auto starts_so = [&](std::uint32_t prefix) { return prefix - first <= more; };
+    // Every row, but 64 at a time and by one column: `impact` takes 100 handles, and row by
+    // row they cost 70 ms among 500 000 symbols. An index of handles costs memory for good.
+    constexpr std::size_t block = 64;
+    Row row = 0;
+    table.key_prefix.for_each_span([&](std::span<const std::uint32_t> prefixes) {
+        for (; !prefixes.empty(); prefixes = prefixes.subspan(std::min(block, prefixes.size()))) {
+            const auto some = prefixes.first(std::min(block, prefixes.size()));
+            bool any = false;
+            for (const std::uint32_t prefix : some) {
+                any |= starts_so(prefix);
+            }
+            for (std::size_t i = 0; any && i < some.size(); ++i) {
+                const Row at = row + static_cast<Row>(i);
+                if (starts_so(some[i]) && table.live(at) &&
+                    (hex.size() <= column_digits ||
+                     table.key(at).handle(static_cast<unsigned>(hex.size())).substr(1) == hex)) {
+                    out.push_back(at);
+                }
+            }
+            row += static_cast<Row>(some.size());
         }
     });
     return out;

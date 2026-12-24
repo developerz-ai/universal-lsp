@@ -66,6 +66,20 @@ TEST_F(HandleLookupTest, EveryHandleAndPrefixFindsWhatAScanFinds) {
     EXPECT_EQ(indexer::resolve_symbol(*snap, upper), indexer::resolve_symbol(*snap, full));
 }
 
+// The rows are read 64 at a time: every place in a block, and the rest behind the last one.
+TEST_F(HandleLookupTest, EveryHandleIsFoundAmongManyRows) {
+    std::string many;
+    for (int i = 0; i < 150; ++i) {
+        many += "export function many" + std::to_string(i) + "(): void {}\n";
+    }
+    spit(repo() / "src/many.ts", many);
+    auto index = open();
+    const auto snap = index->settle().snapshot;
+    ASSERT_GT(snap->symbols().size(), 150U);
+    ASSERT_NE(snap->symbols().size() % 64, 0U) << "nothing is behind the last block";
+    expect_every_handle_found(*snap);
+}
+
 TEST_F(HandleLookupTest, AnUnknownOrMalformedHandleFindsNothing) {
     auto index = open();
     const auto snap = index->settle().snapshot;

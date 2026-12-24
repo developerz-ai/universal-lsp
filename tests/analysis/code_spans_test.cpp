@@ -165,7 +165,7 @@ TEST(CodeSpans, AStoppedCallReportsIt) {
 }
 
 TEST(CodeSpans, OtherLanguagesHaveNone) {
-    EXPECT_EQ(test::extract("python", "# `a`\nx = 1\n").code_spans.size(), 0U);
+    EXPECT_FALSE(test::extract("python", "# `a`\nx = 1\n").code_spans.allocated());
 }
 
 } // namespace

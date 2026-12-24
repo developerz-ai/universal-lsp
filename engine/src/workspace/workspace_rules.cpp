@@ -92,15 +92,32 @@ bool Workspace::decides_otherwise(const TrackedFiles& before) const {
         if (rel.empty() || gone == added) {
             continue;
         }
-        if (config_.below_a_copy(path)) {
+        if (config_->below_a_copy(path)) {
             return true; // how much it holds counts
         }
         const bool indexed = table_.find(rel).has_value();
-        if (gone ? indexed : !indexed && !skipped_.contains(rel) && config_.wants_file(path)) {
+        if (gone ? indexed : !indexed && !skipped_.contains(rel) && config_->wants_file(path)) {
             return true;
         }
     }
     return false;
+}
+
+bool Workspace::follow_config() {
+    auto now = followed_.current();
+    status_.config_refused = followed_.refusal();
+    if (now == config_) {
+        return false;
+    }
+    config_ = std::move(now);
+    debouncer_.configure(config_->debounce());
+    settings_moved_ = true;
+    return true;
+}
+
+bool Workspace::set_otherwise(core::FileId file, std::string_view git_path) const {
+    return table_.language(file) != config_->language(git_path) ||
+           ((table_.flags(file) & file_deprioritized) != 0) != config_->deprioritized(git_path);
 }
 
 std::size_t Workspace::look_at_unwatched() {
@@ -162,7 +179,7 @@ LeftOutReport Workspace::left_out(const IsSource& is_source) const {
     for (const std::string& entry : left_out_) {
         const bool is_dir = entry.ends_with('/');
         const std::string git_path = prefix_ + entry.substr(0, entry.size() - (is_dir ? 1 : 0));
-        LeftOutRule rule = config_.left_out_rule(git_path, is_dir);
+        LeftOutRule rule = config_->left_out_rule(git_path, is_dir);
         const bool declared = !rule.attribute.empty();
         LeftOut& row = rows[declared ? rule.attribute : entry];
         // The repository chose both, and they are printed as ours.

@@ -73,6 +73,31 @@ TEST_F(LspHeaderLanguage, TheWorkspaceOverrideWins) {
     EXPECT_EQ(symbols(header()), "Box ");
 }
 
+TEST_F(LspHeaderLanguage, AnOverrideWrittenMeanwhileHoldsForTheNextDocument) {
+    start();
+    settle_index();
+    spit(repo() / "ulsp.toml", "[languages]\n\"native/*.h\" = \"python\"\n");
+    open(header(), "class Box:\n    pass\n// namespace a {\n", "c");
+    EXPECT_EQ(symbols(header()), "Box ");
+}
+
+TEST_F(LspHeaderLanguage, ABrokenConfigIsNotSettledAndSaysWhy) {
+    start();
+    settle_index();
+    spit(repo() / "ulsp.toml", "[languages]\n\"native/*.h\" = \"C++!\"\n");
+    const Reply settled = request("ulsp/settle", R"({"timeoutMs":60000})");
+    EXPECT_FALSE(settled.result().require("settled").as_bool());
+    const auto folder = settled.result().require("folders").elements().at(0);
+    EXPECT_FALSE(folder.require("finished").as_bool());
+    EXPECT_NE(folder.require("problem").as_string().find("C++!"), std::string_view::npos);
+    const Reply status = request("ulsp/status", "{}");
+    const auto shown = status.result().require("folders").elements().at(0);
+    EXPECT_EQ(shown.require("state").as_string(), "ready");
+    EXPECT_NE(shown.require("problem").as_string().find("C++!"), std::string_view::npos);
+    open(header(), c_text, "c");
+    EXPECT_EQ(symbols(header()), "sides ") << "as before it";
+}
+
 TEST_F(LspHeaderLanguage, AnOverrideToNoLanguageIsPlainText) {
     spit(repo() / "ulsp.toml", "[languages]\n\"native/*.h\" = \"nosuch\"\n");
     start();

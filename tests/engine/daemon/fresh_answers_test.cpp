@@ -99,6 +99,59 @@ TEST_F(FreshAnswersTest, AfterAHugeBurstItSeesWhatItAskedForAndSaysWhatIsLeft) {
     EXPECT_EQ(lease.host().state(), session::HostState::indexing);
 }
 
+// The settings are on disk as the files are: what ulsp.toml asks for holds from the next
+// answer on, `settle` or not.
+TEST_F(FreshAnswersTest, SettingsWrittenJustBeforeHoldForTheAnswer) {
+    test::write_file(root() / "notes.txt", "export function noteFn(): number { return 1; }\n");
+    session::WorkspaceRegistry registry(options_);
+    const session::Lease lease = registry.acquire(root());
+    const auto before = lease.host().settle({}, deadline);
+    ASSERT_FALSE(before.timed_out);
+    EXPECT_TRUE(indexer::resolve_symbol(*before.snapshot, "noteFn").empty());
+
+    test::write_file(root() / "ulsp.toml",
+                     "[index]\nexclude = [\"src/d1/\"]\n[languages]\n\"*.txt\" = \"typescript\"\n");
+    const auto settled = lease.host().settle({}, deadline);
+    ASSERT_FALSE(settled.timed_out);
+    EXPECT_FALSE(indexer::resolve_symbol(*settled.snapshot, "noteFn").empty());
+    EXPECT_FALSE(indexer::resolve_symbol(*settled.snapshot, "alphaFn3").empty());
+    EXPECT_TRUE(indexer::resolve_symbol(*settled.snapshot, "alphaFn13").empty());
+
+    fs::remove(root() / "ulsp.toml");
+    const auto asked = lease.host().prepare({}, {}, deadline);
+    ASSERT_FALSE(asked.timed_out);
+    EXPECT_TRUE(indexer::resolve_symbol(*asked.snapshot, "noteFn").empty());
+    EXPECT_FALSE(indexer::resolve_symbol(*asked.snapshot, "alphaFn13").empty());
+}
+
+// A typo in it takes no answer away, but `settle` does not pass for done: what was written
+// is not in force.
+TEST_F(FreshAnswersTest, SettingsThatCannotHoldAreNotSettled) {
+    session::WorkspaceRegistry registry(options_);
+    const session::Lease lease = registry.acquire(root());
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    write_new(1);
+    test::write_file(root() / "ulsp.toml", "[index]\nexclud = [\"src/d1/\"]\n");
+    try {
+        (void)lease.host().settle({}, deadline);
+        ADD_FAILURE() << "settled";
+    } catch (const core::ConfigError& e) {
+        EXPECT_NE(e.problem().find("exclud"), std::string::npos) << e.problem();
+        EXPECT_FALSE(e.fix().empty());
+    }
+    EXPECT_NE(lease.host().status().problem.find("exclud"), std::string::npos)
+        << lease.host().status().problem;
+    const auto asked = lease.host().prepare({}, {}, deadline);
+    EXPECT_EQ(found(*asked.snapshot, 1), 1);
+    EXPECT_FALSE(indexer::resolve_symbol(*asked.snapshot, "alphaFn13").empty());
+
+    test::write_file(root() / "ulsp.toml", "[index]\nexclude = [\"src/d1/\"]\n");
+    const auto mended = lease.host().settle({}, deadline);
+    ASSERT_FALSE(mended.timed_out);
+    EXPECT_TRUE(indexer::resolve_symbol(*mended.snapshot, "alphaFn13").empty());
+    EXPECT_EQ(lease.host().status().problem, "");
+}
+
 /// The platform's watcher with room for `room` directories, as with fs.inotify.max_user_watches
 /// used up: a change in any other is no event. `look` is passed before a directory is listed.
 class CrampedWatcher final : public watch::Watcher {

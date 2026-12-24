@@ -174,7 +174,9 @@ TableDelta FileTable::apply(std::vector<ObservedFile> present, std::span<const s
             fresh.push_back(std::move(file));
             continue;
         }
-        const bool same = hashes_[id->value()] == file.content.hash;
+        // The same bytes in another language are not the same file to who parses them.
+        const bool same =
+            hashes_[id->value()] == file.content.hash && language(*id) == file.language;
         if (same && stats_[id->value()] != file.stat) {
             ++delta.touched;
         }

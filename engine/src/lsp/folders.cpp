@@ -65,7 +65,7 @@ FolderPtr Folders::open(const std::string& uri) const {
     }
     try {
         folder->root = fs::canonical(*path);
-        folder->config = workspace::Config::load(folder->root, "");
+        folder->config = std::make_unique<workspace::FollowedConfig>(folder->root, "");
         folder->lease = workspaces_.acquire(folder->root);
         folder->host = &folder->lease.host();
         folder->host->load();

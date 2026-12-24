@@ -112,8 +112,8 @@ Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const cor
                      std::stop_token stop)
     : root_(canonical_root(root)), pool_(pool), clock_(clock), stop_(std::move(stop)),
       watcher_(std::move(watcher)), git_env_(std::move(git_env)), git_(find_git_layout(root_)),
-      prefix_(prefix_for(root_, git_)), config_(Config::load(root_, prefix_)),
-      table_(std::move(seed)), debouncer_(config_.debounce(), clock_) {
+      prefix_(prefix_for(root_, git_)), followed_(root_, prefix_), config_(followed_.current()),
+      table_(std::move(seed)), debouncer_(config_->debounce(), clock_) {
     if (watcher_ == nullptr) {
         throw core::InvariantError("workspace::Workspace", "no watcher",
                                    "pass watch::make_native_watcher(root), or a fake in tests");
@@ -137,9 +137,8 @@ void Workspace::pump(std::chrono::milliseconds max_wait) {
     for (const watch::WatchEvent& event : events_) {
         feed(event);
     }
-    if (const auto batch = debouncer_.take_due()) {
-        commit(*batch);
-        follow_git_index();
+    if (auto batch = debouncer_.take_due()) {
+        take(std::move(batch));
     }
 }
 
@@ -152,11 +151,19 @@ SettleResult Workspace::settle(std::optional<Epoch> since) {
     for (const watch::WatchEvent& event : events_) {
         feed(event);
     }
-    if (const auto batch = debouncer_.flush()) {
+    take(debouncer_.flush());
+    return log_.since(from);
+}
+
+void Workspace::take(std::optional<watch::Batch> batch) {
+    if (follow_config()) { // every path is decided again
+        batch = std::move(batch).value_or(watch::Batch{});
+        batch->subtrees = {""};
+    }
+    if (batch) {
         commit(*batch);
     }
     follow_git_index(); // a `git add` alone is no event of the workspace's
-    return log_.since(from);
 }
 
 void Workspace::set_interactive(const std::string& path, bool interactive) {
@@ -230,7 +237,7 @@ void Workspace::commit(const watch::Batch& batch) {
                 scan.gone.insert(path); // the file that was there before the directory
             }
             const Verdict verdict = present
-                                        ? config_.verdict(parent, tracked_, prefix_ + path, true)
+                                        ? config_->verdict(parent, tracked_, prefix_ + path, true)
                                         : Verdict::ignored;
             forget_left_out(path);
             if (verdict == Verdict::left_out) {
@@ -271,7 +278,8 @@ void Workspace::commit(const watch::Batch& batch) {
             stat.mtime_ns + FileTable::racy_window_ns < skipped->second.verified_ns) {
             continue;
         }
-        if (watched_path || !id || !table_.unchanged(*id, stat)) {
+        if (watched_path || !id || !table_.unchanged(*id, stat) ||
+            (settings_moved_ && set_otherwise(*id, prefix_ + path))) {
             paths.push_back(path);
             sizes.push_back(stat.size);
         }
@@ -304,15 +312,16 @@ void Workspace::commit(const watch::Batch& batch) {
         if (depth_for_size(stat.size) == IndexDepth::file_only || reads[i].content->minified) {
             flags |= file_node_only;
         }
-        if (config_.deprioritized(git_path)) {
+        if (config_->deprioritized(git_path)) {
             flags |= file_deprioritized;
         }
-        observed.push_back({path, stat, *reads[i].content, flags, config_.language(git_path)});
+        observed.push_back({path, stat, *reads[i].content, flags, config_->language(git_path)});
     }
     report(std::move(problems));
 
     const std::vector<std::string> gone(scan.gone.begin(), scan.gone.end());
     const TableDelta delta = table_.apply(std::move(observed), gone, verified);
+    settings_moved_ = false; // each time they do, the whole workspace is in the batch
     std::vector<std::string> changed;
     for (const auto* ids : {&delta.added, &delta.modified, &delta.removed}) {
         for (const core::FileId id : *ids) {
@@ -358,12 +367,12 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     const std::string git_path = prefix_ + path;
     const Verdict verdict = layer == nullptr || present->kind != detail::EntryKind::file
                                 ? Verdict::ignored
-                                : config_.verdict(layer, tracked_, git_path, false);
+                                : config_->verdict(layer, tracked_, git_path, false);
     forget_left_out(path);
     if (verdict == Verdict::left_out) {
         note_left_out(path);
     }
-    if (verdict != Verdict::take || !config_.wants_file(git_path) || core::has_control(path)) {
+    if (verdict != Verdict::take || !config_->wants_file(git_path) || core::has_control(path)) {
         forget_skipped(path);
         scan.gone.insert(path);
         return;
@@ -384,7 +393,7 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
     for (const WalkStart& start : starts) {
         forget_unwatched(start.dir);
     }
-    const WalkSpec spec{root_, prefix_, std::move(starts), &config_, &tracked_, watch};
+    const WalkSpec spec{root_, prefix_, std::move(starts), config_.get(), &tracked_, watch};
     WalkResult result = walk(spec, pool_, stop_);
     follow_coverage();
     throw_if_stopped(stop_); // a stopped walk is partial: what it missed is not gone

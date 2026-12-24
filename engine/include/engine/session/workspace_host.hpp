@@ -215,7 +215,8 @@ public:
                                  std::chrono::milliseconds deadline);
 
     /// Integrates everything pending (`timed_out` when `deadline` passes first), with
-    /// what changed where the watcher has no watch.
+    /// what changed where the watcher has no watch. Throws the ConfigError of an
+    /// `ulsp.toml` that is broken now: what it asks for is not in force.
     Answerable settle(const std::stop_token& stop, std::chrono::milliseconds deadline);
 
     /// Starts loading without waiting (an editor opened this folder); the
@@ -385,6 +386,8 @@ private:
     void estimate_memory(const indexer::IndexSnapshot& snap);
     /// The loaded workspace's health now; host thread only.
     WatchHealth watch_health() const;
+    /// Why its settings are not those on disk, "" when they are; host thread only.
+    std::string config_problem() const;
     void log(core::LogLevel level, const std::string& message,
              std::source_location at = std::source_location::current()) const;
 

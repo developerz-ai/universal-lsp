@@ -28,6 +28,15 @@ void WorkspaceHost::catch_up(const Looked& looked, std::size_t unwatched) {
     looked->store(true); // after it: whoever sees this set sees that count too
 }
 
+std::string WorkspaceHost::config_problem() const {
+    const auto* ws = loaded_ && loaded_->index ? loaded_->index->workspace() : nullptr;
+    if (ws == nullptr) {
+        return {};
+    }
+    const auto& refused = ws->status().config_refused;
+    return refused ? refused->problem + " (fix: " + refused->fix + ")" : std::string();
+}
+
 WatchHealth WorkspaceHost::watch_health() const {
     return watch_health_of(loaded_ && loaded_->index ? loaded_->index->workspace() : nullptr);
 }
@@ -84,6 +93,12 @@ void WorkspaceHost::publish_status(std::string problem) {
         logged_watch_reason_ = next.watch.reason;
         log(core::LogLevel::warn,
             "file watching is degraded, the index may lag the disk: " + next.watch.reason);
+    }
+    if (problem.empty()) {
+        problem = config_problem();
+        if (!problem.empty() && problem != status_.problem) { // this thread alone writes it
+            log(core::LogLevel::warn, problem);
+        }
     }
     const std::scoped_lock lock(status_mutex_);
     next.root = status_.root;

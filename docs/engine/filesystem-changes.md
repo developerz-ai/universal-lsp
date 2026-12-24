@@ -181,6 +181,9 @@ So it never says "settled" of what it did not look at:
   nothing is degraded any more.
   Counted on 2,041 directories with 40,000 files: 907 stats with 41 of them unwatched, 5,307
   with 241, 22,907 with 1,041 and 40,045 with all but the root; a full walk is 40,005.
+- **Settings that are not in force.** An edited `ulsp.toml` is applied before the answer
+  ([config.md](config.md#edited-while-it-is-open)). One that is broken is an error naming the
+  line and the fix, with everything else integrated.
 
 One that runs out of time answers from the text before the edit, so it must not look like
 the signal: it is `partial` (LSP: `finished: false`), counts and names the files it does

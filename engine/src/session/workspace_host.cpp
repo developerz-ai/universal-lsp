@@ -117,6 +117,9 @@ WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot,
     }
     slot_.reset();
     publish_status();
+    if (const auto& refused = index.workspace()->status().config_refused) {
+        throw core::ConfigError("session::WorkspaceHost", refused->problem, refused->fix);
+    }
     return {index.snapshot(), false};
 }
 
@@ -416,8 +419,9 @@ bool WorkspaceHost::background_step() {
         doing("reading what changed on disk");
         index.pump_events(0ms);
         // Lost events or a new skip change no file: still news.
-        if (const auto now = status(); watch_health() != now.watch || !index.pending().empty() ||
-                                       index.pending().size() != now.files_pending) {
+        if (const auto now = status(); watch_health() != now.watch ||
+                                       config_problem() != now.problem ||
+                                       !index.pending().empty() || now.files_pending != 0) {
             publish_status(); // with files pending also what the next step works on
         } else {
             doing({});

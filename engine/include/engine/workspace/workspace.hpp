@@ -22,6 +22,7 @@
 #include "engine/watch/watcher.hpp"
 #include "engine/workspace/config.hpp"
 #include "engine/workspace/file_table.hpp"
+#include "engine/workspace/followed_config.hpp"
 #include "engine/workspace/git_index.hpp"
 #include "engine/workspace/gitignore.hpp"
 #include "engine/workspace/left_out.hpp"
@@ -74,6 +75,8 @@ struct WorkspaceStatus {
     std::size_t skipped_binary = 0;
     /// Unreadable directories and files, most recent last, capped.
     std::vector<WalkProblem> problems;
+    /// `ulsp.toml` was edited since and is broken: the settings from before hold.
+    std::optional<FollowedConfig::Refusal> config_refused;
 };
 
 class Workspace {
@@ -107,7 +110,8 @@ public:
     /// Takes every event already queued, commits it without waiting out the
     /// debounce, and reports what changed since `since` (default: since the
     /// epoch when this call started). A directory without a watch sends no event:
-    /// only after `look_at_unwatched` does this hold what changed there.
+    /// only after `look_at_unwatched` does this hold what changed there. Settings that
+    /// changed on disk hold from here on, for every file.
     SettleResult settle(std::optional<Epoch> since = std::nullopt);
 
     /// Has the next commit list every directory that has no watch, and nothing else
@@ -126,7 +130,7 @@ public:
 
     const std::optional<GitLayout>& git() const noexcept { return git_; }
 
-    const Config& config() const noexcept { return config_; }
+    const Config& config() const noexcept { return *config_; }
 
     const FileTable& files() const noexcept { return table_; }
 
@@ -152,8 +156,14 @@ private:
     struct Scan;
 
     void feed(const watch::WatchEvent& event);
+    /// Commits `batch`, if any, under the settings and the tracked files of now.
+    void take(std::optional<watch::Batch> batch);
     void commit(const watch::Batch& batch);
     void rebuild_ignores();
+    /// True when `ulsp.toml` asks for something else than it did: a walk has to follow.
+    bool follow_config();
+    /// The settings give `file` another language or lane than the table has.
+    bool set_otherwise(core::FileId file, std::string_view git_path) const;
     /// Reads `.git/index` if it is another file than the one read last. What it tracked
     /// before; nullopt when it was not read, or could not be.
     std::optional<TrackedFiles> refresh_tracked();
@@ -188,7 +198,10 @@ private:
     GitEnv git_env_;
     std::optional<GitLayout> git_;
     std::string prefix_; // the root relative to the git root, trailing '/'
-    Config config_;
+    FollowedConfig followed_;
+    std::shared_ptr<const Config> config_; // what it gave last
+    /// Since the last commit; the table may be from a cache made under others.
+    bool settings_moved_ = true;
     std::unique_ptr<IgnoreTree> ignores_;
     const IgnoreLayer* above_root_ = nullptr; // base sources + ancestors' .gitignore
     TrackedFiles tracked_;

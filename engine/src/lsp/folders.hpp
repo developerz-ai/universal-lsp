@@ -13,7 +13,7 @@
 
 #include "engine/lsp/server.hpp"
 #include "engine/session/workspace_registry.hpp"
-#include "engine/workspace/config.hpp"
+#include "engine/workspace/followed_config.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -35,8 +35,8 @@ struct Folder {
     /// What keeps `host`: until the folder is removed and no request uses it any more.
     session::Lease lease;
     std::string problem;
-    /// As of when the folder was added, like the index's own.
-    workspace::Config config;
+    /// As they are on disk, like the index's own. Null while `host` is.
+    std::unique_ptr<workspace::FollowedConfig> config;
 
     /// What a request answers from: the index caught up with the disk, an evicted
     /// workspace reloaded first; while it is still indexing, the newest published

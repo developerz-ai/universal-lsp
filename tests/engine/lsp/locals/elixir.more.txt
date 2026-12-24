@@ -24,6 +24,18 @@ defmodule A do
     x()
   end
 
+  def late(‹la›size) do
+    ‹lb›size = ‹la›size + 1
+    quote do: unquote(‹lb›size)
+  end
+
+  def later(‹lc›size) do
+    quote do
+      ‹ld›size = 3
+      unquote(‹lc›size) + ‹ld›size
+    end
+  end
+
   def pick(‹cf›flag, ‹cl›limit) do
     cond do
       ‹cf›flag -> ‹cl›limit

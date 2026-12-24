@@ -291,7 +291,8 @@ public:
 
     HostState state() const noexcept { return state_.load(); }
 
-    std::uint64_t memory_bytes() const noexcept { return memory_.load(); }
+    /// What it holds: the index (estimate_bytes) and the syntax trees kept with it.
+    std::uint64_t memory_bytes() const;
 
     /// Times this host dropped its heap state.
     std::uint64_t unloads() const noexcept { return unloads_.load(); }

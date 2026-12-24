@@ -106,7 +106,10 @@ public:
     /// The same for a place by_facts() says nothing of. Parses the file, once.
     NameVerdict by_syntax(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
-    bool parsed() const noexcept { return syntax_ != nullptr; }
+    /// Whether by_syntax() may be asked of the place at `begin`: something is known of it
+    /// (ReadPlaces), or `budget` has had enough left to parse the file. What costs nothing is
+    /// not counted, so a question asked again gets to the files that were left.
+    bool may_ask(std::uint32_t begin, ParseBudget& budget);
 
     /// What the listed reference spelled at `begin` means; `certain`: by its edge. Nothing
     /// where the syntax has to tell and `budget` has not enough left to parse the file.
@@ -222,13 +225,15 @@ private:
     const IndexSnapshot& snap_;
     std::uint32_t file_;
     std::string_view text_;
+    core::Hash128 content_;
     WorkspaceWords& words_;
     const analysis::parse::Language* language_ = nullptr;
     std::shared_ptr<const analysis::extract::FileFacts> facts_;
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
     std::stop_token stop_;
     bool unread_ = false;
-    /// The parse, made when a rule first asks for a place.
+    bool paid_ = false; // the budget has had its bytes
+    /// Made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
     std::map<std::string, Spelled> references_;
     std::optional<SpansAt> names_;      // of the definitions

@@ -129,8 +129,9 @@ struct NameScan {
     bool indexed_words = false;
     /// How many bytes of files are parsed to tell what a place means, where the index does
     /// not. A file past it is left (NameUses::left), and smaller ones after it still read.
-    /// For an answer that is about more than the zero; the same question reads the same
-    /// files every time, which no share of a deadline does.
+    /// For an answer that is about more than the zero. A file whose places are known (ReadPlaces)
+    /// costs nothing of it, so the same question asked again reads what was left: a share of a
+    /// deadline would make that a matter of the machine.
     std::size_t most_parsed = std::numeric_limits<std::size_t>::max();
     /// NameUses::again is wanted, and all of it whatever `limit`: a rename writes it, and half
     /// of it breaks the code. A module opened in thousands of files has as many for each of

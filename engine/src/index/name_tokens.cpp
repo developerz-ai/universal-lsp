@@ -79,8 +79,8 @@ std::optional<std::string_view> labelled_call(std::string_view text, TSNode name
     return text.substr(begin, end - begin);
 }
 
-std::optional<NamePlace> NameSyntax::read_by_a_string(Tree& tree, TSNode node, std::uint32_t begin,
-                                                      std::string_view name) {
+std::optional<NamePlace> NameSyntax::read_by_a_string(const Tree& tree, TSNode node,
+                                                      std::uint32_t begin, std::string_view name) {
     if (tree.language->id() == "python" && listed_in_all(node, text_)) {
         return NamePlace{NamePlace::Kind::plain, {}, false};
     }

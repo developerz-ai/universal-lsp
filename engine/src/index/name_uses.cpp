@@ -338,7 +338,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 std::erase_if(asking, [&](std::size_t i) {
                     const auto told = names->in_time(std::optional(NameVerdict::open), [&] {
                         auto by_facts = names->by_facts(*subjects[i], begin);
-                        return by_facts || !(names->parsed() || budget.take(text.size()))
+                        return by_facts || !names->may_ask(begin, budget)
                                    ? by_facts
                                    : names->by_syntax(*subjects[i], begin, end);
                     });

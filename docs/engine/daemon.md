@@ -109,7 +109,8 @@ file again, and the first that fits comes after one that says how many are missi
   graph and the resolver, is restored behind that answer, so a save does not wait for it once
   a few seconds have passed ([what still does](performance.md#known-limits)). It takes memory
   a workspace that is only read would not need (450k symbols: 41 MB of heap for the answers,
-  560 MB live), which the memory budget counts. A reader of another process's cache goes live
+  560 MB live), which the memory budget counts, with what is known of the places that
+  questions asked about (`ReadPlaces`, at most 4 MiB). A reader of another process's cache goes live
   at its first own edit only.
 - **Demand indexing.** A request integrates the files it needs first: named paths,
   files whose name or content holds a query token, then their imports two hops deep.

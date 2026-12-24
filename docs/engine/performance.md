@@ -691,6 +691,51 @@ uses everywhere (`format`, `each`): the time goes to the files that have to be p
 did, `QuerySet.filter` on django (2,600 uses, all but four guessed) took 14.2 s and
 `Model.save` 9.7 s; without, 1.6 s and 1.1 s, same preset and load.
 
+## Measured: the same name asked about again (2026-12-24)
+
+An answer about a name with proven callers says what else may use it, so `explore` and
+`relations` parse the files where only the syntax tells what a place means. Each question
+parsed them again, and each save of any file did: 56 and 68 % of the processor time of the
+two. What the syntax said of a place is now kept by the hash of the text
+(`engine/index/read_places.hpp`), for every version of the index, so a question asked again
+parses nothing and a save costs the parse of the saved file. The answers are the same: 67
+symbols of 12 names here, each before and after a save, compared with the build before.
+
+The trees are not kept. They take 20 to 60 times their text; `dev` preset, this repository,
+2,944 files:
+
+| Name                         | Files parsed | Their trees | What was asked of them |
+| ---------------------------- | ------------ | ----------- | ---------------------- |
+| `code_words`                 | 13           | 3.3 MiB     | 5 KiB                  |
+| `search`                     | 88           | 25.0 MiB    | 92 KiB                 |
+| `status`                     | 99           | 26.9 MiB    | 169 KiB                |
+| `error`                      | 242          | 46.6 MiB    | 205 KiB                |
+| eleven common names, at once |              | 182 MiB     | 857 KiB                |
+| ten of a Rails repository    |              |             | 185 KiB                |
+
+The cap is 4 MiB, an eighth of it for one text. A text with more places than that, one name a
+hundred thousand times in a generated file, is parsed for each question as before and sends
+nothing else away.
+
+`relations` over MCP on a release build, load 10 on 8 cores, the slowest symbol of the name:
+
+| Name     | First look | After a save of another file, before | Now   |
+| -------- | ---------- | ------------------------------------ | ----- |
+| `record` | 540 ms     | 660 ms                               | 23 ms |
+| `status` | 728 ms     | 734 ms                               | 29 ms |
+| `error`  | 959 ms     | 1,158 ms                             | 37 ms |
+
+Limits that remain:
+
+- **The first look at a common name parses every file that writes it**: the column above. A new
+  process starts with it again, and so does a reader that reopens its writer's cache.
+- **`explore` gets to it in steps** of 64 KiB, each about 30 ms: after 19 calls for `record`
+  nothing is left unread. `relations` of the symbol does it in one.
+- **Without a parse `explore` of a common name is still two to three times what it was before it
+  looked beside proven callers**: 36 ms against 14 for `record`. That is spread over the look
+  at each file on disk (29 %), unpacking the facts of those that write the name (16 %) and the
+  ranking (11 %).
+
 ## Measured: explore, and the memory of more edges (2026-12-23)
 
 The zero check above and 60,000 more certain edges on django put several gated rows over their

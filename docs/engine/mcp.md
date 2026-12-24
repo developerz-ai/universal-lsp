@@ -314,6 +314,9 @@ unexplained: unknown, 12 files that may use the name were not read: `relations` 
 unexplained: at least 1 use of the name: app/a.py:3; 12 files that may use the name were not read: `relations` reads all
 ```
 
+What was read of a file is known until the file changes, and costs the next question nothing of
+the 64 KiB: `explore` asked again gets to the files it left, and after `relations` of a symbol it leaves none for that one.
+
 What only may use it stands under the zero, marked, twenty in an answer
 ([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md#amendment-2026-12-24)):
 

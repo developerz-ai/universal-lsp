@@ -181,7 +181,9 @@ TEST_P(NameWordsOf, LeaveOutOnlyWhatIsSaid) {
                                                             .skip = {},
                                                             .words = &words});
         ASSERT_TRUE(facts.has_value()) << path;
-        indexer::NameSyntax syntax(*language, registry, text, facts.value(), {});
+        indexer::ReadPlaces places;
+        indexer::NameSyntax syntax(places, *language, registry, text, core::hash128(text),
+                                   facts.value(), {});
         for (std::uint32_t i = 0; i < text.size();) {
             const std::uint32_t begin = i;
             while (i < text.size() && indexer::name_byte(text[i])) {

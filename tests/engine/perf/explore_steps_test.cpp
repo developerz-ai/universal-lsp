@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -64,6 +65,43 @@ TEST_F(ExploreSteps, CallersInManyFilesAreReadOnce) {
 TEST_F(ExploreSteps, CallersInOneFileAreReadOnce) {
     EXPECT_LE(growth([&](int callers) { return steps_about_a_hub(callers, callers); }, 100),
               in_order);
+}
+
+// Whatever the name stands in that only the syntax tells is parsed for the first answer. Every
+// `explore` of a name parsed those files again: with their trees kept the next one costs what
+// looking at the places does, whoever asks for a tree and wherever from.
+TEST_F(ExploreSteps, AnAnswerAskedAgainParsesNothingAgain) {
+    fs::remove_all(repo());
+    spit(repo() / "core.py", "def hub():\n    return 1\n\n\ndef f():\n    return hub()\n");
+    std::string filler;
+    for (int i = 0; i < 40; ++i) {
+        filler += "\n\ndef p" + std::to_string(i) + "(a, b):\n    return a + b\n";
+    }
+    for (int i = 0; i < 20; ++i) {
+        spit(repo() / "app" / ("m" + std::to_string(i) + ".py"),
+             "def g" + std::to_string(i) + "(hub):\n    return hub\n" + filler);
+    }
+    const auto index = open();
+    const auto snap = index->settle().snapshot;
+    const auto rows = indexer::resolve_symbol(*snap, "core.py:hub");
+    const mcp::ToolEnv env{snap,    repo(),  mcp::Deadline(clock_, std::chrono::hours{1}),
+                           nullptr, nullptr, {}};
+    bool cut = false;
+    std::string said;
+    const auto ask = [&] {
+        return steps_of([&] { said = mcp::detail::blast_radius(env, rows, cut); });
+    };
+    const auto first = ask();
+    const auto before = said;
+    const auto again = ask();
+    EXPECT_EQ(said, before);
+    EXPECT_FALSE(cut);
+    RecordProperty("first", std::to_string(first));
+    RecordProperty("again", std::to_string(again));
+    std::printf("first %llu steps, again %llu\n", static_cast<unsigned long long>(first),
+                static_cast<unsigned long long>(again));
+    EXPECT_LT(again, first / 5);
+    EXPECT_GT(again, 0U);
 }
 
 } // namespace

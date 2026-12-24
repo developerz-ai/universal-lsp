@@ -262,7 +262,7 @@ NameVerdict FileNames::class_or_id(const NameSubject& subject, std::uint32_t beg
         return (element ? id : !defined) ? NameVerdict::open : NameVerdict::explained;
     }
     const bool unparsed = language_->id() == "php" && node.type == "text";
-    const auto attribute = unparsed ? NameSyntax::Attribute{attribute_of_text(text_, begin), true}
+    const auto attribute = unparsed ? SyntaxAttribute{attribute_of_text(text_, begin), true}
                                     : syntax().attribute(begin);
     if (!attribute.name.empty()) {
         const bool classes = attribute.name.find("class") != std::string_view::npos ||
@@ -345,8 +345,7 @@ NameVerdict FileNames::guest(std::string_view language, std::uint32_t begin, std
 std::optional<NameVerdict> FileNames::in_markup(const NameSubject& subject, const Place& place,
                                                 std::uint32_t begin, std::uint32_t end) {
     const std::string_view here = language_->id();
-    const auto node =
-        is_page(here) || here == "elixir" ? syntax().node(begin, end) : NameSyntax::Node{};
+    const auto node = is_page(here) || here == "elixir" ? syntax().node(begin, end) : SyntaxNode{};
     if (node.language == "heex") { // `<.card>`, `<Layouts.app>`
         return node.above == "component_name" ? std::optional(NameVerdict::open) : std::nullopt;
     }

@@ -237,7 +237,6 @@ TEST(EngineConfig, FullSchema) {
 include = ["src/", "tools/*.py"]
 exclude = ["**/fixtures/", "!build/"]
 extensions = [".c", ".py"]
-deprioritize = ["src/gen/"]
 
 [languages]
 "*.h" = "cpp"
@@ -256,8 +255,6 @@ max_wait = "2s"
     EXPECT_FALSE(config.wants_file("tools/deep/x.py"));
     EXPECT_FALSE(config.wants_file("src/a.rs")) << "extension filter";
     EXPECT_FALSE(config.wants_file("docs/a.c")) << "include filter";
-    EXPECT_TRUE(config.deprioritized("src/gen/x.c"));
-    EXPECT_FALSE(config.deprioritized("src/x.c"));
     EXPECT_EQ(config.language("include/a.h"), "cpp");
     EXPECT_EQ(config.language("src/legacy/a.h"), "c") << "last matching override wins";
     EXPECT_EQ(config.language("a.c"), "");
@@ -311,6 +308,19 @@ TEST(EngineConfig, TheKeysOf0xNameTheirReplacementAndItsValue) {
     EXPECT_NE(quiet.find("write quiet = \"2500ms\""), std::string::npos) << quiet;
     const std::string wait = error_of("[watch]\nmax_wait_ms = 10000\n");
     EXPECT_NE(wait.find("write max_wait = \"10000ms\""), std::string::npos) << wait;
+}
+
+TEST(EngineConfig, AKeyOf0xThatDidNothingIsToBeDeleted) {
+    for (const std::string value : {"[\"src/gen/\"]", "[]", "true"}) {
+        const std::string error = error_of("[index]\nexclude = []\ndeprioritize = " + value + "\n");
+        EXPECT_NE(error.find("ulsp.toml:3: key 'index.deprioritize' is not read any more"),
+                  std::string::npos)
+            << error;
+        EXPECT_NE(error.find("it had no effect: delete the line"), std::string::npos) << error;
+    }
+    EXPECT_NE(error_of("[watch]\ndeprioritize = []\n").find("unknown key 'watch.deprioritize'"),
+              std::string::npos)
+        << "it was a key of [index] alone";
 }
 
 TEST(EngineConfig, LoadsUlspTomlOrLocalConfigButNotBoth) {

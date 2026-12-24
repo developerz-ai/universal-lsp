@@ -105,9 +105,6 @@ public:
     /// `[index] extensions` (when set).
     bool wants_file(std::string_view path) const;
 
-    /// `[index] deprioritize` covers it: background priority even when changed.
-    bool deprioritized(std::string_view path) const;
-
     /// The `[languages]` override for `path`, or "" (the plugin registry decides).
     std::string_view language(std::string_view path) const;
 
@@ -141,7 +138,6 @@ private:
     std::vector<Declared> declared_;
     std::vector<PathPattern> include_;
     std::vector<std::string> extensions_;
-    std::vector<PathPattern> deprioritize_;
     std::vector<std::pair<PathPattern, std::string>> languages_;
     DebounceConfig debounce_;
     std::vector<Layer> layers_;

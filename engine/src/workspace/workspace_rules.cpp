@@ -115,11 +115,6 @@ bool Workspace::follow_config() {
     return true;
 }
 
-bool Workspace::set_otherwise(core::FileId file, std::string_view git_path) const {
-    return table_.language(file) != config_->language(git_path) ||
-           ((table_.flags(file) & file_deprioritized) != 0) != config_->deprioritized(git_path);
-}
-
 std::size_t Workspace::look_at_unwatched() {
     for (const std::string& dir : unwatched_) {
         debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);

@@ -40,6 +40,13 @@ protected:
         spit(repo() / "m.py", "def f3505():\n    return 1\n\n\ndef f3927():\n    return 2\n\n\n"
                               "def calls_one():\n    return f3505()\n\n\n"
                               "def calls_other():\n    return f3927()\n");
+        // Here and not in its test: the first C++ file loads the language, which takes
+        // longer than a call may under a sanitizer.
+        spit(repo() / "native/put.cpp", "int sink(int a) {\n    return a;\n}\n\n"
+                                        "int put(int a) {\n    return a;\n}\n\n"
+                                        "int put(int a, int b) {\n    return sink(a + b);\n}\n\n"
+                                        "int put(int a, int b, int c) {\n    return a;\n}\n\n"
+                                        "int caller() {\n    return put(1, 2);\n}\n");
         start();
     }
 };
@@ -103,11 +110,6 @@ TEST_F(EngineMcpNaming, ImpactStartsFromEverySymbolOfTheNameAndSaysSo) {
 
 // "No path" was said of the first overload, while another one had it.
 TEST_F(EngineMcpNaming, APathMayStartAndEndAtAnyOverload) {
-    write_file("native/put.cpp", "int sink(int a) {\n    return a;\n}\n\n"
-                                 "int put(int a) {\n    return a;\n}\n\n"
-                                 "int put(int a, int b) {\n    return sink(a + b);\n}\n\n"
-                                 "int put(int a, int b, int c) {\n    return a;\n}\n\n"
-                                 "int caller() {\n    return put(1, 2);\n}\n");
     const auto from = call("path", R"({"from":"put","to":"sink","allow_heuristic":true})");
     EXPECT_TRUE(has(from, "summary: 1 hops from put to sink")) << from.text;
     EXPECT_TRUE(has(from, "function put (native/put.cpp:9)")) << from.text;

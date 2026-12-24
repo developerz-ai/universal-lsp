@@ -318,6 +318,18 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool
     doc_.set(data_, "index", obj);
 }
 
+std::vector<std::string> Session::unseen(bool left_out) const {
+    std::vector<std::string> out;
+    if (pending_ != 0) {
+        out.push_back(core::counted(pending_, "file") +
+                      " changed on disk since the last sync (run `ulsp sync`)");
+    }
+    if (left_out && !left_out_.empty()) {
+        out.push_back(left_out_ + " (`ulsp status` says why)");
+    }
+    return out;
+}
+
 Exit Session::emit(const Answer& answer) {
     if (progress_) {
         progress_->clear();
@@ -329,12 +341,8 @@ Exit Session::emit(const Answer& answer) {
     env_.out << (answer.text.empty() && !answer.raw ? answer.summary + "\n" : answer.text);
     // Raw output is data (paths for a pipe, an export): a note goes to stderr.
     std::ostream& notes = answer.raw ? env_.err : env_.out;
-    if (pending_ != 0) {
-        notes << "note: " << core::counted(pending_, "file")
-              << " changed on disk since the last sync (run `ulsp sync`)\n";
-    }
-    if (!left_out_.empty() && !answer.lists_left_out) {
-        notes << "note: " << left_out_ << " (`ulsp status` says why)\n";
+    for (const std::string& note : unseen(!answer.lists_left_out)) {
+        notes << "note: " << note << "\n";
     }
     if (!root_note_.empty()) { // never on stdout: `sync` prints one promised line there
         env_.err << "note: " << root_note_ << "\n";

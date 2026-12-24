@@ -118,11 +118,10 @@ bool key_of_a_member(Owners& owners, const DocView& view, const LocalNames::Name
         return false; // in a string
     }
     for (; !ts_node_is_null(node); node = ts_node_parent(node)) {
-        const TSNode type = ts_node_child_by_field_name(node, "type", 4);
-        const TSNode body = ts_node_child_by_field_name(node, "body", 4);
-        if (ts_node_is_null(type) || ts_node_is_null(body)) {
+        if (std::string_view(ts_node_type(node)) != "composite_literal") {
             continue;
         }
+        const TSNode type = ts_node_child_by_field_name(node, "type", 4);
         const auto owner =
             owners.named(analysis::parse::node_text(type, view.text()), owners.here());
         return owner && std::ranges::any_of(owners.members(*owner), [&](const Declared& member) {

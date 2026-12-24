@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <optional>
 #include <string>
 #include <tuple>
 
@@ -107,7 +108,9 @@ Tri Overrides::go_has(const GoType& type, SymRef interface) {
     return go_has_[{type.name, interface.file, interface.def}] = has;
 }
 
-/// Whether `type` has the method `wanted` of an interface, its own or an embedded type's.
+/// Whether `type` has the method `wanted` of an interface, its own or an embedded type's. A
+/// package has one of each for every platform (`fd_linux.go`, `fd_windows.go`): all are asked,
+/// and where they differ it is a guess, whichever file came first.
 Tri Overrides::go_method(const GoType& type, SymRef wanted) {
     ws_.candidates_examined.step();
     const auto& there = rec(wanted.file);
@@ -116,17 +119,19 @@ Tri Overrides::go_method(const GoType& type, SymRef wanted) {
     const auto in_package = [&](SymRef each) {
         return paths::dirname(ws_.files.path(each.file)) == type.directory;
     };
+    std::optional<Tri> has;
+    const auto also = [&has](Tri one) { has = has.value_or(one) == one ? one : Tri::maybe; };
     if (const auto qname = ws_.strings.find(type.name + "." + std::string(name))) {
         for (const auto& e : ws_.names.by_qname(*qname)) {
             ws_.candidates_examined.step();
             if (e.family == self_.family && e.kind == DefKind::method && in_package(e.ref)) {
-                return go_same(e.ref, wanted);
+                also(go_same(e.ref, wanted));
             }
         }
     }
     const auto sid = ws_.strings.find(type.name);
-    if (!sid) {
-        return Tri::no;
+    if (has || !sid) {
+        return has.value_or(Tri::no);
     }
     for (const auto& e : ws_.names.by_qname(*sid)) {
         ws_.candidates_examined.step();
@@ -134,12 +139,11 @@ Tri Overrides::go_method(const GoType& type, SymRef wanted) {
             continue;
         }
         const auto promoted = lookup_.find_member(e.ref, name, extract::RefContext::call, 0);
-        if (!promoted) {
-            return Tri::maybe; // an embedded type is not here
-        }
-        return promoted->size() == 1 ? go_same(promoted->front(), wanted) : Tri::no;
+        also(!promoted               ? Tri::maybe // an embedded type is not here
+             : promoted->size() == 1 ? go_same(promoted->front(), wanted)
+                                     : Tri::no);
     }
-    return Tri::no;
+    return has.value_or(Tri::no);
 }
 
 Tri Overrides::go_same(SymRef own, SymRef wanted) {

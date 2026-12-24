@@ -97,6 +97,8 @@ private:
     void ask(Asking& asking, SymRef base, std::uint64_t own);
     std::uint64_t at(Asking& asking, SymRef base, std::uint64_t own);
     void settle(const Asking& asking);
+    /// Whether C++ finds `method` by its object: it says so, or overrides one that does.
+    Tri virtually(SymRef method);
     void ruby(SymRef cls, std::uint32_t def);
     void rust(std::uint32_t def);
     void edge(std::uint32_t own, SymRef overridden, bool sure);
@@ -131,6 +133,7 @@ private:
     const parse::Language* language_;
     OverrideRule rule_;
     std::map<Key, Bases> bases_;
+    std::map<Key, Tri> virtual_;
     std::map<std::tuple<std::string, FileId, std::uint32_t>, Tri> go_has_; // type, interface
 };
 

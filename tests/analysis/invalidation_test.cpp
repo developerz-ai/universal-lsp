@@ -229,6 +229,103 @@ const std::vector<Save> kSaves{
     {"CATagIsNamedByATypedef",
      {{"node.h", "struct node { int n; };\n"}, {"use.c", "#include \"node.h\"\nint f(node *n);\n"}},
      {{"node.h", "typedef struct node { int n; } node;\n"}}},
+    // What an import brings that names nothing is asked for by a class of the file.
+    {"CSharpAUsingBringsAnotherBase",
+     {{"X.cs", "namespace X {\npublic class Item {}\npublic class Base {\n    public void Hit() "
+               "{}\n    public virtual void Step() {}\n}\n}\n"},
+      {"Y.cs", "namespace Y {\npublic class Item {}\npublic class Base {\n    public void Hit() "
+               "{}\n    public virtual void Step() {}\n}\n}\n"},
+      {"Low.cs", "using M;\nclass Low : Mid {\n    void Go() { Hit(); }\n    public override void "
+                 "Step() {}\n}\n"},
+      {"Mid.cs", "using X;\nnamespace M {\npublic class Mid : Base {}\n}\n"}},
+     {{"Mid.cs", "using Y;\nnamespace M {\npublic class Mid : Base {}\n}\n"}}},
+    {"CSharpAUsingBringsAnotherType",
+     {{"X.cs", "namespace X {\npublic class Item {}\npublic class Base {\n    public void Hit() "
+               "{}\n    public virtual void Step() {}\n}\n}\n"},
+      {"Y.cs", "namespace Y {\npublic class Item {}\npublic class Base {\n    public void Hit() "
+               "{}\n    public virtual void Step() {}\n}\n}\n"},
+      {"Low.cs", "using M;\nclass Low {\n    void Go(Mid m) { m.B.Hit(); m.Make().Hit(); }\n}\n"},
+      {"Mid.cs", "using X;\nnamespace M {\npublic class Mid {\n    public Base B;\n    public Base "
+                 "Make() { return B; }\n}\n}\n"}},
+     {{"Mid.cs", "using Y;\nnamespace M {\npublic class Mid {\n    public Base B;\n    public Base "
+                 "Make() { return B; }\n}\n}\n"}}},
+    {"CSharpAUsingBringsAnotherParameter",
+     {{"X.cs", "namespace X {\npublic class Item {}\npublic class Base {\n    public void Hit() "
+               "{}\n    public virtual void Step() {}\n}\n}\n"},
+      {"Y.cs", "namespace Y {\npublic class Item {}\npublic class Base {\n    public void Hit() "
+               "{}\n    public virtual void Step() {}\n}\n}\n"},
+      {"Low.cs", "using M;\nusing X;\nclass Low : IMid {\n    public void Put(Item i) {}\n}\n"},
+      {"Mid.cs", "using X;\nnamespace M {\npublic interface IMid { void Put(Item i); }\n}\n"}},
+     {{"Mid.cs", "using Y;\nnamespace M {\npublic interface IMid { void Put(Item i); }\n}\n"}}},
+    {"KotlinAStarImportBringsAnotherBase",
+     {{"x/Base.kt",
+       "package x\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
+      {"y/Base.kt",
+       "package y\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
+      {"l/Low.kt", "package l\n\nimport m.Mid\n\nclass Low : Mid() {\n    fun go() { hit() }\n    "
+                   "override fun step() {}\n}\n"},
+      {"m/Mid.kt", "package m\n\nimport x.*\n\nopen class Mid : Base()\n"}},
+     {{"m/Mid.kt", "package m\n\nimport y.*\n\nopen class Mid : Base()\n"}}},
+    {"GoADotImportBringsAnotherType",
+     {{"go.mod", "module m\n"},
+      {"x/base.go", "package x\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"},
+      {"y/base.go", "package y\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"},
+      {"low/low.go", "package low\n\nimport \"m/mid\"\n\nfunc Go(m mid.Mid) { m.Make().Hit() }\n"},
+      {"mid/mid.go", "package mid\n\nimport . \"m/x\"\n\ntype Mid struct{}\n\nfunc (m Mid) Make() "
+                     "Item { return Item{} }\n"}},
+     {{"mid/mid.go", "package mid\n\nimport . \"m/y\"\n\ntype Mid struct{}\n\nfunc (m Mid) Make() "
+                     "Item { return Item{} }\n"}}},
+    {"GoAnImportOfAnotherPackageOfTheName",
+     {{"go.mod", "module m\n"},
+      {"x/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"},
+      {"y/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"},
+      {"low/low.go", "package low\n\nimport \"m/mid\"\n\nfunc Go(m mid.Mid) { m.Make().Hit() }\n"},
+      {"mid/mid.go", "package mid\n\nimport \"m/x/store\"\n\ntype Mid struct{}\n\nfunc (m Mid) "
+                     "Make() store.Item { return store.Item{} }\n"}},
+     {{"mid/mid.go", "package mid\n\nimport \"m/y/store\"\n\ntype Mid struct{}\n\nfunc (m Mid) "
+                     "Make() store.Item { return store.Item{} }\n"}}},
+    {"GoAnImportComes",
+     {{"go.mod", "module m\n"},
+      {"x/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"},
+      {"y/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"},
+      {"low/low.go", "package low\n\nimport \"m/mid\"\n\nfunc Go(m mid.Mid) { m.Make().Hit() }\n"},
+      {"mid/mid.go", "package mid\n\ntype Mid struct{}\n\nfunc (m Mid) Make() store.Item { return "
+                     "store.Item{} }\n"}},
+     {{"mid/mid.go", "package mid\n\nimport \"m/x/store\"\n\ntype Mid struct{}\n\nfunc (m Mid) "
+                     "Make() store.Item { return store.Item{} }\n"}}},
+    {"RubyARequireBringsAnotherBase",
+     {{"x.rb", "class Base\n  def hit; end\nend\n"},
+      {"y.rb", "class Base\n  def hit; end\nend\n"},
+      {"low.rb", "require_relative 'mid'\nclass Low < Mid\n  def go; hit; end\nend\n"},
+      {"mid.rb", "require_relative 'x'\nclass Mid < Base\nend\n"}},
+     {{"mid.rb", "require_relative 'y'\nclass Mid < Base\nend\n"}}},
+    // A method written out of its class, in a file that includes nothing.
+    {"CppASourceIncludesTheBaseNoMore",
+     {{"x.hpp", "struct Base { void hit(); };\n"},
+      {"low.cpp", "void Mid::go() { hit(); }\n"},
+      {"mid.cpp", "#include \"x.hpp\"\nstruct Mid : Base { void go(); };\n"}},
+     {{"mid.cpp", "struct Mid : Base { void go(); };\n"}}},
+    // What is included, or said to be used, is so for what is below it.
+    {"CppAnIncludeGoesBelowTheClass",
+     {{"x.hpp", "struct Base { void hit(); };\n"},
+      {"low.cpp", "void Mid::go() { hit(); }\n"},
+      {"mid.cpp", "#include \"x.hpp\"\nstruct Mid : Base { void go(); };\n"}},
+     {{"mid.cpp", "struct Mid : Base { void go(); };\n#include \"x.hpp\"\n"}}},
+    {"CppASourceUsesAnotherNamespace",
+     {{"x.hpp", "namespace x { struct Base { void hit(); }; }\n"
+                "namespace y { struct Base { void hit(); }; }\n"},
+      {"low.cpp", "void Mid::go() { hit(); }\n"},
+      {"mid.cpp", "#include \"x.hpp\"\nusing namespace x;\n"
+                  "struct Mid : Base { void go(); };\n"}},
+     {{"mid.cpp", "#include \"x.hpp\"\nusing namespace y;\n"
+                  "struct Mid : Base { void go(); };\n"}}},
+    {"CSharpAUsingMovesToTheNamespaceOfItsClass",
+     {{"X.cs", "namespace X {\npublic class Base { public void Hit() {} }\n}\n"},
+      {"Low.cs", "using M;\nclass Low : Mid {\n    void Go() { Hit(); }\n}\n"},
+      {"Mid.cs", "namespace N {\nusing X;\n}\nnamespace M {\n"
+                 "public class Mid : Base {}\n}\n"}},
+     {{"Mid.cs", "namespace N {\n}\nnamespace M {\nusing X;\n"
+                 "public class Mid : Base {}\n}\n"}}},
 };
 
 INSTANTIATE_TEST_SUITE_P(Saves, Invalidation, testing::ValuesIn(kSaves),

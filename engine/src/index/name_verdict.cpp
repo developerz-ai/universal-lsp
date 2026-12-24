@@ -11,6 +11,7 @@
 
 namespace ulsp::indexer {
 
+using analysis::extract::DefKind;
 using analysis::extract::FileFacts;
 using analysis::extract::kNone;
 using analysis::extract::RefContext;
@@ -129,6 +130,7 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
     }
     const auto& t = snap_.symbols();
     std::set<std::string_view> others;
+    bool mine = false;
     if (const auto node = node_of(scope); node != kNoIndex) {
         for (const QueryEdge& e : snap_.graph().out(node)) {
             const NodeRef& to = snap_.graph().ref(e.node);
@@ -136,6 +138,8 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
                 continue;
             }
             const auto part = subject.part(to.row);
+            out.unsure = out.unsure || !certain(e);
+            mine = mine || (certain(e) && (part || subject.has_node(e.node)));
             if (subject.has_node(e.node)) {
                 out.subject = true;
             } else if (part) {
@@ -153,6 +157,7 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
         }
     }
     out.others = others.size();
+    out.proven = out.others + (mine ? 1 : 0);
     std::set<WrittenWay> ways;
     const auto& refs = facts_->refs;
     for (const auto i : references(subject.name)) {
@@ -221,7 +226,10 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             std::ranges::any_of(subject.nodes, [&](std::uint32_t from) {
                 return overrides(from, [&](std::uint32_t to) { return to == node; });
             });
-        if (!linked && may_take_a_member(subject, begin)) {
+        // The method in `class Till { shut() {} }` stands behind a `{` too.
+        const auto kind = facts_->defs.kind[d];
+        if (!linked && (kind == DefKind::constant || kind == DefKind::variable) &&
+            may_take_a_member(subject, begin)) {
             return std::nullopt;
         }
         return linked ? NameVerdict::open : NameVerdict::explained;

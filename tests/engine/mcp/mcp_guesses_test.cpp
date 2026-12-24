@@ -98,6 +98,19 @@ TEST_F(EngineMcpGuesses, AGuessedUseThatIsNoCallIsCountedBesideAZero) {
     }
 }
 
+// `test_fetch` is tied to `fetch` by its name alone. Its call is told, and is no second use.
+TEST_F(EngineMcpGuesses, ATestNamedAfterItsSubjectIsNoUseBesideItsCall) {
+    write_file("tests/test_guesses.py", "from pkg.guesses import fetch\n\n\n"
+                                        "def test_fetch():\n    assert fetch()\n");
+    write_file("pkg/guesses.py", "def fetch():\n    return 1\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    for (const auto& r : {call("relations", R"({"handle":"pkg/guesses.py:fetch"})"),
+                          call("explore", R"({"query":"pkg/guesses.py:fetch"})")}) {
+        EXPECT_NE(r.text.find("tests/test_guesses.py"), std::string::npos) << r.text;
+        EXPECT_EQ(r.text.find("uncertain other use"), std::string::npos) << r.text;
+    }
+}
+
 // A proven use is listed before the guesses, wherever its file stands in the alphabet.
 TEST_F(EngineMcpGuesses, ExploreListsProvenUsesBeforeGuesses) {
     write_file("pkg/guesses.py", "class Alpha:\n    def fetch(self):\n        return 1\n\n\n"

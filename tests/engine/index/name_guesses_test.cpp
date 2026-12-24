@@ -23,7 +23,7 @@ TEST_F(NameGuesses, OneGuessToANamesake) {
 
 // The guesses of a call are the methods of the name. A field may hold the function too.
 TEST_F(NameGuesses, AFieldThatHoldsAFunction) {
-    load({{"a.js", "class Page {\n  constructor(f) { this.run = f; }\n}\n"
+    load({{"a.js", "class Page {\n  run = pick;\n}\n"
                    "class First { run() { return 1; } }\nclass Second { run() { return 2; } }\n"
                    "export function go(page) {\n  page.run();\n}\n"}});
     EXPECT_TRUE(told("Page.run").contains("a.js:7"));

@@ -452,8 +452,9 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   proven base is proof. In Java, C#, Kotlin, Swift and C++ the parameters have to be the same types,
   each as its own file names it (`Defs::parameters`, C++'s `CppArity`): other types are no
   override, a type parameter or an alias leaves a `heuristic` edge, unless `override` is written,
-  every base is known and one method can be meant. A Rust method overrides the item of the trait its
-  `impl` is of. A Go type overrides an interface's methods where it has all of them, embedded ones
+  every base is known and one method can be meant. A C++ method that says nothing is `virtual` where
+  one that it overrides is; below a base that is not here, that is a guess. A Rust
+  method overrides the item of the trait its `impl` is of. A Go type overrides an interface's methods where it has all of them, embedded ones
   too, with the same types by package (`resolve/go_interfaces.cpp`). Private, `final` and static
   methods and constructors override nothing where the language says so. Of any other language the
   edge is `heuristic`, but where the word `override` proves it.
@@ -590,7 +591,12 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   A C/C++ header reaches files that name nothing in it: when its includes,
   using statements, aliases, inline namespaces or `#if` regions change
   (`include_signature`), or it appears or vanishes, every transitive includer
-  re-resolves (`resolve/invalidation.hpp`). A body edit re-resolves none. A save
+  re-resolves (`resolve/invalidation.hpp`). An import that names nothing it brings
+  (C#'s `using X;`, `import x.*`, a Go package's path, `require`, `#include`) decides
+  what the bases and the types written in its file mean: when one that has a target in
+  the workspace comes or goes, or in C and C++ moves (`include_signature`), whoever
+  asked for a class with such a base or member re-resolves
+  (`dependents_of_open_imports`). A body edit re-resolves none. A save
   that only shifts text (a comment, a blank line) re-resolves nothing, not even
   its own file (`resolve/shifted_facts.hpp`); a new FileFacts column does not
   compile there until someone says how it compares. Its record is built anew all

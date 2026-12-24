@@ -42,8 +42,7 @@ Callers callers_of(const IndexSnapshot& snap, std::uint32_t node) {
     std::map<std::uint32_t, bool> tests; // the files met, by index: what each path says
     for (const auto& e : indexer::uses_of(snap, node)) {
         if (!analysis::graph::is_call(e.kind) || e.node == node) {
-            const bool guess = indexer::is_dependency(e.kind) && !indexer::certain(e);
-            out.others += guess && e.node != node ? 1U : 0U;
+            out.others += indexer::guesses_other_use(e) && e.node != node ? 1U : 0U;
             continue;
         }
         const auto file = snap.graph().ref(e.node).file;

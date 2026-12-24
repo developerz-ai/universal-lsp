@@ -41,7 +41,17 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
         const auto parent = parse::parent_of(n);
         return !ts_node_is_null(parent) && ts_node_type(parent) == r.local_under;
     };
-    const bool declares = !r.assign || (!r.local_under.empty() && under_local());
+    bool declares = !r.assign || (!r.local_under.empty() && under_local());
+    if (rules_.style == Style::typescript && declares) {
+        const auto around = parse::parent_of(n);
+        const auto name = field(n, r.name);
+        if (const auto* nr = rule(name);
+            !ts_node_is_null(around) &&
+            std::string_view(ts_node_type(around)) == "variable_declaration") { // `var api`
+            declares = nr != nullptr && nr->role == Role::identifier ? !writes_var(name)
+                                                                     : !holds_anything();
+        }
+    }
     // An assignment to a name nothing declared: a global with `local_under`
     // (Lua), else a name of the current scope (Python's function locals).
     const bool global = !r.local_under.empty();

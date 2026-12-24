@@ -16,8 +16,8 @@ namespace {
 
 class Rests {
 public:
-    Rests(Solver& solver, bool mangles)
-        : solver_(solver), store_(solver.store()), doubts_(solver.doubts()), mangles_(mangles) {}
+    Rests(Solver& solver, Style style)
+        : solver_(solver), store_(solver.store()), doubts_(solver.doubts()), style_(style) {}
 
     void find() {
         std::erase_if(doubts_.members, [&](const OpenMember& m) {
@@ -42,12 +42,20 @@ public:
     }
 
 private:
-    /// Another file may write it: not JavaScript's `#api`.
+    /// Another file may write it: not JavaScript's `#api`, nor Python's `__api` of a class.
+    /// A method is not taken to change: Ruby's other members, a Lua table's function.
     bool in_reach(const OpenMember& m) const {
         const auto name = store_.name(m.name);
-        const bool mangled =
-            mangles_ && m.klass != kNoId && name.starts_with("__") && !name.ends_with("__");
-        return !mangled && !name.starts_with('#');
+        switch (style_) {
+        case Style::python:
+            return m.klass == kNoId || !name.starts_with("__") || name.ends_with("__");
+        case Style::ruby:
+            return name.starts_with('@');
+        case Style::lua:
+            return store_.term(store_.shallow(m.slot)).kind != TermKind::function;
+        default:
+            return !name.starts_with('#');
+        }
     }
 
     static std::uint64_t bit(std::size_t member) { return std::uint64_t{1} << (member % 64U); }
@@ -129,14 +137,14 @@ private:
     Solver& solver_;
     TypeStore& store_;
     Doubts& doubts_;
-    bool mangles_;
+    Style style_;
     FlatMap<Sym, std::size_t> entries_;
 };
 
 } // namespace
 
-void find_rests(Solver& solver, bool mangles) {
-    Rests(solver, mangles).find();
+void find_rests(Solver& solver, Style style) {
+    Rests(solver, style).find();
 }
 
 std::uint64_t FileTypes::rests(TermId type, int depth) const {

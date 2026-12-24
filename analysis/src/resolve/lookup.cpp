@@ -175,6 +175,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
             ruby().class_call(receiver, o);
             ruby().instance_call(o); // `self.f`
         }
+        if (self_.language == "python" && receiver == "super") {
+            o.demote(); // no order of its classes has it: Python refuses them, or one is not here
+        }
         return o;
     }
     if (parameter_bound(text, context, refs.enclosing[ref])) {

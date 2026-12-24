@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <set>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -206,7 +207,15 @@ std::uint64_t Overrides::at(Asking& asking, SymRef base, std::uint64_t own) {
             if ((own & bit) == 0 || !may_be_overridden(mine, there)) {
                 continue;
             }
-            const auto alike = same(mine, there);
+            auto alike = same(mine, there);
+            if (self_.language == "cpp" && alike != Tri::no) {
+                const auto called = virtually(there);
+                if (alike == Tri::yes && called == Tri::no) {
+                    sure |= bit; // nor is one above it, or this one was
+                    continue;
+                }
+                alike = tri_min(alike, called);
+            }
             answered |= alike == Tri::no ? 0 : bit;
             if (alike == Tri::yes && !asking.guess) {
                 asking.found.push_back({i, there, Tri::yes});
@@ -226,6 +235,58 @@ std::uint64_t Overrides::at(Asking& asking, SymRef base, std::uint64_t own) {
         }
     }
     return rule_.by == OverrideRule::By::signature ? sure : answered;
+}
+
+Tri Overrides::virtually(SymRef method) {
+    const auto& record = rec(method.file);
+    const auto& facts = record.surface();
+    if ((facts.defs.modifiers[method.def] & (modifier::virtual_ | modifier::override_)) != 0) {
+        return Tri::yes;
+    }
+    // `void step(int)`, with no word: virtual where the one of a base is.
+    const auto [known, fresh] = virtual_.try_emplace({method.file, method.def}, Tri::no);
+    if (!fresh) {
+        return known->second;
+    }
+    const OpenClass open(ws_.classes_open);
+    if (open.too_deep()) {
+        return known->second = Tri::maybe;
+    }
+    auto out = Tri::no;
+    std::set<Key> seen;
+    const SymRef cls{method.file, facts.defs.parent[method.def]};
+    const auto overloads = members(cls, record.def_name[method.def]);
+    std::vector<SymRef> above{cls};
+    for (std::size_t i = 0; i < above.size(); ++i) {
+        const auto& ways = bases(above[i]);
+        out = ways.every ? out : tri_max(out, Tri::maybe); // one that is not here may say it
+        for (const auto base : ways.classes) {
+            if (!seen.insert({base.file, base.def}).second) {
+                continue;
+            }
+            ws_.candidates_examined.step(); // a class asked
+            const auto& there = rec(base.file);
+            bool has = false;
+            for (const auto row : members(base, record.def_name[method.def])) {
+                if (!extract::callable(there.surface().defs.kind[row]) || there.is_static(row)) {
+                    continue;
+                }
+                const auto alike = cpp_same_parameters(facts, method.def, there.surface(), row);
+                has = has || alike == Tri::yes;
+                // One of a type spelled otherwise, but where an overload is that one.
+                if (alike == Tri::yes ||
+                    (alike == Tri::maybe && std::ranges::none_of(overloads, [&](auto other) {
+                         return cpp_same_parameters(facts, other, there.surface(), row) == Tri::yes;
+                     }))) {
+                    out = tri_max(out, tri_min(alike, virtually({base.file, row})));
+                }
+            }
+            if (!has) {
+                above.push_back(base);
+            }
+        }
+    }
+    return known->second = out;
 }
 
 void Overrides::settle(const Asking& asking) {

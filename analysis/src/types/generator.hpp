@@ -232,6 +232,9 @@ private:
     void new_variable(TSNode target, TermId x, bool declares, bool global);
     /// The names of a pattern, each a new one.
     void declare_unknown(TSNode pattern);
+    /// JavaScript's `var api`: whether it writes to a variable that its function has, which
+    /// one in a block is made to be.
+    bool writes_var(TSNode target);
     /// The names in an assigned pattern hold something, not known what.
     void overwrite_unknown(TSNode pattern, int depth);
     void overwrite_name(TSNode n, std::string_view name);

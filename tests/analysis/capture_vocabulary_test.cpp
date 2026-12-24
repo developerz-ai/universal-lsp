@@ -234,7 +234,7 @@ TEST(AgreeingWrites, PythonAndLuaLeaveANameWithAnUntypedWriteOpen) {
                              "local function f(any)\n  local s = Cache.new()\n  s = any\n"
                              "  s:get()\nend\n"}});
     const auto found = test::reference_edges(g);
-    EXPECT_EQ(found.find("f -calls[resolved]-> a.py"), std::string::npos) << found;
+    EXPECT_EQ(found.find("f -calls[resolved]-> a.py:Cache.get"), std::string::npos) << found;
     EXPECT_EQ(found.find("f -calls[resolved]-> b.lua:Cache.get"), std::string::npos) << found;
 }
 

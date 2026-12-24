@@ -25,6 +25,11 @@ ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node) {
     return out;
 }
 
+bool guesses_other_use(const QueryEdge& e) noexcept {
+    return is_dependency(e.kind) && !analysis::graph::is_call(e.kind) &&
+           e.kind != analysis::graph::EdgeKind::tests && !certain(e);
+}
+
 namespace {
 
 /// Whether an answer tells of the guess `e`: of every one where nothing is proven, else of a call.
@@ -56,6 +61,19 @@ namespace {
 bool claims_zero(const IndexSnapshot& snap, std::uint32_t node, bool calls_only) {
     const ProvenUses proven = proven_uses(snap, node);
     return calls_only ? proven.calls == 0 : proven.none();
+}
+
+/// Whether `use` is the name in a definition or a declaration of `node`.
+bool defined_at(const IndexSnapshot& snap, std::uint32_t node, const NameUse& use) {
+    return std::ranges::any_of(snap.graph().entity(node), [&](std::uint32_t part) {
+        const NodeRef& ref = snap.graph().ref(part);
+        if (ref.file != use.file) {
+            return false;
+        }
+        const auto& defs = snap.files()[ref.file]->extracted->surface().defs;
+        const auto name = defs.name_range[snap.row_def(ref.row)].bytes;
+        return name.begin <= use.begin && use.begin < name.end;
+    });
 }
 
 } // namespace
@@ -99,6 +117,12 @@ void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses)
         }
     }
     uses.through_guessed = uses.through - left.size();
+    if (uses.through != 0) { // its users are told with where it stands: that place is explained
+        std::erase_if(uses.unexplained, [&](const NameUse& use) {
+            return std::ranges::any_of(
+                uses.overridden, [&](std::uint32_t base) { return defined_at(snap, base, use); });
+        });
+    }
 }
 
 void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases) {

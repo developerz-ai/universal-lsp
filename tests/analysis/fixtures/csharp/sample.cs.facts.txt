@@ -33,7 +33,7 @@ ref call Add @25:20-25:23 in=Example.Shapes.Circle.Many recv=output rtype=List
 ref instantiate Circle @25:28-25:34 in=Example.Shapes.Circle.Many
 ref type IShape @30:35-30:41 in=Example.Shapes.Size.Shape
 ref inherit Base @30:51-30:55 in=Example.Shapes.Size
-ref call super @30:55-30:62 in=Example.Shapes.Size recv=?super/1
+ref call super @30:55-30:56 in=Example.Shapes.Size recv=?super/1
 ref decorate Fact @39:10-39:14 in=Example.Shapes.CircleTests.AreaIsPositive
 ref instantiate Circle @42:25-42:31 in=Example.Shapes.CircleTests.AreaIsPositive
 ref read Assert @43:13-43:19 in=Example.Shapes.CircleTests.AreaIsPositive

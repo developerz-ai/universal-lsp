@@ -20,13 +20,15 @@ source 1:1-139:1
       bind value @34:23 <- 36:18
       bind block @34:34 <- 36:45
       do_block 34:41-38:6
-        do_block 35:11-37:8
+        call 35:5-37:8
+          do_block 35:11-37:8
     call 40:3-40:36
       bind x @40:27 <- 40:35
     call 45:3-51:6
       bind opts @45:22 <- 49:22
       do_block 45:28-51:6
-        do_block 46:11-50:8
+        call 46:5-50:8
+          do_block 46:11-50:8
   do_block 54:22-133:4
     do_block 69:19-72:6
     call 77:3-77:91

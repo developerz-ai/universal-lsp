@@ -5,6 +5,8 @@
 #include "paths.hpp"
 
 #include <algorithm>
+#include <map>
+#include <string_view>
 
 namespace ulsp::analysis::resolve {
 
@@ -40,6 +42,21 @@ static std::uint64_t around(const extract::Defs& defs, std::uint32_t def) {
                             static_cast<std::uint64_t>(defs.visibility[p])) +
                            1U; // one more level is another value, whatever it is
         out = (out ^ level) * fnv_prime;
+    }
+    return out;
+}
+
+/// `Base as B`: what a file calls B its module calls Base. `class C(B)` is built on that.
+static std::multimap<std::string_view, std::string_view>
+renamed_imports(const extract::FileFacts& facts) {
+    std::multimap<std::string_view, std::string_view> out;
+    const auto& im = facts.imports;
+    for (std::size_t k = 0; k < im.exported_names.size(); ++k) {
+        const auto there = facts.str(im.exported_names[k]);
+        const auto here = facts.str(im.bound_names[k]);
+        if (!there.empty() && there != here) {
+            out.emplace(here, there);
+        }
     }
     return out;
 }
@@ -133,11 +150,18 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     const auto& defs = r.surface().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     std::vector<std::pair<Sid, std::uint32_t>> exports;
-    if (r.language == "ruby") {
+    if (r.language == "ruby" || r.language == "python") {
         const auto& refs = r.surface().refs;
+        const auto renamed = renamed_imports(r.surface());
         for (std::uint32_t i = 0; i < refs.size(); ++i) {
-            if (refs.context[i] == extract::RefContext::inherit) {
-                r.mixins.emplace_back(ws.strings.intern(r.surface().str(refs.name[i])), BaseRow{i});
+            if (refs.context[i] != extract::RefContext::inherit) {
+                continue;
+            }
+            const auto written = r.surface().str(refs.name[i]);
+            r.mixins.emplace_back(ws.strings.intern(written), BaseRow{i});
+            const auto [first, last] = renamed.equal_range(written);
+            for (auto it = first; it != last; ++it) {
+                r.mixins.emplace_back(ws.strings.intern(it->second), BaseRow{i});
             }
         }
     }

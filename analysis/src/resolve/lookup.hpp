@@ -43,6 +43,7 @@ namespace ulsp::analysis::resolve {
 
 class CppLookup;
 class RubyLookup;
+class PythonSuper;
 
 class Lookup {
 public:
@@ -132,6 +133,7 @@ private:
     Outcome cpp_macro_body(std::uint32_t ref);
     CppLookup& cpp();
     RubyLookup& ruby();
+    PythonSuper& python_super();
     // cpp_overloads.cpp
     /// The C++ call being resolved can mean `target`, by the number of its
     /// arguments; true when either count is unknown or `target` is no function.
@@ -186,6 +188,9 @@ private:
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false,
                    std::uint32_t enclosing = extract::kNone);
+    /// The members of the name, but for those of `owner`: `super.f()` is none of its own.
+    Outcome global_past(SymRef owner, Sid name, extract::RefContext context,
+                        std::uint32_t enclosing);
     // imports_elixir.cpp
     /// `text` is how Elixir spells a module.
     bool elixir_module_name(std::string_view text) const;
@@ -459,6 +464,7 @@ private:
 
     friend class CppLookup;
     friend class RubyLookup;
+    friend class PythonSuper;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -473,6 +479,7 @@ private:
     std::optional<std::uint8_t> passed_;
     std::unique_ptr<CppLookup> cpp_;
     std::unique_ptr<RubyLookup> ruby_;
+    std::unique_ptr<PythonSuper> python_super_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.

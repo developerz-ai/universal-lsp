@@ -229,7 +229,7 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
         }
     }
     for (const auto& [name, ref] : record.mixins) {
-        included_[name].push_back({file, ref});
+        included_[family_key(record.family, name)].push_back({file, ref});
     }
     for (std::uint32_t i = 0; i < record.surface().imports.size(); ++i) {
         if (const auto spec = project_namespace(record.surface(), i); !spec.empty()) {
@@ -238,8 +238,8 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     }
 }
 
-std::span<const Inclusion> QualifiedNames::included(Sid name) const {
-    const auto it = included_.find(name);
+std::span<const Inclusion> QualifiedNames::included(Sid family, Sid name) const {
+    const auto it = included_.find(family_key(family, name));
     return it == included_.end() ? std::span<const Inclusion>{}
                                  : std::span<const Inclusion>(it->second);
 }
@@ -289,7 +289,8 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
         erase_file(qnames_, f.qname, file);
     }
     for (const auto& [name, ref] : record.mixins) {
-        if (const auto it = included_.find(name); it != included_.end()) {
+        if (const auto it = included_.find(family_key(record.family, name));
+            it != included_.end()) {
             std::erase_if(it->second, [file](const Inclusion& r) { return r.file == file; });
             if (it->second.empty()) {
                 included_.erase(it);

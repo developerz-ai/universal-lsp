@@ -5,6 +5,7 @@
 #include "imports.hpp"
 #include "paths.hpp"
 #include "python_scopes.hpp"
+#include "python_super.hpp"
 #include "records.hpp"
 #include "ruby_lookup.hpp"
 
@@ -37,6 +38,13 @@ RubyLookup& Lookup::ruby() {
         ruby_ = std::make_unique<RubyLookup>(*this);
     }
     return *ruby_;
+}
+
+PythonSuper& Lookup::python_super() {
+    if (python_super_ == nullptr) {
+        python_super_ = std::make_unique<PythonSuper>(*this);
+    }
+    return *python_super_;
 }
 
 Sid Lookup::consult(std::string_view text) {
@@ -118,6 +126,13 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
             return owner
                        ? ruby().super_call(*owner, text, rec(file_).is_static(refs.enclosing[ref]))
                        : Outcome{};
+        }
+        if (self_.language == "python" && receiver == "super") {
+            if (const auto owner = owner_of(refs.enclosing[ref])) {
+                if (auto o = python_super().next(*owner, text, context); o.found()) {
+                    return o;
+                }
+            }
         }
         auto o =
             member(receiver, refs.receiver_is_path[ref] != 0, called,

@@ -139,6 +139,7 @@ add_library(ulsp_analysis
     src/resolve/receivers.cpp
     src/resolve/module_names.cpp
     src/resolve/proven_bases.cpp
+    src/resolve/python_super.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
     src/resolve/reexports.cpp

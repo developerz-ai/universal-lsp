@@ -173,6 +173,10 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
     if (context != RefContext::call && accepts(context, facts.defs.kind[cls.def]) &&
         facts.str(facts.defs.name[cls.def]) == name) {
         add_target(out, cls, at); // inside a class its own name is the class
+        // SCIP records no occurrence for a class's own name inside its body:
+        // the name restates the enclosing definition rather than naming a use.
+        // Keep the edge as a candidate so navigation still finds the class.
+        out.uncertain = true;
         return out;
     }
     auto members = lookup_.member_of(cls, name, context, 0);

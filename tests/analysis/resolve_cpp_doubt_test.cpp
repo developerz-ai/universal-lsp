@@ -112,6 +112,27 @@ TEST(CppDoubt, AnAliasOfAnotherBranchLeavesTheOuterOne) {
               Targets{"main.cpp:2"});
 }
 
+// A using-declaration binds the name to a target spelled elsewhere. SCIP
+// records the name written at the use, not the target's, so that edge is not
+// certain. It stays a candidate so go-to-definition still works.
+TEST(CppDoubt, AUsingDeclarationTargetIsNotCertain) {
+    EXPECT_EQ(targets_in("namespace lib {\nvoid f();\n}\n"
+                         "namespace app { using lib::f; }\n"
+                         "void run() { app::f(); }\n"),
+              Targets{"? main.cpp:2"});
+}
+
+// A class's own name inside its body only restates the enclosing definition;
+// SCIP records no occurrence there. Keep the edge as a candidate so navigation
+// still finds the class, but do not claim certainty the source does not carry.
+TEST(CppDoubt, AClassNameInsideItsBodyIsNotCertain) {
+    EXPECT_EQ(targets_in("struct Box {\n"
+                         "struct Nested { Box* owner; };\n"
+                         "};\n",
+                         "main.cpp:Box::Nested"),
+              (Targets{"? main.cpp:1"}));
+}
+
 TEST(CppDoubt, AQualifiedPathFollowsDirectives) {
     const std::string a = "namespace b { namespace c {\nvoid f();\n} }\n"
                           "namespace a { using namespace b; }\n";

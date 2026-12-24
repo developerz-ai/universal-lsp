@@ -319,8 +319,11 @@ CppFound CppLookup::introduced(const CppName& entry, std::string_view name, RefC
     }
     const bool conditional = in_conditional(entry.file, from->offset, at);
     out.conditional = out.conditional || conditional;
-    out.uncertain =
-        out.any() && (out.uncertain || scopes.uncertain || conditional || unit_->opaque);
+    // A using-declaration binds the name to a declaration spelled elsewhere.
+    // The source name is the alias's own, so an edge to the target claims a
+    // certainty the written code does not carry: keep it as a candidate.
+    // The other flags only feed this same certainty decision in outcome().
+    out.uncertain = out.any();
     return out;
 }
 

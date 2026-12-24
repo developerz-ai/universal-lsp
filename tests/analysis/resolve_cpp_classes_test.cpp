@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -26,9 +27,10 @@ TEST(CppClasses, AClassDeclaredHereIsTheOneWrittenOutElsewhere) {
     EXPECT_EQ(targets(files), Targets{"store.hpp:2"});
     graph::CodeGraph g{parse::LanguageRegistry::builtin()};
     test::load(g, files);
-    EXPECT_NE(g.dump_edges().find("store.hpp:Store -defines[resolved]-> forward.hpp:Store"),
-              std::string::npos)
-        << g.dump_edges();
+    const auto edges = g.dump_edges();
+    EXPECT_NE(std::ranges::find(edges, "store.hpp:Store -defines[resolved]-> forward.hpp:Store"),
+              edges.end())
+        << testing::PrintToString(edges);
 }
 
 TEST(CppClasses, DeclaredTwiceItIsStillOneClass) {

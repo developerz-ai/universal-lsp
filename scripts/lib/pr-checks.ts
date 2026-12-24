@@ -36,6 +36,8 @@ interface Rollup {
   status?: string;
   conclusion?: string | null;
   state?: string;
+  workflowName?: string;
+  startedAt?: string;
 }
 
 const toCheck = (item: Rollup): Check => {
@@ -53,16 +55,30 @@ const toCheck = (item: Rollup): Check => {
   };
 };
 
+/**
+ * A run that the next one of its check cancelled says nothing: an edit of the title or the text
+ * starts the title's checks again, and GitHub lists both runs. What failed is never left out.
+ */
+const superseded = (item: Rollup, all: Rollup[]) =>
+  item.conclusion === 'CANCELLED' &&
+  all.some(
+    (other) =>
+      other.name === item.name &&
+      other.workflowName === item.workflowName &&
+      (other.startedAt ?? '') > (item.startedAt ?? ''),
+  );
+
 export async function prState(deps: Deps, repo: Repo, pr: number): Promise<PrState> {
   const fields = 'state,headRefOid,mergeStateStatus,statusCheckRollup';
   const raw = JSON.parse(
     await read(deps, ['pr', 'view', String(pr), '--repo', repo.slug, '--json', fields]),
   ) as { state: string; headRefOid: string; mergeStateStatus: string; statusCheckRollup: Rollup[] };
+  const checks = raw.statusCheckRollup ?? [];
   return {
     state: raw.state,
     head: raw.headRefOid,
     mergeState: raw.mergeStateStatus,
-    checks: (raw.statusCheckRollup ?? []).map(toCheck),
+    checks: checks.filter((item) => !superseded(item, checks)).map(toCheck),
   };
 }
 

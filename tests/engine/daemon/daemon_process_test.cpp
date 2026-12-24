@@ -187,7 +187,7 @@ TEST_F(DaemonProcessTest, AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses) {
     auto again = mcp(repo("a")); // respawns
     const std::string settled = again.client->settle();
     EXPECT_TRUE(test::settled(settled)) << settled;
-    EXPECT_EQ(field(again.client->tool("status"), "files_done"), "1501");
+    EXPECT_EQ(field(again.client->tool("status"), "files_done"), "1,501");
     again.process->close_input();
     again.process->wait();
 

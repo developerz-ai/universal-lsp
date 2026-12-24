@@ -55,6 +55,15 @@ export async function portableChange(
   if (changed.includes(UNKNOWN_BASE)) return [...changed];
   const fork = await run(['git', 'merge-base', baseRef, 'HEAD'], root);
   if (fork.code !== 0) return [...changed];
+  return portableSince(fork.stdout.trim(), changed, root);
+}
+
+/** The same of what HEAD changed since `tree`, a commit's or one that no commit has. */
+export async function portableSince(
+  tree: string,
+  changed: readonly string[],
+  root = REPO_ROOT,
+): Promise<string[]> {
   const read = (ref: string) => filesAt(ref, changed.filter(comparison), root);
-  return seenOffLinux(changed, await read(fork.stdout.trim()), await read('HEAD'));
+  return seenOffLinux(changed, await read(tree), await read('HEAD'));
 }

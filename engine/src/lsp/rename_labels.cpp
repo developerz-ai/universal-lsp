@@ -234,6 +234,73 @@ Names names_here(const FileFacts& facts, const Names& called) {
     return out;
 }
 
+/// What hands on a table, whose keys are labels: `total(**opts)`, PHP's `total(...$opts)`.
+std::string_view table_token(std::string_view language) {
+    const auto speech = analysis::resolve::program_of(language);
+    return speech == "python" || speech == "ruby" ? "**" : speech == "php" ? "..." : "";
+}
+
+/// Where `view` hands on a table as arguments of a call.
+std::vector<std::uint32_t> tables_given(const DocView& view, std::string_view language) {
+    std::vector<std::uint32_t> out;
+    const auto token = table_token(language);
+    const auto tree = view.tree();
+    const std::string_view text = view.text();
+    for (auto at = token.empty() ? text.npos : text.find(token); at != text.npos;
+         at = text.find(token, at + token.size())) {
+        const auto begin = static_cast<std::uint32_t>(at);
+        TSNode node = ts_node_named_descendant_for_byte_range(ts_tree_root_node(tree.get()), begin,
+                                                              begin + 1);
+        const std::string_view type = ts_node_type(node);
+        if (type != "dictionary_splat" && type != "hash_splat_argument" &&
+            type != "variadic_unpacking") {
+            continue;
+        }
+        node = ts_node_parent(node);
+        node = std::string_view(ts_node_type(node)) == "argument" ? ts_node_parent(node) : node;
+        const std::string_view around = ts_node_type(node); // not of `{**a, **b}`
+        if (around.ends_with("arguments") || around.ends_with("argument_list")) {
+            out.push_back(begin);
+        }
+    }
+    return out;
+}
+
+/// `code` names an argument `name`: `size: 1`, `size=1`.
+bool names_argument(std::string_view code, std::string_view name) {
+    for (auto at = code.find(name); at != std::string_view::npos; at = code.find(name, at + 1)) {
+        const auto after = code.find_first_not_of(" \t", at + name.size());
+        if ((at == 0 || !name_byte(code[at - 1])) && after != std::string_view::npos &&
+            (code[after] == ':' || code[after] == '=') &&
+            !code.substr(after + 1).starts_with('=') && !code.substr(after + 1).starts_with(':')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// A file may call a function through a value that holds it, or the class it makes an object
+/// of, and name neither: `kind.new(size: 1)`, `Take(new(size: 1))`, `$kind(size: 1)`.
+bool calls_a_value(std::string_view language, std::string_view code, bool constructs) {
+    const auto has = [&](std::string_view part) { return code.find(part) != code.npos; };
+    const auto speech = analysis::resolve::program_of(language);
+    return (speech == "ruby" && constructs && has(".new")) ||
+           (speech == "csharp" && constructs && (has("new(") || has("new ("))) ||
+           (speech == "php" && has("$"));
+}
+
+/// Python: the same, `kind(size=1)`, told by the facts: the label is of no call that they know.
+bool labels_a_value(const FileFacts& facts, std::string_view parameter) {
+    const auto& refs = facts.refs;
+    for (std::size_t k = 0; k < refs.keyword_labels.size(); ++k) {
+        if (refs.keyword_calls[k] == kNone &&
+            facts.str(refs.name[refs.keyword_labels[k]]) == parameter) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The files that may call `function` and name `parameter`, by the words of their code: an
 /// edge to the function is only there where the index placed the call.
 std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFacts& facts,
@@ -256,15 +323,47 @@ std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFac
                 return analysis::extract::may_have(words, name);
             });
         };
-        if (!analysis::extract::may_have(words, parameter) ||
-            (!has_one(function.called) && !has_one(function.heirs))) {
+        if (!analysis::extract::may_have(words, parameter)) {
+            // Its name may stand in a table that is made elsewhere. Every file of a language
+            // may say `__init__`: the type's name counts.
+            const auto token = table_token(facts.language);
+            const bool calls = std::ranges::any_of(function.called, [&](const std::string& name) {
+                return !constructor_name(name) && analysis::extract::may_have(words, name);
+            });
+            auto view = calls && !token.empty() ? source_view(service, ctx, record->path) : nullptr;
+            if (view && view->text().find(token) != std::string::npos) {
+                views.push_back(std::move(view));
+            }
             continue;
         }
-        if (auto view = source_view(service, ctx, record->path)) {
+        const auto& extracted = *record->extracted;
+        const bool named = has_one(function.called) || has_one(function.heirs) ||
+                           (facts.language == "python" && extracted.failure.empty() &&
+                            labels_a_value(*extracted.full(), parameter));
+        if (!named && facts.language == "python") {
+            continue;
+        }
+        auto view = source_view(service, ctx, record->path);
+        if (view && (named || (names_argument(view->text(), parameter) &&
+                               calls_a_value(facts.language, view->text(), function.constructs)))) {
             views.push_back(std::move(view));
         }
     }
     return views;
+}
+
+/// The name at `at` is a variable of the file, not what a definition or an import calls so.
+bool holds_a_value(const FileFacts& facts, const LocalNames& names, std::uint32_t at) {
+    const auto* use = names.at(at);
+    if (use == nullptr || use->position != at || use->variable == LocalNames::kNoVariable) {
+        return false;
+    }
+    const auto declared = names.variables()[use->variable].position;
+    const auto covers = [&](Span span) { return span.begin <= declared && declared < span.end; };
+    return std::ranges::none_of(facts.defs.name_range,
+                                [&](const auto& range) { return covers(range.bytes); }) &&
+           std::ranges::none_of(facts.imports.range,
+                                [&](const auto& range) { return covers(range.bytes); });
 }
 
 enum class Meaning : std::uint8_t { own, another, unproven };
@@ -301,13 +400,16 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
         }
         return is_own(targets.front()) ? Meaning::own : Meaning::another;
     };
-    const auto meaning = [&](const ViewPtr& view, const Names& called, const Call& call,
-                             std::uint32_t label) {
+    const auto meaning = [&](const ViewPtr& view, const LocalNames& names, const Names& called,
+                             const Call& call, std::uint32_t label) {
         const std::string_view text = view->text();
         const auto word_at = [&](Span span) {
             return text.substr(span.begin, span.end - span.begin);
         };
         const auto word = call.name ? word_at(*call.name) : std::string_view{};
+        if (!call.name && !table_token(facts.language).empty()) {
+            return Meaning::unproven; // `KINDS[name](size=1)`
+        }
         if (called.contains(word)) {
             return resolved(view, call.name->begin);
         }
@@ -321,11 +423,13 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             return !constant || function.heirs.contains(word_at(*type)) ? Meaning::unproven
                                                                         : Meaning::another;
         }
-        const bool may_be = (function.constructs && unnamed_call(word)) ||
-                            (function.type != kNone && word == "super") ||
-                            function.heirs.contains(word) ||
-                            // `partial(total, items=all)`, `total.delay(items=all)`
-                            spells_one(text.substr(call.begin, label - call.begin), called);
+        const bool may_be =
+            (function.constructs && unnamed_call(word)) ||
+            (function.type != kNone && word == "super") || function.heirs.contains(word) ||
+            // `kind(size=1)` of a parameter `kind`
+            (call.name && holds_a_value(view->facts(stop), names, call.name->begin)) ||
+            // `partial(total, items=all)`, `total.delay(items=all)`
+            spells_one(text.substr(call.begin, label - call.begin), called);
         return may_be ? Meaning::unproven : Meaning::another;
     };
 
@@ -355,7 +459,7 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             if (!call) {
                 continue;
             }
-            const auto means = meaning(view, called, *call, label.position);
+            const auto means = meaning(view, *names, called, *call, label.position);
             if (means == Meaning::unproven || (means == Meaning::own && function.ambiguous)) {
                 unproven.push_back(line_in(places.doc(view), label.position));
             } else if (means == Meaning::own) {
@@ -366,10 +470,25 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             }
         }
     }
+    for (const ViewPtr& view : views) {
+        const auto* names = view->names(stop);
+        const auto called = names_here(view->facts(stop), function.called);
+        const auto tables =
+            names == nullptr ? std::vector<std::uint32_t>{} : tables_given(*view, facts.language);
+        for (const auto at : tables) {
+            const auto tree = view->tree();
+            const auto call = call_around(
+                view->text(),
+                ts_node_named_descendant_for_byte_range(ts_tree_root_node(tree.get()), at, at + 1));
+            if (call && meaning(view, *names, called, *call, at) != Meaning::another) {
+                unproven.push_back(line_in(places.doc(view), at));
+            }
+        }
+    }
     if (!unproven.empty()) {
         refuse_local("rename of `" + std::string(symbol.local->meant().name) +
-                         "` refused: calls name the parameter, and it is not proven that they are "
-                         "of this function alone (" +
+                         "` refused: calls name the parameter, or hand on a table that may, and it "
+                         "is not proven that they are of this function alone (" +
                          first_ten(unproven) + "); nothing was changed",
                      "edit those calls by hand");
     }

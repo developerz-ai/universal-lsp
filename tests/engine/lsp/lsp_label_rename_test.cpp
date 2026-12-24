@@ -114,6 +114,72 @@ const std::vector<Program>& programs() {
          {},
          "c1/Crate.cs:4"},
         // Another function's label says nothing of this one's.
+        // The class is made from a value, in a file that never names it.
+        {"RubyConstructorOfAnUnknownClassElsewhere",
+         "ruby",
+         {{"r6/crate.rb",
+           "class CrateFour\n  def initialize(|price: 1)\n    @p = price\n  end\nend\n"},
+          {"r6/make.rb", "def make_four(kind)\n  kind.new(price: 3)\nend\n"}},
+         {},
+         "r6/make.rb:2"},
+        {"PythonConstructorOfAnUnknownClassElsewhere",
+         "python",
+         {{"p7/crate.py", "class CrateSeven:\n    def __init__(self, |price):\n"
+                          "        self.p = price\n"},
+          {"p7/make.py", "def make_seven(kind):\n    return kind(price=3)\n"}},
+         {},
+         "p7/make.py:2"},
+        {"CSharpConstructorWithoutItsName",
+         "csharp",
+         {{"c7/Crate.cs",
+           "class CrateSeven { public CrateSeven(int |price) { P = price; } int P; }\n"
+           "class Shelf { public static void Take(CrateSeven c) {} }\n"},
+          {"c7/Use.cs", "class Use { void F() { Shelf.Take(new(price: 3)); } }\n"}},
+         {},
+         "c7/Use.cs:1"},
+        // The label stands in a table, here or where nobody sees it.
+        {"RubyTableHandedOn",
+         "ruby",
+         {{"r8/bill.rb", "def bill_eight(|price:)\n  price\nend\n"},
+          {"r8/use.rb", "def use_eight(opts)\n  bill_eight(**opts)\nend\n"}},
+         {},
+         "r8/use.rb:2"},
+        {"PythonTableHandedOn",
+         "python",
+         {{"p9/bill.py", "def bill_nine(|price):\n    return price\n"},
+          {"p9/use.py",
+           "from p9.bill import bill_nine\n\nopts = {'price': 3}\nbill_nine(**opts)\n"}},
+         {},
+         "p9/use.py:4"},
+        {"PythonClassOutOfATable",
+         "python",
+         {{"p10/crate.py", "class CrateTen:\n    def __init__(self, |price):\n"
+                           "        self.p = price\n"},
+          {"p10/make.py", "def make_ten(kinds, name):\n    return kinds[name](price=3)\n"}},
+         {},
+         "p10/make.py:2"},
+        // Counter-examples: calls of what the file does name.
+        {"ATableForAnotherFunction",
+         "python",
+         {{"p11/bill.py", "def bill_eleven(|price):\n    return price\n"},
+          {"p11/use.py", "from p11.bill import bill_eleven\n\n\ndef other(**all):\n"
+                         "    return {**all}\n\n\nother(**{'price': 3})\n"
+                         "bill_eleven({**{'a': 1}})\n"}},
+         {"p11/bill.py:1", "p11/bill.py:2"}},
+        {"LabelsOfOthersElsewhere",
+         "ruby",
+         {{"r7/crate.rb",
+           "class CrateFive\n  def initialize(|price: 1)\n    @p = price\n  end\nend\n"},
+          {"r7/other.rb", "class Other\n  def initialize(price: 1); end\nend\n"
+                          "Other.new(price: 3)\nsell_it(price: 4)\n"}},
+         {"r7/crate.rb:2", "r7/crate.rb:3"}},
+        {"PythonLabelsOfOthersElsewhere",
+         "python",
+         {{"p8/crate.py", "class CrateEight:\n    def __init__(self, |price):\n"
+                          "        self.p = price\n"},
+          {"p8/other.py", "from shop import sell\n\n\ndef other(price):\n    return price\n\n\n"
+                          "other(price=3)\nsell(price=4)\n"}},
+         {"p8/crate.py:2", "p8/crate.py:3"}},
         {"AnotherFunctionsLabel",
          "python",
          {{"p6/bill.py", "def bill(|price):\n    return price\n\n\ndef other(price):\n"

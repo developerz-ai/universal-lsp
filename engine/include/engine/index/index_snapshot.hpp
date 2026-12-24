@@ -33,6 +33,8 @@
 
 namespace ulsp::indexer {
 
+class ReadPlaces;
+
 /// Carried by every answer: how far the snapshot is from the disk.
 struct IndexStatus {
     std::uint64_t epoch = 0;
@@ -92,6 +94,9 @@ public:
 
     const std::shared_ptr<const ReadModel>& shared_model() const noexcept { return body_->model; }
 
+    /// What the syntax said of places in its files (read_places.hpp), for every version of it.
+    ReadPlaces& read_places() const noexcept { return *body_->read_places; }
+
     std::span<const RecordPtr> files() const noexcept { return model().records(); }
 
     std::optional<std::uint32_t> file_index(std::string_view path) const {
@@ -148,6 +153,7 @@ private:
     struct Body {
         std::shared_ptr<const ReadModel> model;
         std::shared_ptr<const analysis::parse::LanguageRegistry> languages;
+        std::shared_ptr<ReadPlaces> read_places; // goes before `languages`, which it borrows
         /// What the last search made in this lineage shares; null: none was.
         analysis::search::SymbolSearch::Shared earlier_search;
         mutable core::Once search_once;

@@ -21,7 +21,8 @@ using analysis::graph::NodeKind;
 
 FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
                      WorkspaceWords& words, std::stop_token stop)
-    : snap_(snap), file_(file), text_(text), words_(words), stop_(std::move(stop)) {
+    : snap_(snap), file_(file), text_(text), content_(core::hash128(text)), words_(words),
+      stop_(std::move(stop)) {
     const auto& record = *snap.files()[file];
     language_ = snap.languages().find(record.language());
     if (language_ == nullptr) {
@@ -34,7 +35,7 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
         unread_ = true;
         return;
     }
-    if (core::hash128(text) == record.content) {
+    if (content_ == record.content) {
         facts_ = record.extracted->full();
         rows_.assign(facts_->defs.size(), kNoIndex);
         for (const Row row : snap.rows_of_file(file)) {
@@ -47,10 +48,15 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
 
 NameSyntax& FileNames::syntax() {
     if (!syntax_) {
-        syntax_ =
-            std::make_unique<NameSyntax>(*language_, snap_.languages(), text_, *facts_, stop_);
+        syntax_ = std::make_unique<NameSyntax>(snap_.read_places(), *language_, snap_.languages(),
+                                               text_, content_, *facts_, stop_);
     }
     return *syntax_;
+}
+
+bool FileNames::may_ask(std::uint32_t begin, ParseBudget& budget) {
+    paid_ = paid_ || (!syntax().knows(begin) && budget.take(text_.size()));
+    return paid_ || syntax().knows(begin);
 }
 
 void FileNames::extract() {
@@ -431,7 +437,7 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
                                                     : SiteMeaning::open;
         }
     }
-    if (!parsed() && !budget.take(text_.size())) {
+    if (!may_ask(begin, budget)) {
         return std::nullopt;
     }
     const auto end = begin + static_cast<std::uint32_t>(subject.name.size());

@@ -6,23 +6,24 @@
  * settle and stays flat, nothing broke the protocol, and the tool-call p99 is within
  * budget (plan 101 slice 22 §Soak).
  */
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, statSync } from 'node:fs';
 import { availableParallelism, loadavg } from 'node:os';
 import { join } from 'node:path';
 
 import { ok, step, warn } from '../lib/log.ts';
 import { resolveTarget } from './corpus.ts';
 import { intFlag, minutesArg, parseArgs } from './lib/args.ts';
+import { checkpointAfter } from './lib/checkpoint.ts';
 import { type LiveHeap, liveHeapOf } from './lib/live-heap.ts';
 import { reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { memoryOf } from './lib/proc.ts';
+import { askedOften, questionsOf } from './lib/questions.ts';
 import { floors, percentile, QaError, slope } from './lib/stats.ts';
 import { markdownTable, ms } from './lib/table.ts';
 import { type Ctx, ulsp } from './lib/ulsp.ts';
 import { languageOf, snapshotTree } from './lib/workspace.ts';
 import { McpClient } from './mcp/client.ts';
 import {
-  argsFor,
   type Json,
   responseProblems,
   resultOf,
@@ -72,7 +73,7 @@ export interface SoakMeasure {
   rss: Array<[number, number]>;
   /** [minutes since start, RssAnon MiB]: the heap and stacks, gated by its floor. */
   anon: Array<[number, number]>;
-  /** What each call took, by the tool that was asked. */
+  /** What each call took, by the tool that was asked and the name it was asked about. */
   callMs: Record<string, number[]>;
   /** The resting RssAnon, MiB, before the first warm-up pass and after each. */
   warmup: number[];
@@ -337,7 +338,23 @@ export async function soakMain(args: string[]): Promise<number> {
   step(`${target.name}: warm-up — ${sources.length} files saved until the memory settles`);
   m.passFiles = sources.length;
   m.warmup = await warmUp(c, root, sources);
-  m.heapBefore = await liveHeapOf(c.pid);
+  const questions = questionsOf(tools, [
+    argCtx,
+    await askedOften(c, argCtx, root, sources, symbols),
+  ]);
+  for (const q of questions) {
+    // what a first answer makes, as the search index, stays
+    await c.request('tools/call', { name: q.tool, arguments: q.args }, 30_000);
+  }
+  step(`${target.name}: heap at rest, after the next checkpoint`);
+  const restingHeap = async () => {
+    await settleAll(c);
+    const lastSave = Math.max(...sources.map((f) => statSync(join(root, f)).mtimeMs));
+    await checkpointAfter(scratch.cacheHome, lastSave);
+    await Bun.sleep(1000); // what it was written from is freed
+    return liveHeapOf(c.pid);
+  };
+  m.heapBefore = await restingHeap();
 
   const started = performance.now();
   const deadline = started + minutes * 60_000;
@@ -366,22 +383,18 @@ export async function soakMain(args: string[]): Promise<number> {
   const client = async (n: number) => {
     let i = n;
     while (performance.now() < deadline && !m.exitedEarly) {
-      const t = tools[i++ % tools.length];
-      if (!t) break;
-      const r = await c.request(
-        'tools/call',
-        { name: t.name, arguments: argsFor(t.inputSchema, argCtx) as Json },
-        30_000,
-      );
+      const q = questions[i++ % questions.length];
+      if (!q) break;
+      const r = await c.request('tools/call', { name: q.tool, arguments: q.args }, 30_000);
       if (r.msg === null) {
-        m.protocolErrors.push(`${t.name}: no response in 30 s`);
+        m.protocolErrors.push(`${q.label}: no response in 30 s`);
         continue;
       }
-      const took = m.callMs[t.name];
+      const took = m.callMs[q.label];
       if (took) took.push(r.ms);
-      else m.callMs[t.name] = [r.ms];
+      else m.callMs[q.label] = [r.ms];
       const problems = [...responseProblems(r.msg, r.id), ...toolResultProblems(resultOf(r.msg))];
-      if (problems.length) m.protocolErrors.push(`${t.name}: ${problems.join(', ')}`);
+      if (problems.length) m.protocolErrors.push(`${q.label}: ${problems.join(', ')}`);
     }
   };
   const syncer = async () => {
@@ -397,8 +410,7 @@ export async function soakMain(args: string[]): Promise<number> {
   clearInterval(storm);
   m.hostLoad = loadavg()[0] ?? 0;
   if (!m.exitedEarly) {
-    await settleAll(c);
-    m.heapAfter = await liveHeapOf(c.pid);
+    m.heapAfter = await restingHeap();
   }
   if (c.unparsable.length) m.protocolErrors.push(`${c.unparsable.length} non-JSON stdout lines`);
 

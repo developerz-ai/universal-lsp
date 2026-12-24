@@ -69,7 +69,7 @@ bool encloses(std::string_view type) {
 
 } // namespace
 
-std::optional<std::string> NameSyntax::exported_as(std::uint32_t begin, std::uint32_t end) {
+std::optional<std::string> NameSyntax::read_export(std::uint32_t begin, std::uint32_t end) {
     const Tree* tree = covering(begin);
     if (tree == nullptr || !tree->tree) {
         return std::nullopt;

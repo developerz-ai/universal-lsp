@@ -326,6 +326,7 @@ add_library(ulsp_index
     src/index/index_stats.cpp
     src/index/held_files.cpp
     src/index/live_index.cpp
+    src/index/name_answers.cpp
     src/index/name_exports.cpp
     src/index/name_pages.cpp
     src/index/name_places.cpp
@@ -341,6 +342,7 @@ add_library(ulsp_index
     src/index/paths.cpp
     src/index/queries.cpp
     src/index/read_model.cpp
+    src/index/read_places.cpp
     src/index/recent_trees.cpp
     src/index/reference_sites.cpp
     src/index/protobuf.cpp
@@ -358,6 +360,8 @@ add_library(ulsp_index
     src/index/symbol_diff.cpp
     src/index/symbol_parts.cpp
     src/index/symbol_spec.cpp
+    src/index/syntax_answers.cpp
+    src/index/syntax_text.cpp
     src/index/test_files.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp

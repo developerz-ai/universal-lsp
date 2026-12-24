@@ -1,6 +1,7 @@
 // The half of WorkspaceHost any thread may call: what it reports (state, role,
 // use, sessions, the published snapshot) and its audit log. The host thread and
 // the work it does are workspace_host.cpp.
+#include "engine/index/read_places.hpp"
 #include "engine/session/workspace_host.hpp"
 
 #include <atomic>
@@ -90,12 +91,18 @@ void WorkspaceHost::detach() noexcept {
     sessions_.fetch_sub(1);
 }
 
+std::uint64_t WorkspaceHost::memory_bytes() const {
+    const auto snap = latest();
+    return memory_.load() + (snap ? snap->read_places().bytes() : 0);
+}
+
 HostStatus WorkspaceHost::status() const {
+    const std::uint64_t memory = memory_bytes(); // it locks too
     const std::scoped_lock lock(status_mutex_);
     HostStatus out = status_;
     out.state = state_.load();
     out.sessions = sessions_.load();
-    out.memory_bytes = memory_.load();
+    out.memory_bytes = memory;
     out.last_used = last_used();
     return out;
 }

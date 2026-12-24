@@ -8,6 +8,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
+#include "short_list.hpp"
 
 #include <compare>
 #include <limits>
@@ -55,14 +56,13 @@ std::vector<ClassBase> class_bases(StringPool& strings, const FileRecord& record
 class MemberWrites {
 public:
     struct Writer {
-        FileId file = 0;
-        Sid family = 0;
-        Sid on = MemberWrite::any;
+        FileId file;
+        Sid on; // MemberWrite::on
     };
 
     struct Kin {
-        FileId file = 0;
-        Sid name = 0;
+        FileId file;
+        Sid name;
     };
 
     void add(FileId file, const FileRecord& record);
@@ -74,9 +74,9 @@ public:
     std::span<const Kin> heirs(Sid base) const;
 
 private:
-    FlatMap<Sid, std::vector<Writer>> writers_;
-    FlatMap<Sid, std::vector<Kin>> bases_;
-    FlatMap<Sid, std::vector<Kin>> heirs_;
+    FlatMap<Sid, ShortList<Writer>> writers_;
+    FlatMap<Sid, ShortList<Kin>> bases_;
+    FlatMap<Sid, ShortList<Kin>> heirs_;
 };
 
 /// Per file and member asked about, for one batch: the answer and the names it depends on.

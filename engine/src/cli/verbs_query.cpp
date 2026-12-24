@@ -61,7 +61,8 @@ indexer::NameScan name_scan(const Session& s) {
             .limit = uses_wanted,
             .expired = [deadline = mcp::Deadline(
                             s.env().clock, mcp::default_deadline)] { return deadline.passed(); },
-            .indexed_words = true};
+            .indexed_words = true,
+            .imports_told = true};
 }
 
 /// `open` as this answer tells of it: without the guesses where --allow-heuristic has put them

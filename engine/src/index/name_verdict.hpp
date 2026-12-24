@@ -106,6 +106,9 @@ public:
     /// The same for a place by_facts() says nothing of. Parses the file, once.
     NameVerdict by_syntax(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
+    /// NameScan::imports_told of the place at `begin`.
+    bool told_by_a_use(const NameSubject& subject, std::uint32_t begin);
+
     /// Whether by_syntax() may be asked of the place at `begin`: something is known of it
     /// (ReadPlaces), or `budget` has had enough left to parse the file. What costs nothing is
     /// not counted, so a question asked again gets to the files that were left.

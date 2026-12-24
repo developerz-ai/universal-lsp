@@ -127,6 +127,10 @@ struct NameScan {
     /// it is still that code (index/known_words.hpp). False reads them all, for what is
     /// written on the strength of the answer.
     bool indexed_words = false;
+    /// An import of the name into a file where a certain edge says the symbol is used is none
+    /// unexplained: that use tells of it, and the file need not be parsed for it. False where
+    /// each place is written.
+    bool imports_told = false;
     /// How many bytes of files are parsed to tell what a place means, where the index does
     /// not. A file past it is left (NameUses::left), and smaller ones after it still read.
     /// For an answer that is about more than the zero. A file whose places are known (ReadPlaces)

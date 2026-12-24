@@ -96,6 +96,35 @@ TEST_F(WalkSteps, CallersOfManyCandidatesArePutBackOnce) {
     EXPECT_LE(growth(cost, 3), 2) << "the callers are the work, and there are as many";
 }
 
+// The same where each of the methods overrides another: a walk that comes by all of them asks
+// for the uses of every one that is overridden, and those are the same callers.
+TEST_F(WalkSteps, CallersOfManyOverriddenMethodsArePutBackOnce) {
+    constexpr int callers = 400;
+    const auto cost = [&](int bases) {
+        fs::remove_all(repo());
+        for (int i = 0; i < bases; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / ("kinds/k" + n + ".py"),
+                 "class K" + n + ":\n    def go(self):\n        return " + n + "\n\n\nclass S" + n +
+                     "(K" + n + "):\n    def go(self):\n        return 1\n");
+        }
+        std::string text;
+        for (int i = 0; i < callers; ++i) {
+            text += "def c" + std::to_string(i) + "(x):\n    return x.go()\n\n\n";
+        }
+        spit(repo() / "use.py", text);
+        const auto snap = reopened("bases" + std::to_string(bases));
+        const auto seeds = nodes(*snap, "go");
+        EXPECT_EQ(seeds.size(), static_cast<std::size_t>(bases) * 2);
+        EXPECT_FALSE(indexer::overridden_by(*snap, nodes(*snap, "S0.go").front()).empty());
+        indexer::Impact reached;
+        const auto taken = steps_of([&] { reached = indexer::impact(*snap, seeds, 2, false, {}); });
+        EXPECT_EQ(reached.uncertain, static_cast<std::size_t>(callers));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 2), 2) << "the callers are the work, and there are as many";
+}
+
 // `export * from './part7'`, once for each file of a package: whether one of them hands a name
 // on was asked of all of them for every line.
 TEST_F(WalkSteps, AFileThatHandsOnManyAsksEachOfThemOnce) {

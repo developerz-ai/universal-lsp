@@ -83,6 +83,10 @@ public:
     std::vector<QueryEdge> uses_of(std::uint32_t node, std::uint64_t walks = 1);
 
 private:
+    /// Adds to `out` the edges of those `sets` that `walks` have not had.
+    void put_back(const std::vector<std::uint32_t>& sets, std::uint64_t walks,
+                  std::vector<QueryEdge>& out);
+
     const IndexSnapshot& snap_;
     Constructors constructors_;
     std::vector<std::uint64_t> given_;                         // by set, to which walks

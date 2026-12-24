@@ -383,20 +383,28 @@ std::vector<QueryEdge> UsesWalk::uses_of(std::uint32_t node, std::uint64_t walks
                         [&](std::uint32_t n) { return g.entity_in(n, n == node ? sets : made); });
     std::ranges::copy_if(made, std::back_inserter(sets),
                          [&](std::uint32_t set) { return is_call(g.set_kind(set)); });
-    for (const auto set : sets) {
-        if ((walks & ~given_[set]) != 0) {
-            given_[set] |= walks;
-            g.put_back_in(set, out);
-        }
-    }
+    put_back(sets, walks, out);
     for (const auto base : overridden_by(snap_, node)) {
         auto& given = through_[g.canonical(base)];
         if ((walks & ~given) != 0) {
             given |= walks;
-            add_through(g, node, g.entity_in(base), out);
+            sets.clear();
+            auto edges = g.entity_in(base, sets);
+            put_back(sets, walks, edges);
+            add_through(g, node, edges, out);
         }
     }
     return out;
+}
+
+void UsesWalk::put_back(const std::vector<std::uint32_t>& sets, std::uint64_t walks,
+                        std::vector<QueryEdge>& out) {
+    for (const auto set : sets) {
+        if ((walks & ~given_[set]) != 0) {
+            given_[set] |= walks;
+            snap_.graph().put_back_in(set, out);
+        }
+    }
 }
 
 std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::uint32_t node) {

@@ -48,7 +48,8 @@ ResumedScan::ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_
                                                                                 : nullptr) {
     static_assert(kLists.size() == std::tuple_size_v<decltype(had_)>);
     if (progress_ != nullptr) {
-        question_ = {scan.root, snap.status().epoch, nodes.front(), scan.limit, scan.again};
+        question_ = {scan.root,  snap.status().epoch, nodes.front(),
+                     scan.limit, scan.again,          scan.imports_told};
     }
 }
 

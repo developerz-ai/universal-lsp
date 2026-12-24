@@ -59,12 +59,14 @@ indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
             .expired = [&env] { return env.deadline.passed(); },
             .stop = env.deadline.stop(),
             .indexed_words = true,
+            .imports_told = true,
             .progress = env.session == nullptr ? nullptr : &env.session->scanned()};
 }
 
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit) {
     auto scan = name_scan(env, limit);
     scan.indexed_words = false;
+    scan.imports_told = false;
     return scan;
 }
 

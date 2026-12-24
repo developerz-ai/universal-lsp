@@ -294,6 +294,7 @@ std::unique_ptr<const FileFacts> decode_surface(std::string_view encoded) {
     auto f = std::make_unique<FileFacts>();
     decode_facts(in, *f);
     analysis::resolve::reduce_to_surface(*f);
+    detail::drop_unused_strings(*f);
     return f;
 }
 

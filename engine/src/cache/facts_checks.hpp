@@ -73,8 +73,9 @@ inline void check_bound_names(const ByteReader& in, const analysis::extract::Imp
 
 /// Every string reference column of `f`, which the decoder checks against its pool.
 /// facts_codec_test counts them against file_facts.hpp and cpp_facts.hpp: a column
-/// added there and not here fails it.
-inline auto string_columns(const analysis::extract::FileFacts& f) {
+/// added there and not here fails it. `cpp`: what `f.cpp` has.
+template <class Facts, class Cpp>
+auto string_columns(Facts& f, Cpp& cpp) {
     return std::array{&f.defs.name,
                       &f.defs.qualified_name,
                       &f.defs.type,
@@ -91,13 +92,13 @@ inline auto string_columns(const analysis::extract::FileFacts& f) {
                       &f.namespace_directives.name,
                       &f.namespace_aliases.name,
                       &f.namespace_aliases.target,
-                      &f.cpp->usings.path,
-                      &f.cpp->hidden.name,
-                      &f.cpp->hidden.type,
-                      &f.cpp->macro,
-                      &f.cpp->argument_type,
-                      &f.cpp->handed.to,
-                      &f.cpp->given.to,
+                      &cpp.usings.path,
+                      &cpp.hidden.name,
+                      &cpp.hidden.type,
+                      &cpp.macro,
+                      &cpp.argument_type,
+                      &cpp.handed.to,
+                      &cpp.given.to,
                       &f.literals.label,
                       &f.literals.value,
                       &f.tests.name,
@@ -111,6 +112,10 @@ inline auto string_columns(const analysis::extract::FileFacts& f) {
                       &f.snippet_languages};
 }
 
+inline auto string_columns(const analysis::extract::FileFacts& f) {
+    return string_columns(f, *f.cpp);
+}
+
 inline void check_strings(const ByteReader& in, const analysis::extract::FileFacts& f) {
     for (const auto* column : string_columns(f)) {
         if (std::ranges::any_of(*column, [&](analysis::extract::StrRef s) {
@@ -119,6 +124,36 @@ inline void check_strings(const ByteReader& in, const analysis::extract::FileFac
             in.fail("a string reference points past the string pool");
         }
     }
+}
+
+/// Leaves of the pool what some column still names: a surface has few of its file's references
+/// (reduce_to_surface), and would keep the names of them all.
+inline void drop_unused_strings(analysis::extract::FileFacts& f) {
+    analysis::extract::CppFacts none;
+    const auto columns = string_columns(f, f.cpp.allocated() ? f.cpp.edit() : none);
+    std::vector<std::uint32_t> at(f.strings.size() + 1); // of a byte: how many name it
+    for (const auto* column : columns) {
+        for (const auto s : *column) {
+            ++at[s.offset];
+            --at[s.offset + s.length];
+        }
+    }
+    std::string kept;
+    std::uint32_t named = 0;
+    for (std::size_t i = 0; i < at.size(); ++i) { // from here on: where it is in `kept`
+        named += at[i];
+        at[i] = static_cast<std::uint32_t>(kept.size());
+        if (named != 0) {
+            kept += f.strings[i];
+        }
+    }
+    for (auto* column : columns) {
+        for (auto& s : *column) {
+            s.offset = at[s.offset];
+        }
+    }
+    kept.shrink_to_fit();
+    f.strings = std::move(kept);
 }
 
 } // namespace ulsp::cache::detail

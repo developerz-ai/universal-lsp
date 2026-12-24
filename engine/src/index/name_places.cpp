@@ -149,6 +149,16 @@ bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
     });
 }
 
+bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin) {
+    if (subject.member || apart(subject) || !subject.used_in(snap_, file_)) {
+        return false;
+    }
+    return std::ranges::any_of(binding(subject.name), [&](std::uint32_t import) {
+        const auto span = facts_->imports.range[import].bytes;
+        return span.begin <= begin && begin < span.end && brings(subject, import);
+    });
+}
+
 std::vector<std::string_view> FileNames::types_around(std::uint32_t offset) const {
     std::vector<std::string_view> out;
     const auto& defs = facts_->defs;

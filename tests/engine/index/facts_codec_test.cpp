@@ -1,13 +1,21 @@
 // The columns of a stored FileFacts come back as they were written.
+#include "analysis/extract/file_facts.hpp"
+#include "analysis/resolve/facts_source.hpp"
 #include "cache/facts_checks.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
+#include "engine/core/arena.hpp"
 #include "index_fixture.hpp"
 
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -360,6 +368,54 @@ TEST(FactsCodec, ChecksEveryStringColumn) {
     const analysis::extract::FileFacts facts;
     EXPECT_EQ(cache::detail::string_columns(facts).size(), columns)
         << "a StrRef column of the facts headers is missing from string_columns";
+}
+
+/// The facts of `text`, as an index makes them.
+analysis::extract::FileFacts extracted(const char* language, const std::string& text) {
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const core::ArenaScope scope;
+    return analysis::extract::extract_file_facts(
+               *registry.find(language), text,
+               {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}})
+        .value();
+}
+
+// A daemon holds the surface of every file: the names of the references it has not are a third
+// of the text.
+TEST(FactsCodec, ASurfaceKeepsTheTextItNamesAndNoOther) {
+    const std::vector<std::pair<const char*, std::string>> files{
+        {"python", "import os.path as where\n\n\nclass Till(Base):\n"
+                   "    def total(self, rows=3):\n        self.sum = only_read(rows)\n"
+                   "        return other_read.member('a/route')\n"},
+        {"cpp", "#include <vector>\nnamespace shop { using std::vector; }\n"
+                "/* only_read */ int shop::Till::total(int rows) { return only_read(rows); }\n"},
+        {"typescript", "export { a as b } from './a';\n"
+                       "export class Till extends Base { sum = only_read(1); }\n"},
+        {"python", ""}};
+    for (const auto& [language, text] : files) {
+        const RoundTrip trip(extracted(language, text));
+        auto whole = *trip.lazy->full();
+        analysis::resolve::reduce_to_surface(whole);
+        const auto& surface = trip.lazy->surface();
+        const auto expected = cache::detail::string_columns(std::as_const(whole));
+        const auto columns = cache::detail::string_columns(surface);
+        std::set<std::string_view> named;
+        for (std::size_t c = 0; c < columns.size(); ++c) {
+            ASSERT_EQ(columns[c]->size(), expected[c]->size()) << language << " column " << c;
+            for (std::size_t row = 0; row < columns[c]->size(); ++row) {
+                const auto said = surface.str((*columns[c])[row]);
+                EXPECT_EQ(said, whole.str((*expected[c])[row])) << language << " column " << c;
+                named.insert(said);
+            }
+        }
+        std::size_t bytes = 0;
+        for (const auto each : named) {
+            bytes += each.size();
+        }
+        EXPECT_LE(surface.strings.size(), bytes) << language << ": " << surface.strings;
+        EXPECT_EQ(surface.strings.find("only_read"), std::string::npos) << language;
+        EXPECT_EQ(trip.lazy->full()->strings, trip.written.facts().strings) << "what is written";
+    }
 }
 
 TEST(FactsCodec, PreservesPreprocessorSensitivity) {

@@ -133,6 +133,20 @@ _(2026-12)_
 
 ---
 
+### Only Windows stops a test: `cannot compare incompatible span iterators for equality`
+
+**Cause:** what was found in one range was compared with the end of another,
+`std::ranges::find(all.subspan(1), x) != all.end()`. Undefined, and right by luck in libstdc++
+and libc++, where the iterator of a span is as good as a pointer: no sanitizer sees it. In a
+debug build the MSVC STL's iterator knows its range. The same of a `string_view`, and of a
+`vector`, which `_GLIBCXX_DEBUG` checks on Linux too.
+**Fix:** name the part once and ask that for both. `scripts/lint/iterator-ranges.ts` finds the
+shape on every system, in one expression or through an `auto`; not an iterator that a function
+hands on.
+_(2026-12)_
+
+---
+
 ### Only Windows fails to link a test: `/failifmismatch: mismatch detected for '_ITERATOR_DEBUG_LEVEL'`
 
 **Cause:** the objects of one program were compiled for two ABIs of the standard library.

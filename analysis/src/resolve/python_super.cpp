@@ -33,7 +33,8 @@ std::optional<std::vector<SymRef>> merged(const std::vector<std::vector<SymRef>>
         const auto free = [&](std::span<const SymRef> each) {
             work.step();
             return !here(each.front()) || std::ranges::none_of(left, [&](const auto& other) {
-                return std::ranges::find(other.subspan(1), each.front()) != other.end();
+                const auto behind = other.subspan(1);
+                return std::ranges::find(behind, each.front()) != behind.end();
             });
         };
         const auto first = std::ranges::find_if(left, free);

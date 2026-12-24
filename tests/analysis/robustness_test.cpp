@@ -131,7 +131,9 @@ TEST_P(Robustness, LongLinesAndUnterminatedTokens) {
         expect_survives(language(), "/*" + std::string(sample()));
         expect_survives(language(), "\"" + std::string(sample()));
         expect_survives(language(), "`" + std::string(sample()));
-        expect_survives(language(), repeated("\n", 5'000));
+        // A pass that goes back over all lines for each one shows at 50,000 and hides at 5,000.
+        // CMake's own parser is one: 0.25 s for 5,000, 5 s for 20,000.
+        expect_survives(language(), repeated("\n", language().id() == "cmake" ? 5'000 : 50'000));
     });
 }
 

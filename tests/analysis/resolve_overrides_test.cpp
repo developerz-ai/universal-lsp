@@ -219,6 +219,29 @@ TEST(Overrides, WhatIsNoOverride) {
     });
 }
 
+// C++ asks for no word below the first: `B::f` is virtual as `A::f` is, and what overrides it
+// runs where a `B *` calls `f`.
+TEST(Overrides, WhatOverridesInCppIsVirtualWithoutAWord) {
+    test::expect_overrides({
+        {"the nearest",
+         {{"a.cpp", "struct A { virtual void f(); };\nstruct B : A { void f(); };\n"
+                    "struct M : B {};\nstruct C : M { void f(); };\n"}},
+         "B::f>A::f C::f>B::f"},
+        {"in another file",
+         {{"a.hpp", "struct A { virtual void f(int); };\n"},
+          {"b.hpp", "#include \"a.hpp\"\nstruct B : A { void f(int); void f(char); };\n"},
+          {"c.cpp", "#include \"b.hpp\"\nstruct C : B { void f(int); void f(char); };\n"}},
+         "B::f>A::f C::f>B::f"},
+        {"nothing above it is",
+         {{"a.cpp", "struct A { void f(); };\nstruct B : A { void f(); };\n"
+                    "struct X { virtual void f(); };\nstruct C : B, X { void f(); };\n"}},
+         "C::f>X::f"},
+        {"a base that is not here may be",
+         {{"a.cpp", "struct B : Gone { void f(); };\nstruct C : B { void f() override; };\n"}},
+         "C::f>B::f?"},
+    });
+}
+
 TEST(Overrides, APartOfAPartialClassIsAGuess) {
     test::expect_overrides({
         {"the other part names the base",
@@ -345,7 +368,8 @@ TEST(Overrides, ASaveOfTheBaseReachesTheOverrider) {
     const Files java{{"p/Port.java", "package p;\nclass Port { void step(int n) {} }\n"},
                      {"p/Fake.java", fake}};
     const Files cpp{{"a.hpp", "struct A { virtual void f(); };\n"},
-                    {"b.cpp", "#include \"a.hpp\"\nstruct B : A { void f(); };\n"}};
+                    {"b.hpp", "#include \"a.hpp\"\nstruct B : A { void f(); };\n"},
+                    {"c.cpp", "#include \"b.hpp\"\nstruct C : B { void f(); };\n"}};
     const std::string cs = "class B : A { public override void F() {} }\n";
     const Files go{{"go.mod", "module m\n"},
                    {"p/a.go", "package p\n\ntype A interface {\n\tF()\n}\n"},
@@ -363,7 +387,8 @@ TEST(Overrides, ASaveOfTheBaseReachesTheOverrider) {
              {"a class between", java, "p/Port.java",
               "package p;\nclass Port extends Top { }\nclass Top { void step(int n) {} }\n",
               "Fake.step>Port.step", "Fake.step>Top.step"},
-             {"virtual no more", cpp, "a.hpp", "struct A { void f(); };\n", "B::f>A::f", ""},
+             {"virtual no more", cpp, "a.hpp", "struct A { void f(); };\n", "B::f>A::f C::f>B::f",
+              ""},
              {"a part comes",
               {{"A.cs", "class A { public virtual void F() {} }\n"}, {"B.cs", cs}},
               "A.cs",

@@ -362,9 +362,15 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
         std::ranges::any_of(found.targets, bodied)) {
         std::erase_if(found.targets, [&](SymRef t) { return !bodied(t); });
     }
-    // `class X;`, and two are written out, for two programs or two platforms: it is one of them.
+    // `class X;`, and two are written out, for two programs or two platforms: the one this file
+    // reads, else it is one of them.
     for (std::size_t i = 0, declared = found.targets.size(); i < declared; ++i) {
         const auto written = cpp_written_out(ws_, found.targets[i]);
+        const auto read = [&](SymRef t) { return in_unit(t.file); };
+        if (std::ranges::count_if(written, read) == 1) {
+            found.targets[i] = *std::ranges::find_if(written, read);
+            continue;
+        }
         found.targets.insert(found.targets.end(), written.begin(), written.end());
         found.uncertain = found.uncertain || !written.empty();
     }

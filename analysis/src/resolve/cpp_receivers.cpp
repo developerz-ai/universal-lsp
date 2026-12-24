@@ -133,8 +133,10 @@ std::optional<CppName> Lookup::cpp_alias(SymRef def) const {
 bool Lookup::cpp_alias_row(const CppName& e) const {
     const auto& facts = rec(e.file).surface();
     const auto name = ws_.strings.find(facts.str(facts.cpp->hidden.name[e.row]));
+    // Its own: `using T = int;` in one function is no `T` of a template beside it.
     return name && std::ranges::any_of(rec(e.file).by_name.find(*name), [&](std::uint32_t row) {
-               return cpp_alias({e.file, row}).has_value();
+               const auto alias = cpp_alias({e.file, row});
+               return alias && alias->row == e.row;
            });
 }
 

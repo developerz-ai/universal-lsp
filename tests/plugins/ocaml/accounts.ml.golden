@@ -17,12 +17,12 @@ L48 method next
 
 ## facts
 language ocaml
-def type account @4:6-7:2 name@4:6-4:13 sig="account =" doc="(** An account in the shop. *)"
+def struct account @4:6-7:2 name@4:6-4:13 sig="account =" doc="(** An account in the shop. *)"
   def field account.id @5:3-5:11 name@5:3-5:5 sig="id : int"
   def field account.name @6:3-6:16 name@6:3-6:7 sig="name : string"
-def type region @9:6-11:17 name@9:6-9:12 sig="region ="
-  def constant region.Eu @10:5-10:7 name@10:5-10:7 sig="Eu"
-  def constant region.Us @11:5-11:17 name@11:5-11:7 sig="Us of string"
+def enum region @9:6-11:17 name@9:6-9:12 sig="region ="
+  def enum_member region.Eu @10:5-10:7 name@10:5-10:7 sig="Eu"
+  def enum_member region.Us @11:5-11:17 name@11:5-11:7 sig="Us of string"
 def type Not_found_account @13:1-13:35 name@13:11-13:28 sig="exception Not_found_account of int"
 def interface Describable @15:1-19:4 name@15:13-15:24 sig="module type Describable ="
   def type Describable.t @16:8-16:9 name@16:8-16:9 sig="t"
@@ -92,5 +92,5 @@ accounts.ml:Directory.find -reads[resolved]-> accounts.ml:Not_found_account
 accounts.ml:Directory.table -references[resolved]-> accounts.ml:account
 accounts.ml:display_name -reads[resolved]-> accounts.ml:account.name
 accounts.ml:greet -calls[resolved]-> accounts.ml:display_name
-accounts.ml:region -reads[name_unique]-> accounts.ml:region.Eu
-accounts.ml:region -reads[name_unique]-> accounts.ml:region.Us
+accounts.ml:region -reads[resolved]-> accounts.ml:region.Eu
+accounts.ml:region -reads[resolved]-> accounts.ml:region.Us

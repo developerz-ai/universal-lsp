@@ -89,7 +89,7 @@ void Generator::site(TSNode n, SiteKind kind, TermId type) {
                       .type = type});
 }
 
-Generator::Binding* Generator::lookup(std::string_view name) {
+Binding* Generator::lookup(std::string_view name) {
     bool isolated = false;
     bool rebound = false;
     bool inherits = false;
@@ -112,9 +112,8 @@ Generator::Binding* Generator::lookup(std::string_view name) {
     return nullptr;
 }
 
-Generator::Binding* Generator::past_bases(std::string_view name,
-                                          const std::vector<Scope>::reverse_iterator& around,
-                                          Binding outer) {
+Binding* Generator::past_bases(std::string_view name,
+                               const std::vector<Scope>::reverse_iterator& around, Binding outer) {
     Binding* nearest = nullptr;
     for (auto s = around; s != scopes_.rbegin();) {
         --s;

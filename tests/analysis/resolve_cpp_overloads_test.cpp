@@ -259,4 +259,17 @@ TEST(CppOverloads, ADefaultAddedInAHeaderReachesItsCallers) {
         << test::reference_edges(g);
 }
 
+// Known limit (docs/analysis/known-limits.md): the overload that takes `v` is the macro's.
+TEST(CppOverloads, PinnedAMemberAMacroMakesIsNotSeen) {
+    EXPECT_EQ(targets_in("struct M {\n"
+                         "  MOCK(int, put, (const void*, int));\n"
+                         "  int put(const char* s, int n) {\n"
+                         "    const void* v = s;\n"
+                         "    return put(v, n);\n"
+                         "  }\n"
+                         "};\n",
+                         "main.cpp:M::put"),
+              Targets{"main.cpp:3"});
+}
+
 } // namespace

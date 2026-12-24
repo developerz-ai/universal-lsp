@@ -32,6 +32,10 @@ TermId Generator::annotation(TSNode n, int depth) {
     };
     switch (r->form) {
     case AnnotationForm::wrapper:
+        if (rules_.style == Style::c) {
+            const auto tag = field(n, r->annotation); // of `struct node *next`
+            return ts_node_is_null(tag) ? store_.unknown() : by_text(tag_name(tag));
+        }
         if (!r->annotation.empty()) {
             return annotation(field(n, r->annotation), depth + 1); // Rust `&mut T`: its `type`
         }

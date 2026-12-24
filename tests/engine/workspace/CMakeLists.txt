@@ -26,6 +26,19 @@ ulsp_add_test(engine_gitignore_edges_test
     SOURCES gitignore_edges_test.cpp
     LINK    ulsp::engine)
 
+# `.git/index` as real git wrote it (scripts/fixtures/git-index.ts), and damaged.
+ulsp_add_test(engine_git_index_test
+    SOURCES git_index_test.cpp
+    LINK    ulsp::engine)
+target_compile_definitions(engine_git_index_test PRIVATE
+    ULSP_GIT_INDEX_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/git-index")
+
+# What git tracks against what a directory's name says, through a live workspace.
+ulsp_add_test(engine_left_out_test
+    SOURCES left_out_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+
 ulsp_add_test(engine_worktree_test
     SOURCES worktree_test.cpp
     LINK    ulsp::engine)

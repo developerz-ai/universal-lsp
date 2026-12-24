@@ -45,6 +45,11 @@ TEST(RouteForms, ARouterIsWhatTheFileMakesOne) {
         EXPECT_EQ(served({{file, "function options() {}\napi.get('/client-call', options);\n"}}),
                   "")
             << file;
+        EXPECT_EQ(served({{file, "function show() {}\napi.get('/early', show);\n"
+                                 "const api = express.Router();\n"
+                                 "function other() {\n  api.get('/inner', show);\n}\n"}}),
+                  "")
+            << file << ": before it is a router, and in another block";
     }
 }
 

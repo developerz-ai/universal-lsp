@@ -29,7 +29,7 @@ L33 run
 
 ## facts
 language yaml
-def field name @2:1-2:9 name@2:1-2:5 sig="name: ci"
+def field name @2:1-2:9 name@2:1-2:5 sig="name: ci" doc="# CI pipeline for the service."
 def field on @4:1-7:16 name@4:1-4:3 sig="on:"
   def field on.push @5:3-6:21 name@5:3-5:7 sig="push:"
     def field on.push.branches @6:5-6:21 name@6:5-6:13 sig="branches: [main]"
@@ -37,8 +37,7 @@ def field on @4:1-7:16 name@4:1-4:3 sig="on:"
 def field env @9:1-11:20 name@9:1-9:4 sig="env:"
   def field env.GO_VERSION @10:3-10:21 name@10:3-10:13 sig="GO_VERSION: \"1.22\""
   def field env.REGISTRY @11:3-11:20 name@11:3-11:11 sig="REGISTRY: ghcr.io"
-def field defaults @13:1-15:22 name@13:1-13:9 sig="defaults: &defaults"
-  def variable defaults.defaults @13:11-13:20 name@13:12-13:20 sig="&defaults"
+def variable defaults @13:1-15:22 name@13:1-13:9 sig="defaults: &defaults"
   def field defaults.runs-on @14:3-14:25 name@14:3-14:10 sig="runs-on: ubuntu-latest"
   def field defaults.timeout-minutes @15:3-15:22 name@15:3-15:18 sig="timeout-minutes: 15"
 def field jobs @17:1-34:1 name@17:1-17:5 sig="jobs:"
@@ -62,5 +61,5 @@ literal env_var "REGISTRY" @11:3-11:11
 literal env_var "CGO_ENABLED" @26:11-26:22
 
 ## edges
-ci.yml:jobs.build -reads[name_unique]-> ci.yml:defaults.defaults
-ci.yml:jobs.test -reads[name_unique]-> ci.yml:defaults.defaults
+ci.yml:jobs.build -reads[resolved]-> ci.yml:defaults
+ci.yml:jobs.test -reads[resolved]-> ci.yml:defaults

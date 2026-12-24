@@ -50,7 +50,7 @@ TEST(DaemonDescriptors, LoadingEditingAndEvictingAWorkspaceReturnsEveryDescripto
     const auto cycle = [&](int round) {
         const fs::path repo = scratch.path() / ("w" + std::to_string(round));
         test::make_chain_repo(repo, "alpha", 5);
-        test::write_file(repo / "ulsp.toml", "[watch]\nquiet_ms = 50\nmax_wait_ms = 200\n");
+        test::write_file(repo / "ulsp.toml", "[watch]\nquiet = \"50ms\"\nmax_wait = \"200ms\"\n");
         {
             const session::Lease lease = registry.acquire(repo);
             ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);

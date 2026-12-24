@@ -41,7 +41,7 @@ TEST_F(RunnerProcessTest, ManyRunnersOnTwoReposElectOneWriterEachAndHandOver) {
         on_b.push_back(mcp(repo("b"), true));
     }
     const auto ask = [](Session& s, const std::string& prefix) {
-        const std::string text = s.client->tool("symbol", R"({"name":")" + prefix + R"(Fn42"})");
+        const std::string text = s.client->tool("symbol", R"({"handle":")" + prefix + R"(Fn42"})");
         EXPECT_NE(text.find(prefix + "Fn42"), std::string::npos) << text;
     };
     for (auto& s : on_a) {

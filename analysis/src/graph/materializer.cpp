@@ -56,16 +56,16 @@ std::uint64_t Materializer::EdgeKeyHash::operator()(const EdgeKey& k) const noex
 void Materializer::drop_incident(GraphId node, FileId current) {
     for (const auto e : sink_.incident_edges(node)) {
         // An edge belongs to the file whose node it leaves (key_of).
-        const auto from = owner_.find(sink_.edge(e).from);
-        if (from == owner_.end()) {
+        const auto from = symbol_of(sink_.edge(e).from);
+        if (!from) {
             throw core::InvariantError("graph::Materializer::drop_incident",
                                        "edge " + std::to_string(e) + " has no owning file",
                                        "every edge is added through sync_edges, from a node "
                                        "of the file that owns it");
         }
         ++stats_.edges_removed;
-        if (from->second.file != current) {
-            cut_.insert(from->second.file);
+        if (from->file != current) {
+            cut_.insert(from->file);
         }
     }
 }
@@ -73,7 +73,7 @@ void Materializer::drop_incident(GraphId node, FileId current) {
 void Materializer::remove_node(GraphId node, FileId current) {
     drop_incident(node, current);
     sink_.remove_node(node); // cascades the edges just dropped from bookkeeping
-    owner_.erase(node);
+    own(node, {});
     ++stats_.nodes_removed;
 }
 
@@ -86,7 +86,7 @@ resolve::MovedRows Materializer::sync_nodes(FileId file, std::string_view path,
     auto& fn = files_[file];
     if (fn.file == 0) {
         fn.file = sink_.add_node(NodeKind::file, Provenance::resolved);
-        owner_[fn.file] = {file, extract::kNone};
+        own(fn.file, {file, extract::kNone});
         ++stats_.nodes_added;
     }
     owners_.replace(file, &facts);
@@ -117,7 +117,7 @@ resolve::MovedRows Materializer::sync_nodes(FileId file, std::string_view path,
                                            "' share the key '" + keys[d].canonical() + "'",
                                        "extract assigns ordinals so keys are unique per file");
         }
-        owner_[id] = {file, d};
+        own(id, {file, d});
         defs[d] = id;
         hashes[d] = h;
     }
@@ -134,19 +134,19 @@ resolve::MovedRows Materializer::moved_rows(FileId file, std::span<const GraphId
     resolve::MovedRows moved;
     FlatSet<FileId> readers;
     for (std::uint32_t d = 0; d < before.size(); ++d) {
-        const auto now = owner_.find(before[d]);
-        if (now != owner_.end() && now->second.def == d) {
+        const auto now = symbol_of(before[d]);
+        if (now && now->def == d) {
             continue;
         }
         if (moved.to.empty()) {
             moved.to.resize(before.size());
             std::iota(moved.to.begin(), moved.to.end(), 0U);
         }
-        if (now == owner_.end()) {
+        if (!now) {
             moved.to[d] = extract::kNone; // remove_node reported its readers
             continue;
         }
-        moved.to[d] = now->second.def;
+        moved.to[d] = now->def;
         for (const auto e : sink_.incident_edges(before[d])) {
             const auto reader = owner_.at(sink_.edge(e).from).file;
             if (reader != file) {
@@ -177,7 +177,7 @@ void Materializer::settle_kinds() {
         remove_node(old, ref.file);
         cut_.insert(ref.file);
         fn.defs[ref.def] = id;
-        owner_[id] = ref;
+        own(id, ref);
         write.commit();
     }
 }
@@ -216,6 +216,7 @@ void Materializer::begin_restore(GraphId node_end) {
                                    "restore into a fresh CodeGraph");
     }
     sink_.begin_restore(node_end);
+    owner_.reserve(node_end);
 }
 
 void Materializer::restore_nodes(FileId file, std::string_view path,
@@ -236,14 +237,14 @@ void Materializer::restore_nodes(FileId file, std::string_view path,
     fn.file = file_node;
     owners_.replace(file, &facts);
     restored_.emplace_back(file_node, NodeKind::file);
-    owner_[file_node] = {file, extract::kNone};
+    own(file_node, {file, extract::kNone});
     const auto keys = extract::symbol_keys(path, facts);
     fn.defs.assign(def_nodes.begin(), def_nodes.end());
     fn.keys.reserve(keys.size());
     for (std::uint32_t d = 0; d < keys.size(); ++d) {
         restored_.emplace_back(def_nodes[d], node_kind(facts.defs.kind[d]));
         fn.keys.push_back(keys[d].hash());
-        owner_[def_nodes[d]] = {file, d};
+        own(def_nodes[d], {file, d});
     }
 }
 
@@ -355,10 +356,16 @@ GraphId Materializer::node(SymRef ref) const {
 }
 
 std::optional<SymRef> Materializer::symbol_of(GraphId node) const {
-    if (const auto it = owner_.find(node); it != owner_.end()) {
-        return it->second;
+    return node < owner_.size() && owner_[node].file != resolve::kNoFile
+               ? std::optional(owner_[node])
+               : std::nullopt;
+}
+
+void Materializer::own(GraphId node, SymRef ref) {
+    if (node >= owner_.size()) {
+        owner_.resize(node + 1);
     }
-    return std::nullopt;
+    owner_[node] = ref;
 }
 
 } // namespace ulsp::analysis::graph

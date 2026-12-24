@@ -1,7 +1,7 @@
 ; From tree-sitter/tree-sitter-scala (MIT, grammar-scala in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
-; Adapted to the engine's vocabulary: enum -> type, enum case -> constant,
-; object -> module, class parameter -> field. Members of a template body are
+; Adapted to the engine's vocabulary: an `object` is a class with one instance, an enum
+; case a member of it, a class parameter a field. Members of a template body are
 ; methods and fields; val/var/def inside a block are locals and are left out.
 ; Abstract `def`s, method calls, `given`s and Scala 3 extension methods are added.
 
@@ -14,19 +14,19 @@
   name: (identifier) @name) @definition.interface
 
 (enum_definition
-  name: (identifier) @name) @definition.type
+  name: (identifier) @name) @definition.enum
 
 (simple_enum_case
-  name: (identifier) @name) @definition.constant
+  name: (identifier) @name) @definition.enum_member
 
 (full_enum_case
-  name: (identifier) @name) @definition.class
+  name: (identifier) @name) @definition.enum_member
 
 (class_definition
   name: (identifier) @name) @definition.class
 
 (object_definition
-  name: (identifier) @name) @definition.module
+  name: (identifier) @name) @definition.class
 
 (type_definition
   name: (type_identifier) @name) @definition.type

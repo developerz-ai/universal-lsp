@@ -16,7 +16,7 @@ L43 def test_show_user
 
 ## facts
 language python
-def constant router @5:1-5:21 name@5:1-5:7 sig="router = APIRouter()"
+def variable router @5:1-5:21 name@5:1-5:7 sig="router = APIRouter()"
 def constant DATABASE_URL @6:1-6:42 name@6:1-6:13 sig="DATABASE_URL = os.environ[\"DATABASE_URL\"]"
 def constant DEBUG @7:1-7:44 name@7:1-7:6 sig="DEBUG = os.environ.get(\"DEBUG\", \"0\") == \"1\""
 def class User @10:1-16:25 name@10:7-10:11 sig="class User(ModelBase):" doc="\"\"\"A user row.\"\"\""
@@ -28,7 +28,7 @@ def function load @24:1-25:18 name@24:5-24:9 sig="def load(user_id):"
 def function build @28:1-32:32 name@28:5-28:10 sig="def build(tags=None):"
   def function build.read_tags @29:5-30:20 name@29:9-29:18 sig="def read_tags(tags):"
 def function _private_helper @35:1-36:29 name@35:5-35:20 vis=private type=os . getenv() sig="def _private_helper():"
-def constant urlpatterns @39:1-39:51 name@39:1-39:12 type=list sig="urlpatterns = [path(\"users/<int:id>/\", show_user)]"
+def variable urlpatterns @39:1-39:51 name@39:1-39:12 type=list sig="urlpatterns = [path(\"users/<int:id>/\", show_user)]"
   def route ANY /users/<int:id>/ @39:20-39:50 name@39:22-39:37 sig="urlpatterns = [path(\"users/<int:id>/\", show_user)]"
 def class TestViews @42:1-45:28 name@42:7-42:16 sig="class TestViews:"
   def method TestViews.test_show_user @43:5-45:28 name@43:9-43:23 sig="def test_show_user(self):"
@@ -42,8 +42,12 @@ ref import os @1:8-1:10
 ref import APIRouter @2:21-2:30
 ref import ModelBase @3:29-3:38
 ref call APIRouter @5:10-5:19 in=router
+ref read environ @6:19-6:26 in=DATABASE_URL recv=os
+ref read environ @7:12-7:19 in=DEBUG recv=os
 ref call get @7:20-7:23 in=DEBUG recv=os.environ rpath=os . environ
 ref inherit ModelBase @10:12-10:21 in=User
+ref read name @16:21-16:25 in=User.display recv=self rtype=User
+ref read router @19:2-19:8 in=GET /users/{user_id}
 ref decorate get @19:9-19:12 in=GET /users/{user_id} recv=@router rcall=APIRouter
 ref type int @20:30-20:33 in=show_user
 ref type User @20:38-20:42 in=show_user
@@ -74,6 +78,7 @@ literal env_var "HOME" @36:22-36:28
 ## edges
 views.py:ANY /users/<int:id>/ -calls[resolved]-> views.py:show_user
 views.py:GET /users/{user_id} -calls[resolved]-> views.py:show_user
+views.py:GET /users/{user_id} -reads[resolved]-> views.py:router
 views.py:TestViews.test_show_user -calls[resolved]-> views.py:build
 views.py:TestViews.test_show_user -calls[resolved]-> views.py:show_user
 views.py:TestViews.test_show_user -tests[synthesized]-> views.py:show_user

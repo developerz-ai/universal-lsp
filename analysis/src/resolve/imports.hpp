@@ -10,6 +10,7 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_IMPORTS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_IMPORTS_HPP
 
+#include "analysis/extract/vocabulary.hpp"
 #include "analysis/resolve/family.hpp"
 #include "analysis/resolve/project_config.hpp"
 #include "file_set.hpp"
@@ -22,6 +23,7 @@
 
 namespace ulsp::analysis::resolve {
 
+struct FileRecord;
 struct Outcome;
 struct Workspace;
 
@@ -41,6 +43,11 @@ struct ImportRequest {
 };
 
 ImportResolution resolve_import(const ImportRequest& request, Workspace& ws);
+
+/// What import statement `i` of the file `record` at `path` resolves to; `named_stems`
+/// as in ImportRequest.
+ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std::string_view path,
+                                   std::uint32_t i, std::vector<std::string>* named_stems);
 
 /// Every path segment of a spec: a file whose stem or directory name is one
 /// of them may change what the spec resolves to when it appears or vanishes.
@@ -62,9 +69,7 @@ std::string zeitwerk_path(std::string_view constant);
 std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& files);
 
 struct Workspace;
-struct FileRecord;
 
-void index_namespace_import_scopes(FileRecord& record);
 /// Rebuilds the per-import lookup tables from rec.imports.
 void index_imports(Workspace& ws, FileRecord& rec);
 
@@ -91,8 +96,7 @@ void watch_java_bases(Workspace& ws, const FileRecord& record, const FactsSource
                       FlatSet<FileId>& dirty);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
-ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
-                            const ProjectConfig& config);
+ImportResolution resolve_go(const ImportRequest& r, Workspace& ws);
 /// Appends the file at `path` to `out` when it exists and is not there yet.
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
 std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& importer,
@@ -112,28 +116,37 @@ Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::stri
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer, std::uint32_t row);
 ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
 /// `alias Shop.Repo`: the files defining the module.
-ImportResolution resolve_elixir(const ImportRequest& r, const Workspace& ws);
+ImportResolution resolve_elixir(const ImportRequest& r, Workspace& ws);
 void watch_import(Workspace& ws, std::string_view language, std::string_view spec,
                   ImportResolution& imp, FlatSet<Sid>& consulted);
-/// How the spec of PHP's `use function A\\f` starts.
+/// How the spec of PHP's `use function A\\f` starts, and that of `use const A\\F`.
 inline constexpr std::string_view kPhpFunction = "function ";
+inline constexpr std::string_view kPhpConst = "const ";
 
-/// PHP's `\\App\\Text\\f` or `App\\Text\\f` as the qualified name a declaration of it
-/// has: the namespace as written, then `::` and the name (`App\\Text::f`).
-inline std::string php_qualified(std::string_view name) {
-    name.remove_prefix(name.starts_with('\\') ? 1 : 0);
-    const auto cut = name.rfind('\\');
-    return cut == std::string_view::npos
-               ? std::string(name)
-               : std::string(name.substr(0, cut)) + "::" + std::string(name.substr(cut + 1));
+/// The kind of name a PHP `use` binds: a function, a constant and a class can share one.
+inline std::string_view php_use_kind(std::string_view spec) {
+    return spec.starts_with(kPhpFunction) ? kPhpFunction
+           : spec.starts_with(kPhpConst)  ? kPhpConst
+                                          : std::string_view{};
 }
 
-/// The files declaring function `A\\f`.
-ImportResolution resolve_php_function(const ImportRequest& r, const Workspace& ws);
-/// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the
-/// plugin's.
-ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
-                              const ProjectConfig& config);
+/// The kind a bare name in `context` has.
+inline std::string_view php_use_kind(extract::RefContext context) {
+    return context == extract::RefContext::call   ? kPhpFunction
+           : context == extract::RefContext::read ? kPhpConst
+                                                  : std::string_view{};
+}
+
+/// PHP's `\\App\\Text\\f` or `App\\Text\\f` as the qualified name of its declaration.
+inline std::string_view php_qualified(std::string_view name) {
+    name.remove_prefix(name.starts_with('\\') ? 1 : 0);
+    return name;
+}
+
+/// PHP `use A\\B\\C`: the file composer.json's PSR-4 rules load it from, else those
+/// that declare it: its whole name is one in the program. `use function A\\f`, `use const
+/// A\\F`: those that declare it. A `require` path is the plugin's.
+ImportResolution resolve_php_use(const ImportRequest& r, Workspace& ws);
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config);
 } // namespace detail

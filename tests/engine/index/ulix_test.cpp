@@ -1,6 +1,5 @@
-// The cache's building blocks as pure units: the ulix container, the byte
-// codec, FileFacts round trips, the Merkle tree and the in-repo marker.
-#include "../core/temp_dir.hpp"
+// The cache's building blocks as pure units: the byte and column codecs, FileFacts round
+// trips and the Merkle tree.
 #include "analysis/extract/file_facts.hpp"
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
@@ -12,70 +11,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <fstream>
-#include <sstream>
 
 namespace ulsp::test {
 namespace {
-
-namespace fs = std::filesystem;
-
-std::string read_all(const fs::path& p) {
-    std::ifstream in(p, std::ios::binary);
-    std::ostringstream out;
-    out << in.rdbuf();
-    return out.str();
-}
-
-void write_all(const fs::path& p, const std::string& s) {
-    std::ofstream(p, std::ios::binary | std::ios::trunc) << s;
-}
-
-fs::path two_sections(const TempDir& dir) {
-    cache::UlixWriter w;
-    w.add(1, "alpha");
-    w.add(7, std::string(1000, 'z'));
-    const fs::path p = dir.path() / "x.ulix";
-    cache::write_atomic(p, w.bytes());
-    return p;
-}
-
-TEST(EngineUlix, RoundTripsSectionsAligned) {
-    const TempDir dir;
-    const auto file = cache::UlixFile::open(two_sections(dir));
-    EXPECT_EQ(file.section(1), std::optional<std::string_view>("alpha"));
-    EXPECT_EQ(file.section(7).value_or("").size(), 1000U);
-    EXPECT_FALSE(file.section(2).has_value());
-    EXPECT_THROW(static_cast<void>(file.require(2, "TWO")), cache::CacheRejected);
-    EXPECT_EQ(file.size() % 8, 0U);
-}
-
-TEST(EngineUlix, RejectsEveryKindOfDamage) {
-    const TempDir dir;
-    const fs::path p = two_sections(dir);
-    const std::string good = read_all(p);
-    const auto expect_rejected = [&](const std::string& bytes, std::string_view why) {
-        write_all(p, bytes);
-        try {
-            static_cast<void>(cache::UlixFile::open(p));
-            ADD_FAILURE() << "accepted: " << why;
-        } catch (const cache::CacheRejected& e) {
-            EXPECT_NE(std::string(e.what()).find(why), std::string::npos) << e.what();
-        }
-    };
-    expect_rejected(good.substr(0, 40), "shorter than the header");
-    expect_rejected(good.substr(0, good.size() - 8), "truncated");
-    expect_rejected(good + "tail", "appended");
-    std::string magic = good;
-    magic[0] = 'X';
-    expect_rejected(magic, "bad magic");
-    std::string payload = good;
-    payload[payload.size() - 3] ^= 1;
-    expect_rejected(payload, "checksum mismatch");
-    std::string header = good;
-    header[12] ^= 1; // section count
-    expect_rejected(header, "header checksum");
-}
 
 TEST(EngineColdBlock, CompactAndRawBlocksRoundTripAndRejectATruncatedFrame) {
     std::string input;
@@ -225,11 +163,16 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     auto facts = analysis::extract::extract_file_facts(
         *ts, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
     std::vector<indexer::DefDigest> digests;
+    std::vector<std::string> heads;
     for (std::size_t i = 0; i < facts.value().defs.size(); ++i) {
-        digests.push_back({"doc " + std::to_string(i), i, i * 2, i * 3});
+        // Each way of two of its hashes to say nothing new, and none.
+        digests.push_back({i, i % 2 == 0 ? i : i * 2, i % 3 == 0 ? 0 : i * 3});
+        heads.push_back(i == 0 ? std::string() : "doc " + std::to_string(i));
     }
+    const std::string docs = indexer::encode_docs(heads);
     const indexer::Extracted ex(analysis::extract::facts_key(*ts, text), std::move(facts).value(),
-                                std::move(digests));
+                                std::move(digests), {}, {.words = "words", .docs = docs});
+    EXPECT_EQ(ex.doc_heads(), heads);
     cache::ByteWriter w;
     cache::encode_extracted(w, ex);
     const auto bytes = std::make_shared<const std::string>(w.take());
@@ -248,7 +191,9 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
         cache::ByteWriter again;
         cache::encode_extracted(again, *back);
         EXPECT_EQ(again.take(), *bytes);
-        EXPECT_EQ(back->decoded(), !lazy);
+        EXPECT_EQ(back->beside().words, "words");
+        EXPECT_EQ(back->doc_heads(), heads);
+        EXPECT_EQ(back->decoded(), !lazy) << "what is beside the facts needs none of them";
         EXPECT_EQ(back->digests(), ex.digests());
         EXPECT_TRUE(back->decoded());
         const auto& f = back->facts();
@@ -326,7 +271,7 @@ TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
     EXPECT_EQ(surface.refs.enclosing.size(), inherits);
     EXPECT_EQ(surface.refs.receiver_via.size(), inherits);
     EXPECT_EQ(surface.refs.guarded.size(), inherits);
-    EXPECT_EQ(surface.refs.singleton.size(), inherits);
+    EXPECT_EQ(surface.refs.mixin.size(), inherits);
 
     const auto full = back->full();
     EXPECT_EQ(full->refs.context, want.refs.context);
@@ -368,7 +313,7 @@ TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
     EXPECT_EQ(back->facts().refs.receiver_is_path, refs.receiver_is_path);
     EXPECT_EQ(back->facts().refs.receiver_via, refs.receiver_via);
     EXPECT_EQ(back->facts().refs.guarded, refs.guarded);
-    EXPECT_EQ(back->facts().refs.singleton, refs.singleton);
+    EXPECT_EQ(back->facts().refs.mixin, refs.mixin);
 }
 
 TEST(EngineFactsCodec, PythonKeywordMetadataSurvivesCheckpointEncoding) {

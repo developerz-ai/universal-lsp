@@ -56,6 +56,12 @@ bool Generator::only_pointers(TSNode d) const {
 
 void Generator::declarations(TSNode n, const NodeRule& r, int depth) {
     const auto note = field(n, r.annotation);
+    // `struct node { ... } a;` in a function: not the file's `struct node`.
+    const auto* type = ts_node_is_null(note) || scopes_.size() == 1 ? nullptr : rule(note);
+    if (type != nullptr && type->role == Role::class_ &&
+        !ts_node_is_null(field(note, type->body))) {
+        klass(note, *type, depth + 1);
+    }
     const auto base = ts_node_is_null(note) ? store_.unknown() : annotation(note, depth + 1);
     for (const auto d : fields(n, r.name)) {
         const auto got = declared(d, base);

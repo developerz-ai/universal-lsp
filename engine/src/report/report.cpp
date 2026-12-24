@@ -3,6 +3,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "engine/cache/marker.hpp"
 #include "engine/cache/ulix.hpp"
+#include "engine/core/environment.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/owned_file.hpp"
@@ -62,7 +63,7 @@ std::string item(std::string_view key, std::string_view value) {
 }
 
 /// What `daemon status` and `stats` say that is a number or one of `status_words`.
-constexpr std::array<std::string_view, 31> status_keys{"version",
+constexpr std::array<std::string_view, 32> status_keys{"version",
                                                        "uptime_s",
                                                        "mode",
                                                        "memory_budget",
@@ -92,7 +93,8 @@ constexpr std::array<std::string_view, 31> status_keys{"version",
                                                        "at_rest",
                                                        "idle_exit_ms",
                                                        "lsp_clients",
-                                                       "mcp_clients"};
+                                                       "mcp_clients",
+                                                       "log_records_lost"};
 constexpr std::array<std::string_view, 12> status_words{"ok",      "true",   "false",  "daemon",
                                                         "runner",  "cold",   "none",   "warm",
                                                         "evicted", "writer", "reader", "indexing"};
@@ -259,15 +261,15 @@ std::string settings_section(const fs::path& root) {
         std::size_t layers = 0;
         std::size_t unknown = 0;
         try {
-            const auto text = workspace::read_text_if_exists(root / file);
+            const auto text = workspace::read_own_config(root, file);
             if (!text) {
                 continue;
             }
             for (const auto& [table, content] : workspace::toml::parse(*text, "ulsp.toml")) {
                 for (const auto& [key, entry] : content.entries) {
                     constexpr std::array<std::string_view, 6> known{
-                        "index.include",      "index.exclude",  "index.extensions",
-                        "index.deprioritize", "watch.quiet_ms", "watch.max_wait_ms"};
+                        "index.include",      "index.exclude", "index.extensions",
+                        "index.deprioritize", "watch.quiet",   "watch.max_wait"};
                     std::string name = table;
                     name.append(".").append(key);
                     const auto it = std::ranges::find(known, name);
@@ -289,11 +291,10 @@ std::string settings_section(const fs::path& root) {
                                                std::to_string(layers) + " layers, " +
                                                std::to_string(unknown) + " unknown keys");
     }
-    for (const char* variable :
-         {"ULSP_CACHE_TTL", "ULSP_DAEMON_IDLE_EXIT_MS", "ULSP_MAX_THREADS", "ULSP_MEMORY_BUDGET",
-          "ULSP_WORKSPACE_GRACE_MS", "ULSP_WORKSPACE_IDLE_MS"}) {
-        if (std::getenv(variable) != nullptr) {
-            out += item("environment", variable);
+    for (const auto& variable : core::environment_variables()) {
+        const std::string name(variable.name);
+        if (name.starts_with("ULSP_") && std::getenv(name.c_str()) != nullptr) {
+            out += item("environment", name);
         }
     }
     return out.empty() ? "None set.\n" : out;

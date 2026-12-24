@@ -15,55 +15,67 @@ bool holds(Span span, std::uint32_t at) {
     return span.begin <= at && at < span.end;
 }
 
+/// The innermost branch of `file` around `at`, or kNone.
+std::uint32_t innermost(const FileRecord& file, std::uint32_t at) {
+    const auto& branches = file.surface().cpp->conditionals;
+    const auto after = std::ranges::upper_bound(branches, at, {}, &Span::begin);
+    auto row = after == branches.begin() ? extract::kNone
+                                         : static_cast<std::uint32_t>(after - branches.begin()) - 1;
+    while (row != extract::kNone && !holds(branches[row], at)) {
+        row = file.cpp_owners->around[row];
+    }
+    return row;
+}
+
 /// Whether a branch holds `place`, in `there`, whose condition holds in none of
-/// the branches around `reader`, in `here`. One condition spelled twice is the
-/// same: a macro that changes in between is not looked for.
-bool doubtful(const extract::CppFacts& there, std::uint32_t place, const extract::CppFacts& here,
-              std::uint32_t reader) {
-    for (std::size_t b = 0; b < there.conditionals.size(); ++b) {
-        if (!holds(there.conditionals[b], place)) {
+/// the branches around `reader`, in `here`, and is none of `given`. One condition
+/// spelled twice is the same: a macro that changes in between is not looked for.
+bool doubtful(const FileRecord& there, std::uint32_t place, const FileRecord& here,
+              std::uint32_t reader, std::span<const std::uint32_t> given = {}) {
+    const auto& cpp = *there.surface().cpp;
+    const auto& conditions = here.surface().cpp->condition;
+    const auto around = innermost(here, reader);
+    for (auto b = innermost(there, place); b != extract::kNone; b = there.cpp_owners->around[b]) {
+        if ((&there == &here && holds(cpp.conditionals[b], reader)) ||
+            std::ranges::find(given, cpp.condition[b]) != given.end()) {
             continue;
         }
-        bool known = false;
-        for (std::size_t h = 0; h < here.conditionals.size() && !known; ++h) {
-            known = here.condition[h] == there.condition[b] && holds(here.conditionals[h], reader);
+        auto h = around;
+        while (h != extract::kNone && conditions[h] != cpp.condition[b]) {
+            h = here.cpp_owners->around[h];
         }
-        if (!known) {
+        if (h == extract::kNone) {
             return true;
         }
     }
     return false;
 }
 
-/// Whether `place` and `reader` are in two branches of one `#if`. Those touch:
-/// `#else` ends the branch before it, and `#endif` is in none.
-bool exclusive(std::span<const Span> branches, std::uint32_t place, std::uint32_t reader) {
-    for (const auto branch : branches) {
-        if (!holds(branch, place) || holds(branch, reader)) {
-            continue;
-        }
-        auto chain = branch;
-        for (auto grown = true; grown;) {
-            grown = false;
-            for (const auto next : branches) {
-                if (next.begin == chain.end || next.end == chain.begin) {
-                    chain = {std::min(chain.begin, next.begin), std::max(chain.end, next.end)};
-                    grown = true;
-                }
-            }
-        }
-        if (holds(chain, reader)) {
-            return true;
-        }
+/// Whether `place` and `reader` are in two branches of one `#if`.
+bool exclusive(const FileRecord& file, std::uint32_t place, std::uint32_t reader) {
+    const auto& branches = file.surface().cpp->conditionals;
+    const auto& around = file.cpp_owners->around;
+    const auto& chain = file.cpp_owners->chain;
+    auto one = innermost(file, place);
+    if (one == extract::kNone || holds(branches[one], reader)) {
+        return false;
     }
-    return false;
+    while (around[one] != extract::kNone && !holds(branches[around[one]], reader)) {
+        one = around[one];
+    }
+    auto other = innermost(file, reader); // beside `one`, when an `#if` around `place` has it
+    while (other != extract::kNone && around[other] != around[one]) {
+        other = around[other];
+    }
+    return other != extract::kNone && chain[other] == chain[one];
 }
 
 } // namespace
 
-bool CppLookup::in_conditional(FileId file, std::uint32_t offset, const From& at) const {
-    const auto& here = *rec(at.file).surface().cpp;
-    if (doubtful(*rec(file).surface().cpp, offset, here, at.offset)) {
+bool CppLookup::in_conditional(FileId file, std::uint32_t offset, const From& at,
+                               std::span<const std::uint32_t> given) const {
+    const auto& here = rec(at.file);
+    if (doubtful(rec(file), offset, here, at.offset, given)) {
         return true;
     }
     const auto includes = unit_->tu.conditional(file, at.point);
@@ -75,15 +87,14 @@ bool CppLookup::in_conditional(FileId file, std::uint32_t offset, const From& at
 }
 
 bool CppLookup::excluded(FileId file, std::uint32_t offset, const From& at) const {
-    if (file == at.file && exclusive(rec(file).surface().cpp->conditionals, offset, at.offset)) {
+    if (file == at.file && exclusive(rec(file), offset, at.offset)) {
         return true;
     }
     const auto includes = unit_->tu.conditional(file, at.point);
-    const auto& around = rec(root_).surface().cpp->conditionals;
     return at.file == root_ && !includes.empty() &&
            std::ranges::all_of(includes, [&](const TranslationUnit::Conditional& include) {
                return include.root_line != extract::kNone &&
-                      exclusive(around, include.root_line, at.offset);
+                      exclusive(rec(root_), include.root_line, at.offset);
            });
 }
 
@@ -102,13 +113,6 @@ bool CppLookup::shown(FileId file, std::uint32_t offset, const From& at) const {
 bool CppLookup::excluded(SymRef def, std::uint32_t at) const {
     return excluded(def.file, rec(def.file).surface().defs.range[def.def].bytes.begin,
                     from({.offset = at}));
-}
-
-bool CppLookup::macro_before(Sid name, TuPoint limit) const {
-    return std::ranges::any_of(
-        ws_.cpp_names.by_name(name, CppName::Kind::macro), [&](const CppName& e) {
-            return unit_->tu.before(e.file, rec(e.file).surface().cpp->macro_at[e.row], limit);
-        });
 }
 
 } // namespace ulsp::analysis::resolve

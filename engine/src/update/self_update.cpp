@@ -4,6 +4,7 @@
 #include "engine/update/install_location.hpp"
 #include "engine/update/replace.hpp"
 #include "engine/version.h"
+#include "update/start_check.hpp"
 
 #include <utility>
 
@@ -104,6 +105,15 @@ core::Result<std::string> verified_binary(const UpdateRequest& request, const Re
     if (!comment) {
         return core::fail(comment.error());
     }
+    // Every release is signed by one key: only the comment, signed with the rest, says
+    // that these sums are this release's and not an older one's under its tag.
+    if (const std::string own = "ulsp " + release.tag + " SHA256SUMS"; comment.value() != own) {
+        return core::fail(
+            core::IntegrityError("update::signature",
+                                 "the signature of " + release.tag + " is for '" + comment.value() +
+                                     "', not '" + own + "'",
+                                 "do not install it; report it at the project's repository"));
+    }
     log << "  signature ok (" << comment.value() << ")\n";
     auto listed = parse_sums(sums.value());
     if (!listed) {
@@ -169,7 +179,10 @@ core::Result<UpdateOutcome> self_update(const UpdateRequest& request, std::ostre
         outcome.kind = UpdateOutcome::Kind::verified;
         return outcome;
     }
-    if (auto replaced = replace_binary(request.target, binary.value()); !replaced) {
+    const Accept starts = [&](const std::filesystem::path& staged) {
+        return starts_as(staged, release.value().version, request.start_limit);
+    };
+    if (auto replaced = replace_binary(request.target, binary.value(), starts); !replaced) {
         return core::fail(replaced.error());
     }
     outcome.kind = UpdateOutcome::Kind::updated;

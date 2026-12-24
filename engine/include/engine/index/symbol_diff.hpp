@@ -35,8 +35,7 @@ struct SymbolState {
 /// One definition across two versions; `before` / `after` absent when it
 /// did not exist then.
 struct SymbolDelta {
-    std::string key; // SymbolKey::canonical()
-    std::string handle;
+    std::string key; // SymbolKey::canonical(); its handle is for an answer to say
     std::string path;
     std::string name; // qualified
     std::string kind;
@@ -51,6 +50,17 @@ struct SymbolDelta {
 /// whose hashes are equal but whose line moved — so that composing diffs
 /// reports where a changed definition is NOW, not where an earlier step left it.
 enum class Moves : std::uint8_t { drop, keep };
+
+/// One file that two snapshots hold in different versions: its index in each,
+/// nullopt in the one without it.
+struct FileChange {
+    std::optional<std::uint32_t> before;
+    std::optional<std::uint32_t> after;
+};
+
+/// The files whose content differs, path order. What the snapshots share is a
+/// pointer compare each: the walk is as short as a commit's own.
+std::vector<FileChange> changed_files(const IndexSnapshot& before, const IndexSnapshot& after);
 
 /// The definitions that differ between `before` and `after`, sorted by
 /// path, then line, then key. Files whose content hash is equal in both are

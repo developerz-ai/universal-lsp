@@ -14,6 +14,9 @@
 #include "cli/verbs.hpp"
 #include "engine/cache/overlay.hpp"
 #include "engine/cache/view_codec.hpp"
+#include "engine/cache/workspace_root.hpp"
+#include "engine/core/path_encoding.hpp"
+#include "engine/index/handles.hpp"
 #include "engine/index/queries.hpp"
 
 #include <exception>
@@ -33,21 +36,19 @@ struct Indexed {
     fs::path root;
     /// The cache directory holding its checkpoint: its own, or a worktree's base.
     fs::path cache_dir;
+    bool base = false;
 };
 
-/// The nearest directory at or above `dir` with an index; nullopt when there is none.
+/// The workspace `dir` belongs to, as a command run there finds it; nullopt when it has
+/// no index.
 std::optional<Indexed> indexed_root(const fs::path& dir, const cache::CacheEnv& cache) {
+    fs::path root = cache::workspace_root_of(dir).root;
     std::error_code ec;
-    for (fs::path at = fs::weakly_canonical(dir, ec); !ec && !at.empty(); at = at.parent_path()) {
-        if (auto own = cache::cache_dir_for(at, cache); fs::exists(own / cache::index_file, ec)) {
-            return Indexed{at, std::move(own)};
-        }
-        if (auto base = cache::default_base_dir(at, cache)) {
-            return Indexed{at, std::move(*base)};
-        }
-        if (at == at.root_path()) {
-            break;
-        }
+    if (auto own = cache::cache_dir_for(root, cache); fs::exists(own / cache::index_file, ec)) {
+        return Indexed{std::move(root), std::move(own)};
+    }
+    if (auto base = cache::default_base_dir(root, cache)) {
+        return Indexed{std::move(root), std::move(*base), true};
     }
     return std::nullopt;
 }
@@ -76,9 +77,10 @@ std::string pre_tool_use(const std::string& input, const CliEnv& env) {
     // Where the search runs: the tool's own `path` (relative to the event's
     // cwd), else that cwd — another checkout has another index.
     const std::string cwd = optional_string(root.field("cwd"));
-    const fs::path base = cwd.empty() ? env.cwd : fs::path(cwd);
+    const fs::path base = cwd.empty() ? env.cwd : core::path_from_utf8(cwd);
     const std::string path = optional_string(tool_input.field("path"));
-    const fs::path at = path.empty() ? base : base / path; // an absolute path replaces base
+    const fs::path at =
+        path.empty() ? base : base / core::path_from_utf8(path); // an absolute path replaces base
     const auto workspace = indexed_root(at, env.cache);
     if (!workspace) {
         return {};
@@ -87,9 +89,16 @@ std::string pre_tool_use(const std::string& input, const CliEnv& env) {
     cache::verify_symbols(*checkpoint);
     analysis::index::SymbolTable table;
     cache::adopt_symbols(checkpoint, table);
+    const indexer::Handles handles(table);
     std::vector<HintMatch> matches;
     for (const auto& word : words) {
-        const auto rows = indexer::rows_named(table, word);
+        auto rows = indexer::rows_named(table, word);
+        if (workspace->base) { // another checkout's index: it may know files this one has not
+            std::error_code ec;
+            std::erase_if(rows, [&](const indexer::Row r) {
+                return !fs::exists(workspace->root / core::path_from_utf8(table.path(r)), ec);
+            });
+        }
         HintMatch m{word, {}, rows.size()};
         for (std::size_t i = 0; i < rows.size() && i < symbols_per_word; ++i) {
             const auto r = rows[i];
@@ -97,11 +106,11 @@ std::string pre_tool_use(const std::string& input, const CliEnv& env) {
                 {std::string(analysis::graph::to_string(table.kind[r])),
                  std::string(table.qualified_name(r)),
                  std::string(table.path(r)) + ":" + std::to_string(table.start_line[r] + 1),
-                 table.key(r).handle()});
+                 handles.of(table, r)});
         }
         matches.push_back(std::move(m));
     }
-    // A bare `ulsp explore` runs at the shell's cwd: name the root when that is not it.
+    // The shell may stand somewhere else by now: name the root unless this is it.
     std::error_code ec;
     const bool from_root = fs::weakly_canonical(base, ec) == workspace->root;
     const std::string text =
@@ -113,9 +122,8 @@ std::string pre_tool_use(const std::string& input, const CliEnv& env) {
 
 Exit run_hook(std::span<const std::string_view> args, const CliEnv& env) {
     try {
-        if (args.size() != 1 || args.front() != "pre-tool-use") {
-            env.err << "ulsp hook: expected `ulsp hook pre-tool-use` (Claude Code PreToolUse "
-                       "event on stdin); the tool call proceeds without a hint\n";
+        if (const Parsed parsed = parse(args); parsed.help) {
+            env.out << help_text(parsed.topic);
             return Exit::ok;
         }
         std::string input(max_event_bytes + 1, '\0');

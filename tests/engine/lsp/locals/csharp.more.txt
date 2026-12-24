@@ -1,0 +1,19 @@
+record R(int ‹a›A, string B) { int S() => ‹a›A; }
+class C(int ‹p›p) {
+  int P => ‹p›p; int Q { get { return f; } set { f = value; } }
+  void M(int ‹b›a, ref int ‹c›b, int ‹d›d = 1) {
+    int ‹x›x = 1, ‹y›y = ‹x›x; (int ‹i›i, var ‹j›j) = (1, 2); (‹x›x, ‹y›y) = (‹y›y, ‹x›x);
+    foreach (var (‹m›m, ‹n›n) in q) { Use(‹m›m, ‹n›n); }
+    if (o is not int ‹z›z) return; ‹z›z++;
+    switch (o) { case int ‹t›t when ‹t›t > 1: break; case Point { X: var ‹u›u, Y: 2 } ‹v›v: Use(‹u›u); break; case (var ‹w›w, _): Use(‹w›w); break; }
+    var ‹r›r = o switch { string ‹s2›s2 => ‹s2›s2, { Length: > 1 } ‹v2›v2 => ‹v2›v2, var ‹v3›v3 => ‹v3›v3 };
+    using (var ‹st›st = Open()) { ‹st›st.Read(); }
+    Func<int,int> ‹fn›fn = delegate (int ‹aa›aa) { return ‹aa›aa; };
+    this.x = ‹x›x; ‹x›x.y = 1; new P { x = ‹x›x, Y = ‹y›y }; ‹fn›fn(a: ‹x›x, ref ‹x›x, out var ‹ot›ot); Use(‹ot›ot);
+    var ‹an›an = new { ‹x›x, y = ‹y›y };
+    var ‹qq›qq = from ‹it›it in ‹b›a where ‹it›it > ‹c›b let ‹l2›l2 = ‹it›it join ‹q2›q2 in ys on ‹it›it equals ‹q2›q2 into ‹g3›g3 select ‹it›it + ‹l2›l2 + ‹g3›g3;
+    ‹x›x += ‹d›d; ‹x›x++; --‹x›x; nameof(‹x›x);
+    try {} catch (E ‹ex›ex) when (‹ex›ex.Fatal) {}
+    var ‹tup›tup = (x: 1, ‹y›y); Use(‹tup›tup.x); ‹x›x = ‹x›x ?? ‹y›y; var ‹ln›ln = ‹x›x with { y = ‹y›y };
+  }
+}

@@ -22,8 +22,7 @@
       (interpolated_string_literal content: (string_content) @name)
     ])) @test
 
-; Environment variables: $ENV{X}, $ENV{'X'}. Not a call, so there is no
-; string_literals row for it.
+; Environment variables: $ENV{X}, $ENV{'X'}.
 (hash_element_expression
   hash: (container_variable (varname) @_e (#eq? @_e "ENV"))
   key: [

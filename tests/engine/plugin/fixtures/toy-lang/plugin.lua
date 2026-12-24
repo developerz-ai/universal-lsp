@@ -3,7 +3,7 @@
 return {
   name = "toy-lang",
   version = "1.2.3",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "toy language for the plugin system tests",
 
   languages = {
@@ -19,7 +19,6 @@ return {
   },
 
   imports = {
-    calls = { "use" },
     wildcard = true, -- `use` brings every top-level name of the file into scope
     resolvers = {
       { kind = "relative", suffixes = { ".toy" } },

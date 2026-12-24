@@ -9,7 +9,7 @@ chunk 1:1-85:1
   bind M @10:7 <- 11:1 12:1 52:1 63:10 72:18 81:1 84:8
   bind Shape @15:7 <- 16:1 16:17 18:10 19:33 24:10 28:10 34:45 37:16
   function_declaration 18:1-22:4
-    bind side @18:20 <- 20:8 20:15
+    bind side @18:20 <- 20:15
     bind self @19:9 <- 20:3 21:10
   function_declaration 24:1-26:4
   function_declaration 28:1-32:4
@@ -20,12 +20,12 @@ chunk 1:1-85:1
     bind side @36:21 <- 37:26
     bind self @37:9 <- 38:23
   function_declaration 41:1-46:4
-    bind helper @41:16
     bind a @41:23 <- 43:16
     bind b @41:26 <- 45:16
     function_declaration 42:3-44:6
-      bind inner @42:18
       bind x @42:24 <- 43:12
+    bind inner @42:18 <- 45:10
+  bind helper @41:16 <- 58:11
   bind double @48:7 <- 55:17
   function_definition 48:16-50:4
     bind v @48:25 <- 49:10
@@ -42,9 +42,9 @@ chunk 1:1-85:1
     bind encoded @64:9 <- 65:20
     function_definition 65:29-67:6
       bind err @65:38 <- 66:8 66:23
-      if_statement 66:5-66:31
+      block 66:17-66:27
   function_declaration 70:1-77:4
-    bind global_helper @70:10
     repeat_statement 71:3-73:13
       bind done @72:11 <- 73:9
+  bind global_helper @70:10
   bind n @79:7 <- 80:1

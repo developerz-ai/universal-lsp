@@ -122,6 +122,7 @@ ref constant Data @20:11-20:15 in=Shop::Money
 ref call define @20:16-20:22 in=Shop::Money recv=Data
 ref inherit StandardError @22:17-22:30 in=Shop::Error
 ref inherit Error @23:20-23:25 in=Shop::NotFound
+ref call initialize @25:7-25:12 in=Shop::NotFound::initialize recv=super
 ref call extend @31:12-31:18 in=Shop::Area::included recv=base
 ref inherit ClassMethods @31:19-31:31
 ref read @sides @37:9-37:15 in=Shop::Area::ClassMethods::sides
@@ -134,7 +135,7 @@ ref inherit Comparable @48:13-48:23 in=Shop::Shape
 ref call extend @49:5-49:11 in=Shop::Shape
 ref inherit Forwardable @49:12-49:23 singleton
 ref call prepend @50:5-50:12 in=Shop::Shape
-ref inherit Logging @50:13-50:20 in=Shop::Shape
+ref inherit Logging @50:13-50:20 in=Shop::Shape prepended
 ref call attr_reader @52:5-52:16 in=Shop::Shape
 ref call attr_writer @53:5-53:16 in=Shop::Shape
 ref call attr_accessor @54:5-54:18 in=Shop::Shape
@@ -169,6 +170,7 @@ ref call public @123:5-123:11 in=Shop::Shape
 ref call define_method @124:5-124:18 in=Shop::Shape::dynamic
 ref inherit Shape @127:18-127:23 in=Shop::Square
 ref call sides @128:5-128:10 in=Shop::Square
+ref call area @131:7-131:12 in=Shop::Square::area recv=super
 ref constant Store @135:9-135:14 in=Shop::Store::Nested::Deep
 ref constant Nested @135:16-135:22 in=Shop::Store::Nested::Deep recv=Store
 ref constant Shop @135:33-135:37 in=Shop::Store::Nested::Deep recv=?
@@ -220,15 +222,16 @@ constructs.rb -references[resolved]-> constructs.rb:Shop::Square
 constructs.rb:Shop::Area::ClassMethods::sides -reads[resolved]-> constructs.rb:Shop::Area::ClassMethods::@sides
 constructs.rb:Shop::NotFound -extends[resolved]-> constructs.rb:Shop::Error
 constructs.rb:Shop::Shape -extends[resolved]-> constructs.rb:Shop::Area
-constructs.rb:Shop::Shape::<=> -calls[resolved]-> constructs.rb:Shop::Shape::area
+constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::area
 constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Area::area
 constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Shape::area
 constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Square::area
 constructs.rb:Shop::Shape::[] -reads[resolved]-> constructs.rb:Shop::Shape::@tags
-constructs.rb:Shop::Shape::area -calls[resolved]-> constructs.rb:Shop::Shape::side
-constructs.rb:Shop::Shape::secret -calls[resolved]-> constructs.rb:Shop::Shape::name
+constructs.rb:Shop::Shape::area -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::side
+constructs.rb:Shop::Shape::secret -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::name
 constructs.rb:Shop::Shape::secret -reads[resolved]-> constructs.rb:Shop::Shape::@@registry
 constructs.rb:Shop::Square -extends[resolved]-> constructs.rb:Shop::Shape
+constructs.rb:Shop::Square::area -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::area
 constructs.rb:Shop::helper_fn -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::parse
 constructs.rb:Shop::total -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Area::area
 constructs.rb:Shop::total -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Shape::area

@@ -1,5 +1,5 @@
 status: ok
-summary: 1 definitions with no static references (not exported, not entrypoints, not tests); verify before deleting: reflection and outside callers are invisible
+summary: 1 definitions with no use found in the indexed files (not exported, not entrypoints, not tests); 0 left out as not proven unused; callers outside the workspace and names built at run time are invisible
 index: epoch 2 · pending 0 files
 
 - function helper (pkg/unused.py:1) #c691ee

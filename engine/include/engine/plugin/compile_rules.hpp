@@ -23,37 +23,12 @@ struct CallbackRef {
     std::uint32_t slot = 0;
 };
 
-enum class DefinitionKind : std::uint8_t {
-    module,
-    namespace_,
-    class_,
-    struct_,
-    interface,
-    trait,
-    enum_,
-    enum_member,
-    function,
-    method,
-    field,
-    property,
-    constant,
-    variable,
-    type_alias,
-};
-
-/// Spelled as plugin.lua writes them, in `DefinitionKind` order.
-inline constexpr std::array<std::string_view, 15> definition_kind_names{
-    "module", "namespace", "class",       "struct",   "interface",
-    "trait",  "enum",      "enum_member", "function", "method",
-    "field",  "property",  "constant",    "variable", "type_alias"};
-
 enum class ResolverKind : std::uint8_t { relative, rooted, module, callback };
 
 inline constexpr std::array<std::string_view, 4> resolver_kind_names{"relative", "rooted", "module",
                                                                      "callback"};
 
-enum class LiteralKind : std::uint8_t { env_var, sql_table, topic, event, css_class };
-
+/// What a `@literal.<kind>` capture says a string names.
 inline constexpr std::array<std::string_view, 5> literal_kind_names{"env_var", "sql_table", "topic",
                                                                     "event", "css_class"};
 
@@ -83,18 +58,6 @@ inline constexpr std::array<std::string_view, 2> declaration_order_names{"type_n
 inline constexpr std::array<std::string_view, 7> unseen_names_names{
     "candidates", "workspace", "linker", "module", "es_module", "package", "namespace"};
 
-struct DefinitionRule {
-    std::string node;
-    std::string name_field; // "name" unless the plugin says otherwise
-    DefinitionKind kind{};
-};
-
-struct ScopeRules {
-    std::vector<std::string> scope_nodes;
-    std::vector<DefinitionRule> definitions;
-    std::vector<std::string> reference_nodes;
-};
-
 struct ImportResolver {
     ResolverKind kind{};
     std::string separator;               // module
@@ -104,17 +67,8 @@ struct ImportResolver {
 };
 
 struct ImportRules {
-    std::vector<std::string> calls;
-    std::vector<std::string> nodes;
     bool wildcard = false;
     std::vector<ImportResolver> resolvers;
-};
-
-struct TestMarkerRules {
-    std::vector<std::string> files;
-    std::vector<std::string> calls;
-    std::vector<std::string> function_prefixes;
-    std::vector<std::string> annotations;
 };
 
 struct EntrypointRules {
@@ -133,12 +87,6 @@ struct CompletionRules {
     std::vector<Snippet> snippets;
 };
 
-struct StringLiteralRule {
-    LiteralKind kind{};
-    std::vector<std::string> calls;
-    std::uint32_t argument = 1; // 1-based
-};
-
 struct KeywordToken {
     std::string token;
     std::optional<std::uint8_t> visibility; // index into visibility_names
@@ -149,6 +97,7 @@ struct KeywordToken {
 struct ReceiverTable {
     std::uint8_t member_access = 0;           // bit i: member_access_names[i]
     std::uint8_t constructions = 0;           // bit i: construction_names[i]
+    std::vector<std::string> constructors;    // names, or "@type"
     std::optional<std::uint8_t> declarations; // index into declaration_order_names
     bool implicit_self = false;
     bool directory_package = false;
@@ -158,6 +107,7 @@ struct ReceiverTable {
 
 struct ExtractionTable {
     std::string qualifier = ".";
+    std::string module_qualifier; // empty: `qualifier`
     std::string setter_suffix;
     std::vector<KeywordToken> keywords;
     std::vector<std::string> wrappers;
@@ -259,6 +209,8 @@ struct TypeRuleTables {
     std::vector<std::string> returns_receiver;
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
+    /// Calls whose block runs on a library's object (Kotlin `launch`).
+    std::vector<std::string> library_self;
     std::vector<std::string> implicit_parameters;
     std::string self_name;
     bool closed_classes = false;
@@ -271,18 +223,16 @@ struct TypeRuleTables {
     /// A class's methods read its fields and properties without `this`.
     bool bare_members = false;
     bool properties_apart = false;
+    bool doc_types = false;
     std::vector<TypeMutatingRule> mutating;
 };
 
 struct Rules {
     ExtractionTable extraction;
-    ScopeRules scopes;
     ImportRules imports;
     ReceiverTable receivers;
-    TestMarkerRules test_markers;
     EntrypointRules entrypoints;
     CompletionRules completion;
-    std::vector<StringLiteralRule> string_literals;
     /// Absent: the language has no Tier 3.
     std::optional<TypeRuleTables> types;
 };

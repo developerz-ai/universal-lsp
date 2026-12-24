@@ -194,7 +194,7 @@ TEST(PhpReceivers, ABareCallIsNeverAMethod) {
     EXPECT_EQ(found.find("calls[resolved]-> b.php"), std::string::npos)
         << "`count()` is PHP's, not `$this->count()`\n"
         << found;
-    EXPECT_NE(found.find("b.php:B::Bag::go -calls[resolved]-> a.php:A::open\n"), std::string::npos)
+    EXPECT_NE(found.find("b.php:B\\Bag::go -calls[resolved]-> a.php:A\\open\n"), std::string::npos)
         << found;
 }
 
@@ -263,6 +263,44 @@ TEST(CaptureVocabulary, TheFirstMemberOfANameIsTheDefinition) {
         }
     }
     EXPECT_EQ(fields, (Lines{"Circle::@radius line 2", "Square::@radius line 10"}));
+}
+
+// A definition that holds only up to a statement of the file: before it and beside others.
+TEST(CaptureVocabulary, ADefinitionUntilAStatementIsNoneAfterIt) {
+    const std::string declares =
+        R"((expression_statement (call_expression function: (identifier) @_f (#eq? @_f "declare")
+             arguments: (arguments (string (string_fragment) @name)))) @definition.constant.until
+           ((expression_statement (call_expression function: (identifier) @_f)) @definition.until
+             (#eq? @_f "stop")))";
+    const auto names = [&](const std::string& text) {
+        const auto f = facts_with("javascript", declares, text);
+        Lines out;
+        for (const auto name : f.defs.name) {
+            out.emplace_back(f.str(name));
+        }
+        return out;
+    };
+    EXPECT_EQ(names("declare('A');\ndeclare('B');\n"), (Lines{"A", "B"}));
+    EXPECT_EQ(names("declare('A');\nstop();\ndeclare('B');\nstop();\nconst C = 1;\n"),
+              (Lines{"A", "C"}));
+}
+
+// The names come before what says whether they are imports or definitions: `require` a
+// parameter is no loader, and what it loads by no string has no spec.
+TEST(CaptureVocabulary, NamesTakenFromAnObjectAreWhatItsValueSays) {
+    for (const std::string language : {"javascript", "typescript", "tsx"}) {
+        const auto f =
+            test::extract(language, "const { a, b: c } = require('./x'), { d } = load();\n"
+                                    "let [e] = pair;\nconst { p } = require(path);\n"
+                                    "function g(require) { const { h } = require('./y'); }\n"
+                                    "function i() { const { j } = require('./z'); }\n");
+        Lines defs;
+        for (const auto name : f.defs.name) {
+            defs.emplace_back(f.str(name));
+        }
+        EXPECT_EQ(defs, (Lines{"d", "e", "g", "i"})) << language;
+        EXPECT_EQ(imports(f), (Lines{"./x as a as c", "./z as j"})) << language;
+    }
 }
 
 TEST(CaptureVocabulary, ADeclaredGlobalIsSeenByEveryFile) {

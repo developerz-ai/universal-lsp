@@ -6,7 +6,6 @@
 #include "engine/core/error.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,9 +18,9 @@ namespace {
 /// rebuilds it rather than scanning them.
 constexpr analysis::index::Row max_name_delta = 8192;
 
-/// What `read(table, bytes)` makes of the search a cache saved for exactly
-/// this model's table; empty when there is none or it does not fit
-/// (checksummed, yet another table's: rebuilt).
+/// What `read(table, bytes)` makes of the search a cache saved for this model's
+/// table, or an earlier version of it; empty when there is none or it does not
+/// fit (checksummed, yet another table's: rebuilt).
 template <class Read>
 auto from_saved_search(const ReadModel& m,
                        Read&& read) -> std::optional<decltype(read(m.table, std::string_view{}))> {
@@ -76,7 +75,7 @@ IndexSnapshot::make(std::shared_ptr<const ReadModel> model, IndexStatus status,
                                    "languages it was extracted with");
     }
     auto snap = std::make_shared<IndexSnapshot>();
-    snap->status_ = status;
+    snap->status_ = std::move(status);
     auto body = std::make_shared<Body>();
     body->model = std::move(model);
     body->languages = std::move(languages);
@@ -90,8 +89,8 @@ IndexSnapshot::make(std::shared_ptr<const ReadModel> model, IndexStatus status,
             const std::scoped_lock lock(previous->body_->jvm_types_mutex);
             body->jvm_types = previous->body_->jvm_types;
         }
-        const std::scoped_lock lock(previous->body_->handles_mutex);
-        body->handles = previous->body_->handles;
+        body->earlier_search = previous->search_loaded() ? previous->body_->search->shared()
+                                                         : previous->body_->earlier_search;
     }
     snap->body_ = std::move(body);
     return snap;
@@ -100,13 +99,13 @@ IndexSnapshot::make(std::shared_ptr<const ReadModel> model, IndexStatus status,
 std::shared_ptr<const IndexSnapshot> IndexSnapshot::restatus(const IndexSnapshot& from,
                                                              IndexStatus status) {
     auto snap = std::make_shared<IndexSnapshot>();
-    snap->status_ = status;
+    snap->status_ = std::move(status);
     snap->body_ = from.body_;
     return snap;
 }
 
 analysis::index::RowRange IndexSnapshot::rows_of_file(std::uint32_t file) const {
-    return model().table.rows_of(model().records.at(file)->path);
+    return model().table.rows_of(model().records().at(file)->path);
 }
 
 const analysis::search::SymbolSearch& IndexSnapshot::search() const {
@@ -114,10 +113,14 @@ const analysis::search::SymbolSearch& IndexSnapshot::search() const {
     b.search_once.call([&b] {
         const ReadModel& m = *b.model;
         using analysis::search::SymbolSearch;
-        auto saved = from_saved_search(m, [](const auto& table, std::string_view bytes) {
-            return std::make_unique<SymbolSearch>(table, bytes);
-        });
-        b.search = saved ? std::move(*saved) : std::make_unique<SymbolSearch>(m.table);
+        if (b.earlier_search != nullptr) {
+            b.search = std::make_unique<SymbolSearch>(m.table, b.earlier_search);
+        } else {
+            auto saved = from_saved_search(m, [](const auto& table, std::string_view bytes) {
+                return std::make_unique<SymbolSearch>(table, bytes);
+            });
+            b.search = saved ? std::move(*saved) : std::make_unique<SymbolSearch>(m.table);
+        }
         b.search_ready.store(true, std::memory_order_release);
     });
     return *b.search;
@@ -129,13 +132,15 @@ std::shared_ptr<const IndexSnapshot::NameIndex> IndexSnapshot::names() const {
     return shared_index(b.names_mutex, b.names, static_cast<analysis::index::Row>(table.size()),
                         [&](analysis::index::Row rows) {
                             auto names = std::make_shared<NameIndex>();
-                            names->upto = rows;
-                            // The cache saved the names of exactly this table, sorted.
+                            // The cache saved the names of this table, or of one it continues.
                             if (auto saved = from_saved_search(
-                                    *b.model, analysis::search::SymbolSearch::saved_names)) {
-                                names->index = std::move(*saved);
+                                    *b.model, analysis::search::SymbolSearch::saved_names);
+                                saved && rows - saved->rows <= max_name_delta) {
+                                names->index = std::move(saved->names);
+                                names->upto = saved->rows;
                                 return names;
                             }
+                            names->upto = rows;
                             for (analysis::index::Row r = 0; r < rows; ++r) {
                                 if (table.live(r)) {
                                     names->index.add(r, table.name(r));
@@ -146,58 +151,10 @@ std::shared_ptr<const IndexSnapshot::NameIndex> IndexSnapshot::names() const {
                         });
 }
 
-std::shared_ptr<const IndexSnapshot::HandleIndex> IndexSnapshot::handles() const {
+const Handles& IndexSnapshot::handles() const {
     const Body& b = *body_;
-    const auto& table = b.model->table;
-    return shared_index(b.handles_mutex, b.handles, static_cast<analysis::index::Row>(table.size()),
-                        [&](analysis::index::Row rows) {
-                            auto handles = std::make_shared<HandleIndex>();
-                            handles->entries.reserve(table.live_count());
-                            for (analysis::index::Row r = 0; r < rows; ++r) {
-                                if (table.live(r)) {
-                                    handles->entries.emplace_back(table.key(r).hash().high, r);
-                                }
-                            }
-                            std::ranges::sort(handles->entries);
-                            handles->upto = rows;
-                            return handles;
-                        });
-}
-
-std::vector<analysis::index::Row> IndexSnapshot::with_handle(std::string_view hex) const {
-    constexpr std::size_t max_digits = 32;
-    constexpr std::size_t word_digits = 16;
-    const auto is_hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
-    if (hex.empty() || hex.size() > max_digits || !std::ranges::all_of(hex, is_hex)) {
-        return {};
-    }
-    const auto& table = model().table;
-    const auto matches = [&](analysis::index::Row r) {
-        return table.key(r).handle(static_cast<unsigned>(hex.size())).substr(1) == hex;
-    };
-    // The prefix as a range of the high word: its digits, then all zeros / all ones.
-    const std::size_t high_digits = std::min(hex.size(), word_digits);
-    std::uint64_t value = 0;
-    std::from_chars(hex.data(), hex.data() + high_digits, value, 16);
-    const auto spare = static_cast<unsigned>(4 * (word_digits - high_digits));
-    const std::uint64_t lo = value << spare;
-    const std::uint64_t hi = spare == 0 ? lo : lo | ((std::uint64_t{1} << spare) - 1);
-    const auto index = handles();
-    std::vector<analysis::index::Row> out;
-    for (auto it = std::ranges::lower_bound(index->entries, lo, {},
-                                            [](const auto& e) { return e.first; });
-         it != index->entries.end() && it->first <= hi; ++it) {
-        if (table.live(it->second) && (hex.size() <= word_digits || matches(it->second))) {
-            out.push_back(it->second);
-        }
-    }
-    const auto rows = static_cast<analysis::index::Row>(table.size());
-    for (auto r = index->upto; r < rows; ++r) {
-        if (table.live(r) && matches(r)) {
-            out.push_back(r);
-        }
-    }
-    return out;
+    b.handles_once.call([&b] { b.handles = Handles(b.model->table); });
+    return b.handles;
 }
 
 std::vector<analysis::index::Row> IndexSnapshot::exact(std::string_view name) const {
@@ -234,14 +191,12 @@ std::vector<analysis::index::Row> IndexSnapshot::exact_jvm_type(std::string_view
     const auto rows = static_cast<Row>(table.size());
     const auto key = [&](Row row) {
         const auto language = table.language(row);
-        const auto kind = table.kind[row];
-        using analysis::graph::NodeKind;
         if ((language != "java" && language != "kotlin") ||
-            (kind != NodeKind::class_ && kind != NodeKind::interface && kind != NodeKind::type)) {
+            !analysis::graph::names_type(table.kind[row])) {
             return std::string{};
         }
-        const auto& record = model.records[model.row_file[row]];
-        return qualified_jvm_type(record->extracted->surface(), model.row_def[row]);
+        const auto& record = model.records()[model.row_file(row)];
+        return qualified_jvm_type(record->extracted->surface(), model.row_def(row));
     };
     const auto index = shared_index(body_->jvm_types_mutex, body_->jvm_types, rows, [&](Row upto) {
         auto initial = std::make_shared<NameIndex>();

@@ -3,10 +3,15 @@
 #include "analysis/parse/children.hpp"
 #include "bindings.hpp"
 #include "collector_nodes.hpp"
+#include "cpp_declarators.hpp"
 #include "csharp_records.hpp"
 #include "def_attributes.hpp"
+#include "doc_comments.hpp"
+#include "engine/core/one_line.hpp"
 #include "interner.hpp"
 #include "keyword_owner.hpp"
+#include "rust_path_refs.hpp"
+#include "rust_tokens.hpp"
 
 #include <algorithm>
 #include <string>
@@ -56,9 +61,11 @@ RefContext class_ref_context(TSNode node) {
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
-      imports_(scratch), tests_(scratch), literals_(scratch), routes_(source), skips_(scratch),
-      other_self_(scratch), maybe_local_(scratch), hidden_(scratch), csharp_records_(scratch),
-      file_scopes_(scratch), global_scopes_(scratch) {}
+      imports_(scratch), import_parts_(scratch), part_names_(scratch), no_defs_(scratch),
+      tests_(scratch), literals_(scratch), routes_(source), skips_(scratch), other_self_(scratch),
+      maybe_local_(scratch), hidden_(scratch), hidden_reads_(scratch), parameter_reads_(scratch),
+      doc_attributes_(scratch), csharp_records_(scratch), file_scopes_(scratch),
+      global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
@@ -74,7 +81,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     bool targets = false;
     TSNode def{};
     TSNode ref{};
+    TSNode maybe_local{};
     TSNode statement{};
+    TSNode part{};
     bool reexport = false;
     bool project = false;
     bool wildcard = false;
@@ -87,6 +96,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     Role ref_role;
     Role test_role;
     Span doc;
+    TSNode attribute{};
     RawParam param{};
     for (const auto& c : match.captures) {
         const Role& role = roles[c.id];
@@ -96,13 +106,16 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             for (const auto& handler : match.captures) { // `show` may be a parameter
                 if (query.capture_name(handler.id) == "route.handler" &&
                     is_bare(handler.node, source_)) {
-                    maybe_local_.push_back(handler.node);
+                    maybe_local_.push_back({handler.node});
                 }
             }
             return;
         case RoleKind::name:
             name = c.node;
             name_at = query.strip_front(match.pattern, c.id, parse::node_text(name, source_));
+            break;
+        case RoleKind::name_declarator:
+            name = declared_name(c.node);
             break;
         case RoleKind::name_path:
             name_path = c.node;
@@ -127,13 +140,25 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             receiver = role.label.empty() ? c.node : receiver;
             break;
         case RoleKind::doc:
+            if (is_comment(c.node)) {
+                break; // doc_above finds it, by the same rule for every language
+            }
             doc = doc.empty() ? span_of(c.node)
                               : Span{std::min(doc.begin, ts_node_start_byte(c.node)),
                                      std::max(doc.end, ts_node_end_byte(c.node))};
             break;
+        case RoleKind::doc_attribute:
+            attribute = c.node;
+            break;
         case RoleKind::def:
             def = c.node;
             def_role = role;
+            break;
+        case RoleKind::def_skip:
+            no_defs_.insert(c.node.id);
+            break;
+        case RoleKind::def_until:
+            until_ = std::min(until_, ts_node_start_byte(c.node));
             break;
         case RoleKind::ref:
         case RoleKind::ref_class:
@@ -160,6 +185,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             statement = c.node;
             reexport = reexport || role.kind == RoleKind::import_reexport;
             break;
+        case RoleKind::import_part:
+            part = c.node;
+            break;
         case RoleKind::import_project:
             statement = c.node;
             project = true;
@@ -177,7 +205,24 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             other_self_.push_back(span_of(c.node));
             break;
         case RoleKind::ref_local:
-            maybe_local_.push_back(c.node);
+            maybe_local = c.node;
+            break;
+        case RoleKind::ref_path:
+            rust_path_refs(c.node, source_, [&](RefContext context, TSNode used) {
+                refs_.push_back({.context = context, .name = used});
+            });
+            break;
+        case RoleKind::ref_tokens:
+            rust_token_refs(c.node, source_, [&](const RustTokenRef& r) {
+                refs_.push_back({.context = r.context,
+                                 .name = r.name,
+                                 .owner = r.owner,
+                                 .also = r.also,
+                                 .guarded = r.guarded});
+                if (r.maybe_local) {
+                    maybe_local_.push_back({r.name});
+                }
+            });
             break;
         case RoleKind::test:
         case RoleKind::test_suite:
@@ -201,13 +246,32 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             break;
         }
     }
+    if (!ts_node_is_null(attribute)) {
+        Span& known = doc_attributes_[span_key(attribute)];
+        known = known.empty() ? doc : known; // `@doc` matches as one and as any attribute
+    }
+    const bool bare_read = !ts_node_is_null(maybe_local) && !ts_node_is_null(ref) &&
+                           ref_role.context == RefContext::read;
+    if (!ts_node_is_null(maybe_local)) {
+        maybe_local_.push_back({maybe_local, bare_read});
+    }
     if (!ts_node_is_null(param.name) && !zero_width(param.name)) {
         params_.push_back(param);
+    }
+    // `int a::B::run() {}`: the grammar of C++ nests a path to the right. Its last name is
+    // the definition's, and all before it the qualifier.
+    std::uint32_t qualifier_end = 0;
+    while (!ts_node_is_null(def) && !ts_node_is_null(qualifier) &&
+           type_of(name) == "qualified_identifier") {
+        const TSNode scope = field_of(name, Field::scope);
+        qualifier_end = ts_node_is_null(scope) ? qualifier_end : ts_node_end_byte(scope);
+        name = field_of(name, Field::name);
     }
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.
     if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
+        def = function_of(def);
         if (const auto parameter = csharp_records_.classify(def, name, source_);
             parameter != RecordParameter::elsewhere) {
             defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
@@ -216,8 +280,10 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                              def_role.label == ".setter", name_arguments, qualifier_at});
             defs_.back().handed = parameter == RecordParameter::handed;
             defs_.back().positional = parameter != RecordParameter::none;
+            defs_.back().until = def_role.label == ".until";
             defs_.back().extension = extension;
             defs_.back().receiver = receiver;
+            defs_.back().qualifier_end = qualifier_end;
         }
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
@@ -235,11 +301,22 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
                          qualifier_more, ref_role.label == ".unnamed",
                          ref_role.label.starts_with(".singleton"), ref_role.label == ".also",
-                         ref_role.label.ends_with(".guarded")});
+                         ref_role.label.ends_with(".guarded"), bare_read});
     }
     if (!ts_node_is_null(test)) {
         tests_.push_back({test_role.kind == RoleKind::test_suite ? TestKind::suite : TestKind::test,
                           test, name});
+    }
+    if (!ts_node_is_null(part) && !ts_node_is_null(statement)) {
+        import_parts_.insert_or_assign(part.id, statement);
+    } else if (!ts_node_is_null(part)) {
+        for (const auto& c : match.captures) {
+            if (roles[c.id].kind == RoleKind::import_name) {
+                part_names_.push_back(
+                    {part.id, c.node,
+                     query.strip_front(match.pattern, c.id, parse::node_text(c.node, source_))});
+            }
+        }
     }
     if (!ts_node_is_null(statement)) {
         imports_.push_back(
@@ -249,13 +326,27 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                 const auto at =
                     query.strip_front(match.pattern, c.id, parse::node_text(c.node, source_));
                 imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false, at});
-                refs_.push_back({RefContext::import, c.node, {}, {}});
+                if (!exports_own(statement)) { // there it is a read, or a name for others
+                    refs_.push_back({RefContext::import, c.node, {}, {}});
+                }
             }
         }
     }
 }
 
-FileFacts Collector::finalize(std::string language, const ReceiverRules& receivers) && {
+void Collector::join_import_parts() {
+    for (const auto& n : part_names_) {
+        if (const auto of = import_parts_.find(n.part); of != import_parts_.end()) {
+            imports_.push_back({of->second, TSNode{}, n.name, TSNode{}, false, false, n.name_at});
+            refs_.push_back({RefContext::import, n.name, {}, {}});
+        }
+    }
+    part_names_.clear();
+    import_parts_.clear();
+}
+
+FileFacts Collector::finalize(std::string language, const ReceiverRules& receivers,
+                              std::span<const parse::MacroSpan> macros) && {
     FileFacts f;
     f.language = std::move(language);
     Interner intern(f.strings, scratch_);
@@ -272,9 +363,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     }
 
     Rows rows(scratch_);
+    rows.macros = macros;
     find_routes();
     f.partial = routes_partial_; // a bound cut the file's routes
-    keep_defs(rows);
+    keep_defs(rows, f.language == "c" || f.language == "cpp");
     add_defs(f, intern, rows);
     if (std::ranges::all_of(f.defs.block, [](Span s) { return s.empty(); })) {
         f.defs.block.clear(); // absent: no item is in a block
@@ -293,6 +385,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     limit_bindings(f, rows.def_nodes, rows.ref_nodes,
                    bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes,
                                  rows.receivers_at, intern));
+    own_attributes(f, intern, rows);
     drop_local_writes(f, rows);
     add_imports(f, intern);
 
@@ -316,9 +409,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             }
         }
         f.tests.kind.push_back(t.kind);
-        f.tests.name.push_back(ts_node_is_null(t.name)
-                                   ? StrRef{}
-                                   : intern(unquote(parse::node_text(t.name, source_))));
+        f.tests.name.push_back(
+            ts_node_is_null(t.name)
+                ? StrRef{}
+                : intern(core::one_line(std::string(unquote(parse::node_text(t.name, source_))))));
         f.tests.range.push_back(range_of(t.node));
         f.tests.def.push_back(def);
     }

@@ -4,7 +4,7 @@ source_file 1:1-83:1
     class_body 7:17-11:2
       function_declaration 10:5-10:23
   class_declaration 13:1-20:2
-    bind rgb @13:22
+    bind rgb @13:22 <- 17:26
     enum_class_body 13:32-20:2
       enum_entry 14:5-14:11
       enum_entry 15:5-15:13

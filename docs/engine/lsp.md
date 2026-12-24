@@ -21,8 +21,9 @@ Without a backend the server is lifecycle plus text sync (the fuzz target uses t
 
 `Content-Length` framing over stdio (`transport/framing`). `initialize` negotiates
 `positionEncoding` (utf-8, then utf-32, else utf-16), captures `workspaceFolders`
-(or the deprecated `rootUri`) and answers the capabilities below. `shutdown` then
-`exit` is exit code 0; `exit` without `shutdown` is 1. `$/cancelRequest` fires the
+(or the deprecated `rootUri`) and answers the capabilities below, before the folders are
+open: opening one reads the disk, so a worker does it. `shutdown` then
+`exit` is exit code 0; `exit` without `shutdown` is 1, through the daemon too. `$/cancelRequest` fires the
 request's stop token: a running handler stops at its next check and answers
 `RequestCancelled` (-32800); a queued one never starts.
 
@@ -53,9 +54,37 @@ through its watcher; editors and agents that write files see changes without any
 `didChange` ([filesystem-changes.md](filesystem-changes.md)).
 `workspace/didChangeWatchedFiles` is a hint that asks each index to integrate now.
 
+### What a request waits for
+
+A document's messages run in the order they came, so a request always has the text of the
+document it names. One that reads others too (every method that gives places or names of
+other files: rename, references, the hierarchies, completion, hover) starts once each
+`didOpen`, `didChange`, `didSave` and `didClose` sent before it, of any document, is done.
+It waits in the session, on no worker. Which methods those are is one table,
+`engine/src/lsp/method_reads.hpp`; a method without a row in it does not register.
+
+So an edit of one document that is itself behind a slow request of that document holds up
+the requests that read others, and an edit sent after a request may be in its answer.
+`rename` says of which text its edits are: with the client's
+`workspace.workspaceEdit.documentChanges`, it answers `documentChanges`, each with the
+document's version (`null`: the file on disk), else `changes`. When a document changed
+while the answer was worked out, so that its edits are not of one text, it answers
+`ContentModified` (-32801) and nothing is to be changed.
+
 ## Workspace folders
 
-Every folder is a workspace leased from the connection's session
+A change of the folders — those `initialize` names, then each
+`workspace/didChangeWorkspaceFolders` — runs on a worker, one at a time and in order.
+Every message handled on a worker that the client sent after it waits until it is done, in
+the session and on no worker (`rpc::Dispatcher::run_ahead`); `shutdown` and `exit` wait for
+nothing. A malformed folder URI is refused at once, with the whole change; a folder that
+does not open (no such directory, an `ulsp.toml` that is wrong or cannot be read) is that
+folder's `problem` in `ulsp/status`, and the others open. So is one whose workspace does
+not load (an `ulsp.lock` that is wrong). Each request tries again, one load at a time, and
+the first one after the fix starts what the first load would have been.
+
+Every folder is a workspace leased from the process's registry until it is removed and no
+request uses it any more
 ([ADR 0015](../architecture/decisions/0015-lazy-workspaces-and-cross-process-sharing.md)):
 the same `session::WorkspaceHost` an agent's MCP session on that root uses, so an
 editor and an agent share one index per process. Adding a folder starts its load,
@@ -65,54 +94,93 @@ open documents and what is integrated so far, and `ulsp/status` says `loading`. 
 workspace unloaded later (unused for an hour, or over the memory budget) reads `evicted`
 there, and the next request waits for its reload
 ([daemon.md](daemon.md#idle-offload)).
-`workspace/didChangeWorkspaceFolders` adds and removes folders.
+`workspace/didChangeWorkspaceFolders` adds and removes folders. The workspace of a removed
+one that no other client uses is unloaded after the grace period.
 
 ## Methods
 
-| Wave | Method                                                      | Answer                                                                                                                        |
-| ---- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| L2   | `textDocument/documentSymbol`                               | definitions, nested by parent (flat `SymbolInformation` when the client lacks hierarchical support)                           |
-| L2   | `textDocument/foldingRange`                                 | multi-line definitions and blocks, comment runs (`comment`), import runs (`imports`)                                          |
-| L2   | `textDocument/selectionRange`                               | named syntax nodes from the cursor out to the file                                                                            |
-| L2   | `textDocument/semanticTokens/full`, `/full/delta`, `/range` | from the plugin's `highlights.scm`; standard token types; never overlapping, split per line                                   |
-| L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, plus certain Tier 3 type errors, published 150 ms after a document's last change, for that version     |
-| L3   | `definition`, `declaration`                                 | proven index edges first, then a same-name definition visible in the file, then same-name definitions anywhere (uncertain)    |
-| L3   | `typeDefinition`                                            | the type a lexical binding names (`x: Foo`, `new Foo()`); null when the type is not known                                     |
-| L3   | `implementation`                                            | `implements` / `extends` / `overrides` edges into the symbol                                                                  |
-| L3   | `references`                                                | the index's reference sites (with open buffers re-read), `includeDeclaration` honoured                                        |
-| L3   | `documentHighlight`                                         | same-name occurrences in the document; definitions and writes `Write`, uses `Read`                                            |
-| L3   | `prepareRename`, `rename`                                   | refuses (`RequestFailed`, sites listed) unless every site is proven; see below                                                |
-| L3   | `workspace/symbol`                                          | the index's ranked search (trigram, BM25, prefix) across every folder                                                         |
-| L3   | `callHierarchy/*`, `typeHierarchy/*`                        | `calls` / `instantiates` and `extends` / `implements` edges; items carry `data` to re-find them in a newer snapshot           |
-| L4   | `hover`                                                     | the definition's signature and doc comment; a type only when a Tier 3 rule knows it — never a guess                           |
-| L4   | `signatureHelp`                                             | the callee's signature span, parameters split at top-level commas, active parameter by comma count                            |
-| L4   | `completion`                                                | file definitions, bindings, imported names, workspace symbols by prefix, plugin keywords and snippets (grammar keywords else) |
-| L5   | `documentLink`                                              | each import whose target file the index resolved                                                                              |
-| L5   | `codeLens`                                                  | `N references` on functions, methods, classes, interfaces and types                                                           |
+| Wave | Method                                                      | Answer                                                                                                                                                                                                                                                                                         |
+| ---- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L2   | `textDocument/documentSymbol`                               | definitions, nested by parent (flat `SymbolInformation` when the client lacks hierarchical support)                                                                                                                                                                                            |
+| L2   | `textDocument/foldingRange`                                 | multi-line definitions and blocks, comment runs (`comment`), import runs (`imports`)                                                                                                                                                                                                           |
+| L2   | `textDocument/selectionRange`                               | named syntax nodes from the cursor out to the file                                                                                                                                                                                                                                             |
+| L2   | `textDocument/semanticTokens/full`, `/full/delta`, `/range` | from the plugin's `highlights.scm`; standard token types; never overlapping, split per line                                                                                                                                                                                                    |
+| L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, plus certain Tier 3 type errors, published 150 ms after a document's last change, for that version                                                                                                                                                                      |
+| L3   | `definition`, `declaration`                                 | a local or a parameter from the document alone (below); else proven index edges, then a same-name definition visible in the file, then same-name definitions anywhere (uncertain)                                                                                                              |
+| L3   | `typeDefinition`                                            | the type a lexical binding names (`x: Foo`, `new Foo()`); null when the type is not known                                                                                                                                                                                                      |
+| L3   | `implementation`                                            | `implements` / `extends` / `overrides` edges into the symbol                                                                                                                                                                                                                                   |
+| L3   | `references`                                                | every use of a local or a parameter; else the index's reference sites (with open buffers re-read), each place once; `includeDeclaration` honoured                                                                                                                                              |
+| L3   | `documentHighlight`                                         | the uses of a local; else the name's occurrences in the document that mean no local; definitions and writes `Write`, uses `Read`                                                                                                                                                               |
+| L3   | `prepareRename`, `rename`                                   | refuses (`RequestFailed`, sites listed) unless every site is proven; see below                                                                                                                                                                                                                 |
+| L3   | `workspace/symbol`                                          | the index's ranked search (trigram, BM25, prefix) across every folder                                                                                                                                                                                                                          |
+| L3   | `callHierarchy/*`, `typeHierarchy/*`                        | `calls` / `instantiates` and `extends` / `implements` edges; items carry `data` to re-find them in a newer snapshot                                                                                                                                                                            |
+| L4   | `hover`                                                     | the definition's signature and doc comment, or the line that declares a local; a type only when a Tier 3 rule knows it — never a guess                                                                                                                                                         |
+| L4   | `signatureHelp`                                             | the callee's signature span, parameters split at top-level commas, active parameter by comma count                                                                                                                                                                                             |
+| L4   | `completion`                                                | behind a member operator the receiver's members, or nothing (below); in an import the modules the workspace knows; nothing in a string or a comment; else locals in scope, file definitions, imported names, workspace symbols by prefix, plugin keywords and snippets (grammar keywords else) |
+| L5   | `documentLink`                                              | each import whose target file the index resolved                                                                                                                                                                                                                                               |
+| L5   | `codeLens`                                                  | `N references` on functions, methods, classes, interfaces and types                                                                                                                                                                                                                            |
 
 A C or C++ function declared in a header and defined once is one symbol
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
 `definition` gives both places, `references`, `callHierarchy` and `codeLens` answer
 the same from either, and `rename` edits both.
 
+**Locals and parameters** are answered by the language's `locals` query
+([authoring.md](../plugins/authoring.md#locals-captures)) over the open buffer, the
+same way in every language: `definition`, `references`, `documentHighlight`,
+`prepareRename`, `rename` and completion of names in scope. Their rename is checked on
+its own result: the edits are made on a copy, read again, and every name in the
+document must still mean what it meant. A new name that is taken there, that a closure
+reads, or that is a keyword is refused, naming the lines; so is a local whose name
+may mean something else at a place (`sizes{total: 1}` in Go), one that is a member too
+(`constructor(private store: Store)`), and a name of the whole file. A parameter that
+callers name (`total(items=1)`) is renamed in the calls proven to be of its function,
+and refused when one is not.
+
+**A name that says two things.** `path` of `const { path } = route` binds a variable and
+reads a property. `definition` goes to the property when the type of `route` is known (from
+its declaration or its annotation), to the variable otherwise; `references` and `rename`
+are the variable's. A key alone (`path` of `{ path: where }`) is never a variable. Swift's
+`if let title {` goes to the `title` it unwraps, Rust's `Point { x }` to the field. A JSX
+tag in lower case is an entry of `IntrinsicElements`: `definition` goes there from the
+opening and the closing tag, or nowhere when the workspace has none, never to the tag, and a
+rename of that entry is refused while tags spell it. Two things are not read: a type
+that only the context gives (the parameter of a callback), and names more than one
+pattern deep in an assignment (`({ a: { b } } = all)`), which count as declared there.
+
+**Completion behind `.`, `->`, `::`, `?.`, `&.`** offers the members of the receiver's
+type: what Tier 3 infers, what a declaration spells, the class around `self` or `this`,
+or the type, module or package the receiver names. The statement is half typed, so it
+is read with a name put at the cursor. The type's own members come first, then those of
+each base; the detail has the signature and the type that declares it. Private ones
+only inside the class, and never what makes an instance (`constructor`). When the receiver's type is not known the list is empty: no
+keywords, no guesses.
+
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
-or a site whose text is no longer the old name makes it refuse with the sites
-listed and nothing changed. The MCP `rename` tool shares the same reference sites
-(`engine/index/reference_sites`) and adds `include_candidates`; the LSP has no such
-switch.
+a site whose text is no longer the old name, or a use of the name no edge explains
+([mcp.md](mcp.md#what-a-zero-says), open buffers read instead of the disk) makes it
+refuse with the sites listed and nothing changed. The MCP `rename` tool shares both
+(`engine/index/reference_sites`, `engine/index/name_uses`) and adds `allow_heuristic` and
+`keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
+of its constructors, is the same in both, and so is what makes several definitions one
+symbol: those in one scope are renamed together, one that another file may add refuses
+([mcp.md](mcp.md#writes-that-cannot-be-proven)).
 
 ### Extensions
 
 The same engine calls as the MCP tools ([mcp.md](mcp.md)), for agents that speak
 LSP only. Listed under `capabilities.experimental.ulsp.methods`.
 
-| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                             |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed, epoch, problem?}]}`                                                                                                                                                   |
-| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, truncated, uncertain}`                                                                                                              |
-| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                            |
-| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch, files, symbols, pending}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace |
+| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch` |
+| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, notIndexed, total, truncated, deeper, uncertain}`                                                                                       |
+| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                |
+| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace |
+
+A field marked `?` in a result is left out when there is nothing to say: a folder that has no
+index yet has no `epoch`, `files` or `symbols`. `timeoutMs` is for all the folders together.
 
 `ulsp/impact` lines are 0-based and encoding-free (no columns). A request that
 needs an index while none is ready answers `ContentModified` with the fix.
@@ -121,15 +189,16 @@ needs an index while none is ready answers `ContentModified` with the fix.
 
 A language claims only what its tier answers ([ADR 0005](../architecture/decisions/0005-language-tiers-deep-and-breadth.md),
 spec §6.1). The table is published under `capabilities.experimental.ulsp.languages`;
-a method on a document whose language is below its tier answers `null`.
+a method on a document whose language cannot answer it answers `null`. The tier is the one
+`ulsp status` and [languages.md](../plugins/languages.md) give (`indexer::declared_tier`).
 
-| Tier        | Methods                                                                                          | A language is at it when (`engine/src/lsp/service.cpp`, `Service::tier`)   |
-| ----------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `syntax`    | documentSymbol, foldingRange, selectionRange, semanticTokens, diagnostics, completion, inlayHint | its grammar has no tags query                                              |
-| `structure` | all of `syntax`, plus every L3, L4 and L5 method above                                           | its grammar has a tags query                                               |
-| `semantics` | `structure` plus typed hover, inlay hints and type diagnostics                                   | its plugin has `types` rules: lua, python, typescript, tsx (as of 2026-12) |
+| Tier        | Methods                                                                                                                                            | A language is at it when          |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `syntax`    | documentSymbol, foldingRange, selectionRange, semanticTokens, syntax diagnostics, completion; the L3, L4 and L5 methods above by name (candidates) | it has a grammar and a tags query |
+| `structure` | all of these, by lexical scope and import                                                                                                          | its plugin has a `locals` query   |
+| `semantics` | `structure` plus typed hover, inlay hints, and arity and unknown-member diagnostics                                                                | its plugin has `types` rules      |
 
-`inlayHint` and type diagnostics answer only where Tier 3 rules know a type
+`inlayHint`, arity and unknown-member diagnostics answer only where Tier 3 rules know a type
 (`engine/src/lsp/types.cpp`, `engine/src/lsp/diagnostics.cpp`). Not served:
 `codeAction`, `formatting` (not advertised).
 

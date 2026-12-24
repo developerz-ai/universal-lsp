@@ -6,5 +6,8 @@
 #                   spawned it; this target is the same entry under the
 #                   product's name, for service managers that start it directly.
 add_executable(universal-lsp main.cpp)
+if(WIN32)
+    target_sources(universal-lsp PRIVATE "${PROJECT_SOURCE_DIR}/cmake/Utf8.manifest")
+endif()
 target_link_libraries(universal-lsp PRIVATE ulsp::daemon ulsp_warnings ulsp_sanitizers)
 set_target_properties(universal-lsp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")

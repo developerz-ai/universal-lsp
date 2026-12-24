@@ -4,8 +4,16 @@
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 
+#include <algorithm>
+#include <exception>
+#include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace ulsp::lsp {
 namespace {
@@ -48,6 +56,7 @@ public:
         detail::register_rename(service_, dispatcher);
         detail::register_hierarchy(service_, dispatcher);
         detail::register_assist(service_, dispatcher);
+        detail::register_completion(service_, dispatcher);
         detail::register_links(service_, dispatcher);
         detail::register_types(service_, dispatcher);
         detail::register_extensions(service_, dispatcher);
@@ -65,14 +74,14 @@ public:
             detail::advertise_rename(out, capabilities);
             detail::advertise_hierarchy(out, capabilities);
             detail::advertise_assist(out, capabilities);
+            detail::advertise_completion(out, capabilities);
             detail::advertise_links(out, capabilities);
             detail::advertise_types(out, capabilities);
         }
         detail::advertise_extensions(out, capabilities);
     }
 
-    void initialized(std::span<const WorkspaceFolder> folders,
-                     const rpc::JsonValue& capabilities) override {
+    void initialized(const rpc::JsonValue& capabilities) override {
         detail::ClientFeatures& client = service_.client();
         const rpc::JsonValue document =
             capabilities.is_object() ? capabilities.field("textDocument") : rpc::JsonValue{};
@@ -81,9 +90,8 @@ public:
             !document.is_object() ||
             flag(document, {"documentSymbol", "hierarchicalDocumentSymbolSupport"});
         client.markdown = markdown_hover(document);
-        for (const WorkspaceFolder& folder : folders) {
-            service_.folders().add(folder);
-        }
+        client.document_changes =
+            flag(capabilities, {"workspace", "workspaceEdit", "documentChanges"});
     }
 
     void folders_changed(std::span<const WorkspaceFolder> added,
@@ -129,6 +137,8 @@ public:
             rpc::MutVal params = out.object();
             out.set(params, "uri", out.string(uri));
             out.set(params, "diagnostics", out.array());
+            const std::scoped_lock lock(sending_);
+            closed_meanwhile_.emplace(uri);
             service_.server().notify("textDocument/publishDiagnostics", out, params);
         }
     }
@@ -180,28 +190,66 @@ private:
         }
     }
 
+    /// On the publisher's thread, one document at a time.
     void publish(const detail::DocView& view, const std::stop_token& stop) {
-        if (service_.documents().find(view.uri()) == nullptr) {
-            return; // closed while it waited: its diagnostics were cleared
+        {
+            const std::scoped_lock lock(sending_);
+            closed_meanwhile_.clear();
         }
+        if (service_.documents().find(view.uri()).get() != &view) {
+            return; // closed while it waited, or changed: that version comes in its turn
+        }
+        std::vector<detail::IndexDiagnostic> extra;
+        const auto add = [&extra](std::vector<detail::IndexDiagnostic> found) {
+            std::ranges::move(found, std::back_inserter(extra));
+        };
+        step(view, stop, [&] { add(layers(view, stop)); });
+        step(view, stop, [&] { add(detail::type_diagnostics(view, stop)); });
+        step(view, stop, [&] {
+            rpc::MutDoc out;
+            const rpc::MutVal params =
+                detail::diagnostics_params(out, view, service_.encoding(), extra);
+            const std::scoped_lock lock(sending_);
+            if (!stop.stop_requested() && !closed_meanwhile_.contains(view.uri())) {
+                service_.server().notify("textDocument/publishDiagnostics", out, params);
+            }
+        });
+    }
+
+    /// One step of a publish. A step that fails is logged and costs what it was to find:
+    /// what the others found is published, and so is every document after this one.
+    template <class F>
+    void step(const detail::DocView& view, const std::stop_token& stop, F&& work) const {
+        try {
+            std::forward<F>(work)();
+        } catch (const std::exception& e) {
+            core::Logger* log = service_.options().workspaces->registry().options().host.log;
+            if (log != nullptr && !stop.stop_requested()) {
+                log->log(core::LogLevel::error, "diagnostics of " + view.uri() + ": " + e.what(),
+                         {}, core::where_made(e));
+            }
+        }
+    }
+
+    std::vector<detail::IndexDiagnostic> layers(const detail::DocView& view,
+                                                const std::stop_token& stop) {
         if (service_.options().on_request) {
             service_.options().on_request("textDocument/publishDiagnostics", stop);
         }
-        std::vector<detail::IndexDiagnostic> extra;
         if (const auto& path = view.path()) {
             if (const auto hit = service_.folders().locate(*path)) {
                 if (const auto snap = hit->folder->snapshot_unasked(stop)) {
-                    extra =
-                        detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative);
+                    return detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative);
                 }
             }
         }
-        rpc::MutDoc out;
-        rpc::MutVal params = detail::diagnostics_params(out, view, service_.encoding(), extra);
-        service_.server().notify("textDocument/publishDiagnostics", out, params);
+        return {};
     }
 
     detail::Service service_;
+    /// Held to send a document's diagnostics: none follow the empty list its close sent.
+    std::mutex sending_;
+    std::set<std::string, std::less<>> closed_meanwhile_;     // since the publish under way began
     std::unique_ptr<detail::DiagnosticsPublisher> publisher_; // last: stopped first
 };
 

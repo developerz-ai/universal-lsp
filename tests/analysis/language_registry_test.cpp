@@ -105,6 +105,22 @@ TEST(LanguageRegistry, DroppedQueriesRecompileAndHeldOnesStayValid) {
     EXPECT_TRUE(python->queries_compiled());
 }
 
+// Which scope a name is in costs a tenth of what an extraction compiles; an answer that
+// extracts nothing pays for that alone, and an extraction afterwards for the rest.
+TEST(LanguageRegistry, ScopesAreCompiledWithoutTheExtraction) {
+    const LanguageRegistry registry({LanguageRegistry::builtin().find("typescript")->spec()});
+    const auto* typescript = registry.find("typescript");
+    ASSERT_NE(typescript, nullptr);
+    const auto scopes = typescript->scope_queries();
+    ASSERT_NE(scopes, nullptr);
+    EXPECT_TRUE(scopes->locals.has_value());
+    EXPECT_TRUE(scopes->injections.has_value());
+    EXPECT_FALSE(typescript->queries_compiled());
+    EXPECT_EQ(typescript->queries().scope_query(), &*scopes->locals) << "compiled twice";
+    registry.drop_queries();
+    EXPECT_NE(typescript->scope_queries(), scopes);
+}
+
 TEST(LanguageRegistry, DetectsByExtensionAndFileName) {
     EXPECT_EQ(detected("src/a.ts"), "typescript");
     EXPECT_EQ(detected("src/A.TSX"), "tsx");
@@ -170,7 +186,14 @@ TEST(LanguageRegistry, BrokenRuleQueryIsAConfigErrorNamingTheLanguage) {
 TEST(LanguageRegistry, UnknownDefinitionKindIsAConfigError) {
     const auto registry =
         python_with_facts("(function_definition name: (identifier) @name) @definition.gizmo");
-    EXPECT_THROW((void)registry.find("python")->queries(), ulsp::core::ConfigError);
+    try {
+        (void)registry.find("python")->queries();
+        FAIL() << "expected ConfigError";
+    } catch (const ulsp::core::ConfigError& e) {
+        const std::string what = e.what();
+        EXPECT_NE(what.find("unknown kind @definition.gizmo"), std::string::npos) << what;
+        EXPECT_NE(what.find("module, class, struct, interface, enum"), std::string::npos) << what;
+    }
 }
 
 TEST(LanguageRegistry, UnknownLiteralKindIsAConfigError) {

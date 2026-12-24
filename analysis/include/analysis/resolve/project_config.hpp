@@ -12,12 +12,15 @@
 
 #include "engine/core/error.hpp"
 
+#include <cstddef>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+struct yyjson_val;
 
 namespace ulsp::analysis::resolve {
 
@@ -48,9 +51,11 @@ struct Psr4 {
     std::string dir;
 };
 
-struct CompileEntry {
-    std::string file;
-    std::vector<std::string> include_dirs;
+/// One compile_commands.json: file -> its include directories, in its command's
+/// order, and every entry's, each once.
+struct CompileDb {
+    std::map<std::string, std::vector<std::string>, std::less<>> by_file;
+    std::vector<std::string> all;
 };
 
 class ProjectConfig {
@@ -77,20 +82,26 @@ public:
     /// nearest above `file`, longest prefix first; empty when there is none.
     const std::vector<Psr4>& psr4_for(std::string_view file) const;
     /// Include directories for `file`: its own compile entry, else every
-    /// entry's (a header has no entry of its own).
-    std::vector<std::string> include_dirs_for(std::string_view file) const;
+    /// entry's (a header has no entry of its own). The first `max_include_dirs`:
+    /// every one is tried for every include that names no file otherwise.
+    const std::vector<std::string>& include_dirs_for(std::string_view file) const;
+
+    static constexpr std::size_t max_include_dirs = 1024;
 
 private:
     std::string relativize(std::string_view dir, std::string_view path) const;
     /// `path` (relative to `dir`, or absolute) as a workspace-relative
     /// directory; nullopt outside the workspace, "" for its root.
     std::optional<std::string> workspace_dir(std::string_view dir, std::string_view path) const;
+    CompileDb read_compile_db(std::string_view dir, yyjson_val* root) const;
+    void merge_include_dirs();
 
     std::string root_;
     std::map<std::string, TsConfig, std::less<>> tsconfigs_;
     std::map<std::string, PackageJson, std::less<>> packages_;
     std::map<std::string, std::string, std::less<>> go_modules_;
-    std::map<std::string, std::vector<CompileEntry>, std::less<>> compile_dbs_;
+    std::map<std::string, CompileDb, std::less<>> compile_dbs_;
+    std::vector<std::string> all_include_dirs_; // of every compile_dbs_, each once
     std::map<std::string, std::vector<Psr4>, std::less<>> composer_;
 };
 

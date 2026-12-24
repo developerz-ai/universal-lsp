@@ -1,0 +1,30 @@
+defmodule Shop.Cart do
+  @limit 3
+
+  def total(‹y›cart), do: ‹y›cart.total
+
+  def sum(‹p›items, %{total: ‹q›start} = ‹o›options, ‹z›scale \\ 1) when is_list(‹p›items) do
+    ‹t›total = ‹q›start + ‹o›options.total
+    ‹s›total = Enum.reduce(‹p›items, ‹t›total, fn ‹i›item, ‹a›acc -> ‹i›item.total + ‹a›acc end)
+    {:ok, ‹r›found} = lookup(‹s›total)
+    [‹h›head | ‹l›tail] = ‹p›items
+
+    for ‹k›key <- ‹l›tail, ‹k›key != ‹h›head do
+      IO.puts("#{‹k›key} #{‹r›found}", ‹z›scale)
+    end
+
+    case ‹r›found do
+      {:paid, ‹c›amount} when ‹c›amount > 0 -> ‹c›amount
+      ^‹r›found -> total(‹s›total)
+      ‹d›other -> ‹d›other
+    end
+
+    with {:ok, ‹w›value} <- lookup(‹s›total),
+         ‹x›next = ‹w›value + 1 do
+      ‹x›next
+    end
+
+    ‹f›add = fn ‹n›n -> ‹n›n + ‹s›total end
+    ‹f›add.(1)
+  end
+end

@@ -7,6 +7,7 @@
 #define ULSP_ENGINE_INDEX_EXPLORE_RANK_HPP
 
 #include "engine/index/queries.hpp"
+#include "engine/index/twin_files.hpp"
 
 #include <cstdint>
 #include <string>
@@ -19,7 +20,7 @@ struct QueryTerm {
     enum class Kind : std::uint8_t {
         handle,    // #a1b2c3
         path,      // src/a.ts (contains '/', or a known file)
-        qualified, // A.b, A::b
+        qualified, // A.b, A::b, src/a.ts:b
         name,      // an identifier
     };
 
@@ -35,8 +36,12 @@ std::vector<QueryTerm> query_terms(std::string_view query);
 struct RankedSymbol {
     Row row = 0;
     double score = 0;
-    /// A query term named it exactly (or by handle): it gets a blast-radius line.
+    /// What the query is about: a term named it (or its handle), or it is one of the
+    /// best answers to a question that names nothing. It gets a blast-radius line.
     bool named = false;
+    /// A heading, a snippet of a document or a config key (analysis::index::beside_code):
+    /// shown after the code that answers.
+    bool beside = false;
 };
 
 struct ExploreRanking {
@@ -44,6 +49,16 @@ struct ExploreRanking {
     std::vector<QueryTerm> terms;
     /// Terms that matched nothing exactly (`search` may still have hits).
     std::vector<std::string> unmatched;
+    /// The query asks in words: `pool` in it is what it is about, not a name.
+    bool question = false;
+    /// Words asked for that nothing here is called or says (SymbolSearch::unknown).
+    std::vector<std::string> unknown;
+    /// False: no term is known here, nor close to a name. `symbols` are then guesses,
+    /// which is no answer.
+    bool found = true;
+    /// Of a question: files that say again what another one here says. None of their
+    /// symbols is in `symbols`, unless a term named it.
+    std::vector<TwinFile> twins;
 };
 
 /// At most `limit` symbols, best first, named ones ahead of walked ones.

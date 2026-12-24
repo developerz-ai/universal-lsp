@@ -22,7 +22,8 @@ protected:
         spit(repo() / "vendor-copy/src/main.ts", "export function copy(): void {}\n");
         spit(repo() / "docs/guide.md", "# Guide\n\nCall `parseConfig()` then `Store.get`.\n\n"
                                        "## Old\n`Store.fetch` is gone; `printf()` and `npm i`.\n\n"
-                                       "```ts\n`parseConfig` in a fence\n```\n");
+                                       "```ts\n`parseConfig` in a fence\n```\n\n"
+                                       "```py\ndef shown_once():\n    return 1\n```\n");
         spit(repo() / "pkg/unused.py", "def helper():\n    return 1\n\n\n"
                                        "class Thing:\n"
                                        "    def __repr__(self):\n        return 't'\n");
@@ -378,7 +379,7 @@ TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {
     const indexer::SymbolState c{2, 2, 1, 0};
     const auto delta = [](std::string key, std::optional<indexer::SymbolState> x,
                           std::optional<indexer::SymbolState> y) {
-        return indexer::SymbolDelta{key, "#h", "p", key, "function", x, y};
+        return indexer::SymbolDelta{key, "p", key, "function", x, y};
     };
     // added then removed: nothing; body then signature: signature; changed back: nothing.
     const auto out =

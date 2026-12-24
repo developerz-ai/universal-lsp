@@ -26,7 +26,7 @@ once that there is a crash file.
 | Flag              | Does                                                                                                                                |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `--out <file>`    | Creates it there, exclusively: never over a file or through a link that exists (exit 2).                                            |
-| `--root <path>`   | Counts for this workspace instead of the current directory.                                                                         |
+| `--root <path>`   | Counts for this workspace instead of the one the current directory is in.                                                           |
 | `--include-paths` | Adds the workspace path, log messages and the files that failed. They can name files and symbols: read the file before you post it. |
 | `--json`          | The envelope of [cli.md](cli.md): `data.report` (the file), `data.url`, `data.gh`, `data.crashes`, `data.include_paths`.            |
 

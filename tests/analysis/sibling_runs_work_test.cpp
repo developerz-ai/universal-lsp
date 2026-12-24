@@ -13,6 +13,9 @@
 //   costs the run's length at each of its nodes. Lifted (parse/leading_runs.hpp),
 //   no match tree-sitter holds grows with the run.
 //
+// - every other step (walk_steps): a step to the sibling before or after a node scans
+//   the parent's children, so a walk from sibling to sibling is quadratic too.
+//
 // And one declaration of many names (`var a = f(), b = g(), ...`): the
 // ts_node_start_byte reads that find each reference's owning name.
 #include "analysis/parse/parser_pool.hpp"
@@ -105,6 +108,14 @@ Work work(const Shape& shape, int lines) {
     return out;
 }
 
+// Without this every bound below holds of 0 steps.
+TEST(TreeReads, OfAnExtractionAreCounted) {
+    test::reset_tree_reads();
+    test::extract("c", "// d\nint f(void) { return 0; }\n");
+    EXPECT_GT(test::tree_reads().steps(), 0U);
+    EXPECT_GT(test::tree_reads().start_reads, 0U);
+}
+
 TEST(SiblingRunsWork, GrowsWithTheRunNotItsSquare) {
     constexpr int kLines = 250;
     for (const auto& shape : shapes()) {
@@ -141,6 +152,129 @@ TEST(SiblingRunsWork, NamesOfOneDeclarationCostTheirNumberNotItsSquare) {
     const auto large = reads(4 * kNames);
     EXPECT_LE(large, 5 * small + 100)
         << small << " start reads at " << kNames << " names, " << large << " at " << 4 * kNames;
+}
+
+/// `count` times `each`, with `%` its number, between `head` and `tail`.
+struct Repeated {
+    std::string_view language;
+    std::string_view what;
+    std::string_view head;
+    std::string_view each;
+    std::string_view tail;
+};
+
+std::string source(const Repeated& shape, int count) {
+    std::string out(shape.head);
+    for (int i = 0; i < count; ++i) {
+        for (const char c : shape.each) {
+            out += c == '%' ? std::to_string(i) : std::string(1, c);
+        }
+    }
+    out += shape.tail;
+    return out;
+}
+
+/// Items side by side.
+const std::vector<Repeated>& repeated() {
+    static const std::vector<Repeated> all{
+        {"rust", "comments above a module", "", "// c\n", "mod m;\n"},
+        {"rust", "comments above a macro", "", "// c\n", "macro_rules! m { () => {} }\n"},
+        {"rust", "comments above an import", "", "// c\n", "use a::b;\n"},
+        {"rust", "comments in an implementation", "impl C {\n", "// c\n", "fn m() {}\n}\n"},
+        {"rust", "documented functions", "", "/// d\nfn f_%() {}\n", ""},
+        {"rust", "attributes on functions", "", "#[inline]\nfn f_%() {}\n", ""},
+        {"rust", "modules", "", "mod m_%;\n", ""},
+        {"rust", "imports", "", "use a::b_%;\n", ""},
+        {"php", "functions of a namespace", "<?php\nnamespace A;\n", "function f_%() {}\n", ""},
+        {"php", "namespaces", "<?php\n", "namespace A_%;\nfunction f() {}\n", ""},
+        {"php", "imported functions", "<?php\n", "use function A\\f_%;\n", "define('X', 1);\n"},
+        {"php", "constants", "<?php\n", "define('X_%', 1);\n", ""},
+        {"php", "pieces of a test's name", "<?php\nit('", "a\\'", "', function () {});\n"},
+        {"javascript", "exported names", "export {\n", "a_%,\n", "};\n"},
+        {"typescript", "exported names", "export {\n", "a_%,\n", "};\n"},
+        {"typescript", "names exported again", "export {\n", "a_%,\n", "} from './x';\n"},
+        {"javascript", "constants taken from an object", "const {\n", "a_%,\n", "} = o;\n"},
+        {"typescript", "constants taken from an object", "const {\n", "a_%,\n", "} = o;\n"},
+        {"tsx", "constants taken from an object", "const {\n", "a_%,\n", "} = o;\n"},
+        {"typescript", "exported constants", "export const {\n", "a_%: b_%,\n", "} = o;\n"},
+        {"typescript", "variables taken from a list", "let [\n", "a_%,\n", "] = o;\n"},
+        {"typescript", "names of a require", "const {\n", "a_%,\n", "} = require('./x');\n"},
+        {"typescript", "locals taken from an object", "function f() {\nconst {\n", "a_%,\n",
+         "} = o;\n}\n"},
+        {"typescript", "names in a parameter", "function f({\n", "a_%,\n", "}: P) {}\n"},
+        {"javascript", "names in a parameter", "function f({\n", "a_%,\n", "}) {}\n"},
+        {"typescript", "parameters", "function f(\n", "a_%: A,\n", ") {}\n"},
+        {"javascript", "parameters", "const f = (\n", "a_%,\n", ") => 1;\n"},
+        {"typescript", "imported names", "import {\n", "a_%,\n", "} from './x';\n"},
+        {"typescript", "names imported as others", "import {\n", "a_% as b_%,\n",
+         "} from './x';\n"},
+        {"javascript", "variables before a route", "", "const r_% = f();\n", "r_1.get('/a', h);\n"},
+        {"typescript", "variables before a route", "", "const r_% = f();\n", "r_1.get('/a', h);\n"},
+        {"javascript", "pieces of a route's path", "app.get('/", "a\\n", "', h);\n"},
+        {"ruby", "pieces of a route's path", "get \"/", "a\\n", "\" do\nend\n"},
+        {"haskell", "signatures", "module A where\n", "f_% :: Int\nf_% = 1\n", ""},
+        {"dart", "members of a chain", "void f() {\n  a", ".b_%", ";\n}\n"},
+        {"csharp", "classes of a namespace", "namespace A;\n", "class C_% { }\n", ""},
+        {"ruby", "modules of one include", "class A\n include M", ", M_%", "\nend\n"},
+        {"ruby", "comments in an include", "class A\n include M,\n", "# c\n", "N\nend\n"},
+    };
+    return all;
+}
+
+// What stands before an item, or after it, is read once for all its siblings: neither
+// a run above one item nor many items side by side costs its square.
+TEST(SiblingRunsWork, ALookBesideAnItemCostsNoScanOfItsSiblings) {
+    auto shapes = repeated();
+    shapes.push_back({"swift", "calls on an implicit member", "let x: A = .a", ".b()\n", ""});
+    constexpr int kCount = 250;
+    for (const auto& shape : shapes) {
+        const auto steps = [&](int count) {
+            const auto text = source(shape, count);
+            test::reset_tree_reads();
+            const auto facts = test::extract(shape.language, text);
+            EXPECT_FALSE(facts.partial) << shape.language << ": " << shape.what;
+            return test::tree_reads().steps();
+        };
+        const auto few = steps(kCount);
+        const auto many = steps(4 * kCount);
+        EXPECT_LE(many, 5 * few + 100)
+            << shape.language << ", " << shape.what << ": " << few << " steps at " << kCount << ", "
+            << many << " at " << 4 * kCount;
+    }
+}
+
+// tree-sitter compares each match it has not finished with all the others at every node: one
+// left open at each of many siblings — `(a)? @x (b)`, at every `a` — is a cube. Past the limit
+// a cursor reports it, whatever the machine.
+TEST(SiblingRunsWork, NoRunLeavesAMatchUnfinishedAtEachOfIt) {
+    constexpr int kCount = 400;
+    for (const auto& shape : repeated()) {
+        const auto text = source(shape, kCount);
+        const auto& language = test::language(shape.language);
+        const auto tree = parse::parse({.language = language.ts_language(),
+                                        .bytes = text,
+                                        .old_tree = nullptr,
+                                        .included_ranges = {}},
+                                       {})
+                              .value();
+        const auto queries = language.queries();
+        const auto highlights = language.highlights();
+        for (const auto* query :
+             {&queries.extraction(), queries.rooted(), queries.scope_query(), highlights.get(),
+              queries.has_routes() ? &queries.routes() : nullptr}) {
+            if (query == nullptr) {
+                continue;
+            }
+            const parse::QueryCursorHandle cursor(ts_query_cursor_new());
+            ts_query_cursor_set_match_limit(cursor.get(), kCount / 2);
+            ts_query_cursor_exec(cursor.get(), query->get(), ts_tree_root_node(tree.get()));
+            TSQueryMatch match{};
+            while (ts_query_cursor_next_match(cursor.get(), &match)) {
+            }
+            EXPECT_FALSE(ts_query_cursor_did_exceed_match_limit(cursor.get()))
+                << query->what() << ": " << shape.what;
+        }
+    }
 }
 
 // What the lift keeps: the definition after the run is documented by all of it.

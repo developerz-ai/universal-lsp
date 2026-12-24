@@ -13,7 +13,7 @@
   body: (declaration_list [
     (function_item name: (identifier) @name) @definition.method
     (const_item name: (identifier) @name) @definition.constant
-    (type_item name: (type_identifier) @name) @definition.class]))
+    (type_item name: (type_identifier) @name) @definition.type]))
 ; A trait's required methods and associated types; an `extern` block's functions.
 (trait_item
   body: (declaration_list [
@@ -21,7 +21,7 @@
     (associated_type name: (type_identifier) @name) @definition.type]))
 (foreign_mod_item
   body: (declaration_list (function_signature_item name: (identifier) @name) @definition.function))
-(enum_variant name: (identifier) @name) @definition.constant
+(enum_variant name: (identifier) @name) @definition.enum_member
 ; `impl Area for Shape`: Shape is the one that implements. `trait Solid: Area`.
 (impl_item
   trait: [
@@ -40,7 +40,8 @@
     (scoped_type_identifier name: (type_identifier) @name)
     (generic_type type: (type_identifier) @name)])) @reference.inherit
 (const_item name: (identifier) @name) @definition.constant
-(static_item name: (identifier) @name) @definition.constant
+(static_item "static" . name: (identifier) @name) @definition.constant
+(static_item (mutable_specifier) . name: (identifier) @name) @definition.variable
 (field_declaration name: (field_identifier) @name) @definition.field
 (use_declaration argument: (_) @import.source) @import
 ; `pub use a::B;`: what the module shows of another. `pub(self)` is private, and
@@ -90,11 +91,18 @@
       (scoped_use_list
         path: [(identifier) @import.name (scoped_identifier name: (identifier) @import.name)]
         list: (use_list (self)))))) @import
-(extern_crate_declaration name: (identifier) @import.source @import.name !alias) @import
+; `@import.project`: at the root of a crate it holds in all of it, and it names a crate,
+; whatever module is called that.
+(extern_crate_declaration
+  name: (identifier) @import.source @import.name !alias) @import @import.project
 (extern_crate_declaration
   name: (identifier) @import.source
-  alias: (identifier) @import.name) @import
+  alias: (identifier) @import.name) @import @import.project
+; `pub extern crate grep_cli as cli;`: what it names is reached through this crate.
+(extern_crate_declaration (visibility_modifier) name: (identifier) @import.source) @import.reexport
 (call_expression function: (scoped_identifier name: (identifier) @name)) @reference.call
+; `let parse = |x| x; parse(1)` calls no `parse` of the module.
+(call_expression function: (identifier) @reference.local)
 ; `parse::<u32>(text)`, `Vec::<u8>::with_capacity(8)`, `iter.collect::<Vec<_>>()`.
 (call_expression
   function: (generic_function
@@ -102,11 +110,89 @@
       (identifier) @name
       (scoped_identifier name: (identifier) @name)
       (field_expression field: (field_identifier) @name)])) @reference.call
-(macro_invocation macro: (scoped_identifier name: (identifier) @name)) @reference.call
-(struct_expression name: (type_identifier) @name) @reference.instantiate
+; `Vec::<u8>::new()`, `<Shape>::new()`, `<Shape as Area>::area(&s)`: whose it is.
+(call_expression
+  function: (scoped_identifier
+    path: [
+      (generic_type type: [(type_identifier) (scoped_type_identifier)] @qualifier)
+      (bracketed_type [
+        (type_identifier) @qualifier
+        (scoped_type_identifier) @qualifier
+        (generic_type type: [(type_identifier) (scoped_type_identifier)] @qualifier)
+        (qualified_type type: [(type_identifier) (scoped_type_identifier)] @qualifier)])]
+    name: (identifier) @name)) @reference.call
+; A macro's name is never a function's: `debug!()` beside `fn debug()`.
+(macro_invocation macro: [
+  (identifier) @name
+  (scoped_identifier name: (identifier) @name)]) @reference.macro
+; What a macro is given, and what a `macro_rules!` writes, are tokens: `assert_eq!(a(), B)`.
+(macro_invocation (token_tree) @reference.tokens)
+(macro_rule right: (token_tree) @reference.tokens)
+(attribute arguments: (token_tree) @reference.tokens)
 (attribute_item (attribute (identifier) @name)) @reference.decorate
-(assignment_expression left: (identifier) @name) @reference.write
+(attribute_item (attribute (scoped_identifier name: (identifier) @name))) @reference.decorate
 (type_identifier) @name @reference.type
+
+; A value by its name: a constant, a static, a function, a variant a `use` shows. What a
+; parameter, a `let` or a pattern binds is no use (locals.scm); a capital in a pattern is one.
+((_expression/identifier) @name @reference.read (#is-not? local))
+((_pattern/identifier) @name @reference.read (#match? @name "^[A-Z]") (#is-not? local))
+(generic_function function: (identifier) @name) @reference.read ; `iter.map(parse::<u8>)`
+(tuple_struct_pattern type: [
+  (identifier) @name
+  (generic_type type: [
+    (type_identifier) @name
+    (scoped_type_identifier name: (type_identifier) @name)])]) @reference.read
+(range_pattern (identifier) @name) @reference.read
+; `Color::Red`, `limits::MAX`, `Self::parse`, in a pattern too: the value, and a capital
+; before it as the type it is (extract/rust_path_refs.hpp).
+(scoped_identifier) @reference.path
+; `Shape` of `Shape::Error`. `Self` is the type around it.
+((scoped_type_identifier path: (identifier) @name) @reference.type
+  (#match? @name "^[A-Z]") (#not-eq? @name "Self"))
+
+; Assignments. Of a local, no use: `let mut total = 0; total += 1;`.
+(assignment_expression left: (identifier) @name) @reference.write
+(assignment_expression left: (identifier) @reference.local)
+(compound_assignment_expr left: (identifier) @name) @reference.write
+(compound_assignment_expr left: (identifier) @reference.local)
+(assignment_expression left: (scoped_identifier name: (identifier) @name)) @reference.write
+(compound_assignment_expr left: (scoped_identifier name: (identifier) @name)) @reference.write
+
+; Fields: read, assigned, set by a literal, taken apart by a pattern. The type a literal
+; or a pattern names is whose field it is, a variant's too.
+(field_expression field: (field_identifier) @name) @reference.read
+(assignment_expression
+  left: (field_expression field: (field_identifier) @name)) @reference.write
+(compound_assignment_expr
+  left: (field_expression field: (field_identifier) @name)) @reference.write
+(struct_expression name: [
+  (type_identifier) @name
+  (scoped_type_identifier name: (type_identifier) @name)
+  (generic_type_with_turbofish type: [
+    (type_identifier) @name
+    (scoped_type_identifier name: (type_identifier) @name)])]) @reference.instantiate
+(struct_expression
+  name: [
+    (type_identifier) @qualifier
+    (scoped_type_identifier) @qualifier
+    (generic_type_with_turbofish type: [(type_identifier) (scoped_type_identifier)] @qualifier)]
+  body: (field_initializer_list
+    (field_initializer field: (field_identifier) @name))) @reference.write
+; `Config { limit }` sets the field, and reads the variable of its name.
+(struct_expression
+  name: [
+    (type_identifier) @qualifier
+    (scoped_type_identifier) @qualifier
+    (generic_type_with_turbofish type: [(type_identifier) (scoped_type_identifier)] @qualifier)]
+  body: (field_initializer_list
+    (shorthand_field_initializer (identifier) @name))) @reference.write.also
+((shorthand_field_initializer (identifier) @name) @reference.read (#is-not? local))
+(struct_pattern
+  type: [(type_identifier) (scoped_type_identifier)] @qualifier
+  (field_pattern name: [
+    (field_identifier) @name
+    (shorthand_field_identifier) @name])) @reference.read
 
 ; #[test] fn x() and the conventional `mod tests`.
 ((attribute_item (attribute (identifier) @_t (#eq? @_t "test")))

@@ -56,8 +56,16 @@ describe('which lanes a CI run needs', () => {
       'windows-2025 platform 1/2',
       'windows-2025 platform 2/2 +',
     ]);
-    for (const lane of ['dev', 'asan', 'portability'] as const)
+    for (const lane of ['dev', 'asan', 'macos-15'] as const)
       expect(SHARDS.wide[lane]).toBeGreaterThan(SHARDS.narrow[lane]);
+  });
+
+  it('splits Windows, the slowest at the tests themselves, when little is to compile too', () => {
+    expect(cells(plan('pull_request', [...ENGINE, 'CMakePresets.json']))).toEqual([
+      'macos-15 platform 1/1 +',
+      'windows-2025 platform 1/2',
+      'windows-2025 platform 2/2 +',
+    ]);
   });
 
   it('a docs-only pull request builds nothing', () => {

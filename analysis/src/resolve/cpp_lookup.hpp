@@ -15,9 +15,12 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <unordered_set>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -40,6 +43,21 @@ struct CppFound {
     bool inherited = false;
 
     bool any() const noexcept { return hidden || !targets.empty(); }
+};
+
+/// What the preprocessor makes of a name.
+struct CppMacros {
+    /// The definitions that may be in effect.
+    std::vector<SymRef> targets;
+    /// Their `#define` lines, and whether one is in effect whatever the `#if`s say.
+    std::vector<CppName> lines;
+    bool defined = false;
+    /// There is one, and it is in effect: no scope has a say.
+    bool decided = false;
+    /// The name as it is used is replaced by one of them.
+    bool expands = false;
+    /// A directive nobody can read comes after them, and may be about any name.
+    bool unread = false;
 };
 
 /// One using-directive of a translation unit, its nominated namespace resolved
@@ -65,6 +83,10 @@ struct CppUnit {
     /// Complete once read; while that runs, the ones so far.
     std::vector<CppDirective> directives;
     bool directives_read = false;
+    /// Their rows: by the namespace each stands in, those in no block, and by the one
+    /// what it nominates shows in for a lookup that comes by.
+    StringMap<std::vector<std::uint32_t>> directives_in;
+    StringMap<std::vector<std::uint32_t>> directives_showing;
     /// Parent namespace -> its inline children, by qualified name.
     StringMap<std::vector<std::string>> inlined;
     /// A file whose preprocessing cannot be read: nothing is certain.
@@ -117,6 +139,18 @@ public:
     /// `found` as a resolver outcome; kind `none` when nothing was found.
     Outcome outcome(CppFound found, extract::RefContext context) const;
 
+    // cpp_macros.cpp
+    CppMacros macros(Sid name, extract::RefContext context, Site site) const {
+        return macros_at(name, context, from(site));
+    }
+
+    // c_scopes.cpp
+    /// A bare name in C, or with `tag` the `node` of `struct node`; kind `none` when
+    /// the unit does not show it.
+    Outcome c_name(std::string_view name, extract::RefContext context, Site site, bool tag = false);
+    /// The `node` of `struct node`; not in the unit, those the workspace has.
+    Outcome c_tag(std::string_view name, Site site);
+
 private:
     /// A place in any file of the unit a path can be read from.
     struct From {
@@ -147,6 +181,15 @@ private:
         void add(Scopes other);
     };
 
+    /// A namespace to search.
+    struct Nominated {
+        std::string space;
+        /// A directive on the way to it may name another, or not be read.
+        bool unsure = false;
+    };
+
+    using Spaces = std::unordered_set<std::string>;
+
     // cpp_lookup.cpp
     static void merge(CppFound& into, CppFound from);
 
@@ -163,37 +206,47 @@ private:
     void add_definitions(CppFound& found) const;
     /// `a` and `b` declare one function; empty: their parameters do not say.
     std::optional<bool> same_function(SymRef a, SymRef b) const;
+    /// `dependent`, for a bare name: gets what only a base `B<T>` has, `T` a parameter of
+    /// a template around the class.
     CppFound class_level(SymRef cls, std::string_view name, extract::RefContext context,
-                         const From& at);
+                         const From& at, CppFound* dependent = nullptr);
     CppFound named_level(const std::string& owner, std::string_view name,
-                         extract::RefContext context, const From& at);
+                         extract::RefContext context, const From& at, CppFound* dependent);
     CppFound namespace_level(const std::string& space, std::string_view name,
                              extract::RefContext context, const From& at);
+    /// `space::name`: a member of `space`, or else of those its directives nominate.
     CppFound in_namespace(const std::string& space, std::string_view name,
-                          extract::RefContext context, const From& at, bool qualified,
-                          std::vector<std::string>& seen);
+                          extract::RefContext context, const From& at);
+    /// `name` in each of `spaces` and what their directives nominate, `seen` excepted.
+    /// `qualified`: not beyond one that has it.
+    CppFound in_namespaces(std::vector<Nominated> spaces, Spaces seen, std::string_view name,
+                           extract::RefContext context, const From& at, bool qualified);
     void associated(CppFound& found, std::uint32_t call, std::string_view name, const From& at);
-    void associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown, int depth);
+    /// The functions `name` of every namespace, as far as `at` has read them.
+    std::vector<SymRef> in_some_namespace(std::string_view name, const From& at) const;
+    /// `asked`: the (class, depth)s asked before.
+    void associated_spaces(SymRef type, std::vector<std::string>& spaces, bool& unknown, int depth,
+                           std::set<std::tuple<FileId, std::uint32_t, int>>& asked);
     std::optional<SymRef> class_named(const std::string& qualified, const From& at) const;
 
     // cpp_declarations.cpp
     CppFound declared(const std::string& space, std::string_view name, extract::RefContext context,
                       const From& at);
+    /// What `using a::f;` brings in. `bound`: scopes one read after it has bound the name of,
+    /// which are not looked at again; gets this one's, when every build reads it.
     CppFound introduced(const CppName& entry, std::string_view name, extract::RefContext context,
-                        const From& at);
+                        const From& at, std::vector<Scope>* bound = nullptr);
     /// Enumerators named `name` that the `using enum` statements `in` accepts bring in.
     CppFound enumerators(Sid name, extract::RefContext context, const From& at,
                          const std::function<bool(const CppName&)>& in);
-    CppFound block_level(std::string_view name, extract::RefContext context, const From& at,
-                         std::uint32_t begin, std::uint32_t end);
     Scopes resolve_path(std::string_view path, const From& at);
     Scopes first_segment(std::string_view name, const From& at);
     Scopes scope_in(const std::string& space, std::string_view name, const From& at,
                     bool through_directives);
     Scopes alias_target(const CppName& entry, const From& at);
-    /// `name` in the namespace `space`, or else in those its directives nominate.
-    Scopes member_scope(const std::string& space, std::string_view name, const From& at,
-                        std::vector<std::string>& seen);
+    /// `name` in each of `spaces`, or else in those its directives nominate, `seen` excepted.
+    Scopes member_scope(std::vector<Nominated> spaces, Spaces seen, std::string_view name,
+                        const From& at);
     /// Whether the `using enum` statement `entry` (an unscoped enum is its own)
     /// names `type`, and if so whether for certain.
     std::optional<bool> names_enum(const CppName& entry, SymRef type, const From& at);
@@ -201,20 +254,46 @@ private:
     extract::CppScope scope_kind(const CppName& entry) const;
     void add_target(CppFound& found, SymRef target, const From& at) const;
 
+    // cpp_blocks.cpp
+    /// A definition in a function's body, and where the scope it is seen in opens.
+    struct Local {
+        std::uint32_t opens;
+        std::uint32_t def;
+    };
+
+    /// Those of the root file called `name` that `at` sees, whose scopes open in
+    /// [begin, end), innermost first.
+    std::vector<Local> local_definitions(Sid name, const From& at, std::uint32_t begin,
+                                         std::uint32_t end) const;
+    /// The variables among it, in the blocks that open from `begin` on.
+    CppFound variable_level(Sid name, const From& at, std::uint32_t begin) const;
+    CppFound block_level(std::string_view name, extract::RefContext context, const From& at,
+                         std::uint32_t begin, std::uint32_t end);
+
     // cpp_directives.cpp
     const std::vector<CppDirective>& directives();
+    /// What the directives in effect at `at` nominate that shows in `space`.
+    std::vector<Nominated> shown_in(const std::string& space, const From& at);
+    /// Calls `search` for each of `spaces`, once each, and where it says so for those the
+    /// directives in it nominate, before the next: depth first. It may add to the doubt.
+    void search_nominated(std::vector<Nominated> spaces, Spaces seen, const From& at,
+                          const std::function<bool(Nominated&)>& search);
     bool applies(const CppDirective& directive, const From& at) const;
     /// It may name another namespace, or not be read at all.
     bool unsure(const CppDirective& directive, const From& at) const;
 
     // cpp_branches.cpp
     /// In an `#if` branch `at` is not in itself: read or not, no telling.
-    bool in_conditional(FileId file, std::uint32_t offset, const From& at) const;
+    /// `given`: conditions taken to hold.
+    bool in_conditional(FileId file, std::uint32_t offset, const From& at,
+                        std::span<const std::uint32_t> given = {}) const;
     /// In another branch of an `#if` than `at`: never read together.
     bool excluded(FileId file, std::uint32_t offset, const From& at) const;
     /// Read before `at`, unless an `#if` around it is false.
     bool shown(FileId file, std::uint32_t offset, const From& at) const;
-    bool macro_before(Sid name, TuPoint limit) const;
+
+    // cpp_macros.cpp
+    CppMacros macros_at(Sid name, extract::RefContext context, const From& at) const;
 
     Lookup& lookup_;
     Workspace& ws_;

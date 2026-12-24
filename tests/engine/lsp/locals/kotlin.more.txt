@@ -1,0 +1,21 @@
+class C(‹n›n: Int, val ‹m›m: Int, private var ‹o›o: Int = ‹n›n) : B(‹n›n) {
+  val p = ‹n›n
+  var q: Int = 1
+    set(‹v›value) { field = ‹v›value }
+  init { println(‹n›n) }
+  fun <T> f(‹a›a: T, vararg ‹b›b: Int, ‹c›c: (z: Int) -> Unit = {}): Int { return ‹a›a.size + n + ‹m›m + ‹b›b + ‹c›c }
+}
+fun g(‹a2›a: Int?) {
+  val ‹x›x = ‹a2›a ?: return
+  if (‹a2›a != null) { val ‹y›x = ‹x›x; print(‹y›x) }
+  for (‹i›x in ‹x›x..3) { ‹i›x }
+  for ((‹k›x, ‹v2›v) in ‹x›x) print(‹k›x, ‹v2›v)
+  h(a = ‹x›x, ‹x›x)
+  ‹x›x += 1; ‹x›x++; ‹x›x[1] = 2; ‹x›x.y = 3; ‹a2›a?.b; ::x; "$‹x›x ${‹x›x.y}"
+  object : B { override fun k(‹w›w: Int) = ‹w›w + ‹x›x }
+}
+
+fun outer(‹oa›limit: Int): Int {
+  fun ‹oh›helper(‹ox›x: Int): Int = if (‹ox›x > 0) ‹oh›helper(‹ox›x - 1) else ‹oa›limit
+  return ‹oh›helper(1)
+}

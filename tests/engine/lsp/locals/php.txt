@@ -1,0 +1,40 @@
+<?php
+
+namespace Shop;
+
+class Cart
+{
+    private int $total = 0;
+    public static int $limit = 1;
+
+    public function sum(array ‹p›$items, int ‹q›$start = 0, int ...‹r›$rest): int
+    {
+        ‹t›$total = ‹q›$start;
+        foreach (‹p›$items as ‹k›$key => ‹i›$item) {
+            ‹t›$total += ‹i›$item->total + ‹k›$key;
+        }
+        for (‹j›$i = 0; ‹j›$i < count(‹r›$rest); ‹j›$i++) {
+            ‹t›$total += ‹j›$i + self::$limit;
+        }
+        ‹t2›$seen = null;
+        ‹f›$add = fn (int ‹n›$n): int => ‹n›$n + ‹t›$total;
+        ‹f›$add($this->total);
+        ‹g›$scale = function (int ‹x›$total) use (‹q›$start, &‹t2›$seen): int {
+            ‹t2›$seen = ‹x›$total;
+            return ‹x›$total * ‹q›$start;
+        };
+        [‹a›$first, ‹b›$second] = ‹p›$items;
+        ['key' => ‹c›$value, 'other' => [‹d›$deep]] = ‹a›$first;
+        try {
+            echo "{‹c›$value} ‹d›$deep ‹b›$second";
+        } catch (\Exception ‹e›$error) {
+            throw ‹e›$error;
+        }
+        return ‹g›$scale(‹t›$total) + ‹t2›$seen;
+    }
+
+    public function other(): int
+    {
+        return $this->total;
+    }
+}

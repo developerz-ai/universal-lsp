@@ -55,9 +55,18 @@ TEST_F(EngineInstallPlugin, ARefusedPluginLeavesNoTrace) {
               }).find("the repository has no plugin.lua at its root"),
               std::string::npos);
 
+    // A query its grammar has no node for: the plugin's fault too, and named alike.
+    forge.routes[by("query")] = test::forge_archive(
+        c2, {{"plugin.lua",
+              test::manifest("toy", "  queries = { tags = '(no_such_node) @name' },\n")}});
+    const std::string query =
+        error_of<core::PluginError>([&] { install_plugin(env, {git, "query"}); });
+    EXPECT_NE(query.find("https://forge.example/o/toy@222222222222"), std::string::npos) << query;
+    EXPECT_EQ(query.find(".stage-"), std::string::npos) << query;
+
     // Claims `.lua`, which the official lua plugin serves.
     forge.routes[by("clash")] = test::forge_archive(
-        c2, {{"plugin.lua", "return { name = \"toy\", version = \"0.1.0\", engine = \">=0.0\",\n"
+        c2, {{"plugin.lua", "return { name = \"toy\", version = \"0.1.0\", engine = \">=1.0\",\n"
                             "  languages = { { id = \"toy\", extensions = { \".lua\" } } },\n"
                             "  grammar = { official = \"lua\" } }\n"}});
     const std::string clash =
@@ -67,7 +76,7 @@ TEST_F(EngineInstallPlugin, ARefusedPluginLeavesNoTrace) {
 
     // Claims the `python3` interpreter: refused as `ulsp serve` would refuse it.
     forge.routes[by("shebang")] = test::forge_archive(
-        c2, {{"plugin.lua", "return { name = \"toy\", version = \"0.1.0\", engine = \">=0.0\",\n"
+        c2, {{"plugin.lua", "return { name = \"toy\", version = \"0.1.0\", engine = \">=1.0\",\n"
                             "  languages = { { id = \"toy\", extensions = { \".toy\" },\n"
                             "                  shebangs = { \"python3\" } } },\n"
                             "  grammar = { official = \"lua\" } }\n"}});
@@ -236,7 +245,7 @@ TEST_F(EngineInstallPlugin, TwoPinnedPluginsMustNotClashWithEachOther) {
     // Another repository, another name, the same `.toy` extension.
     const std::string other = "https://forge.example/o/other";
     forge.routes[other + "/archive/HEAD.tar.gz"] = test::forge_archive(
-        c2, {{"plugin.lua", "return { name = \"other\", version = \"0.1.0\", engine = \">=0.0\",\n"
+        c2, {{"plugin.lua", "return { name = \"other\", version = \"0.1.0\", engine = \">=1.0\",\n"
                             "  languages = { { id = \"other\", extensions = { \".toy\" } } },\n"
                             "  grammar = { official = \"lua\" } }\n"}});
     EXPECT_NE(

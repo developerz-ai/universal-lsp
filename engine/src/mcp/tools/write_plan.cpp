@@ -1,6 +1,8 @@
 #include "mcp/tools/write_plan.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "engine/core/one_line.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 
@@ -20,11 +22,39 @@ std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file,
                                     ? " is gone from disk"
                                     : " changed on disk since it was indexed");
     frame.body = "Positions from the index no longer match the file, so no edit was planned.\n";
-    frame.next.push_back("settle {}");
+    frame.next.push_back({"settle", {}});
     return std::nullopt;
 }
 
+bool Keep::covers(std::string_view path, std::uint32_t line) const {
+    return std::ranges::any_of(places_, [&](std::string_view place) {
+        while (place.starts_with("./")) {
+            place.remove_prefix(2);
+        }
+        if (place == path || (place.ends_with('/') && path.starts_with(place)) ||
+            (path.starts_with(place) && path.substr(place.size()).starts_with('/'))) {
+            return true;
+        }
+        const auto colon = place.rfind(':');
+        return colon != std::string_view::npos && place.substr(0, colon) == path &&
+               place.substr(colon + 1) == std::to_string(line);
+    });
+}
+
+std::string Keep::json(const std::vector<std::string>& more) const {
+    std::string out;
+    for (const auto* list : {&places_, &more}) {
+        for (const auto& place : *list) {
+            out += (out.empty() ? "" : ",") + render::quote(place);
+        }
+    }
+    return "[" + out + "]";
+}
+
 namespace {
+
+/// A longer call is not repeated in an answer: its caller has it.
+constexpr std::size_t max_repeated = 4000;
 
 /// The frame of an apply that did not write every file: refused (a file
 /// drifted) or error, with exactly what was and was not written.
@@ -53,7 +83,7 @@ render::Frame unfinished(const WriteRequest& request, const std::vector<std::str
     } else {
         f.body += "retry: after the fix, same call\n";
     }
-    f.next.push_back("settle {}");
+    f.next.push_back({"settle", {}});
     return f;
 }
 
@@ -70,8 +100,8 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     for (const auto& plan : request.files) {
         const auto& rec = *snap.files()[plan.file];
         paths.push_back(rec.path);
-        files.push_back(
-            {env.root / rec.path, plan.before, edit::apply_edits(plan.before, plan.edits)});
+        files.push_back({env.root / core::path_from_utf8(rec.path), plan.before,
+                         edit::apply_edits(plan.before, plan.edits)});
         edits += plan.edits.size();
         const auto* language = registry.find(rec.extracted->summary().language);
         if (language != nullptr) {
@@ -81,8 +111,8 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
                 f.status = "refused";
                 f.summary = "the edit would add " + std::to_string(now - was) +
                             " parse errors to " + rec.path + "; nothing was written";
-                f.body = edit::unified_diff(rec.path, plan.before, plan.edits);
-                f.next.push_back("fix the text so it parses, then call " + request.tool + " again");
+                f.body = core::visible(edit::unified_diff(rec.path, plan.before, plan.edits)) +
+                         "\nfix: write a text that parses, then make the call again\n";
                 if (env.host != nullptr) {
                     env.host->audit("tool=" + request.tool + " target=" + request.target +
                                     " apply=" + (request.apply ? "true" : "false") +
@@ -91,7 +121,7 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
                 return f;
             }
         }
-        diff += edit::unified_diff(rec.path, plan.before, plan.edits);
+        diff += core::visible(edit::unified_diff(rec.path, plan.before, plan.edits));
     }
     const std::string what = std::to_string(edits) + (edits == 1 ? " edit" : " edits") + " in " +
                              std::to_string(request.files.size()) +
@@ -110,13 +140,18 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
         }
         f.status = "applied";
         f.summary = request.target + ": wrote " + what;
-        f.next.push_back("settle {}");
+        f.next.push_back({"settle", {}});
     } else {
         f.status = "preview";
         f.summary = request.target + ": " + what + " planned; nothing written";
-        f.next.push_back(request.apply_call);
+        if (auto call = request.again.with("apply", "true");
+            render::to_string(call).size() <= max_repeated) {
+            f.next.push_back(std::move(call));
+        } else {
+            f.summary += "; the same call with apply:true writes it";
+        }
     }
-    f.body = diff;
+    f.body = diff + (request.notes.empty() ? "" : "\n" + request.notes);
     if (env.host != nullptr) {
         env.host->audit("tool=" + request.tool + " target=" + request.target + " apply=" +
                         (request.apply ? "true" : "false") + " result=" + f.status + " " + what);

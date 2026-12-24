@@ -64,13 +64,18 @@ an allowlist entry. Background:
 - **The PR title is a conventional commit**, checked by `pr-title.yml`. PRs are
   squash-merged, so the title becomes the commit on `main`, and those commits are
   what the release PR turns into the changelog and the next version: `feat:` a
-  minor, `fix:` / `perf:` a patch, `!` after the type a breaking change. Never
-  edit a version number or a release section of `CHANGELOG.md` by hand
-  ([releasing.md](docs/engine/releasing.md#cut-a-release)).
+  minor, `fix:` / `perf:` a patch, `!` after the type a breaking change. The body
+  is the rest of that commit: a `BREAKING CHANGE:` said only in a commit of the
+  branch reaches no changelog. Never edit a version number or a release section of
+  `CHANGELOG.md` by hand ([releasing.md](docs/engine/releasing.md#cut-a-release)).
 - Batch related work by area into at most five PRs per day, ~110 changed files
   max per PR — automated review skips past a limit, so an oversized PR gets the
   _least_ review. Ship a fix, its test, its guard and its doc in the same PR.
 - One tracking issue per PR batch; `Closes #N` in the body.
+- **A public name is a promise.** Tools, arguments, verbs, flags, exit codes, JSON fields,
+  settings and plugin keys are listed in [stability.md](docs/engine/stability.md). Changing one
+  is a `!` commit with a `BREAKING CHANGE:` footer and a line in its migration table; the
+  contract goldens fail until you mean it.
 - Budget and grouping policy: [`docs/standards/pr-cadence.md`](docs/standards/pr-cadence.md).
 - **Never push red.** A PR with 0 checks registered is not a passing PR; wait for
   them to attach.
@@ -81,7 +86,8 @@ an allowlist entry. Background:
 
 You do not need this repository. A plugin is a git repo of Lua rule files,
 installed by URL and pinned to a commit — no approval, no central build step.
-See [`docs/plugins/authoring.md`](docs/plugins/authoring.md). The official
+See [`docs/plugins/authoring.md`](docs/plugins/authoring.md), and
+[what the plugin API promises](docs/engine/stability.md#plugins). The official
 plugins live here only because they ship with the engine.
 
 ## Reporting

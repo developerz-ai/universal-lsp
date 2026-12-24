@@ -8,6 +8,7 @@
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/private_dir.hpp"
+#include "engine/core/shell_word.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/export/sqlite_export.hpp"
 #include "engine/index/export.hpp"
@@ -28,6 +29,10 @@ fs::path output_path(const Session& s, const std::string& out) {
 
 std::string input_of(const Session& s, std::size_t operand = 0) {
     return s.read_input(s.args().positional.size() <= operand ? "-" : s.args().positional[operand]);
+}
+
+void set_count(Session& s, std::string_view key, std::size_t n) {
+    s.doc().set(s.data(), key, s.doc().integer(static_cast<std::int64_t>(n)));
 }
 
 /// The workspace root relative to its git work tree ('/'-terminated; "" when
@@ -52,15 +57,6 @@ Answer verb_export(Session& s) {
     const bool graphml = s.args().has("--graphml");
     const bool scip = s.args().has("--scip");
     const bool sqlite = s.args().has("--sqlite");
-    if (static_cast<int>(jsonl) + static_cast<int>(graphml) + static_cast<int>(scip) +
-            static_cast<int>(sqlite) !=
-        1) {
-        throw UsageError("`export` takes exactly one format",
-                         "pass --jsonl, --graphml, --scip or --sqlite, then the output file");
-    }
-    if (s.args().positional.size() != 1) {
-        throw UsageError("`export` needs one output file", "pass a path, or - for stdout");
-    }
     const std::string& out = s.args().positional.front();
     if (sqlite && out == "-") {
         throw UsageError("a SQLite database cannot go to stdout", "pass a file path");
@@ -69,18 +65,26 @@ Answer verb_export(Session& s) {
         throw UsageError("`export --json` requires a named output file",
                          "pass a file path or omit --json to stream the export");
     }
+    const std::string format = jsonl ? "jsonl" : graphml ? "graphml" : scip ? "scip" : "sqlite";
+    const auto describe = [&](const fs::path& path, std::size_t nodes, std::size_t edges) {
+        auto& d = s.doc();
+        d.set(s.data(), "format", d.string(format));
+        d.set(s.data(), "path", d.string(core::path_to_utf8(path)));
+        d.set(s.data(), "nodes", d.integer(static_cast<std::int64_t>(nodes)));
+        d.set(s.data(), "edges", d.integer(static_cast<std::int64_t>(edges)));
+    };
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     if (sqlite) {
         const fs::path path = output_path(s, out);
         fs::create_directories(path.parent_path());
         const auto counts = exporter::export_sqlite(*snap, s.root(), path);
+        describe(path, counts.nodes, counts.edges);
         Answer a;
         a.summary = "sqlite: " + std::to_string(counts.nodes) + " nodes, " +
                     std::to_string(counts.edges) + " edges written to " + core::path_to_utf8(path);
         return a;
     }
-    const std::string format = jsonl ? "jsonl" : graphml ? "graphml" : "scip";
     // Streamed: the export is never held in memory beside the graph.
     const auto write_to = [&](std::ostream& stream) {
         if (jsonl) {
@@ -94,11 +98,6 @@ Answer verb_export(Session& s) {
     Answer a;
     if (out == "-") {
         const auto counts = write_to(s.env().out);
-        s.env().out.flush();
-        if (!s.env().out) {
-            throw core::IoError("ulsp export", "cannot write the export to stdout",
-                                "check where stdout goes (a full disk, a closed pipe)");
-        }
         a.raw = true; // the export is the whole of stdout
         a.summary = format + " written to stdout: " + std::to_string(counts.nodes) + " / " +
                     std::to_string(counts.edges);
@@ -123,34 +122,23 @@ Answer verb_export(Session& s) {
                            std::to_string(counts.edges) + " occurrences"
                      : format + ": " + std::to_string(counts.nodes) + " nodes, " +
                            std::to_string(counts.edges) + " edges";
-    auto& d = s.doc();
-    d.set(s.data(), "format", d.string(format));
-    const auto reported_path = core::path_to_utf8(path);
-    d.set(s.data(), "path", d.string(reported_path));
-    d.set(s.data(), "nodes", d.integer(static_cast<std::int64_t>(counts.nodes)));
-    d.set(s.data(), "edges", d.integer(static_cast<std::int64_t>(counts.edges)));
-    a.summary += " written to " + reported_path;
+    describe(path, counts.nodes, counts.edges);
+    a.summary += " written to " + core::path_to_utf8(path);
     return a;
 }
 
 Answer verb_import(Session& s) {
-    const auto file = s.args().value("--scip");
-    if (!file || !s.args().positional.empty()) {
-        throw UsageError("`import` reads one SCIP index", "run `ulsp import --scip index.scip`");
-    }
-    const std::string bytes = s.read_input(*file);
+    const std::string file = s.args().text("--scip");
+    const std::string bytes = s.read_input(file);
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     indexer::ScipComparison c;
     try {
         c = indexer::compare_scip(*snap, s.root(), bytes);
     } catch (const core::Error& e) {
-        throw VerbFailure(Exit::usage, *file + " is not a SCIP index: " + e.problem(), e.fix());
+        throw VerbFailure(Exit::usage, file + " is not a SCIP index: " + e.problem(), e.fix());
     }
-    auto& d = s.doc();
-    const auto set = [&](const char* key, std::size_t n) {
-        d.set(s.data(), key, d.integer(static_cast<std::int64_t>(n)));
-    };
+    const auto set = [&](const char* key, std::size_t n) { set_count(s, key, n); };
     set("documents", c.documents);
     set("documents_indexed", c.documents_indexed);
     set("documents_stale", c.documents_stale);
@@ -213,13 +201,17 @@ Answer verb_ingest_cochange(Session& s) {
     auto& index = s.open_for_query();
     const auto snap = index.snapshot();
     s.attach_index(*snap);
-    const auto parsed = indexer::parse_cochange(log, *snap, repo_prefix(s, index));
+    const auto parsed =
+        named_input([&] { return indexer::parse_cochange(log, *snap, repo_prefix(s, index)); });
     indexer::History::save(s.cache_dir(), parsed);
     Answer a;
     a.summary = "co-change: " + std::to_string(parsed.commits) + " commits (" +
                 std::to_string(parsed.skipped_commits) + " skipped: over " +
                 std::to_string(indexer::max_commit_files) + " files), " +
                 std::to_string(parsed.pairs.size()) + " file pairs";
+    set_count(s, "commits", parsed.commits);
+    set_count(s, "skipped_commits", parsed.skipped_commits);
+    set_count(s, "pairs", parsed.pairs.size());
     a.exit = parsed.commits == 0 ? Exit::verdict_false : Exit::ok;
     if (parsed.commits == 0) {
         a.next.push_back("git log --format=tformat:%x00%H --name-only --no-color --no-decorate "
@@ -247,18 +239,18 @@ Answer verb_ingest_blame(Session& s) {
         throw VerbFailure(Exit::unusable, "'" + *path + "' does not match its indexed source",
                           "run `ulsp sync`, then generate the blame again");
     }
-    std::vector<indexer::Blame> blame;
-    try {
-        blame = indexer::parse_blame(porcelain, *snap, *file, source.value().view());
-    } catch (const core::ConfigError& error) {
-        throw VerbFailure(Exit::unusable, error.problem(), error.fix());
-    }
+    const auto blame = named_input(
+        [&] { return indexer::parse_blame(porcelain, *snap, *file, source.value().view()); });
     indexer::History::save(s.cache_dir(), blame, *path);
     Answer a;
     a.summary = "blame: " + std::to_string(blame.size()) + " definitions";
+    s.doc().set(s.data(), "path", s.doc().string(*path));
+    set_count(s, "definitions", blame.size());
     a.exit = blame.empty() ? Exit::verdict_false : Exit::ok;
     if (blame.empty()) {
-        a.next.push_back("git blame --line-porcelain <file> | ulsp ingest-blame <file>");
+        const std::string named = core::shell_word(written);
+        a.next.push_back("git blame --line-porcelain -- " + named + " | ulsp ingest-blame -- " +
+                         named);
     }
     return a;
 }
@@ -279,6 +271,9 @@ Answer verb_ingest_profile(Session& s) {
     a.summary = "profile: " + std::to_string(profile.samples) + " samples, " +
                 std::to_string(profile.rows.size()) + " definitions, " +
                 std::to_string(profile.unmapped) + " samples outside the workspace";
+    set_count(s, "samples", profile.samples);
+    set_count(s, "definitions", profile.rows.size());
+    set_count(s, "unmapped", profile.unmapped);
     a.text = text + a.summary + "\n";
     a.exit = profile.rows.empty() ? Exit::verdict_false : Exit::ok;
     return a;

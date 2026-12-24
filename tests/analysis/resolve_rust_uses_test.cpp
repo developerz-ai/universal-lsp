@@ -228,6 +228,23 @@ TEST(RustPaths, AnImplOfANamesakeLendsNoMember) {
     expect_no(found, "calls[resolved]-> src/c.rs:Mode::pick");
 }
 
+// `impl Mode` in b.rs is the type's as much as the one beside it: which `pick` a call
+// means turns on which of them is a trait's.
+TEST(RustPaths, EveryImplOfATypeHasItsMembers) {
+    const auto found =
+        edges({{"src/lib.rs", "mod a;\nmod b;\nuse crate::a::Mode;\nfn run() { Mode::pick(); }\n"},
+               {"src/a.rs", "pub struct Mode;\npub trait Pick { fn pick(); }\n"
+                            "impl Pick for Mode { fn pick() {} }\n"},
+               {"src/b.rs", "use super::a::Mode;\nimpl Mode { pub fn pick() {}\n"
+                            "  fn go() { Self::pick(); Mode::more(); }\n  fn more() {} }\n"}});
+    expect_no(found, "calls[resolved]-> src/a.rs:Mode::pick");
+    for (const std::string from : {"src/lib.rs:run", "src/b.rs:Mode::go"}) {
+        expect(found, from + " -calls_candidate[heuristic of 2]-> src/a.rs:Mode::pick");
+        expect(found, from + " -calls_candidate[heuristic of 2]-> src/b.rs:Mode::pick");
+    }
+    expect(found, "src/b.rs:Mode::go -calls[resolved]-> src/b.rs:Mode::more");
+}
+
 TEST(RustPaths, AnImplNamesItsTraitWhereItStands) {
     const auto found = edges({{"src/lib.rs", "mod a;\nuse crate::a::Area;\n"
                                              "mod shapes { pub struct Shape; pub trait Area {} }\n"
@@ -257,6 +274,37 @@ TEST(RustReexports, ANewNameLeadsToTheOldOne) {
         expect_no(found, "-> src/a.rs:run");
         expect_no(found, "-> src/b.rs:run");
     }
+}
+
+// `mod register; pub use register::register;`: the module is one name, the function,
+// constant or macro in it another, and neither puts the other in doubt.
+TEST(RustReexports, AModuleAndAnItemOfItsNameAreTwoNames) {
+    for (const std::string item : {"pub fn one() {}", "pub const one: u8 = 1;",
+                                   "#[macro_export]\nmacro_rules! one { () => {} }"}) {
+        for (const std::string use :
+             {"pub use one::one;\n", "pub(super) use one::one;\n", "use one::one;\n"}) {
+            const auto found =
+                edges({{"src/lib.rs", "mod web;\n"},
+                       {"src/web/mod.rs", "mod one;\nmod two;\n" + use},
+                       {"src/web/one.rs", item + "\npub fn help() {}\n"},
+                       {"src/web/two.rs", "use super::one::help;\n"
+                                          "fn run() { help(); super::one::help(); }\n"}});
+            SCOPED_TRACE(item + use);
+            expect(found, "src/web/two.rs:run -calls[resolved]-> src/web/one.rs:help");
+            expect_no(found, "calls_candidate");
+        }
+    }
+    // The other way round: a function beside an imported module of its name.
+    const auto found = edges({{"src/lib.rs", "mod a;\nuse a::one;\nfn one() {}\n"
+                                             "fn run() { one(); one::help(); }\n"},
+                              {"src/a.rs", "pub mod one { pub fn help() {} }\n"}});
+    expect(found, "src/lib.rs:run -calls[resolved]-> src/lib.rs:one");
+    expect(found, "src/lib.rs:run -calls[resolved]-> src/a.rs:one::help");
+    // One of a crate that is not here may be the module.
+    const auto outside =
+        edges({{"src/lib.rs", "mod one;\nuse other::one;\nfn run() { one::help(); }\n"},
+               {"src/one.rs", "pub fn help() {}\n"}});
+    expect(outside, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/one.rs:help");
 }
 
 TEST(RustReexports, ACycleOfThemEnds) {

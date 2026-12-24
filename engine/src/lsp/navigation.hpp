@@ -7,14 +7,18 @@
 // 0009) and placed there; the graph says which definitions reference a
 // symbol, and each open file's references are re-read from its buffer.
 //
-// Resolution degrades, never guesses silently (spec §6.1): the index's
-// proven edges first, then a same-name definition visible in the document,
+// Resolution degrades, never guesses silently (spec §6.1): a local of the
+// document first (locals.hpp), then the index's
+// proven edges, then a same-name definition visible in the document,
 // then same-name definitions anywhere in the source's language family —
 // marked uncertain.
 #ifndef ULSP_ENGINE_SRC_LSP_NAVIGATION_HPP
 #define ULSP_ENGINE_SRC_LSP_NAVIGATION_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "engine/index/name_uses.hpp"
+#include "engine/index/reference_sites.hpp"
+#include "lsp/locals.hpp"
 #include "lsp/service.hpp"
 
 #include <cstddef>
@@ -48,20 +52,20 @@ struct Cursor {
     std::uint32_t enclosing = kNone;
 };
 
-/// The identifier `name` inside `span` of `text` (a reference's range may
-/// cover `obj.name` or a whole call); `span` itself when it is not there.
-analysis::extract::Span identifier_in(std::string_view text, analysis::extract::Span span,
-                                      std::string_view name);
+using indexer::identifier_in;
 
 /// The innermost definition containing `offset`, or kNone.
 std::uint32_t enclosing_def(const FileFacts& facts, std::uint32_t offset) noexcept;
+
+/// Whether `def` is `scope` or in it; anything is in kNone, the file.
+bool within(const FileFacts& facts, std::uint32_t def, std::uint32_t scope);
 
 /// nullopt when the cursor is on no identifier.
 std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std::uint32_t offset);
 
 /// A definition: indexed (`snap` + `row`), in an open document (`view` +
-/// `def`), or both — then the document's position wins. Or a parameter
-/// (`param`), which has no row.
+/// `def`), or both — then the document's position wins. Or a local of an open
+/// document (`local`), or a parameter a call names (`param`): neither has a row.
 struct Symbol {
     FolderPtr folder;
     indexer::SnapshotPtr snap;
@@ -77,6 +81,8 @@ struct Symbol {
     // are set the buffer is the indexed text, so the rows agree.
     std::uint32_t param = kNone;
     std::uint32_t param_file = kNone;
+    // A local or a parameter of `view`; `def` is set when it is a definition too.
+    std::optional<Local> local = std::nullopt;
     // A syntax-only declaration with no named definition row.
     std::optional<analysis::extract::Span> syntax_span = std::nullopt;
 };
@@ -97,19 +103,20 @@ ViewPtr open_view(Service& service, const Folder& folder, std::string_view relat
 /// Row `row`'s definition re-found in `live` facts; kNone when it is gone.
 std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const FileFacts& live);
 
+/// The definition of `in` that `def` of `from` is, by its identity; kNone when it has none.
+std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in);
+
 /// The snapshot row of definition `def` of `live` (file `file`); kNoRow when not indexed.
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
                 std::uint32_t def);
 
-/// A Python binding from the open document's current lexical scopes.
-std::optional<analysis::extract::Span> python_local_definition(const DocView& view,
-                                                               const FileFacts& facts,
-                                                               const Cursor& cursor,
-                                                               const std::stop_token& stop);
-
 /// The definitions the cursor means, best first.
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
                             const std::stop_token& stop);
+
+/// The same for a name that is no local, whatever local has its name.
+std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, const Cursor& cursor,
+                                        const std::stop_token& stop);
 
 /// Same-name guesses answer at most this many definitions.
 inline constexpr std::size_t kMaxGuesses = 50;
@@ -138,6 +145,8 @@ public:
     struct Text {
         std::string uri;
         const Locator* locator = nullptr;
+        /// Of the client's document; nullopt when this is the file on disk.
+        std::optional<std::int64_t> version = std::nullopt;
     };
 
     Text doc(const ViewPtr& view);
@@ -168,6 +177,9 @@ struct DefPlace {
 
 std::optional<DefPlace> place(Places& places, const Symbol& symbol, const std::stop_token& stop);
 
+/// assist.cpp: the definition's signature span on one line, else the first line of its range.
+std::string signature_of(const DefPlace& at);
+
 /// One use of a symbol.
 struct Site {
     Places::Text text;
@@ -177,12 +189,28 @@ struct Site {
     bool declaration = false;
 };
 
+/// The scoped variable that `symbol` is in the file that declares it, open or on disk:
+/// what proves its uses there. nullopt when it is none.
+std::optional<Local> own_local(Service& service, const Symbol& symbol, const std::stop_token& stop);
+
 /// Where `symbol` is used: the index's reference sites, with each open
 /// file's re-read from its buffer; for a symbol only in an open document,
 /// its same-name references in that document (uncertain: lexical). The
 /// declaration first when asked for.
 std::vector<Site> references(Service& service, Places& places, const Symbol& symbol,
                              bool include_declaration, const std::stop_token& stop);
+
+/// The uses of `symbol` that spell another name, so no rename of it may touch them: where
+/// an instance is made of the type it is a constructor of, and where an import gives it
+/// another name (indexer::construction_sites, alias_sites).
+std::vector<Site> uses_by_other_names(Places& places, const Symbol& symbol);
+
+/// How the text is searched for the symbol's name: an open document's from its buffer.
+indexer::NameScan name_scan(Service& service, const Symbol& symbol, std::size_t limit,
+                            const std::stop_token& stop);
+
+/// Declarations first, then by place, one site for each place.
+void unique_sites(std::vector<Site>& sites);
 
 /// `Location` JSON of a definition's name.
 rpc::MutVal location_of(rpc::MutDoc& out, const DefPlace& place, text::PositionEncoding encoding);

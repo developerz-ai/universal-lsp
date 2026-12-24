@@ -8,10 +8,15 @@
 
 #include <cstdint>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
+
+/// The macro of an include guard: `#ifndef X` and then `#define X`, with nothing but
+/// comments before them and after the `#endif`; empty: `source` has none.
+std::string_view include_guard(std::string_view source);
 
 class CppRegions {
 public:
@@ -23,7 +28,10 @@ public:
     void define(std::string_view macro) { defined_.insert(macro); }
 
     /// In some branch now, guards aside.
-    bool in_branch() const;
+    bool in_branch() const { return open_.size() != guards_; }
+
+    /// In an `#ifndef name`: what is defined there is a default.
+    bool unless_defined(std::string_view name) const;
     /// An `#elif` or `#else`: it ends one branch and opens the next.
     void next(std::uint32_t at, std::string_view source);
     void close(std::uint32_t at);
@@ -33,10 +41,7 @@ public:
     /// first time, around a whole header or a part of one.
     void finish(CppFacts& facts, std::uint32_t end) const;
 
-    /// The macro of a guard that nothing but comments precedes; empty: none.
-    std::string_view guard() const { return guard_; }
-
-    /// That guard is around everything but comments.
+    /// The first guard is around everything but comments.
     bool read_once(std::string_view source) const;
 
 private:
@@ -46,10 +51,16 @@ private:
         bool guard;
     };
 
+    void enter(Branch branch);
+    void leave(std::uint32_t at);
+
     std::vector<Branch> branches_;
     std::unordered_set<std::string_view> defined_;
     std::string_view guard_;
     std::vector<std::size_t> open_; // rows of branches_, innermost last
+    std::size_t guards_ = 0;        // how many of them are guards
+    /// How many of them have each condition.
+    std::unordered_map<std::uint32_t, std::uint32_t> holding_;
 };
 
 } // namespace ulsp::analysis::extract::detail

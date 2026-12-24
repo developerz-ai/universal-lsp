@@ -19,8 +19,8 @@ section: devel
 priority: optional
 maintainer: developerz-ai (https://github.com/developerz-ai/universal-lsp/issues)
 description: |-
-  Universal LSP: one language server for many languages.
-  Standard LSP over stdio for editors, MCP for agents, a batch CLI.
+  Code intelligence for agents and editors.
+  MCP for agents, LSP over stdio for editors, a command line for CI.
   A single static binary with no runtime dependencies.
 vendor: developerz-ai
 homepage: https://github.com/developerz-ai/universal-lsp

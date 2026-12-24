@@ -1,5 +1,6 @@
 #include "engine/lsp/server.hpp"
 
+#include "engine/lsp/uri.hpp"
 #include "engine/version.h"
 
 #include <functional>
@@ -32,11 +33,18 @@ text::PositionEncoding negotiate(const rpc::JsonValue& params) {
     return text::negotiate_position_encoding(names);
 }
 
+/// Refuses a malformed URI while the client is still waiting for an answer: the
+/// folder is opened later, on a worker.
+WorkspaceFolder checked_folder(std::string_view uri, std::string_view name) {
+    (void)uri_to_path(uri);
+    return {std::string(uri), std::string(name)};
+}
+
 std::vector<WorkspaceFolder> folder_list(const rpc::JsonValue& listed) {
     std::vector<WorkspaceFolder> folders;
     for (const rpc::JsonValue& folder : listed.elements()) {
-        folders.push_back({std::string(folder.require("uri").as_string()),
-                           std::string(folder.require("name").as_string())});
+        folders.push_back(
+            checked_folder(folder.require("uri").as_string(), folder.require("name").as_string()));
     }
     return folders;
 }
@@ -50,7 +58,7 @@ std::vector<WorkspaceFolder> parse_workspace_folders(const rpc::JsonValue& param
     // Pre-3.6 clients send only rootUri (deprecated, still common).
     const rpc::JsonValue root = params.field("rootUri");
     if (root.is_string()) {
-        folders.push_back({std::string(root.as_string()), {}});
+        folders.push_back(checked_folder(root.as_string(), {}));
     }
     return folders;
 }
@@ -78,6 +86,7 @@ rpc::MutVal build_capabilities(rpc::MutDoc& out, text::PositionEncoding encoding
     rpc::MutVal sync = out.object();
     out.set(sync, "openClose", out.boolean(true));
     out.set(sync, "change", out.integer(sync_incremental));
+    out.set(sync, "save", out.boolean(true)); // a save reparses in full
 
     rpc::MutVal folders = out.object();
     out.set(folders, "supported", out.boolean(true));
@@ -113,7 +122,7 @@ LspServer::LspServer(rpc::Dispatcher& dispatcher, std::vector<LanguageTier> tier
                                    "construct the dispatcher with rpc::Protocol::lsp");
     }
     const rpc::MethodOptions io{rpc::Exec::io_thread, {}};
-    const rpc::MethodOptions per_document{rpc::Exec::worker, document_lane};
+    const rpc::MethodOptions text_sync{rpc::Exec::worker, document_lane, rpc::Shared::writes};
     rpc::Lifecycle& lifecycle = dispatcher_.lifecycle();
 
     dispatcher_.add_request(
@@ -137,19 +146,19 @@ LspServer::LspServer(rpc::Dispatcher& dispatcher, std::vector<LanguageTier> tier
         io);
     dispatcher_.add_notification(
         "textDocument/didOpen", [this](const rpc::JsonValue& params) { did_open(params); },
-        per_document);
+        text_sync);
     dispatcher_.add_notification(
         "textDocument/didChange", [this](const rpc::JsonValue& params) { did_change(params); },
-        per_document);
+        text_sync);
     dispatcher_.add_notification(
         "textDocument/didSave", [this](const rpc::JsonValue& params) { did_save(params); },
-        per_document);
+        text_sync);
     dispatcher_.add_notification(
         "textDocument/didClose", [this](const rpc::JsonValue& params) { did_close(params); },
-        per_document);
+        text_sync);
     dispatcher_.add_notification(
         "workspace/didChangeWorkspaceFolders",
-        [this](const rpc::JsonValue& params) { did_change_folders(params); });
+        [this](const rpc::JsonValue& params) { did_change_folders(params); }, io);
     dispatcher_.add_notification(
         "workspace/didChangeWatchedFiles",
         [this](const rpc::JsonValue& params) { did_change_watched(params); });
@@ -183,8 +192,9 @@ rpc::MutVal LspServer::initialize(rpc::RequestContext& context) {
     encoding_.store(encoding);
     folders_ = std::move(folders);
     if (backend_) {
-        backend_->initialized(folders_, params.field("capabilities"));
+        backend_->initialized(params.field("capabilities"));
     }
+    change_folders("initialize", folders_, {});
     dispatcher_.lifecycle().initialize_answered();
     return result;
 }
@@ -243,11 +253,20 @@ void LspServer::did_close(const rpc::JsonValue& params) {
 
 void LspServer::did_change_folders(const rpc::JsonValue& params) {
     const rpc::JsonValue event = params.require("event");
-    const std::vector<WorkspaceFolder> added = folder_list(event.require("added"));
-    const std::vector<WorkspaceFolder> removed = folder_list(event.require("removed"));
-    if (backend_) {
-        backend_->folders_changed(added, removed);
+    change_folders("workspace/didChangeWorkspaceFolders", folder_list(event.require("added")),
+                   folder_list(event.require("removed")));
+}
+
+void LspServer::change_folders(std::string_view method, std::vector<WorkspaceFolder> added,
+                               std::vector<WorkspaceFolder> removed) {
+    if (!backend_ || (added.empty() && removed.empty())) {
+        return;
     }
+    // Opening one reads the disk and takes locks workers hold; the I/O thread is
+    // every session's, so it hands that over and goes on.
+    dispatcher_.run_ahead(method, [this, added = std::move(added), removed = std::move(removed)] {
+        backend_->folders_changed(added, removed);
+    });
 }
 
 void LspServer::did_change_watched(const rpc::JsonValue& params) {

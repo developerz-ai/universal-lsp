@@ -46,7 +46,8 @@ ulsp_add_test(analysis_file_facts_golden_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_file_facts_test
-    SOURCES file_facts_test.cpp code_spans_test.cpp injections_test.cpp nested_spans_test.cpp
+    SOURCES file_facts_test.cpp written_types_test.cpp code_spans_test.cpp injections_test.cpp
+            nested_spans_test.cpp
     LINK    ulsp::analysis)
 
 # Ordinary Swift compiler-directive inputs at the scanner's keyword boundary.
@@ -62,12 +63,12 @@ target_compile_definitions(analysis_python_comment_run_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 ulsp_add_test(analysis_bindings_test
-    SOURCES bindings_test.cpp
+    SOURCES bindings_test.cpp cpp_access_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test
     LISTED_CASES
-    SOURCES header_language_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
+    SOURCES header_language_test.cpp prefix_macros_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
 # Installed plugins as a workspace's languages (ADR 0018 amendment): their own ids,
@@ -96,10 +97,21 @@ ulsp_add_test(analysis_random_saves_test
 target_compile_definitions(analysis_random_saves_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
+# What it once found, a row each.
+ulsp_add_test(analysis_invalidation_test
+    LISTED_CASES
+    SOURCES invalidation_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_routes_test
     SOURCES routes_test.cpp routes_edges_test.cpp routes_forms_test.cpp route_patterns_test.cpp
             rails_routes_test.cpp routes_reads_test.cpp routes_frameworks_test.cpp
-            routes_budget_test.cpp routes_more_test.cpp
+            routes_more_test.cpp
+    LINK    ulsp::analysis)
+
+# What a file's routes may cost: it reads the process's memory (PLATFORM_SUITES).
+ulsp_add_test(analysis_routes_budget_test
+    SOURCES routes_budget_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_test
@@ -109,15 +121,23 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_class_names_test.cpp
             resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
             resolve_cpp_includes_test.cpp resolve_cpp_scopes_test.cpp resolve_inheritance_test.cpp
-            resolve_unseen_names_test.cpp resolve_rust_test.cpp capture_vocabulary_test.cpp
+            resolve_c_uses_test.cpp resolve_c_receivers_test.cpp resolve_c_doubt_test.cpp
+            resolve_c_misread_test.cpp
+            resolve_macro_arguments_test.cpp
+            resolve_cpp_uses_test.cpp resolve_candidate_reads_test.cpp
+            resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
             resolve_rust_doubt_test.cpp
+            resolve_rust_crates_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
+            resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_constants_test.cpp
             resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
             resolve_swift_values_test.cpp
-            resolve_saves_test.cpp resolve_local_uses_test.cpp locals_test.cpp
+            resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
+            resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_own_initializer_test.cpp
+            resolve_ruby_mixins_test.cpp locals_test.cpp
             resolve_implicit_self_test.cpp
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
             scoped_rows_test.cpp import_bindings_test.cpp
@@ -126,6 +146,7 @@ ulsp_add_test(analysis_resolve_test
             csharp_projects_test.cpp resolve_csharp_projects_test.cpp
             csharp_project_updates_test.cpp csharp_using_items_test.cpp
             resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
+            resolve_kinds_test.cpp resolve_limits_test.cpp
     LINK    ulsp::analysis)
 
 # Every object of the library in one link: a second definition of any function
@@ -139,15 +160,32 @@ if(NOT BUILD_SHARED_LIBS)
 endif()
 
 ulsp_add_test(analysis_resolve_imports_test
-    SOURCES resolve_imports_test.cpp
+    SOURCES resolve_imports_test.cpp resolve_go_imports_test.cpp
+    LINK    ulsp::analysis)
+
+ulsp_add_test(analysis_doc_comments_test
+    SOURCES doc_comments_test.cpp
+    LINK    ulsp::analysis)
+
+ulsp_add_test(analysis_packed_edges_test
+    SOURCES packed_edges_test.cpp
+    LINK    ulsp::analysis)
+target_include_directories(analysis_packed_edges_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
+
+ulsp_add_test(analysis_code_words_test
+    SOURCES code_words_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_search_test
-    SOURCES search_test.cpp
+    SOURCES search_test.cpp search_question_test.cpp search_evidence_test.cpp search_only_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_search_load_test
     SOURCES search_load_test.cpp
+    LINK    ulsp::analysis)
+
+ulsp_add_test(analysis_search_versions_test
+    SOURCES search_versions_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_search_quality_test
@@ -167,10 +205,15 @@ ulsp_add_test(analysis_types_solver_test
             types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
             types/go_test.cpp types/java_test.cpp types/rust_test.cpp types/ruby_test.cpp
             types/csharp_test.cpp types/kotlin_test.cpp types/php_test.cpp types/swift_test.cpp
-            types/c_test.cpp types/hover_test.cpp
-            types/limits_test.cpp types/proof_test.cpp types/paths_test.cpp types/parameters_test.cpp
+            types/c_test.cpp types/javascript_test.cpp types/hover_test.cpp
+            types/proof_test.cpp types/paths_test.cpp types/parameters_test.cpp
             types/extensions_test.cpp types/scaling_test.cpp types/wakeup_test.cpp
             types/builtin_rules_test.cpp types/rule_index_test.cpp types_inference_test.cpp
+    LINK    ulsp::analysis)
+
+# How deep a walk may go is the stack's (PLATFORM_SUITES).
+ulsp_add_test(analysis_types_limits_test
+    SOURCES types/limits_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test
@@ -207,11 +250,17 @@ ulsp_add_test(analysis_incremental_facts_test
     SOURCES incremental_facts_test.cpp
     LINK    ulsp::analysis)
 
-# Hostile input for every compiled-in language: malformed, deeply nested, not
-# UTF-8, CRLF, astral-plane, truncated, mutated. No crash, well-formed facts.
+# Hostile input for every compiled-in language: malformed, not UTF-8, CRLF,
+# astral-plane, truncated, mutated. No crash, well-formed facts.
+ulsp_add_test(analysis_hostile_text_test
+    LISTED_CASES
+    SOURCES hostile_text_test.cpp facts_bounds_test.cpp
+    LINK    ulsp::analysis)
+# Deeply nested, and what a thread's time is: these ask the system it runs on
+# (PLATFORM_SUITES, scripts/lib/suite-shards.ts).
 ulsp_add_test(analysis_robustness_test
     LISTED_CASES
-    SOURCES robustness_test.cpp facts_bounds_test.cpp scope_walks_test.cpp
+    SOURCES robustness_test.cpp scope_walks_test.cpp time_limit_test.cpp project_config_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;
 # a leading run of siblings is read off the tree, not matched: same matches;
@@ -228,6 +277,7 @@ ulsp_add_test(analysis_rooted_patterns_test
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     ulsp_add_test(analysis_work_test
         SOURCES sibling_runs_work_test.cpp scope_walks_work_test.cpp types/work_test.cpp
+                doc_comments_work_test.cpp
                 annotate_work_test.cpp tree_reads.cpp allocations.cpp
         LINK    ulsp::analysis)
     foreach(_read ts_node_child ts_node_named_child ts_node_field_name_for_child
@@ -237,9 +287,16 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             ts_node_descendant_for_byte_range ts_tree_cursor_goto_first_child ts_tree_cursor_goto_next_sibling)
         target_link_options(analysis_work_test PRIVATE -Wl,--wrap=${_read})
     endforeach()
+    # A shared library's calls are bound where it is linked, out of --wrap's reach: every
+    # count was 0. The suite links what the library is made of instead.
+    if(BUILD_SHARED_LIBS)
+        target_sources(analysis_work_test PRIVATE $<TARGET_OBJECTS:ulsp_analysis>)
+        target_link_libraries(analysis_work_test
+            PRIVATE $<TARGET_PROPERTY:ulsp_analysis,LINK_LIBRARIES>)
+    endif()
 endif()
-foreach(_suite analysis_incremental_facts_test analysis_robustness_test
-        analysis_rooted_patterns_test)
+foreach(_suite analysis_incremental_facts_test analysis_hostile_text_test
+        analysis_robustness_test analysis_rooted_patterns_test)
     target_compile_definitions(${_suite} PRIVATE
         ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
@@ -253,10 +310,60 @@ ulsp_add_test(analysis_query_concurrency_test
     LABELS  concurrency)
 
 ulsp_add_test(analysis_cancellation_test
-    SERIAL
     SOURCES cancellation_test.cpp
     LINK    ulsp::analysis
     LABELS  concurrency)
+
+# Work again, counted in the basic blocks of the sources named here (tests/support/steps.hpp).
+# Two suites: what resolving a call costs is lost among the steps of parsing its file.
+if(ULSP_COUNT_STEPS)
+    ulsp_add_test(analysis_steps_test
+        SOURCES route_patterns_steps_test.cpp stop_steps_test.cpp
+        LINK    ulsp::analysis)
+    ulsp_count_steps(analysis_steps_test ulsp_analysis
+        src/extract/collector.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp
+        src/extract/file_facts.cpp src/parse/local_captures.cpp src/parse/locals.cpp
+        src/parse/parser_pool.cpp src/parse/query_runner.cpp src/parse/route_patterns.cpp)
+    get_target_property(_tree_sitter vendor_tree_sitter SOURCES)
+    ulsp_count_steps(analysis_steps_test vendor_tree_sitter ${_tree_sitter})
+
+    ulsp_add_test(analysis_resolve_steps_test
+        SOURCES barrel_steps_test.cpp csharp_projects_steps_test.cpp
+                kotlin_extensions_steps_test.cpp
+        LINK    ulsp::analysis)
+    ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis
+        src/graph/code_graph.cpp src/resolve/csharp_projects.cpp src/resolve/extensions.cpp
+        src/resolve/imported_names.cpp src/resolve/invalidation.cpp
+        src/resolve/kotlin_members.cpp src/resolve/lookup.cpp src/resolve/module_names.cpp
+        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/receivers.cpp
+        src/resolve/records.cpp src/resolve/reexports.cpp src/resolve/resolve_file.cpp
+        src/resolve/resolver.cpp src/resolve/typed_receivers.cpp)
+
+    ulsp_add_test(analysis_cpp_steps_test
+        SOURCES cpp_steps_test.cpp resolve_cut_steps_test.cpp resolve_ways_steps_test.cpp
+        LINK    ulsp::analysis)
+    ulsp_count_steps(analysis_cpp_steps_test ulsp_analysis
+        src/extract/collector.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp
+        src/extract/cpp_access.cpp src/extract/cpp_arguments.cpp src/extract/cpp_arity.cpp
+        src/extract/cpp_given.cpp src/extract/cpp_locals.cpp src/extract/cpp_macro_bodies.cpp
+        src/extract/cpp_preprocessor.cpp src/extract/cpp_receivers.cpp
+        src/extract/cpp_regions.cpp src/extract/cpp_scopes.cpp src/extract/cpp_types.cpp
+        src/extract/cpp_uses.cpp src/extract/file_facts.cpp src/graph/code_graph.cpp
+        src/parse/parser_pool.cpp src/parse/prefix_macros.cpp src/resolve/c_scopes.cpp
+        src/resolve/cpp_answers.cpp src/resolve/cpp_bare.cpp src/resolve/cpp_bases.cpp
+        src/resolve/cpp_blocks.cpp src/resolve/cpp_branches.cpp src/resolve/cpp_declarations.cpp
+        src/resolve/cpp_directives.cpp src/resolve/cpp_entities.cpp src/resolve/cpp_given.cpp
+        src/resolve/cpp_lookup.cpp src/resolve/cpp_macros.cpp src/resolve/cpp_names.cpp
+        src/resolve/cpp_overloads.cpp src/resolve/cpp_receivers.cpp src/resolve/imports.cpp
+        src/resolve/invalidation.cpp src/resolve/lookup.cpp
+        src/resolve/proven_bases.cpp src/resolve/qualified_names.cpp
+        src/resolve/receiver_members.cpp src/resolve/receivers.cpp
+        src/resolve/resolve_file.cpp src/resolve/resolver.cpp
+        src/resolve/rust_layout.cpp src/resolve/rust_modules.cpp src/resolve/rust_moved.cpp
+        src/resolve/rust_names.cpp src/resolve/rust_paths.cpp src/resolve/rust_places.cpp
+        src/resolve/translation_unit.cpp
+        src/resolve/typed_receivers.cpp)
+endif()
 
 # Throughput of tags-only extraction, MB/s per core. Not a ctest: timing in a
 # Debug or sanitizer build means nothing. Run from an optimised build:

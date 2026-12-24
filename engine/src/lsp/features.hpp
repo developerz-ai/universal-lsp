@@ -65,9 +65,13 @@ void advertise_rename(rpc::MutDoc& out, rpc::MutVal capabilities);
 void register_hierarchy(Service& service, rpc::Dispatcher& dispatcher);
 void advertise_hierarchy(rpc::MutDoc& out, rpc::MutVal capabilities);
 
-// assist.cpp: hover, signatureHelp, completion.
+// assist.cpp: hover, signatureHelp.
 void register_assist(Service& service, rpc::Dispatcher& dispatcher);
 void advertise_assist(rpc::MutDoc& out, rpc::MutVal capabilities);
+
+// completion.cpp: completion.
+void register_completion(Service& service, rpc::Dispatcher& dispatcher);
+void advertise_completion(rpc::MutDoc& out, rpc::MutVal capabilities);
 
 // types.cpp: inlayHint, and the Tier 3 part of hover.
 void register_types(Service& service, rpc::Dispatcher& dispatcher);
@@ -88,9 +92,13 @@ void advertise_links(rpc::MutDoc& out, rpc::MutVal capabilities);
 void register_extensions(Service& service, rpc::Dispatcher& dispatcher);
 void advertise_extensions(rpc::MutDoc& out, rpc::MutVal capabilities);
 
+// kinds.cpp
 /// LSP `SymbolKind` of an extracted definition / an indexed node.
 std::int64_t symbol_kind(analysis::extract::DefKind kind) noexcept;
 std::int64_t symbol_kind(analysis::graph::NodeKind kind) noexcept;
+/// LSP `CompletionItemKind` of the same.
+std::int64_t completion_kind(analysis::extract::DefKind kind) noexcept;
+std::int64_t completion_kind(analysis::graph::NodeKind kind) noexcept;
 
 /// A syntax error of the document's tree: an ERROR node, or a MISSING token.
 struct SyntaxError {
@@ -102,7 +110,7 @@ struct SyntaxError {
 /// ERROR and MISSING nodes, in document order, at most `limit`.
 std::vector<SyntaxError> syntax_errors(const DocView& view, std::size_t limit = 200);
 
-/// A diagnostic from the index rather than the parse (a layer violation).
+/// A diagnostic from the index or the types rather than the parse.
 struct IndexDiagnostic {
     std::uint32_t begin = 0; // bytes of the document
     std::uint32_t end = 0;
@@ -110,6 +118,10 @@ struct IndexDiagnostic {
     std::string code;
     std::string message;
 };
+
+/// What the type engine is certain of (none beside a syntax error: infer()
+/// reports nothing for a tree with one). Throws `Cancelled` when `stop` fires.
+std::vector<IndexDiagnostic> type_diagnostics(const DocView& view, const std::stop_token& stop);
 
 /// `params` of `textDocument/publishDiagnostics` for `view`: its syntax
 /// errors, then `extra`.

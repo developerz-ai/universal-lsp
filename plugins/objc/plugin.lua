@@ -1,4 +1,4 @@
--- The official Objective-C plugin. Level: T1+tags (ADR 0005): highlights,
+-- The official Objective-C plugin. Tier: syntax (ADR 0005): highlights,
 -- folds, outline, and definitions/references from queries/tags.scm (authored
 -- here: the grammar ships no tags.scm). `.h` belongs to the C plugin, so this
 -- one serves implementation files; a quoted #import/#include resolves from
@@ -7,7 +7,7 @@
 return {
   name = "objc",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Objective-C and Objective-C++",
 
   languages = {
@@ -31,21 +31,10 @@ return {
   },
 
   imports = {
-    nodes = { "preproc_include" },
     resolvers = {
       { kind = "relative", suffixes = { ".h" } },
     },
   },
 
-  -- XCTest.
-  test_markers = {
-    files = { "**/*Tests.m", "**/*Tests.mm", "Tests/**/*.m" },
-    function_prefixes = { "test" },
-  },
-
   entrypoints = { files = { "main.m" }, functions = { "main" } },
-
-  string_literals = {
-    { kind = "env_var", calls = { "getenv" } },
-  },
 }

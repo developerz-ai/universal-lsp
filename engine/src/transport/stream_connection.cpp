@@ -1,12 +1,12 @@
 #include "transport/stream_connection.hpp"
 
-#include "engine/core/error.hpp"
-
 #include <asio/buffer.hpp>
 #include <asio/error.hpp>
 #include <asio/post.hpp>
 #include <asio/write.hpp>
 
+#include <exception>
+#include <system_error>
 #include <utility>
 
 namespace ulsp::transport {
@@ -46,15 +46,15 @@ void StreamConnection::on_read(const std::error_code& error, std::size_t bytes) 
         return; // close() cancelled the read
     }
     if (bytes > 0) {
-        decoder_.feed(std::string_view{buffer_.data(), bytes});
         try {
+            decoder_.feed(std::string_view{buffer_.data(), bytes});
             while (auto body = decoder_.next()) {
                 on_message_(*body);
                 if (input_ended_) {
                     return; // the message closed the connection (LSP `exit`)
                 }
             }
-        } catch (const core::ProtocolError& e) {
+        } catch (const std::exception& e) { // of any kind: nobody reads on after it
             log_.log(core::LogLevel::error, e.what());
             protocol_failed_ = true;
             end_input();
@@ -101,9 +101,13 @@ void StreamConnection::send(std::string body) {
     });
 }
 
-void StreamConnection::close() {
-    asio::post(io_, [this] {
+void StreamConnection::close(std::string last) {
+    asio::post(io_, [this, last = std::move(last)]() mutable {
+        if (closing_) {
+            return;
+        }
         closing_ = true;
+        last_ = std::move(last);
         if (!input_ended_) {
             input_ended_ = true;
             if (output_) {
@@ -112,12 +116,27 @@ void StreamConnection::close() {
             } // duplex: a pending read ends when finish() closes the stream
         }
         if (!writing_) {
-            finish();
+            write_next();
         }
     });
 }
 
+void StreamConnection::abort() {
+    asio::post(io_, [this] {
+        closing_ = true;
+        input_ended_ = true;
+        if (output_) {
+            std::error_code ignored;
+            input_.close(ignored);
+        }
+        finish();
+    });
+}
+
 void StreamConnection::write_next() {
+    if (writes_.empty() && !last_.empty()) {
+        writes_.push_back(std::exchange(last_, {}));
+    }
     if (writes_.empty()) {
         writing_ = false;
         if (closing_) {
@@ -134,6 +153,7 @@ void StreamConnection::write_next() {
                               log_.log(core::LogLevel::warn,
                                        "output write failed: " + error.message());
                               writes_.clear();
+                              last_.clear();
                               writing_ = false;
                               closing_ = true;
                               end_input();
@@ -150,9 +170,9 @@ void StreamConnection::finish() {
     }
     std::error_code ignored;
     output().close(ignored);
-    if (reading_) {
-        // The cancelled operation still owns a reference to buffer_. The
-        // close callback may destroy this connection once that read completes.
+    if (reading_ || writing_) {
+        // The cancelled operation still owns a reference to its buffer. The
+        // close callback may destroy this connection once it completes.
         return;
     }
     finished_ = true;

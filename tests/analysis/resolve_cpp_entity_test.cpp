@@ -53,6 +53,15 @@ TEST(CppEntity, AMemberDefinedOutOfLineIsItsDeclaration) {
     EXPECT_NE(edges(project("struct S { void go(int); };", "void S::go(int n) {}", "S s;"))
                   .find("f.cpp:S::go -defines[resolved]-> f.hpp:S::go\n"),
               std::string::npos);
+    // By a path of any length: without the edge a rename of `go` leaves its body behind.
+    for (const auto& [path, declared] :
+         Files{{"n::S::go", "namespace n { struct S { void go(int); }; }"},
+               {"n::O::S::go", "namespace n { struct O { struct S { void go(int); }; }; }"}}) {
+        const auto found = edges(project(declared, "void " + path + "(int n) {}", ""));
+        EXPECT_NE(found.find("f.cpp:" + path + " -defines[resolved]-> f.hpp:" + path + "\n"),
+                  std::string::npos)
+            << found;
+    }
 }
 
 TEST(CppEntity, OverloadsStaySeparate) {
@@ -177,6 +186,34 @@ TEST(CppEntity, TwoDefinitionsProveNothing) {
     EXPECT_EQ(targets(files), (Targets{"? f.cpp:2", "? f.hpp:2", "? other.cpp:2"}));
 }
 
+TEST(CppEntity, AConstOnEitherSideOfItsTypeIsOneType) {
+    const auto files = project("struct s;\nint f(const struct s* a, int n);",
+                               "int f(struct s const* a, int n) { return n; }", "f(0, 1);");
+    EXPECT_EQ(targets(files), Targets{"f.hpp:3"});
+    EXPECT_TRUE(defines(files)) << edges(files);
+    EXPECT_FALSE(
+        defines(project("int f(const char* a);", "int f(char* const a) { return 0; }", "f(0);")))
+        << "that is the pointer's";
+}
+
+/// `static` may be a macro's: each of these files has a `f` of its own.
+TEST(CppEntity, AFileThatDeclaresAndDefinesItHasOne) {
+    const std::string own = "INTERNAL int f(int);\nINTERNAL int f(int n) { return n; }\n"
+                            "INTERNAL int use(int n) { return f(n); }\n";
+    const Files files{{"a.c", own}, {"b.c", own}};
+    EXPECT_EQ(targets(files, "a.c:use"), Targets{"a.c:1"});
+    EXPECT_EQ(targets(files, "b.c:use"), Targets{"b.c:1"});
+    const auto found = edges(files);
+    EXPECT_NE(found.find("a.c:f -defines[resolved]-> a.c:f\n"), std::string::npos) << found;
+    EXPECT_EQ(found.find("a.c:f -defines[resolved]-> b.c:f\n"), std::string::npos) << found;
+    // Two in one file, under an `#if` or not: which is meant nobody knows.
+    const Files twice{{"a.c",
+                       "int f(int);\n#ifdef X\nint f(int n) { return n; }\n#else\n"
+                       "int f(int n) { return 0; }\n#endif\nint use(int n) { return f(n); }\n"},
+                      {"b.c", "int f(int n) { return 1; }\n"}};
+    EXPECT_FALSE(defines(twice)) << edges(twice);
+}
+
 TEST(CppEntity, ASecondDefinitionArrivingAndLeavingIsFollowed) {
     const auto files =
         project("namespace n { void f(int); }", "namespace n { void f(int a) {} }", "n::f(1);");
@@ -230,6 +267,31 @@ TEST(CppEntity, ABareAngledIncludeIsNotLookedForAcrossTheWorkspace) {
             EXPECT_TRUE(t.starts_with("? ")) << include << ' ' << t;
         }
     }
+}
+
+// ADR 0020: the edge goes to the entity's row in the file that calls it.
+TEST(CppEntity, ACallAboveTheDefinitionIsTheFilesOwn) {
+    for (const std::string file : {"main.c", "main.cpp"}) {
+        EXPECT_EQ(targets({{"a.h", "void fix(int n);\nextern int level;\n"},
+                           {file, "#include \"a.h\"\nvoid run(void) { fix(level); }\n"
+                                  "void fix(int n) {}\nint level = 3;\n"}},
+                          file + ":run"),
+                  (Targets{file + ":3", file + ":4"}));
+    }
+    EXPECT_EQ(targets({{"a.h", "namespace app { void mend(int n); }\n"},
+                       {"main.cpp", "#include \"a.h\"\nvoid run() { app::mend(1); }\n"
+                                    "void app::mend(int n) {}\n"}}),
+              Targets{"main.cpp:3"});
+}
+
+TEST(CppEntity, AVariableDeclaredExternCIsDefinedElsewhere) {
+    const auto joined = [](const std::string& declared) {
+        return defines(
+            {{"a.hpp", declared + "\n"}, {"a.cpp", "#include \"a.hpp\"\nint level = 3;\n"}});
+    };
+    EXPECT_TRUE(joined("extern \"C\" int level;"));
+    EXPECT_FALSE(joined("extern \"C\" { int level; }")); // two definitions
+    EXPECT_TRUE(joined("extern \"C\" { extern int level; }"));
 }
 
 } // namespace

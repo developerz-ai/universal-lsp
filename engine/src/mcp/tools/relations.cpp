@@ -3,6 +3,7 @@
 // edges (anything not certain) are counted, walked only with allow_heuristic
 // (ADR 0010); a node no certain route reaches is uncertain, whatever edge
 // reached it.
+#include "engine/index/callers.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
@@ -10,11 +11,15 @@
 #include <deque>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace ulsp::mcp {
 namespace {
 
 using analysis::graph::EdgeKind;
+
+/// How many unexplained uses beside a zero are worth finding.
+constexpr std::size_t scan_limit = 20;
 
 struct Reached {
     std::uint32_t node = 0;
@@ -28,8 +33,9 @@ bool wanted(std::string_view direction, EdgeKind kind) {
     if (direction == "callers" || direction == "callees") {
         return analysis::graph::is_call(kind); // a trait implemented or a type named is no call
     }
-    if (direction == "tests") {
-        return detail::dependency(kind) && kind != EdgeKind::imports && kind != EdgeKind::exports;
+    if (direction == "references" || direction == "tests") {
+        return indexer::is_dependency(kind) && kind != EdgeKind::imports &&
+               kind != EdgeKind::exports;
     }
     if (direction == "implementations") {
         return kind == EdgeKind::implements || kind == EdgeKind::extends ||
@@ -42,8 +48,34 @@ bool wanted(std::string_view direction, EdgeKind kind) {
 }
 
 bool incoming(std::string_view direction) {
-    return direction == "callers" || direction == "implementations" || direction == "tests" ||
-           direction == "importers";
+    return direction == "callers" || direction == "references" || direction == "implementations" ||
+           direction == "tests" || direction == "importers";
+}
+
+/// The directions whose empty answer says a symbol is not used.
+bool claims_unused(std::string_view direction) {
+    return direction == "callers" || direction == "references" || direction == "tests";
+}
+
+/// `; 4 other uses (3 reads, 1 references)`: what `callers` leaves out.
+std::string other_uses(const indexer::IndexSnapshot& snap, std::uint32_t node) {
+    std::map<EdgeKind, std::size_t> kinds;
+    std::size_t total = 0;
+    for (const auto& e : indexer::uses_of(snap, node)) {
+        if (indexer::is_dependency(e.kind) && !analysis::graph::is_call(e.kind) &&
+            indexer::certain(e)) {
+            ++kinds[e.kind];
+            ++total;
+        }
+    }
+    std::string out;
+    for (const auto& [kind, count] : kinds) {
+        out += (out.empty() ? "" : ", ") + std::to_string(count) + " " +
+               std::string(analysis::graph::to_string(kind));
+    }
+    return total == 0 ? out
+                      : "; " + std::to_string(total) +
+                            (total == 1 ? " other use (" : " other uses (") + out + ")";
 }
 
 /// Breadth-first over the wanted edges; each node once, at its first depth.
@@ -68,6 +100,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
     mark(start);
     std::deque<std::pair<std::uint32_t, std::uint32_t>> queue{{start, 0}};
     const bool in = incoming(direction);
+    indexer::UsesWalk uses(snap);
     while (!queue.empty()) {
         const auto [n, d] = queue.front();
         queue.pop_front();
@@ -75,7 +108,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
             continue;
         }
         const bool both = direction == "overrides";
-        auto edges = in || both ? g.entity_in(n) : g.entity_out(n);
+        auto edges = in || both ? uses.uses_of(n) : g.entity_out(n);
         if (both) {
             const auto outgoing = g.entity_out(n);
             edges.insert(edges.end(), outgoing.begin(), outgoing.end());
@@ -114,7 +147,7 @@ struct RelationsParams {
 render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
-    const auto row = detail::one_symbol(snap, p.spec, "relations", f);
+    const auto row = detail::one_symbol(env, p.spec, f);
     if (!row) {
         return f;
     }
@@ -141,7 +174,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     if (p.direction == "tests") {
         std::erase_if(reached, [&](const Reached& r) {
             const auto v = indexer::view(snap, r.node);
-            return !detail::is_test_path(v.path) && v.kind != "test";
+            return !detail::is_test_path(v.path);
         });
     }
 
@@ -174,7 +207,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         ordered.push_back(reached[k.at]);
     }
     reached = std::move(ordered);
-    const auto pg = detail::page(reached.size(), p.offset, p.limit);
+    auto pg = detail::page(reached.size(), p.offset, p.limit);
     f.body = "subject: " + detail::node_line(snap, start) + "\n";
     std::string current;
     std::size_t uncertain = 0;
@@ -184,42 +217,58 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     for (std::size_t i = pg.begin; i < pg.end; ++i) {
         const auto& r = reached[i];
         const auto v = indexer::view(snap, r.node);
-        if (v.path != current) {
-            current = v.path;
-            f.body += "\n" + current + "\n";
+        const std::string line =
+            (v.path == current ? "" : "\n" + v.path + "\n") + "  " + std::to_string(r.depth) + " " +
+            std::string(analysis::graph::to_string(r.edge.kind)) + "  " +
+            detail::node_line(snap, r.node) + render::provenance(r.edge) +
+            (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") + "\n";
+        if (!pg.takes(i, f, line)) {
+            break;
         }
-        f.body += "  " + std::to_string(r.depth) + " " +
-                  std::string(analysis::graph::to_string(r.edge.kind)) + "  " +
-                  detail::node_line(snap, r.node) + detail::provenance(r.edge) +
-                  (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") + "\n";
+        current = v.path;
+        f.body += line;
     }
-    f.summary = std::to_string(reached.size()) + " " + p.direction + " within " +
-                std::to_string(p.depth) + (p.depth == 1 ? " hop" : " hops") + " (" +
-                std::to_string(reached.size() - uncertain) + " certain, " +
-                std::to_string(uncertain) + " uncertain" +
-                (heuristic == 0 ? std::string()
-                                : "; +" + std::to_string(heuristic) + " uncertain not followed") +
-                ")";
+    const std::string hops =
+        " within " + std::to_string(p.depth) + (p.depth == 1 ? " hop" : " hops");
+    const std::string not_followed =
+        heuristic == 0 ? "" : "+" + std::to_string(heuristic) + " uncertain not followed";
+    if (reached.empty() && claims_unused(p.direction)) {
+        // A zero is what the index proved, never that nothing uses the symbol.
+        f.summary = "0 " + p.direction + " proven" + hops +
+                    (heuristic == 0 ? "" : " (" + not_followed + ")") +
+                    (p.direction == "callers" ? other_uses(snap, start) : "");
+        auto uses = indexer::unexplained_uses(snap, start, detail::name_scan(env, scan_limit));
+        if (p.direction == "tests") {
+            const auto elsewhere = [&](const indexer::NameUse& use) {
+                return !detail::is_test_path(snap.files()[use.file]->path);
+            };
+            std::erase_if(uses.unexplained, elsewhere);
+            std::erase_if(uses.aliases, elsewhere);
+            std::erase_if(uses.quoted, elsewhere);
+        }
+        const std::size_t n = uses.unexplained.size();
+        f.summary += n == 0 ? ""
+                            : "; " + std::to_string(n) + (uses.more ? "+" : "") +
+                                  " unexplained use" + (n == 1 ? "" : "s") + " of the name";
+        const std::size_t renamed = uses.aliases.size();
+        f.summary += renamed == 0 ? ""
+                                  : "; " + std::to_string(renamed) + " import" +
+                                        (renamed == 1 ? "" : "s") + " under another name";
+        f.body += "unexplained: " + render::unexplained(snap, uses) + "\n";
+    } else {
+        f.summary = std::to_string(reached.size()) + " " + p.direction + hops + " (" +
+                    std::to_string(reached.size() - uncertain) + " certain, " +
+                    std::to_string(uncertain) + " uncertain" +
+                    (heuristic == 0 ? "" : "; " + not_followed) + ")";
+    }
+    f.body += render::other_matches(snap, p.spec, detail::lookup(snap, p.spec));
     if (heuristic != 0) {
-        f.next.push_back("relations " +
-                         detail::json_args({{"handle", render::quote(p.spec)},
-                                            {"direction", render::quote(p.direction)},
-                                            {"depth", std::to_string(p.depth)},
-                                            {"allow_heuristic", "true"}}));
+        f.next.push_back(env.call.without("cursor").with("allow_heuristic", "true"));
     }
     if (const auto& cursor = pg.next_cursor) {
-        f.next.push_back(
-            "relations " +
-            detail::json_args({{"handle", render::quote(p.spec)},
-                               {"direction", render::quote(p.direction)},
-                               {"depth", std::to_string(p.depth)},
-                               {"cursor", render::quote(*cursor)},
-                               {"allow_heuristic", p.allow_heuristic ? "true" : "false"}}));
+        f.next.push_back(env.call.with("cursor", render::quote(*cursor)));
     }
-    f.next.push_back(
-        "impact " +
-        detail::json_args(
-            {{"handles", "[" + render::quote(indexer::symbol_handle(snap, *row)) + "]"}}));
+    f.next.push_back(detail::impact_of({indexer::symbol_handle(snap, *row)}));
     return f;
 }
 
@@ -228,39 +277,31 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
 ToolSpec relations_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "relations",
-        .description = "One symbol's callers, callees, implementations, overrides, tests, "
-                       "imports or importers, up to 5 hops, grouped by file. Certain edges by "
-                       "default; heuristic, candidate and synthesized edges are counted and "
-                       "walked only with allow_heuristic:true.",
-        .input_schema =
-            R"j({"type":"object","properties":{)j"
-            R"j("handle":{"type":"string","description":"#handle or name"},)j"
-            R"j("direction":{"type":"string","enum":["callers","callees","implementations","overrides","tests","imports","importers"]},)j"
-            R"j("depth":{"type":"integer","minimum":1,"maximum":5},)j"
-            R"j("limit":{"type":"integer","minimum":1,"maximum":200},)j"
-            R"j("cursor":{"type":"string"},)j"
-            R"j("allow_heuristic":{"type":"boolean","description":"Also walk edges that are not certain (heuristic, candidate, synthesized); default false"},)j"
-            R"j("projectPath":{"type":"string"}},)j"
-            R"j("required":["handle"],"additionalProperties":false})j",
+        .description = "One symbol's callers, references (every use: calls, reads, writes, types), "
+                       "callees, implementations, overrides, tests, imports or importers, up to 5 "
+                       "hops away, by file. Guessed edges are counted; allow_heuristic follows "
+                       "them. A zero lists the uses of the name no edge explains.",
+        .arguments = {detail::handle_argument(),
+                      arg::choice("direction",
+                                  {"callers", "references", "callees", "implementations",
+                                   "overrides", "tests", "imports", "importers"},
+                                  "callers"),
+                      arg::integer("depth", 1, 5, std::nullopt, "Hops; default 1, for tests 3"),
+                      detail::limit_argument(200, 50), detail::cursor_argument(),
+                      detail::heuristic_argument()},
         .read_only = true,
         .destructive = false,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(
-                        arguments, "relations",
-                        {"handle", "direction", "depth", "limit", "cursor", "allow_heuristic"});
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                return run_tool(ctx, args, request, [&](const ToolEnv& env) {
                     RelationsParams p;
-                    p.spec = args.require_string("handle", 1000);
-                    p.direction = args.choice("direction",
-                                              {"callers", "callees", "implementations", "overrides",
-                                               "tests", "imports", "importers"},
-                                              "callers");
+                    p.spec = args.text("handle");
+                    p.direction = args.text("direction");
                     p.depth = static_cast<std::uint32_t>(
-                        args.integer("depth", 1, 5).value_or(p.direction == "tests" ? 3 : 1));
-                    p.limit = static_cast<std::size_t>(args.integer("limit", 1, 200).value_or(50));
+                        args.optional_integer("depth").value_or(p.direction == "tests" ? 3 : 1));
+                    p.limit = args.count("limit");
                     p.offset = args.cursor();
-                    p.allow_heuristic = args.boolean("allow_heuristic", false);
+                    p.allow_heuristic = args.flag("allow_heuristic");
                     return relations(env, p);
                 });
             },

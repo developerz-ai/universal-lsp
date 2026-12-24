@@ -2,12 +2,11 @@
 
 namespace ulsp::indexer {
 
-std::string_view declared_level(const analysis::parse::Language& language) noexcept {
-    const auto& sources = language.sources();
-    if (!sources.locals.empty()) {
-        return "T2";
+std::string_view declared_tier(const analysis::parse::Language& language) noexcept {
+    if (language.has_type_rules()) {
+        return "semantics";
     }
-    return sources.tags.empty() ? "T1" : "T1+tags";
+    return language.sources().locals.empty() ? "syntax" : "structure";
 }
 
 IndexStats index_stats(const IndexSnapshot& snap,
@@ -36,7 +35,7 @@ IndexStats index_stats(const IndexSnapshot& snap,
     }
     for (auto& [id, l] : out.languages) {
         if (const auto* language = registry.find(id)) {
-            l.level = declared_level(*language);
+            l.tier = declared_tier(*language);
         }
         out.parse_errors += l.parse_errors;
         out.unparsed += l.unparsed;

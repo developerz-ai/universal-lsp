@@ -1,5 +1,5 @@
 -- The official HCL plugin; Terraform is this language (the engine has one
--- language id per grammar, so `.tf` is `hcl`). Level: T1+tags.
+-- language id per grammar, so `.tf` is `hcl`). Tier: syntax.
 -- Labelled blocks are definitions, `var.x` / `local.x` / `module.x` /
 -- `data.t.x` / `type_name.x` read them (queries/tags.scm; tags and highlights
 -- authored here: the grammar ships no queries).
@@ -7,7 +7,7 @@
 return {
   name = "hcl",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "HCL2: Terraform, OpenTofu, Packer, Nomad",
 
   languages = {

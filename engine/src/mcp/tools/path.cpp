@@ -2,6 +2,7 @@
 // chain, with the source line of every hop so the chain reads without a Read.
 // Certain edges only unless `allow_heuristic`; every hop names its edge and
 // that edge's provenance. `k` > 1 lists the next-best alternatives too.
+#include "engine/core/one_line.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
@@ -24,14 +25,14 @@ std::string chain(const indexer::IndexSnapshot& snap, detail::SourceCache& sourc
         std::string via;
         if (i != 0) {
             const auto& e = path.edges[i - 1];
-            via = std::string(analysis::graph::to_string(e.kind)) + detail::provenance(e);
+            via = std::string(analysis::graph::to_string(e.kind)) + render::provenance(e);
         }
         out += (i == 0 ? "   " : " → ") + detail::node_line(snap, node) +
                (via.empty() ? "" : "  [" + via + "]") + "\n";
         const auto v = indexer::view(snap, node);
         const auto& src = sources.get(g.ref(node).file);
         if (v.line != 0 && src.state() == render::SourceFile::State::fresh) {
-            out += "     " + std::to_string(v.line) + "\t" + std::string(src.line(v.line)) + "\n";
+            out += "     " + std::to_string(v.line) + "\t" + core::visible(src.line(v.line)) + "\n";
         }
     }
     return out;
@@ -42,17 +43,17 @@ std::string chain(const indexer::IndexSnapshot& snap, detail::SourceCache& sourc
 render::Frame path(const ToolEnv& env, const PathParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
-    const auto a = detail::one_symbol(snap, p.from, "path", f);
-    if (!a) {
+    const auto from = detail::rows_of_one(env, p.from, f, "from");
+    if (from.empty()) {
         return f;
     }
-    const auto b = detail::one_symbol(snap, p.to, "path", f);
-    if (!b) {
+    const auto to = detail::rows_of_one(env, p.to, f, "to");
+    if (to.empty()) {
         return f;
     }
-    const auto result =
-        indexer::dependency_paths(snap, snap.row_node(*a), snap.row_node(*b), p.allow_heuristic,
-                                  p.k, p.max_hops, [&] { return env.deadline.passed(); });
+    const auto result = indexer::dependency_paths(
+        snap, indexer::RouteEnds(snap, from), indexer::RouteEnds(snap, to), p.allow_heuristic, p.k,
+        p.max_hops, [&] { return env.deadline.passed(); });
     const auto cut_short = [&] {
         f.status = "partial";
         f.retry_after_s = 1;
@@ -73,9 +74,7 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
         } else if (result.uncertain_exists) {
             f.summary = "no certain dependency path from " + p.from + " to " + p.to +
                         "; one exists through heuristic or candidate edges";
-            f.next.push_back("path " + detail::json_args({{"from", render::quote(p.from)},
-                                                          {"to", render::quote(p.to)},
-                                                          {"allow_heuristic", "true"}}));
+            f.next.push_back(env.call.with("allow_heuristic", "true"));
         } else if (result.unexplained && p.k == 1 && !p.allow_heuristic) {
             // One unbounded walk over certain edges finished; only the probe
             // for a guessed route was cut.
@@ -88,8 +87,8 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
         } else {
             f.summary = "no dependency path from " + p.from + " to " + p.to;
         }
-        f.next.push_back("path " + detail::json_args({{"from", render::quote(p.to)},
-                                                      {"to", render::quote(p.from)}}));
+        f.next.push_back(
+            env.call.with("from", render::quote(p.to)).with("to", render::quote(p.from)));
         return f;
     }
     detail::SourceCache sources(snap, env.root);
@@ -126,35 +125,25 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
 ToolSpec path_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "path",
-        .description = "The shortest call/reference/import path from one symbol to another, "
-                       "with the source line of every hop and each hop's edge provenance. "
-                       "Certain edges only unless allow_heuristic:true (then fewest "
-                       "heuristic/candidate hops first). k > 1 adds the next-best "
-                       "alternative routes (loopless, each through different symbols).",
-        .input_schema =
-            R"j({"type":"object","properties":{)j"
-            R"j("from":{"type":"string","description":"#handle or name"},)j"
-            R"j("to":{"type":"string","description":"#handle or name"},)j"
-            R"j("max_hops":{"type":"integer","minimum":1,"maximum":12},)j"
-            R"j("k":{"type":"integer","minimum":1,"maximum":5,"description":"Paths returned, best first; default 1"},)j"
-            R"j("allow_heuristic":{"type":"boolean","description":"Route through heuristic/candidate edges; default false"},)j"
-            R"j("projectPath":{"type":"string"}},)j"
-            R"j("required":["from","to"],"additionalProperties":false})j",
+        .description =
+            "How one symbol reaches another: the shortest route over calls, references and "
+            "imports, with the source line of every hop. k > 1 adds the next-best routes through "
+            "other symbols. Guessed edges are left out unless allow_heuristic.",
+        .arguments = {detail::handle_argument("from"), detail::handle_argument("to"),
+                      arg::integer("max_hops", 1, 12, 6),
+                      arg::integer("k", 1, PathParams::max_k, 1, "Routes, best first"),
+                      detail::heuristic_argument()},
         .read_only = true,
         .destructive = false,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "path",
-                                        {"from", "to", "max_hops", "k", "allow_heuristic"});
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                return run_tool(ctx, args, request, [&](const ToolEnv& env) {
                     PathParams p;
-                    p.from = args.require_string("from", 1000);
-                    p.to = args.require_string("to", 1000);
-                    p.max_hops =
-                        static_cast<std::uint32_t>(args.integer("max_hops", 1, 12).value_or(6));
-                    p.k = static_cast<std::size_t>(
-                        args.integer("k", 1, PathParams::max_k).value_or(1));
-                    p.allow_heuristic = args.boolean("allow_heuristic", false);
+                    p.from = args.text("from");
+                    p.to = args.text("to");
+                    p.max_hops = static_cast<std::uint32_t>(args.integer("max_hops"));
+                    p.k = args.count("k");
+                    p.allow_heuristic = args.flag("allow_heuristic");
                     return path(env, p);
                 });
             },

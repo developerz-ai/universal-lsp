@@ -31,7 +31,7 @@
       (parametrized_type_expression . (identifier) @name)
       (binary_expression . (identifier) @name)
       (binary_expression . (parametrized_type_expression . (identifier) @name))
-    ])) @definition.type
+    ])) @definition.struct
 
 (abstract_definition
   (type_head

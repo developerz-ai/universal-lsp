@@ -7,6 +7,7 @@
 #include "lookup.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -15,16 +16,25 @@
 
 namespace ulsp::analysis::resolve {
 
+/// The order a file's edges are kept in.
+inline constexpr auto edge_order = [](const ResolvedEdge& e) {
+    return std::tuple{e.from_def, e.to.file, e.to.def, e.kind, e.provenance, e.candidates};
+};
+
 /// The extraction rules of `lang` in the workspace's languages; none for a
 /// language it does not have.
 const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view lang);
 
 // What a file's definitions look like to every other file's resolution:
 // their Tier 3 type too, which a typed receiver elsewhere may have read,
-// whether their file is a script, what a C++ function takes, and the receiver an
-// extension is called on (whether it is one, and the name that spells it).
-using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool, bool, std::string_view,
-                         extract::Visibility, bool, std::uint64_t, bool, std::string_view>;
+// whether their file is a script, what a C++ function takes or whether a tag names a C
+// type, the receiver an extension is called on (whether it is one, and the name that
+// spells it), its place among the definitions of its name and kind (an edge finds it by
+// that: two of one name may trade theirs), and the kind and visibility of every
+// definition around it (who sees a member of a class nobody sees).
+using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, std::uint32_t, bool, std::string_view,
+                         extract::Visibility, bool, std::uint64_t, bool, std::string_view,
+                         std::uint32_t, std::uint64_t>;
 
 std::vector<Entry> entries(const FileRecord& r);
 
@@ -38,11 +48,6 @@ bool rust_associated(const FileRecord& r, std::uint32_t def);
 /// wrong one.
 bool rust_out_of_line(const FileRecord& r, std::uint32_t def);
 
-/// FileRecord::macro_blocks of a Rust file's facts. Read again whenever the facts
-/// are, a save that only moved the text included: the spans are where it is now.
-std::vector<FileRecord::MacroBlock> rust_macro_blocks(StringPool& strings,
-                                                      const extract::FileFacts& facts);
-
 FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path);
 
@@ -53,20 +58,36 @@ std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::
 /// them can be a file. `*` too; nothing of `import m as n`.
 std::vector<std::string_view> python_members(const extract::FileFacts& facts, std::uint32_t i);
 
+/// Import `i` is part of what the file exports: a re-export, and in Python whatever a
+/// `from a import b` at its top binds, which `from here import b` takes.
+bool exports_import(const extract::FileFacts& facts, std::uint32_t i);
+
+/// Such an import exports every name of its module (`export * from`, `from a import *`).
+bool exports_all(const extract::FileFacts& facts, std::uint32_t i);
+
+/// Of `targets`, the files of module `spec`, those `item` may be taken from. Python's
+/// `from pkg import mod`: not pkg/mod.py, which is `mod` itself (`submodule`, when given).
+std::vector<FileId> module_exporters(const FileSet& files, std::string_view language,
+                                     std::string_view spec, const std::vector<FileId>& targets,
+                                     std::string_view item,
+                                     std::optional<FileId>* submodule = nullptr);
+
 inline constexpr std::string_view kDefaultExport = "default";
 
-/// What the module calls the name import `i` binds as `bound`; empty when it is the
+/// What the module calls the name import `i` of `r` binds as `bound`; empty when it is the
 /// module itself, or not told. kDefaultExport for its default, whatever that is named.
-std::string_view exported_name(const extract::FileFacts& facts, std::uint32_t i,
-                               std::string_view bound);
+std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound);
 
-/// The innermost definition around byte `at`, or kNone.
-std::uint32_t definition_at(const extract::FileFacts& facts, std::uint32_t at);
+/// The import that place `at` of Imports::bound_names is of.
+std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at);
+
+using extract::definition_at;
 
 /// Class name, base name, qualified class name, base qualifier, declared order,
-/// and whether the class may not have it (Ruby `include M if x`).
-using BaseEntry =
-    std::tuple<std::string, std::string, std::string, std::string, std::uint32_t, bool>;
+/// whether the class may not have it (Ruby `include M if x`), and how it has it
+/// (Refs::mixin).
+using BaseEntry = std::tuple<std::string, std::string, std::string, std::string, std::uint32_t,
+                             bool, std::uint8_t>;
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts);
 
 /// Owner's qualified name, parameter name and its FileFacts::params row: a

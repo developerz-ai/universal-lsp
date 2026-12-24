@@ -187,8 +187,11 @@ std::optional<unsigned> parse_cgroup_cpu_max(std::string_view contents);
 std::optional<unsigned> cgroup_cpu_limit(const std::filesystem::path& cgroup_root,
                                          std::string_view proc_self_cgroup);
 
-/// Reads the live inputs: hardware_concurrency, this process's cgroup v2
-/// CPU limit, and the `ULSP_MAX_THREADS` environment variable.
+/// `thread_count` for this machine: hardware_concurrency and this process's cgroup v2
+/// CPU limit, under `max_threads_env`.
+std::size_t available_threads(const char* max_threads_env);
+
+/// `available_threads` under the `ULSP_MAX_THREADS` environment variable.
 std::size_t default_thread_count();
 
 } // namespace ulsp::core

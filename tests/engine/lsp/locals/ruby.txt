@@ -1,0 +1,38 @@
+require "set"
+
+class Cart
+  def total
+    @total
+  end
+
+  def sum(‹p›items, ‹q›start = 0, *‹r›rest, ‹k›scale: 1, **‹o›options, &‹y›block)
+    ‹t›total = ‹q›start
+    ‹p›items.each do |‹i›item|
+      ‹t›total += ‹i›item.total * ‹k›scale
+    end
+    ‹o›options.each { |‹a›key, (‹b›left, ‹c›right)| puts "#{‹a›key}: #{‹b›left} #{‹c›right}" }
+    ‹l›first, *‹m›others = ‹r›rest
+    ‹f›add = ->(‹n›n) { ‹n›n + ‹t›total }
+    ‹f›add.call(self.total)
+    ‹p›items.each { |‹s›total| puts ‹s›total }
+    for ‹j›index in 0..2
+      puts ‹j›index
+    end
+    begin
+      ‹y›block.call(‹l›first)
+    rescue ArgumentError => ‹e›error
+      raise ‹e›error.message
+    end
+    case ‹m›others
+    in [‹u›one, *‹v›two]
+      puts ‹u›one, ‹v›two
+    in { name: String => ‹w›name }
+      puts ‹w›name
+    end
+    ‹t›total
+  end
+
+  def other
+    total
+  end
+end

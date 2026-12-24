@@ -7,7 +7,7 @@ code is `engine/src/cache/` and `engine/src/index/workspace_index.cpp`.
 ## Layout
 
 ```
-$XDG_CACHE_HOME/ulsp/<xxh3-64(realpath root)>/     0700, owner-checked
+$XDG_CACHE_HOME/ulsp/<xxh3-64(realpath root)>-<ulsp version>-f<ulix_format>/     0700, owner-checked
   index.ulix        the container (below); written last, atomically
   facts-<seq>.ulf   facts segments: append-only, content-addressed
   pack-<seq>.ulp    packs: the large sections as content-addressed chunks, append-only
@@ -20,6 +20,24 @@ $XDG_CACHE_HOME/ulsp/.sweep                        mtime = the last automatic sw
 <root>/.ulsp/index.json   the marker dz stats — a contract (ADR 0014)
 <root>/.ulsp/.gitignore   "*"
 ```
+
+**Each version of ulsp has a cache of its own.** Nothing in a cache outlives the version that
+wrote it: every language's extractor version hashes it. In one shared directory, two versions on
+one repository (a daemon not restarted since the upgrade, an editor that pins an older binary, a
+rollback) would rebuild each other's index at every start. `ulix_format` is in the name for two
+builds of one version, a development tree beside a release. An engine from before 1.0 wrote
+`<hash>/` and its sweep looks at no other name, so it neither reads nor removes these.
+Code: `engine/cache/location.hpp`; tests: `engine_cache_sweep_test CacheLocation.*`,
+`engine_cli_cache_test …TwoVersionsOnOneRepositoryLeaveEachOthersIndexAlone`.
+
+Four things hold for every version, because each one sweeps the others' caches: the name, that
+`last-used` says whose workspace it is and since when, that `writer.lock` is held while the
+cache is in use, and that nothing needs the directory once it is unlocked and unused.
+
+**What was piped in moves along.** `history/` (co-change, blame, profiles) cannot be built again
+from the source, so a cache that has none starts with a copy of the newest one another version
+keeps for the same tree. Code: `History::carry_over`; test: `engine_exports_history_test
+ExportsHistory.AnUpgradeKeepsWhatWasPipedIn`.
 
 `index.ulix` is a section table with an XXH3 checksum per section, verified eagerly
 on open (same principles as graph-lite's format, separate code — the boundary). The
@@ -34,7 +52,7 @@ Sections:
 | FACTS              | the facts segments this checkpoint names, with their keys                                 | answers                     |
 | RECORDS            | path → facts key, graph node ids                                                          | answers                     |
 | KEYWORD_TARGETS    | Python keyword-label reference rows, each with its callee's node id and parameter row     | navigation                  |
-| VIEW (28 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
+| VIEW (29 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model              | `search`, `symbol`          |
 | RESOLVE            | per source file: import resolutions, resolved edges, consulted names, import stems        | going live (integrating)    |
 | PACKS              | the packs, and every packed section's chunks                                              | every open                  |
@@ -44,24 +62,48 @@ column delta + varint encoded: `engine/cache/column_codec.hpp`; RESOLVE's column
 and RECORDS' node ids too). An empty string reference is one byte, a one-line range
 implies its end column, a reference's context, receiver typing and path flag share a
 byte. SEARCH stores BM25 postings as row gaps and prefix keys as shared prefixes.
+An entry's header, beside its key, has the words of the file's code, a Bloom filter of one byte
+a word (`analysis/extract/code_words.hpp`), as they are: a scan for a name asks every file's
+and decodes no body for it.
 Facts bodies, SEARCH, RESOLVE and index.ulix's FILES, RECORDS and KEYWORD_TARGETS are
 cold blocks (`engine/cache/cold_block.hpp`): one Zstandard frame each (level 3) when
 it shrinks them. FILES and RECORDS spell every path, and RECORDS a content hash twice:
 a third of their size as a frame. Their payloads decode when an open, a query or the
 resolver needs them. VIEW remains mapped directly from its 8-byte-aligned pack chunks.
-A format change bumps `ulix_format` and rebuilds old caches. That number is all that tells
+A format change bumps `ulix_format`, which starts a new cache. That number is all that tells
 one layout from another, so the bytes of a fixed checkpoint are pinned beside it
 (`engine_cache_test CacheLayout.ChangesOnlyWithItsFormatNumber`).
 
-**Stored once.** A definition's body and signature hashes are in its file's FACTS
+**Stored once.** What a reader can work out from another column is not a column: a row's
+graph node id is its dense node's, which definition of its file a row is follows from the
+file's first row, and a node that stands for a row says that row and not its file too.
+The doc comments of a file's definitions are beside its facts, compressed for the file, and
+read when an answer or the search index asks (`analysis::index::DocHeads`).
+A definition's body and signature hashes are in its file's FACTS
 entry (the digests), not in VIEW columns as well: the symbol diff is their one reader
 and decodes the digests of the files it compares (`engine_cache_test
-…ASymbolDiffAfterAWarmStartReadsTheHashesFromTheFilesDigests`). 16 bytes a symbol.
+…ASymbolDiffAfterAWarmStartReadsTheHashesFromTheFilesDigests`). 16 bytes a symbol. A
+signature hash that equals the body's, and a shape of 0, are left out: told by comparing the
+numbers when they are written, never by a rule of when they should be equal
+(`engine_cache_test DigestCodec`).
 
-VIEW stores the graph as one CSR offset array and one packed edge array per direction.
-Each edge array records its byte width and candidate bit count. A reader maps both
-arrays and decodes individual edges while traversing. A live edit overrides the
+VIEW stores the graph as one CSR offset array and one array of packed records per
+direction, and each record array starts with its records' byte width. A reader maps both
+and decodes individual records while traversing. A live edit overrides the
 affected adjacency rows in copy-on-write pages and leaves the original offsets mapped.
+
+**A set of candidates is stored once** (`engine/index/candidate_sets.hpp`). Whoever uses a
+name that 24 classes define has a candidate edge to each of the 24
+([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md)), and a
+common name has thousands of users. On django 258,132 of 414,972 edges are candidates, and
+3,721 different sets hold them all. So a node's records are its edges without candidates, then
+the numbers of the sets it is in; a set has its targets once, its sources once and the candidate
+count once. `QueryGraph::out` and `in` put the edges back for the node that is read, in the order
+the graph keeps, and nothing else leaves the mapping. Adopting a checkpoint checks each record,
+member and row, that a node names no set twice (so what one node can allocate stays within the
+file's size) and that a set's members are the nodes that name it. RESOLVE has its candidate edges
+the same way, in its own table of sets of at most 1024 targets. Tests:
+`engine_candidate_sets_test`.
 
 **No graph file.** The committer's graph-lite graph is derived data: its nodes are the
 records' node ids, its edges the resolutions. Storing it cost 40-50% of the cache
@@ -75,14 +117,26 @@ counts live in the edge's tag (`analysis/graph/vocabulary.hpp`), not in properti
 ## Checkpoint — incremental
 
 The CLI verbs `init`/`sync`/`settle` checkpoint when they finish. A long-lived process
-(daemon, runner mode) follows one cadence, `WorkspaceIndex::maybe_checkpoint`, whether
-the trigger is background indexing or a `settle` request: at once when the index first
+(daemon, runner mode) follows one cadence, `WorkspaceIndex::tend_checkpoint`, which its
+host asks for between requests: at once when the index first
 becomes complete while the cache on disk is not (readers and reloads start from there),
 otherwise at most every 5 minutes while dirty — counted from the last checkpoint written
-or loaded warm — and on eviction and shutdown. Never per edit: a checkpoint rebuilds the
-search and encodes a pack, and an agent's edit storm paid that for every write (the
-soak's RSS slope; `engine_mcp_memory_test` holds it). Readers lose nothing by
-it: they integrate disk changes themselves (ADR 0015). A checkpoint writes:
+or loaded warm — and on eviction and shutdown. Never per edit: a checkpoint encodes every
+resolution and may rebuild the search, and an agent's edit storm paid that for every write
+(the soak's RSS slope; `engine_mcp_memory_test` holds it). Readers lose nothing by
+it: they integrate disk changes themselves (ADR 0015).
+
+**No request waits for one** ([ADR 0032](../architecture/decisions/0032-whole-index-work-behind-answers.md)).
+It runs as a job (`WorkspaceIndex::CheckpointJob`): the owner notes the file table, the
+epoch and the packs; the committer hands over the read model and the resolutions, 128
+files at a time, so a commit waits for one slice at most; the rest — compaction, search,
+encoding, writing — works on what cannot change any more, on the bulk pool. A commit that
+comes while the committer is still being read calls the job off, since the resolutions
+would be of another index than the model; it begins again after 30 s, as one that failed
+does. Closing an index waits for the job under way and writes what came after it. Until
+the first is written, a CLI verb there finds no index and says that a running ulsp is
+still building it, instead of asking for `ulsp init`. Tests:
+`engine_checkpoint_job_test`, `engine_daemon_stale_answers_test`. A checkpoint writes:
 
 - **facts**: only facts no segment named by the previous checkpoint holds, as one new
   `facts-<seq>.ulf` (a 1-file edit: ~10 KB). Once more than half the named keys are
@@ -91,13 +145,15 @@ it: they integrate disk changes themselves (ADR 0015). A checkpoint writes:
   A read-model column is one chunk per copy-on-write segment (4096 rows), so an edit
   rewrites the segments it touched — the tail and a tombstone — not the column; other
   sections are one chunk each, reused when their bytes did not change. RESOLVE is
-  carried over without decoding while the committer is not live, SEARCH while the
-  model is the one it was saved for. Past half dead, the live chunks are rewritten
-  into one pack. developerz.ai, 1-file edit: 43 MB (the rebuilt search) instead of a
-  213 MB index rewrite.
+  carried over without decoding while the committer is not live. SEARCH is carried over
+  while at most 8192 rows were appended since it was saved: it says how many rows its
+  table had, and whoever loads it indexes the ones after them itself. Past half dead, the
+  live chunks are rewritten into one pack.
 - **index.ulix**: rewritten — small now (file table, records, Merkle tree, pack
   index: 10 MB on developerz.ai). The read model is written compacted when more
-  than 5% of it is tombstones.
+  than 5% of it is tombstones, and the process that writes it goes on from the
+  compacted one if nothing was committed meanwhile, with the search mapped from the
+  pack it has just written (`cache::map_search`), not a copy in its heap.
 
 Order makes a crash harmless: new segments and packs under new names,
 then `index.ulix` atomically replaced to name them, then files no index names are
@@ -123,8 +179,9 @@ No WAL: the source tree is the log.
    entry's bytes as they are. Nothing is
    rebuilt and **no graph is built**: answers read the read model. A query verb
    starts this decode on the pool (`prefetch_answers`) while step 2 walks.
-4. Going live (the first integration, or `prepare_live()` in the background for a
-   long-lived index): restore the resolver and the materializer from RESOLVE and the
+4. Going live (the first integration, or `prepare_live()` in the background: the host
+   of a cache writer calls it as soon as the workspace is loaded, so no save waits for
+   it): restore the resolver and the materializer from RESOLVE and the
    records' node ids, and bulk-build the graph from them — no file is re-resolved.
    Then a change re-resolves only its dependents (`engine_incremental_test` pins the
    counters). Resolutions that do not fit (a node id at or past the saved node end, a
@@ -156,13 +213,28 @@ written again: readers need no lock.
 
 ## Overlay
 
-A workspace can start from another index, read-only: a linked git worktree from its
-main checkout's cache (automatic), any checkout from a snapshot (`--base <dir>`), and a
-checkpoint taken over a base keeps following that base on later opens. Facts are keyed
+A workspace can start from another index, read-only: a checkout without one from another
+checkout of the same repository (automatic), any checkout from a snapshot (`--base <dir>`),
+and a checkpoint taken over a base keeps following that base on later opens. Facts are keyed
 by content hash, so an unchanged file reuses the base's facts and only differing files
 parse; the workspace's own segments store only facts the base lacks. Review-at-sha:
 `ulsp index snapshot <dir>` (links index, packs and segments) under a live writer, then
 `ulsp sync <checkout> --base <dir>`.
+
+**Which checkout** (`cache::default_base_dir`). The candidates are the main checkout and every
+linked worktree git lists that is still on disk, with a complete index of the same directory;
+a bare repository has no main checkout, and its worktrees start from each other. The nearest
+wins: at the same commit (HEAD, read without git), then the main checkout, then the index
+written last, then by path. A linked worktree whose index itself lies over a base is not a
+candidate: all stand on one index, so no chain grows and no two stand on one another.
+
+**A base is only a start.** The disk is walked against its file table, and a file this
+checkout does not have is taken out before anything is answered
+(`WorkspaceIndex::drop_gone`), however long the rest of the backlog is. A base that is
+damaged is passed over for the next one. One that is gone later (its worktree was removed,
+its cache swept) costs a parse of the files whose facts only it held; the next checkpoint
+then stands on another base, or on its own. `ulsp index --rebuild` takes nothing from one.
+Tests: `engine_worktree_test`, `engine_cli_worktree_test`, `engine_daemon_worktree_base_test`.
 
 ## Hygiene
 
@@ -189,14 +261,19 @@ reconcile on every open, however long the cache sat unused
 Limit: on a filesystem without birth times, a recycled inode number on the same
 device reads as the same tree.
 
-**The sweep** walks `<cache home>/ulsp/` and looks only at entries named like a cache
-(16 lowercase hex digits). One goes when
+**The sweep** walks `<cache home>/ulsp/` and looks only at entries named like a cache,
+whichever version wrote them. One goes when
 
-| State      | Condition                                                                   |
-| ---------- | --------------------------------------------------------------------------- |
-| `orphaned` | the root it records is gone                                                 |
-| `replaced` | another tree sits at that path                                              |
-| `stale`    | last used more than the TTL ago (`ULSP_CACHE_TTL`, default `7d`, `0` never) |
+| State        | Condition                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------ |
+| `orphaned`   | the root it records is gone                                                                      |
+| `replaced`   | another tree sits at that path                                                                   |
+| `stale`      | last used more than the TTL ago (`ULSP_CACHE_TTL`, default `7d`, `0` never)                      |
+| `superseded` | unused for a day, while another version's cache of the same workspace was used since (TTL not 0) |
+
+`superseded` is what an upgrade leaves: without it every patch release would hold a second index
+of every repository for a week. Two versions in daily use beside each other both stay. Size decides
+nothing: there is no budget on the cache home.
 
 and only after `flock(writer.lock)` succeeds without waiting; the lock is held
 through the delete (everything else first, the lock file last), so no writer starts
@@ -213,4 +290,4 @@ nothing to wake for); every CLI verb after its answer (so its own cache was just
 stamped). Both share the `.sweep` stamp, claimed under `flock`, so concurrent
 processes sweep once. `ULSP_CACHE_TTL=0` turns the automatic sweep off. By hand:
 `ulsp cache ls` and `ulsp cache prune [--older-than <dur>] [--dry-run]`
-([cli.md](cli.md#cache)). A malformed `ULSP_CACHE_TTL` is a usage error (exit 2).
+([cli.md](cli.md#reference)). A malformed `ULSP_CACHE_TTL` is a usage error (exit 2).

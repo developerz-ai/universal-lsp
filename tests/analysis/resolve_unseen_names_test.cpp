@@ -199,6 +199,7 @@ TEST(UnseenNames, APhpDefineIsTheBuiltinsOnly) {
     }
     // A class's `use` binds no function; one after the call binds none of it.
     EXPECT_TRUE(flag("use Vendor\\Tool;\ndefine('FLAG', 1);\n"));
+    EXPECT_TRUE(flag("use Vendor\\{define, function noop};\ndefine('FLAG', 1);\n"));
     EXPECT_TRUE(flag("define('FLAG', 1);\nuse function Vendor\\noop as define;\n"));
 }
 
@@ -208,7 +209,7 @@ TEST(UnseenNames, APhpNamePathIsReadWhole) {
     const auto use = [&](const std::string& source, const std::string& name) {
         const Files files{{"a.php", lib}, {"d.php", decoy}, {"use.php", "<?php\n" + source}};
         EXPECT_EQ(edge(files, "use.php", "d.php:Other::" + name), "none") << source;
-        return edge(files, "use.php", "a.php:Acme\\Shapes::" + name);
+        return edge(files, "use.php", "a.php:Acme\\Shapes\\" + name);
     };
     EXPECT_EQ(use("function f() { Acme\\Shapes\\area(); }\n", "area"), "certain");
     EXPECT_EQ(use("namespace App;\nfunction f() { \\Acme\\Shapes\\area(); }\n", "area"), "certain");
@@ -291,18 +292,18 @@ TEST(PhpNamespaces, ALeadingSeparatorStartsAtTheGlobalNamespace) {
                                        call + "; }\n"}});
         std::string out;
         for (const auto& e : g.dump_edges()) {
-            if (e.starts_with("use.php:App::use_it -calls")) {
+            if (e.starts_with("use.php:App\\use_it -calls")) {
                 out += e.substr(e.find('['));
             }
         }
         return out;
     };
-    EXPECT_EQ(calls("\\Acme\\area()"), "[resolved]-> acme.php:Acme::area");
-    EXPECT_EQ(calls("Acme\\area()"), "[resolved]-> app.php:App\\Acme::area");
-    EXPECT_EQ(calls("\\App\\Acme\\area()"), "[resolved]-> app.php:App\\Acme::area");
+    EXPECT_EQ(calls("\\Acme\\area()"), "[resolved]-> acme.php:Acme\\area");
+    EXPECT_EQ(calls("Acme\\area()"), "[resolved]-> app.php:App\\Acme\\area");
+    EXPECT_EQ(calls("\\App\\Acme\\area()"), "[resolved]-> app.php:App\\Acme\\area");
     EXPECT_EQ(calls("Acme\\other()"), "") << "App\\Acme has none, and no other is meant";
     EXPECT_EQ(calls("\\area()"), "[resolved]-> global.php:area");
-    EXPECT_EQ(calls("area()"), "[resolved]-> use.php:App::area");
+    EXPECT_EQ(calls("area()"), "[resolved]-> use.php:App\\area");
     EXPECT_EQ(calls("\\App\\nothing()"), "");
 }
 

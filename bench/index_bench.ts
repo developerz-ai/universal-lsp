@@ -251,6 +251,9 @@ function main() {
   const corpus = join(scratch.dir, 'corpus');
   const xdg = join(scratch.dir, 'xdg');
   copyCorpus(args.corpus, corpus);
+  // What was written before, a build or this copy, goes to the disk now. An edit ends in an
+  // fsync, which waits for it: ripgrep, measured right after CI's build, took 84 to 371 ms.
+  run(['sync'], {});
   const metrics = measure(args, corpus, { XDG_CACHE_HOME: xdg }, xdg);
   const result = { corpus: args.name, query: args.query, edit: args.edit ?? null, metrics };
   if (args.json) writeFileSync(args.json, `${JSON.stringify(result, null, 2)}\n`);

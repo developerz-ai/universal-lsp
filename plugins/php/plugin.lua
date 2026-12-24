@@ -9,7 +9,7 @@
 return {
   name = "php",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "PHP 7-8 (PHPUnit, Pest, Laravel, Symfony)",
 
   languages = {
@@ -29,6 +29,7 @@ return {
 
   extraction = {
     qualifier = "::",
+    module_qualifier = "\\", -- App\Models\User::find
     keywords = {
       { token = "public", visibility = "public" },
       { token = "protected", visibility = "protected" },
@@ -40,38 +41,8 @@ return {
     },
   },
 
-  -- Only functions open a scope: PHP blocks do not.
-  scopes = {
-    scopes = {
-      "program", "declaration_list", "function_definition", "method_declaration",
-      "anonymous_function", "arrow_function",
-    },
-    definitions = {
-      { node = "namespace_definition", kind = "namespace" },
-      { node = "class_declaration", kind = "class" },
-      { node = "interface_declaration", kind = "interface" },
-      { node = "trait_declaration", kind = "trait" },
-      { node = "enum_declaration", kind = "enum" },
-      { node = "enum_case", kind = "enum_member" },
-      { node = "function_definition", kind = "function" },
-      { node = "method_declaration", kind = "method" },
-      { node = "property_element", kind = "field" },
-      { node = "simple_parameter", kind = "variable" },
-      { node = "property_promotion_parameter", kind = "field" },
-      { node = "variadic_parameter", kind = "variable" },
-      { node = "catch_clause", kind = "variable" },
-    },
-    references = { "name", "variable_name" },
-  },
-
   -- require 'lib/x.php': from the requiring file's dir, then the project root.
   imports = {
-    nodes = {
-      "require_expression",
-      "require_once_expression",
-      "include_expression",
-      "include_once_expression",
-    },
     resolvers = {
       -- A Windows spelling, `require 'lib\x.php'`, reads `\` as `/`.
       { kind = "relative", separator = "\\", suffixes = { ".php" } },
@@ -81,15 +52,9 @@ return {
 
   -- `$repo->find()`, `UserRepo $repo`, `$r = new UserRepo()`. No implicit
   -- receiver: a bare `find()` is a function, never `$this->find()`.
-  receivers = { member_access = { "arrow" }, declarations = "type_name", unseen_names = "namespace" },
-
-  -- PHPUnit, Pest.
-  test_markers = {
-    files = { "tests/**/*Test.php", "test/**/*Test.php" },
-    function_prefixes = { "test" },
-    annotations = { "Test" },
-    -- Pest.
-    calls = { "it", "test", "describe" },
+  receivers = {
+    constructors = { "__construct" },
+    member_access = { "arrow" }, declarations = "type_name", unseen_names = "namespace",
   },
 
   entrypoints = { files = { "index.php", "public/index.php", "artisan", "bin/*" } },
@@ -111,13 +76,6 @@ return {
       { label = "foreach", body = "foreach (\\$${1:items} as \\$${2:item}) {\n\t$0\n}" },
       { label = "test", body = "public function test${1:Name}(): void\n{\n\t$0\n}" },
     },
-  },
-
-  string_literals = {
-    { kind = "env_var", calls = { "getenv", "env" } },
-    -- Laravel: DB::table("users"), Schema::create("users", ...). A model's
-    -- `$table` and Doctrine's #[ORM\Table(name: "users")] are in facts.scm.
-    { kind = "sql_table", calls = { "DB::table", "Schema::create", "Schema::table" } },
   },
 
   -- Tier 3. A property, a parameter and a result have the type they declare; a

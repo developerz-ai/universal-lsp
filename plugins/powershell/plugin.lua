@@ -1,4 +1,4 @@
--- The official PowerShell plugin. Level: T1+tags.
+-- The official PowerShell plugin. Tier: syntax.
 -- Functions, filters, classes, methods and enums; commands and method
 -- invocations are calls (queries/tags.scm, authored here: the grammar ships
 -- no tags.scm). PowerShell names are case-insensitive and the engine matches
@@ -7,7 +7,7 @@
 return {
   name = "powershell",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "PowerShell 5.1 and 7",
 
   languages = {
@@ -34,15 +34,9 @@ return {
   -- `. ./lib/common.ps1` and `Import-Module ./x.psm1` with a literal
   -- relative path, written with either slash.
   imports = {
-    calls = { "Import-Module" },
     resolvers = {
       { kind = "relative" },
       { kind = "relative", separator = "\\" },
     },
-  },
-
-  test_markers = {
-    files = { "**/*.Tests.ps1" },
-    calls = { "Describe", "Context", "It" },
   },
 }

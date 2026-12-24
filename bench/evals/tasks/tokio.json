@@ -1,0 +1,72 @@
+{
+  "name": "tokio",
+  "repo": "tokio@bb9d57017e10",
+  "tasks": [
+    {
+      "id": "concept-steal",
+      "kind": "concept",
+      "query": "how does a worker steal tasks from another worker",
+      "grep": "[Ss]teal",
+      "expect": ["tokio/src/runtime/scheduler/multi_thread/queue.rs", "pub(crate) fn steal_into("]
+    },
+    {
+      "id": "concept-slow-receiver",
+      "kind": "concept",
+      "query": "what happens when a broadcast receiver is too slow",
+      "grep": "[Bb]roadcast",
+      "expect": ["tokio/src/sync/broadcast.rs", "Lagged"]
+    },
+    {
+      "id": "concept-budget",
+      "kind": "concept",
+      "query": "how does a task yield when it has used up its budget",
+      "grep": "[Bb]udget",
+      "expect": [
+        "tokio/src/runtime/coop.rs",
+        "pub(crate) fn poll_proceed(cx: &mut Context<'_>) -> Poll<RestoreOnPending>"
+      ]
+    },
+    {
+      "id": "topic-orphans",
+      "kind": "concept",
+      "query": "orphan queue",
+      "grep": "[Oo]rphan",
+      "expect": ["tokio/src/process/unix/orphan.rs", "struct OrphanQueueImpl<T>"]
+    },
+    {
+      "id": "concept-blocking-threads",
+      "kind": "concept",
+      "query": "where are threads for blocking work started",
+      "grep": "[Bb]locking",
+      "expect": ["tokio/src/runtime/blocking/pool.rs", "fn spawn_thread("]
+    },
+    {
+      "id": "concept-late-interval",
+      "kind": "concept",
+      "query": "what does an interval do when it falls behind",
+      "grep": "[Ii]nterval",
+      "expect": ["tokio/src/time/interval.rs", "pub enum MissedTickBehavior {"]
+    },
+    {
+      "id": "concept-signal",
+      "kind": "concept",
+      "query": "what runs when the process receives a signal",
+      "grep": "[Ss]ignal",
+      "expect": [
+        "tokio/src/signal/unix.rs",
+        "fn action(globals: &'static Globals, signal: libc::c_int) {"
+      ]
+    },
+    {
+      "id": "callers-transition-to-running",
+      "kind": "callers",
+      "query": "transition_to_running",
+      "grep": "transition_to_running",
+      "expect": [
+        "tokio/src/runtime/task/state.rs",
+        "pub(super) fn transition_to_running(&self) -> TransitionToRunning",
+        "tokio/src/runtime/task/harness.rs"
+      ]
+    }
+  ]
+}

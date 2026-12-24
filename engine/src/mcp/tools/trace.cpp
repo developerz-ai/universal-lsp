@@ -4,33 +4,32 @@
 // (the runtime, libraries) are counted, not listed one by one.
 #include "engine/index/trace.hpp"
 
+#include "engine/index/callers.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
+#include <algorithm>
 #include <set>
 #include <vector>
 
 namespace ulsp::mcp {
 namespace {
 
-using analysis::graph::EdgeKind;
-
+constexpr std::size_t max_trace = 200'000;
 constexpr std::size_t max_frames = 60;
 constexpr std::size_t max_callers = 5;
 
-bool call_edge(EdgeKind kind) {
-    return kind == EdgeKind::calls || kind == EdgeKind::calls_candidate;
-}
-
 /// Certain callers, listed; uncertain ones (heuristic, candidate) counted —
 /// the default of `relations` and `impact`, whose allow_heuristic lists them.
-std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node) {
+/// None: what of the name no edge explains (render/uses.hpp), from `zeroes`.
+std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node,
+                    const std::vector<indexer::Unproven>& zeroes) {
     std::string out;
     std::size_t shown = 0;
     std::size_t total = 0;
     std::size_t uncertain = 0;
-    for (const auto& e : snap.graph().entity_in(node)) {
-        if (!call_edge(e.kind)) {
+    for (const auto& e : indexer::uses_of(snap, node)) {
+        if (!analysis::graph::is_call(e.kind)) {
             continue;
         }
         if (!indexer::certain(e)) {
@@ -39,7 +38,7 @@ std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node) {
         }
         ++total;
         if (shown < max_callers) {
-            out += "    caller: " + detail::node_line(snap, e.node) + detail::provenance(e) + "\n";
+            out += "    caller: " + detail::node_line(snap, e.node) + render::provenance(e) + "\n";
             ++shown;
         }
     }
@@ -47,7 +46,12 @@ std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node) {
         out += "    ... " + std::to_string(total - shown) + " more callers\n";
     }
     if (total == 0) {
-        out = "    no certain callers in the index\n";
+        const auto zero = std::ranges::find(zeroes, node, &indexer::Unproven::node);
+        out = "    0 callers proven" +
+              (zero == zeroes.end() // it calls itself, and nothing else does
+                   ? std::string()
+                   : ", unexplained: " + render::unexplained(snap, zero->uses, max_callers)) +
+              "\n";
     }
     if (uncertain != 0) {
         out += "    +" + std::to_string(uncertain) +
@@ -69,14 +73,28 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
         f.status = "partial";
         f.retry_after_s = 1;
     }
+    std::vector<std::uint32_t> nodes;
+    for (const auto& r : resolved) {
+        if (r.symbol && !r.ambiguous && nodes.size() < max_frames) {
+            nodes.push_back(snap.row_node(*r.symbol));
+        }
+    }
+    std::ranges::sort(nodes);
+    nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+    const auto zeroes = indexer::unproven_zeroes(snap, nodes, true, detail::name_scan(env, 20));
     std::size_t outside = 0;
     std::size_t in_workspace = 0;
     std::size_t listed = 0;
     std::set<std::uint32_t> symbols;
     std::vector<std::string> unlisted; // definitions only frames past the cap reach
     std::string first_handle;
+    std::set<std::string> unindexed;
     for (std::size_t i = 0; i < resolved.size(); ++i) {
         const auto& r = resolved[i];
+        if (r.unindexed) {
+            unindexed.insert(r.frame.path + ":" + std::to_string(r.frame.line));
+            continue;
+        }
         if (!r.file) {
             ++outside; // counted, never listed: the cap is for workspace frames
             continue;
@@ -113,7 +131,7 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
             first_handle = indexer::symbol_handle(snap, *r.symbol);
         }
         if (symbols.insert(node).second) {
-            f.body += callers(snap, node);
+            f.body += callers(snap, node, zeroes);
         } else {
             f.body += "    (callers listed above)\n";
         }
@@ -125,6 +143,15 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
         }
         f.body += "\n";
     }
+    std::size_t named = 0;
+    for (const auto& place : unindexed) {
+        if (named++ < max_callers) {
+            f.body += "not indexed, though in the workspace: " + place + "\n";
+        }
+    }
+    if (named > max_callers) {
+        f.body += "... " + std::to_string(named - max_callers) + " more not indexed\n";
+    }
     if (outside != 0) {
         f.body += std::to_string(outside) + " frames outside the workspace (runtime, libraries)\n";
     }
@@ -134,10 +161,14 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
                     "and `at f(File.ext:N)`)";
         return f;
     }
+    if (in_workspace == 0) {
+        f.status = f.status == "partial" ? f.status : "not_found";
+    }
     f.summary = std::to_string(frames.size()) + " frames, " + std::to_string(in_workspace) +
-                " in the workspace, " + std::to_string(symbols.size()) + " distinct definitions";
+                " in the workspace, " + std::to_string(symbols.size()) + " distinct definitions" +
+                (unindexed.empty() ? "" : ", " + std::to_string(unindexed.size()) + " not indexed");
     if (!first_handle.empty()) {
-        f.next.push_back("explore " + detail::json_args({{"query", render::quote(first_handle)}}));
+        f.next.push_back({"explore", {{"query", render::quote(first_handle)}}});
     }
     return f;
 }
@@ -145,20 +176,15 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
 ToolSpec trace_to_symbols_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "trace_to_symbols",
-        .description = "Paste a stack trace or crash log (Python, JS/TS, Go, Rust, Java, C/C++ "
-                       "sanitizers, compiler errors): each frame in this workspace comes back "
-                       "with its enclosing definition, handle and callers.",
-        .input_schema = R"j({"type":"object","properties":{)j"
-                        R"j("trace":{"type":"string","maxLength":200000},)j"
-                        R"j("projectPath":{"type":"string"}},)j"
-                        R"j("required":["trace"],"additionalProperties":false})j",
+        .description = "Maps a stack trace, sanitizer report or compiler error to this code: each "
+                       "frame that is in it, with its definition, #handle and callers.",
+        .arguments = {arg::required(arg::text("trace", "The text as printed", max_trace))},
         .read_only = true,
         .destructive = false,
         .handler =
-            [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
-                return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "trace_to_symbols", {"trace"});
-                    return trace_to_symbols(env, args.require_string("trace", 200'000));
+            [ctx](const ToolArgs& args, rpc::RequestContext& request) {
+                return run_tool(ctx, args, request, [&](const ToolEnv& env) {
+                    return trace_to_symbols(env, args.text("trace"));
                 });
             },
         .meta = {},

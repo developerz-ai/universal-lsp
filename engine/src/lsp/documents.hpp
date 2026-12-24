@@ -19,9 +19,10 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/language_registry.hpp"
-#include "analysis/parse/locals.hpp"
+#include "analysis/parse/local_names.hpp"
 #include "engine/core/once.hpp"
 #include "engine/lsp/document_store.hpp"
+#include "engine/lsp/highlight.hpp"
 #include "lsp/wire.hpp"
 
 #include <cstdint>
@@ -49,10 +50,11 @@ using Languages = std::shared_ptr<const analysis::parse::LanguageRegistry>;
 
 class DocView {
 public:
-    /// `language` is one of `registry`'s, or null.
+    /// `language` is one of `registry`'s, or null. `version` is the client's: nullopt
+    /// for a file it did not open.
     DocView(std::string uri, std::optional<std::filesystem::path> path,
-            const analysis::parse::Language* language, std::int64_t version, std::string text,
-            analysis::parse::TreeHandle tree, Languages registry);
+            const analysis::parse::Language* language, std::optional<std::int64_t> version,
+            std::string text, analysis::parse::TreeHandle tree, Languages registry);
     ~DocView() = default;
     // The locator borrows text_.
     DocView(const DocView&) = delete;
@@ -68,7 +70,9 @@ public:
     /// Null when no language claims the document (plain text): no syntax.
     const analysis::parse::Language* language() const noexcept { return language_; }
 
-    std::int64_t version() const noexcept { return version_; }
+    std::int64_t version() const noexcept { return version_.value_or(0); }
+
+    const std::optional<std::int64_t>& client_version() const noexcept { return version_; }
 
     const std::string& text() const noexcept { return text_; }
 
@@ -80,30 +84,43 @@ public:
     /// Throws `Cancelled` when `stop` fires first (the next caller retries).
     const analysis::extract::FileFacts& facts(const std::stop_token& stop) const;
 
-    /// Scope bindings collected on demand from this immutable buffer.
-    const analysis::parse::LocalsIndex* locals(const std::stop_token& stop) const;
+    /// The document's locals and their uses, collected on first call. Null
+    /// when unparsed, when the language has no locals query, and when a run of it
+    /// had to drop matches: what is missing would be a wrong answer.
+    const analysis::parse::LocalNames* names(const std::stop_token& stop) const;
+
+    /// What a highlight request reads of the whole document, once for this version.
+    const HighlightScan& highlight_scan() const noexcept { return highlight_scan_; }
 
     const Locator& locator() const noexcept { return locator_; }
 
     /// The languages the document was parsed with: what an injection names.
     const analysis::parse::LanguageRegistry& registry() const noexcept { return *registry_; }
 
+    const Languages& languages() const noexcept { return registry_; }
+
 private:
     std::string uri_;
     std::optional<std::filesystem::path> path_;
     const analysis::parse::Language* language_;
-    std::int64_t version_;
+    std::optional<std::int64_t> version_;
     std::string text_;
     analysis::parse::TreeHandle tree_;
     Languages registry_;
     Locator locator_;
     mutable core::Once facts_once_;
     mutable analysis::extract::FileFacts facts_;
-    mutable core::Once locals_once_;
-    mutable std::optional<analysis::parse::LocalsIndex> locals_;
+    mutable core::Once names_once_;
+    mutable std::shared_ptr<const analysis::parse::CompiledQuery> names_query_; // names_ borrows it
+    mutable std::optional<analysis::parse::LocalNames> names_;
+    HighlightScan highlight_scan_;
 };
 
 using ViewPtr = std::shared_ptr<const DocView>;
+
+/// `view`'s document as it would be with `text`, parsed afresh in its language: what
+/// an answer checks an edit on. No open document changes. `view` has a language.
+ViewPtr edited(const DocView& view, std::string text, const std::stop_token& stop);
 
 class Documents {
 public:

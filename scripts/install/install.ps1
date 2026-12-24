@@ -11,8 +11,11 @@
 #
 # Downloads ulsp-windows-x64.zip (the same binary as the .tar.gz, zipped because
 # Expand-Archive, Scoop and winget all read zip natively) and SHA256SUMS, refuses
-# unless the zip's sha256 matches its line, then copies the binary beside the
-# target and renames it over, so an interrupted install never leaves half a file.
+# unless the zip's sha256 matches its line, then copies the binary beside the target,
+# has it print its version there and renames it over, so neither an interrupted install
+# nor a machine too old for the release costs you the one that works.
+# The release signature is not checked here: the zip and its sums come from one place,
+# over TLS. `ulsp update` checks it from then on; SECURITY.md says how to by hand.
 [CmdletBinding()]
 param(
   [string]$Version = '',
@@ -36,6 +39,7 @@ if ($Version -eq '') {
   $url = "$BaseUrl/download/$Version"
 }
 
+$staged = $null # `irm | iex` runs in your session, which may have one of its own
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("ulsp-install-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
@@ -64,12 +68,18 @@ try {
   New-Item -ItemType Directory -Force -Path $bin | Out-Null
   $staged = Join-Path $bin '.ulsp.new.exe'
   Copy-Item -Force $exe $staged
+  # Before the rename: a binary this machine cannot run must not replace one that works.
+  $installed = & $staged --version
+  if ($LASTEXITCODE -ne 0 -or -not $installed) {
+    $why = 'exit {0} (0x{0:X8})' -f $LASTEXITCODE
+    if ($LASTEXITCODE -eq 0xC000001D) { $why += ': this CPU lacks x86-64-v2' }
+    throw "install.ps1: the downloaded ulsp does not run here, $why; nothing in $bin was changed"
+  }
   Move-Item -Force $staged (Join-Path $bin 'ulsp.exe')
 } finally {
+  if ($staged) { Remove-Item -Force $staged -ErrorAction SilentlyContinue }
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
-
-$installed = & (Join-Path $bin 'ulsp.exe') --version
 Write-Host "install.ps1: installed $installed to $bin\ulsp.exe"
 
 $userPath = [string][Environment]::GetEnvironmentVariable('Path', 'User')
@@ -80,3 +90,13 @@ if (-not $onPath -and $AddToPath) {
 } elseif (-not $onPath) {
   Write-Host "install.ps1: $bin is not on your PATH; re-run with -AddToPath, or add it yourself"
 }
+# Another ulsp (npm's, Scoop's) may be found before this one: -AddToPath puts $bin last.
+$ulsp = Join-Path $bin 'ulsp.exe'
+$first = Get-Command ulsp -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($first -and $first.Source -ne $ulsp) {
+  Write-Warning "install.ps1: 'ulsp' runs $($first.Source), which is before $ulsp on PATH; remove it, or put $bin first"
+} elseif ($onPath -or $AddToPath) {
+  $ulsp = 'ulsp'
+}
+Write-Host "install.ps1: next, tell your agent about it: $ulsp install --client claude ($ulsp install --help lists the others)"
+Write-Host "install.ps1: then, in a repository: $ulsp init"

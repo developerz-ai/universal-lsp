@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.developerz-ai/ulsp",
+  "title": "Universal LSP",
+  "description": "Code graph for agents: definitions, callers, impact and source, from one local binary.",
+  "version": "{{version}}",
+  "repository": {
+    "url": "https://github.com/developerz-ai/universal-lsp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@developerz.ai/ulsp",
+      "version": "{{version}}",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        { "type": "positional", "value": "serve" },
+        { "type": "named", "name": "--mcp" }
+      ]
+    }
+  ]
+}

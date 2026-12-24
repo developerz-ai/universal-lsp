@@ -19,7 +19,8 @@ using Targets = std::vector<std::string>;
 
 /// Everything `from` ("main.cpp:run") calls, reads or names, sorted: "f.hpp:2"
 /// for a certain edge to what f.hpp's second line defines, "? f.hpp:2" for a
-/// candidate.
+/// candidate. What it holds (a macro defined in its body) and what it is the
+/// definition of (`defines`) are none of them.
 inline Targets targets(const graph::CodeGraph& g, const std::string& from = "main.cpp:run") {
     const auto& r = g.resolver();
     const auto cut = from.find(':');
@@ -31,7 +32,9 @@ inline Targets targets(const graph::CodeGraph& g, const std::string& from = "mai
     }
     const auto& facts = r.surface(*file);
     for (const auto& e : r.edges(*file)) {
-        if (e.from_def == extract::kNone || e.to.def == extract::kNone ||
+        const bool structure =
+            e.kind == graph::EdgeKind::contains || e.kind == graph::EdgeKind::defines;
+        if (structure || e.from_def == extract::kNone || e.to.def == extract::kNone ||
             facts.str(facts.defs.qualified_name[e.from_def]) != from.substr(cut + 1)) {
             continue;
         }

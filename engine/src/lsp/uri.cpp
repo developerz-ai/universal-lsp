@@ -1,6 +1,7 @@
 #include "engine/lsp/uri.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/path_encoding.hpp"
 
 #include <array>
 #include <cctype>
@@ -79,11 +80,11 @@ std::optional<std::filesystem::path> uri_to_path(std::string_view uri) {
         path.erase(0, 1);
     }
 #endif
-    return std::filesystem::path(path);
+    return core::path_from_utf8(path);
 }
 
 std::string path_to_uri(const std::filesystem::path& absolute) {
-    std::string path = absolute.generic_string();
+    std::string path = core::path_to_utf8(absolute);
     if (!path.starts_with('/')) {
         path.insert(path.begin(), '/'); // c:/x -> /c:/x
     }

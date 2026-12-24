@@ -1,0 +1,17 @@
+record Point(int ‹x›x, int ‹y›y) { int sum() { return ‹x›x + ‹y›y; } }
+class A {
+  int item;
+  void f(int[] ‹a›a, List<String>... ‹b›b) {
+    for (int ‹i›item : item) { ‹i›item++; }
+    BiFunction<Integer, Integer, Integer> ‹g›g = (‹c›x, ‹d›y) -> { return ‹c›x + ‹d›y; };
+    ‹a›a[0] = ‹b›b.length; this.item = ‹a›a.length; ‹g›g.apply(‹a›a[1], item);
+    int ‹n›n; ‹n›n = 2; synchronized (‹a›a) { }
+    label: while (‹n›n > 0) { continue label; }
+    do { ‹n›n--; } while (‹n›n > 0);
+    Runnable ‹r›r = ‹b›b::clear;
+    int ‹m›m = ‹n›n > 1 ? ‹n›n : -‹n›n; if (!(‹r›r == null)) assert ‹m›m > 0 : ‹m›m;
+    new Object() { int k() { return ‹m›m; } };
+    String ‹s›s = """
+      x""" + ‹m›m;
+  }
+}

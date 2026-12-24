@@ -1,0 +1,406 @@
+#include "index/name_verdict.hpp"
+
+#include "analysis/extract/symbol_key.hpp"
+#include "engine/core/hash.hpp"
+#include "engine/index/callers.hpp"
+#include "engine/index/queries.hpp"
+#include "engine/index/reference_sites.hpp"
+
+#include <algorithm>
+#include <set>
+
+namespace ulsp::indexer {
+
+using analysis::extract::FileFacts;
+using analysis::extract::kNone;
+using analysis::extract::RefContext;
+using analysis::graph::EdgeKind;
+using analysis::graph::names_type;
+using analysis::graph::NodeKind;
+
+FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
+                     WorkspaceWords& words, std::stop_token stop)
+    : snap_(snap), file_(file), text_(text), words_(words), stop_(std::move(stop)) {
+    const auto& record = *snap.files()[file];
+    language_ = snap.languages().find(record.language());
+    if (language_ == nullptr) {
+        throw core::InvariantError("indexer::FileNames",
+                                   "'" + record.path + "' is indexed as '" +
+                                       std::string(record.language()) + "', no language here",
+                                   "scan with the snapshot's own languages");
+    }
+    if (!record.extracted->failure.empty()) {
+        unread_ = true;
+        return;
+    }
+    if (core::hash128(text) == record.content) {
+        facts_ = record.extracted->full();
+        rows_.assign(facts_->defs.size(), kNoIndex);
+        for (const Row row : snap.rows_of_file(file)) {
+            rows_[snap.row_def(row)] = row;
+        }
+    } else {
+        extract();
+    }
+}
+
+NameSyntax& FileNames::syntax() {
+    if (!syntax_) {
+        syntax_ =
+            std::make_unique<NameSyntax>(*language_, snap_.languages(), text_, *facts_, stop_);
+    }
+    return *syntax_;
+}
+
+void FileNames::extract() {
+    auto extracted =
+        analysis::extract::extract_file_facts(*language_, text_,
+                                              {.registry = &snap_.languages(),
+                                               .stop = stop_,
+                                               .scratch = std::pmr::get_default_resource(),
+                                               .skip = {}});
+    if (!extracted && analysis::parse::TimeLimit::reached()) {
+        unread_ = true;
+        return;
+    }
+    if (!extracted) {
+        throw core::Cancelled("indexer::FileNames", "stopped while reading a changed file",
+                              "none: the request was cancelled");
+    }
+    facts_ = std::make_shared<const FileFacts>(std::move(extracted.value()));
+    rows_.assign(facts_->defs.size(), kNoIndex);
+    std::map<std::string, Row> indexed;
+    for (const Row row : snap_.rows_of_file(file_)) {
+        indexed.emplace(snap_.symbols().key(row).canonical(), row);
+    }
+    const auto keys = analysis::extract::symbol_keys(snap_.files()[file_]->path, *facts_);
+    for (std::size_t d = 0; d < keys.size(); ++d) {
+        if (const auto it = indexed.find(keys[d].canonical()); it != indexed.end()) {
+            rows_[d] = it->second;
+        }
+    }
+}
+
+std::uint32_t FileNames::node_of(std::uint32_t def) const {
+    if (def == kNone) {
+        return snap_.file_node(file_);
+    }
+    return rows_[def] == kNoIndex ? kNoIndex : snap_.row_node(rows_[def]);
+}
+
+std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
+    std::uint32_t innermost = kNone;
+    for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
+        const auto span = facts_->defs.range[d].bytes;
+        if (span.begin <= offset && offset < span.end) {
+            innermost = d; // document order: the last container is the innermost
+        }
+    }
+    return innermost;
+}
+
+const std::vector<std::uint32_t>& FileNames::references(const std::string& name) {
+    const auto [it, fresh] = references_.try_emplace(name);
+    for (std::uint32_t i = 0; fresh && i < facts_->refs.size(); ++i) {
+        if (facts_->str(facts_->refs.name[i]) == name) {
+            it->second.push_back(i);
+        }
+    }
+    return it->second;
+}
+
+std::optional<std::uint32_t> FileNames::reference(const NameSubject& subject, std::uint32_t begin) {
+    const auto& refs = facts_->refs;
+    for (const auto i : references(subject.name)) {
+        if (const auto span = refs.range[i].bytes;
+            span.begin <= begin && begin < span.end &&
+            identifier_in(text_, span, subject.name).begin == begin) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
+const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32_t scope) {
+    const auto [it, fresh] = reach_.try_emplace({&subject, scope});
+    Reach& out = it->second;
+    if (!fresh) {
+        return out;
+    }
+    const auto& t = snap_.symbols();
+    std::set<std::string_view> others;
+    if (const auto node = node_of(scope); node != kNoIndex) {
+        for (const QueryEdge& e : snap_.graph().out(node)) {
+            const NodeRef& to = snap_.graph().ref(e.node);
+            if (to.row == kNoIndex || !is_dependency(e.kind) || t.name(to.row) != subject.name) {
+                continue;
+            }
+            const auto part = subject.part(to.row);
+            if (subject.has_node(e.node)) {
+                out.subject = true;
+            } else if (part) {
+                (*part ? out.along : out.again) |= certain(e);
+            } else if (subject.type && certain(e) &&
+                       subject.has_node(snap_.row_node(name_owner(snap_, to.row)))) {
+                out.along = true;
+            } else if (same_template(t.qualified_name(to.row), subject)) {
+                continue; // `Ref<T&>` and `Ref`: the edge does not tell a template's cases apart
+            } else if (certain(e)) {
+                others.insert(t.qualified_name(to.row));
+            } else {
+                out.guessed = true;
+            }
+        }
+    }
+    out.others = others.size();
+    std::set<std::string_view> receivers;
+    const auto& refs = facts_->refs;
+    for (const auto i : references(subject.name)) {
+        if (refs.enclosing[i] == scope && refs.keyword_owner(i) == nullptr &&
+            refs.context[i] != RefContext::import) {
+            receivers.insert(facts_->str(refs.receiver[i]));
+        }
+    }
+    out.receivers = receivers.size();
+    return out;
+}
+
+std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
+                                                    std::uint32_t begin) const {
+    const auto inside = [&](analysis::extract::Span span) {
+        return span.begin <= begin && begin < span.end;
+    };
+    for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
+        if (!inside(facts_->defs.name_range[d].bytes)) {
+            continue;
+        }
+        const auto node = node_of(d);
+        if (node == kNoIndex) {
+            return NameVerdict::explained;
+        }
+        if (subject.has_node(node)) {
+            return NameVerdict::known;
+        }
+        if (const auto part = subject.part(rows_[d])) {
+            return *part ? NameVerdict::along : NameVerdict::again;
+        }
+        // `Ref<T&>` is renamed with `Ref`, or neither compiles; an overload is another.
+        if (same_template(facts_->str(facts_->defs.qualified_name[d]), subject)) {
+            return NameVerdict::open;
+        }
+        // An override answers for the method it overrides, and the other way round; not
+        // every language's are edges.
+        const auto overrides = [&](std::uint32_t from, auto&& to) {
+            return std::ranges::any_of(snap_.graph().out(from), [&](const QueryEdge& e) {
+                return e.kind == EdgeKind::overrides && to(e.node);
+            });
+        };
+        auto others = subject.namesakes();
+        const auto owner = std::ranges::find(others, rows_[d], &Namesake::first);
+        const bool inherits = subject.member && owner != others.end() && !owner->second.empty() &&
+                              owner->second != subject.owner && related(owner->second, subject);
+        const bool linked =
+            inherits || overrides(node, [&](std::uint32_t to) { return subject.has_node(to); }) ||
+            std::ranges::any_of(subject.nodes, [&](std::uint32_t from) {
+                return overrides(from, [&](std::uint32_t to) { return to == node; });
+            });
+        return linked ? NameVerdict::open : NameVerdict::explained;
+    }
+    return std::ranges::any_of(facts_->params.span, inside) ? std::optional(NameVerdict::explained)
+                                                            : std::nullopt;
+}
+
+std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, std::uint32_t ref) {
+    const auto& refs = facts_->refs;
+    if (const auto* call = refs.keyword_owner(ref)) {
+        const auto& bound = snap_.files()[file_]->resolved.keyword_targets;
+        const bool parameter =
+            std::ranges::binary_search(bound, ref, {}, &KeywordTarget::reference);
+        if (!subject.member) {
+            // A label names a parameter, and nobody writes one in capitals:
+            // `override_settings(LIMIT=3)`.
+            const bool capitals =
+                std::ranges::none_of(subject.name, [](char c) { return c >= 'a' && c <= 'z'; });
+            return parameter || !capitals ? NameVerdict::explained : NameVerdict::open;
+        }
+        // `Limits(run=3)` sets the field of a class that declares no parameter, or one it
+        // inherits, and
+        // `views.Limits.as_view(run=3)`, `Limits.objects.create(run=3)` one through what
+        // the class offers.
+        const auto through_ours = [&] {
+            auto chain = facts_->str(refs.receiver[*call]);
+            while (!chain.empty()) {
+                const auto part = last_part(chain);
+                if (related(part, subject)) {
+                    return true;
+                }
+                chain.remove_suffix(std::min(part.size() + 1, chain.size()));
+            }
+            return false;
+        };
+        const bool ours =
+            *call == kNone || related(facts_->str(refs.name[*call]), subject) || through_ours();
+        return parameter || !ours ? NameVerdict::explained : NameVerdict::open;
+    }
+    if (refs.context[ref] == RefContext::import) {
+        const bool listed = std::ranges::any_of(subject.nodes, [&](std::uint32_t node) {
+            const auto in = snap_.graph().in(node);
+            return std::ranges::any_of(in, [&](const QueryEdge& e) {
+                return is_dependency(e.kind) && snap_.graph().ref(e.node).file == file_;
+            });
+        });
+        return listed ? std::optional(NameVerdict::known) : std::nullopt;
+    }
+    const Reach& scope = reach(subject, refs.enclosing[ref]);
+    if (scope.subject) {
+        return NameVerdict::known;
+    }
+    if ((scope.along || scope.again) && scope.others == 0 &&
+        (refs.receiver[ref].length == 0 || scope.receivers <= 1)) {
+        return scope.again ? NameVerdict::again : NameVerdict::along;
+    }
+    if (scope.others != 0 && scope.others >= scope.receivers) {
+        return NameVerdict::explained;
+    }
+    if (scope.guessed && refs.receiver[ref].length != 0) {
+        return NameVerdict::explained; // the guesses are every member it may mean
+    }
+    if (excludes(receiver_type(ref), subject)) {
+        return NameVerdict::explained;
+    }
+    return std::nullopt;
+}
+
+bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) const {
+    if (subject.enclosing == analysis::index::SymbolTable::kNoRow) {
+        return false;
+    }
+    if (!subject.in_file(file_)) {
+        return true;
+    }
+    const auto def = std::ranges::find(rows_, subject.enclosing) - rows_.begin();
+    if (static_cast<std::size_t>(def) == rows_.size()) {
+        return false; // renamed since it was indexed
+    }
+    const auto span = facts_->defs.range[static_cast<std::size_t>(def)].bytes;
+    return begin < span.begin || begin >= span.end;
+}
+
+bool FileNames::out_of_reach(const NameSubject& subject, const Place& place,
+                             std::uint32_t begin) const {
+    const auto language = place.language == nullptr ? language_->id() : place.language->id();
+    if (subject.confined.empty() || !enforces_private(language) ||
+        place.kind == Place::Kind::quoted) {
+        return false; // JavaScript names what is private in TypeScript, and so may a string
+    }
+    const auto types = types_around(begin);
+    if (std::ranges::find(types, subject.confined) != types.end()) {
+        return false;
+    }
+    // `(cart as any).total`: nobody checks it.
+    const auto& bindings = facts_->bindings;
+    const auto unchecked = [&](std::string_view value) {
+        for (std::uint32_t i = 0; i < bindings.size(); ++i) {
+            if (facts_->str(bindings.name[i]) == value && facts_->str(bindings.type[i]) == "any") {
+                return true;
+            }
+        }
+        return value == "?";
+    };
+    return speech(language) != speech("typescript") || place.kind != Place::Kind::member ||
+           !unchecked(place.receiver);
+}
+
+std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::uint32_t begin) {
+    if (out_of_scope(subject, begin)) {
+        return NameVerdict::explained;
+    }
+    if (const auto verdict = by_head(subject, begin)) {
+        return verdict;
+    }
+    if (const auto verdict = by_definition(subject, begin)) {
+        return verdict;
+    }
+    const auto ref = reference(subject, begin);
+    return ref ? by_reference(subject, *ref) : std::nullopt;
+}
+
+NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin,
+                                 std::uint32_t end) {
+    const auto place = syntax().at(begin, end);
+    if (out_of_reach(subject, place, begin)) {
+        return NameVerdict::explained;
+    }
+    const auto verdict = by_place(subject, place, begin, end);
+    return verdict == NameVerdict::open && place.kind == Place::Kind::plain &&
+                   in_own_body(subject, begin)
+               ? NameVerdict::along
+               : verdict;
+}
+
+std::string FileNames::renamed(const NameSubject& subject, std::uint32_t begin,
+                               const std::string& new_name) {
+    const auto place = syntax().at(begin, begin + static_cast<std::uint32_t>(subject.name.size()));
+    if (!place.shorthand) {
+        return new_name;
+    }
+    // The object keeps its key: `{ run }`, and a pattern that fills a variable of this file,
+    // `const { run } = all`, `({ run } = all)`.
+    if (!subject.member && (!place.pattern || subject.in_file(file_))) {
+        return subject.name + ": " + new_name;
+    }
+    const bool import = std::ranges::any_of(facts_->imports.range, [&](const auto& range) {
+        return range.bytes.begin <= begin && begin < range.bytes.end;
+    });
+    // An import's binding is renamed wherever it is used; any other variable keeps its name.
+    return !subject.member && import ? new_name : new_name + ": " + subject.name;
+}
+
+std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_t begin) {
+    const auto rows = binding(subject.name, begin);
+    if (rows.empty()) {
+        return std::nullopt;
+    }
+    // `try: from other import run`, `except ImportError: def run()`: it is either.
+    const bool defined = !subject.member && !subject.nested && subject.in_file(file_);
+    return std::ranges::any_of(rows, [&](std::uint32_t row) {
+        return brings(subject, row) ||
+               (defined && enclosing(facts_->imports.range[row].bytes.begin) == kNone);
+    });
+}
+
+std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::uint32_t begin,
+                                              bool certain, ParseBudget& budget) {
+    const auto& refs = facts_->refs;
+    const auto ref = reference(subject, begin);
+    if (ref) {
+        const bool import = refs.context[*ref] == RefContext::import;
+        // `from os import run` in this function: the name is not ours here, whatever
+        // the edge says.
+        if (import || refs.receiver[*ref].length == 0) {
+            if (!imported(subject, begin).value_or(true)) {
+                return SiteMeaning::other;
+            }
+        }
+        if (import || (certain && reach(subject, refs.enclosing[*ref]).receivers <= 1)) {
+            return SiteMeaning::listed;
+        }
+        if (const auto type = receiver_type(*ref); !type.empty() && subject.member) {
+            return last_part(type) == subject.owner ? SiteMeaning::subject
+                   : excludes(type, subject)        ? SiteMeaning::other
+                                                    : SiteMeaning::open;
+        }
+    }
+    if (!parsed() && !budget.take(text_.size())) {
+        return std::nullopt;
+    }
+    const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
+    const auto place = syntax().at(begin, end);
+    const auto verdict = by_place(subject, place, begin, end);
+    if (verdict == NameVerdict::explained || verdict == NameVerdict::quoted) {
+        return SiteMeaning::other;
+    }
+    return proves(subject, place, begin) ? SiteMeaning::subject : SiteMeaning::open;
+}
+
+} // namespace ulsp::indexer

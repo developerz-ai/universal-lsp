@@ -45,32 +45,32 @@ L119 pub fn pick
 ## facts
 language rust
 def constant LIMIT @10:1-10:28 name@10:11-10:16 vis=public mods=const sig="pub const LIMIT: usize = 8;"
-def constant COUNTER @11:1-11:29 name@11:12-11:19 sig="static mut COUNTER: u32 = 0;"
-def class Id @12:1-12:19 name@12:10-12:12 vis=public sig="pub type Id = u64;"
-def macro square @14:1-18:2 name@14:14-14:20 sig="macro_rules! square {"
-def class Event @21:1-25:2 name@21:10-21:15 vis=public sig="pub enum Event"
-  def constant Event::Started @22:5-22:12 name@22:5-22:12 sig="Started"
-  def constant Event::Moved @23:5-23:29 name@23:5-23:10 sig="Moved"
+def variable COUNTER @11:1-11:29 name@11:12-11:19 sig="static mut COUNTER: u32 = 0;"
+def type Id @12:1-12:19 name@12:10-12:12 vis=public sig="pub type Id = u64;"
+def macro square @14:1-18:2 name@14:14-14:20 mods=inert sig="macro_rules! square {"
+def enum Event @21:1-25:2 name@21:10-21:15 vis=public sig="pub enum Event"
+  def enum_member Event::Started @22:5-22:12 name@22:5-22:12 sig="Started"
+  def enum_member Event::Moved @23:5-23:29 name@23:5-23:10 sig="Moved"
     def field Event::Moved::x @23:13-23:19 name@23:13-23:14 sig="x: i32"
     def field Event::Moved::y @23:21-23:27 name@23:21-23:22 sig="y: i32"
-  def constant Event::Named @24:5-24:18 name@24:5-24:10 sig="Named"
-def class Bits @27:1-30:2 name@27:11-27:15 vis=public sig="pub union Bits"
+  def enum_member Event::Named @24:5-24:18 name@24:5-24:10 sig="Named"
+def struct Bits @27:1-30:2 name@27:11-27:15 vis=public sig="pub union Bits"
   def field Bits::int @28:5-28:13 name@28:5-28:8 sig="int: u32"
   def field Bits::float @29:5-29:15 name@29:5-29:10 sig="float: f32"
-def class Pair @32:1-32:30 name@32:12-32:16 vis=public sig="pub struct Pair<T>"
-def class Unit @34:1-34:17 name@34:12-34:16 vis=public sig="pub struct Unit;"
+def struct Pair @32:1-32:30 name@32:12-32:16 vis=public sig="pub struct Pair<T>"
+def struct Unit @34:1-34:17 name@34:12-34:16 vis=public sig="pub struct Unit;"
 def interface Area @36:1-45:2 name@36:11-36:15 vis=public sig="pub trait Area"
   def constant Area::SIDES @37:5-37:22 name@37:11-37:16 mods=const sig="const SIDES: u32;"
   def type Area::Output @38:5-38:17 name@38:10-38:16 sig="type Output;"
   def method Area::area @40:5-40:27 name@40:8-40:12 sig="fn area(&self) -> f64;"
   def method Area::describe @42:5-44:6 name@42:8-42:16 type=String sig="fn describe(&self) -> String"
 def module shapes @47:1-57:2 name@47:9-47:15 vis=public sig="pub mod shapes"
-  def class shapes::Shape @48:5-50:6 name@48:16-48:21 vis=public sig="pub struct Shape"
+  def struct shapes::Shape @48:5-50:6 name@48:16-48:21 vis=public sig="pub struct Shape"
     def field shapes::Shape::side @49:9-49:22 name@49:13-49:17 vis=public sig="pub side: f64"
   def module shapes::inner @52:5-56:6 name@52:20-52:25 vis=internal sig="pub(crate) mod inner"
     def function shapes::inner::helper @53:9-55:10 name@53:16-53:22 vis=public sig="pub fn helper() -> u32"
 def constant shapes::Shape::SIDES @60:5-60:26 name@60:11-60:16 mods=const sig="const SIDES: u32 = 4;"
-def class shapes::Shape::Output @61:5-61:23 name@61:10-61:16 sig="type Output = f64;"
+def type shapes::Shape::Output @61:5-61:23 name@61:10-61:16 sig="type Output = f64;"
 def method shapes::Shape::area @63:5-65:6 name@63:8-63:12 sig="fn area(&self) -> f64"
 def constant Pair::ZERO @69:5-69:31 name@69:15-69:19 vis=public mods=const sig="pub const ZERO: usize = 0;"
 def method Pair::first @71:5-73:6 name@71:12-71:17 vis=public sig="pub fn first(&self) -> T"
@@ -93,12 +93,16 @@ ref import Shape @7:23-7:28 recv=shapes
 ref import circles @8:18-8:25
 ref import Circle @8:34-8:40
 ref decorate derive @20:3-20:9
+ref read Debug @20:10-20:15 guarded
+ref read Clone @20:17-20:22 guarded
 ref type String @24:11-24:17 in=Event::Named
 ref type String @42:27-42:33 in=Area::describe
-ref call format @43:9-43:15 in=Area::describe
+ref macro format @43:9-43:15 in=Area::describe
+ref call area @43:28-43:32 in=Area::describe recv=self
 ref inherit Area @59:6-59:10 in=shapes::Shape
 ref type Shape @59:23-59:28 recv=shapes
-ref call square @64:9-64:15 in=shapes::Shape::area
+ref macro square @64:9-64:15 in=shapes::Shape::area
+ref read side @64:22-64:26 in=shapes::Shape::area recv=self guarded
 ref type Clone @68:9-68:14
 ref type Pair @68:16-68:20
 ref call clone @72:16-72:21 in=Pair::first recv=?
@@ -114,25 +118,33 @@ ref call default @85:31-85:38 in=Pair::default recv=?T
 ref type Area @89:17-89:21 in=total
 ref type Sized @89:25-89:30 in=total
 ref type Box @89:41-89:44 in=total
-ref write sum @96:9-96:12 in=total
 ref call add @96:15-96:18 in=total
-ref call double @96:24-96:30 in=total
 ref call area @96:36-96:40 in=total recv=item
 ref type Repo @101:30-101:34 in=load
 ref type Id @101:40-101:42 in=load
 ref type Option @101:47-101:53 in=load
 ref type Event @101:54-101:59 in=load
+ref type Kind @102:16-102:20 in=load
 ref call from @102:22-102:26 in=load recv=Kind
 ref call find @103:16-103:20 in=load recv=repo
+ref read Some @104:9-104:13 in=load
 ref call Some @104:23-104:27 in=load
+ref type Event @104:28-104:33 in=load
 ref call Named @104:35-104:40 in=load recv=Event
+ref read None @105:9-105:13 in=load
+ref type Kind @105:25-105:29 in=load
+ref read Empty @105:31-105:36 in=load recv=Kind
 ref call Some @105:40-105:44 in=load
+ref type Event @105:45-105:50 in=load
+ref read Started @105:52-105:59 in=load recv=Event
+ref read None @106:9-106:13 in=load
+ref read None @106:17-106:21 in=load
 ref call abs @116:5-116:8 in=exported
 bind T: Clone
 bind T: Default
 bind S: Area in=total
 bind id: Id in=load
-import "alloc" @2:1-2:20 names=alloc
+project import "alloc" @2:1-2:20 names=alloc
 import "std::collections::{self, HashMap as Map}" @4:1-4:46 names=collections,Map
 import "std::fmt::*" @5:1-5:17
 import "crate::store::{Repo, kinds::{Kind, Level as Lvl}}" @6:1-6:55 names=Repo,Kind,Lvl
@@ -142,14 +154,18 @@ import "crate::geo::{circles::{self, Circle}}" @8:1-8:43 names=circles,Circle
 ## edges
 constructs.rs -references[resolved]-> constructs.rs:Pair
 constructs.rs -references[resolved]-> constructs.rs:shapes::Shape
+constructs.rs:Area::describe -calls[resolved]-> constructs.rs:Area::area
 constructs.rs:Pair::default -calls[resolved]-> constructs.rs:Pair
 constructs.rs:Pair::swap -calls[resolved]-> constructs.rs:Pair
 constructs.rs:Pair::swap -references[resolved]-> constructs.rs:Pair
 constructs.rs:exported -calls[resolved]-> constructs.rs:abs
+constructs.rs:load -reads[resolved]-> constructs.rs:Event::Named
+constructs.rs:load -reads[resolved]-> constructs.rs:Event::Started
 constructs.rs:load -references[resolved]-> constructs.rs:Event
 constructs.rs:load -references[resolved]-> constructs.rs:Id
 constructs.rs:shapes::Shape -extends[resolved]-> constructs.rs:Area
 constructs.rs:shapes::Shape::area -calls[resolved]-> constructs.rs:square
+constructs.rs:shapes::Shape::area -reads_candidate[heuristic of 1]-> constructs.rs:shapes::Shape::side
 constructs.rs:total -calls[resolved]-> constructs.rs:total::add
 constructs.rs:total -calls_candidate[heuristic of 2]-> constructs.rs:Area::area
 constructs.rs:total -calls_candidate[heuristic of 2]-> constructs.rs:shapes::Shape::area

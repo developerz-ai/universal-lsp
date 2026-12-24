@@ -1,4 +1,4 @@
--- The official Vue plugin: single-file components. Level: T1+tags.
+-- The official Vue plugin: single-file components. Tier: syntax.
 -- Reference: plugins/lua/plugin.lua, docs/plugins/authoring.md; every key:
 -- docs/plugins/schema.md.
 --
@@ -9,7 +9,7 @@
 return {
   name = "vue",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Vue single-file components",
 
   languages = {
@@ -26,5 +26,5 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { unseen_names = "candidates" },
+  receivers = { constructors = { "constructor" }, unseen_names = "candidates" },
 }

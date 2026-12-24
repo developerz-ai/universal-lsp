@@ -62,18 +62,10 @@ private:
 
 } // namespace
 
-void index_namespace_import_scopes(FileRecord& record) {
-    if (record.language != "csharp" && record.language != "php") {
-        return;
-    }
-    record.import_scopes = import_namespaces(record.surface());
-}
-
 void index_imports(Workspace& ws, FileRecord& rec) {
     const auto& facts = rec.surface();
     rec.wildcard_imports.clear();
     rec.star_packages.clear();
-    index_namespace_import_scopes(rec);
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     const auto& visible = facts.imports.bound_visible;
     const bool scoped =
@@ -160,9 +152,8 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     const auto in_scope = [&](std::uint32_t row) {
         if (self_.language == "php") { // a function and a class can both be called `f`
             const auto& facts = self_.surface();
-            const bool function =
-                facts.str(facts.imports.spec[row]).starts_with(detail::kPhpFunction);
-            if (function != (context == extract::RefContext::call)) {
+            if (detail::php_use_kind(facts.str(facts.imports.spec[row])) !=
+                detail::php_use_kind(context)) {
                 return false;
             }
         }
@@ -243,9 +234,12 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             }
             // A Swift import binds its module, whichever declaration it shows.
             const bool renamed = !imp.original.empty() && self_.language != "swift";
-            const auto exported = exported_name(self_.surface(), i, text);
+            if (binds_module(i, text)) {
+                continue;
+            }
+            const auto exported = exported_name(self_, i, name);
             const bool by_default = exported == kDefaultExport;
-            auto o = in_exports(imp.targets,
+            auto o = in_exports(exporters(i, exported),
                                 renamed                          ? imp.original
                                 : exported.empty() || by_default ? text
                                                                  : exported,
@@ -342,13 +336,40 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
         if (self_.language == "swift" && !imp.original.empty() && imp.original != name) {
             continue; // `import struct Geometry.Circle` shows no `Geometry.Square`
         }
-        auto item = exported_name(self_.surface(), row, ws_.strings.str(receiver));
+        auto item = exported_name(self_, row, receiver);
         const bool by_default = item == kDefaultExport;
         item = by_default ? ws_.strings.str(receiver) : item;
         auto out = item.empty() ? in_exports(imp.targets, name, context)
                                 : item_member(row, item, name, context);
+        if (item.empty() && context == extract::RefContext::call &&
+            out.kind == Outcome::Kind::none && holds_functions(self_.language)) {
+            // Go's `var New = errors.New`: the module's variable is what is called.
+            if (auto value = in_exports(imp.targets, name, extract::RefContext::read);
+                value.certain() && value.targets.front().def != extract::kNone &&
+                may_hold_function(rec(value.targets.front().file)
+                                      .surface()
+                                      .defs.kind[value.targets.front().def])) {
+                out = std::move(value);
+            } else if (self_.language == "go") {
+                out.kind = Outcome::Kind::parked; // the package has it, or nothing does
+            }
+        }
         if (by_default) {
             out.demote();
+        }
+        if (self_.language == "lua" || self_.language == "luau") {
+            // `local utils = require "utils"; utils.load()`: of a module's functions called
+            // `load`, the one of its table `utils`.
+            const auto whole = std::string(ws_.strings.str(receiver)) + "." + std::string(name);
+            std::vector<SymRef> own;
+            std::ranges::copy_if(out.targets, std::back_inserter(own), [&](SymRef t) {
+                const auto& there = rec(t.file).surface();
+                return t.def != extract::kNone &&
+                       there.str(there.defs.qualified_name[t.def]) == whole;
+            });
+            if (!own.empty()) {
+                out = Outcome::of(std::move(own), graph::Provenance::resolved);
+            }
         }
         if (exclusive) {
             one_of.add(out);
@@ -361,23 +382,13 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
 
 Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::string_view name,
                             extract::RefContext context) {
-    const auto& targets = self_.imports[row].targets;
-    const auto spec = self_.surface().str(self_.surface().imports.spec[row]);
-    const auto package = spec.substr(spec.rfind('.') + 1);
     // `from pkg import mod`: the package's own `mod` when it has one, else the file
     // pkg/mod.py, as Python's import looks.
-    const auto submodule = [&](FileId file) {
-        const auto path = ws_.files.path(file);
-        return self_.language == "python" && paths::stem(path) == item &&
-               (package.empty() || paths::basename(paths::dirname(path)) == package);
-    };
-    if (const auto file = std::ranges::find_if(targets, submodule); file != targets.end()) {
-        std::vector<FileId> package_files;
-        std::ranges::remove_copy_if(targets, std::back_inserter(package_files), submodule);
-        if (in_exports(package_files, item, extract::RefContext::read).kind ==
-            Outcome::Kind::none) {
-            return in_exports(std::array{*file}, name, context);
-        }
+    std::optional<FileId> submodule;
+    const auto targets = exporters(row, item, &submodule);
+    if (submodule &&
+        in_exports(targets, item, extract::RefContext::read).kind == Outcome::Kind::none) {
+        return in_exports(std::array{*submodule}, name, context);
     }
     // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
     const auto type = in_exports(targets, item, extract::RefContext::type);

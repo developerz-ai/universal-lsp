@@ -76,8 +76,11 @@ them; it does not grow its own pool, arena, lock scheme or cancellation flag.
   `core::BackgroundPool` (FIFO in windows of 16, largest first). No
   `std::thread(` outside `engine/src/core/`.
 - Shared indexes are mutated only on the workspace's `core::Strand` (the
-  committer); readers acquire a `core::Published<T>` snapshot once per request
-  and never lock. A new `std::mutex` outside `core/` needs a reason in the PR.
+  committer). Hold them in a `core::Confined<T>`, which hands them to the work on
+  its strand and to nobody else: a read from another thread does not compile.
+  What the owner has to know between commits it keeps itself (`HeldFiles`).
+  Readers acquire a `core::Published<T>` snapshot once per request and never
+  lock. A new `std::mutex` outside `core/` needs a reason in the PR.
 - No lock held across I/O or a parse. No allocation inside a traversal loop;
   per-thread scratch (`thread_local` visited sets, parsers, Lua states) instead.
 - Per-file work carries a `core::JobTicket`: it checks its `stop_token`, and

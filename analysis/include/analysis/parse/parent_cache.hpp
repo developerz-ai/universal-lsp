@@ -9,14 +9,17 @@
 #ifndef ULSP_ANALYSIS_PARSE_PARENT_CACHE_HPP
 #define ULSP_ANALYSIS_PARSE_PARENT_CACHE_HPP
 
+#include "analysis/parse/siblings.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace ulsp::analysis::parse {
 
-/// While one is alive on a thread, parent_of() on that thread remembers. The
+/// While one is alive on a thread, parent_of(), siblings_before() and siblings_after()
+/// on that thread remember. The
 /// trees its nodes come from must outlive it. Not nested: one per extraction.
 class ParentCache {
 public:
@@ -29,15 +32,24 @@ public:
 
     TSNode parent(TSNode node);
 
+    SiblingIndex& siblings() noexcept { return siblings_; }
+
 private:
     std::optional<TSNode> ancestor(TSNode node) const;
 
     std::optional<TreeCursor> cursor_;
     std::vector<TSNode> above_; // the ancestors of the cursor's node, root first
+    SiblingIndex siblings_;
 };
 
 /// ts_node_parent(node), through the thread's ParentCache when there is one.
 TSNode parent_of(TSNode node);
+
+/// The named siblings of `node` (SiblingIndex) through the thread's ParentCache; without
+/// one they throw InvariantError, for each call would read the children again. Valid until
+/// the next call of either.
+std::span<const TSNode> siblings_before(TSNode node);
+std::span<const TSNode> siblings_after(TSNode node);
 
 } // namespace ulsp::analysis::parse
 

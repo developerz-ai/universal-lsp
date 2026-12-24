@@ -44,11 +44,16 @@ std::uint32_t Lookup::rust_around(std::uint32_t enclosing) const {
         return enclosing;
     }
     // `impl Area for shapes::Shape`: the type has the base, and names it out here.
+    return rust_def_at(at_);
+}
+
+std::uint32_t Lookup::rust_def_at(std::uint32_t at) const {
+    const auto& range = facts_.defs.range;
     const auto after =
-        std::ranges::upper_bound(range, at_, {}, [](const auto& r) { return r.bytes.begin; });
+        std::ranges::upper_bound(range, at, {}, [](const auto& r) { return r.bytes.begin; });
     auto def =
         after == range.begin() ? kNone : static_cast<std::uint32_t>(after - range.begin() - 1);
-    while (!holds(def)) {
+    while (def != kNone && (at < range[def].bytes.begin || at >= range[def].bytes.end)) {
         def = facts_.defs.parent[def];
     }
     return def;
@@ -78,73 +83,21 @@ void Lookup::rust_depend(RustTrace trace) {
     }
 }
 
-std::optional<std::uint32_t> Lookup::rust_macro_block(std::uint32_t at) {
-    ++ws_.candidates_examined;
-    if (!rust_opaque_) {
-        // Once a file: which blocks may have items written into them, and the modules
-        // that start a scope of their own inside one.
-        std::vector<std::pair<Sid, bool>> renamed; // asked already
-        const auto is_renamed = [&](Sid name) {
-            const auto seen = std::ranges::find(renamed, name, &std::pair<Sid, bool>::first);
-            if (seen != renamed.end()) {
-                return seen->second;
-            }
-            return renamed.emplace_back(name, rust_macro_renamed(name)).second;
-        };
-        std::vector<extract::Span> blocks;
-        std::vector<bool> opaque;
-        for (const auto& block : self_.macro_blocks) {
-            blocks.push_back(block.span);
-            opaque.push_back(block.opaque || std::ranges::any_of(block.standard, is_renamed));
-        }
-        std::vector<extract::Span> modules;
-        for (std::uint32_t row = 0; row < facts_.defs.size(); ++row) {
-            if (facts_.defs.kind[row] == DefKind::module) {
-                modules.push_back(facts_.defs.range[row].bytes);
-            }
-        }
-        rust_opaque_.emplace(blocks, opaque, modules);
-    }
-    return rust_opaque_->around(at);
-}
-
-bool Lookup::rust_macro_renamed(Sid name) {
-    // `println!` is the standard one unless a macro of its name is declared in the
-    // workspace, or a `use` of this file may bring another in: one that binds the
-    // name, a glob through which the name leads anywhere or out of the workspace, or
-    // a crate named alone (`#[macro_use] extern crate`).
-    const auto text = ws_.strings.str(name);
-    consult(text);
-    if (std::ranges::any_of(ws_.names.by_name(name),
-                            [](const auto& e) { return e.kind == DefKind::macro; })) {
-        return true;
-    }
-    RustTrace trace;
-    const auto renamed = std::ranges::any_of(ws_.rust.uses(file_).all, [&](const RustUse& use) {
-        ++ws_.candidates_examined;
-        if (!use.glob) {
-            return use.path.size() == 1 || use.bound == text;
-        }
-        const auto through = ws_.rust.through(file_, use, text, RefContext::call, trace);
-        return !through.refs.empty() || through.external;
-    });
-    rust_depend(trace);
-    return renamed;
-}
-
 RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing) {
     const auto name = consult(text);
     enclosing = rust_around(enclosing);
     const auto at = place(enclosing);
     const auto here = rust_space(enclosing);
     const auto& defs = facts_.defs;
+    // A `macro_rules!` is reached by its place in the text (rust_macro), not as an item.
     const auto wanted = [&](std::uint32_t row) {
-        return accepts(need.value_or(RefContext::type), defs.kind[row]);
+        return defs.kind[row] != DefKind::macro &&
+               (need ? rust_accepts(*need, defs.kind[row])
+                     : accepts(RefContext::type, defs.kind[row]));
     };
     // The items of functions around the use, the innermost first: of the function,
     // then of the block in it. An item is seen in its own block alone.
     std::vector<std::pair<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t>> locals;
-    auto macro = kNone; // `macro_rules!` is seen in the modules below it too
     for (const auto row : self_.by_name.find(name)) {
         const auto parent = defs.parent[row];
         const auto block = facts_.block_of(row);
@@ -154,12 +107,11 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         }
         if (parent != kNone && defs.kind[parent] != DefKind::module && rust_space(parent) == here) {
             locals.push_back({{parent, block.begin}, row});
-        } else if (defs.kind[row] == DefKind::macro) {
-            macro = row;
         }
     }
     std::ranges::sort(locals, std::greater{});
-    const auto opaque = rust_macro_block(at);
+    // Not for a macro: rustc refuses one a macro writes over another in scope.
+    const auto opaque = need == RefContext::macro ? std::nullopt : rust_macro_block(at);
     // The innermost level hides those around it, unless an `#[cfg]` may leave all of
     // it out: then the next one out is an answer too, down to the module's.
     std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
@@ -238,7 +190,7 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
              ++i) {
             const auto& use = *steps[i].use;
             const auto one = level.glob ? ws_.rust.through(file_, use, text, need, trace)
-                                        : ws_.rust.path(here, use.path, need, use.bound, trace);
+                                        : ws_.rust.used(here, use, need, trace);
             missed = missed || one.refs.empty();
             conditional = conditional || use.conditional; // a crate not indexed too
             found.add(one);
@@ -271,9 +223,6 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         return done(std::move(local));
     }
     auto found = ws_.rust.item(here, text, need, here, trace);
-    if (found.refs.empty() && !found.external && macro != kNone) {
-        found.refs = {{file_, macro}};
-    }
     if (!need && ws_.rust.undeclared(here, text)) {
         found.doubt = true;
     }
@@ -282,6 +231,20 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         found.doubt = true; // every item around may be left out by its `#[cfg]`
     }
     return done(std::move(found));
+}
+
+RustFound Lookup::rust_macro(std::string_view text, std::uint32_t enclosing) {
+    consult(text);
+    RustTrace trace;
+    auto found = ws_.rust.textual(file_, text, at_, trace);
+    if (found.refs.empty()) {
+        found = rust_visible(text, RefContext::macro, enclosing);
+    }
+    if (found.refs.empty() && !found.external) {
+        found = ws_.rust.macros_of_crates(file_, text, trace);
+    }
+    rust_depend(trace);
+    return found;
 }
 
 Outcome Lookup::rust_outcome(RustFound found) const {
@@ -298,7 +261,7 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
                           std::uint32_t enclosing) {
     consult(name);
     std::vector<std::string> segments;
-    for (auto rest = path;;) {
+    for (auto rest = path == "::" ? std::string_view{} : path;;) {
         const auto cut = rest.find("::");
         segments.emplace_back(rest.substr(0, cut));
         if (cut == std::string_view::npos) {
@@ -307,18 +270,29 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
         rest.remove_prefix(cut + 2);
     }
     const auto here = rust_space(rust_around(enclosing));
-    const auto& first = segments.front();
+    auto& first = segments.front();
+    if (first == "$crate") { // in a `macro_rules!`: the crate that is written in
+        first = "crate";
+    }
     RustTrace trace;
     RustFound at;
     if (first == "crate" || first == "self" || first == "super" || first.empty()) {
         at = ws_.rust.path(here, segments, std::nullopt, {}, trace);
     } else {
-        const auto start = rust_visible(first, std::nullopt, enclosing);
+        auto start = rust_visible(first, std::nullopt, enclosing);
+        // Nothing in view has the name, or a file no `mod` declares: a crate of it.
+        if ((start.refs.empty() && !start.external) || ws_.rust.undeclared(here, first)) {
+            if (auto crate = ws_.rust.crate_named(here, first, trace);
+                !crate.refs.empty() || crate.external) {
+                start = std::move(crate);
+            }
+        }
         at = ws_.rust.walk(start.refs, std::span(segments).subspan(1), std::nullopt, here, trace);
         at.doubt = at.doubt || start.doubt;
         at.external = at.external || start.external;
     }
     RustFound found{.refs = {}, .external = at.external, .doubt = at.doubt};
+    const bool of_value = std::exchange(rust_value_, false); // `Shape::Square` is no value
     for (const auto ref : at.refs) {
         const auto& facts = rec(ref.file).surface();
         if (ref.def != kNone && facts.defs.kind[ref.def] != DefKind::module) {
@@ -332,8 +306,21 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
                                   : std::string(facts.str(facts.defs.qualified_name[ref.def]))};
         found.add(ws_.rust.item(space, name, context, here, trace));
     }
+    rust_value_ = of_value;
     rust_depend(trace);
     return rust_outcome(std::move(found));
+}
+
+Outcome Lookup::rust_members_of_any(const Outcome& types, std::string_view name,
+                                    RefContext context) {
+    std::vector<SymRef> maybe;
+    for (const auto type : types.targets) {
+        const auto found = member_of(type, name, context, 0);
+        maybe.insert(maybe.end(), found.begin(), found.end());
+    }
+    auto o = Outcome::of(std::move(maybe), graph::Provenance::heuristic);
+    o.demote();
+    return o;
 }
 
 bool Lookup::rust_impl_of(SymRef member, SymRef type) {
@@ -344,25 +331,69 @@ bool Lookup::rust_impl_of(SymRef member, SymRef type) {
     return !found.doubt && found.refs == std::vector{type};
 }
 
+std::optional<SymRef> Lookup::rust_impl_type(std::uint32_t def, std::string_view name) {
+    const auto& defs = facts_.defs;
+    const auto parent = defs.parent[def];
+    auto type = name;
+    if (parent != kNone) { // `mod a { impl Circle { .. } }`: `Circle`, as `a` names it
+        type.remove_prefix(facts_.str(defs.qualified_name[parent]).size() + self_.sep.size());
+    }
+    const auto here = std::exchange(at_, defs.range[def].bytes.begin);
+    auto provenance = graph::Provenance::resolved;
+    auto found = type_named(type, parent, provenance);
+    at_ = here;
+    if (!found) { // under an `#[cfg]`, say: the one its own file has
+        for (const auto row : self_.rust_qualified.find(consult(name))) {
+            if (accepts(RefContext::type, defs.kind[row])) {
+                if (found) {
+                    return std::nullopt;
+                }
+                found = SymRef{file_, row};
+            }
+        }
+    }
+    return found;
+}
+
+bool Lookup::rust_reaches(const NameEntry& e, RefContext context) {
+    if (e.kind != (context == RefContext::call ? DefKind::method : DefKind::field)) {
+        return false;
+    }
+    const auto& defs = rec(e.ref.file).surface().defs;
+    if (e.kind != DefKind::field || defs.visibility[e.ref.def] == extract::Visibility::public_) {
+        return true; // a trait's method is as visible as the trait, and spells nothing
+    }
+    // A variant's field is as visible as the enum: only a struct's may be private.
+    const auto owner = defs.parent[e.ref.def];
+    if (owner == kNone || defs.kind[owner] == DefKind::enum_member) {
+        return true;
+    }
+    return ws_.rust.sees_private(rust_space(rust_around(kNone)), e.ref,
+                                 defs.visibility[e.ref.def] == extract::Visibility::internal);
+}
+
 void Lookup::rust_imports(std::vector<ImportResolution>& imports) {
     if (self_.language != "rust") {
         return;
     }
     RustTrace trace;
+    std::vector<bool> inside(imports.size()); // some of what the statement names is here
     for (auto& import : imports) {
         import = {};
-        import.external = true;
     }
     for (const auto& use : ws_.rust.uses(file_).all) {
         const auto found = ws_.rust.files(file_, use, trace);
         auto& import = imports[use.row];
-        import.external = import.external && found.refs.empty();
+        inside[use.row] = inside[use.row] || !found.refs.empty();
         for (const auto ref : found.refs) {
             if (!found.doubt &&
                 std::ranges::find(import.targets, ref.file) == import.targets.end()) {
                 import.targets.push_back(ref.file);
             }
         }
+    }
+    for (std::size_t row = 0; row < imports.size(); ++row) {
+        imports[row].external = !inside[row]; // not before every `use` is read
     }
     rust_depend(trace);
 }

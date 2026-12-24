@@ -1,5 +1,7 @@
 #include "engine/render/budget.hpp"
 
+#include "engine/core/utf8.hpp"
+
 #include <algorithm>
 #include <numeric>
 
@@ -61,7 +63,7 @@ std::string enforce_cap(std::string text, std::size_t cap) {
     const auto nl = text.rfind('\n', keep == 0 ? 0 : keep - 1);
     keep = nl == std::string::npos ? 0 : nl + 1;
     std::string out = text.substr(0, keep) + marker(keep);
-    return out.size() <= cap ? out : out.substr(0, cap);
+    return std::string(core::utf8::head(out, cap));
 }
 
 } // namespace ulsp::render

@@ -14,6 +14,9 @@ namespace {
 constexpr int max_depth = 32;
 constexpr std::size_t max_message = 512;
 constexpr std::size_t max_arguments = 16;
+/// What a plugin's values may take up once copied out of Lua, where a table or a
+/// string used a thousand times is stored once and costs its memory budget once.
+constexpr std::size_t max_unfolded_bytes = std::size_t{16} << 20U;
 
 // ---- Protected trampolines: no C++ object with a destructor lives in these
 // frames, because a Lua error longjmps straight through them.
@@ -132,11 +135,17 @@ int call_trampoline(lua_State* L) {
             ++keys;
             lua_pop(L, 1);
         }
+        std::size_t bytes = 0;
         for (lua_Unsigned i = 1; i <= n && keys == n; ++i) {
             if (lua_rawgeti(L, -1, static_cast<lua_Integer>(i)) != LUA_TSTRING) {
                 keys = n + 1;
             }
+            bytes += sizeof(std::string) + lua_rawlen(L, -1);
             lua_pop(L, 1);
+            if (bytes > max_unfolded_bytes) {
+                return luaL_error(L, "callback returned more than %d bytes of strings",
+                                  static_cast<int>(max_unfolded_bytes));
+            }
         }
         if (keys != n) {
             return luaL_error(L, "callback returned a table that is not a list of strings");
@@ -203,6 +212,7 @@ public:
 
     Tree read(int index) {
         index = lua_absindex(L_, index);
+        charge(sizeof(Tree));
         switch (lua_type(L_, index)) {
         case LUA_TBOOLEAN:
             return {lua_toboolean(L_, index) != 0};
@@ -214,6 +224,7 @@ public:
         case LUA_TSTRING: {
             std::size_t len = 0;
             const char* text = lua_tolstring(L_, index, &len);
+            charge(len);
             return {std::string(text, len)};
         }
         case LUA_TFUNCTION:
@@ -231,6 +242,15 @@ public:
 private:
     [[noreturn]] void fail(const std::string& problem, const std::string& fix) const {
         fail_at(origin_, path_.empty() ? "(root)" : display(path_), problem, fix);
+    }
+
+    void charge(std::size_t bytes) {
+        bytes_ += bytes;
+        if (bytes_ > max_unfolded_bytes) {
+            fail("unfolds to more than " + std::to_string(max_unfolded_bytes) +
+                     " bytes: a table or string used many times counts each time",
+                 "return the rules themselves, without repeating a shared table");
+        }
     }
 
     Table table(int index) {
@@ -251,6 +271,7 @@ private:
             if (lua_type(L_, -2) == LUA_TSTRING) {
                 std::size_t len = 0;
                 const char* key = lua_tolstring(L_, -2, &len);
+                charge(len);
                 path_.emplace_back(std::string(key, len));
                 fields.emplace_back(std::string(key, len), read(-1));
                 path_.pop_back();
@@ -291,6 +312,7 @@ private:
     std::vector<CallbackPath>& callbacks_;
     std::vector<PathKey> path_;
     std::vector<const void*> open_;
+    std::size_t bytes_ = 0;
 };
 
 Value read_value(lua_State* L, int index) {
@@ -333,13 +355,18 @@ void check_budget(std::uint64_t value, std::string_view field) {
     }
 }
 
-/// Why a failed run failed, when a budget is the reason: the instruction hook
-/// fired, or an allocation failed for good (Lua already collected and retried).
-const char* overrun(int status, const Meter& meter) {
-    if (status != LUA_OK && meter.overrun() == Overrun::instructions) {
-        return "instructions";
+/// Which budget a failed run ran out of: the hook fired, or an allocation failed
+/// for good (Lua already collected and retried). `none` for any other failure.
+Overrun overrun(int status, const Meter& meter) {
+    if (status != LUA_OK &&
+        (meter.overrun() == Overrun::instructions || meter.overrun() == Overrun::cpu_time)) {
+        return meter.overrun();
     }
-    return status == LUA_ERRMEM ? "memory" : nullptr;
+    return status == LUA_ERRMEM ? Overrun::memory : Overrun::none;
+}
+
+std::string cpu_text(const Budget& budget) {
+    return std::to_string(budget.cpu_time.count()) + " ms of CPU time";
 }
 
 } // namespace
@@ -380,10 +407,13 @@ Chunk LuaState::load(std::string_view source, std::string_view origin) {
         lua_pushlightuserdata(L, &run);
         status = lua_pcall(L, 1, 1, 0);
     }
-    if (const char* what = overrun(status, *meter_)) {
+    if (const Overrun what = overrun(status, *meter_); what != Overrun::none) {
         lua_gc(L, LUA_GCCOLLECT);
         throw core::BudgetExceeded(std::string(origin),
-                                   "plugin.lua ran out of its load budget (" + std::string(what) +
+                                   "plugin.lua ran out of its load budget (" +
+                                       (what == Overrun::instructions ? std::string("instructions")
+                                        : what == Overrun::memory     ? std::string("memory")
+                                                                  : cpu_text(meter_->budget())) +
                                        ")",
                                    "build the manifest with plain tables; do work in callbacks");
     }
@@ -413,7 +443,7 @@ std::vector<int> LuaState::pin(std::string_view source, std::string_view origin,
         lua_pushlightuserdata(L, &run);
         status = lua_pcall(L, 1, 0, 0);
     }
-    if (overrun(status, *meter_) != nullptr) {
+    if (overrun(status, *meter_) != Overrun::none) {
         throw core::BudgetExceeded(std::string(origin),
                                    "plugin.lua ran out of budget while loading on a worker thread",
                                    "all plugins together must fit the per-thread memory budget");
@@ -436,15 +466,16 @@ core::Result<Value> LuaState::call(int ref, std::span<const Value> args, std::st
         lua_pushlightuserdata(L, &run);
         status = lua_pcall(L, 1, 1, 0);
     }
-    if (const char* what = overrun(status, *meter_)) {
+    if (const Overrun what = overrun(status, *meter_); what != Overrun::none) {
         lua_gc(L, LUA_GCCOLLECT); // hand back what the runaway grabbed
-        const bool memory = std::string_view(what) == "memory";
         return core::fail(core::BudgetExceeded(
             std::string(label),
-            memory ? "callback exceeded the state's memory budget of " +
-                         std::to_string(meter_->budget().memory_bytes) + " bytes"
-                   : "callback exceeded its budget of " +
-                         std::to_string(meter_->budget().instructions) + " instructions",
+            what == Overrun::memory ? "callback exceeded the state's memory budget of " +
+                                          std::to_string(meter_->budget().memory_bytes) + " bytes"
+            : what == Overrun::cpu_time
+                ? "callback exceeded its budget of " + cpu_text(meter_->budget())
+                : "callback exceeded its budget of " +
+                      std::to_string(meter_->budget().instructions) + " instructions",
             "the construct resolves to unknown; make the callback smaller or move the work "
             "into declarative rules"));
     }

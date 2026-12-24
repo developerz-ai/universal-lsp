@@ -27,15 +27,15 @@ L44 fun addsALine
 language kotlin
 def interface Pricer @6:1-8:2 name@6:11-6:17 sig="interface Pricer {"
   def method Pricer.price @7:5-7:33 name@7:9-7:14 sig="fun price(order: Order): Int"
-def class Status @10:1-10:33 name@10:12-10:18 sig="enum class Status { OPEN, PAID }"
-  def constant Status.OPEN @10:21-10:25 name@10:21-10:25 sig="OPEN"
-  def constant Status.PAID @10:27-10:31 name@10:27-10:31 sig="PAID"
+def enum Status @10:1-10:33 name@10:12-10:18 sig="enum class Status { OPEN, PAID }"
+  def enum_member Status.OPEN @10:21-10:25 name@10:21-10:25 sig="OPEN"
+  def enum_member Status.PAID @10:27-10:31 name@10:27-10:31 sig="PAID"
 def class Line @12:1-12:52 name@12:12-12:16 sig="data class Line(val sku: String, val quantity: Int)"
   def field Line.sku @12:17-12:32 name@12:21-12:24 sig="val sku: String"
   def field Line.quantity @12:34-12:51 name@12:38-12:46 sig="val quantity: Int"
 def type Lines @14:1-14:29 name@14:11-14:16 sig="typealias Lines = List<Line>"
-def variable DEFAULT_REGION @16:1-16:32 name@16:11-16:25 mods=const sig="const val DEFAULT_REGION = \"eu\""
-def module Regions @18:1-20:2 name@18:8-18:15 sig="object Regions {"
+def constant DEFAULT_REGION @16:1-16:32 name@16:11-16:25 mods=const sig="const val DEFAULT_REGION = \"eu\""
+def class Regions @18:1-20:2 name@18:8-18:15 sig="object Regions {"
   def method Regions.current @19:5-19:75 name@19:9-19:16 sig="fun current(): String = System.getenv(\"SHOP_REGION\") ?: DE..."
 def class Order @22:1-33:2 name@22:7-22:12 sig="class Order(val customer: String) {"
   def field Order.customer @22:13-22:33 name@22:17-22:25 sig="val customer: String"
@@ -57,13 +57,17 @@ ref type Int @12:48-12:51 in=Line.quantity
 ref type List @14:19-14:23 in=Lines
 ref type Line @14:24-14:28 in=Lines
 ref type String @19:20-19:26 in=Regions.current
+ref read System @19:29-19:35 in=Regions.current
 ref call getenv @19:36-19:42 in=Regions.current recv=System
+ref read DEFAULT_REGION @19:61-19:75 in=Regions.current
 ref type String @22:27-22:33 in=Order.customer
 ref call mutableListOf @23:25-23:38 in=Order.lines
 ref type Line @23:39-23:43 in=Order.lines
 ref type Status @24:17-24:23 in=Order.status
+ref read Status @24:26-24:32 in=Order.status
 ref read OPEN @24:33-24:37 in=Order.status recv=Status
 ref type Line @26:19-26:23 in=Order.add
+ref read lines @27:9-27:14 in=Order.add
 ref call add @27:15-27:18 in=Order.add recv=lines rcall=mutableListOf
 ref type String @31:28-31:34 in=Order.open
 ref type Order @31:37-31:42 in=Order.open
@@ -71,12 +75,14 @@ ref call Order @31:45-31:50 in=Order.open
 ref inherit Pricer @35:20-35:26 in=FlatPricer
 ref type Order @36:31-36:36 in=FlatPricer.price
 ref type Int @36:39-36:42 in=FlatPricer.price
+ref read Regions @37:20-37:27 in=FlatPricer.price
 ref call current @37:28-37:35 in=FlatPricer.price recv=Regions
 ref type Pricer @41:19-41:25 in=total
 ref type Order @41:34-41:39 in=total
 ref type Int @41:42-41:45 in=total
 ref call price @41:55-41:60 in=total recv=pricer rtype=Pricer
 ref decorate Test @44:6-44:10 in=OrderTest.addsALine
+ref read Order @46:21-46:26 in=OrderTest.addsALine
 ref call open @46:27-46:31 in=OrderTest.addsALine recv=Order
 ref call add @47:15-47:18 in=OrderTest.addsALine recv=order rpath=Order . open()
 ref call Line @47:19-47:23 in=OrderTest.addsALine
@@ -102,8 +108,10 @@ literal env_var "SHOP_REGION" @19:43-19:56
 Orders.kt:FlatPricer -extends[resolved]-> Orders.kt:Pricer
 Orders.kt:FlatPricer.price -calls[resolved]-> Orders.kt:Regions.current
 Orders.kt:FlatPricer.price -references[resolved]-> Orders.kt:Order
+Orders.kt:FlatPricer.price -references[resolved]-> Orders.kt:Regions
 Orders.kt:Lines -references[resolved]-> Orders.kt:Line
 Orders.kt:Order.add -calls_candidate[heuristic of 1]-> Orders.kt:Order.add
+Orders.kt:Order.add -reads[resolved]-> Orders.kt:Order.lines
 Orders.kt:Order.add -references[resolved]-> Orders.kt:Line
 Orders.kt:Order.lines -references[resolved]-> Orders.kt:Line
 Orders.kt:Order.open -calls[resolved]-> Orders.kt:Order
@@ -115,7 +123,9 @@ Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:Line
 Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:Order.add
 Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:Order.open
 Orders.kt:OrderTest.addsALine -calls[resolved]-> Orders.kt:total
+Orders.kt:OrderTest.addsALine -references[resolved]-> Orders.kt:Order
 Orders.kt:Pricer.price -references[resolved]-> Orders.kt:Order
+Orders.kt:Regions.current -reads[resolved]-> Orders.kt:DEFAULT_REGION
 Orders.kt:total -calls[resolved]-> Orders.kt:Pricer.price
 Orders.kt:total -references[resolved]-> Orders.kt:Order
 Orders.kt:total -references[resolved]-> Orders.kt:Pricer

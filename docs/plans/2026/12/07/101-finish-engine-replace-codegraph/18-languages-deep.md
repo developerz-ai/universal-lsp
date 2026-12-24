@@ -26,7 +26,7 @@ Go, Elixir, C# and PHP are beyond spec §12; ADR 0005 promotes them to "deep".
 ## Tests (`tests/plugins/<lang>/`, prefix `plugins_`)
 
 - Golden: scope tree, outline, highlights (spot), FileFacts, resolved edges, all on small fixtures.
-- **Real-repo smoke** (label `corpus`, nightly): a pinned real project per language from the corpus (23), asserting no crash, parse error rate below a threshold, coverage metrics recorded.
+- **Real-repo smoke** (label `corpus`, before each release): a pinned real project per language from the corpus (23), asserting no crash, parse error rate below a threshold, coverage metrics recorded.
 - **Accuracy vs SCIP ground truth** (10): precision/recall per language, regression-gated.
 
 ## Done when (per language)

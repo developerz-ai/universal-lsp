@@ -42,7 +42,7 @@ Plugin plugin_from(const std::map<std::string, std::string, std::less<>>& files)
 TEST(RulesFromPlugin, MapsQueriesAndTheExtractionTable) {
     const Plugin p = plugin_from({
         {"plugin.lua", R"lua(return {
-  name = "x", version = "0.1.0", engine = ">=0.0",
+  name = "x", version = "0.1.0", engine = ">=1.0",
   languages = { { id = "x", extensions = { ".x" } } },
   grammar = { official = "rust" },
   queries = { tags = "(identifier) @name", facts = "queries/facts.scm",
@@ -79,7 +79,7 @@ TEST(RulesFromPlugin, MapsQueriesAndTheExtractionTable) {
 
 TEST(RulesFromPlugin, AnEmptyPluginGivesTheDefaults) {
     const Plugin p = plugin_from({{"plugin.lua", R"lua(return {
-  name = "x", version = "0.1.0", engine = ">=0.0",
+  name = "x", version = "0.1.0", engine = ">=1.0",
   languages = { { id = "x", extensions = { ".x" } } },
   grammar = { official = "json" },
 })lua"}});
@@ -106,12 +106,13 @@ TEST(RulesFromPlugin, PluginSpellingsMatchTheExtractionVocabulary) {
 
 TEST(RulesFromPlugin, MapsTheReceiverTable) {
     const Plugin p = plugin_from({{"plugin.lua", R"lua(return {
-  name = "x", version = "0.1.0", engine = ">=0.0",
+  name = "x", version = "0.1.0", engine = ">=1.0",
   languages = { { id = "x", extensions = { ".x" } } },
   grammar = { official = "json" },
   receivers = {
     member_access = { "arrow", "colon" },
     constructions = { "type_call", "literal", "any_case_literal", "new_method" },
+    constructors = { "initialize" },
     declarations = "type_name",
     implicit_self = true,
     directory_package = true,
@@ -121,11 +122,12 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     const auto r = extract::rules_from_plugin(p).receivers;
     EXPECT_TRUE(r.arrow && r.colon);
     EXPECT_TRUE(r.type_call && r.literal && r.any_case_literal && r.new_method);
+    EXPECT_EQ(r.constructors, std::vector<std::string>{"initialize"});
     EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
     EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only);
 
     const Plugin go = plugin_from({{"plugin.lua", R"lua(return {
-  name = "x", version = "0.1.0", engine = ">=0.0",
+  name = "x", version = "0.1.0", engine = ">=1.0",
   languages = { { id = "x", extensions = { ".x" } } },
   grammar = { official = "json" },
   receivers = { constructions = { "new_method" }, declarations = "name_type" },
@@ -171,14 +173,15 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         extract::ExtractionRules rules;
         // The bindings name every field: a new one stops this compiling. The queries are
         // hashed as texts, beside the rules.
-        auto& [tags, facts, locals, injections, qualifier, setter, keywords, wrappers, names,
-               receivers, limit] = rules;
+        auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, keywords,
+               wrappers, names, receivers, limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
-        auto& [arrow, colon, type_call, literal, any_case, new_method, order, self, package,
-               members, unseen, agreeing] = receivers;
-        const auto all = std::tie(qualifier, setter, keywords, wrappers, names, limit, arrow, colon,
-                                  type_call, literal, any_case, new_method, order, self, package,
-                                  members, unseen, agreeing);
+        auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, order, self,
+               package, members, unseen, agreeing] = receivers;
+        static_cast<void>(constructors); // no extraction reads them
+        const auto all = std::tie(qualifier, module_qualifier, setter, keywords, wrappers, names,
+                                  limit, arrow, colon, type_call, literal, any_case, new_method,
+                                  order, self, package, members, unseen, agreeing);
         static_assert(std::tuple_size_v<decltype(all)> == sizeof...(I));
         change(std::get<N>(all));
         out.insert(extract::rules_fingerprint(rules, {}));
@@ -189,7 +192,7 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
 
 // A rule left out of the key serves the facts another rule extracted.
 TEST(RulesFromPlugin, EveryRuleIsPartOfTheFingerprint) {
-    constexpr std::size_t rules = 18;
+    constexpr std::size_t rules = 19;
     auto all = fingerprints(std::make_index_sequence<rules>{});
     all.insert(extract::rules_fingerprint({}, {}));
     EXPECT_EQ(all.size(), rules + 1) << "two different rule sets have one fingerprint";

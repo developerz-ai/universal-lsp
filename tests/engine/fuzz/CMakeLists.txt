@@ -26,8 +26,28 @@ target_compile_options(fuzz_gitignore PRIVATE -fsanitize=fuzzer)
 target_link_options(fuzz_gitignore PRIVATE -fsanitize=fuzzer)
 target_link_libraries(fuzz_gitignore PRIVATE ulsp::engine ulsp_warnings ulsp_sanitizers)
 
+# So does `.git/index`, a binary file.
+add_executable(fuzz_git_index fuzz_git_index.cpp)
+target_compile_options(fuzz_git_index PRIVATE -fsanitize=fuzzer)
+target_link_options(fuzz_git_index PRIVATE -fsanitize=fuzzer)
+target_link_libraries(fuzz_git_index PRIVATE ulsp::engine ulsp_warnings ulsp_sanitizers)
+
 # The wire boundary: UTF-16 columns against bytes, on any text.
 add_executable(fuzz_position fuzz_position.cpp)
 target_compile_options(fuzz_position PRIVATE -fsanitize=fuzzer)
 target_link_options(fuzz_position PRIVATE -fsanitize=fuzzer)
 target_link_libraries(fuzz_position PRIVATE ulsp::engine ulsp_warnings ulsp_sanitizers)
+
+# What a repository holds beside its sources, each written by whoever wrote the repository.
+add_executable(fuzz_repo_files fuzz_repo_files.cpp)
+target_include_directories(fuzz_repo_files PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
+                           ${PROJECT_SOURCE_DIR}/analysis/src)
+target_compile_options(fuzz_repo_files PRIVATE -fsanitize=fuzzer)
+target_link_options(fuzz_repo_files PRIVATE -fsanitize=fuzzer)
+target_link_libraries(fuzz_repo_files PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
+
+# What the updater and the plugin installer download, before it is proven to be anything.
+add_executable(fuzz_download fuzz_download.cpp)
+target_compile_options(fuzz_download PRIVATE -fsanitize=fuzzer)
+target_link_options(fuzz_download PRIVATE -fsanitize=fuzzer)
+target_link_libraries(fuzz_download PRIVATE ulsp::install ulsp::update ulsp_warnings ulsp_sanitizers)

@@ -94,14 +94,8 @@ Lookup::CppValue Lookup::cpp_unaliased(CppValue value) {
             path.empty() ? there.cpp().unqualified(type, RefContext::type, site, extract::kNone)
                          : there.cpp().qualified(path, cpp_last(type), RefContext::type, site);
         // An alias is a definition too: the name may mean no other.
-        const auto alias = [&](SymRef t) {
-            if (t.file != found.file) {
-                return false; // its row says nothing of this file's table
-            }
-            const auto range = facts.defs.range[t.def].bytes;
-            return range.begin < declared_at && declared_at <= range.end + 1;
-        };
-        if (target.size() < 2 || target.front() != '=' || !seen.hidden || seen.conditional ||
+        const auto alias = [&](SymRef t) { return t.file == found.file && cpp_alias(t); };
+        if (target.size() < 2 || target.front() != '=' || !seen.any() || seen.conditional ||
             seen.uncertain || !std::ranges::all_of(seen.targets, alias)) {
             break;
         }
@@ -112,6 +106,29 @@ Lookup::CppValue Lookup::cpp_unaliased(CppValue value) {
                  .cls = std::nullopt};
     }
     return value;
+}
+
+/// `def` is `using Id = X;` or a typedef: its members are another type's.
+bool Lookup::cpp_alias(SymRef def) const {
+    ws_.candidates_examined.step();
+    const auto& record = rec(def.file);
+    const auto& facts = record.surface();
+    const auto& hidden = facts.cpp->hidden;
+    const auto range = facts.defs.range[def.def].bytes;
+    return facts.defs.kind[def.def] == DefKind::type &&
+           std::ranges::any_of(
+               ws_.cpp_names.by_name(record.def_name[def.def], CppName::Kind::hidden, def.file),
+               [&](const CppName& e) {
+                   return facts.str(hidden.type[e.row]).starts_with('=') &&
+                          range.begin < hidden.at[e.row] && hidden.at[e.row] <= range.end + 1;
+               });
+}
+
+bool Lookup::cpp_alias_row(const CppName& e) const {
+    const auto& facts = rec(e.file).surface();
+    const auto name = ws_.strings.find(facts.str(facts.cpp->hidden.name[e.row]));
+    return name && std::ranges::any_of(rec(e.file).by_name.find(*name),
+                                       [&](std::uint32_t row) { return cpp_alias({e.file, row}); });
 }
 
 /// A class whose member is used is defined, also when all a file shows of it is
@@ -150,7 +167,7 @@ std::optional<SymRef> Lookup::cpp_class(const CppValue& value, bool& doubt) {
     }
     auto provenance = Provenance::resolved;
     auto cls = there.type_named(plain, value.enclosing, provenance);
-    if (!cls || provenance != Provenance::resolved) {
+    if (!cls || provenance != Provenance::resolved || cpp_alias(*cls)) {
         return std::nullopt;
     }
     cls = cpp_definition(*cls);
@@ -190,12 +207,11 @@ std::optional<Lookup::CppValue> Lookup::cpp_value_of(std::span<const SymRef> tar
     for (const auto target : targets) {
         const auto& defs = rec(target.file).surface().defs;
         const auto kind = defs.kind[target.def];
-        const bool callable = kind == DefKind::function || kind == DefKind::method;
         const auto text = rec(target.file).surface().str(defs.type[target.def]);
         if (declared && outside(target)) {
             continue; // the declaration in the class says it
         }
-        if (callable != call || text.empty() || (out && out->text != text)) {
+        if (extract::callable(kind) != call || text.empty() || (out && out->text != text)) {
             return std::nullopt;
         }
         if (!out) {
@@ -297,7 +313,7 @@ std::optional<Lookup::CppValue> Lookup::cpp_base(std::string_view base, std::uin
     const auto target = o.targets.front();
     const auto& facts = rec(target.file).surface();
     const auto kind = facts.defs.kind[target.def];
-    if (call && (kind == DefKind::class_ || kind == DefKind::interface)) { // `S()`
+    if (call && (extract::names_type(kind) && kind != DefKind::type)) { // `S()`
         return here.spelled(base.substr(0, base.size() - 2));
     }
     if (!path.empty() && cpp_specialized(cpp_parent(

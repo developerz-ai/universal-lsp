@@ -1,0 +1,235 @@
+// One save each that once left the graph saying what the files no longer do: the
+// updated graph against a fresh one. random_saves_test found them; a row is what is
+// left of a random project when everything not needed is taken out.
+#include "random_saves.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <iterator>
+#include <memory>
+#include <ostream>
+#include <ranges>
+#include <set>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+struct Save {
+    friend void PrintTo(const Save& save, std::ostream* out) { *out << save.name; }
+
+    std::string name;
+    test::Project before;
+    /// What the save writes; a file without text is gone.
+    test::Project written;
+    /// It changes what the other files wait for, and no answer of theirs yet.
+    bool only_waits = false;
+};
+
+/// What `files` say of the project: their edges, and what their names and imports came to. Of
+/// several definitions of one name in a file, which one is meant, not at what line.
+std::vector<std::string> says(const graph::CodeGraph& g, const test::Project& files) {
+    const auto& resolver = g.resolver();
+    const auto named = [&](resolve::SymRef at) {
+        std::string out(resolver.path(at.file));
+        if (at.def != extract::kNone) {
+            const auto& facts = resolver.surface(at.file);
+            const auto& names = facts.defs.qualified_name;
+            const auto name = facts.str(names[at.def]);
+            const auto nth = std::ranges::count(std::span(names).first(at.def), name,
+                                                [&](extract::StrRef n) { return facts.str(n); });
+            out += ":" + std::string(name) + "#" + std::to_string(nth);
+        }
+        return out;
+    };
+    std::vector<std::string> out;
+    for (const auto& [path, text] : files) {
+        const auto file = resolver.find(path);
+        if (!file) {
+            continue; // a build file
+        }
+        for (const auto& e : resolver.edges(*file)) {
+            out.push_back(named({*file, e.from_def}) + " -" +
+                          std::string(graph::to_string(e.kind)) + "/" +
+                          std::to_string(e.candidates) + "-> " + named(e.to));
+        }
+        const auto kept = resolver.resolution(*file);
+        out.push_back(path + " parked=" + std::to_string(kept.parked) +
+                      " external=" + std::to_string(kept.external));
+        for (const auto& import : kept.imports) {
+            for (const auto target : import.targets) {
+                out.push_back(path + " imports " + std::string(resolver.path(target)));
+            }
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+class Invalidation : public testing::TestWithParam<Save> {};
+
+void leaves_what_a_fresh_graph_says(const Save& save, test::Start start) {
+    auto files = save.before;
+    auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
+    test::load(*graph, files);
+    std::set<std::string> unlabelled;
+    if (start == test::Start::restored) {
+        graph = test::restored(*graph, files);
+        std::ranges::copy(files | std::views::keys, std::inserter(unlabelled, unlabelled.end()));
+    }
+    auto& updated = *graph;
+    auto others = files; // the save writes none of them
+    for (const auto& [path, text] : save.written) {
+        others.erase(path);
+    }
+    const auto told = [&] {
+        return save.only_waits ? test::waits(updated, others) : says(updated, others);
+    };
+    const auto before = told();
+    for (const auto& [path, text] : save.written) {
+        if (text.empty()) {
+            updated.remove(path);
+            files.erase(path);
+        } else {
+            files[path] = text;
+            test::feed(updated, path, text);
+        }
+    }
+    for (const auto file : updated.settle()) {
+        unlabelled.erase(std::string(updated.resolver().path(file)));
+    }
+    EXPECT_EQ(test::differs(updated, files, unlabelled), "");
+    EXPECT_NE(told(), before) << "the save changes nothing for the other files: this row can "
+                                 "find no stale answer";
+}
+
+TEST_P(Invalidation, LeavesWhatAFreshGraphSays) {
+    leaves_what_a_fresh_graph_says(GetParam(), test::Start::extracted);
+}
+
+TEST_P(Invalidation, LeavesWhatAFreshGraphSaysOnceRestored) {
+    leaves_what_a_fresh_graph_says(GetParam(), test::Start::restored);
+}
+
+const std::vector<Save> kSaves{
+    // Which of two is `local`: the second one of a name is known by its place.
+    {"LuaTwoOfOneNameTradePlaces",
+     {{"hooks.lua", "local drain\ndrain = function() end\nfunction drain() end\n"},
+      {"start.lua", "drain()\n"}},
+     {{"hooks.lua", "function drain() end\ndrain = function() end\n"}}},
+    // What a type lets out decides who sees its members, whose own words stay.
+    {"SwiftATypeHidesItsMembers",
+     {{"Sources/App/main.swift", "_ = c.area()\n"},
+      {"Sources/Shapes/shape.swift", "public protocol Shape {\n    func area() -> Double\n}\n"}},
+     {{"Sources/Shapes/shape.swift", "private protocol Shape {\n    func area() -> Double\n}\n"}}},
+    {"SwiftATypeShowsItsMembers",
+     {{"Sources/App/main.swift", "import Shapes\n_ = c.area()\n"},
+      {"Sources/Shapes/shape.swift", "struct Shape {\n    public func area() -> Int { 1 }\n}\n"}},
+     {{"Sources/Shapes/shape.swift",
+       "public struct Shape {\n    public func area() -> Int { 1 }\n}\n"}}},
+    {"CSharpAClassHidesItsExtensions",
+     {{"lib/Lib.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n"},
+      {"app/App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference "
+                         "Include=\"../lib/Lib.csproj\" /></ItemGroup></Project>\n"},
+      {"lib/Ext.cs", "namespace Lib;\npublic static class Ext {\n    public static int Size(this "
+                     "Box b) { return 1; }\n}\npublic class Box { }\n"},
+      {"app/Use.cs", "using Lib;\nclass Use {\n    int Go(Box b) { return b.Size(); }\n}\n"}},
+     {{"lib/Ext.cs", "namespace Lib;\ninternal static class Ext {\n    public static int Size(this "
+                     "Box b) { return 1; }\n}\npublic class Box { }\n"}}},
+    // What a new file means to one saved with it is asked before that one resolves again.
+    {"CSharpAFileComesWithASaveOfItsUser",
+     {{"Edited.cs", "using Shop.Lib;\nclass A {\n    int Go(Box b) { return 1; }\n}\n"},
+      {"Use.cs", "using Shop.Lib;\nclass U {\n    int Go(Box b) { return 1; }\n}\n"}},
+     {{"Edited.cs", "using Shop.Lib;\nclass A {\n    int Go(Box b) { return 2; }\n"
+                    "    int More() { return 1; }\n}\n"},
+      {"Lib.cs", "namespace Shop.Lib;\npublic class Box { }\n"}}},
+    // A namespace is declared by its whole name and asked for by its parts.
+    {"CSharpANamespaceComes",
+     {{"use.cs", "{\nusing Acme.Shapes;\n}\n"}},
+     {{"shapes.cs", "namespace Acme.Shapes;\n"}}},
+    // Two files in one save, and who asks looks through a third that neither is.
+    {"PythonAModuleBecomesAPackage",
+     {{"a.py", "def f():\n    pass\n"},
+      {"hub.py", "from a import f\n"},
+      {"use.py", "from hub import f\n\nf()\n"}},
+     {{"a.py", ""}, {"a/__init__.py", "def f():\n    pass\n"}}},
+    // A macro that writes an item into the block may hide any name of it.
+    {"RustAMacroWritesAnItem",
+     {{"src/lib.rs", "#[macro_use]\nmod m;\nmod a;\n"},
+      {"src/m.rs", "macro_rules! def { () => { 1 } }\n"},
+      {"src/a.rs", "fn step() {}\nfn go() {\n    def!();\n    step();\n}\n"}},
+     {{"src/m.rs", "macro_rules! def { () => { fn step() {} } }\n"}}},
+    // Two package clauses in one directory: the import's name is no matter of which came first.
+    {"GoAFileOfAnotherPackageComes",
+     {{"go.mod", "module example.com/shapes\n"},
+      {"geo/util.go", "package geo\nfunc Area() {}\n"},
+      {"main.go", "package main\nimport \"example.com/shapes/geo\"\nfunc main() { geo.Area() }\n"}},
+     {{"geo/index.go", "package draw\n"}}},
+    {"GoAProgramComesBesideAPackage",
+     {{"go.mod", "module example.com/shapes\n"},
+      {"geo/util.go", "package geo\nfunc Area() {}\n"},
+      {"main.go", "package main\nimport \"example.com/shapes/geo\"\nfunc main() { geo.Area() }\n"}},
+     {{"geo/gen.go", "package main\nfunc main() {}\n"}}},
+    // `super` is a file by its place: the path spells neither of its two names. Come
+    // with nothing in it yet, it is where the item is waited for.
+    {"RustAParentModuleComes",
+     {{"src/face/args.rs", "use super::h;\n"}},
+     {{"src/face.rs", "// to come\n"}},
+     true},
+    // A file whose text moves is not resolved again; who looks a member up through its class
+    // is, for another reason. The import and the call are references before the base.
+    {"PythonAClassMovesBetweenItsBaseAndItsUser",
+     {{"base.py", "class Base:\n    def path(self): ...\n"},
+      {"manager.py", "import os\nfrom base import Base\nROOT = os.getcwd()\n\n"
+                     "class Manager(Base):\n    # A comment.\n    def own(self): ...\n"},
+      {"help.py", "def h(): ...\n"},
+      {"use.py", "from manager import Manager\nfrom help import h\n\n"
+                 "def go(m: Manager):\n    m.path()\n    h()\n"}},
+     {{"manager.py", "import os\nfrom base import Base\nROOT = os.getcwd()\n\n"
+                     "class Manager(Base):\n    def own(self): ...\n"},
+      {"help.py", "def k(): ...\n"}}},
+    // What a Ruby class includes and what its singleton class does are rows of the same kind.
+    {"RubyAnIncluderMovesBetweenAModuleAndItsUser",
+     {{"signs.rb", "module Signs\n  def sign\n  end\nend\nmodule Finds\n  def find\n  end\nend\n"},
+      {"case.rb", "require 'signs'\nputs Signs\nclass Case\n  # A comment.\n"
+                  "  include Signs\n  extend Finds\nend\n"},
+      {"help.rb", "HELP = 1\n"},
+      {"box_case.rb", "class BoxCase < Case\n  def run\n    sign\n    HELP\n  end\nend\n"
+                      "Case.find\n"}},
+     {{"case.rb", "require 'signs'\nputs Signs\nclass Case\n"
+                  "  include Signs\n  extend Finds\nend\n"},
+      {"help.rb", "AID = 1\n"}}},
+    // Two classes a base may be: whether the workspace has any is asked by the base's name,
+    // the third reference of its file and the only one of its surface.
+    {"RubyABaseNobodyCanPinIsAskedForByName",
+     {{"one.rb", "module Gem\n  class Case\n    def one\n    end\n  end\nend\n"},
+      {"two.rb", "module Gem\n  class Case\n    def two\n    end\n  end\nend\n"},
+      {"shop.rb", "module Shop\n  LIMIT = 1\nend\n"},
+      {"help.rb", "HELP = 1\n"},
+      {"box_case.rb", "require 'one'\nputs HELP\nclass BoxCase < Gem::Case\n"
+                      "  def run\n    Shop::LIMIT\n  end\nend\n"}},
+     {{"help.rb", "AID = 1\n"}}},
+    // An import inside a class is seen where it is written: its place moves with the text.
+    {"PythonAnImportInAClassMoves",
+     {{"base.py", "class Base:\n    def path(self): ...\n"},
+      {"outer.py", "# A comment, longer than all that comes after it: what is written there\n"
+                   "# now is in front of where the import was.\n"
+                   "class Outer:\n    from base import Base\n    held: Base\n"},
+      {"help.py", "def h(): ...\n"},
+      {"use.py", "from outer import Outer\nfrom help import h\n\n"
+                 "def go(o: Outer):\n    o.held.path()\n    h()\n"}},
+     {{"outer.py", "class Outer:\n    from base import Base\n    held: Base\n"},
+      {"help.py", "def k(): ...\n"}}},
+    {"CATagIsNamedByATypedef",
+     {{"node.h", "struct node { int n; };\n"}, {"use.c", "#include \"node.h\"\nint f(node *n);\n"}},
+     {{"node.h", "typedef struct node { int n; } node;\n"}}},
+};
+
+INSTANTIATE_TEST_SUITE_P(Saves, Invalidation, testing::ValuesIn(kSaves),
+                         [](const auto& save) { return save.param.name; });
+
+} // namespace

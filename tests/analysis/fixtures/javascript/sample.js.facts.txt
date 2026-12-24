@@ -1,14 +1,14 @@
 language javascript
-def function greet @9:8-11:2 name@9:23-9:28 mods=async,export sig="async function greet(name)" doc="/** * Greets someone. */"
+def function greet @9:8-11:2 name@9:23-9:28 mods=async,export type=Promise sig="async function greet(name)" doc="/** * Greets someone. */"
 def class Base @13:1-13:14 name@13:7-13:11 sig="class Base"
 def class Dog @16:1-24:2 name@16:7-16:10 sig="class Dog extends Base" doc="// A dog."
-  def method Dog.bark @17:3-19:4 name@17:3-17:7 sig="bark()"
-  def method Dog.create @21:3-23:4 name@21:10-21:16 mods=static sig="static create()"
+  def method Dog.bark @17:3-19:4 name@17:3-17:7 type=Promise sig="bark()"
+  def method Dog.create @21:3-23:4 name@21:10-21:16 mods=static type=Dog sig="static create()"
 def function helper @26:7-26:40 name@26:7-26:13 mods=const sig="helper = (x) =>"
 def variable total @28:5-28:14 name@28:5-28:10 sig="total = 0"
 def constant LIMIT @37:14-37:24 name@37:14-37:19 mods=const,export sig="LIMIT = 10"
 def constant limits @38:7-38:60 name@38:7-38:13 mods=const sig="limits = { low: 1, clamp: (n) => Math.min(n, LIMIT) }"
-  def function limits.clamp @38:26-38:58 name@38:26-38:31 sig="clamp: (n) =>"
+  def method limits.clamp @38:26-38:58 name@38:26-38:31 sig="clamp: (n) =>"
 def constant shared @39:7-39:31 name@39:7-39:13 mods=const sig="shared = greeterFor(\"x\")"
 def class Counter @41:1-52:2 name@41:7-41:14 sig="class Counter"
   def field Counter.#count @42:3-42:13 name@42:3-42:9 sig="#count = 0"
@@ -34,13 +34,13 @@ ref call describe @31:1-31:9
 ref call it @32:3-32:5
 ref read Dog @33:5-33:8
 ref call create @33:9-33:15 recv=Dog
-ref call bark @33:18-33:22 recv=?
+ref call bark @33:18-33:22 recv=? rtype=Dog
 ref read Math @38:40-38:44 in=limits.clamp
 ref call min @38:45-38:48 in=limits.clamp recv=Math
 ref read LIMIT @38:52-38:57 in=limits.clamp
 ref call greeterFor @39:16-39:26 in=shared
-ref call #bump @46:10-46:15 in=Counter.add recv=this
-ref write #count @50:10-50:16 in=Counter.#bump recv=this
+ref call #bump @46:10-46:15 in=Counter.add recv=this rtype=Counter
+ref write #count @50:10-50:16 in=Counter.#bump recv=this rtype=Counter
 import "fs" @1:1-1:21 names=fs
 import "path" @2:1-2:45 names=join,res=resolve
 import "./util.js" @3:1-3:35 names=util

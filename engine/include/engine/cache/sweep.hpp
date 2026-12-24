@@ -2,9 +2,11 @@
 // directories nobody uses any more, and nothing else.
 //
 // A directory under `<cache home>/ulsp/` is looked at only when its name is
-// a cache's (16 lowercase hex digits). It goes when its workspace root is gone,
-// when another tree now sits at that path, or when it was last used more than
-// the TTL ago — and only while this process holds its writer.lock, taken
+// a cache's (location.hpp, `parse_cache_name`), whichever engine version wrote
+// it. It goes when its workspace root is gone, when another tree now sits at
+// that path, when it was last used more than the TTL ago, or when it was not used
+// for a day while another version's cache of the same workspace was (what an
+// upgrade leaves behind) — and only while this process holds its writer.lock, taken
 // without waiting and held through the delete, so no writer starts mid-delete
 // and a cache in use is never touched. A symlink, a non-directory or a
 // directory owned by someone else is skipped with a warning naming it and the
@@ -12,6 +14,7 @@
 #ifndef ULSP_ENGINE_CACHE_SWEEP_HPP
 #define ULSP_ENGINE_CACHE_SWEEP_HPP
 
+#include "engine/cache/location.hpp"
 #include "engine/cache/usage.hpp"
 #include "engine/core/handles.hpp"
 
@@ -27,6 +30,10 @@
 namespace ulsp::cache {
 
 inline constexpr std::chrono::seconds default_cache_ttl = std::chrono::days{7};
+
+/// A cache unused this long goes when another version's cache of its workspace
+/// was used since. Two versions in daily use beside each other both stay.
+inline constexpr std::chrono::seconds superseded_after = std::chrono::days{1};
 
 /// The automatic sweep runs at most this often per user, across processes.
 inline constexpr std::chrono::hours sweep_interval{24};
@@ -46,18 +53,21 @@ std::chrono::seconds cache_ttl_from_env(const char* value);
 std::string short_duration(std::chrono::seconds span);
 
 enum class CacheState : std::uint8_t {
-    fresh,    // kept: used within the TTL
-    stale,    // last used longer ago than the TTL
-    orphaned, // its workspace root is gone
-    replaced, // another tree now sits at its workspace root's path
-    in_use,   // would go, but a writer holds it: kept
-    skipped,  // not safe to touch (symlink, not a directory, foreign owner): kept, warned
+    fresh,      // kept: used within the TTL
+    stale,      // last used longer ago than the TTL
+    superseded, // another version's cache of the same workspace is the one in use
+    orphaned,   // its workspace root is gone
+    replaced,   // another tree now sits at its workspace root's path
+    in_use,     // would go, but a writer holds it: kept
+    skipped,    // not safe to touch (symlink, not a directory, foreign owner): kept, warned
 };
 
 std::string_view to_string(CacheState state) noexcept;
 
 struct CacheEntry {
     std::filesystem::path dir;
+    /// Whose cache of which workspace: what its name says.
+    CacheName name;
     /// The workspace root it was made of; "" when unknown.
     std::string root;
     std::uint64_t bytes = 0;
@@ -70,7 +80,7 @@ struct CacheEntry {
 };
 
 struct SweepPolicy {
-    /// Older than this is stale; 0: age never makes a cache stale.
+    /// Older than this is stale; 0: age never makes a cache go.
     std::chrono::seconds ttl = default_cache_ttl;
     WallTime now;
     /// Classify and count, delete nothing, create nothing.

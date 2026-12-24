@@ -1,8 +1,8 @@
-// CLI parity for the MCP read tools that have no older verb: `ulsp explore`,
-// `ulsp map`, `ulsp sg`, `ulsp trace`, `ulsp changes`, and `ulsp path --k`. Same answer functions
-// as the MCP tools (ADR 0012: subagents may not inherit MCP; the text must be the same), over the
-// session's snapshot, without session memory.
+// The verbs that print an MCP tool's own answer: `ulsp explore`, `ulsp map`, `ulsp sg`,
+// `ulsp trace` and `ulsp changes`. Same answer functions as the tools (ADR 0012: a
+// subagent may not inherit MCP), over the session's snapshot, without session memory.
 #include "cli/verbs.hpp"
+#include "engine/index/path_scope.hpp"
 #include "engine/mcp/code_tools.hpp"
 
 #include <chrono>
@@ -20,13 +20,28 @@ std::string joined(const std::vector<std::string>& words, std::size_t from = 0) 
     return out;
 }
 
+/// `fn()`. A pattern, a language or a path the command line gave and that is wrong is the
+/// caller's to put right.
 template <class F>
-Answer answer(Session& s, F&& fn, std::chrono::milliseconds deadline = mcp::default_deadline) {
+render::Frame as_given(F&& fn) {
+    try {
+        return fn();
+    } catch (const indexer::PatternError& e) {
+        throw UsageError(e.problem(), e.fix());
+    } catch (const indexer::PathScopeError& e) {
+        throw UsageError(e.problem(), e.fix());
+    } catch (const mcp::BadArgument& e) {
+        throw UsageError(e.problem(), e.fix());
+    }
+}
+
+template <class F>
+Answer answer(Session& s, F&& fn) {
     auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
-    const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(s.env().clock, deadline),
+    const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(s.env().clock, mcp::default_deadline),
                            nullptr, nullptr,  s.cache_dir()};
-    render::Frame frame = fn(env);
+    render::Frame frame = as_given([&] { return fn(env); });
     frame.freshness = render::freshness(snap->status());
     Answer a;
     a.summary = frame.summary;
@@ -37,10 +52,7 @@ Answer answer(Session& s, F&& fn, std::chrono::milliseconds deadline = mcp::defa
 }
 
 std::optional<std::size_t> optional_number(const Session& s, std::string_view flag) {
-    if (!s.args().has(flag)) {
-        return std::nullopt;
-    }
-    return s.args().number(flag, 0);
+    return s.args().has(flag) ? std::optional(s.args().number(flag)) : std::nullopt;
 }
 
 /// `--inside` / `--has` / `--not-inside` / `--not-has`: the MCP tool's `rules`.
@@ -63,32 +75,19 @@ indexer::StructuralRuleSpec relational_rules(const Session& s) {
     return rules;
 }
 
-} // namespace
-
-Answer path_alternatives(Session& s) {
-    mcp::PathParams p;
-    p.from = s.args().positional[0];
-    p.to = s.args().positional[1];
-    p.k = s.args().number("--k", p.k);
-    if (p.k > mcp::PathParams::max_k) {
-        throw UsageError("--k is at most " + std::to_string(mcp::PathParams::max_k) + ", got " +
-                             std::to_string(p.k),
-                         "name a symbol between the two to see routes through it");
-    }
-    p.allow_heuristic = s.args().has("--allow-heuristic");
-    // Exit 1 is "no path", a proven verdict: the search gets a day, and one
-    // that still found nothing by then is neither a 1 nor a 0.
-    return answer(
-        s,
-        [&](const mcp::ToolEnv& env) {
-            render::Frame frame = mcp::path(env, p);
-            if (frame.status == "partial" && frame.body.empty()) {
-                throw VerbFailure(Exit::internal, frame.summary, "name a symbol between the two");
-            }
-            return frame;
-        },
-        std::chrono::hours(24));
+/// A `map` operand as the tool takes it: a path from where the command runs or, for a repo
+/// map, a symbol that is no path there.
+std::string focus(const Session& s, const indexer::IndexSnapshot& snap, const std::string& given,
+                  bool symbols) {
+    const std::string path = s.workspace_path(given);
+    const auto below = indexer::path_below(s.root(), path);
+    const bool symbol =
+        symbols && (given.starts_with('#') || (!(below && indexer::has_files(snap, *below)) &&
+                                               !indexer::resolve_symbol(snap, given).empty()));
+    return symbol ? given : path;
 }
+
+} // namespace
 
 Answer verb_explore(Session& s) {
     mcp::ExploreParams p;
@@ -100,23 +99,28 @@ Answer verb_explore(Session& s) {
 
 Answer verb_map(Session& s) {
     mcp::MapParams p;
-    p.mode = s.args().value("--mode").value_or("repo_map");
-    if (p.mode != "repo_map" && p.mode != "architecture" && p.mode != "file_tree" &&
-        p.mode != "unreferenced") {
-        throw UsageError("--mode is \"" + p.mode + "\"",
-                         "use repo_map, architecture, file_tree or unreferenced");
-    }
-    p.focus = s.args().positional;
+    p.mode = s.args().text("--mode");
     p.budget_chars = optional_number(s, "--budget");
-    return answer(s, [&](const mcp::ToolEnv& env) { return mcp::map(env, p); });
+    return answer(s, [&](const mcp::ToolEnv& env) {
+        for (const auto& given : s.args().positional) {
+            p.focus.push_back(focus(s, *env.snap, given, p.mode == "repo_map"));
+        }
+        return mcp::map(env, p);
+    });
 }
 
 Answer verb_sg(Session& s) {
     const auto relational = relational_rules(s);
     if (const auto rules = s.args().value("--rules")) {
-        if (!s.args().positional.empty() || s.args().has("--rewrite") || !relational.empty()) {
-            throw UsageError("`sg --rules` takes no pattern, no --rewrite and no relational flag",
-                             "run `ulsp sg --rules <file>` alone");
+        if (!s.args().positional.empty()) {
+            throw UsageError("a pattern with --rules", "the rules file has the patterns");
+        }
+        for (const auto& [flag, values] : s.args().flags) {
+            if (flag != "--rules" && flag != "--root" && flag != "--json") {
+                throw UsageError(flag + " with --rules",
+                                 "a rule has its own lang, pattern and paths, and every match "
+                                 "counts: run `ulsp sg --rules <file>`");
+            }
         }
         return sg_rules(s, *rules);
     }
@@ -129,30 +133,31 @@ Answer verb_sg(Session& s) {
     if (p.lang.empty()) {
         throw UsageError("`sg` needs --lang", "pass --lang typescript (or python, go, ...)");
     }
-    p.paths.assign(s.args().positional.begin() + 1, s.args().positional.end());
-    p.limit = s.args().number("--limit", p.limit);
+    for (std::size_t i = 1; i < s.args().positional.size(); ++i) {
+        p.paths.push_back(s.workspace_path(s.args().positional[i]));
+    }
+    p.limit = s.args().number("--limit");
+    p.capped = false;
     p.rules = relational;
     if (const auto replacement = s.args().value("--rewrite")) {
         if (s.args().has("--limit")) {
             throw UsageError("--limit with --rewrite",
-                             "a rewrite replaces every match; narrow it with path prefixes");
+                             "a rewrite replaces every match; narrow it with paths");
         }
         if (!p.rules.empty()) {
             throw UsageError("--inside / --has / --not-inside / --not-has with --rewrite",
-                             "a rewrite replaces every match; narrow it with path prefixes");
+                             "a rewrite replaces every match; narrow it with paths");
         }
         return sg_rewrite(s, p, *replacement);
     }
     if (s.args().has("--dry-run")) {
         throw UsageError("--dry-run without --rewrite", "add --rewrite '<template>'");
     }
-    try {
-        return answer(s, [&](const mcp::ToolEnv& env) { return mcp::structural_search(env, p); });
-    } catch (const indexer::PatternError& e) {
-        throw UsageError(e.problem(), e.fix());
-    } catch (const mcp::BadArgument& e) { // an unknown --lang
-        throw UsageError(e.problem(), e.fix());
-    }
+    return answer(s, [&](const mcp::ToolEnv& env) {
+        auto found = mcp::structural_search(env, p);
+        s.doc().set(s.data(), "truncated", s.doc().boolean(found.truncated));
+        return std::move(found.frame);
+    });
 }
 
 Answer verb_trace(Session& s) {
@@ -162,15 +167,11 @@ Answer verb_trace(Session& s) {
 }
 
 Answer verb_changes(Session& s) {
-    const auto since = s.args().value("--since");
-    if (!since) {
-        throw UsageError("`changes` needs --since <dir>",
-                         "take a baseline first: `ulsp index snapshot <dir>`");
-    }
-    const auto baseline = s.open_baseline(*since);
+    const std::string since = s.args().text("--since");
+    const auto baseline = s.open_baseline(since);
     const auto before = baseline->snapshot();
     return answer(s, [&](const mcp::ToolEnv& env) {
-        return mcp::symbol_changes(env, indexer::symbol_diff(*before, *env.snap), *since, {});
+        return mcp::symbol_changes(env, indexer::symbol_diff(*before, *env.snap), since, {});
     });
 }
 

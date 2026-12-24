@@ -17,7 +17,7 @@ L43 greet_test
 language erlang
 def module accounts @1:1-1:19 name@1:9-1:17 sig="-module(accounts)."
 def macro DEFAULT_REGION @10:1-10:31 name@10:9-10:23 sig="-define(DEFAULT_REGION, \"eu\")."
-def type state @12:1-12:50 name@12:9-12:14 sig="-record(state, {count = 0 :: non_neg_integer()})."
+def struct state @12:1-12:50 name@12:9-12:14 sig="-record(state, {count = 0 :: non_neg_integer()})."
   def field state.count @12:17-12:47 name@12:17-12:22 sig="count = 0 :: non_neg_integer()"
 def type name @14:1-14:37 name@14:7-14:11 sig="-type name() :: binary() | string()."
 def function greet @17:1-18:33 name@17:1-17:6 sig="greet(Name) when is_binary(Name) ->"

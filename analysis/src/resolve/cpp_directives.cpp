@@ -5,10 +5,13 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <set>
 #include <string>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -71,6 +74,7 @@ const std::vector<CppDirective>& CppLookup::directives() {
     unit_->directives_read = true;
     std::set<std::tuple<FileId, std::uint32_t, std::string>> said;
     for (const auto& row : rows) {
+        ws_.candidates_examined.step();
         const auto& record = rec(row.file);
         const auto& facts = record.surface();
         const auto& table = facts.namespace_directives;
@@ -92,10 +96,62 @@ const std::vector<CppDirective>& CppLookup::directives() {
                                .owner = from.owner,
                                .target = std::move(scope.space),
                                .uncertain = uncertain});
+                const auto& added = out.back();
+                const auto at = static_cast<std::uint32_t>(out.size() - 1);
+                if (added.kind <= CppScope::anonymous) {
+                    unit_->directives_in[added.owner].push_back(at);
+                }
+                const std::string shows(cpp_common(added.owner, added.target));
+                unit_->directives_showing[shows].push_back(at);
             }
         }
     }
     return out;
+}
+
+std::vector<CppLookup::Nominated> CppLookup::shown_in(const std::string& space, const From& at) {
+    const auto& all = directives();
+    std::vector<Nominated> out;
+    const auto rows = unit_->directives_showing.find(space);
+    if (rows == unit_->directives_showing.end()) {
+        return out;
+    }
+    for (const auto row : rows->second) {
+        ws_.candidates_examined.step();
+        if (applies(all[row], at)) {
+            out.push_back({.space = all[row].target, .unsure = unsure(all[row], at)});
+        }
+    }
+    return out;
+}
+
+void CppLookup::search_nominated(std::vector<Nominated> spaces, Spaces seen, const From& at,
+                                 const std::function<bool(Nominated&)>& search) {
+    const auto& all = directives();
+    std::ranges::reverse(spaces); // the next is the last
+    while (!spaces.empty()) {
+        auto in = std::move(spaces.back());
+        spaces.pop_back();
+        if (!seen.insert(in.space).second) {
+            continue; // two namespaces may nominate each other
+        }
+        ws_.candidates_examined.step();
+        if (!search(in)) {
+            continue;
+        }
+        const auto rows = unit_->directives_in.find(in.space);
+        if (rows == unit_->directives_in.end()) {
+            continue;
+        }
+        for (auto row = rows->second.rbegin(); row != rows->second.rend(); ++row) {
+            const auto& directive = all[*row];
+            ws_.candidates_examined.step();
+            if (directive.point <= at.point && !excluded(directive.file, directive.statement, at)) {
+                spaces.push_back(
+                    {.space = directive.target, .unsure = in.unsure || unsure(directive, at)});
+            }
+        }
+    }
 }
 
 } // namespace ulsp::analysis::resolve

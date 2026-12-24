@@ -78,6 +78,7 @@ std::vector<std::string> Routes::words(std::span<const TSNode> lists) const {
 void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
     RawRoute route;
     RawPrefix prefix;
+    TSNode made{};
     bool is_prefix = false;
     for (const auto& c : match.captures) {
         const auto name = query.capture_name(c.id);
@@ -104,6 +105,10 @@ void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
             route.handlers.push_back(c.node);
         } else if (part == "on") {
             route.on = c.node;
+        } else if (part == "router") {
+            made = c.node;
+        } else if (part == "block") {
+            route.block = c.node;
         } else if (part == "controller") {
             route.controller = c.node;
         } else if (part == "action") {
@@ -130,6 +135,12 @@ void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
             return;
         }
     }
+    if (!ts_node_is_null(made)) {
+        const auto at = ts_node_start_byte(made);
+        const auto first = made_in_.try_emplace({route.block.id, text(made)}, at).first;
+        first->second = std::min(first->second, at);
+        return;
+    }
     const bool tokens = query.property(match.pattern, "route.tokens").has_value();
     if (is_prefix) {
         prefix.path = route.paths.empty() ? TSNode{} : route.paths.front();
@@ -152,8 +163,16 @@ void Routes::add(const parse::CompiledQuery& query, const parse::Match& match) {
     routes_.push_back(std::move(route));
 }
 
+bool Routes::on_made_router(const RawRoute& route) const {
+    const auto made = made_in_.find({route.block.id, text(route.on)});
+    return made != made_in_.end() && made->second < ts_node_start_byte(route.node);
+}
+
 /// One route for each place, with what every match says of it.
 void Routes::merge() {
+    std::erase_if(routes_, [this](const RawRoute& r) {
+        return !ts_node_is_null(r.block) && !on_made_router(r);
+    });
     const auto place = [](const RawRoute& r) {
         return std::pair{ts_node_start_byte(r.node), ~ts_node_end_byte(r.node)};
     };

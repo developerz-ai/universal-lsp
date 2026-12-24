@@ -63,6 +63,8 @@ public:
     void remove(std::string_view path);
     /// Re-resolves the dirty files; returns them (their edges were rewritten).
     std::vector<resolve::FileId> settle();
+    /// What the last settle() could not finish, for the log.
+    std::vector<std::string> problems() const;
 
     const GraphSink& sink() const noexcept { return sink_; }
 

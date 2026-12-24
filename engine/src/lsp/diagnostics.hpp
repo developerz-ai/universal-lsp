@@ -25,7 +25,8 @@ namespace ulsp::lsp::detail {
 
 class DiagnosticsPublisher {
 public:
-    /// `stop` fires when the publisher is being destroyed: give up any wait.
+    /// `stop` fires when the publisher is being destroyed: give up any wait. Must not
+    /// throw: every document of the session is published from the one thread.
     using Publish = std::function<void(const DocView& view, const std::stop_token& stop)>;
 
     DiagnosticsPublisher(const core::Clock& clock, std::chrono::milliseconds delay,

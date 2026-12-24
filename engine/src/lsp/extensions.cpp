@@ -5,14 +5,16 @@
 //   ulsp/impact   what breaks if this changes: a symbol, the cursor, or a diff
 //   ulsp/explore  the `explore` answer text (ADR 0012)
 //   ulsp/status   folders, index state and open documents
+#include "engine/core/path_encoding.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/symbol_diff.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/text_frame.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 
 #include <algorithm>
-#include <map>
+#include <span>
 
 namespace ulsp::lsp::detail {
 namespace {
@@ -27,24 +29,19 @@ std::uint32_t uint_param(const rpc::JsonValue& params, std::string_view key,
 
 /// Files of `after` that are new or whose content differs from `before`'s.
 std::size_t changed_files(const indexer::SnapshotPtr& before, const indexer::IndexSnapshot& after) {
-    std::map<std::string_view, const indexer::FileRecord*> old;
-    if (before) {
-        for (const auto& r : before->files()) {
-            old.emplace(r->path, r.get());
-        }
+    if (!before) {
+        return after.files().size();
     }
-    std::size_t changed = 0;
-    for (const auto& r : after.files()) {
-        const auto it = old.find(r->path);
-        changed += it == old.end() || it->second->content != r->content ? 1U : 0U;
-    }
-    return changed;
+    const auto changed = indexer::changed_files(*before, after);
+    return static_cast<std::size_t>(std::ranges::count_if(
+        changed, [](const indexer::FileChange& file) { return file.after.has_value(); }));
 }
 
 rpc::MutVal settle(Service& service, rpc::RequestContext& context) {
     const milliseconds timeout{uint_param(context.params(), "timeoutMs", 8000)};
     rpc::MutDoc& out = context.out();
     rpc::MutVal folders = out.array();
+    const mcp::Deadline deadline(*service.options().clock, timeout, context.stop()); // of all
     bool settled = true;
     for (const FolderPtr& folder : service.folders().all()) {
         context.throw_if_cancelled();
@@ -52,11 +49,11 @@ rpc::MutVal settle(Service& service, rpc::RequestContext& context) {
         out.set(entry, "uri", out.string(folder->uri));
         try {
             if (folder->host == nullptr) {
-                throw core::ConfigError("ulsp/settle", folder->problem,
-                                        "fix the folder and reopen it");
+                throw core::ConfigError("ulsp/settle", folder->problem, "fix that and ask again");
             }
             const indexer::SnapshotPtr before = folder->peek();
-            const session::Answerable answer = folder->host->settle(context.stop(), timeout);
+            const session::Answerable answer =
+                folder->host->settle(context.stop(), deadline.left());
             const bool finished = !answer.timed_out && answer.snapshot != nullptr;
             settled = settled && finished;
             out.set(entry, "finished", out.boolean(finished));
@@ -66,6 +63,14 @@ rpc::MutVal settle(Service& service, rpc::RequestContext& context) {
                             static_cast<std::int64_t>(changed_files(before, *answer.snapshot))));
                 out.set(entry, "epoch",
                         out.integer(static_cast<std::int64_t>(answer.snapshot->status().epoch)));
+            }
+            if (!finished) {
+                out.set(entry, "waitingFor", out.string(answer.backlog.doing));
+                if (answer.snapshot && answer.snapshot->status().reconciled) {
+                    out.set(
+                        entry, "pending",
+                        out.integer(static_cast<std::int64_t>(answer.snapshot->status().pending)));
+                }
             }
         } catch (const core::Cancelled&) {
             throw;
@@ -113,6 +118,7 @@ indexer::SnapshotPtr ready(const FolderPtr& folder, const std::stop_token& stop)
 rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     const rpc::JsonValue& params = context.params();
     std::vector<std::uint32_t> seeds;
+    std::vector<std::string> unknown;
     FolderPtr folder;
     indexer::SnapshotPtr snap;
     if (params.field("textDocument").present()) {
@@ -136,7 +142,6 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     } else {
         folder = pick_folder(service, params);
         snap = ready(folder, context.stop());
-        std::vector<std::string> unknown;
         if (params.field("symbol").present()) {
             for (const Row row :
                  indexer::resolve_symbol(*snap, params.require("symbol").as_string())) {
@@ -148,12 +153,14 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
         }
     }
     const rpc::JsonValue allow = params.field("allowHeuristic");
-    const indexer::Impact result =
-        indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
-                        uint_param(params, "limit", 200), allow.present() && allow.as_bool());
+    const indexer::Impact result = indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
+                                                   allow.present() && allow.as_bool());
+    // It cuts the list, never what is counted.
+    const std::size_t listed =
+        std::min<std::size_t>(uint_param(params, "limit", 200), result.items.size());
     rpc::MutDoc& out = context.out();
     rpc::MutVal items = out.array();
-    for (const indexer::ImpactItem& item : result.items) {
+    for (const indexer::ImpactItem& item : std::span(result.items).first(listed)) {
         const indexer::NodeView v = indexer::view(*snap, item.node);
         rpc::MutVal entry = out.object();
         out.set(entry, "name", out.string(v.name.empty() ? v.path : v.name));
@@ -177,7 +184,10 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "items", items);
     out.set(answer, "files", strings(result.files));
     out.set(answer, "tests", strings(result.tests));
-    out.set(answer, "truncated", out.boolean(result.truncated));
+    out.set(answer, "notIndexed", strings(unknown)); // files of the diff, not answered for
+    out.set(answer, "total", out.integer(static_cast<std::int64_t>(result.items.size())));
+    out.set(answer, "truncated", out.boolean(listed < result.items.size()));
+    out.set(answer, "deeper", out.boolean(result.deeper));
     out.set(answer, "uncertain", out.integer(static_cast<std::int64_t>(result.uncertain)));
     return answer;
 }
@@ -215,7 +225,7 @@ rpc::MutVal status(Service& service, rpc::RequestContext& context) {
     for (const FolderPtr& folder : service.folders().all()) {
         rpc::MutVal entry = out.object();
         out.set(entry, "uri", out.string(folder->uri));
-        out.set(entry, "root", out.string(folder->root.generic_string()));
+        out.set(entry, "root", out.string(core::path_to_utf8(folder->root)));
         const indexer::SnapshotPtr snap = folder->peek();
         const std::string problem =
             folder->host == nullptr ? folder->problem : folder->host->status().problem;

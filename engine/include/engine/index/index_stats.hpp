@@ -16,15 +16,15 @@
 
 namespace ulsp::indexer {
 
-/// The depth `language`'s registered rules declare (ADR 0005), spelled as
-/// docs/plugins/languages.md spells it: "T2" with lexical scopes, "T1+tags"
-/// with definitions and references from a tags query, "T1" with neither.
-/// No language has earned T4, so none is ever reported with it.
-std::string_view declared_level(const analysis::parse::Language& language) noexcept;
+/// The deepest tier `language`'s rules reach (ADR 0005), spelled as
+/// docs/plugins/languages.md and LSP's `languages` spell it: "semantics" with type
+/// rules, "structure" with lexical scopes, "syntax" with neither. The fourth,
+/// relationships, is what the others give the graph: no language declares it.
+std::string_view declared_tier(const analysis::parse::Language& language) noexcept;
 
 struct LanguageStats {
-    /// `declared_level`; empty for "config", which is not a language.
-    std::string_view level;
+    /// `declared_tier`; empty for "config", which is not a language.
+    std::string_view tier;
     std::size_t files = 0;
     std::size_t symbols = 0;
     /// Parsed, with syntax errors in the tree.

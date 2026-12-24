@@ -1,5 +1,5 @@
 // Docs in the graph's answers (plan 101 slice 21, F15): Markdown sections are
-// already `doc_section` nodes; this links their inline code spans to the
+// already `section` nodes; this links their inline code spans to the
 // definitions they name — "which docs mention X" — and reports spans shaped
 // like a code reference that name nothing any more ("docs drift").
 //
@@ -57,8 +57,8 @@ struct DocDrifts {
 
 /// Spans shaped like a reference into this code — a qualified `A.b`, `A::b`
 /// or `A#b?()` whose first part is a defined name — that name no definition.
-/// (A bare `printf()` may be a library's: never reported. Nor is the name of an
-/// indexed file, `README.md`.)
+/// (A bare `printf()` may be a library's: never reported. Nor is what reads as a
+/// file's name, `README.md`, whether or not there is such a file.)
 DocDrifts doc_drift(const IndexSnapshot& snap, const std::function<bool()>& expired = {});
 
 } // namespace ulsp::indexer

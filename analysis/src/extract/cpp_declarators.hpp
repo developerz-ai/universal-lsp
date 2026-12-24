@@ -4,6 +4,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
 #include <tree_sitter/api.h>
@@ -26,25 +27,28 @@ enum class Field : std::uint8_t {
     argument,
     arguments,
     body,
+    condition,
     declarator,
     default_value,
     directive,
     field,
     function,
     left,
+    member,
     name,
     operator_,
     parameters,
     path,
     right,
+    scope,
     type,
     value,
 };
 
-inline constexpr std::array<std::string_view, 16> kFieldNames = {
-    "argument", "arguments", "body", "declarator", "default_value", "directive",
-    "field",    "function",  "left", "name",       "operator",      "parameters",
-    "path",     "right",     "type", "value"};
+inline constexpr std::array<std::string_view, 19> kFieldNames = {
+    "argument", "arguments", "body",  "condition", "declarator", "default_value", "directive",
+    "field",    "function",  "left",  "member",    "name",       "operator",      "parameters",
+    "path",     "right",     "scope", "type",      "value"};
 
 /// The node's child in `field`. tree-sitter finds a field by comparing its name
 /// with each of the grammar's, so a thread asks once per grammar, not per node.
@@ -117,6 +121,24 @@ inline AliasParts alias_parts(TSNode node) {
     return out;
 }
 
+struct MacroHead {
+    TSNode name{};
+    TSNode parameters{};
+};
+
+/// `#define name(parameters)`. A comment in the text that goes on behind it puts the head in
+/// an error, and a word behind the comment in its place (plugins/c/queries/facts.scm).
+inline MacroHead macro_head(TSNode define) {
+    if (const TSNode error = ts_node_named_child(define, 0); type_of(error) == "ERROR") {
+        const TSNode name = ts_node_named_child(error, 0);
+        const TSNode parameters = ts_node_named_child(error, 1);
+        if (type_of(name) == "identifier" && type_of(parameters) == "preproc_params") {
+            return {name, parameters};
+        }
+    }
+    return {field_of(define, Field::name), field_of(define, Field::parameters)};
+}
+
 /// `enum class E`, `enum struct E`.
 inline bool scoped_enum(TSNode node) {
     for (const TSNode child : parse::children(node)) {
@@ -143,37 +165,50 @@ inline std::string_view spelled_type(TSNode type, std::string_view source) {
     return named && text.find_first_of("<> \n") == std::string_view::npos ? text : "?";
 }
 
-/// Calls `fn(name)` for each variable `declarator` declares; a function's name
-/// is a definition row already, and is skipped.
-template <class Fn>
-void declared_variables(TSNode declarator, Fn&& fn) {
+/// `friend` is said in front of `declarator`, below what begins at `outer`.
+inline bool befriended(TSNode declarator, std::uint32_t outer) {
+    for (auto up = parse::parent_of(declarator);
+         !ts_node_is_null(up) && ts_node_start_byte(up) > outer; up = parse::parent_of(up)) {
+        if (type_of(up) == "friend_declaration") {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The function whose body follows `declarator`, however many `*`, `&` and parentheses are
+/// between (`T* f() {}`, `int (*f())(int) {}`); any other node, or one with no body, is itself.
+inline TSNode function_of(TSNode declarator) {
+    if (type_of(declarator) != "function_declarator") {
+        return declarator;
+    }
+    auto up = parse::parent_of(declarator);
+    while (type_of(up).ends_with("_declarator")) {
+        up = parse::parent_of(up);
+    }
+    return type_of(up) == "function_definition" ? up : declarator;
+}
+
+/// What `declarator` declares, `*`, `&`, `[]`, parentheses and an initializer taken off: a name
+/// or `[a, b]`. Null for a function's name, except a typedef's, and for `int X::y`.
+inline TSNode declared_by(TSNode declarator) {
     static constexpr std::array<std::string_view, 8> wrappers{
         "init_declarator",          "pointer_declarator",    "reference_declarator",
         "array_declarator",         "attributed_declarator", "variadic_declarator",
         "parenthesized_declarator", "function_declarator"};
+    const auto names = [](TSNode node) {
+        const auto kind = type_of(node);
+        return kind == "identifier" || kind == "field_identifier";
+    };
     for (auto node = declarator; !ts_node_is_null(node);) {
         const auto kind = type_of(node);
-        if (kind == "identifier" || kind == "field_identifier") {
-            fn(node);
-            return;
+        if (names(node) || kind == "type_identifier" || kind == "structured_binding_declarator") {
+            return node;
         }
-        if (kind == "structured_binding_declarator") {
-            for (const TSNode child : parse::named_children(node)) {
-                fn(child);
-            }
-            return;
-        }
-        bool wrapper = false;
-        for (const auto w : wrappers) {
-            wrapper = wrapper || kind == w;
-        }
-        if (!wrapper) {
-            return; // an abstract declarator, or `int X::y`
+        if (std::ranges::find(wrappers, kind) == wrappers.end()) {
+            return {}; // an abstract declarator, or `int X::y`
         }
         auto inner = field_of(node, Field::declarator);
-        if (kind == "function_declarator" && type_of(inner) != "parenthesized_declarator") {
-            return;
-        }
         if (ts_node_is_null(inner)) {
             for (const TSNode child : parse::named_children(node)) {
                 if (type_of(child).ends_with("declarator") ||
@@ -183,7 +218,32 @@ void declared_variables(TSNode declarator, Fn&& fn) {
                 }
             }
         }
+        if (kind == "function_declarator" &&
+            (names(inner) || (type_of(inner) == "parenthesized_declarator" &&
+                              names(ts_node_named_child(inner, 0))))) {
+            return {}; // `int f(int)`, `int (f)(int)`; `int (*f)(int)` is a variable
+        }
         node = inner;
+    }
+    return {};
+}
+
+/// The one name `declarator` declares (declared_by), or null.
+inline TSNode declared_name(TSNode declarator) {
+    const auto declared = declared_by(declarator);
+    return type_of(declared) == "structured_binding_declarator" ? TSNode{} : declared;
+}
+
+/// Calls `fn(name)` for each variable `declarator` declares.
+template <class Fn>
+void declared_variables(TSNode declarator, Fn&& fn) {
+    const auto declared = declared_by(declarator);
+    if (type_of(declared) == "structured_binding_declarator") {
+        for (const TSNode child : parse::named_children(declared)) {
+            fn(child);
+        }
+    } else if (!ts_node_is_null(declared)) {
+        fn(declared);
     }
 }
 

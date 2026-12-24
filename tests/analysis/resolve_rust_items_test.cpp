@@ -235,10 +235,11 @@ TEST(RustMacroBlocks, NothingButANestedItemIsCertainInOne) {
                               "fn used() { use crate::a::g; def!(); g(); }\n"},
                {"src/a.rs", "pub fn g() {}\n"}});
     for (const std::string from : {"run", "braced"}) {
-        expect_no(found, "src/lib.rs:" + from + " -calls[resolved]");
+        expect_no(found, "src/lib.rs:" + from + " -calls[resolved]-> src/lib.rs:f");
         expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 1]-> src/lib.rs:f");
-        // A macro may write macros too: the one called is a candidate as well.
-        expect(found, "src/lib.rs:" + from + " -calls_candidate[heuristic of 1]-> src/lib.rs:def");
+        // rustc refuses a macro a macro writes over one in scope (E0659): the one called
+        // is the one above.
+        expect(found, "src/lib.rs:" + from + " -calls[resolved]-> src/lib.rs:def");
     }
     for (const std::string from : {"plain", "printing", "outer"}) {
         expect(found, "src/lib.rs:" + from + " -calls[resolved]-> src/lib.rs:f");
@@ -250,9 +251,33 @@ TEST(RustMacroBlocks, NothingButANestedItemIsCertainInOne) {
     }
 }
 
+// A macro of a crate nearly everyone uses, by its path or by a `use` that says so,
+// writes no item either; one of any other crate may.
+TEST(RustMacroBlocks, AKnownCratesMacroIsKnownByItsPath) {
+    const auto run = [](const std::string& head, const std::string& macro) {
+        return edges({{"src/lib.rs", head + "fn f() {}\nfn run() { " + macro + "; f(); }\n"}});
+    };
+    const std::string certain = "src/lib.rs:run -calls[resolved]-> src/lib.rs:f";
+    const std::string maybe = "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f";
+    for (const std::string macro : {"tracing::info!(\"x\")", "std::println!(\"x\")",
+                                    "tokio::pin!(x)", "anyhow::bail!(\"x\")"}) {
+        SCOPED_TRACE(macro);
+        expect(run("", macro), certain);
+    }
+    expect(run("use tracing::{info, warn};\n", "info!(\"x\")"), certain);
+    expect(run("use tracing::*;\n", "info!(\"x\")"), certain);
+    expect(run("use tracing::info;\nuse other::*;\n", "info!(\"x\")"), certain);
+    expect(run("use other::info;\n", "info!(\"x\")"), maybe);
+    expect(run("use other::*;\n", "info!(\"x\")"), maybe);
+    expect(run("mod a { use tracing::info; }\nuse other::*;\n", "info!(\"x\")"), maybe);
+    expect(run("", "other::info!(\"x\")"), maybe);
+    expect(run("", "tokio::task_local!(x)"), maybe);
+    expect(run("mod log { macro_rules! info { () => { fn f() {} }; } }\n", "log::info!()"), maybe);
+}
+
 // `println!` writes no item only when it is the standard one: a macro of its name
-// anywhere in the workspace, an import of the name, or a glob in the file may make
-// it another.
+// anywhere in the workspace or an import of the name may make it another. A glob never
+// does: rustc refuses the use as ambiguous (E0659).
 TEST(RustMacroBlocks, AStandardMacroIsProvenBeforeItIsTrusted) {
     const std::string body = "fn f() {}\nfn run() { println!(\"x\"); f(); }\n";
     const std::map<std::string, Files> worlds{
@@ -261,18 +286,19 @@ TEST(RustMacroBlocks, AStandardMacroIsProvenBeforeItIsTrusted) {
         {"imported",
          {{"src/lib.rs", "mod m;\nuse crate::m::show as println;\n" + body},
           {"src/m.rs", "pub fn show() {}\n"}}},
-        {"glob of another crate", {{"src/lib.rs", "use other::*;\n" + body}}},
-        {"glob that leads to one",
-         {{"src/lib.rs", "mod m;\nuse crate::m::*;\n" + body},
-          {"src/m.rs", "pub use other::show as println;\n"}}}};
+        {"brought by a crate", {{"src/lib.rs", "#[macro_use]\nextern crate other;\n" + body}}}};
     for (const auto& [name, files] : worlds) {
         SCOPED_TRACE(name);
         const auto found = edges(files);
         expect_no(found, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
         expect(found, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f");
     }
-    // `mod tests { use super::*; .. assert!(..) }`: a glob of this crate that has no
-    // macro of the name leaves the standard one, and a block's value is no statement.
+    for (const std::string glob : {"use other::*;\n", "mod t { use other::*; }\nuse t::*;\n"}) {
+        SCOPED_TRACE(glob);
+        expect(edges({{"src/lib.rs", glob + body}}),
+               "src/lib.rs:run -calls[resolved]-> src/lib.rs:f");
+    }
+    // `mod tests { use super::*; .. assert!(..) }`, and a block's value is no statement.
     const auto kept = edges({{"src/lib.rs", "mod m;\nuse crate::m::*;\n" + body +
                                                 "macro_rules! one { () => { 1 } }\n"
                                                 "fn value() -> u8 { f(); one!() }\n"},
@@ -289,9 +315,12 @@ TEST(RustMacroBlocks, FindingTheBlockReadsFewOfThem) {
         test::load(g, {{"src/lib.rs", text}});
         return g.resolver().stats().candidates_examined;
     };
-    const std::string head = "mod m;\nmacro_rules! def { () => {} }\nfn f() {}\n";
-    const auto flat = [&](int n) {
-        std::string text = head;
+    // A macro that may write an item, and one that is asked whether it does.
+    const auto head = [](const std::string& rule) {
+        return "mod m;\nmacro_rules! def { () => {" + rule + "} }\nfn f() {}\n";
+    };
+    const auto flat = [&](int n, const std::string& rule) {
+        std::string text = head(rule);
         for (int i = 0; i < n; ++i) {
             text += "use crate::m::g" + std::to_string(i) + ";\n";
             text += "fn g" + std::to_string(i) + "() { def!(); f(); }\n";
@@ -300,8 +329,8 @@ TEST(RustMacroBlocks, FindingTheBlockReadsFewOfThem) {
         return work(text);
     };
     // Each block holds the next, then calls `f` after it ended.
-    const auto nested = [&](int n) {
-        std::string text = head + "fn run() {";
+    const auto nested = [&](int n, const std::string& rule) {
+        std::string text = head(rule) + "fn run() {";
         for (int i = 0; i < n; ++i) {
             text += " def!(); {";
         }
@@ -310,8 +339,11 @@ TEST(RustMacroBlocks, FindingTheBlockReadsFewOfThem) {
         }
         return work(text + "}\n");
     };
-    EXPECT_LT(flat(400), 15 * flat(40));
-    EXPECT_LT(nested(400), 15 * nested(40));
+    for (const std::string rule : {" fn h() {} ", ""}) {
+        SCOPED_TRACE(rule);
+        EXPECT_LT(flat(400, rule), 15 * flat(40, rule));
+        EXPECT_LT(nested(400, rule), 15 * nested(40, rule));
+    }
 }
 
 // A `mod` in a block is a scope of its own: a macro called around it writes no item

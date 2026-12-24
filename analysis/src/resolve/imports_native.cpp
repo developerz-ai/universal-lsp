@@ -4,10 +4,14 @@
 #include "analysis/resolve/js_modules.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
+#include "workspace.hpp"
 
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <ranges>
+#include <string_view>
+#include <tuple>
 
 namespace ulsp::analysis::resolve::detail {
 
@@ -255,11 +259,37 @@ ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
     return out;
 }
 
-ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
-                            const ProjectConfig& config) {
+namespace {
+
+/// The package a Go import path names: its last element, but a major version is the
+/// module's (`example.com/shop/v2`), and so is gopkg.in's (`gopkg.in/yaml.v3`).
+std::string_view go_package(std::string_view spec) {
+    const auto version = [](std::string_view word) {
+        return word.size() > 1 && word.front() == 'v' &&
+               word.find_first_not_of("0123456789", 1) == std::string_view::npos;
+    };
+    const auto last = paths::basename(spec);
+    if (const auto dot = last.rfind('.'); spec.starts_with("gopkg.in/") &&
+                                          dot != std::string_view::npos &&
+                                          version(last.substr(dot + 1))) {
+        return last.substr(0, dot);
+    }
+    // No path writes a first version, so `api/v1` is a package called v1.
+    if (last.size() < spec.size() && version(last) && last != "v0" && last != "v1") {
+        return paths::basename(spec.substr(0, spec.size() - last.size() - 1));
+    }
+    return last;
+}
+
+} // namespace
+
+ImportResolution resolve_go(const ImportRequest& r, Workspace& ws) {
+    const auto& files = ws.files;
     ImportResolution out;
-    out.implicit_binding = std::string(paths::basename(r.spec));
-    const auto [module, mod_dir] = config.go_module_for(r.importer);
+    out.implicit_binding = std::string(go_package(r.spec));
+    // `import . "shop/store"` shows its names bare.
+    out.wildcard = std::ranges::find(r.bound, ".") != r.bound.end();
+    const auto [module, mod_dir] = ws.config.go_module_for(r.importer);
     std::optional<std::string> dir;
     if (!module.empty() && r.spec == module) {
         dir = std::string(mod_dir);
@@ -272,10 +302,23 @@ ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
         return out;
     }
     for (const auto id : files.in_dir(*dir)) {
+        ws.candidates_examined.step();
         const auto p = files.path(id);
         if (paths::extension(p) == ".go" && !p.ends_with("_test.go")) {
             out.targets.push_back(id);
         }
+    }
+    // The package clause names what is bound, not the directory (`package chi` of `.../v5`).
+    // Of two, the first by path, whatever order the files came in; never a program's beside
+    // them (a generator, `//go:build ignore`), which nobody imports.
+    const auto package = [&](FileId id) -> std::string_view {
+        return ws.records[id].surface().package;
+    };
+    auto named = out.targets | std::views::filter([&](FileId id) { return !package(id).empty(); });
+    const auto first = std::ranges::min_element(
+        named, {}, [&](FileId id) { return std::tuple{package(id) == "main", files.path(id)}; });
+    if (first != named.end()) {
+        out.implicit_binding = package(*first);
     }
     return out;
 }

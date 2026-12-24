@@ -1,0 +1,15 @@
+<?php
+‹G›$g = 1;
+function f(array ‹a›$a, &‹b›$b, ?T ‹c›$c = null, ...‹d›$d) {
+  global ‹G›$g; ‹G›$g = 2;
+  [‹p›$p, [‹q›$q]] = ‹a›$a; list(‹r›$r, , ‹t›$t) = ‹a›$a; ['k' => ‹u›$u, ‹q›$q => ‹v›$v] = ‹a›$a;
+  foreach (‹a›$a as ‹k›$k => [‹m›$m, ‹n›$n]) { ‹k›$k; }
+  foreach (‹a›$a as &‹o›$o) { ‹o›$o; }
+  ‹h›$h = function (‹z›$z) use (‹q›$q, &‹b›$b) { ‹x2›$local = 1; return ‹z›$z + ‹q›$q + $g + ‹b›$b; };
+  ‹i›$i = fn(‹y›$q) => ‹y›$q + ‹u›$u;
+  $this->‹u›$u; self::$q; Foo::$q; ‹q›$q::A;
+  "‹q›$q {‹q›$q->a}";
+  g(a: ‹q›$q); ‹q›$q = &‹b›$b;
+}
+class C { public $z; public function __construct(private int ‹S›$y, ‹w›$z) { $this->y = ‹S›$y; ‹w›$z; } }
+$z;

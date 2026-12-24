@@ -1,33 +1,10 @@
 #include "cpp_locals.hpp"
 
+#include "cpp_local_scope.hpp"
+#include "refs_rows.hpp"
 #include "text_scan.hpp"
 
 namespace ulsp::analysis::extract::detail {
-namespace {
-
-void drop_rows(Refs& refs, const std::vector<std::uint8_t>& drop) {
-    const auto keep = [&](auto& column) {
-        std::size_t out = 0;
-        for (std::size_t r = 0; r < column.size(); ++r) {
-            if (drop[r] == 0) {
-                column[out++] = column[r];
-            }
-        }
-        column.resize(out);
-    };
-    keep(refs.context);
-    keep(refs.name);
-    keep(refs.range);
-    keep(refs.enclosing);
-    keep(refs.receiver);
-    keep(refs.receiver_is_path);
-    keep(refs.receiver_type);
-    keep(refs.receiver_via);
-    keep(refs.guarded);
-    keep(refs.singleton);
-}
-
-} // namespace
 
 template <class Fn>
 void CppLocals::around(std::string_view text, std::uint32_t at, Fn&& fn) const {
@@ -45,9 +22,9 @@ bool CppLocals::doubtful(const Name& name, std::uint32_t at, const CppFacts& cpp
     return out;
 }
 
-/// A read of a local variable has nothing in the workspace to find. One whose
-/// local is in another branch of an `#if`, or under a nearer using statement,
-/// may have: it stays, with every local it can mean.
+/// A read or write of a local variable has nothing in the workspace to find. One
+/// whose local is in another branch of an `#if`, or under a nearer using
+/// statement, may have: it stays, with every local it can mean.
 void CppLocals::bind_references(FileFacts& facts, std::string_view source) {
     const auto& refs = facts.refs;
     const auto& cpp = *facts.cpp;
@@ -70,7 +47,7 @@ void CppLocals::bind_references(FileFacts& facts, std::string_view source) {
             // `T` of `T::f`: what is inside another `T` is not meant.
             use_heads(std::string(facts.str(refs.receiver[r])) + "::", refs.range[r].bytes.begin);
         }
-        if (refs.receiver[r].length != 0 || refs.context[r] == RefContext::write) {
+        if (refs.receiver[r].length != 0 || refs.context[r] == RefContext::macro) {
             continue;
         }
         const auto at = refs.range[r].bytes.begin;
@@ -89,7 +66,15 @@ void CppLocals::bind_references(FileFacts& facts, std::string_view source) {
                 return true;
             });
         }
-        if (refs.context[r] == RefContext::read && bound && !nearer) {
+        const bool value =
+            refs.context[r] == RefContext::read || refs.context[r] == RefContext::write;
+        if (value && bound && !nearer) { // as may `{ enum { A }; use(A); }`, or a function there
+            values_.around(facts.str(refs.name[r]), at, [&](std::uint32_t d) {
+                nearer = cpp_local_scope(facts, d).begin > names_[meant.back()].scope.begin;
+                return true;
+            });
+        }
+        if (value && bound && !nearer) {
             drop[r] = 1;
             continue;
         }
@@ -97,7 +82,7 @@ void CppLocals::bind_references(FileFacts& facts, std::string_view source) {
             names_[n].used = true;
         }
     }
-    drop_rows(facts.refs, drop);
+    keep_refs(facts.refs, [&](std::size_t r) { return drop[r] == 0; });
 }
 
 void CppLocals::bind_arguments(FileFacts& facts, Interner& intern) const {
@@ -114,7 +99,6 @@ void CppLocals::bind_arguments(FileFacts& facts, Interner& intern) const {
             cpp.argument_call.push_back(r);
             cpp.argument_type.push_back(intern(type));
         };
-        bool known = false;
         bool unknown = false;
         for (; a < arguments_.size() && arguments_[a].call == call; ++a) {
             auto type = arguments_[a].type;
@@ -126,17 +110,25 @@ void CppLocals::bind_arguments(FileFacts& facts, Interner& intern) const {
             }
             unknown = unknown || type == "?";
             if (known_call && !type.empty() && type != "?") {
-                known = true;
                 add(type);
             }
         }
-        if (unknown && known) {
+        if (unknown && known_call) {
             add("?");
         }
     }
 }
 
-void CppLocals::index(const CppFacts& cpp) {
+void CppLocals::index(const FileFacts& facts) {
+    const auto& cpp = *facts.cpp;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.defs.kind[d] == DefKind::enum_member || facts.defs.kind[d] == DefKind::function) {
+            if (const auto scope = cpp_local_scope(facts, d); !scope.empty()) {
+                values_.add(facts.str(facts.defs.name[d]), scope, d);
+            }
+        }
+    }
+    values_.index();
     for (std::uint32_t n = 0; n < names_.size(); ++n) {
         if (names_[n].kind == CppScope::block) {
             by_name_.add(names_[n].text, names_[n].scope, n);
@@ -239,7 +231,7 @@ void CppLocals::use_heads(std::string_view text, std::uint32_t at) {
 }
 
 void CppLocals::finish(FileFacts& facts, Interner& intern, std::string_view source) {
-    index(*facts.cpp);
+    index(facts);
     for (const auto& [text, at] : read_) {
         use_heads(text, at);
     }
@@ -248,24 +240,28 @@ void CppLocals::finish(FileFacts& facts, Interner& intern, std::string_view sour
     }
     bind_references(facts, source);
     bind_arguments(facts, intern);
+    // A name with a definition row is found by that; an alias's says what it is.
+    std::vector<std::uint32_t> defined;
+    defined.reserve(facts.defs.size());
+    for (const auto& name : facts.defs.name_range) {
+        defined.push_back(name.bytes.begin);
+    }
+    std::ranges::sort(defined);
     auto& hidden = facts.cpp.edit().hidden;
     for (const auto& name : names_) {
-        if (name.kind == CppScope::block && !name.used) {
+        const auto at = static_cast<std::uint32_t>(name.text.data() - source.data());
+        if ((name.kind == CppScope::block && !name.used) ||
+            (!name.value.starts_with('=') && std::ranges::binary_search(defined, at))) {
             continue;
         }
         hidden.name.push_back(intern(name.text));
         hidden.at.push_back(name.at);
         hidden.scope.push_back(name.scope);
         hidden.scope_kind.push_back(name.kind);
-        std::string_view value = name.value;
-        if (name.kind == CppScope::type && value.ends_with("{}")) {
-            value.remove_suffix(2);
-        } else if (!value.starts_with('=')) {
-            value = {};
-        }
-        if (value.find(' ') != std::string_view::npos) {
-            value = {};
-        }
+        const std::string_view value =
+            name.value.starts_with('=') && name.value.find(' ') == std::string::npos
+                ? std::string_view(name.value)
+                : std::string_view{};
         hidden.type.push_back(value.empty() ? StrRef{} : intern(value));
     }
 }

@@ -21,6 +21,7 @@ def type UserId @9:8-9:33 name@9:13-9:19 mods=export sig="type UserId = User[\"i
 def class UserRecord @12:8-14:2 name@12:14-12:24 mods=export sig="class UserRecord"
   def field UserRecord.id @13:3-13:26 name@13:12-13:14 mods=readonly sig="readonly id: number = 0"
 def class UsersController @17:8-24:2 name@17:14-17:29 mods=export sig="class UsersController"
+  def method UsersController.constructor @18:3-18:58 name@18:3-18:14 sig="constructor(private readonly repo: Repository<User>)"
   def field UsersController.repo @18:15-18:54 name@18:32-18:36 vis=private mods=readonly sig="private readonly repo: Repository<User>"
   def route GET /users/:id @20:3-20:14 name@20:9-20:12 sig="@Get(\":id\")"
   def method UsersController.show @21:3-23:4 name@21:9-21:13 mods=async type=Promise sig="async show(id: UserId): Promise<User>"
@@ -33,8 +34,8 @@ ref import Repository @2:15-2:25
 ref type User @9:22-9:26 in=UserId
 ref decorate Entity @11:2-11:8
 ref decorate Controller @16:2-16:12
-ref type Repository @18:38-18:48 in=UsersController
-ref type User @18:49-18:53 in=UsersController
+ref type Repository @18:38-18:48 in=UsersController.constructor
+ref type User @18:49-18:53 in=UsersController.constructor
 ref decorate Get @20:4-20:7 in=GET /users/:id
 ref type UserId @21:18-21:24 in=UsersController.show
 ref type Promise @21:27-21:34 in=UsersController.show
@@ -65,7 +66,7 @@ literal sql_table "profiles" @28:29-28:37
 ## edges
 users.controller.ts:GET /users/:id -calls[resolved]-> users.controller.ts:UsersController.show
 users.controller.ts:UserId -references[resolved]-> users.controller.ts:User
-users.controller.ts:UsersController -references[resolved]-> users.controller.ts:User
+users.controller.ts:UsersController.constructor -references[resolved]-> users.controller.ts:User
 users.controller.ts:UsersController.show -reads[resolved]-> users.controller.ts:UsersController.repo
 users.controller.ts:UsersController.show -references[resolved]-> users.controller.ts:User
 users.controller.ts:UsersController.show -references[resolved]-> users.controller.ts:UserId

@@ -14,9 +14,9 @@ L46 main
 
 ## facts
 language objc
-def type OrderStatus @5:1-8:15 name@8:3-8:14 sig="typedef enum {"
-  def constant OrderStatus.OrderStatusOpen @6:5-6:20 name@6:5-6:20 sig="OrderStatusOpen"
-  def constant OrderStatus.OrderStatusPaid @7:5-7:20 name@7:5-7:20 sig="OrderStatusPaid"
+def enum OrderStatus @5:1-8:15 name@8:3-8:14 sig="typedef enum {"
+  def enum_member OrderStatus.OrderStatusOpen @6:5-6:20 name@6:5-6:20 sig="OrderStatusOpen"
+  def enum_member OrderStatus.OrderStatusPaid @7:5-7:20 name@7:5-7:20 sig="OrderStatusPaid"
 def interface Pricer @10:1-12:5 name@10:11-10:17 sig="@protocol Pricer <NSObject>"
   def method Pricer.priceForOrder @11:1-11:43 name@11:14-11:27 sig="- (NSInteger)priceForOrder:(Order *)order;"
 def class Order @14:1-17:5 name@14:12-14:17 sig="@interface Order ()"

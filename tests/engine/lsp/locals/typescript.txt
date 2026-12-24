@@ -1,0 +1,39 @@
+import { log } from "./log";
+
+interface Item {
+  total: number;
+  find(name: string): Item;
+}
+
+class Cart {
+  total = 0;
+
+  constructor(‹z›size: number) {
+    log(‹z›size);
+  }
+
+  sum(‹p›items: Item[], ‹q›start = 0, { ‹o›scale, deep: ‹d›depth }: Options, ...‹r›rest: string[]): number {
+    let ‹t›total: number = ‹q›start;
+    for (const ‹i›item of ‹p›items) {
+      ‹t›total += ‹i›item.total * ‹o›scale;
+    }
+    for (let ‹k›i = 0; ‹k›i < ‹r›rest.length; ‹k›i++) {
+      ‹t›total += ‹k›i + ‹d›depth;
+    }
+    const ‹f›add = (‹x›n: number): number => ‹x›n + ‹t›total;
+    ‹f›add(this.total);
+    {
+      const ‹s›total = 1;
+      log(`${‹s›total}`);
+    }
+    const [‹a›first, ...‹b›others] = ‹p›items;
+    const { total: ‹c›count } = ‹a›first as Item;
+    const ‹g›guard = (‹u›value: unknown): ‹u›value is Item => typeof ‹u›value === "object";
+    try {
+      log(‹b›others!, ‹c›count, ‹g›guard);
+    } catch (‹e›error) {
+      throw ‹e›error;
+    }
+    return ‹t›total;
+  }
+}

@@ -5,9 +5,13 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
+
 namespace {
 
+namespace fs = std::filesystem;
 using ulsp::test::McpFixture;
+using ulsp::test::spit;
 
 class EngineMcpTools : public McpFixture {
 protected:
@@ -60,7 +64,7 @@ TEST_F(EngineMcpTools, RelationsCallersTwoHops) {
 
 TEST_F(EngineMcpTools, RelationsCallees) {
     golden("tools/relations_callees.txt", "relations",
-           R"({"handle":"main","direction":"callees","depth":1})");
+           R"({"handle":"src/main.ts:main","direction":"callees","depth":1})");
 }
 
 TEST_F(EngineMcpTools, CallersAreCallEdgesNotTypeUsers) {
@@ -69,7 +73,7 @@ TEST_F(EngineMcpTools, CallersAreCallEdgesNotTypeUsers) {
     EXPECT_FALSE(r.is_error) << r.text;
     EXPECT_NE(r.text.find("summary: 0 callers"), std::string::npos) << r.text;
     const auto sym = call("symbol", R"({"handle":"Config","include_code":false})");
-    EXPECT_NE(sym.text.find("callers: 0, callees: 0, other relations: "), std::string::npos)
+    EXPECT_NE(sym.text.find("callers: 0 proven, callees: 0, other relations: "), std::string::npos)
         << sym.text;
 }
 
@@ -93,8 +97,8 @@ TEST_F(EngineMcpTools, ImpactAndRelationsFollowGuessesOnlyOnRequest) {
 
     const auto callers = call("relations", R"({"handle":"Alpha.fetch"})");
     EXPECT_FALSE(callers.is_error) << callers.text;
-    EXPECT_NE(callers.text.find("summary: 0 callers within 1 hop (0 certain, 0 uncertain; "
-                                "+1 uncertain not followed)"),
+    EXPECT_NE(callers.text.find("summary: 0 callers proven within 1 hop "
+                                "(+1 uncertain not followed)"),
               std::string::npos)
         << callers.text;
     EXPECT_NE(callers.text.find("\"allow_heuristic\":true"), std::string::npos) << callers.text;
@@ -226,8 +230,8 @@ TEST_F(EngineMcpTools, StructuralSearchRefusesMalformedRules) {
              {R"j("inside")j", "'rules' must be an object"},
              {R"j({})j", "'rules' names no rule"},
              {R"j({"not":{}})j", "'rules' names no rule"},
-             {R"j({"outside":"f()"})j", "unknown argument 'outside'"},
-             {R"j({"not":{"projectPath":"x"}})j", "unknown argument 'projectPath'"},
+             {R"j({"outside":"f()"})j", "unknown argument 'rules.outside'"},
+             {R"j({"not":{"projectPath":"x"}})j", "unknown argument 'rules.not.projectPath'"},
              {R"j({"has":"f((("})j", "rule `has`"},
          }) {
         const auto r = call("structural_search", base + rules + "}");
@@ -302,7 +306,7 @@ TEST_F(EngineMcpTools, StatusReportsTheIndex) {
     EXPECT_NE(r.text.find("files_done: 10\n"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("  failed: 0\n"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("  python: "), std::string::npos) << r.text;
-    EXPECT_NE(r.text.find(" 0 failed, level T2\n"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find(" 0 failed, tier semantics\n"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("index: epoch "), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("watch: injected"), std::string::npos) << r.text;
 }
@@ -318,6 +322,38 @@ TEST_F(EngineMcpTools, SettleSeesAnOutOfEditorWrite) {
     EXPECT_NE(again.text.find("summary: already at epoch"), std::string::npos) << again.text;
 }
 
+// "partial" beside "pending 0 files" is what an agent read while the index still held
+// the text before its edit: the answer has to say what it lacks and what it waits for.
+TEST_F(EngineMcpTools, SettleCutShortSaysWhatIsMissingAndWhatItWaitsFor) {
+    extracting_.close();
+    write_file("src/log.ts",
+               ulsp::test::slurp(repo() / "src/log.ts") + "export function heldBack(): void {}\n");
+    auto r = call("settle", R"({"timeout_ms":200})");
+    ASSERT_TRUE(extracting_.holds());
+    if (r.text.find("Changed on disk") == std::string::npos) { // cut before it was there
+        r = call("settle", R"({"timeout_ms":200})");
+    }
+    EXPECT_FALSE(r.is_error) << r.text;
+    const std::string lead = "status: partial\nsummary: not settled after 200 ms (cut short: ";
+    ASSERT_EQ(r.text.rfind(lead, 0), 0U) << r.text;
+    const auto why = r.text.substr(lead.size(), r.text.find('\n', lead.size()) - lead.size());
+    // The graph of a workspace just opened may still be loading: the file comes after it.
+    EXPECT_TRUE(why == "indexing 1 file)" || why == "loading the code graph, then indexing 1 file)")
+        << why;
+    EXPECT_NE(r.text.find("pending 1 files"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("retry_after: 1s"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("Changed on disk, not in this answer (1):\n- src/log.ts\n"),
+              std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("next: settle {}"), std::string::npos) << r.text;
+    extracting_.open();
+    const auto done = call("settle", R"({"timeout_ms":8000})");
+    EXPECT_NE(done.text.find("status: ok\n"), std::string::npos) << done.text;
+    // Indexed before that call or by it: either way it answers now.
+    const auto found = call("search", R"({"query":"heldBack"})");
+    EXPECT_NE(found.text.find("src/log.ts"), std::string::npos) << found.text;
+}
+
 TEST_F(EngineMcpTools, NotFoundSymbolOffersNearestMatches) {
     const auto r = call("symbol", R"({"handle":"parseConfg"})");
     EXPECT_FALSE(r.is_error);
@@ -325,14 +361,59 @@ TEST_F(EngineMcpTools, NotFoundSymbolOffersNearestMatches) {
     EXPECT_NE(r.text.find("parseConfig"), std::string::npos) << r.text;
 }
 
-TEST_F(EngineMcpTools, SymbolSourceIsDedupedWithinASession) {
-    const auto first = call("symbol", R"({"handle":"open_store"})");
-    EXPECT_NE(first.text.find("6\tdef open_store():"), std::string::npos) << first.text;
-    const auto second = call("symbol", R"({"handle":"open_store"})");
-    EXPECT_EQ(second.text.find("6\tdef open_store():"), std::string::npos) << second.text;
-    EXPECT_NE(second.text.find("source sent earlier"), std::string::npos) << second.text;
-    const auto third = call("symbol", R"({"handle":"open_store","dedup":false})");
-    EXPECT_NE(third.text.find("6\tdef open_store():"), std::string::npos) << third.text;
+// Off unless asked: a subagent shares the session and never saw what another was sent.
+TEST_F(EngineMcpTools, SymbolRepeatsItsSourceUnlessDedupIsAsked) {
+    const std::string source = "6\tdef open_store():";
+    for (int time = 0; time < 2; ++time) {
+        const auto r = call("symbol", R"({"handle":"open_store"})");
+        EXPECT_NE(r.text.find(source), std::string::npos) << r.text;
+    }
+    const auto deduped = call("symbol", R"({"handle":"open_store","dedup":true})");
+    EXPECT_EQ(deduped.text.find(source), std::string::npos) << deduped.text;
+    EXPECT_NE(deduped.text.find("source sent earlier"), std::string::npos) << deduped.text;
+}
+
+// An unknown filter would match nothing and read as "there is no such symbol".
+TEST_F(EngineMcpTools, SearchRefusesAKindOrLanguageThereIsNot) {
+    const auto kind = call("search", R"({"query":"open_store","kind":"functoin"})");
+    EXPECT_TRUE(kind.is_error);
+    EXPECT_NE(kind.text.find("did you mean function?"), std::string::npos) << kind.text;
+    EXPECT_NE(kind.text.find("fix: use one of: "), std::string::npos) << kind.text;
+    const auto lang = call("search", R"({"query":"open_store","lang":"pythn"})");
+    EXPECT_TRUE(lang.is_error);
+    EXPECT_NE(lang.text.find("no language is named \"pythn\""), std::string::npos) << lang.text;
+    EXPECT_NE(lang.text.find("typescript"), std::string::npos) << lang.text;
+    const auto right =
+        call("search", R"({"query":"open_store","kind":"function","lang":"python"})");
+    EXPECT_NE(right.text.find("open_store pkg/store.py:6"), std::string::npos) << right.text;
+}
+
+// Every kind a definition here has is one `search` accepts.
+TEST_F(EngineMcpTools, SearchAcceptsEveryKindItAnswers) {
+    const auto outline = run({"search", "store", "config", "main", "--limit", "500", "--json"});
+    const auto doc = outline.json();
+    std::set<std::string> kinds;
+    for (const auto& hit : doc.root().require("data").require("hits").elements()) {
+        kinds.emplace(hit.require("kind").as_string());
+    }
+    ASSERT_GT(kinds.size(), 1U);
+    for (const auto& kind : kinds) {
+        const auto r = call("search", R"({"query":"store","kind":")" + kind + R"("})");
+        EXPECT_FALSE(r.is_error) << r.text;
+    }
+}
+
+TEST_F(EngineMcpTools, StatusOfOneRepositoryLeavesTheOthersOut) {
+    const auto other = scratch_.path() / "other";
+    spit(other / "a.py", "def alone():\n    return 1\n");
+    static_cast<void>(session_->workspace(other.string()));
+    const auto all = call("status");
+    EXPECT_NE(all.text.find(fs::canonical(repo()).string()), std::string::npos) << all.text;
+    EXPECT_NE(all.text.find(fs::canonical(other).string()), std::string::npos) << all.text;
+    const auto one = call("status", R"({"projectPath":")" + other.generic_string() + R"("})");
+    EXPECT_FALSE(one.is_error) << one.text;
+    EXPECT_NE(one.text.find(fs::canonical(other).string()), std::string::npos) << one.text;
+    EXPECT_EQ(one.text.find(fs::canonical(repo()).string()), std::string::npos) << one.text;
 }
 
 TEST_F(EngineMcpTools, ExploreDoesNotDedupByDefault) {

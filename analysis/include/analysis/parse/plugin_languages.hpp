@@ -20,6 +20,11 @@ namespace ulsp::analysis::parse {
 LanguageSpec language_spec(const plugin::Plugin& plugin, const plugin::LanguageSpec& language,
                            PluginCallbacks callbacks);
 
+/// Compiles the queries of every language of `plugin`, as its first file would. Throws
+/// ConfigError for a pattern its grammar does not have and for a capture that means
+/// nothing, such as a definition of no known kind (docs/plugins/kinds.md).
+void check_queries(const plugin::Plugin& plugin);
+
 /// `base` (the official languages) and every language of `installed`, one
 /// registry. The plugins' callbacks run through one plugin::Registry over
 /// `installed`, within `budget`; each plugin.lua is part of its languages'

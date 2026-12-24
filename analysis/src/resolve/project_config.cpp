@@ -5,7 +5,9 @@
 #include <yyjson.h>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
+#include <unordered_set>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -36,17 +38,21 @@ Doc parse_json(std::string_view content) {
                                 nullptr, nullptr));
 }
 
+/// Conditions nested deeper name no target: Node's own nest two or three, and a
+/// file that nests a hundred thousand must not recurse the stack away.
+constexpr int kMaxConditions = 16;
+
 // `exports` value -> the first usable target among the conditions a source
 // tree is most likely to point at.
-std::string_view export_target(yyjson_val* v) {
+std::string_view export_target(yyjson_val* v, int depth = 0) {
     if (yyjson_is_str(v)) {
         return str(v);
     }
-    if (!yyjson_is_obj(v)) {
+    if (!yyjson_is_obj(v) || depth == kMaxConditions) {
         return {};
     }
     for (const char* cond : {"source", "import", "default", "require", "types", "node"}) {
-        if (const auto t = export_target(yyjson_obj_get(v, cond)); !t.empty()) {
+        if (const auto t = export_target(yyjson_obj_get(v, cond), depth + 1); !t.empty()) {
             return t;
         }
     }
@@ -136,6 +142,7 @@ void ProjectConfig::remove(std::string_view path) {
         go_modules_.erase(key);
     } else if (base == "compile_commands.json") {
         compile_dbs_.erase(key);
+        merge_include_dirs();
     } else if (base == "composer.json") {
         composer_.erase(key);
     }
@@ -224,44 +231,8 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         }
         packages_[dir] = std::move(pkg);
     } else if (base == "compile_commands.json") {
-        std::vector<CompileEntry> entries;
-        std::size_t i = 0;
-        std::size_t n = 0;
-        yyjson_val* e = nullptr;
-        yyjson_arr_foreach(root, i, n, e) {
-            const auto directory = relativize(dir, str(yyjson_obj_get(e, "directory")));
-            CompileEntry entry{.file = relativize(directory, str(yyjson_obj_get(e, "file"))),
-                               .include_dirs = {}};
-            std::vector<std::string> args;
-            if (yyjson_val* a = yyjson_obj_get(e, "arguments"); yyjson_is_arr(a)) {
-                std::size_t k = 0;
-                std::size_t m = 0;
-                yyjson_val* v = nullptr;
-                yyjson_arr_foreach(a, k, m, v) {
-                    args.emplace_back(str(v));
-                }
-            } else {
-                args = split_command(str(yyjson_obj_get(e, "command")));
-            }
-            for (std::size_t k = 0; k < args.size(); ++k) {
-                for (const std::string_view flag : {"-I", "-iquote", "-isystem"}) {
-                    std::string_view a = args[k];
-                    if (!a.starts_with(flag)) {
-                        continue;
-                    }
-                    a.remove_prefix(flag.size());
-                    if (a.empty() && k + 1 < args.size()) {
-                        a = args[++k];
-                    }
-                    if (auto rel = relativize(directory, a); !rel.empty() || a == ".") {
-                        entry.include_dirs.push_back(std::move(rel));
-                    }
-                    break;
-                }
-            }
-            entries.push_back(std::move(entry));
-        }
-        compile_dbs_[dir] = std::move(entries);
+        compile_dbs_[dir] = read_compile_db(dir, root);
+        merge_include_dirs();
     } else if (base == "composer.json") {
         std::vector<Psr4> rules;
         for (const char* section : {"autoload", "autoload-dev"}) {
@@ -365,21 +336,71 @@ const std::vector<Psr4>& ProjectConfig::psr4_for(std::string_view file) const {
     }
 }
 
-std::vector<std::string> ProjectConfig::include_dirs_for(std::string_view file) const {
-    std::vector<std::string> all;
-    for (const auto& [dir, entries] : compile_dbs_) {
-        for (const auto& e : entries) {
-            if (e.file == file) {
-                return e.include_dirs;
+CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root) const {
+    CompileDb db;
+    std::unordered_set<std::string> known; // db.all
+    std::size_t i = 0;
+    std::size_t n = 0;
+    yyjson_val* e = nullptr;
+    yyjson_arr_foreach(root, i, n, e) {
+        const auto directory = relativize(dir, str(yyjson_obj_get(e, "directory")));
+        std::vector<std::string> args;
+        if (yyjson_val* a = yyjson_obj_get(e, "arguments"); yyjson_is_arr(a)) {
+            std::size_t k = 0;
+            std::size_t m = 0;
+            yyjson_val* v = nullptr;
+            yyjson_arr_foreach(a, k, m, v) {
+                args.emplace_back(str(v));
             }
-            for (const auto& inc : e.include_dirs) {
-                if (std::find(all.begin(), all.end(), inc) == all.end()) {
-                    all.push_back(inc);
+        } else {
+            args = split_command(str(yyjson_obj_get(e, "command")));
+        }
+        std::vector<std::string> dirs;
+        for (std::size_t k = 0; k < args.size() && dirs.size() < max_include_dirs; ++k) {
+            for (const std::string_view flag : {"-I", "-iquote", "-isystem"}) {
+                std::string_view a = args[k];
+                if (!a.starts_with(flag)) {
+                    continue;
                 }
+                a.remove_prefix(flag.size());
+                if (a.empty() && k + 1 < args.size()) {
+                    a = args[++k];
+                }
+                if (auto rel = relativize(directory, a); !rel.empty() || a == ".") {
+                    if (db.all.size() < max_include_dirs && known.insert(rel).second) {
+                        db.all.push_back(rel);
+                    }
+                    dirs.push_back(std::move(rel));
+                }
+                break;
+            }
+        }
+        // A file compiled twice keeps its first command.
+        db.by_file.try_emplace(relativize(directory, str(yyjson_obj_get(e, "file"))),
+                               std::move(dirs));
+    }
+    return db;
+}
+
+void ProjectConfig::merge_include_dirs() {
+    all_include_dirs_.clear();
+    std::unordered_set<std::string_view> known;
+    for (const auto& [dir, db] : compile_dbs_) {
+        for (const auto& inc : db.all) {
+            if (all_include_dirs_.size() < max_include_dirs && known.insert(inc).second) {
+                all_include_dirs_.push_back(inc);
             }
         }
     }
-    return all;
+}
+
+const std::vector<std::string>& ProjectConfig::include_dirs_for(std::string_view file) const {
+    for (const auto& [dir, db] : compile_dbs_) {
+        if (const auto own = db.by_file.find(file); own != db.by_file.end()) {
+            return own->second;
+        }
+    }
+    return all_include_dirs_;
 }
 
 } // namespace ulsp::analysis::resolve

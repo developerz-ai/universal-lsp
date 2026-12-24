@@ -27,7 +27,8 @@
 - Queries (MCP, CLI, LSP) **default to certain edges** and report the uncertain
   count alongside (`+K candidates`). Candidates are included only on request.
 - Write tools refuse on candidates: `rename` with candidates > 0 refuses unless
-  `include_candidates` is set.
+  `allow_heuristic` is set, or `keep` lists them
+  ([0028](0028-a-zero-is-checked-against-the-text.md)).
 - Synthesized edges (route → handler, emit → listen) are created only as full
   pairs; half a bridged flow is not emitted.
 

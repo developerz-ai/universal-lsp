@@ -36,12 +36,12 @@ class Lease {
 public:
     explicit Lease(const PluginEnv& env) : lease_(prepared(env), ConfigLease::Mode::client) {
         if (!lease_.valid()) {
-            throw core::ConfigError(seam,
-                                    "another `ulsp plugin` command is changing " +
-                                        (env.root / "ulsp.lock").generic_string() + " (its lease " +
-                                        plugin_lease_path(env).generic_string() +
-                                        " is held, or cannot be opened)",
-                                    "wait for it to finish, then run this again");
+            throw ProjectNotReady(seam,
+                                  "another `ulsp plugin` command is changing " +
+                                      (env.root / "ulsp.lock").generic_string() + " (its lease " +
+                                      plugin_lease_path(env).generic_string() +
+                                      " is held, or cannot be opened)",
+                                  "wait for it to finish, then run this again");
         }
     }
 
@@ -64,11 +64,11 @@ private:
             }
         }
         if (!fs::is_directory(fs::symlink_status(dir, ec))) {
-            throw core::ConfigError(seam,
-                                    dir.generic_string() +
-                                        " is a link or a file, not a directory of this project",
-                                    "ulsp keeps its lease there and follows no link to do it; "
-                                    "replace it with a real directory (or delete it)");
+            throw ProjectNotReady(seam,
+                                  dir.generic_string() +
+                                      " is a link or a file, not a directory of this project",
+                                  "ulsp keeps its lease there and follows no link to do it; "
+                                  "replace it with a real directory (or delete it)");
         }
         if (!fs::exists(fs::symlink_status(dir / ".gitignore", ec))) {
             try {
@@ -94,12 +94,20 @@ LockedPlugin* find(Lockfile& lock, std::string_view name) {
     return it == lock.plugins.end() ? nullptr : &*it;
 }
 
+std::optional<Lockfile> read_lock(const PluginEnv& env) {
+    try {
+        return plugin::load_lockfile(env.root);
+    } catch (const core::ConfigError& e) {
+        throw ProjectNotReady(e.seam(), e.problem(), e.fix());
+    }
+}
+
 Lockfile required_lock(const PluginEnv& env) {
-    std::optional<Lockfile> lock = plugin::load_lockfile(env.root);
+    std::optional<Lockfile> lock = read_lock(env);
     if (!lock.has_value()) {
-        throw core::ConfigError(seam, "there is no ulsp.lock in " + env.root.generic_string(),
-                                "run it in the project's root (or pass --root), or pin a first "
-                                "plugin with `ulsp plugin install <git-url>`");
+        throw ProjectNotReady(seam, "there is no ulsp.lock in " + env.root.generic_string(),
+                              "run it in the project's root (or pass --root), or pin a first "
+                              "plugin with `ulsp plugin install <git-url>`");
     }
     return std::move(*lock);
 }
@@ -109,7 +117,7 @@ Lockfile required_lock(const PluginEnv& env) {
 void refuse_unmigrated(const Lockfile& lock) {
     for (const LockedPlugin& pin : lock.plugins) {
         if (pin.content.empty()) {
-            throw core::ConfigError(
+            throw ProjectNotReady(
                 seam, "ulsp.lock is version 1: plugin '" + pin.name + "' has no content hash",
                 "run `ulsp plugin install` with no URL once: it fetches each pin at its commit "
                 "and rewrites the file as version 2. A pin that can no longer be fetched: delete "
@@ -151,26 +159,62 @@ private:
 
 using StagedList = std::vector<std::unique_ptr<Staged>>;
 
+/// The line for a pin that stays although this ulsp does not load it.
+std::string not_loaded(const LockedPlugin& pin, const std::string& problem,
+                       const std::string& fix) {
+    return "warning: " + problem + " (" + fix + "). Until `ulsp plugin install " + pin.git +
+           "@<ref>` moves it, or `ulsp plugin remove " + pin.name +
+           "` drops it, ulsp serves no index of this project\n";
+}
+
 /// Loads the whole set `lock` would pin — each staged tree as staged, every
 /// other pin from the store, verified against its hash — beside the official
 /// plugins, once each, then builds the languages `ulsp serve` would
 /// (parse::with_plugins), which also refuses a shebang or an alias two
 /// languages claim. Throws what a clash, a missing pin or an edited store throws.
-void check_together(const PluginEnv& env, const Lockfile& lock, const StagedList& staged) {
+///
+/// A pin for another version of ulsp stops nothing: with two of them, each would
+/// keep the other from moving to one made for this version. Returns a warning for each.
+std::string check_together(const PluginEnv& env, const Lockfile& lock, const StagedList& staged) {
     const std::string lockfile = (env.root / plugin::lockfile_name).generic_string();
     std::vector<plugin::Plugin> pinned;
+    std::string warnings;
     for (const LockedPlugin& pin : lock.plugins) {
         const auto it = std::find_if(staged.begin(), staged.end(),
-                                     [&](const auto& s) { return s->name() == pin.name; });
-        pinned.push_back(it != staged.end()
-                             ? (*it)->plugin()
-                             : plugin::load_stored_plugin(env.store, pin, env.options, lockfile));
+                                     [&](const auto& s) { return s->content() == pin.content; });
+        try {
+            if (it == staged.end()) {
+                pinned.push_back(plugin::load_stored_plugin(env.store, pin, env.options, lockfile));
+            } else if (const auto& why = (*it)->refused()) {
+                warnings += not_loaded(pin, plugin::of_pin(pin, why->problem()), why->fix());
+            } else {
+                pinned.push_back((*it)->plugin());
+            }
+        } catch (const plugin::EngineRefused& why) {
+            warnings += not_loaded(pin, why.problem(), why.fix());
+        }
     }
     std::vector<plugin::Plugin> all = plugin::load_official_plugins(env.options);
     all.insert(all.end(), pinned.begin(), pinned.end());
     const plugin::Registry clash_check(std::move(all), env.options.budget);
     static_cast<void>(analysis::parse::with_plugins(analysis::parse::LanguageRegistry::builtin(),
                                                     std::move(pinned), env.options.budget));
+    return warnings;
+}
+
+/// Why this ulsp refuses `pin`, if the store holds it and its `engine` is all there is to
+/// know. What else can be wrong with a stored plugin its state says, or serving it.
+std::optional<plugin::EngineRefused> engine_refused(const PluginEnv& env, const LockedPlugin& pin) {
+    try {
+        static_cast<void>(plugin::load_stored_plugin(env.store, pin, env.options, seam));
+    } catch (const plugin::EngineRefused& why) {
+        return why;
+    } catch (const core::PluginError&) {
+        return std::nullopt;
+    } catch (const core::IntegrityError&) {
+        return std::nullopt;
+    }
+    return std::nullopt;
 }
 
 /// Steps 4-6 of plugin_install.hpp: stage the lockfile, publish, rename.
@@ -214,7 +258,7 @@ fs::path plugin_lease_path(const PluginEnv& env) {
 
 std::string install_plugin(const PluginEnv& env, const PluginSource& source) {
     const Lease lease(env);
-    Lockfile lock = plugin::load_lockfile(env.root).value_or(Lockfile{});
+    Lockfile lock = read_lock(env).value_or(Lockfile{});
     refuse_unmigrated(lock);
     StagedList staged;
     Fetched fetched = fetch_tree(env, source.git, source.ref);
@@ -251,10 +295,10 @@ std::string install_plugin(const PluginEnv& env, const PluginSource& source) {
     } else {
         lock.plugins.push_back(pin);
     }
-    check_together(env, lock, staged);
+    const std::string warnings = check_together(env, lock, staged);
     commit(env, lock, staged, true);
     return "installed " + pin.name + " " + tree.version() + " from " + pin.git + " at " + pin.ref +
-           " (" + short_id(pin.commit) + ", " + was + ")\n";
+           " (" + short_id(pin.commit) + ", " + was + ")\n" + warnings;
 }
 
 std::string restore_plugins(const PluginEnv& env) {
@@ -278,8 +322,8 @@ std::string restore_plugins(const PluginEnv& env) {
             throw other_bytes(pin, fetched.content);
         }
         staged.push_back(std::make_unique<Staged>(env, pin.git + "@" + short_id(pin.commit),
-                                                  std::move(fetched)));
-        if (staged.back()->name() != pin.name) {
+                                                  std::move(fetched), OtherEngine::keep));
+        if (!staged.back()->refused().has_value() && staged.back()->name() != pin.name) {
             throw core::PluginError((env.root / "ulsp.lock").generic_string(),
                                     "[plugin." + pin.name + "] pins a plugin named '" +
                                         staged.back()->name() + "'",
@@ -288,11 +332,12 @@ std::string restore_plugins(const PluginEnv& env) {
         }
         out += pin.name + " " + short_id(pin.commit) + " fetched\n";
     }
-    check_together(env, lock, staged);
+    const std::string warnings = check_together(env, lock, staged);
     commit(env, lock, staged, migrated);
     if (migrated) {
         out += "ulsp.lock rewritten as version 2\n";
     }
+    out += warnings;
     return out.empty() ? "ulsp.lock pins no plugins\n" : out;
 }
 
@@ -340,9 +385,16 @@ std::string update_plugins(const PluginEnv& env, std::string_view name) {
         pin->commit = tree.commit();
         pin->content = tree.content();
     }
-    if (!staged.empty()) {
-        check_together(env, lock, staged);
+    if (staged.empty()) {
+        for (const LockedPlugin& pin : lock.plugins) {
+            if (const auto why = engine_refused(env, pin)) {
+                out += not_loaded(pin, why->problem(), why->fix());
+            }
+        }
+    } else {
+        const std::string warnings = check_together(env, lock, staged);
         commit(env, lock, staged, true);
+        out += warnings;
     }
     return out.empty() ? "ulsp.lock pins no plugins\n" : out;
 }
@@ -357,9 +409,9 @@ std::string remove_plugin(const PluginEnv& env, std::string_view name) {
     return "removed " + std::string(name) + " from ulsp.lock\n";
 }
 
-std::string list_plugins(const PluginEnv& env) {
-    const Lockfile lock = plugin::load_lockfile(env.root).value_or(Lockfile{});
-    std::string out;
+std::vector<PinnedPlugin> pinned_plugins(const PluginEnv& env) {
+    const Lockfile lock = read_lock(env).value_or(Lockfile{});
+    std::vector<PinnedPlugin> out;
     for (const LockedPlugin& pin : lock.plugins) {
         std::string state = "unmigrated";
         if (!pin.content.empty()) {
@@ -368,12 +420,22 @@ std::string list_plugins(const PluginEnv& env) {
             state = "missing";
             if (fs::exists(fs::symlink_status(dir, ec))) {
                 try {
-                    state = content_hash(read_tree(dir)) == pin.content ? "installed" : "modified";
+                    state = content_hash(read_tree(dir)) != pin.content ? "modified"
+                            : engine_refused(env, pin).has_value()      ? "refused"
+                                                                        : "installed";
                 } catch (const core::IntegrityError&) {
                     state = "modified";
                 }
             }
         }
+        out.push_back({pin, std::move(state)});
+    }
+    return out;
+}
+
+std::string list_plugins(const PluginEnv& env) {
+    std::string out;
+    for (const auto& [pin, state] : pinned_plugins(env)) {
         out += pin.name + "  " + pin.ref + "  " + short_id(pin.commit) + "  " + state + "  " +
                pin.git + "\n";
     }

@@ -6,12 +6,14 @@
 #define ULSP_ENGINE_INDEX_EXTRACT_JOB_HPP
 
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "engine/index/file_record.hpp"
 #include "engine/index/recent_trees.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -32,6 +34,10 @@ using FactsLookup =
 /// failure of that one file. Empty in production.
 using ExtractFault = std::function<void(const std::string& path)>;
 
+/// How many files of a batch are done, out of how many: called after each, from the
+/// pool worker that did it.
+using ExtractProgress = std::function<void(std::size_t done, std::size_t known)>;
+
 struct ExtractRequest {
     std::string path;
     core::Hash128 content;  // from the file table
@@ -42,6 +48,8 @@ struct ExtractRequest {
     /// The file is already indexed: this is an edit, so its tree is worth
     /// retaining for the next one (RecentTrees).
     bool edit = false;
+    /// Processor time the file may take; past it, it is a failed file.
+    std::chrono::milliseconds max_time = analysis::parse::kMaxFileTime;
 };
 
 struct ExtractOutcome {
@@ -84,12 +92,11 @@ struct ExtractCounters {
 ///
 /// `trees` (may be null) parses an `edit` request against its file's
 /// previous tree and retains the new one.
-std::vector<ExtractOutcome> run_extract_jobs(const std::filesystem::path& root,
-                                             std::span<const ExtractRequest> requests,
-                                             const analysis::parse::LanguageRegistry& registry,
-                                             const FactsLookup& lookup, core::BackgroundPool& pool,
-                                             ExtractCounters& counters, RecentTrees* trees,
-                                             const ExtractFault& fault = {});
+std::vector<ExtractOutcome>
+run_extract_jobs(const std::filesystem::path& root, std::span<const ExtractRequest> requests,
+                 const analysis::parse::LanguageRegistry& registry, const FactsLookup& lookup,
+                 core::BackgroundPool& pool, ExtractCounters& counters, RecentTrees* trees,
+                 const ExtractFault& fault = {}, const ExtractProgress& progress = {});
 
 /// The language of `path`, for the index and an open document alike: the
 /// `ulsp.toml` override when given, else detection by name, then by `text`

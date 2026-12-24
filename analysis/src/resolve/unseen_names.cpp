@@ -24,6 +24,8 @@ bool in_space(const extract::FileFacts& facts, std::uint32_t def) {
     return false;
 }
 
+/// What C links by its name alone and PHP looks for in the global namespace too: no
+/// type, no member of one.
 bool value(DefKind kind) {
     return kind == DefKind::function || kind == DefKind::variable || kind == DefKind::constant;
 }
@@ -43,8 +45,9 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
     if (e.ref.file == file_) {
         return Reach::yes; // declared here after all: an OCaml or Elm variant, a YAML anchor
     }
-    if (visibility == Visibility::private_) {
-        return Reach::no; // Lua `local function`, Kotlin `private fun`
+    if (visibility == Visibility::private_ && self_.language != "cpp") {
+        return Reach::no; // Lua `local function`, Kotlin `private fun`; a C++ class has
+                          // its functions in other files than its private members
     }
     // `B` is not `A::B`, and another language's definition is another symbol.
     const bool plain = there.def_qname[e.ref.def] == there.def_name[e.ref.def];
@@ -55,7 +58,7 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
     case UnseenNames::workspace:
         return likely;
     case UnseenNames::linker:
-        return e.kind == DefKind::function || e.kind == DefKind::variable ? likely : Reach::maybe;
+        return value(e.kind) ? likely : Reach::maybe;
     case UnseenNames::module:
         return Reach::no;
     case UnseenNames::es_module:

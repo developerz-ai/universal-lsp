@@ -16,11 +16,11 @@ L37 func count
 
 ## facts
 language swift
-def class Log @4:1-6:2 name@4:13-4:16 mods=final sig="final class Log"
+def class Log @4:1-6:2 name@4:13-4:16 mods=final sig="final class Log" doc="// Arrays, dictionaries and strings are values: writing an e..."
   def method Log.append @5:5-5:35 name@5:10-5:16 sig="func append(_ text: String)"
 def class Memo @8:1-13:2 name@8:13-8:17 mods=final sig="final class Memo"
   def method Memo.subscript @9:5-12:6 name@9:5-9:14 sig="subscript(key: String) -> Int {"
-def type Order @15:1-42:2 name@15:8-15:13 sig="struct Order"
+def struct Order @15:1-42:2 name@15:8-15:13 sig="struct Order"
   def field Order.lines @16:5-16:26 name@16:9-16:14 type=Array sig="var lines: [Int] = []"
   def field Order.totals @17:5-17:36 name@17:9-17:15 type=Dictionary sig="var totals: [String: Int] = [:]"
   def field Order.grid @18:5-18:27 name@18:9-18:13 type=Array sig="var grid: [[Int]] = []"
@@ -59,6 +59,8 @@ ref call updateValue @33:21-33:32 in=Order.add recv=totals rtype=Dictionary
 ref read memo @34:14-34:18 in=Order.add recv=self rtype=Order
 ref type Int @37:21-37:24 in=Order.count
 ref read lines @38:25-38:30 in=Order.count recv=self rtype=Order
+ref read append @39:14-39:20 in=Order.count recv=copy
+ref read count @40:21-40:26 in=Order.count recv=copy
 bind text: String in=Log.append
 bind key: String in=Memo.subscript
 bind tags: Set in=Order
@@ -77,5 +79,7 @@ Values.swift:Order.add -writes[resolved]-> Values.swift:Order.lines
 Values.swift:Order.add -writes[resolved]-> Values.swift:Order.tags
 Values.swift:Order.add -writes[resolved]-> Values.swift:Order.totals
 Values.swift:Order.count -reads[resolved]-> Values.swift:Order.lines
+Values.swift:Order.count -reads_candidate[heuristic of 1]-> Values.swift:Log.append
+Values.swift:Order.count -reads_candidate[heuristic of 1]-> Values.swift:Order.count
 Values.swift:Order.log -calls[resolved]-> Values.swift:Log
 Values.swift:Order.memo -calls[resolved]-> Values.swift:Memo

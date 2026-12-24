@@ -1,5 +1,6 @@
 #include "engine/core/mapped_file.hpp"
 
+#include "engine/core/beneath.hpp"
 #include "engine/core/handles.hpp"
 
 #include <cstdint>
@@ -99,6 +100,18 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
     return result;
 }
 
+Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
+                                            const std::filesystem::path& relative,
+                                            std::pmr::memory_resource* small_buffer) {
+    const std::filesystem::path path = root / relative;
+    std::error_code ec;
+    if (!stays_beneath(root, relative) ||
+        std::filesystem::symlink_status(path, ec).type() != std::filesystem::file_type::regular) {
+        return io_failure(path, "open", "it, or a directory on the way, is a link or is gone");
+    }
+    return open(path, small_buffer);
+}
+
 void MappedFile::unmap() noexcept {
     if (mapping_ != nullptr) {
         UnmapViewOfFile(mapping_);
@@ -115,10 +128,26 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
     if (!fd.valid()) {
         return io_failure(path, "open", std::generic_category().message(errno));
     }
+    return read(fd.get(), path, small_buffer);
+}
 
+Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
+                                            const std::filesystem::path& relative,
+                                            std::pmr::memory_resource* small_buffer) {
+    const UniqueFd dir(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    const UniqueFd fd =
+        dir.valid() ? core::open_beneath(dir.get(), relative, O_RDONLY | O_NONBLOCK) : UniqueFd();
+    if (!fd.valid()) {
+        return io_failure(root / relative, "open", std::generic_category().message(errno));
+    }
+    return read(fd.get(), root / relative, small_buffer);
+}
+
+Result<MappedFile> MappedFile::read(int file, const std::filesystem::path& path,
+                                    std::pmr::memory_resource* small_buffer) {
     struct stat info {};
 
-    if (::fstat(fd.get(), &info) != 0) {
+    if (::fstat(file, &info) != 0) {
         return io_failure(path, "stat", std::generic_category().message(errno));
     }
     if (!S_ISREG(info.st_mode)) {
@@ -139,7 +168,7 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
         auto* data = result.allocate_buffer(size);
         std::size_t got = 0;
         while (got < size) {
-            const ssize_t n = ::read(fd.get(), data + got, size - got);
+            const ssize_t n = ::read(file, data + got, size - got);
             if (n < 0 && errno == EINTR) {
                 continue;
             }
@@ -154,8 +183,7 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
         result.buffer_size_ = got;
         return result;
     }
-    void* view =
-        ::mmap(nullptr, static_cast<std::size_t>(bytes), PROT_READ, MAP_PRIVATE, fd.get(), 0);
+    void* view = ::mmap(nullptr, static_cast<std::size_t>(bytes), PROT_READ, MAP_PRIVATE, file, 0);
     if (view == MAP_FAILED) {
         return io_failure(path, "mmap", std::generic_category().message(errno));
     }

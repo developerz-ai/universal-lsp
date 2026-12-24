@@ -1,6 +1,7 @@
 #include "engine/cache/snapshot_export.hpp"
 
 #include "engine/cache/location.hpp"
+#include "engine/core/owned_file.hpp"
 
 #if defined(_WIN32)
 #include "cache/checkpoint_lock_win.hpp"
@@ -46,9 +47,9 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
                                const indexer::FactsLookup& base) {
     std::error_code ec;
     if (fs::exists(to, ec) && !fs::is_empty(to, ec)) {
-        throw core::ConfigError("cache::export_snapshot",
-                                "snapshot directory '" + to.string() + "' is not empty",
-                                "pass a new or empty directory");
+        throw core::FileExists("cache::export_snapshot",
+                               "snapshot directory '" + to.string() + "' is not empty",
+                               "pass a new or empty directory");
     }
     ensure_private_dir(to);
 #if defined(_WIN32)

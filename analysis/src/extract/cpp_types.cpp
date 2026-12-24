@@ -1,5 +1,6 @@
 #include "cpp_types.hpp"
 
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "cpp_declarators.hpp"
@@ -152,18 +153,20 @@ private:
 
 } // namespace
 
-std::string cpp_type_text(Text written) {
+std::string cpp_type_text(Text written, Tags tags) {
     if (written.size() > kMaxText || written.find_first_of("(/#\"'\\{") != Text::npos) {
         return {}; // a function type, a comment, an expression
     }
-    constexpr std::array<Text, 7> dropped{"const", "volatile", "typename", "struct",
-                                          "class", "mutable",  "template"};
+    constexpr std::array<Text, 9> dropped{"const", "volatile", "typename", "struct",  "class",
+                                          "union", "enum",     "mutable",  "template"};
     std::string out;
     for (std::size_t i = 0; i < written.size();) {
         if (ident(written[i])) {
             const auto word =
                 written.substr(i, skip_fwd(written, static_cast<std::uint32_t>(i), ident) - i);
-            if (!one_of(word, dropped)) {
+            if (tags == Tags::apart && (word == "struct" || word == "union" || word == "enum")) {
+                out += kTag;
+            } else if (!one_of(word, dropped)) {
                 out += word;
             }
             i += word.size();
@@ -185,7 +188,7 @@ std::string cpp_receiver(TSNode field_expression, Text source) {
     return Expression(source).object(field_expression, 0);
 }
 
-CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
+CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source, Tags tags) {
     CppDeclared out;
     std::string stars;
     TSNode value{};
@@ -248,10 +251,11 @@ CppDeclared cpp_declared(TSNode type, TSNode declarator, Text source) {
     } else {
         // `struct S s`, and nothing of `struct { } s` or `int`.
         const auto kind = type_of(type);
-        const bool tagged = kind == "struct_specifier" || kind == "class_specifier";
+        const bool tagged =
+            kind == "struct_specifier" || kind == "class_specifier" || kind == "union_specifier";
         if (kind == "type_identifier" || kind == "qualified_identifier" ||
             kind == "template_type" || (tagged && ts_node_is_null(field_of(type, Field::body)))) {
-            auto spelled = cpp_type_text(written);
+            auto spelled = cpp_type_text(written, tags);
             out.type = spelled.empty() ? spelled : value_of(spelled + stars);
         }
     }

@@ -1,8 +1,9 @@
-translation_unit 1:1-164:1
+translation_unit 1:1-179:1
   namespace_definition 10:1-159:2
     bind kLimit @17:22 <- 136:20
     bind counter @18:12 <- 152:9
-    bind t @25:37 <- 26:7
+    template_declaration 24:1-27:3
+      bind t @25:37 <- 26:7
     struct_specifier 29:1-35:2
       function_definition 32:5-32:51
       function_definition 34:5-34:85
@@ -15,13 +16,16 @@ translation_unit 1:1-164:1
         compound_statement 41:58-41:60
       function_definition 43:5-43:32
       function_definition 44:5-44:34
-      bind factor @47:31
+      parameter_list 46:24-46:26
+      parameter_list 47:23-47:38
+        bind factor @47:31
       function_definition 49:5-49:58
         compound_statement 49:41-49:58
       function_definition 51:5-51:42
         compound_statement 51:24-51:42
-      bind a @53:40
-      bind b @53:56
+      parameter_list 53:26-53:58
+        bind a @53:40
+        bind b @53:56
       function_definition 55:5-55:62
         compound_statement 55:36-55:62
       struct_specifier 57:5-59:6
@@ -31,17 +35,25 @@ translation_unit 1:1-164:1
         compound_statement 75:56-75:58
       function_definition 77:5-77:59
         compound_statement 77:34-77:59
-      bind factor @79:23
-    bind N @85:35 <- 98:35
-    class_specifier 86:1-96:2
-      function_definition 88:5-88:61
-        bind item @88:17 <- 88:52
-        compound_statement 88:23-88:61
-    bind N @98:35
-    function_definition 99:1-103:2
-      compound_statement 99:22-103:2
-        bind item @100:7 <- 102:12
-    class_specifier 106:1-106:21
+      parameter_list 79:15-79:30
+        bind factor @79:23
+    template_declaration 85:1-96:3
+      bind N @85:35
+      class_specifier 86:1-96:2
+        function_definition 88:5-88:61
+          bind item @88:17 <- 88:52
+          compound_statement 88:23-88:61
+        template_declaration 90:5-91:23
+          parameter_list 91:14-91:16
+        parameter_list 92:10-92:12
+    template_declaration 98:1-103:2
+      bind N @98:35
+      function_definition 99:1-103:2
+        compound_statement 99:22-103:2
+          bind item @100:7 <- 102:12
+    template_declaration 105:1-106:22
+      class_specifier 106:1-106:21
+    template_declaration 108:1-109:26
     function_definition 113:1-113:29
       compound_statement 113:27-113:29
     function_definition 115:1-117:2
@@ -51,18 +63,20 @@ translation_unit 1:1-164:1
       bind a @119:29 <- 120:12
       bind b @119:45 <- 120:23
       compound_statement 119:48-121:2
-    bind T @123:19
-    function_definition 124:1-131:2
-      bind shapes @124:36 <- 127:30
-      compound_statement 124:44-131:2
-        bind add @125:10 <- 128:15
-        lambda_expression 125:16-125:56
-          bind a @125:26 <- 125:48
-          bind b @125:36 <- 125:52
-          compound_statement 125:39-125:56
-        bind sum @126:12 <- 128:9 128:19 130:12
-        for_range_loop 127:5-129:6
-          compound_statement 127:38-129:6
+    template_declaration 123:1-131:2
+      bind T @123:19
+      function_definition 124:1-131:2
+        bind shapes @124:36 <- 127:30
+        compound_statement 124:44-131:2
+          bind add @125:10 <- 128:15
+          lambda_expression 125:16-125:56
+            bind a @125:26 <- 125:48
+            bind b @125:36 <- 125:52
+            compound_statement 125:39-125:56
+          bind sum @126:12 <- 128:9 128:19 130:12
+          for_range_loop 127:5-129:6
+            bind shape @127:22 <- 128:24
+            compound_statement 127:38-129:6
     namespace_definition 133:1-139:2
       namespace_definition 134:1-138:2
         function_definition 135:1-137:2
@@ -75,9 +89,17 @@ translation_unit 1:1-164:1
       bind side @149:18 <- 150:44
       compound_statement 149:38-157:2
         bind square @150:10 <- 151:52 156:12
-        bind opened @151:14 <- 151:41
-        compound_statement 151:60-153:6
+        if_statement 151:5-153:6
+          bind opened @151:14 <- 151:41
+          compound_statement 151:60-153:6
         bind points @154:18 <- 155:5
   function_definition 161:12-163:2
     bind argc @161:30 <- 162:40
+    bind argv @161:43
     compound_statement 161:49-163:2
+  class_specifier 166:1-174:2
+    parameter_list 168:13-168:15
+  bind main_meter @174:3 <- 177:36
+  bind spare_meter @174:16
+  function_definition 176:1-178:2
+    compound_statement 176:25-178:2

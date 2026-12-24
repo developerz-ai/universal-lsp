@@ -4,6 +4,7 @@
 #include "engine/core/hash.hpp"
 #include "file_record.hpp"
 #include "file_set.hpp"
+#include "outcome.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -14,14 +15,8 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-using extract::DefKind;
 using extract::FileFacts;
 using extract::Span;
-
-bool scope_kind(DefKind kind) {
-    return kind == DefKind::module || kind == DefKind::class_ || kind == DefKind::interface ||
-           kind == DefKind::type;
-}
 
 /// The qualified name of the innermost namespace or class around each of `at`
 /// (ascending offsets).
@@ -36,7 +31,7 @@ std::vector<Sid> owners(StringPool& strings, const FileFacts& facts, const std::
     for (const auto& item : at) {
         const std::uint32_t begin = offset(item);
         while (next < defs.size() && defs.range[next].bytes.begin < begin) {
-            if (scope_kind(defs.kind[next])) {
+            if (extract::owns_members(defs.kind[next])) {
                 open.push_back(next);
             }
             ++next;
@@ -76,7 +71,7 @@ bool member_specialization(const FileFacts& facts, std::uint32_t def) {
 template <class Fn>
 void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& fn) {
     const auto& facts = record.surface();
-    if (facts.language != "cpp") {
+    if (!c_family(facts.language)) {
         return;
     }
     const auto& own = *record.cpp_owners;
@@ -104,7 +99,7 @@ void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& 
     const auto& defs = facts.defs;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         const auto whole = facts.str(defs.qualified_name[d]);
-        if ((defs.kind[d] == DefKind::class_ && whole.ends_with('>')) ||
+        if ((extract::names_type(defs.kind[d]) && whole.ends_with('>')) ||
             member_specialization(facts, d)) {
             const auto plain = cpp_untemplated(whole);
             fn(strings.intern(cpp_last(plain)),
@@ -122,12 +117,38 @@ std::string_view cpp_last(std::string_view path) {
 
 CppOwners cpp_owners(StringPool& strings, const FileFacts& facts) {
     const auto begin = [](Span at) { return at.begin; };
-    return {
+    CppOwners out{
         .directives = owners(strings, facts, facts.namespace_directives.statement, begin),
         .aliases = owners(strings, facts, facts.namespace_aliases.statement, begin),
         .usings = owners(strings, facts, facts.cpp->usings.statement, begin),
         .hidden = owners(strings, facts, facts.cpp->hidden.at, [](std::uint32_t at) { return at; }),
+        .around = {},
+        .chain = {},
+        .included_if = {},
     };
+    // Branches of one `#if` touch: `#else` ends the one before it, and `#endif` is in none.
+    const auto& branches = facts.cpp->conditionals;
+    std::vector<std::uint32_t> open;
+    for (std::uint32_t row = 0; row < branches.size(); ++row) {
+        auto first = row;
+        for (; !open.empty() && branches[open.back()].end <= branches[row].begin; open.pop_back()) {
+            first = branches[open.back()].end == branches[row].begin ? out.chain[open.back()] : row;
+        }
+        out.around.push_back(open.empty() ? extract::kNone : open.back());
+        out.chain.push_back(first);
+        open.push_back(row);
+    }
+    // Both tables are in document order: a branch from before the line on holds it when the
+    // one that reaches farthest does.
+    std::uint32_t next = 0;
+    std::uint32_t farthest = 0;
+    for (const auto& range : facts.imports.range) {
+        for (; next < branches.size() && branches[next].begin <= range.bytes.begin; ++next) {
+            farthest = std::max(farthest, branches[next].end);
+        }
+        out.included_if.push_back(range.bytes.end <= farthest);
+    }
+    return out;
 }
 
 namespace {
@@ -218,19 +239,62 @@ std::vector<Sid> hidden_types(StringPool& strings, const FileFacts& facts) {
     return out;
 }
 
+/// For each row of CppFacts::macro, how many includes and directives nobody can read are
+/// above it: one of them may define the name too, or end what is said here.
+std::vector<std::uint32_t> includes_above(const extract::FileFacts& facts) {
+    const auto& cpp = *facts.cpp;
+    std::vector<std::uint32_t> others;
+    for (std::uint32_t row = 0; row < cpp.macro.size(); ++row) {
+        if (cpp.macro_form[row] == extract::MacroForm::unread) {
+            others.push_back(cpp.macro_at[row]);
+        }
+    }
+    for (const auto& at : facts.imports.range) {
+        others.push_back(at.bytes.begin);
+    }
+    std::ranges::sort(others);
+    std::vector<std::uint32_t> out;
+    out.reserve(cpp.macro.size());
+    for (const auto at : cpp.macro_at) {
+        out.push_back(
+            static_cast<std::uint32_t>(std::ranges::lower_bound(others, at) - others.begin()));
+    }
+    return out;
+}
+
+/// What line `row` of CppFacts::macro does to its name and to what it is given.
+std::string does(const extract::FileFacts& facts, std::uint32_t row) {
+    const auto& cpp = *facts.cpp;
+    auto out = ':' + std::to_string(static_cast<unsigned>(cpp.macro_form[row])) + ':' +
+               std::to_string(cpp.macro_makes[row]);
+    const auto rows = std::ranges::equal_range(cpp.handed.macro, row);
+    for (auto at = rows.begin(); at != rows.end(); ++at) {
+        const auto i = static_cast<std::size_t>(at - cpp.handed.macro.begin());
+        out += ' ' + std::to_string(cpp.handed.argument[i]) + ' ' +
+               std::string(facts.str(cpp.handed.to[i])) + ' ' + std::to_string(cpp.handed.index[i]);
+    }
+    return out;
+}
+
 } // namespace
 
 std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& record) {
     std::vector<CppNameEntry> out;
     const auto& facts = record.surface();
-    if (facts.language != "cpp") {
+    if (!c_family(facts.language)) {
         return out;
     }
     const auto types = hidden_types(strings, facts);
+    const auto above = includes_above(facts);
+    FlatMap<Sid, unsigned> lines; // of each macro so far: their order decides what it is
     each_name(strings, 0, record, [&](Sid name, CppName entry) {
         if (entry.kind == CppName::Kind::hidden || entry.kind == CppName::Kind::macro ||
             entry.kind == CppName::Kind::specialization) {
-            const auto type = entry.kind == CppName::Kind::hidden ? types[entry.row] : Sid{};
+            auto type = entry.kind == CppName::Kind::hidden ? types[entry.row] : Sid{};
+            if (entry.kind == CppName::Kind::macro) {
+                type = strings.intern(std::to_string(lines[name]++) + '/' +
+                                      std::to_string(above[entry.row]) + does(facts, entry.row));
+            }
             entry.row = 0; // the others are in include_signature(), order and all
             out.emplace_back(name, entry, type);
         }
@@ -280,6 +344,15 @@ std::uint64_t include_signature(const StringPool& strings, const FileRecord& rec
     for (std::size_t i = 0; i < usings.size(); ++i) {
         add(usings.statement[i].begin, true, usings.enumerators[i] != 0 ? "enum" : "using",
             facts.str(usings.path[i]), kind(usings.scope_kind[i]), strings.str(owners.usings[i]));
+    }
+    // Where these come among the includes and the `#if`s decides what a name is after them;
+    // for a `#define`, cpp_name_set() says it.
+    const auto& cpp = *facts.cpp;
+    for (std::size_t i = 0; i < cpp.macro.size(); ++i) {
+        if (cpp.macro_form[i] == extract::MacroForm::undefined ||
+            cpp.macro_form[i] == extract::MacroForm::unread) {
+            add(cpp.macro_at[i], false, "#undef", facts.str(cpp.macro[i]));
+        }
     }
     // Position decides nothing for these two: what they hold does.
     for (const auto row : facts.cpp->inline_namespaces) {

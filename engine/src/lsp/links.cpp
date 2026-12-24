@@ -1,6 +1,7 @@
 // L5: documentLink (each import whose target file the index resolved) and
 // codeLens (how many places reference each definition — the same reference
 // sites `references` and `rename` use).
+#include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
@@ -79,8 +80,7 @@ rpc::MutVal links(Service& service, rpc::RequestContext& context, const ViewPtr&
 }
 
 bool lensed(DefKind kind) noexcept {
-    return kind == DefKind::function || kind == DefKind::method || kind == DefKind::class_ ||
-           kind == DefKind::interface || kind == DefKind::type;
+    return analysis::extract::callable(kind) || analysis::extract::names_type(kind);
 }
 
 rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
@@ -97,8 +97,10 @@ rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr
         if (!lensed(facts.defs.kind[d]) || row == kNoRow) {
             continue;
         }
-        const std::size_t count =
-            indexer::reference_sites(*ctx.snap, ctx.snap->row_node(row)).size();
+        const auto node = ctx.snap->row_node(row);
+        const std::size_t count = indexer::reference_sites(*ctx.snap, node).size() +
+                                  indexer::construction_sites(*ctx.snap, node).size() +
+                                  indexer::alias_sites(*ctx.snap, node).size();
         const auto name = facts.defs.name_range[d].bytes;
         rpc::MutVal command = out.object();
         out.set(command, "title",

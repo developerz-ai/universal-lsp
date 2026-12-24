@@ -31,6 +31,9 @@ Range section_range(TSNode node);
 HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
                                const ExtractionRules& rules);
 
+/// Refs::mixin of the base `name` of a Ruby class. `extended`: of its singleton class.
+std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended);
+
 /// `"x"`, `'x'`, `` `x` ``, `<x>`, `"""x"""` -> `x`; anything else unchanged.
 std::string_view unquote(std::string_view text);
 

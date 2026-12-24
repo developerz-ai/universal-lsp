@@ -29,6 +29,8 @@ struct OfficialRow {
     std::span<const std::string_view> file_names;
     std::span<const std::string_view> interpreters;
     std::span<const std::string_view> aliases;
+    /// Its `receivers.constructors`.
+    std::span<const std::string_view> constructors;
     /// Query files, relative to the plugin dir; empty: the plugin has none.
     std::string_view tags;
     std::string_view facts;

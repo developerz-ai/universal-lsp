@@ -43,8 +43,8 @@ TEST(RouteReads, AResourcesActionsAreTheConventionsGuess) {
                       {"routes/web.php", "<?php\nuse App\\U;\n"
                                          "Route::resource('users', U::class)->only(['index']);\n"
                                          "Route::get('/all', [U::class, 'index']);\n"}}),
-              "GET /all -> app/U.php:App::U::index\n"
-              "GET /users ~ app/U.php:App::U::index\n");
+              "GET /all -> app/U.php:App\\U::index\n"
+              "GET /users ~ app/U.php:App\\U::index\n");
 }
 
 TEST(RouteReads, ARustRouteHasACellInEveryColumnItsLanguageFills) {

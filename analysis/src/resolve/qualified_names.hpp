@@ -20,6 +20,8 @@ struct NameEntry {
     bool global = false;
     /// Internal linkage (Visibility::file): no other file's lookup lands on it.
     bool file_local = false;
+    /// Its file has code snippets: what language it is of, that file says (language_at).
+    bool among_snippets = false;
     Sid family = 0;
 };
 
@@ -58,6 +60,12 @@ struct Extensions {
     std::vector<SymRef> any;
 };
 
+/// A Ruby reference that includes or inherits a module or class.
+struct Inclusion {
+    FileId file = 0;
+    BaseRow base{};
+};
+
 class QualifiedNames {
 public:
     /// `strings` interns the receiver names of extensions.
@@ -72,9 +80,8 @@ public:
     std::span<const SymRef> global_constants(Sid family, Sid name) const;
     /// The extensions called `name`, or null.
     const Extensions* extensions(Sid name) const;
-    /// The Ruby references (`SymRef::def` is a reference row) that include or
-    /// inherit something called `name`.
-    std::span<const SymRef> included(Sid name) const;
+    /// Those of something called `name`.
+    std::span<const Inclusion> included(Sid name) const;
     /// `qname` names a namespace and no class.
     bool is_namespace(Sid qname) const;
     /// The files of `family` with a project-wide import of `spec` (C# `global using`),
@@ -87,7 +94,7 @@ private:
     FlatMap<Sid, std::vector<FileId>> packages_;
     FlatMap<std::uint64_t, std::vector<SymRef>> constants_; // family << 32 | name
     FlatMap<Sid, Extensions> extensions_;
-    FlatMap<Sid, std::vector<SymRef>> included_;
+    FlatMap<Sid, std::vector<Inclusion>> included_;
     FlatMap<std::uint64_t, std::vector<FileId>> project_usings_; // family << 32 | spec
 };
 

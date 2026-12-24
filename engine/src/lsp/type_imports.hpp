@@ -11,7 +11,6 @@ struct TypeImport {
 };
 
 bool jvm(std::string_view language);
-bool type_kind(analysis::graph::NodeKind kind) noexcept;
 
 ViewPtr source_view(Service& service, const Context& ctx, std::string_view path);
 TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spec,

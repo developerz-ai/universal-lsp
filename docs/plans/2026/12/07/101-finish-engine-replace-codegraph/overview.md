@@ -90,7 +90,7 @@ freely.
 ## Done when
 
 - Every slice is `complete` in [status.yml](status.yml) with PR evidence.
-- `bin/check` is green; 7 consecutive green nightlies (fuzz, corpus, SCIP accuracy, soak, sandbox).
+- `bin/check` is green, and so is `bin/check --deep` before each release (fuzz, corpus, SCIP accuracy, soak, sandbox).
 - The 23 targets are met and published in `docs/engine/performance.md` with baselines.
 - Evals: ulsp ≥ codegraph on answer quality and ≤ on tokens/task, against a grep baseline.
 - v1.0.0 is released (5 platform targets, signed, SBOM, GHCR multi-arch); dz has fully cut over.

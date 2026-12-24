@@ -59,6 +59,12 @@ TEST(EngineMarker, RoundTripsAndIgnoresItself) {
     EXPECT_FALSE(cache::read_marker(dir.path()).marker.has_value());
 }
 
+TEST(EngineMarker, SaysWhenItSpeaksOfAnotherVersionsCache) {
+    const cache::Marker m{cache::marker_format, "0.7.0", "/c/old", 9, true};
+    EXPECT_EQ(cache::other_writer(m, "/c/old"), "");
+    EXPECT_EQ(cache::other_writer(m, "/c/new"), ", written by ulsp 0.7.0 for the cache /c/old");
+}
+
 TEST(EngineMarker, RefusesALinkedMarkerDirectory) {
     const TempDir checkout;
     const TempDir unrelated;

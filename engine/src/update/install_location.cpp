@@ -23,6 +23,15 @@ core::IoError no_self(const std::string& problem) {
                          "run ulsp from a regular file on disk (not a deleted or memory file)");
 }
 
+/// The names release.yml's linux-packages job gives them (scripts/release-parity.test.ts).
+std::string system_package_command(const std::string& version, bool arm64) {
+    const std::string base = std::string(kReleasesPage) + "/download/v" + version + "/";
+    const std::string deb = "ulsp_" + version + (arm64 ? "_arm64" : "_amd64") + ".deb";
+    const std::string rpm = "ulsp-" + version + "-1." + (arm64 ? "aarch64" : "x86_64") + ".rpm";
+    return "curl -fLO " + base + deb + " && sudo apt install ./" + deb +
+           " (Debian, Ubuntu), or sudo dnf install " + base + rpm + " (Fedora, RHEL)";
+}
+
 } // namespace
 
 core::Result<std::filesystem::path> current_executable() {
@@ -102,22 +111,43 @@ Manager detect_manager(const std::filesystem::path& executable) {
     return Manager::none;
 }
 
-std::string_view manager_update_command(Manager manager) noexcept {
+bool updates_from_a_file(Manager manager) noexcept {
+    return manager == Manager::winget || manager == Manager::system_package;
+}
+
+std::string manager_update_command(Manager manager) {
     switch (manager) {
     case Manager::none:
         return "ulsp update";
     case Manager::npm:
-        return "npm install -g @developerz.ai/ulsp@latest (or use npx -y @developerz.ai/ulsp)";
+        return "npm install -g @developerz.ai/ulsp@latest";
     case Manager::homebrew:
         return "brew upgrade ulsp";
     case Manager::scoop:
         return "scoop update ulsp";
     case Manager::winget:
-        return "winget upgrade DeveloperzAI.ulsp";
     case Manager::system_package:
-        return "your distribution's package manager (apt upgrade ulsp / dnf upgrade ulsp)";
+        return ""; // updates_from_a_file
     }
-    return "ulsp update";
+    return "";
+}
+
+std::string manager_update_advice(Manager manager, const Version& release,
+                                  std::string_view target) {
+    switch (manager) {
+    case Manager::npm:
+        return manager_update_command(manager) + " (or use npx -y @developerz.ai/ulsp)";
+    case Manager::winget:
+        return "winget upgrade --manifest <a directory with the three DeveloperzAI.ulsp*.yaml of " +
+               std::string(kReleasesPage) + "/tag/v" + release.to_string() + ">";
+    case Manager::system_package:
+        return system_package_command(release.to_string(), target.ends_with("-arm64"));
+    case Manager::none:
+    case Manager::homebrew:
+    case Manager::scoop:
+        break;
+    }
+    return manager_update_command(manager);
 }
 
 std::string_view to_string(Manager manager) noexcept {

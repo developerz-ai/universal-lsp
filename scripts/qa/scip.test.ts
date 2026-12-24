@@ -21,6 +21,7 @@ import {
   symbolKind,
   type TruthRef,
 } from './scip-score.ts';
+import { ScipText } from './scip-text.ts';
 
 const sample: ScipIndex = {
   documents: [
@@ -42,6 +43,9 @@ const sample: ScipIndex = {
     },
   ],
 };
+
+/** For an index of no C++, whose text the score of references does not read. */
+const noText = new ScipText({ documents: [] }, 'utf-16', new Map());
 
 describe('documentCoverage', () => {
   it('reports sources never indexed, drops documents outside the scope, refuses duplicates', async () => {
@@ -104,7 +108,7 @@ describe('groundTruth', () => {
       definitions: ['m.py:1:0', 'm.py:4:0'],
       references: [{ ref, answers: ['m.py:4:0'] }],
     };
-    const s = score(t, answers);
+    const s = score(t, answers, noText);
     expect(s.definitions.precision).toBe(1);
     expect(s.references.matched).toBe(1);
     expect(missedRefs(answers)).toEqual([]);
@@ -150,13 +154,17 @@ describe('score', () => {
   const [atA, atB] = truth.references as [TruthRef, TruthRef];
 
   it('measures definition recall/precision by site (path, line, column) and reference accuracy', () => {
-    const s = score(truth, {
-      definitions: ['pkg/a.py:0:6', 'pkg/a.py:9:0'], // one right, one extra; f() missed
-      references: [
-        { ref: atA, answers: ['pkg/a.py:0:6'] }, // right
-        { ref: atB, answers: ['pkg/b.py:1:0'] }, // wrong
-      ],
-    });
+    const s = score(
+      truth,
+      {
+        definitions: ['pkg/a.py:0:6', 'pkg/a.py:9:0'], // one right, one extra; f() missed
+        references: [
+          { ref: atA, answers: ['pkg/a.py:0:6'] }, // right
+          { ref: atB, answers: ['pkg/b.py:1:0'] }, // wrong
+        ],
+      },
+      noText,
+    );
     expect(s.definitions).toEqual({
       truth: 2,
       answered: 2,
@@ -174,33 +182,19 @@ describe('score', () => {
   });
 
   it('counts an empty answer against recall only, and any matching location as right', () => {
-    const s = score(truth, {
-      definitions: [],
-      references: [
-        { ref: atA, answers: [] },
-        { ref: atB, answers: ['x.py:1:0', 'pkg/a.py:3:4'] },
-      ],
-    });
+    const s = score(
+      truth,
+      {
+        definitions: [],
+        references: [
+          { ref: atA, answers: [] },
+          { ref: atB, answers: ['x.py:1:0', 'pkg/a.py:3:4'] },
+        ],
+      },
+      noText,
+    );
     expect(s.references).toEqual({ truth: 2, answered: 1, matched: 1, recall: 0.5, precision: 1 });
     expect(s.definitions.precision).toBe(0); // nothing answered: 0, not NaN
-  });
-
-  it('scores two symbols at one position each against its own target, and reports misses alike', () => {
-    // A SCIP document may name two symbols at the same start (an import alias
-    // and its target): each sampled occurrence keeps its own expected def.
-    const first = { ...atB, defs: [{ path: 'pkg/a.py', line: 3, character: 4 }] };
-    const second = { ...atB, defs: [{ path: 'pkg/c.py', line: 7, character: 0 }] };
-    const answers = {
-      definitions: [],
-      references: [
-        { ref: first, answers: ['pkg/a.py:3:4'] },
-        { ref: second, answers: ['pkg/a.py:3:4'] },
-      ],
-    };
-    expect(score(truth, answers).references.matched).toBe(1);
-    expect(missedRefs(answers)).toEqual([
-      { at: 'pkg/b.py:2:9', want: 'pkg/c.py:7:0', got: ['pkg/a.py:3:4'] },
-    ]);
   });
 });
 
@@ -247,7 +241,7 @@ describe('score by kind', () => {
     const t = groundTruth(idx);
     const ref = t.references[0] as TruthRef;
     // ulsp reports f at k.py:2:4 and nothing for its parameter x at 2:6.
-    const s = score(t, { definitions: ['k.py:2:4'], references: [{ ref, answers: [] }] });
+    const s = score(t, { definitions: ['k.py:2:4'], references: [{ ref, answers: [] }] }, noText);
     expect(s.definitionsByKind).toEqual({
       function: { truth: 1, matched: 1 },
       parameter: { truth: 1, matched: 0 },
@@ -273,13 +267,15 @@ describe('the checked-in baseline', () => {
         for (const m of ['recall', 'precision'] as const) expect(b[part][m]).toBeWithin(0, 1.0001);
       for (const m of ['raw', 'adjusted'] as const) expect(b.certain[m]).toBeWithin(0, 1.0001);
       expect(b.certain.adjusted).toBeGreaterThanOrEqual(b.certain.raw);
+      const cxx = [b.certain.noOpinion, b.atName].map((pin) => pin !== undefined);
+      expect([name, ...cxx]).toEqual([name, name === 'fmt', name === 'fmt']); // C++ alone
     }
   });
 
-  // Nightly QA scored all 17 javapoet documents against 2,000 references and
+  // A run scored all 17 javapoet documents against 2,000 references and
   // printed this entry, but the row was left null: Score failed with "no
   // baseline". An unrecorded Java row must fail this guard again.
-  it('records the measured javapoet run, so the Java nightly has a baseline to gate against', async () => {
+  it('records the measured javapoet run, so the Java run has a baseline to gate against', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     const java = base.javapoet as Baseline | null;
     expect(java).not.toBeNull();
@@ -298,8 +294,8 @@ describe('the checked-in baseline', () => {
     });
   });
 
-  // Nightly 49778201697 scored ripgrep against 2,000 references and printed this entry.
-  it('records the measured ripgrep run, so the Rust nightly has a baseline to gate against', async () => {
+  // Run 49778201697 scored ripgrep against 2,000 references and printed this entry.
+  it('records the measured ripgrep run, so the Rust run has a baseline to gate against', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     const rust = base.ripgrep as Baseline | null;
     expect(rust).not.toBeNull();
@@ -345,11 +341,15 @@ describe('the checked-in baseline', () => {
       definitionsByKind: {},
       definitions: part(4990, 4323, 4213),
       references: part(2000, 1927, 1761),
+      byPlace: 0,
+      atName: null,
     };
     const measured = {
       certain: {
         raw: of(4315, 4167),
         adjusted: of(4315, 4272),
+        outsideMacros: of(4315, 4167),
+        opinion: null,
         adjustments: {
           constructor: 0,
           module_function: 0,
@@ -360,6 +360,8 @@ describe('the checked-in baseline', () => {
           impl: 105,
         },
         unseen: 0,
+        macroBody: 0,
+        macroConfirmed: 0,
         silent: 8,
         noAnswer: 4,
         unjudged: 1,

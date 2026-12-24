@@ -51,6 +51,7 @@ std::string reference(std::string text) {
         text.replace(at, 2, ".");
     }
     std::replace(text.begin(), text.end(), '#', '.');
+    std::replace(text.begin(), text.end(), '\\', '.');
     return text;
 }
 
@@ -122,6 +123,15 @@ TEST_F(DocMentionScan, AnAnswerReadsNoMarkdownFromDisk) {
     EXPECT_EQ(lines(indexer::doc_mentions(snap, rows("parseConfig"), 5).rows.at(0)),
               std::vector<std::string>{"docs/guide.md:3@# Guide"});
     EXPECT_EQ(indexer::doc_drift(snap).found.size(), 1U);
+}
+
+TEST_F(DocMentionScan, APhpNameIsWrittenWithItsNamespace) {
+    spit(repo() / "User.php", "<?php\nnamespace App\\Models;\n"
+                              "class User { function vanish() {} }\n");
+    spit(repo() / "docs/php.md", "# PHP\n\nCall `App\\Models\\User::vanish()`.\n");
+    const auto& snap = index();
+    EXPECT_EQ(lines(indexer::doc_mentions(snap, rows("vanish"), 5).rows.at(0)),
+              std::vector<std::string>{"docs/php.md:3@# PHP"});
 }
 
 // The first save parses the file whole, the later ones against its kept tree.

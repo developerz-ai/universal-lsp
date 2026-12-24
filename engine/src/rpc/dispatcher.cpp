@@ -43,6 +43,14 @@ void worker_job(Body&& body) noexcept {
     }
 }
 
+void deliver(const Reply& reply, std::optional<std::string> response) {
+    if (response) {
+        reply.send(std::move(*response));
+    } else {
+        reply.skip();
+    }
+}
+
 } // namespace
 
 Dispatcher::Dispatcher(Protocol protocol, core::InteractivePool& pool, Sink sink, core::Logger& log)
@@ -201,12 +209,12 @@ void Dispatcher::handle(const std::shared_ptr<const JsonDoc>& doc, const JsonVal
 void Dispatcher::dispatch_request(const std::shared_ptr<const JsonDoc>& doc, const Method& method,
                                   RequestId id, const JsonValue& params, const Reply& reply) {
     if (method.options.exec == Exec::io_thread) {
-        run_request(method, id, params, std::stop_token{}, reply);
+        deliver(reply, run_request(method, id, params, std::stop_token{}));
         return;
     }
-    Route where;
+    Job job;
     try {
-        where = route(method, params);
+        job = routed(method, params);
     } catch (const core::ProtocolError& e) {
         reject(reply, id, ErrorCode::invalid_params, e.what());
         return;
@@ -219,19 +227,20 @@ void Dispatcher::dispatch_request(const std::shared_ptr<const JsonDoc>& doc, con
                                       "request id " + to_string(id) + " is already in flight"));
             return;
         }
-        ++pending_;
     }
-    pool_.submit(where.queue, where.serial,
-                 [this, doc, &method, id = std::move(id), params, stop,
-                  reply](const std::stop_token& pool_stop) mutable {
-                     worker_job([&] {
-                         // Pool shutdown stops the request too; the client's cancel arrives on
-                         // `stop`.
-                         const std::stop_callback link(pool_stop, [&stop] { stop.request_stop(); });
-                         run_request(method, id, params, stop.get_token(), reply);
-                         finish_job(id);
-                     });
-                 });
+    job.run = [this, doc, &method, id = std::move(id), params, stop,
+               reply](const std::stop_token& pool_stop) mutable {
+        // Pool shutdown stops the request too; the client's cancel arrives on `stop`.
+        const std::stop_callback link(pool_stop, [&stop] { stop.request_stop(); });
+        auto response = run_request(method, id, params, stop.get_token());
+        {
+            // Before the client has the answer: it may use the id again at once.
+            const std::scoped_lock lock(mutex_);
+            in_flight_.erase(id);
+        }
+        deliver(reply, std::move(response));
+    };
+    submit(std::move(job));
 }
 
 void Dispatcher::dispatch_notification(const std::shared_ptr<const JsonDoc>& doc,
@@ -241,32 +250,81 @@ void Dispatcher::dispatch_notification(const std::shared_ptr<const JsonDoc>& doc
         run_notification(name, method, params);
         return;
     }
-    Route where;
+    Job job;
     try {
-        where = route(method, params);
+        job = routed(method, params);
     } catch (const core::ProtocolError& e) {
         log_.log(core::LogLevel::error, e.what());
         return;
     }
+    job.run = [this, doc, name, &method, params](const std::stop_token& /*stop*/) {
+        run_notification(name, method, params);
+    };
+    submit(std::move(job));
+}
+
+void Dispatcher::run_ahead(std::string_view name, std::function<void()> work) {
+    Job job;
+    if (queue_key_) {
+        job.queue = queue_key_(name, JsonValue{});
+    }
+    job.ticket.ahead = true;
+    job.run = [this, name, work = std::move(work)](const std::stop_token& /*stop*/) {
+        const crash::Doing doing(&crash::Activity::request, name);
+        try {
+            work();
+        } catch (const std::exception& e) {
+            log_.log(core::LogLevel::error, std::string(name) + ": " + e.what(), {},
+                     core::where_made(e));
+        }
+    };
+    submit(std::move(job));
+}
+
+void Dispatcher::submit(Job job) {
     {
         const std::scoped_lock lock(mutex_);
         ++pending_;
+        order_.add(std::move(job));
     }
-    pool_.submit(where.queue, where.serial,
-                 [this, doc, name, &method, params](const std::stop_token& /*stop*/) {
-                     worker_job([&] {
-                         run_notification(name, method, params);
-                         finish_job(std::nullopt);
-                     });
-                 });
+    start_ready();
 }
 
-void Dispatcher::run_request(const Method& method, const RequestId& id, const JsonValue& params,
-                             const std::stop_token& stop, const Reply& reply) noexcept {
+void Dispatcher::start_ready() {
+    std::unique_lock lock(mutex_);
+    if (starting_) {
+        return;
+    }
+    starting_ = true;
+    while (auto job = order_.next()) {
+        lock.unlock();
+        pool_.submit(
+            job->queue, job->serial,
+            [this, run = std::move(job->run), ticket = job->ticket](const std::stop_token& stop) {
+                worker_job([&] {
+                    run(stop);
+                    finish_job(ticket);
+                });
+            });
+        lock.lock();
+    }
+    starting_ = false;
+}
+
+std::optional<std::string> Dispatcher::run_request(const Method& method, const RequestId& id,
+                                                   const JsonValue& params,
+                                                   const std::stop_token& stop) noexcept {
     const crash::Doing doing(&crash::Activity::request, method.name);
     RequestContext context(protocol(), id, params, stop, sink_);
     std::string response;
     bool cancelled = false;
+    const auto failed = [&](const std::exception& e) {
+        log_.log(core::LogLevel::error, e.what(), to_string(id), core::where_made(e));
+        const std::string_view bug = core::how_to_report(e);
+        response =
+            error_response(id, ErrorCode::internal_error,
+                           std::string(e.what()).append(bug.empty() ? "" : "\n").append(bug));
+    };
     try {
         context.throw_if_cancelled(); // cancelled while queued: the handler never starts
         MutVal result = method.request(context);
@@ -282,23 +340,24 @@ void Dispatcher::run_request(const Method& method, const RequestId& id, const Js
         response = error_response(id, e.rpc_code(), e.what());
     } catch (const core::ProtocolError& e) {
         response = error_response(id, ErrorCode::invalid_params, e.what());
+    } catch (const core::BudgetExceeded& e) {
+        if (stop.stop_requested()) {
+            cancelled = true; // that is what cut the work short
+        } else {
+            failed(e);
+        }
     } catch (const std::exception& e) {
-        log_.log(core::LogLevel::error, e.what(), to_string(id), core::where_made(e));
-        const std::string_view bug = core::how_to_report(e);
-        response =
-            error_response(id, ErrorCode::internal_error,
-                           std::string(e.what()).append(bug.empty() ? "" : "\n").append(bug));
+        failed(e);
     }
     context.finish_progress();
-    if (cancelled) {
-        if (protocol() == Protocol::mcp) {
-            reply.skip(); // MCP: a cancelled request gets no response
-            return;
-        }
-        response = error_response(id, ErrorCode::request_cancelled,
-                                  "request " + to_string(id) + " was cancelled");
+    if (!cancelled) {
+        return response;
     }
-    reply.send(std::move(response));
+    if (protocol() == Protocol::mcp) {
+        return std::nullopt; // MCP: a cancelled request gets no response
+    }
+    return error_response(id, ErrorCode::request_cancelled,
+                          "request " + to_string(id) + " was cancelled");
 }
 
 void Dispatcher::run_notification(std::string_view name, const Method& method,
@@ -313,15 +372,16 @@ void Dispatcher::run_notification(std::string_view name, const Method& method,
     }
 }
 
-Dispatcher::Route Dispatcher::route(const Method& method, const JsonValue& params) const {
-    Route where;
+Dispatcher::Job Dispatcher::routed(const Method& method, const JsonValue& params) const {
+    Job job;
     if (queue_key_) {
-        where.queue = queue_key_(method.name, params);
+        job.queue = queue_key_(method.name, params);
     }
     if (method.options.serial) {
-        where.serial = method.options.serial(params);
+        job.serial = method.options.serial(params);
     }
-    return where;
+    job.ticket.shared = method.options.shared;
+    return job;
 }
 
 void Dispatcher::set_queue_key(QueueKey key) {
@@ -349,11 +409,12 @@ void Dispatcher::cancel_all() {
     }
 }
 
-void Dispatcher::finish_job(const std::optional<RequestId>& id) {
+void Dispatcher::finish_job(const detail::MessageOrder::Ticket& ticket) {
     std::unique_lock lock(mutex_);
-    if (id) {
-        in_flight_.erase(*id);
-    }
+    order_.done(ticket);
+    lock.unlock();
+    start_ready(); // this job still counts, so the dispatcher outlives the call
+    lock.lock();
     // The job counts until the callback has returned: the destructor waits for the
     // count, and what the callback uses may be destroyed right after the dispatcher.
     while (pending_ == 1 && on_idle_) {

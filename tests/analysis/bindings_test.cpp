@@ -261,6 +261,51 @@ TEST(Receivers, ACommentEndingInAWordAndADotIsNoReceiver) {
               "store");
 }
 
+// `// Asks it.` above `store.audit(1)`: the full stop is the comment's, and the receiver
+// is read as it is below any other line, in every language.
+TEST(Receivers, ACommentAboveHidesNoReceiver) {
+    struct Case {
+        std::string_view language;
+        std::string_view head;
+        std::string_view comment; // what one starts with
+        std::string_view call;
+        std::string_view tail;
+        std::string_view receiver = "store";
+    };
+
+    const std::vector<Case> cases{
+        {"javascript", "function f() {\n", "//", "store.audit(1);", "}\n"},
+        {"typescript", "function f() {\n", "//", "store.audit(1);", "}\n"},
+        {"tsx", "function f() {\n", "//", "store.audit(1);", "}\n"},
+        {"python", "def f():\n", "    #", "    store.audit(1)", ""},
+        {"go", "package p\nfunc f() {\n", "//", "store.audit(1)", "}\n"},
+        {"rust", "fn f() {\n", "//", "store.audit(1);", "}\n"},
+        {"rust", "fn f() {\n", "//", "Store::audit(1);", "}\n", "Store"},
+        {"rust", "fn f() {\n", "///", "store.audit(1);", "}\n"},
+        {"rust", "fn f() {\n", "//", "::store::audit(1);", "}\n", "::store"},
+        {"java", "class A { void f() {\n", "//", "store.audit(1);", "} }\n"},
+        {"kotlin", "fun f() {\n", "//", "store.audit(1)", "}\n"},
+        {"swift", "func f() {\n", "//", "store.audit(1)", "}\n"},
+        {"csharp", "class A { void F() {\n", "//", "store.audit(1);", "} }\n"},
+        {"cpp", "void f() {\n", "//", "store.audit(1);", "}\n"},
+        {"cpp", "void f() {\n", "//", "store->audit(1);", "}\n"},
+        {"cpp", "void f() {\n", "//", "Store::audit(1);", "}\n", "Store"},
+        {"c", "void f(void) {\n", "//", "store->audit(1);", "}\n"},
+        {"ruby", "def f\n", "#", "store.audit(1)", "end\n"},
+        {"php", "<?php function f() {\n", "//", "$store->audit(1);", "}\n", "$store"},
+        {"lua", "function f()\n", "--", "store:audit(1)", "end\n"},
+        {"elixir", "def f do\n", "#", "Store.audit(1)", "end\n", "Store"},
+    };
+    for (const auto& c : cases) {
+        for (const std::string_view text : {" Asks it", " Asks it.", " Asks: this.\n"}) {
+            const auto source = std::string(c.head) + std::string(c.comment) + std::string(text) +
+                                "\n" + std::string(c.call) + "\n" + std::string(c.tail);
+            SCOPED_TRACE(std::string(c.language) + ":\n" + source);
+            EXPECT_EQ(receiver_of(c.language, source, "audit"), c.receiver);
+        }
+    }
+}
+
 TEST(Receivers, PhpNullsafeAccessIsAnAccess) {
     EXPECT_EQ(receiver_of("php", "<?php\n$repo?->find(1);\n", "find"), "$repo");
     EXPECT_EQ(receiver_of("php", "<?php\n$this?->repo?->find(1);\n", "find"), "repo");
@@ -290,7 +335,7 @@ TEST(HeadModifiers, KeywordsInsideABodyDoNotModifyTheDeclaration) {
                                 "static const int limit = 3;\n");
     const auto config = find_def(f, "config");
     ASSERT_NE(config, extract::kNone);
-    EXPECT_EQ(f.defs.modifiers[config], 0U);
+    EXPECT_EQ(f.defs.modifiers[config], extract::modifier::typedef_);
 }
 
 TEST(Linkage, AnonymousNamespacesAndStaticFunctionsAreFileLocal) {

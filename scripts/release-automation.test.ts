@@ -179,14 +179,23 @@ describe('publishing', () => {
   const publish = release.jobs.publish as Job;
   const step = publish.steps.find((s) => s.name === 'Fill the draft and publish it') as Step;
 
-  /** Runs the publish step against a fake `gh`; returns its exit code and every `gh` call. */
-  async function run(tag: string, view: 'draft' | 'published' | 'missing') {
+  /**
+   * Runs the publish step, whose SHA256SUMS is `x`, against a fake `gh`; returns its exit code
+   * and every `gh` call. `there`: the SHA256SUMS of the release on GitHub, if it has one.
+   */
+  async function run(tag: string, view: 'draft' | 'published' | 'missing', there?: string) {
     const dir = mkdtempSync(join(tmpdir(), 'ulsp-publish-'));
     const log = join(dir, 'gh.log');
     const viewed = { draft: 'echo true', published: 'echo false', missing: 'exit 1' }[view];
     writeFileSync(
       join(dir, 'gh'),
-      `#!/bin/sh\necho "$*" >> "${log}"\nif [ "$2" = view ]; then ${viewed}; fi\n`,
+      `#!/bin/sh
+echo "$*" >> "${log}"
+case "$2" in
+  view) ${viewed} ;;
+  download) for out; do :; done; ${there === undefined ? 'exit 1' : `printf %s '${there}' > "$out"`} ;;
+esac
+`,
     );
     chmodSync(join(dir, 'gh'), 0o755);
     await Bun.write(join(dir, 'dist/SHA256SUMS'), 'x');
@@ -234,11 +243,23 @@ describe('publishing', () => {
     expect(graphLite).toContain('--title graph-lite v0.2.0');
   });
 
+  const DOWNLOAD = 'release download v1.2.3 --repo o/r --pattern SHA256SUMS --output public.sums';
+
   it('never touches a release that is already published', async () => {
-    const { code, calls } = await run('v1.2.3', 'published');
-    expect(code).toBe(1);
-    expect(calls).toHaveLength(1);
+    for (const there of ['y', undefined]) {
+      const { code, calls } = await run('v1.2.3', 'published', there);
+      expect(code).toBe(1);
+      expect(calls.slice(1)).toEqual([DOWNLOAD]);
+    }
     expect(step.run).toContain('a published version is never overwritten');
+  });
+
+  // `gh release edit --draft=false` can take effect and lose its answer. That run is red, and
+  // npm, Homebrew and `latest` wait for the re-run, which finds the release public.
+  it('is done when the public release holds the very assets of this run', async () => {
+    const { code, calls } = await run('v1.2.3', 'published', 'x');
+    expect(code).toBe(0);
+    expect(calls.slice(1)).toEqual([DOWNLOAD]);
   });
 
   it('refuses a tag pushed by hand: there is no draft to fill', async () => {

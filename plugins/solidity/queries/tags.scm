@@ -1,7 +1,6 @@
 ; From JoranHonig/tree-sitter-solidity (MIT, grammar-solidity in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
-; Adapted to the engine's vocabulary: library -> module; struct, enum, event
-; and error -> type; base contracts are @reference.inherit; a call's @name is
+; Adapted to the engine's vocabulary: library -> module; event and error -> type; base contracts are @reference.inherit; a call's @name is
 ; the callee identifier, not its expression wrapper; @reference.unknown on
 ; imports is gone (facts.scm records them). State variables, struct members,
 ; enum values, modifiers and `new C` are added.
@@ -28,13 +27,13 @@
 (library_declaration
   name: (identifier) @name) @definition.module
 
-(struct_declaration name: (identifier) @name) @definition.type
-(enum_declaration name: (identifier) @name) @definition.type
+(struct_declaration name: (identifier) @name) @definition.struct
+(enum_declaration name: (identifier) @name) @definition.enum
 (event_definition name: (identifier) @name) @definition.type
 (error_declaration name: (identifier) @name) @definition.type
 
 (struct_member name: (identifier) @name) @definition.field
-(enum_value) @name @definition.constant
+(enum_value) @name @definition.enum_member
 (state_variable_declaration name: (identifier) @name) @definition.field
 
 ;; Function calls

@@ -2,6 +2,8 @@
 ; Copyright (c) 2020-2023 UserNobody14 and others
 ; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: a selector is a function when the arguments come right after it, not anywhere
+; later in the chain.
 
 ; Variable
 (identifier) @variable
@@ -205,7 +207,7 @@
 
 ((selector
   (unconditional_assignable_selector (identifier) @function))
-  (selector (argument_part (arguments)))
+  . (selector (argument_part (arguments)))
 )
 
 (cascade_section

@@ -32,8 +32,7 @@
 
 ; use Shop\Money\Amount; — a class the autoloader finds, not a file. Each
 ; clause is its own import (`use A, B;`); `use X\Route as R;` binds R; a bare
-; `use Foo;` is a global class (composer's "" prefix may map it). Left out:
-; `use const`.
+; `use Foo;` is a global class (composer's "" prefix may map it).
 (namespace_use_declaration
   (namespace_use_clause
     !type . (qualified_name (name) @import.name .) @import.source .) @import)
@@ -54,20 +53,20 @@
     (namespace_use_clause
       !type . [(name) (qualified_name)] @import.source
       alias: (name) @import.name) @import]))
-; use function Shop\area, Shop\{first, second as other}; — found by the name a
-; file declares, not by PSR-4, which autoloads classes only.
+; use function Shop\area, Shop\{first, second as other}; use const Shop\LIMIT; — found
+; by the name a file declares, not by PSR-4, which autoloads classes only.
 (namespace_use_declaration
   (namespace_use_clause
-    type: "function" . (qualified_name (name) @import.name .) @import.source .) @import)
+    type: ["function" "const"] . (qualified_name (name) @import.name .) @import.source .) @import)
 (namespace_use_declaration
   (namespace_use_clause
-    type: "function" . (name) @import.source @import.name .) @import)
+    type: ["function" "const"] . (name) @import.source @import.name .) @import)
 (namespace_use_declaration
   (namespace_use_clause
-    type: "function" . [(name) (qualified_name)] @import.source
+    type: ["function" "const"] . [(name) (qualified_name)] @import.source
     alias: (name) @import.name) @import)
 (namespace_use_declaration
-  type: "function"
+  type: ["function" "const"]
   (namespace_name) @import.prefix
   body: (namespace_use_group [
     (namespace_use_clause . (name) @import.source @import.name .) @import
@@ -81,11 +80,11 @@
   !type
   (namespace_name) @import.prefix
   body: (namespace_use_group [
-    (namespace_use_clause type: "function" . (name) @import.source @import.name .) @import
+    (namespace_use_clause type: ["function" "const"] . (name) @import.source @import.name .) @import
     (namespace_use_clause
-      type: "function" . (qualified_name (name) @import.name .) @import.source .) @import
+      type: ["function" "const"] . (qualified_name (name) @import.name .) @import.source .) @import
     (namespace_use_clause
-      type: "function" . [(name) (qualified_name)] @import.source
+      type: ["function" "const"] . [(name) (qualified_name)] @import.source
       alias: (name) @import.name) @import]))
 
 ; `__construct(private Repo $repo)` declares the property too.
@@ -104,15 +103,20 @@
       (attribute [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Test"))))
   name: (name) @name (#not-match? @name "^test")) @test
 ; Pest: it('adds', function () {...}), test('adds', fn () => ...), describe(...).
+; Named by the text up to its first escape (`it('doesn\'t add', ...)` is `doesn`).
 (function_call_expression
   function: (name) @_f (#any-of? @_f "it" "test")
   arguments: (arguments
-    . (argument [(string (string_content) @name) (encapsed_string . (string_content) @name .)])
+    . (argument [
+      (string . (escape_sequence)* . (string_content) @name)
+      (encapsed_string . (string_content) @name .)])
     . (argument [(anonymous_function) (arrow_function)]))) @test
 (function_call_expression
   function: (name) @_f (#eq? @_f "describe")
   arguments: (arguments
-    . (argument [(string (string_content) @name) (encapsed_string . (string_content) @name .)])
+    . (argument [
+      (string . (escape_sequence)* . (string_content) @name)
+      (encapsed_string . (string_content) @name .)])
     . (argument [(anonymous_function) (arrow_function)]))) @test.suite
 
 ; Environment variables: getenv('X'), env('X') (Laravel), $_ENV['X'].
@@ -140,6 +144,31 @@
       name: (name) @_n (#eq? @_n "name")
       [(string) (encapsed_string . (string_content) .)] @literal.sql_table)))
 
+; The class of `Conf::make()`, `Conf::$count`: `self`, `static` and `parent` are no names.
+(scoped_call_expression scope: [(name) (qualified_name)] @name) @reference.type
+(scoped_property_access_expression scope: [(name) (qualified_name)] @name) @reference.type
+(binary_expression operator: "instanceof" right: [(name) (qualified_name)] @name) @reference.type
+; `LIMIT`, `\Shop\LIMIT` where a value stands: a constant. A name in any other place is
+; a declaration's, or a use the patterns above and tags.scm report as what it is; an
+; argument's own name (`f(limit: 1)`) is the callee's.
+((name) @name @reference.read
+  (#not-has-parent? @name
+    variable_name qualified_name relative_name namespace_name namespace_use_clause argument
+    goto_statement named_label_statement property_hook use_as_clause use_instead_of_clause
+    member_access_expression nullsafe_member_access_expression member_call_expression
+    nullsafe_member_call_expression scoped_call_expression scoped_property_access_expression
+    class_constant_access_expression attribute base_clause class_interface_clause
+    use_declaration named_type object_creation_expression function_call_expression))
+((qualified_name (name) @name) @reference.read
+  (#not-has-parent? @reference.read
+    variable_name qualified_name relative_name namespace_name namespace_use_clause argument
+    goto_statement named_label_statement property_hook use_as_clause use_instead_of_clause
+    member_access_expression nullsafe_member_access_expression member_call_expression
+    nullsafe_member_call_expression scoped_call_expression scoped_property_access_expression
+    class_constant_access_expression attribute base_clause class_interface_clause
+    use_declaration named_type object_creation_expression function_call_expression))
+(argument !name (name) @name) @reference.read
+(argument name: (_) . (name) @name) @reference.read
 ; `$repo?->find()`.
 (nullsafe_member_call_expression name: (name) @name) @reference.call
 ; `User::class`, `Status::Open`: the class, and the constant it holds.
@@ -151,35 +180,22 @@
   right: [(name) (qualified_name)] @name) @reference.type
 
 ; `define('SHOP_DEBUG', false);` at the top of a file with no namespace declares
-; a global constant. After a `namespace` statement (`@_ns` is there) or with a
-; namespace in the string the constant is not the enclosing namespace's, which
-; is where a definition would be put: none then. With named arguments
+; a global constant. With a namespace in the string, or after a `namespace`
+; statement, the constant is not the enclosing namespace's, which is where a
+; definition would be put: none then. With named arguments
 ; (`define(value: 'red', constant_name: 'COLOR')`) the name is `constant_name`,
-; wherever it stands. A function name is any case (`DEFINE(...)`); after a
-; `use function` that binds `define` (`use function Vendor\noop as define`,
-; `use function Vendor\define`) it is another function: none then either. One
-; that binds another name (`use function Vendor\helper`) leaves the builtin.
+; wherever it stands. A function name is any case (`DEFINE(...)`).
 ((program
-  (namespace_definition)? @_ns
-  [(namespace_use_declaration type: "function")
-   (namespace_use_declaration (namespace_use_clause type: "function"))
-   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]* @_fn
   (expression_statement
     (function_call_expression
       function: (name) @_d
       arguments: (arguments . (argument !name [
         (string (string_content) @name)
         (encapsed_string . (string_content) @name .)])))
-    @definition.constant))
+    @definition.constant.until))
   (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
-  (#eq? @_ns "")
-  (#not-match? @_fn "[\\\\\\s,{][dD][eE][fF][iI][nN][eE]\\s*[,;}]")
   (#not-match? @name "\\\\"))
 ((program
-  (namespace_definition)? @_ns
-  [(namespace_use_declaration type: "function")
-   (namespace_use_declaration (namespace_use_clause type: "function"))
-   (namespace_use_declaration body: (namespace_use_group (namespace_use_clause type: "function")))]* @_fn
   (expression_statement
     (function_call_expression
       function: (name) @_d
@@ -187,12 +203,44 @@
         (argument name: (name) @_key [
           (string (string_content) @name)
           (encapsed_string . (string_content) @name .)])))
-    @definition.constant))
+    @definition.constant.until))
   (#match? @_d "^[dD][eE][fF][iI][nN][eE]$")
   (#eq? @_key "constant_name")
-  (#eq? @_ns "")
-  (#not-match? @_fn "[\\\\\\s,{][dD][eE][fF][iI][nN][eE]\\s*[,;}]")
   (#not-match? @name "\\\\"))
+; What ends them is captured by itself: an optional statement in front of the
+; `define` would leave a match unfinished at every `namespace` of the file.
+(program (namespace_definition) @definition.until)
+; After a `use function` that binds `define` (`use function Vendor\noop as define`,
+; `use function Vendor\define`) it is another function. One that binds another
+; name (`use function Vendor\helper`) leaves the builtin.
+((program
+  (namespace_use_declaration
+    type: "function" [
+      (namespace_use_clause alias: (name) @_fn)
+      (namespace_use_clause !alias [(name) @_fn (qualified_name (name) @_fn .)])
+      (namespace_use_group [
+        (namespace_use_clause alias: (name) @_fn)
+        (namespace_use_clause !alias [(name) @_fn (qualified_name (name) @_fn .)])])])
+  @definition.until)
+  (#match? @_fn "^[dD][eE][fF][iI][nN][eE]$"))
+((program
+  (namespace_use_declaration [
+    (namespace_use_clause type: "function" alias: (name) @_fn)
+    (namespace_use_clause !alias type: "function" [(name) @_fn (qualified_name (name) @_fn .)])
+    (namespace_use_group [
+      (namespace_use_clause type: "function" alias: (name) @_fn)
+      (namespace_use_clause !alias type: "function" [
+        (name) @_fn (qualified_name (name) @_fn .)])])])
+  @definition.until)
+  (#match? @_fn "^[dD][eE][fF][iI][nN][eE]$"))
+; `use function Vendor\x, Vendor\noop as define`: the first clause says it for all.
+((program
+  (namespace_use_declaration
+    . (namespace_use_clause type: "function") [
+      (namespace_use_clause alias: (name) @_fn)
+      (namespace_use_clause !alias [(name) @_fn (qualified_name (name) @_fn .)])])
+  @definition.until)
+  (#match? @_fn "^[dD][eE][fF][iI][nN][eE]$"))
 
 ; Routes. Laravel: Route::get('/users/{id}', [UserController::class, 'show']),
 ; with a closure, an invokable class or 'UserController@show', or a handler not

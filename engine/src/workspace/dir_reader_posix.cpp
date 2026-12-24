@@ -1,3 +1,5 @@
+#include "engine/core/beneath.hpp"
+#include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
 
 #include <dirent.h>
@@ -13,8 +15,6 @@ namespace ulsp::workspace::detail {
 namespace {
 
 using DirHandle = core::Handle<DIR, closedir>;
-
-constexpr int dir_flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
 
 core::IoError io_error(const std::string& what, const std::string& path, int err) {
     return core::IoError("workspace::walk", what + " '" + path + "': " + std::strerror(err),
@@ -40,20 +40,28 @@ EntryKind kind_of_mode(mode_t mode) {
     return S_ISLNK(mode) ? EntryKind::symlink : EntryKind::other;
 }
 
-} // namespace
-
-core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path) {
+core::Result<std::optional<PathInfo>> stat_at(int directory, const char* path) {
     struct stat st {};
 
-    if (::lstat(path.c_str(), &st) != 0) {
+    if (::fstatat(directory, path, &st, AT_SYMLINK_NOFOLLOW) != 0) {
         if (errno == ENOENT || errno == ENOTDIR) {
             return std::optional<PathInfo>();
         }
-        return core::fail(io_error("cannot stat", path.string(), errno));
+        return core::fail(io_error("cannot stat", path, errno));
     }
     return std::optional<PathInfo>(PathInfo{
         kind_of_mode(st.st_mode), FileStat{static_cast<std::uint64_t>(st.st_size), mtime_ns(st),
                                            static_cast<std::uint64_t>(st.st_ino)}});
+}
+
+} // namespace
+
+core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path) {
+    return stat_at(AT_FDCWD, path.c_str());
+}
+
+core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel) {
+    return stat_at(root.fd.get(), rel.c_str());
 }
 
 struct DirReader::State {
@@ -80,16 +88,12 @@ DirReader::DirReader(DirReader&& other) noexcept = default;
 
 core::Result<DirReader> DirReader::open(const RootHandle& root, const std::string& rel) {
     const std::string at = rel.empty() ? std::string(".") : rel.substr(0, rel.size() - 1);
-    const int fd = ::openat(root.fd.get(), at.c_str(), dir_flags);
-    if (fd < 0) {
+    core::UniqueFd fd = core::open_beneath(root.fd.get(), at, O_RDONLY | O_DIRECTORY);
+    DIR* dir = fd.valid() ? ::fdopendir(fd.get()) : nullptr;
+    if (dir == nullptr) {
         return core::fail(io_error("cannot open directory", rel, errno));
     }
-    DIR* dir = ::fdopendir(fd); // on success the DIR owns `fd`
-    if (dir == nullptr) {
-        const int err = errno;
-        const core::UniqueFd owner(fd);
-        return core::fail(io_error("cannot list directory", rel, err));
-    }
+    static_cast<void>(fd.release()); // the DIR owns it now
     auto state = std::make_unique<State>();
     state->dir = DirHandle(dir);
     state->rel = rel;
@@ -97,13 +101,27 @@ core::Result<DirReader> DirReader::open(const RootHandle& root, const std::strin
 }
 
 core::Result<std::optional<std::string>> DirReader::read_gitignore() {
-    const core::UniqueFd fd(
-        ::openat(::dirfd(state_->dir.get()), ".gitignore", O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
+    // O_NONBLOCK: a FIFO of that name would otherwise hold the walk until somebody
+    // writes to it.
+    const core::UniqueFd fd(::openat(::dirfd(state_->dir.get()), ".gitignore",
+                                     O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
     if (!fd.valid()) {
         if (errno == ENOENT || errno == ELOOP) {
             return std::optional<std::string>();
         }
         return core::fail(io_error("cannot read", state_->rel + ".gitignore", errno));
+    }
+
+    struct stat info {};
+
+    if (::fstat(fd.get(), &info) != 0) {
+        return core::fail(io_error("cannot read", state_->rel + ".gitignore", errno));
+    }
+    if (!S_ISREG(info.st_mode)) {
+        return std::optional<std::string>(); // a directory, a FIFO: no rules, as git has it
+    }
+    if (static_cast<std::uint64_t>(info.st_size) > max_index_bytes) {
+        return core::fail(io_error("cannot read", state_->rel + ".gitignore", EFBIG));
     }
     std::string text;
     char buffer[8192];

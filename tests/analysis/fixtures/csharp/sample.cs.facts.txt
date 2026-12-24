@@ -11,7 +11,7 @@ def module Example.Shapes @4:1-46:2 name@4:11-4:25 sig="namespace Example.Shapes
     def field Example.Shapes.Size.Width @30:24-30:33 name@30:28-30:33 vis=public mods=handed sig="int Width"
     def field Example.Shapes.Size.Shape @30:35-30:47 name@30:42-30:47 vis=public mods=handed type=IShape sig="IShape Shape"
     def method Example.Shapes.Size.Twice @32:9-32:48 name@32:20-32:25 vis=public sig="public int Twice(int by)"
-  def class Example.Shapes.Point @35:5-35:61 name@35:35-35:40 vis=public mods=readonly sig="public readonly record struct Point(double X, double Y);"
+  def struct Example.Shapes.Point @35:5-35:61 name@35:35-35:40 vis=public mods=readonly sig="public readonly record struct Point(double X, double Y);"
     def field Example.Shapes.Point.X @35:41-35:49 name@35:48-35:49 vis=public sig="double X"
     def field Example.Shapes.Point.Y @35:51-35:59 name@35:58-35:59 vis=public sig="double Y"
   def class Example.Shapes.CircleTests @37:5-45:6 name@37:18-37:29 vis=public sig="public class CircleTests"

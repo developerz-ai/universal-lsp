@@ -128,3 +128,12 @@ int nested_level;
 #else
 int fallback_level;
 #endif
+
+/* A type written out where variables of it are declared stands beside them. */
+struct meter {
+    int unit;
+} main_meter, *spare_meter, old_meters[2];
+
+int read_meter(const struct meter* m) {
+    return m->unit + main_meter.unit;
+}

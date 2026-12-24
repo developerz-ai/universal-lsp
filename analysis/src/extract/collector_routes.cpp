@@ -3,6 +3,7 @@
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
+#include "engine/core/one_line.hpp"
 #include "interner.hpp"
 
 #include <algorithm>
@@ -53,7 +54,7 @@ void Collector::find_routes() {
     // The body of each function by its name: none when it names several.
     std::unordered_map<std::string_view, Span> bodies;
     for (const auto& d : defs_) {
-        if (d.kind == DefKind::function || d.kind == DefKind::method) {
+        if (callable(d.kind)) {
             const auto [it, first] =
                 bodies.try_emplace(parse::node_text(d.name, source_), span_of(d.node));
             if (!first && it->second != span_of(d.node)) {
@@ -92,7 +93,7 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
     }
     const auto signature = line_of(d.node, source_, rows.line_starts, rows.line_spans);
     for (const auto& one : d.route->served) {
-        const auto name = intern(one.method + " " + one.path);
+        const auto name = intern(core::one_line(one.method + " " + one.path));
         defs.kind.push_back(DefKind::route);
         rows.def_nodes.push_back(d.node);
         defs.name.push_back(name);
@@ -110,9 +111,7 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
         if (f.language == "java") {
             defs.static_parameters.emplace_back();
         }
-        if (f.language == "rust") {
-            defs.block.emplace_back(); // what sees a route is no question asked
-        }
+        defs.block.emplace_back(); // what sees a route is no question asked
         if (!one.controller.empty()) {
             f.routes.def.push_back(static_cast<std::uint32_t>(defs.size() - 1));
             f.routes.handler.push_back(kNone);

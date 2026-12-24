@@ -1,6 +1,9 @@
 #include "lsp/service.hpp"
 
+#include "engine/core/path_encoding.hpp"
+#include "engine/index/index_stats.hpp"
 #include "engine/lsp/uri.hpp"
+#include "lsp/method_reads.hpp"
 
 #include <utility>
 
@@ -13,6 +16,14 @@ session::Session& checked_workspaces(const IndexBackendOptions& options) {
                                    "pass IndexBackendOptions::clock and ::workspaces");
     }
     return *options.workspaces;
+}
+
+/// The lane of the document a workspace request may name (`ulsp/impact`).
+std::optional<std::uint32_t> lane_if_named(const rpc::JsonValue& params) {
+    if (!params.is_object() || !params.field("textDocument").present()) {
+        return std::nullopt;
+    }
+    return document_lane(params);
 }
 
 } // namespace
@@ -44,7 +55,19 @@ Service::Service(IndexBackendOptions options)
               const auto hit = folders_.locate(path);
               return hit ? std::string(hit->folder->config.language(hit->relative)) : "";
           }),
-      folders_(checked_workspaces(options_)) {}
+      folders_(checked_workspaces(options_).registry()) {}
+
+rpc::MethodOptions options_of(std::string_view method, rpc::SerialKey serial) {
+    for (const MethodReads& row : method_reads) {
+        if (row.method == method) {
+            return {rpc::Exec::worker, std::move(serial),
+                    row.reads == Reads::every ? rpc::Shared::reads : rpc::Shared::untouched};
+        }
+    }
+    throw core::InvariantError("lsp::options_of",
+                               std::string(method) + " does not say what it reads",
+                               "add it to method_reads (lsp/method_reads.hpp)");
+}
 
 LspServer& Service::server() const {
     if (server_ == nullptr) {
@@ -58,12 +81,19 @@ std::optional<Tier> Service::tier(const analysis::parse::Language* language) con
     if (language == nullptr) {
         return std::nullopt;
     }
-    // Type rules (analysis/types/rules.hpp) give typed hover and inlay hints
-    // (T3); tags name definitions and references: enough for navigation (T2).
-    if (language->has_type_rules()) {
-        return Tier::semantics;
-    }
-    return language->grammar().tags_query.empty() ? Tier::syntax : Tier::structure;
+    // One definition of depth for every front-end (ADR 0005).
+    const std::string_view declared = indexer::declared_tier(*language);
+    return declared == to_string(Tier::semantics)   ? Tier::semantics
+           : declared == to_string(Tier::structure) ? Tier::structure
+                                                    : Tier::syntax;
+}
+
+bool Service::answers(const analysis::parse::Language* language, Tier minimum) const {
+    const std::optional<Tier> have = tier(language);
+    // Names are enough to navigate by: a `syntax` language whose tags query names
+    // definitions has them, its references being candidates.
+    return have &&
+           (*have >= minimum || (minimum == Tier::structure && !language->sources().tags.empty()));
 }
 
 std::vector<LanguageTier> Service::tiers() const {
@@ -95,11 +125,19 @@ Languages Service::languages_of(const std::optional<std::filesystem::path>& path
 }
 
 std::string Service::uri_for(const Folder& folder, std::string_view relative) const {
-    const std::filesystem::path path = folder.root / std::filesystem::path(relative);
+    const std::filesystem::path path = folder.root / core::path_from_utf8(relative);
     if (const ViewPtr open = documents_.find_path(path)) {
         return open->uri();
     }
     return path_to_uri(path);
+}
+
+void Service::begin(const std::string& method, const rpc::RequestContext& context) {
+    if (options_.on_request) {
+        options_.on_request(method, context.stop());
+    }
+    context.throw_if_cancelled();
+    folders_.retry_failed();
 }
 
 void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::string& method,
@@ -107,10 +145,7 @@ void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::strin
     dispatcher.add_request(
         method,
         [this, method, minimum, handler = std::move(handler)](rpc::RequestContext& context) {
-            if (options_.on_request) {
-                options_.on_request(method, context.stop());
-            }
-            context.throw_if_cancelled();
+            begin(method, context);
             const std::string_view uri =
                 context.params().require("textDocument").require("uri").as_string();
             const ViewPtr view = documents_.view(uri);
@@ -119,25 +154,23 @@ void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::strin
                     hit->folder->host->touch(); // even when the buffer alone answers
                 }
             }
-            const std::optional<Tier> have = tier(view->language());
-            if (!have || *have < minimum) {
+            if (!answers(view->language(), minimum)) {
                 return context.out().null(); // the language's plugin cannot answer this
             }
             return handler(context, view);
         },
-        rpc::MethodOptions{rpc::Exec::worker, document_lane});
+        options_of(method, document_lane));
 }
 
 void Service::add_workspace_request(rpc::Dispatcher& dispatcher, const std::string& method,
                                     WorkspaceHandler handler) {
     dispatcher.add_request(
-        method, [this, method, handler = std::move(handler)](rpc::RequestContext& context) {
-            if (options_.on_request) {
-                options_.on_request(method, context.stop());
-            }
-            context.throw_if_cancelled();
+        method,
+        [this, method, handler = std::move(handler)](rpc::RequestContext& context) {
+            begin(method, context);
             return handler(context);
-        });
+        },
+        options_of(method, lane_if_named));
 }
 
 std::uint32_t request_offset(const rpc::RequestContext& context, const DocView& view,

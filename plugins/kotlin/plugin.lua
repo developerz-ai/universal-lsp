@@ -7,7 +7,7 @@
 return {
   name = "kotlin",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Kotlin (JUnit, Spring, Ktor)",
 
   languages = {
@@ -38,29 +38,10 @@ return {
     },
   },
 
-  -- The grammar has no fields, so `scopes.definitions` (which reads a name
-  -- field) cannot be stated; queries/locals.scm states the bindings instead.
-  scopes = {
-    scopes = {
-      "source_file", "class_declaration", "class_body", "enum_class_body",
-      "secondary_constructor", "function_declaration", "anonymous_function", "lambda_literal",
-      "anonymous_initializer", "getter", "setter", "for_statement", "catch_block",
-      "when_expression", "control_structure_body",
-    },
-    references = { "simple_identifier", "type_identifier" },
-  },
-
-  imports = { nodes = { "import_header" } },
-
   -- `val c = Circle(2.0)` constructs: Kotlin has no `new`.
   receivers = {
+    constructors = { "constructor" },
     constructions = { "type_call" }, implicit_self = true, directory_package = true, unseen_names = "package",
-  },
-
-  -- JUnit / kotlin.test.
-  test_markers = {
-    files = { "src/test/**/*.kt", "**/src/*Test/**/*.kt", "**/*Test.kt" },
-    annotations = { "Test", "ParameterizedTest" },
   },
 
   entrypoints = { functions = { "main" } },
@@ -84,11 +65,6 @@ return {
     },
   },
 
-  string_literals = {
-    { kind = "env_var", calls = { "System.getenv" } },
-    -- @Table(name = "users") and Exposed's Table("users"): matched in facts.scm.
-  },
-
   -- Tier 3. Declared types, a property's or local's from its value, members
   -- through them in other files too, `companion object` members, `apply`.
   -- Unknown: what a generic function or a collection gives, a smart cast, a
@@ -103,10 +79,11 @@ return {
     static_receivers = true,
     bare_members = true,
     returns_receiver = { "apply", "also" },
-    rebinds_self = {
-      "apply", "run", "with", "buildString", "buildList", "buildMap", "buildSet", "sequence", "iterator",
-      "flow", "channelFlow", "callbackFlow", "launch", "async", "runBlocking", "coroutineScope",
-      "supervisorScope", "withContext", "runTest",
+    rebinds_self = { "apply", "run", "with" },
+    library_self = {
+      "buildString", "buildList", "buildMap", "buildSet", "sequence", "iterator", "flow", "channelFlow",
+      "callbackFlow", "launch", "async", "runBlocking", "coroutineScope", "supervisorScope", "withContext",
+      "runTest",
     },
     nodes = {
       { node = "integer_literal", role = "literal", type = "Int", value = "2147483647" },

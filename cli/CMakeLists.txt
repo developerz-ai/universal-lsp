@@ -2,6 +2,9 @@
 # ulsp::daemon::run_main (engine/include/engine/daemon/entry.hpp): the batch verbs
 # (init, sync, status, search, impact, ...), `--version` and `serve`.
 add_executable(ulsp main.cpp)
+if(WIN32)
+    target_sources(ulsp PRIVATE "${PROJECT_SOURCE_DIR}/cmake/Utf8.manifest")
+endif()
 target_link_libraries(ulsp PRIVATE ulsp::daemon ulsp::update ulsp::install ulsp_warnings ulsp_sanitizers)
 # `bin/dev run ulsp` and the CLI smoke test find it at the build root.
 set_target_properties(ulsp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")

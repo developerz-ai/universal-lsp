@@ -252,6 +252,14 @@ export const GATE_STEPS: GateStep[] = [
     scope: 'full',
   },
   {
+    // The suite runs on the dev build. release.yml asks the same of every binary it ships.
+    id: 'release-questions',
+    label: 'release build answers and serves MCP',
+    tree: 'release',
+    argv: ['bun', 'run', 'scripts/binary-smoke.ts'],
+    scope: 'full',
+  },
+  {
     // #150 made `ulsp symbol` 30 times slower on a large repository with every check green.
     id: 'query-cost',
     label: 'query cost per indexed file (release)',

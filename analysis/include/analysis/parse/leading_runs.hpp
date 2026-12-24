@@ -12,6 +12,7 @@
 #ifndef ULSP_ANALYSIS_PARSE_LEADING_RUNS_HPP
 #define ULSP_ANALYSIS_PARSE_LEADING_RUNS_HPP
 
+#include "analysis/parse/siblings.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
 #include <cstddef>
@@ -19,8 +20,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace ulsp::analysis::parse {
@@ -64,33 +63,8 @@ public:
     void put(std::uint32_t capture, std::string_view type, std::vector<Capture>& captures);
 
 private:
-    struct Key {
-        const void* id;
-        std::uint32_t start;
-
-        bool operator==(const Key&) const = default;
-    };
-
-    struct KeyHash {
-        std::size_t operator()(const Key& k) const noexcept {
-            return std::hash<const void*>{}(k.id) ^ (std::size_t{k.start} * 0x9e3779b97f4a7c15U);
-        }
-    };
-
-    struct Place {
-        std::uint32_t begin; // the parent's first named child in nodes_
-        std::uint32_t at;    // this one
-    };
-
-    static Key key(TSNode node) { return {node.id, ts_node_start_byte(node)}; }
-
-    /// `parent`'s named children, each by its place among them.
-    void read_children(TSNode parent);
-
     TSNode root_;
-    std::vector<TSNode> nodes_; // the named children of every parent read, one after another
-    std::unordered_map<Key, Place, KeyHash> places_;
-    std::unordered_set<Key, KeyHash> parents_read_;
+    SiblingIndex siblings_;
 };
 
 } // namespace ulsp::analysis::parse

@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -238,17 +239,57 @@ TEST(TypesPython, OptionalUnionAndGenericAnnotations) {
 
 TEST(TypesPython, DecoratedMembersAreUnknown) {
     const std::string text = "class Box:\n"
-                             "    @property\n"
+                             "    @swap\n"
                              "    def size(self) -> int:\n"
                              "        return 1\n"
                              "    @staticmethod\n"
+                             "    @swap\n"
                              "    def make(first, x: int) -> 'Box':\n"
                              "        return Box()\n"
                              "b = Box()\n"
-                             "s = b.size\n";
+                             "s = b.size()\n"
+                             "t = Box.make(1, 2)\n";
     const auto in = test::infer_text("python", text);
     EXPECT_EQ(test::type_at(in, text, "s ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "t ="), "<none>") << "swap decides, under staticmethod";
     EXPECT_EQ(test::type_at(in, text, "x: int"), "int");
+}
+
+// `classmethod`, `staticmethod` and `property` say how a function is reached, not what it
+// gives; `abstractmethod`, `override` and `final` beside them say nothing of either.
+TEST(TypesPython, ABuiltinDecoratorKeepsWhatIsDeclared) {
+    const std::string text = "class Box:\n"
+                             "    @property\n"
+                             "    def size(self) -> int: return 1\n"
+                             "    @size.setter\n"
+                             "    def size(self, to: int): self.n = to\n"
+                             "    @staticmethod\n"
+                             "    def make(x: int) -> 'Box': return Box()\n"
+                             "    @classmethod\n"
+                             "    @abc.abstractmethod\n"
+                             "    def open(cls, path: str) -> 'Box': return cls()\n"
+                             "    @classmethod\n"
+                             "    def guess(cls): return cls()\n"
+                             "b = Box()\n"
+                             "s = b.size\n"
+                             "t = Box.make(1)\n"
+                             "u = Box.open('a')\n"
+                             "v = Box.guess()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "s ="), "int");
+    EXPECT_EQ(test::type_at(in, text, "t ="), "Box");
+    EXPECT_EQ(test::type_at(in, text, "x: int"), "int") << "a static method has no receiver";
+    EXPECT_EQ(test::type_at(in, text, "u ="), "Box");
+    EXPECT_EQ(test::type_at(in, text, "v ="), "<none>") << "a subclass's makes a subclass";
+    const auto f = test::extract("python", text);
+    std::map<std::string, std::string> stored;
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        stored[std::string(f.str(f.defs.name[d]))] += f.str(f.defs.type[d]);
+    }
+    EXPECT_EQ(stored["make"], "Box");
+    EXPECT_EQ(stored["open"], "Box");
+    EXPECT_EQ(stored["guess"], "");
+    EXPECT_EQ(stored["size"], "") << "`b.size()` calls what it holds";
 }
 
 TEST(TypesPython, LambdasAndComprehensionsNeverReadAnOuterName) {

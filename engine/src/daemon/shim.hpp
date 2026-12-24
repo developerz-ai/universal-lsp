@@ -9,8 +9,10 @@
 #include "engine/daemon/protocol.hpp"
 #include "engine/rpc/session.hpp"
 
+#include <chrono>
 #include <filesystem>
-#include <iosfwd>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace ulsp::daemon {
@@ -18,10 +20,17 @@ namespace ulsp::daemon {
 /// Serves stdin/stdout through the daemon until it ends the session; the exit code.
 int run_shim(rpc::Protocol protocol, const std::filesystem::path& cwd);
 
-/// `ulsp daemon status|stats|stop`: sends `command`, prints the answer. 1 when no
-/// daemon runs, or it lets a wait go past `patience` (`limit_waits`).
-int run_control(std::string_view command, std::ostream& out,
-                std::optional<std::chrono::milliseconds> patience = std::nullopt);
+struct ControlReply {
+    std::string text;
+    /// The daemon's own: a control question is answered whatever the client's is.
+    std::string version;
+};
+
+/// Asks the running daemon `command` (server.cpp, `control`) without starting one.
+/// An IoError when it does not answer, or lets a wait go past `patience`
+/// (`limit_waits`); nullopt when none runs.
+std::optional<ControlReply> ask_control(std::string_view command,
+                                        std::optional<std::chrono::milliseconds> patience = {});
 
 } // namespace ulsp::daemon
 

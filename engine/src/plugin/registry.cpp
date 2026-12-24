@@ -106,11 +106,26 @@ bool shebang_matches(std::string_view name, std::string_view interp) {
                        [](char c) { return (c >= '0' && c <= '9') || c == '.'; });
 }
 
+/// Whether a line of query text that is no comment captures a route.
+bool captures_routes(std::string_view query) {
+    for (std::size_t at = 0; at < query.size();) {
+        const auto end = std::min(query.find('\n', at), query.size());
+        std::string_view line = query.substr(at, end - at);
+        line = line.substr(0, line.find(';'));
+        if (line.find("@definition.route") != std::string_view::npos ||
+            line.find("@route.") != std::string_view::npos) {
+            return true;
+        }
+        at = end + 1;
+    }
+    return false;
+}
+
 } // namespace
 
 Registry::Registry(std::vector<Plugin> plugins, const Budget& budget)
     : id_(next_registry_id()), budget_(budget), plugins_(unique_names(std::move(plugins))),
-      metrics_(counter_names(plugins_)) {
+      metrics_(counter_names(plugins_)), cpu_overruns_(plugins_.size()) {
     for (std::uint32_t p = 0; p < plugins_.size(); ++p) {
         const Plugin& plugin = plugins_[p];
         counters_.push_back(
@@ -211,10 +226,20 @@ core::Result<Value> Registry::call(const Plugin& plugin, CallbackRef callback,
     }
     const auto& counters = counters_[p];
     metrics_.add(counters[0]);
+    const std::string label = plugin.manifest.name + ": " + plugin.callbacks[callback.slot].display;
+    if (cpu_overruns_[p].load(std::memory_order_relaxed) >= max_cpu_overruns) {
+        metrics_.add(counters[1]);
+        return core::fail(core::BudgetExceeded(
+            label,
+            "plugin \"" + plugin.manifest.name + "\" ran out of CPU time " +
+                std::to_string(max_cpu_overruns) + " times and is not called again",
+            "what its callbacks would resolve stays unknown; fix the plugin or remove it"));
+    }
     ThreadPlugins& thread = bound_state(id_, budget_, plugins_);
-    auto result =
-        thread.state->call(thread.refs[p][callback.slot], args,
-                           plugin.manifest.name + ": " + plugin.callbacks[callback.slot].display);
+    auto result = thread.state->call(thread.refs[p][callback.slot], args, label);
+    if (thread.state->meter().overrun() == Overrun::cpu_time) {
+        cpu_overruns_[p].fetch_add(1, std::memory_order_relaxed);
+    }
     if (!result.has_value()) {
         const bool budget = result.error().code() == core::ErrorCode::budget_exceeded;
         metrics_.add(budget ? counters[1] : counters[2]);
@@ -241,8 +266,10 @@ CheckReport check_plugin_dir(const std::filesystem::path& dir, const LoadOptions
     const Plugin& p = registry.plugins().front();
     CheckReport report{.name = p.manifest.name,
                        .version = p.manifest.version,
+                       .description = p.manifest.description,
                        .languages = {},
                        .queries = {},
+                       .provisional = p.provisional,
                        .callbacks = p.callbacks.size()};
     for (const LanguageSpec& lang : p.manifest.languages) {
         report.languages.push_back(lang.id);
@@ -251,6 +278,9 @@ CheckReport check_plugin_dir(const std::filesystem::path& dir, const LoadOptions
         if (!p.manifest.queries[k].empty()) {
             report.queries.push_back(query_kind_names[k]);
         }
+    }
+    if (std::ranges::any_of(p.manifest.queries, captures_routes)) {
+        report.provisional.push_back(route_captures_note);
     }
     return report;
 }

@@ -7,10 +7,8 @@ Decision record: [ADR 0018](../architecture/decisions/0018-plugins-from-forge-ar
 
 Official plugins are compiled into the binary and are never installed or pinned.
 
-> Status, as of 2026-12-20: everything on this page is in builds that contain
-> this change; no release carries it yet. `ulsp serve` (and the batch CLI)
-> serves what a project's `ulsp.lock` pins beside the official languages:
-> [How `ulsp serve` uses them](#how-ulsp-serve-uses-them).
+`ulsp serve` (and the batch CLI) serves what a project's `ulsp.lock` pins beside the official
+languages: [How `ulsp serve` uses them](#how-ulsp-serve-uses-them).
 
 ## Commands
 
@@ -19,13 +17,15 @@ ulsp plugin install <git-url>[@<ref>]   fetch, validate, pin in ulsp.lock
 ulsp plugin install                     fetch what ulsp.lock pins and this machine lacks
 ulsp plugin update [<name>]             resolve the pinned refs again
 ulsp plugin remove <name>               unpin
-ulsp plugin list                        name, ref, commit, installed | missing | modified | unmigrated
+ulsp plugin list                        name, ref, commit, installed | missing | modified | refused | unmigrated
 ulsp plugin check <dir>                 validate a plugin directory as the daemon loads it
 ```
 
 Every command takes `--root <dir>`: the project whose `ulsp.lock` is meant.
-Default: the current directory. Exit code 0; 2 for bad usage or a bad lockfile;
-1 for everything else (network, integrity, an invalid plugin).
+Default: [the one the current directory is in](../engine/cli.md#which-repository).
+Exit code 0; 1 when `check` finds the plugin invalid; 2 for bad usage or a bad
+lockfile; 4 when a command failed (the network, integrity, a plugin that cannot be
+installed).
 
 - `<git-url>` is the repository's https URL, as you would open it in a browser,
   with or without `.git`. No credentials, query or fragment: it is checked in.
@@ -68,7 +68,8 @@ Only `install` and `update` use the network. `ulsp serve` never does.
    plugins, building the languages `ulsp serve` would: two plugins may not
    claim one name, language id, file name, extension, interpreter or alias.
    Every other pin must already be in the store and match its hash; run
-   `ulsp plugin install` first when one is missing.
+   `ulsp plugin install` first when one is missing. Of another pin whose `engine`
+   this ulsp refuses, the command only warns ([below](#pins-for-another-version-of-ulsp)).
 6. Hash every store directory a new tree would land on, if one is already
    there: an edited one refuses the whole command.
 7. Stage the new `ulsp.lock`, move the files into the store, rename the
@@ -214,6 +215,20 @@ Decision record: the 2026-12-20 amendment of
   missing pin, deleting the edited entry first for a modified one.
   `ulsp doctor` shows it as a failing `plugins` row.
 
+## Pins for another version of ulsp
+
+After an upgrade to another major version, a pinned plugin may ask for the old one
+(`engine = ">=0.5"` under 1.0). ulsp never runs it on a guess: the project's index is refused,
+with an error that names the pin. `ulsp plugin list` shows each such pin as `refused`, and
+`install` and `update` print a warning for it. Move them one at a time, in any order:
+
+- `ulsp plugin update`, when the pinned ref is a branch whose head is made for this version;
+- `ulsp plugin install <git-url>@<ref>`, with the tag that is;
+- `ulsp plugin remove <name>`, when there is none.
+
+A refused pin holds back no other. It is still fetched and stored as pinned, so a fresh clone
+can start from it too; but nothing new is installed, or updated to, that this ulsp would refuse.
+
 ## Publishing a plugin
 
 - One repository, one plugin, `plugin.lua` at the root.
@@ -223,9 +238,10 @@ Decision record: the 2026-12-20 amendment of
   their `ulsp plugin update` reports the move.
 - `export-ignore` in `.gitattributes` keeps tests and fixtures out of the
   archive, and so out of the installed plugin.
-- Only `grammar = { official = "<id>" }` loads
-  ([authoring.md](authoring.md#bringing-your-own-grammar)): a plugin ships no
-  native code.
+- The grammar is one the engine ships ([authoring.md](authoring.md#which-grammar)): a plugin
+  carries no native code.
+- `engine = ">=1.0"` keeps it to one major version of ulsp. `ulsp plugin check .` lists what it uses
+  that a minor release may change ([stability.md](../engine/stability.md#plugins)).
 
 ## Trust
 

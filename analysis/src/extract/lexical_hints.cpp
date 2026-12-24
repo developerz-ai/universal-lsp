@@ -1,5 +1,6 @@
 #include "lexical_hints.hpp"
 
+#include "line_comments.hpp"
 #include "text_scan.hpp"
 
 #include <algorithm>
@@ -31,8 +32,10 @@ bool type_like(std::string_view name) {
 }
 
 // Start of the member access (`.`, `?.`, `->`, `?->`, `::`) that ends just
-// before `at`, or `at` itself when there is none.
-std::uint32_t access_before(std::string_view s, std::uint32_t at, MemberSyntax syntax) {
+// before `from`, or `from` itself when there is none.
+std::uint32_t access_before(std::string_view s, std::uint32_t from, MemberSyntax syntax,
+                            TSNode root) {
+    const auto at = before_comments(s, from, root);
     const auto i = skip_back(s, at, space);
     if (syntax.arrow && i >= 3 && s.substr(i - 3, 3) == "?->") {
         return i - 3; // PHP's nullsafe access
@@ -44,7 +47,7 @@ std::uint32_t access_before(std::string_view s, std::uint32_t at, MemberSyntax s
     if (i >= 1 && s[i - 1] == '.' && (i < 2 || s[i - 2] != '.')) {
         return i - 1;
     }
-    return at;
+    return from;
 }
 
 // `Acme\Shapes` in PHP's `Acme\Shapes\area`, `\Acme` in `\Acme\area`, `\` in
@@ -102,8 +105,8 @@ bool capitalized(std::string_view w) {
 // whole (`data.aws_ami.m`), so the resolver can tell it from a local; a chain
 // through an expression (`f().b.m`) is `?`.
 Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name, bool path,
-                 MemberSyntax syntax) {
-    auto access = access_before(s, begin, syntax);
+                 MemberSyntax syntax, TSNode root) {
+    auto access = access_before(s, begin, syntax, root);
     if (access == begin) {
         return {.text = name, .path = path};
     }
@@ -126,7 +129,7 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
         }
         all_capitalized = all_capitalized && capitalized(owner) && s[access] == '.';
         const auto first = static_cast<std::uint32_t>(owner.data() - s.data());
-        access = access_before(s, first, syntax);
+        access = access_before(s, first, syntax, root);
         if (access == first) {
             const auto text = s.substr(first, end - first);
             if (std::ranges::any_of(text, [](char c) { return space(c); })) {
@@ -197,22 +200,14 @@ std::uint32_t after_type_arguments(std::string_view source, std::uint32_t i) {
     return i;
 }
 
-/// Past the white space and `/* ... */` comments at `i`.
-std::uint32_t past_trivia(std::string_view source, std::uint32_t i) {
-    i = skip_fwd(source, i, space);
-    while (source.substr(i, 2) == "/*") {
-        const auto close = std::min(source.find("*/", i + 2), source.size() - 2) + 2;
-        i = skip_fwd(source, static_cast<std::uint32_t>(close), space);
-    }
-    return i;
-}
-
 } // namespace
 
-Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax syntax) {
-    if (at > source.size()) {
+Receiver receiver_before(std::string_view source, TSNode of, MemberSyntax syntax) {
+    if (ts_node_start_byte(of) > source.size()) {
         return {};
     }
+    const auto root = ts_tree_root_node(of.tree);
+    const auto at = before_comments(source, ts_node_start_byte(of), root);
     const auto name_space = syntax.backslash ? namespace_before(source, at) : std::string_view{};
     if (!name_space.empty()) {
         return {.text = name_space, .path = true};
@@ -268,7 +263,7 @@ Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax
             }
             // `geo.Circle(1).m`: what `geo` is decides, so not a bare Circle.
             if (syntax.type_call && type_like(type) &&
-                access_before(source, begin, syntax) == begin) {
+                access_before(source, begin, syntax, root) == begin) {
                 return {.text = type, .path = path};
             }
         }
@@ -278,8 +273,14 @@ Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax
     if (name.empty()) {
         return {.text = "?", .path = path};
     }
-    return chained(source, static_cast<std::uint32_t>(name.data() - source.data()), name, path,
-                   syntax);
+    const auto begin = static_cast<std::uint32_t>(name.data() - source.data());
+    // `Curl\Util::run()`: the class by its whole name.
+    if (const auto space = syntax.backslash ? namespace_before(source, begin) : std::string_view{};
+        !space.empty()) {
+        const auto from = static_cast<std::uint32_t>(space.data() - source.data());
+        return {.text = source.substr(from, i - from), .path = path};
+    }
+    return chained(source, begin, name, path, syntax, root);
 }
 
 std::string_view constructed_type_after(std::string_view source, std::uint32_t end,

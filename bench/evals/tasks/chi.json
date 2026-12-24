@@ -1,0 +1,74 @@
+{
+  "name": "chi",
+  "repo": "chi@0a20a0e3400e",
+  "tasks": [
+    {
+      "id": "concept-panic",
+      "kind": "concept",
+      "query": "how do handlers recover from panics",
+      "grep": "[Rr]ecover",
+      "expect": ["middleware/recoverer.go", "func Recoverer(next http.Handler) http.Handler"]
+    },
+    {
+      "id": "concept-throttle",
+      "kind": "concept",
+      "query": "what happens to requests when the throttle backlog is full",
+      "grep": "[Bb]acklog",
+      "expect": [
+        "middleware/throttle.go",
+        "func ThrottleWithOpts(opts ThrottleOpts) func(http.Handler) http.Handler"
+      ]
+    },
+    {
+      "id": "concept-client-ip",
+      "kind": "concept",
+      "query": "where is the real ip of the client taken from the headers",
+      "grep": "[Rr]eal.?[Ii][Pp]",
+      "expect": ["middleware/realip.go", "func realIP(r *http.Request) string"]
+    },
+    {
+      "id": "concept-encoders",
+      "kind": "concept",
+      "query": "how does the compressor select an encoder for a response",
+      "grep": "[Ee]ncoder",
+      "expect": [
+        "middleware/compress.go",
+        "func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, string, func())"
+      ]
+    },
+    {
+      "id": "concept-insert-route",
+      "kind": "concept",
+      "query": "how are routes inserted into the routing tree",
+      "grep": "[Ii]nsert",
+      "expect": [
+        "tree.go",
+        "func (n *node) InsertRoute(method methodTyp, pattern string, handler http.Handler) *node"
+      ]
+    },
+    {
+      "id": "concept-trailing-slash",
+      "kind": "concept",
+      "query": "which middleware strips trailing slashes",
+      "grep": "[Ss]lash",
+      "expect": ["middleware/strip.go", "func StripSlashes(next http.Handler) http.Handler"]
+    },
+    {
+      "id": "concept-request-id",
+      "kind": "concept",
+      "query": "how is the next request id generated",
+      "grep": "[Rr]equest.?[Ii][Dd]",
+      "expect": ["middleware/request_id.go", "func NextRequestID() uint64"]
+    },
+    {
+      "id": "def-qualified",
+      "kind": "definition",
+      "query": "middleware.Heartbeat",
+      "grep": "Heartbeat",
+      "expect": [
+        "middleware/heartbeat.go",
+        "func Heartbeat(endpoint string) func(http.Handler) http.Handler"
+      ]
+    }
+  ]
+}

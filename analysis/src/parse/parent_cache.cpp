@@ -1,9 +1,12 @@
 #include "analysis/parse/parent_cache.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "engine/core/error.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::parse {
 namespace {
@@ -15,6 +18,34 @@ thread_local ParentCache* g_cache = nullptr;
 bool covers(TSNode outer, TSNode node) {
     return ts_node_start_byte(outer) <= ts_node_start_byte(node) &&
            ts_node_end_byte(node) <= ts_node_end_byte(outer);
+}
+
+bool empty(TSNode node) {
+    return ts_node_start_byte(node) == ts_node_end_byte(node);
+}
+
+/// The parent of `node`, which has no bytes and is somewhere under `top`. It is on the
+/// edge of several nodes at once, so each of them is looked into. ts_node_parent does the
+/// same by calling itself once per level: a file nested deep enough overflowed the stack.
+TSNode parent_of_empty(TSNode top, TSNode node) {
+    const auto at = ts_node_start_byte(node);
+    std::vector<TSNode> open{top};
+    while (!open.empty()) {
+        const TSNode up = open.back();
+        open.pop_back();
+        for (const TSNode child : children(up)) {
+            if (ts_node_eq(child, node)) {
+                return up;
+            }
+            if (ts_node_start_byte(child) > at) {
+                break;
+            }
+            if (ts_node_end_byte(child) >= at && ts_node_child_count(child) != 0) {
+                open.push_back(child);
+            }
+        }
+    }
+    return {}; // the root
 }
 
 } // namespace
@@ -33,14 +64,20 @@ ParentCache::~ParentCache() {
 
 TSNode ParentCache::parent(TSNode node) {
     const auto begin = ts_node_start_byte(node);
-    if (begin == ts_node_end_byte(node)) {
-        return ts_node_parent(node); // empty: on the edge of several nodes at once
-    }
     if (!cursor_) {
         cursor_.emplace(ts_tree_root_node(node.tree));
     } else if (cursor_->node().tree != node.tree) {
         ts_tree_cursor_reset(cursor_->get(), ts_tree_root_node(node.tree)); // an injected tree
         above_.clear();
+    }
+    if (empty(node)) {
+        // Whatever has bytes on both sides of it is above it.
+        const auto around = [&](TSNode up) {
+            return ts_node_start_byte(up) < begin && begin < ts_node_end_byte(up);
+        };
+        const auto past = std::ranges::partition_point(above_, around);
+        return parent_of_empty(
+            past == above_.begin() ? ts_tree_root_node(node.tree) : *std::prev(past), node);
     }
     if (const auto up = ancestor(node)) {
         return *up;
@@ -50,9 +87,11 @@ TSNode ParentCache::parent(TSNode node) {
     // node: the next node asked about is usually a little further on. (Up
     // first and down again would scan a parent's children from its first.)
     for (;;) {
-        while (ts_node_end_byte(cursor_->node()) <= begin && ts_tree_cursor_goto_next_sibling(at)) {
+        TSNode here = cursor_->node();
+        while (ts_node_end_byte(here) <= begin && ts_tree_cursor_goto_next_sibling(at)) {
+            here = cursor_->node();
         }
-        if (covers(cursor_->node(), node)) {
+        if (covers(here, node)) {
             break;
         }
         if (!ts_tree_cursor_goto_parent(at)) {
@@ -68,15 +107,11 @@ TSNode ParentCache::parent(TSNode node) {
         if (ts_node_eq(here, node)) {
             return above_.empty() ? TSNode{} : above_.back();
         }
-        if (!ts_tree_cursor_goto_first_child(at)) {
+        // The first child to end past `begin`, in one step over those before it.
+        if (ts_tree_cursor_goto_first_child_for_byte(at, begin) < 0) {
             return ts_node_parent(node); // the node is above: a parent as long as its child
         }
         above_.push_back(here);
-        while (ts_node_end_byte(cursor_->node()) <= begin) {
-            if (!ts_tree_cursor_goto_next_sibling(at)) {
-                return ts_node_parent(node);
-            }
-        }
         if (!covers(cursor_->node(), node)) {
             return ts_node_parent(node);
         }
@@ -106,8 +141,31 @@ std::optional<TSNode> ParentCache::ancestor(TSNode node) const {
     return std::nullopt;
 }
 
+namespace {
+
+SiblingIndex& siblings() {
+    if (g_cache == nullptr) {
+        throw core::InvariantError("parse::siblings", "no ParentCache on this thread",
+                                   "keep one alive while the tree is read");
+    }
+    return g_cache->siblings();
+}
+
+} // namespace
+
+std::span<const TSNode> siblings_before(TSNode node) {
+    return siblings().before(node);
+}
+
+std::span<const TSNode> siblings_after(TSNode node) {
+    return siblings().after(node);
+}
+
 TSNode parent_of(TSNode node) {
-    return g_cache != nullptr ? g_cache->parent(node) : ts_node_parent(node);
+    if (g_cache != nullptr) {
+        return g_cache->parent(node);
+    }
+    return empty(node) ? parent_of_empty(ts_tree_root_node(node.tree), node) : ts_node_parent(node);
 }
 
 } // namespace ulsp::analysis::parse

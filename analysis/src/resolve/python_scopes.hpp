@@ -18,10 +18,9 @@ bool python_class_skipped(const extract::Defs& defs, std::uint32_t enclosing, co
     for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
         const auto kind = defs.kind[p];
         if (holds(p)) {
-            return nested && kind == extract::DefKind::class_;
+            return nested && extract::names_type(kind);
         }
-        nested = nested || kind == extract::DefKind::function || kind == extract::DefKind::method ||
-                 kind == extract::DefKind::class_;
+        nested = nested || extract::callable(kind) || extract::names_type(kind);
     }
     return false;
 }

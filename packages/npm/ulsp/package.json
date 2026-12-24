@@ -1,9 +1,23 @@
 {
   "name": "@developerz.ai/ulsp",
   "version": "0.0.0",
-  "description": "Universal LSP: one language server for many languages, over LSP for editors and MCP for agents. Installs the prebuilt binary for your platform.",
+  "description": "Code intelligence for agents (MCP) and editors (LSP): definitions, callers, impact and source from one native binary.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "lsp",
+    "language-server",
+    "code-intelligence",
+    "code-graph",
+    "code-search",
+    "claude",
+    "codex",
+    "agent"
+  ],
+  "mcpName": "io.github.developerz-ai/ulsp",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/developerz-ai/universal-lsp",
+  "homepage": "https://github.com/developerz-ai/universal-lsp#readme",
+  "bugs": "https://github.com/developerz-ai/universal-lsp/issues",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/developerz-ai/universal-lsp.git"
@@ -12,7 +26,8 @@
     "ulsp": "bin/ulsp"
   },
   "files": [
-    "bin/ulsp"
+    "bin/ulsp",
+    "README.md"
   ],
   "engines": {
     "node": ">=18"

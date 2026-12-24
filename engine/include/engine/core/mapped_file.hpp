@@ -32,6 +32,12 @@ public:
     open(const std::filesystem::path& path,
          std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource());
 
+    /// `open` of a path the index names: `relative` below `root`, refused when it
+    /// or a directory on the way is a link by now (core/beneath.hpp).
+    static Result<MappedFile>
+    open_beneath(const std::filesystem::path& root, const std::filesystem::path& relative,
+                 std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource());
+
     ~MappedFile();
     MappedFile(const MappedFile&) = delete;
     MappedFile& operator=(const MappedFile&) = delete;
@@ -55,6 +61,10 @@ private:
     explicit MappedFile(std::pmr::memory_resource* resource)
         : buffer_(nullptr, BufferRelease{resource}) {}
 
+#if !defined(_WIN32)
+    static Result<MappedFile> read(int file, const std::filesystem::path& path,
+                                   std::pmr::memory_resource* small_buffer);
+#endif
     char* allocate_buffer(std::size_t size);
 
     void unmap() noexcept;

@@ -1,5 +1,6 @@
 // The plugin manifest schema's rows: ONE table that drives load validation
-// (schema.cpp) and the generated docs/plugins/schema.md.
+// (schema.cpp) and the generated docs/plugins/schema.md. Beside it, which rows
+// are not stable yet, and which left.
 #include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/manifest.hpp"
 #include "engine/plugin/schema.hpp"
@@ -15,8 +16,8 @@ using enum FieldType;
 constexpr std::array rows = std::to_array<FieldSpec>({
     {"name", string, true, "Plugin name: lowercase letters, digits, `-` and `_`. Unique among loaded plugins.", {}},
     {"version", string, true, "The plugin's own version, `MAJOR.MINOR.PATCH`.", {}},
-    {"engine", string, true, "Minimum engine version, `>=MAJOR.MINOR`. A plugin needing a newer engine refuses to load.", {}},
-    {"description", string, false, "One line for `ulsp status` and `ulsp plugin check`.", {}},
+    {"engine", string, true, "The engine the plugin is written for, `>=MAJOR.MINOR`: that minor or a later one of the same major. Any other engine refuses it. An engine 0.x is a preview of the next major and answers as its `.0`.", {}},
+    {"description", string, false, "One line, printed by `ulsp plugin check`.", {}},
 
     {"languages", list, true, "The languages this plugin serves; at least one.", {}},
     {"languages[]", record, false, "One language.", {}},
@@ -25,7 +26,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"languages[].extensions[]", string, false, "An extension.", {}},
     {"languages[].shared_extensions", list, false, "Extensions another language claims, e.g. `.h`: such a file is this language when its text holds one of `content_markers`, whatever the name says.", {}},
     {"languages[].shared_extensions[]", string, false, "An extension.", {}},
-    {"languages[].content_markers", list, false, "Constructs no valid file of the other language holds, as tokens with one space between them, the first a word; `*` is any one word: `class * {`. Comments, strings, preprocessor directives and `[[attributes]]` are not searched.", {}},
+    {"languages[].content_markers", list, false, "Constructs no valid file of the other language holds, as tokens with one space between them, the first a word; `*` is any one word, `...` any tokens but `;`, `{` and `}`: `class * {`, `class * : * < ... > {`. Comments, strings, preprocessor directives and `[[attributes]]` are not searched.", {}},
     {"languages[].content_markers[]", string, false, "A token sequence.", {}},
     {"languages[].filenames", list, false, "Exact file names, e.g. `Makefile`.", {}},
     {"languages[].filenames[]", string, false, "A file name.", {}},
@@ -34,26 +35,21 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"languages[].aliases", list, false, "Other names for the language: editor modelines (`ft=py`), Markdown fence info strings.", {}},
     {"languages[].aliases[]", string, false, "An alias.", {}},
 
-    {"grammar", record, true, "The tree-sitter grammar: exactly one of `official` or `path`.", {}},
-    {"grammar.official", string, false, "Id of a grammar compiled into the engine (`ulsp status` lists them).", {}},
-    {"grammar.path", string, false, "Community grammar library (`.so`/`.dylib`/`.dll`) relative to the plugin dir. Not loadable yet: the plugin is refused with a message saying so.", {}},
-    {"grammar.symbol", string, false, "With `path`: the exported entry point, `tree_sitter_<name>`.", {}},
-    {"grammar.abi", record, false, "With `path`: the tree-sitter ABI range the library was generated for.", {}},
-    {"grammar.abi.min", integer, true, "Lowest ABI version.", {}},
-    {"grammar.abi.max", integer, true, "Highest ABI version.", {}},
+    {"grammar", record, true, "The tree-sitter grammar.", {}},
+    {"grammar.official", string, true, "Id of a grammar compiled into the engine (`ulsp status` lists them).", {}},
 
     {"queries", record, false, "Tree-sitter queries by kind (Zed/Helix capture names). Each value is a `.scm` path relative to the plugin dir, or inline query text.", {}},
     {"queries.tags", string, false, "Definitions and references (`@definition.*`, `@reference.*`, `@name`).", {}},
-    {"queries.locals", string, false, "Scopes, local definitions and references (`@local.scope`, `@local.definition`, `@local.reference`).", {}},
+    {"queries.locals", string, false, "Scopes, local definitions and their uses (`@local.scope`, `@local.definition`, `@local.reference`; all of them: authoring.md, `locals` captures).", {}},
     {"queries.highlights", string, false, "Syntax highlighting captures.", {}},
     {"queries.folds", string, false, "Folding ranges (`@fold`).", {}},
     {"queries.outline", string, false, "Document outline (`@item`, `@name`, `@context`).", {}},
     {"queries.injections", string, false, "Embedded languages (`@injection.content`, `@injection.language`).", {}},
-    {"queries.textobjects", string, false, "Function/class/parameter text objects (`@function.outer`, ...).", {}},
     {"queries.facts", string, false, "Extraction patterns run after `tags`, in the FileFacts capture vocabulary (`@definition.*`, `@reference.*`, `@import`, `@test`, `@literal.<kind>`; analysis/extract/rules.hpp).", {}},
 
     {"extraction", record, false, "How definitions read: name qualification, head keywords, visibility by spelling.", {}},
     {"extraction.qualifier", string, false, "Joins nested definition names into a qualified name; default `.`.", {}},
+    {"extraction.module_qualifier", string, false, "Joins what a `module` holds to its name, where that is another separator (PHP `\\`); default: `qualifier`.", {}},
     {"extraction.setter_suffix", string, false, "`x.level = v` calls the method `level` plus this (Ruby `=`); default: an assignment calls nothing.", {}},
     {"extraction.keywords", list, false, "Tokens before a definition's name that set its visibility or modifiers.", {}},
     {"extraction.keywords[]", record, false, "One token; give `visibility`, `modifiers` or both.", {}},
@@ -65,22 +61,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"extraction.wrappers[]", string, false, "A node type.", {}},
     {"extraction.name_visibility", string, false, "Visibility implied by the name's spelling.", name_visibility_names},
 
-    {"scopes", record, false, "Tier 2: lexical scopes and bindings by node type.", {}},
-    {"scopes.scopes", list, false, "Node types that open a lexical scope.", {}},
-    {"scopes.scopes[]", string, false, "A node type.", {}},
-    {"scopes.definitions", list, false, "Node types that bind a name.", {}},
-    {"scopes.definitions[]", record, false, "One binding form.", {}},
-    {"scopes.definitions[].node", string, true, "The binding node type.", {}},
-    {"scopes.definitions[].name", string, false, "Field holding the bound name; default `name`.", {}},
-    {"scopes.definitions[].kind", string, true, "What the binding defines.", definition_kind_names},
-    {"scopes.references", list, false, "Node types that are name references, usually `identifier`.", {}},
-    {"scopes.references[]", string, false, "A node type.", {}},
-
-    {"imports", record, false, "Tier 2: import forms and how a spec resolves to a file.", {}},
-    {"imports.calls", list, false, "Callee names whose first string argument is an import spec, e.g. `require`. Validated only: nothing reads it yet; an `@import` capture in `tags` or `facts` is what extracts an import.", {}},
-    {"imports.calls[]", string, false, "A callee name.", {}},
-    {"imports.nodes", list, false, "Node types holding an import spec in a string child, e.g. `import_statement`. Validated only: nothing reads it yet; an `@import` capture in `tags` or `facts` is what extracts an import.", {}},
-    {"imports.nodes[]", string, false, "A node type.", {}},
+    {"imports", record, false, "Tier 2: how an import's spec resolves to a file. What is an import, an `@import` capture in `facts` says.", {}},
     {"imports.wildcard", boolean, false, "An import brings every top-level name of its target into scope (Ruby `require`); default false.", {}},
     {"imports.resolvers", list, false, "Tried in order; the first that names an existing file wins. None: imports stay unresolved.", {}},
     {"imports.resolvers[]", record, false, "One resolution rule.", {}},
@@ -97,28 +78,19 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"receivers.member_access[]", string, false, "`arrow`: `obj->m` (C, C++, PHP). `colon`: `obj:m` (Lua).", member_access_names},
     {"receivers.constructions", list, false, "Constructor-shaped initializers beyond `new Foo(` that bind `x = ...` to a capitalized type.", {}},
     {"receivers.constructions[]", string, false, "`type_call`: `Foo(...)`. `literal`: `Foo{...}`. `any_case_literal`: a `literal` of any type name (needs `literal`). `new_method`: `Foo.new`, `Foo::new(`, `Foo:new(`.", construction_names},
+    {"receivers.constructors", list, false, "Methods of a type that run when an instance of it is made, by name: `__init__`, `initialize`, `constructor`. `@type`: one named as its type (Java, C#, C++). What makes an instance then counts as a use of them.", {}},
+    {"receivers.constructors[]", string, false, "A method's name, or `@type`.", {}},
     {"receivers.declarations", string, false, "A typed declaration beyond `x: Foo`: `type_name` is `Foo x` (Java, C#, C), `name_type` is `x Foo` (Go).", declaration_order_names},
     {"receivers.implicit_self", boolean, false, "A bare `m()` inside a class may call that class's own `m` (Java, C#, Ruby); default false.", {}},
     {"receivers.directory_package", boolean, false, "Files in one directory share a namespace without importing each other (Go, JVM packages); default false.", {}},
     {"receivers.members_only", boolean, false, "A value's member (`x.f()`, `x->f()`) is never a free function (C, C++); default false.", {}},
     {"receivers.unseen_names", string, false, "What a bare name that its file neither declares nor imports can mean in another file. `workspace`: any top-level definition, one load namespace (Ruby). `linker`: a function or variable with external linkage (C). `module`: nothing, another module's names need an import (Python, Go). `es_module`: the same, but a file with no import or export is a script everyone sees (TypeScript). `package`: the file's own declared package (Java). `namespace`: a definition outside every namespace (PHP). `candidates`: no telling, never a certain edge; default.", unseen_names_names},
 
-    {"test_markers", record, false, "What makes a file or function a test.", {}},
-    {"test_markers.files", list, false, "Globs over workspace-relative paths, e.g. `spec/**/*_spec.lua`.", {}},
-    {"test_markers.files[]", string, false, "A glob.", {}},
-    {"test_markers.calls", list, false, "Callee names that declare a test, e.g. `describe`, `it`.", {}},
-    {"test_markers.calls[]", string, false, "A callee name.", {}},
-    {"test_markers.function_prefixes", list, false, "Function name prefixes that mark a test, e.g. `test_`.", {}},
-    {"test_markers.function_prefixes[]", string, false, "A prefix.", {}},
-    {"test_markers.annotations", list, false, "Decorators/annotations that mark a test, e.g. `Test`.", {}},
-    {"test_markers.annotations[]", string, false, "An annotation name.", {}},
-
     {"entrypoints", record, false, "Where execution starts: roots for dead-code and reachability answers.", {}},
     {"entrypoints.files", list, false, "Globs over workspace-relative paths, e.g. `bin/*`.", {}},
     {"entrypoints.files[]", string, false, "A glob.", {}},
     {"entrypoints.functions", list, false, "Function names that are entry points, e.g. `main`.", {}},
     {"entrypoints.functions[]", string, false, "A function name.", {}},
-
 
     {"completion", record, false, "Static completion sources.", {}},
     {"completion.keywords", list, false, "Language keywords.", {}},
@@ -128,13 +100,6 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"completion.snippets[].label", string, true, "What the completion list shows.", {}},
     {"completion.snippets[].body", string, true, "The inserted text.", {}},
     {"completion.snippets[].detail", string, false, "One line of description.", {}},
-
-    {"string_literals", list, false, "String arguments worth linking across files and languages (`mentions` edges).", {}},
-    {"string_literals[]", record, false, "One literal source.", {}},
-    {"string_literals[].kind", string, true, "What the string names.", literal_kind_names},
-    {"string_literals[].calls", list, true, "Callee names, e.g. `os.getenv`.", {}},
-    {"string_literals[].calls[]", string, false, "A callee name.", {}},
-    {"string_literals[].argument", integer, false, "1-based argument holding the string; default 1.", {}},
 
     {"types", record, false, "Tier 3: type rules, one row per node type (docs/plugins/authoring.md, Tier 3). A construct no row describes is unknown, never guessed.", {}},
     {"types.style", string, true, "How hovers spell types.", type_style_names},
@@ -222,12 +187,35 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.returns_receiver[]", string, false, "A method name, with no arguments but a block.", {}},
     {"types.rebinds_self", list, false, "Members whose block runs on another `self`, e.g. `instance_eval`.", {}},
     {"types.rebinds_self[]", string, false, "A method name.", {}},
+    {"types.library_self", list, false, "Calls whose block runs on an object of a library, e.g. Kotlin `launch`: `this` is not known there, a bare name is still a member of the class around it.", {}},
+    {"types.library_self[]", string, false, "A function name.", {}},
     {"types.implicit_parameters", list, false, "Names a block uses for its arguments without declaring them, e.g. Ruby `_1` and `it`: never a call when nothing binds them.", {}},
     {"types.implicit_parameters[]", string, false, "A name.", {}},
     {"types.static_receivers", boolean, false, "A receiver no name of the file is (`Repo.Create()`) may be a type of another file: what its static members return is looked for there.", {}},
     {"types.bare_members", boolean, false, "A class's methods read its fields and properties without `this` (C#, Kotlin).", {}},
     {"types.self_name", string, false, "How a variable that is the instance a method runs on is spelled (PHP `$this`). In a class `self` and `static` are then the class and the one called, and what a method returns of the instance is its receiver.", {}},
     {"types.properties_apart", boolean, false, "A class may have a property and a method of one name, each read its own way (PHP `$repo->store`, `$repo->store()`).", {}},
+    {"types.doc_types", boolean, false, "A doc comment's `@type {T}`, `@param {T} name` and `@returns {T}` are read as annotations (JSDoc).", {}},
+});
+
+constexpr std::array provisional_rows = std::to_array<ProvisionalKey>({
+    {"queries.folds", "compiled and checked; no answer reads it (folding ranges come from the syntax tree)"},
+    {"queries.outline", "compiled and checked; no answer reads it (the outline comes from the definitions)"},
+    {"receivers", "how a receiver's type is read from its spelling still changes with each language it learns"},
+    {"types", "the type rules still grow with every language that gets them"},
+});
+
+/// What 1.0 left out rather than promise. A plugin that had one of these lost nothing by it.
+constexpr std::array removed_rows = std::to_array<RemovedKey>({
+    {"grammar.path", "left the schema in 1.0: it described a grammar library of the plugin's own, and this engine loads none", "name a grammar the engine ships: grammar = { official = \"<id>\" }"},
+    {"grammar.symbol", "left the schema in 1.0: it described a grammar library of the plugin's own, and this engine loads none", "name a grammar the engine ships: grammar = { official = \"<id>\" }"},
+    {"grammar.abi", "left the schema in 1.0: it described a grammar library of the plugin's own, and this engine loads none", "name a grammar the engine ships: grammar = { official = \"<id>\" }"},
+    {"queries.textobjects", "left the schema in 1.0: nothing read it", "remove it"},
+    {"scopes", "left the schema in 1.0: nothing read it", "remove it; `queries.locals` says what the scopes are (@local.scope, @local.definition)"},
+    {"imports.calls", "left the schema in 1.0: nothing read it", "remove it; an @import capture in `queries.facts` extracts an import"},
+    {"imports.nodes", "left the schema in 1.0: nothing read it", "remove it; an @import capture in `queries.facts` extracts an import"},
+    {"test_markers", "left the schema in 1.0: nothing read it", "remove it; a @test or @test.suite capture in `queries.facts` marks a test"},
+    {"string_literals", "left the schema in 1.0: nothing read it", "remove it; a @literal.<kind> capture in `queries.facts` extracts the string"},
 });
 // clang-format on
 
@@ -235,6 +223,14 @@ constexpr std::array rows = std::to_array<FieldSpec>({
 
 std::span<const FieldSpec> schema() {
     return rows;
+}
+
+std::span<const ProvisionalKey> provisional_keys() {
+    return provisional_rows;
+}
+
+std::span<const RemovedKey> removed_keys() {
+    return removed_rows;
 }
 
 } // namespace ulsp::plugin

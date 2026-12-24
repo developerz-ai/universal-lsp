@@ -3,6 +3,7 @@ source 1:1-41:1
   do_block 7:21-9:4
   do_block 11:24-32:4
     call 20:3-20:49
+      bind price @20:31 <- 20:44
     call 22:3-22:30
       bind value @22:13 <- 22:25
     call 24:3-29:6

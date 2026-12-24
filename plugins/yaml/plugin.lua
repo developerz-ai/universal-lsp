@@ -1,4 +1,4 @@
--- The official YAML plugin. Level: T1+tags.
+-- The official YAML plugin. Tier: syntax.
 -- Mapping keys are fields, anchors are variables read by their aliases
 -- (queries/tags.scm, authored here: the grammar ships no tags.scm). Names
 -- under an `env:` mapping are `env_var` literals, so a CI file links to the
@@ -7,7 +7,7 @@
 return {
   name = "yaml",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "YAML 1.2",
 
   languages = {

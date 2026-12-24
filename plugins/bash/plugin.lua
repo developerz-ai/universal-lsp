@@ -1,4 +1,4 @@
--- The official Bash plugin (sh, bash, zsh scripts). Level: T1+tags.
+-- The official Bash plugin (sh, bash, zsh scripts). Tier: syntax.
 -- Reference: plugins/lua/plugin.lua, docs/plugins/authoring.md; every key:
 -- docs/plugins/schema.md.
 --
@@ -7,7 +7,7 @@
 return {
   name = "bash",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Shell scripts (sh, bash, zsh)",
 
   languages = {
@@ -36,7 +36,6 @@ return {
   -- convention the script's own directory or the repository root. A sourced
   -- file's functions are all in scope.
   imports = {
-    calls = { "source", "." },
     wildcard = true,
     resolvers = {
       { kind = "relative" },

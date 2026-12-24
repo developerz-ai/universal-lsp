@@ -1,6 +1,7 @@
 #include "engine/index/reference_sites.hpp"
 
 #include <algorithm>
+#include <map>
 #include <set>
 #include <tuple>
 
@@ -19,13 +20,26 @@ bool proven(const QueryEdge& edge) noexcept {
 
 } // namespace
 
+analysis::extract::Span identifier_in(std::string_view text, analysis::extract::Span span,
+                                      std::string_view name) {
+    if (span.end > text.size() || span.begin > span.end || name.empty()) {
+        return span;
+    }
+    const auto at = text.substr(span.begin, span.end - span.begin).rfind(name);
+    if (at == std::string_view::npos) {
+        return span;
+    }
+    const auto begin = span.begin + static_cast<std::uint32_t>(at);
+    return {begin, begin + static_cast<std::uint32_t>(name.size())};
+}
+
 bool is_dependency(EdgeKind kind) noexcept {
     return kind != EdgeKind::contains && kind != EdgeKind::co_changes && kind != EdgeKind::defines;
 }
 
 std::optional<ParameterRef> keyword_parameter(const IndexSnapshot& snap, std::uint32_t file,
                                               std::uint32_t reference) {
-    const auto& targets = snap.files()[file]->keyword_targets;
+    const auto& targets = snap.files()[file]->resolved.keyword_targets;
     const auto it = std::ranges::lower_bound(targets, reference, {}, &KeywordTarget::reference);
     if (it == targets.end() || it->reference != reference) {
         return std::nullopt;
@@ -65,7 +79,7 @@ std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterR
             }
             const auto& there = snap.files()[caller.file];
             const auto& refs = there->extracted->facts().refs;
-            for (const auto& t : there->keyword_targets) {
+            for (const auto& t : there->resolved.keyword_targets) {
                 if (t.callee_node == callee_id && t.parameter == parameter.parameter) {
                     const auto& range = refs.range[t.reference];
                     out.push_back({caller.file, range.bytes.begin, range.bytes.end, true, e.node,
@@ -142,9 +156,16 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
     }
     const auto& table = snap.symbols();
     const std::string_view name = table.name(subject.row);
-    std::vector<ReferenceSite> sites;
     std::set<std::uint32_t> sources;
     const auto entity = snap.graph().entity(node);
+
+    struct Source {
+        std::uint32_t node = 0;
+        bool certain = false;
+    };
+
+    // By file, then scope: a file is read once, however many of its functions use it.
+    std::map<std::uint32_t, std::map<std::uint32_t, Source>> files;
     for (const QueryEdge& e : snap.graph().entity_in(node)) {
         if (!is_dependency(e.kind) || !sources.insert(e.node).second) {
             continue;
@@ -157,7 +178,35 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
                                       std::ranges::find(entity, o.node) == entity.end() &&
                                       table.name(other.row) == name);
         }
-        sites_in_source(snap, e.node, name, proven(e) && !ambiguous, sites);
+        const NodeRef& from = snap.graph().ref(e.node);
+        const auto scope = from.row == kNoIndex ? kNone : snap.row_def(from.row);
+        files[from.file][scope] = {e.node, proven(e) && !ambiguous};
+    }
+    std::vector<ReferenceSite> sites;
+    for (const auto& [file, scopes] : files) {
+        if (snap.files()[file]->is_config()) {
+            continue;
+        }
+        // An import's name is brought in for every scope: as unsure as the least sure.
+        const Source& any = std::ranges::min_element(scopes, {}, [](const auto& s) {
+                                return s.second.certain;
+                            })->second;
+        const auto& facts = snap.files()[file]->extracted->facts();
+        for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
+            // A keyword label names a parameter, never a symbol of its own name.
+            if (facts.str(facts.refs.name[i]) != name || facts.refs.keyword_owner(i) != nullptr) {
+                continue;
+            }
+            const bool import = facts.refs.context[i] == RefContext::import;
+            const auto scope = scopes.find(facts.refs.enclosing[i]);
+            if (!import && scope == scopes.end()) {
+                continue;
+            }
+            const Source& source = import ? any : scope->second;
+            const auto& range = facts.refs.range[i];
+            sites.push_back({file, range.bytes.begin, range.bytes.end, source.certain, source.node,
+                             range.start_line, import});
+        }
     }
     std::sort(sites.begin(), sites.end(), [](const ReferenceSite& a, const ReferenceSite& b) {
         return std::tie(a.file, a.begin, a.certain) < std::tie(b.file, b.begin, b.certain);

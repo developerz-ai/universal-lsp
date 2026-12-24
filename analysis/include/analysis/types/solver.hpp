@@ -28,6 +28,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace ulsp::analysis::types {
@@ -286,6 +287,11 @@ private:
     void flows(TermId a, TermId b, std::uint32_t reason);
     // conflicts.cpp
     bool same_shape(TermId x, TermId y) const;
+    /// The order shapes_ is in: terms of one shape are neither before the other, and
+    /// nor is one term of a kind without shapes before itself.
+    bool before(TermId x, TermId y) const;
+    /// Those of `shapes`, one of shapes_, that are `t` or have its shape: one at most.
+    std::span<const TermId> alike(std::span<const TermId> shapes, TermId t) const;
     /// `t` with each non-variable constructor argument behind a fresh
     /// variable: a clash below the constructor poisons that argument's class.
     TermId flatten(TermId t, std::uint32_t level, std::uint32_t reason);
@@ -419,7 +425,8 @@ private:
     std::vector<std::uint32_t> equalities_;
 
     Wakeup wakeup_;
-    /// Poisoned roots: one term per shape the class met.
+    /// Poisoned roots: one term per shape the class met, sorted by before(). A class
+    /// may meet thousands (a parameter of thousands of overloads).
     FlatMap<VarId, std::vector<TermId>> shapes_;
     std::vector<TypeError> errors_;
 

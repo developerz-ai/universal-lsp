@@ -98,7 +98,7 @@ std::vector<std::string> Routes::prefixes_of(const RawRoute& route,
 std::string Routes::chained_prefix(const RawRoute& route, TSNode& root) const {
     // The call the route is: its own node, or what it is the arguments of.
     auto call = route.node;
-    if (const auto parent = ts_node_parent(call); !ts_node_is_null(parent)) {
+    if (const auto parent = parse::parent_of(call); !ts_node_is_null(parent)) {
         constexpr std::string_view field = "arguments";
         const auto args = ts_node_child_by_field_name(parent, field.data(),
                                                       static_cast<std::uint32_t>(field.size()));

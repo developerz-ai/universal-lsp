@@ -13,10 +13,12 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -62,6 +64,10 @@ public:
     void clear();
     const RustUses& uses(FileId file);
 
+    /// The facts of `file` have a module of the file itself whose `#[path]` is told, or
+    /// have none any more. Kept by clear().
+    void moves(FileId file, bool some);
+
     /// What `name` is among the items of `in`, as `from` sees them.
     RustFound item(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
                    RustTrace& trace);
@@ -75,6 +81,17 @@ public:
     /// `name` through the glob `use` of `file`.
     RustFound through(FileId file, const RustUse& use, std::string_view name, RustNeed need,
                       RustTrace& trace);
+    /// What a bare `name!(..)` at byte `at` of `file` is by the text above it: a
+    /// `macro_rules!` of the file, or of the ones above the `mod` that declares it.
+    RustFound textual(FileId file, std::string_view name, std::uint32_t at, RustTrace& trace);
+    /// What a `#[macro_use] extern crate` of the crate of `file` may give: in doubt, no
+    /// fact says the attribute is there.
+    RustFound macros_of_crates(FileId file, std::string_view name, RustTrace& trace);
+    /// What the name `use`, of `from`, binds leads to.
+    RustFound used(const RustSpace& from, const RustUse& use, RustNeed need, RustTrace& trace);
+    /// The root of crate `name`, as the code of `from` names crates: its package's library,
+    /// a dependency, an `extern crate` of its crate's root. `external`: one that is not here.
+    RustFound crate_named(const RustSpace& from, std::string_view name, RustTrace& trace);
     /// The files `use` goes through: the last module it names.
     RustFound files(FileId file, const RustUse& use, RustTrace& trace);
     /// `mod name` stands in `in`.
@@ -83,6 +100,10 @@ public:
     /// Whether which crate `file` is in turned on a `mod` of a crate above it.
     bool asks_roots(FileId file) { return layout_.asks_roots(file); }
 
+    /// Whether code in `from` may see `item`, private to its module (or, `internal`, to its
+    /// crate): true where that is not known.
+    bool sees_private(const RustSpace& from, SymRef item, bool internal);
+
     /// A file lies where module `name` of `in` would, and no `mod name` is there: by
     /// its bare name it may be a crate that is meant.
     bool undeclared(const RustSpace& in, std::string_view name);
@@ -90,9 +111,10 @@ public:
 private:
     class Query;
     /// Space, name, need, whether the one asking is inside the space (a RustSees of
-    /// RustLayout::inside: it sees what is private there), through a glob, and the module asking
-    /// where the space's file has a restricted re-export (who sees one turns on it).
-    using Key = std::tuple<RustSpace, Sid, int, int, bool, RustSpace>;
+    /// RustLayout::inside: it sees what is private there) and in its crate (same_crate),
+    /// through a glob, and the module asking where the space's file has a restricted
+    /// re-export (who sees one turns on it).
+    using Key = std::tuple<RustSpace, Sid, int, int, int, bool, RustSpace>;
 
     struct Answer {
         RustFound found;
@@ -103,18 +125,36 @@ private:
     RustFound asked(RustTrace& trace, const Ask& ask);
     /// The row of `mod name` in `in`.
     std::optional<std::uint32_t> module_row(const RustSpace& in, std::string_view name) const;
-    /// The file of `mod name;` in `in`, where its layout tells it: none when a
-    /// `#[path]` on it, or on an inline module `in` is in, puts it elsewhere.
-    std::optional<FileId> module_file(const RustSpace& in, std::string_view name);
+    /// The files of `mod name;` in `in`: the one its layout has, or its `#[path]` names;
+    /// more than one when `#[cfg]`s keep several. None where a `#[path]` on an inline
+    /// module `in` is in moves them all, or is not told.
+    std::vector<FileId> module_files(const RustSpace& in, std::string_view name);
+    /// Where the `#[path]` of the module at `row` of `in` leads, there or not.
+    std::optional<std::string> path_of(const RustSpace& in, std::uint32_t row);
+    /// RustLayout::Elsewhere: worked out once for all files of the workspace.
+    std::span<const RustDeclared> elsewhere(FileId file);
+    using Elsewhere = std::map<FileId, std::vector<RustDeclared>>;
+    /// Notes in `out` the files of the `mod`s of `top`, one not where the layout has it, and
+    /// of the files those name.
+    void note_below(FileId top, std::string top_dir, Elsewhere& out);
+    /// The modules a walk down one path has asked, each with how much of the path is left
+    /// below it. An `#[cfg]` may keep `mod a {}` and `mod a;` both, and what is in the one
+    /// and in the file of the other are often the same modules: twice the ways a level.
+    using Passed = std::set<std::pair<RustSpace, std::size_t>>;
+
     /// `space` declares the module file at `path` below it, `mod` by `mod`, on some
     /// branch an `#[cfg]` may pick.
-    bool declares_file(const RustSpace& space, std::span<const std::string> path);
+    bool declares_file(const RustSpace& space, std::span<const std::string> path, Passed& refused);
     /// The modules at `path` below `space`, `mod` by `mod`: inline, or the file of
-    /// `mod a;`; on every branch an `#[cfg]` may pick.
+    /// `mod a;`; on every branch an `#[cfg]` may pick, each once.
     std::vector<RustSpace> modules_at(const RustSpace& space, std::span<const std::string> path);
+    void modules_at(const RustSpace& space, std::span<const std::string> path, Passed& passed,
+                    std::vector<RustSpace>& out);
 
     Workspace& ws_;
     RustLayout layout_;
+    FlatSet<FileId> movers_; // moves()
+    std::optional<Elsewhere> elsewhere_;
     FlatMap<FileId, std::shared_ptr<const RustUses>> uses_;
     std::map<Key, Answer> answers_;
 };

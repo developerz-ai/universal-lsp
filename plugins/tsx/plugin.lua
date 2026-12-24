@@ -10,7 +10,7 @@
 return {
   name = "tsx",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "TypeScript 5 with JSX (React, Next.js)",
 
   languages = {
@@ -29,7 +29,7 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { unseen_names = "es_module" },
+  receivers = { constructors = { "constructor" }, unseen_names = "es_module" },
 
   extraction = {
     keywords = {
@@ -46,38 +46,6 @@ return {
     },
     -- `export const LIMIT = 1`: the declarator is the definition.
     wrappers = { "export_statement", "lexical_declaration", "variable_declaration" },
-  },
-
-  scopes = {
-    scopes = {
-      "program", "statement_block", "function_expression", "arrow_function",
-      "function_declaration", "method_definition", "class_body", "for_statement",
-      "for_in_statement", "catch_clause", "internal_module",
-    },
-    definitions = {
-      { node = "function_declaration", kind = "function" },
-      { node = "generator_function_declaration", kind = "function" },
-      { node = "class_declaration", kind = "class" },
-      { node = "abstract_class_declaration", kind = "class" },
-      { node = "interface_declaration", kind = "interface" },
-      { node = "type_alias_declaration", kind = "type_alias" },
-      { node = "enum_declaration", kind = "enum" },
-      { node = "method_definition", kind = "method" },
-      { node = "public_field_definition", kind = "field" },
-      { node = "internal_module", kind = "namespace" },
-    },
-    references = { "identifier", "type_identifier", "property_identifier" },
-  },
-
-  imports = { calls = { "require", "import" }, nodes = { "import_statement", "export_statement" } },
-
-  -- Jest, Vitest, Mocha, node:test, Playwright, Deno.test.
-  test_markers = {
-    files = {
-      "**/*.test.tsx", "**/*.spec.tsx", "**/__tests__/**", "test/**/*.tsx", "tests/**/*.tsx",
-      "e2e/**/*.tsx", "**/*.stories.tsx",
-    },
-    calls = { "describe", "suite", "context", "it", "test", "specify", "Deno.test" },
   },
 
   entrypoints = {
@@ -107,12 +75,6 @@ return {
       { label = "describe", body = "describe(\"${1:subject}\", () => {\n\t$0\n});" },
       { label = "it", body = "it(\"${1:does something}\", () => {\n\t$0\n});" },
     },
-  },
-
-  string_literals = {
-    -- `process.env.X` / `process.env["X"]` are member reads, matched in facts.scm.
-    { kind = "env_var", calls = { "Deno.env.get" } },
-    { kind = "sql_table", calls = { "knex", "supabase.from" } },
   },
 
   -- Tier 3 (docs/plugins/authoring.md): annotations, inference for locals

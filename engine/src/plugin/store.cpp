@@ -10,6 +10,18 @@
 
 namespace ulsp::plugin {
 
+namespace {
+
+std::string source_of(const LockedPlugin& pin) {
+    return pin.git + "@" + pin.commit.substr(0, 12);
+}
+
+} // namespace
+
+std::string of_pin(const LockedPlugin& pin, std::string_view problem) {
+    return "plugin '" + pin.name + "' (" + source_of(pin) + "): " + std::string(problem);
+}
+
 std::filesystem::path store_dir(const std::filesystem::path& store, const LockedPlugin& plugin) {
     const std::size_t colon = plugin.content.find(':');
     if (colon == std::string::npos || colon + 1 == plugin.content.size()) {
@@ -55,7 +67,16 @@ Plugin load_stored_plugin(const std::filesystem::path& store, const LockedPlugin
                                      [&](const TreeFile& f) { return f.path == relative; });
         return it == files.end() ? std::nullopt : std::optional<std::string>(it->bytes);
     };
-    Plugin plugin = load_plugin(dir.generic_string(), reader, options);
+    // Errors name the pin: its directory is a hash in the cache, which says nothing to anybody.
+    Plugin plugin = [&] {
+        try {
+            return load_plugin(source_of(pin), reader, options);
+        } catch (const EngineRefused& e) {
+            throw EngineRefused(std::string(lockfile), of_pin(pin, e.problem()), e.fix());
+        } catch (const core::PluginError& e) {
+            throw core::PluginError(std::string(lockfile), of_pin(pin, e.problem()), e.fix());
+        }
+    }();
     if (plugin.manifest.name != pin.name) {
         throw core::PluginError(std::string(lockfile),
                                 "[plugin." + pin.name + "] holds a plugin named '" +

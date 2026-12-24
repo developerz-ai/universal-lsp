@@ -60,6 +60,7 @@ s	SessionManager	0.439999998	-
 s	StripeClient	0.443333358	-
 s	UserRepository	0.125714287	-
 s	connect_database	0.125333339	-
+s	constructor	0.12727274	-
 s	createServer	0.316666692	-
 s	createSession	0.315384626	-
 s	delete_user	0.128000006	-

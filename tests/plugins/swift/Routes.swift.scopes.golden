@@ -1,7 +1,7 @@
 source_file 1:1-46:1
   class_body 4:22-8:2
     function_declaration 5:5-7:6
-      bind id @5:17 <- 6:21 6:25
+      bind id @5:17 <- 6:25
       function_body 5:34-7:6
   class_body 10:13-12:2
   class_body 14:28-32:2

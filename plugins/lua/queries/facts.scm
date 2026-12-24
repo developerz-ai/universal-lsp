@@ -53,6 +53,14 @@
 
 ; A local of the name is what is called, not a function elsewhere.
 (function_call name: (identifier) @reference.local)
+; A name used as a value: a constant, a table, a function handed on; and a table's field,
+; `M.top`, whose receiver says whose. None where a parameter or a local has the name.
+((identifier) @name @reference.read @reference.local
+  (#not-has-parent? @name attribute goto_statement label_statement))
+((field name: (identifier) @reference.skip) @_field
+  (#not-match? @_field "^\\[")) ; `[LIMIT] = 1` reads it
+(assignment_statement
+  (variable_list name: (dot_index_expression field: (identifier) @name))) @reference.write
 
 ; A file's own tables and constants: `local M = {}`, `LIMIT = 8`,
 ; `local Square = setmetatable({}, Shape)`. Only at the top of the file and only
@@ -71,6 +79,14 @@
       (expression_list . value: (function_call name: (identifier) @_f)))
     @definition.variable) @scope.file)
   (#eq? @_f "setmetatable"))
+; `local LIMIT <const> = 8`.
+((chunk
+  (variable_declaration
+    (assignment_statement
+      (variable_list . name: (identifier) @name attribute: (attribute (identifier) @_const))
+      (expression_list . value: [(table_constructor) (string) (number) (true) (false)])))
+    @definition.constant)
+  (#eq? @_const "const"))
 ; `LIMIT = 8` declares a global; `n = 1` after `local n = 0` writes the local.
 ((chunk
   (assignment_statement

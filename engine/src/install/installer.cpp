@@ -46,8 +46,7 @@ std::error_code create_dirs(RecordEntry& entry) {
 /// `plan` with its `if_recorded` edit when the record in `dir` holds that file. Read
 /// under the install lock: an install that records the hook meanwhile is seen.
 core::Result<ClientPlan> as_recorded(const ClientPlan& plan, const fs::path& dir) {
-    ClientPlan out = plan;
-    out.if_recorded.reset();
+    ClientPlan out{plan.client, plan.edits, plan.next_steps, {}};
     if (!plan.if_recorded) {
         return out;
     }
@@ -180,13 +179,11 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
 
 core::Result<ClientPlan> plan_install(std::string_view client, const Environment& env,
                                       const LaunchCommand& launch, bool hooks) {
-    if (hooks || client != "claude") {
-        return plan_client(client, env, launch, hooks);
-    }
-    core::Result<ClientPlan> plan = plan_client(client, env, launch, true);
-    if (plan) { // the hook is planned last; whether it is written is the record's to say
-        plan.value().if_recorded = std::move(plan.value().edits.back());
-        plan.value().edits.pop_back();
+    core::Result<ClientPlan> plan = plan_client(client, env, launch, hooks);
+    if (plan && !hooks && client == "claude") {
+        // The hook is planned last; whether it is written is the record's to say.
+        plan.value().if_recorded =
+            std::move(plan_client(client, env, launch, true).value().edits.back());
     }
     return plan;
 }

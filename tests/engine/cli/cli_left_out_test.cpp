@@ -1,0 +1,160 @@
+// "Nothing calls it" is only true of what is indexed. So source git tracks is indexed
+// whatever its directory is called, and what ulsp still leaves out by itself is named by
+// every command that could mislead: how much, where, and the line that brings it back.
+#include "../workspace/git_index_writer.hpp"
+#include "cli_fixture.hpp"
+
+namespace ulsp::test {
+namespace {
+
+using cli::Exit;
+
+class CliLeftOut : public CliFixture {
+protected:
+    /// `src/a.ts` exports `helper`; `caller` calls it.
+    void repository(const std::string& caller, const std::string& import) {
+        fs::remove_all(repo());
+        fs::create_directories(repo() / "src");
+        fs::create_directories((repo() / caller).parent_path());
+        spit(repo() / "src/a.ts", "export function helper(n: number) {\n  return n;\n}\n");
+        spit(repo() / caller, "import { helper } from '" + import +
+                                  "';\nexport function run() {\n  return helper(1);\n}\n");
+        write_git_index(repo(), {"src/a.ts", caller});
+    }
+
+    rpc::JsonDoc json(std::vector<std::string_view> args, Exit exit = Exit::ok) {
+        args.push_back("--json");
+        const auto r = run(args);
+        EXPECT_EQ(r.exit, exit) << r.out << r.err;
+        return r.json();
+    }
+
+    static std::int64_t source_in(const rpc::JsonDoc& answer) {
+        return answer.root().require("data").require("index").require("left_out_source").as_int();
+    }
+};
+
+TEST_F(CliLeftOut, ACallerInADirectoryNamedDepsIsFound) {
+    repository("src/deps/b.ts", "../a");
+    const auto init = run({"init"});
+    EXPECT_TRUE(init.out.starts_with("indexed 2 files")) << init.out;
+    EXPECT_EQ(init.out.find("left out"), std::string::npos) << init.out;
+
+    const auto relations = json({"relations", "helper"});
+    const auto callers = relations.root().require("data").require("callers").elements();
+    ASSERT_EQ(callers.size(), 1U);
+    EXPECT_EQ(callers[0].require("path").as_string(), "src/deps/b.ts");
+    EXPECT_EQ(source_in(relations), 0);
+    EXPECT_EQ(run({"relations", "helper"}).out.find("note:"), std::string::npos);
+}
+
+TEST_F(CliLeftOut, AZeroSaysHowMuchSourceItIsNotAbout) {
+    repository("node_modules/b.ts", "../src/a");
+    const auto init = run({"init"});
+    EXPECT_TRUE(init.out.ends_with(
+        "\nleft out of the index (a line under [index] in ulsp.toml brings one back):\n"
+        "  node_modules/ (1 tracked file, 1 source): exclude = [\"!/node_modules/\"]\n"))
+        << init.out;
+
+    const auto relations = run({"relations", "helper"});
+    EXPECT_NE(relations.out.find("incoming (0)"), std::string::npos) << relations.out;
+    EXPECT_NE(relations.out.find("unexplained: none found in the indexed files; 1 source file git "
+                                 "tracks is not indexed: node_modules/\n"),
+              std::string::npos)
+        << relations.out;
+    EXPECT_TRUE(
+        relations.out.ends_with("note: 1 source file git tracks is not indexed: node_modules/ "
+                                "(`ulsp status` says why)\n"))
+        << relations.out;
+    const auto status = run({"status"});
+    EXPECT_NE(status.out.find("  node_modules/ (1 tracked file, 1 source): exclude = "),
+              std::string::npos)
+        << status.out;
+    EXPECT_EQ(status.out.find("note:"), std::string::npos) << "said once: " << status.out;
+    const auto explore = run({"explore", "helper"});
+    EXPECT_NE(explore.out.find(" · 1 tracked source files left out, see status\n"),
+              std::string::npos)
+        << explore.out;
+
+    const auto answer = json({"status"});
+    const auto row =
+        answer.root().require("data").require("index").require("left_out").elements()[0];
+    EXPECT_EQ(row.require("path").as_string(), "node_modules/");
+    EXPECT_EQ(row.require("by").as_string(), "name");
+    EXPECT_EQ(row.require("tracked").as_int(), 1);
+    EXPECT_EQ(row.require("source").as_int(), 1);
+    EXPECT_EQ(row.require("bring_back").as_string(), "!/node_modules/");
+}
+
+TEST_F(CliLeftOut, TheLineItGivesBringsTheCallerBack) {
+    repository("node_modules/b.ts", "../src/a");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    spit(repo() / "ulsp.toml", "[index]\nexclude = [\"!/node_modules/\"]\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto relations = json({"relations", "helper"});
+    EXPECT_EQ(relations.root().require("data").require("callers").elements().size(), 1U);
+    EXPECT_EQ(source_in(relations), 0);
+
+    spit(repo() / "ulsp.toml", "[index]\nexclude = [\"/node_modules/\"]\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    EXPECT_EQ(source_in(json({"relations", "helper"})), 0) << "the user said so: no news";
+}
+
+// A stylesheet or a licence calls nothing: it is listed, and no answer is worth less for it.
+TEST_F(CliLeftOut, WhatCannotHoldACallerIsListedAndNoMore) {
+    repository("src/b.ts", "./a");
+    fs::create_directories(repo() / "node_modules");
+    spit(repo() / "node_modules/theme.css", "a { color: red }\n");
+    spit(repo() / "node_modules/data.json", "{\"helper\": 1}\n");
+    write_git_index(repo(),
+                    {"src/a.ts", "src/b.ts", "node_modules/data.json", "node_modules/theme.css"});
+    EXPECT_NE(run({"init"}).out.find("  node_modules/ (2 tracked files, none source): "),
+              std::string::npos);
+    EXPECT_EQ(run({"relations", "helper"}).out.find("note:"), std::string::npos);
+    EXPECT_NE(run({"doctor"}).out.find("ok    left out: no source file that git tracks\n"),
+              std::string::npos);
+}
+
+TEST_F(CliLeftOut, DoctorSaysWhatIsLeftOutAndHowToIndexIt) {
+    repository("node_modules/b.ts", "../src/a");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const auto doctor = run({"doctor"});
+    EXPECT_EQ(doctor.exit, Exit::ok) << "worth knowing, not broken";
+    EXPECT_NE(doctor.out.find(
+                  "warn  left out: 1 source file git tracks is not indexed: node_modules/\n"
+                  "      fix: under [index] in ulsp.toml, exclude = [\"!/node_modules/\"] "
+                  "indexes node_modules/; without the \"!\" it stays out and this row goes\n"),
+              std::string::npos)
+        << doctor.out;
+}
+
+// The daemon always read it: the same repository had two indexes.
+TEST_F(CliLeftOut, TheUsersOwnGitignoreHidesWhatGitDoesNotTrack) {
+    repository("src/b.ts", "./a");
+    spit(repo() / "scratch.local.ts", "export const x = 1;\n");
+    fs::create_directories(home());
+    spit(home() / ".gitconfig", "[core]\n\texcludesFile = ~/ignored\n");
+    spit(home() / "ignored", "*.local.ts\nb.ts\n");
+    const auto init = run({"init"});
+    EXPECT_TRUE(init.out.starts_with("indexed 2 files")) << "src/b.ts is tracked: " << init.out;
+}
+
+TEST_F(CliLeftOut, AnIndexThatCannotBeReadIsSaid) {
+    repository("src/deps/b.ts", "../a");
+    spit(repo() / ".git/index", "DIRCgarbage");
+    const auto init = run({"init"});
+    EXPECT_NE(init.out.find("  .git/index was not read, so names alone decide: "),
+              std::string::npos)
+        << init.out;
+    const auto answer = json({"status"});
+    EXPECT_FALSE(answer.root()
+                     .require("data")
+                     .require("index")
+                     .require("git_index_problem")
+                     .as_string()
+                     .empty());
+    EXPECT_NE(run({"doctor"}).out.find("warn  git index: not read"), std::string::npos);
+}
+
+} // namespace
+} // namespace ulsp::test

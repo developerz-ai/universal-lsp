@@ -34,17 +34,17 @@ def class Audited @5:1-5:25 name@5:18-5:25 sig="annotation class Audited"
 def interface Shape @7:1-11:2 name@7:11-7:16 sig="interface Shape {"
   def field Shape.sides @8:5-8:19 name@8:9-8:14 sig="val sides: Int"
   def method Shape.area @10:5-10:23 name@10:9-10:13 sig="fun area(): Double"
-def class Color @13:1-20:2 name@13:12-13:17 sig="enum class Color(val rgb: Int) {"
+def enum Color @13:1-20:2 name@13:12-13:17 sig="enum class Color(val rgb: Int) {"
   def field Color.rgb @13:18-13:30 name@13:22-13:25 sig="val rgb: Int"
-  def constant Color.RED @14:5-14:11 name@14:5-14:8 sig="RED(1)"
-  def constant Color.GREEN @15:5-15:13 name@15:5-15:10 sig="GREEN(2)"
+  def enum_member Color.RED @14:5-14:11 name@14:5-14:8 sig="RED(1)"
+  def enum_member Color.GREEN @15:5-15:13 name@15:5-15:10 sig="GREEN(2)"
   def field Color.hex @17:5-17:30 name@17:9-17:12 sig="val hex: String = \"#$rgb\""
   def method Color.next @19:5-19:28 name@19:9-19:13 sig="fun next(): Color = RED"
 def class Store @22:1-24:2 name@22:7-22:12 sig="class Store<T> {"
   def method Store.put @23:5-23:24 name@23:9-23:12 sig="fun put(item: T) {}"
 def class Cached @26:1-26:56 name@26:7-26:13 sig="class Cached(private val inner: Shape) : Shape by inner"
   def field Cached.inner @26:14-26:38 name@26:26-26:31 vis=private type=Shape sig="private val inner: Shape"
-def module Orders @28:1-28:32 name@28:8-28:14 sig="object Orders : Table(\"orders\")"
+def class Orders @28:1-28:32 name@28:8-28:14 sig="object Orders : Table(\"orders\")"
 def class Circle @30:1-50:2 name@32:7-32:13 sig="@Audited"
   def field Circle.label @33:5-33:33 name@33:17-33:22 vis=private sig="private var label = \"circle\""
   def field Circle.sides @34:5-34:28 name@34:18-34:23 mods=override sig="override val sides: Int"
@@ -66,9 +66,12 @@ ref type Int @8:16-8:19 in=Shape.sides
 ref type Double @10:17-10:23 in=Shape.area
 ref type Int @13:27-13:30 in=Color.rgb
 ref type String @17:14-17:20 in=Color.hex
+ref read rgb @17:26-17:29 in=Color.hex
 ref type Color @19:17-19:22 in=Color.next
+ref read RED @19:25-19:28 in=Color.next
 ref type Shape @26:33-26:38 in=Cached.inner
 ref inherit Shape @26:42-26:47 in=Cached
+ref read inner @26:51-26:56 in=Cached
 ref inherit Table @28:17-28:22 in=Orders
 ref decorate Audited @30:2-30:9 in=Circle
 ref decorate Table @31:2-31:7 in=Circle
@@ -116,6 +119,7 @@ ref type Int @73:34-73:37 in=Canvas.paint
 ref decorate GetMapping @75:6-75:16 in=GET /a
 ref decorate GetMapping @75:6-75:16 in=GET /b
 ref decorate RequestMapping @78:6-78:20 in=GET /c
+ref read RequestMethod @78:37-78:50 in=GET /c
 ref read GET @78:51-78:54 in=GET /c recv=RequestMethod
 ref type Shape @82:17-82:22 in=show
 bind sides: Int in=Shape
@@ -141,6 +145,7 @@ literal sql_table "circles" @31:15-31:24
 
 ## edges
 Shapes.kt:Cached -extends[resolved]-> Shapes.kt:Shape
+Shapes.kt:Cached -reads[resolved]-> Shapes.kt:Cached.inner
 Shapes.kt:Cached.inner -references[resolved]-> Shapes.kt:Shape
 Shapes.kt:Canvas.draw -calls[resolved]-> Shapes.kt:Canvas.paint
 Shapes.kt:Canvas.draw -calls[resolved]-> Shapes.kt:Circle
@@ -159,6 +164,8 @@ Shapes.kt:Circle.compareTo -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.relabel -references[resolved]-> Shapes.kt:Circle
 Shapes.kt:Circle.relabel -writes[heuristic]-> Shapes.kt:Circle.label
 Shapes.kt:Circle.relabel -writes[resolved]-> Shapes.kt:Circle.label
+Shapes.kt:Color.hex -reads[resolved]-> Shapes.kt:Color.rgb
+Shapes.kt:Color.next -reads[resolved]-> Shapes.kt:Color.RED
 Shapes.kt:Color.next -references[resolved]-> Shapes.kt:Color
 Shapes.kt:GET /a -calls[resolved]-> Shapes.kt:Canvas.both
 Shapes.kt:GET /b -calls[resolved]-> Shapes.kt:Canvas.both

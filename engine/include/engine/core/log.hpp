@@ -15,6 +15,7 @@
 
 #include "engine/core/clock.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -51,28 +52,37 @@ struct LogConfig {
 class Logger {
 public:
     /// Throws `ConfigError` for a cap below `min_log_file_bytes`, `IoError`
-    /// when the file cannot be opened.
+    /// when the file's directory does not exist.
     Logger(LogConfig config, const Clock& clock);
 
     bool enabled(LogLevel level) const noexcept { return level >= config_.min_level; }
 
-    /// Throws `IoError` when the record cannot be written or rotation fails:
-    /// a log that silently stops logging is worse than a loud one.
+    /// Whoever logs goes on whatever becomes of the record: a full disk costs log lines
+    /// and nothing else. One that cannot be written goes to stderr and is counted; the
+    /// next opens the file again, and the first that fits follows one that says how many
+    /// are missing.
     void log(LogLevel level, std::string_view message, std::string_view request_id = {},
-             std::source_location at = std::source_location::current());
+             std::source_location at = std::source_location::current()) noexcept;
+
+    /// How many records the file did not take so far (`ulsp daemon status`).
+    std::uint64_t lost() const noexcept { return lost_.load(); }
 
 private:
     std::string format(LogLevel level, std::string_view message, std::string_view request_id,
                        const std::source_location& at) const;
-    void open_file();
-    void rotate();
-    void write_line(const std::string& line);
+    // Each: whether the file took it.
+    bool open_file();
+    bool rotate();
+    bool append(const std::string& line);
+    bool write(const std::string& line);
 
     LogConfig config_;
     const Clock& clock_;
     std::mutex mutex_;
-    std::ofstream out_;
+    std::ofstream out_; // closed: the last record did not get in
     std::uint64_t written_ = 0;
+    std::atomic<std::uint64_t> lost_{0};
+    std::uint64_t told_ = 0; // of the lost ones, how many the file says are missing
 };
 
 /// Appends `text` as a JSON string body (no quotes): escapes `"`, `\` and

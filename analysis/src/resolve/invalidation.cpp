@@ -1,9 +1,12 @@
 #include "invalidation.hpp"
 
+#include "imports.hpp"
 #include "paths.hpp"
+#include "synthesize.hpp"
 
 #include <algorithm>
 #include <iterator>
+#include <span>
 #include <tuple>
 
 namespace ulsp::analysis::resolve {
@@ -100,6 +103,25 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .project_usings = project_usings(facts)};
 }
 
+void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty) {
+    const auto name = std::get<0>(entry);
+    ws.reverse.dependents_of_name(name, dirty);
+    ws.reverse.dependents_of_name(std::get<1>(entry), dirty); // cpp_definition_edges
+    if (std::get<extract::DefKind>(entry) != extract::DefKind::module) {
+        return;
+    }
+    // `namespace Acme.Shapes;` is named whole. `Acme.Shapes` in a use of it is a name,
+    // `Shapes`, and its receiver.
+    const auto whole = ws.strings.str(name);
+    const auto dot = whole.find_last_of(".\\:");
+    if (dot == std::string_view::npos) {
+        return;
+    }
+    if (const auto last = ws.strings.find(whole.substr(dot + 1))) {
+        ws.reverse.dependents_of_name(*last, dirty);
+    }
+}
+
 void dependents_of_project_usings(Workspace& ws, const extract::FileFacts& facts,
                                   FlatSet<FileId>& dirty) {
     for (const auto space : project_usings(facts)) {
@@ -132,7 +154,7 @@ void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty) {
     }
 }
 
-void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, bool existed,
+void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
                           FlatSet<FileId>& dirty) {
     const auto& record = ws.records[id];
     const auto& facts = record.surface();
@@ -149,8 +171,7 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, b
         }
     }
     for (const auto& e : changed(before.entries, after.entries)) {
-        ws.reverse.dependents_of_name(std::get<0>(e), dirty);
-        ws.reverse.dependents_of_name(std::get<1>(e), dirty); // cpp_definition_edges
+        dependents_of_entry(ws, e, dirty);
     }
     for (const auto& e : changed(before.cpp_names, after.cpp_names)) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
@@ -219,9 +240,100 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before, b
             ws.reverse.dependents_of_name(name, dirty);
         }
     }
-    if (!existed) {
-        for (const auto stem : file_stems(path)) {
-            ws.reverse.dependents_of_stem(stem, dirty);
+}
+
+namespace {
+
+/// Whether `waiting`, which waits for one of `stems`, resolves again now that the files of
+/// those stems came or went. `through`: gains the stems of an import that resolves otherwise,
+/// where other files may have looked through it.
+bool resolves_again(Workspace& ws, FileId waiting, const FlatSet<std::string_view>& stems,
+                    FlatSet<std::string_view>& through) {
+    const auto& record = ws.records[waiting];
+    const auto& facts = record.surface();
+    const auto path = ws.files.path(waiting);
+    if (record.imports.size() != facts.imports.size()) {
+        return true; // new itself: not resolved yet
+    }
+    if (record.language == "rust" || record.language == "kotlin") {
+        return true; // a path in its code asks for files as an import does
+    }
+    if (const auto subject = subject_base(paths::basename(path));
+        subject && stems.contains(paths::stem(*subject))) {
+        return true; // a test, of the file that came or went
+    }
+    // Which of them it waits for, and whether an import of its own spells it. No set: a
+    // monorepo has a thousand files that wait for a `src`.
+    using Awaited = std::pair<std::string_view, bool>;
+    std::vector<Awaited> awaited;
+    for (const std::string_view stem : record.import_stems) {
+        if (stems.contains(stem)) {
+            awaited.emplace_back(stem, false);
+        }
+    }
+    std::ranges::sort(awaited);
+    const auto again = std::ranges::unique(awaited);
+    awaited.erase(again.begin(), again.end());
+    // An `import` in Python brings a name in for other modules too.
+    const bool shows = record.reexports || record.language == "python";
+    bool moved = false;
+    FlatSet<Sid> consulted;
+    for (std::uint32_t i = 0; i < facts.imports.size() && (shows || !moved); ++i) {
+        const auto spec = facts.str(facts.imports.spec[i]);
+        auto spelled = import_stems(spec);
+        std::ranges::move(entry_stems(record.language, path, spec, ws.config),
+                          std::back_inserter(spelled));
+        std::erase_if(spelled, [&](const std::string& stem) { return !stems.contains(stem); });
+        if (spelled.empty()) {
+            continue;
+        }
+        for (const auto& stem : spelled) {
+            const auto at = std::ranges::lower_bound(awaited, stem, {}, &Awaited::first);
+            if (at != awaited.end() && at->first == stem) {
+                at->second = true;
+            }
+        }
+        auto now = resolve_statement(ws, record, path, i, nullptr);
+        detail::watch_import(ws, record.language, spec, now, consulted);
+        if (now == record.imports[i]) {
+            continue;
+        }
+        moved = true;
+        for (const auto& stem : spelled) {
+            if (shows) {
+                through.insert(*stems.find(stem));
+            }
+        }
+    }
+    // A stem no import of its own spells is one a lookup asked for: ask again.
+    return moved || !std::ranges::all_of(awaited, &Awaited::second);
+}
+
+} // namespace
+
+void dependents_of_paths(Workspace& ws, std::span<const std::string> paths,
+                         FlatSet<FileId>& dirty) {
+    FlatSet<std::string_view> stems;
+    for (const auto& path : paths) {
+        const auto own = file_stems(path);
+        stems.insert(own.begin(), own.end());
+    }
+    FlatSet<FileId> waiting;
+    for (const auto stem : stems) {
+        ws.reverse.dependents_of_stem(stem, waiting);
+    }
+    FlatSet<std::string_view> through;
+    for (const auto file : waiting) {
+        if (resolves_again(ws, file, stems, through)) {
+            dirty.insert(file);
+        }
+    }
+    for (const auto& path : paths) {
+        const auto own = file_stems(path);
+        if (std::ranges::any_of(own, [&](auto stem) { return through.contains(stem); })) {
+            for (const auto stem : own) {
+                ws.reverse.dependents_of_stem(stem, dirty);
+            }
         }
     }
 }

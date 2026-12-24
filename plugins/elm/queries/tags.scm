@@ -1,7 +1,7 @@
 ; From elm-tooling/tree-sitter-elm (MIT, grammar-elm in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted to the engine's vocabulary: a declaration without parameters is a
-; constant, union variants are constants, ports and record fields are
+; constant, a union type is an enum, ports and record fields are
 ; definitions, a qualified name is its last segment. Dropped: a type
 ; annotation's own name and the exposing list as references.
 
@@ -23,7 +23,7 @@
   name: (lower_case_identifier) @name) @definition.function
 
 (type_declaration
-  name: (upper_case_identifier) @name) @definition.type
+  name: (upper_case_identifier) @name) @definition.enum
 
 (type_alias_declaration
   name: (upper_case_identifier) @name) @definition.type
@@ -36,7 +36,7 @@
 
 (type_declaration
   unionVariant: (union_variant
-    name: (upper_case_identifier) @name) @definition.constant)
+    name: (upper_case_identifier) @name) @definition.enum_member)
 
 (function_call_expr
   target: (value_expr

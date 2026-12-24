@@ -243,6 +243,36 @@ TEST(SwiftModules, AnotherTargetSeesWhatIsPublic) {
         << "the facts do not say what the extension is";
 }
 
+// `package` stops at the package: an import of another's target does not show it, neither
+// by name nor on a value, whatever the type of the value shows.
+TEST(SwiftModules, APackageDeclarationStaysInItsPackage) {
+    const std::string there = "package func f() {}\npackage struct Square {}\n"
+                              "public struct Circle {\n  public init() {}\n"
+                              "  public static func make() {}\n  package static func grow() {}\n"
+                              "  package func scale() {}\n  public func area() {}\n}\n";
+    const std::string use = "import Geometry\n"
+                            "func bare() { f() }\nfunc through() { Geometry.f() }\n"
+                            "func made() { Square() }\nfunc member() { Circle.grow() }\n"
+                            "func valued(c: Circle) { c.scale() }\n"
+                            "func open(c: Circle) { c.area() }\n";
+    const auto edges = [&](const std::string& target) {
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+        test::load(g, {{"Package.swift", "// swift-tools-version:5.9\n"},
+                       {"vendor/Package.swift", "// swift-tools-version:5.9\n"},
+                       {target, there},
+                       {"Sources/App/main.swift", use}});
+        return test::reference_edges(g);
+    };
+    const auto same = edges("Sources/Geometry/Shapes.swift");
+    const auto other = edges("vendor/Sources/Geometry/Shapes.swift");
+    for (const std::string from : {"bare", "through", "made", "member", "valued"}) {
+        const auto line = "Sources/App/main.swift:" + from + " -calls";
+        EXPECT_NE(same.find(line + "[resolved]"), std::string::npos) << from << "\n" << same;
+        EXPECT_EQ(other.find(line), std::string::npos) << from << "\n" << other;
+    }
+    EXPECT_NE(other.find("main.swift:open -calls_candidate"), std::string::npos) << other;
+}
+
 TEST(SwiftModules, AChangedAccessLevelReachesTheCallers) {
     const std::string use = "func use() { f() }\n";
     for (const std::string now : {"private func f() {}\n", "func f() {}\n"}) {

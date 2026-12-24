@@ -10,6 +10,7 @@
 #include "engine/update/release.hpp"
 #include "engine/update/verify.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -35,6 +36,9 @@ struct UpdateRequest {
     /// `linux-x64`, ...: selects `ulsp-<target>.tar.gz`.
     std::string release_target;
     HttpOptions http;
+    /// How long the new binary may take to print its version. Generous: a system that scans
+    /// a new program first does it here.
+    std::chrono::milliseconds start_limit{30'000};
 };
 
 struct UpdateOutcome {
@@ -46,7 +50,8 @@ struct UpdateOutcome {
 };
 
 /// Runs the flow; `log` gets one line per step. Every verification failure is an
-/// `IntegrityError` and leaves `target` untouched.
+/// `IntegrityError`, a new binary that does not start here an `IoError`, and both leave
+/// `target` untouched.
 core::Result<UpdateOutcome> self_update(const UpdateRequest& request, std::ostream& log);
 
 /// The newest release on `channel`, for the update notice. Short timeout.

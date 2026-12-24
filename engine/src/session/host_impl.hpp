@@ -17,8 +17,11 @@
 namespace ulsp::session {
 
 /// Everything a loaded workspace holds; destroyed index first (it
-/// checkpoints through the pool), then the watch, the lock, the pool.
+/// checkpoints through the pools), then the watch, the lock, the pools.
 struct WorkspaceHost::Loaded {
+    /// Bulk indexing, below everything else on the machine.
+    std::unique_ptr<core::BackgroundPool> bulk_pool;
+    /// What a request waits for, at the priority of the request.
     std::unique_ptr<core::BackgroundPool> pool;
     std::unique_ptr<CacheWriterLock> lock;
     std::unique_ptr<CheckpointWatch> watch;
@@ -28,6 +31,9 @@ struct WorkspaceHost::Loaded {
     std::vector<std::string> live;
     std::uint64_t live_epoch = ~std::uint64_t{0};
     std::uint64_t reloads = 0;
+    /// What `memory_bytes` was estimated of.
+    std::size_t estimated_symbols = 0;
+    bool estimated_live = false;
 
     CacheRole role() const noexcept { return lock->held() ? CacheRole::writer : CacheRole::reader; }
 

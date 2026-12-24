@@ -37,6 +37,7 @@ ref type Long @17:18-17:22 in=UserController.show
 ref type User @17:25-17:29 in=UserController.show
 ref call UserRepo @18:21-18:29 in=UserController.show
 ref call find @19:15-19:19 in=UserController.show recv=fresh rtype=UserRepo
+ref read repo @20:16-20:20 in=UserController.show
 ref call find @20:21-20:25 in=UserController.show recv=repo rtype=UserRepo
 ref type User @23:21-23:25 in=UserController.audit
 ref call show @26:9-26:13 in=UserController.audit
@@ -44,9 +45,11 @@ ref read id @26:19-26:21 in=UserController.audit recv=user rtype=User
 ref type Application @30:5-30:16 in=Application.module
 ref call routing @31:5-31:12 in=Application.module
 ref call get @32:9-32:12 in=Application.module
+ref read call @32:26-32:30 in=GET /health
 ref call respond @32:31-32:38 in=GET /health recv=call
 ref call route @33:9-33:14 in=Application.module
 ref call post @34:13-34:17 in=Application.module
+ref read call @34:30-34:34 in=POST /api/users
 ref call respond @34:35-34:42 in=POST /api/users recv=call
 ref call UserController @34:43-34:57 in=POST /api/users
 ref call UserRepo @34:58-34:66 in=POST /api/users
@@ -72,6 +75,7 @@ Routes.kt:UserController.audit -references[resolved]-> Routes.kt:User
 Routes.kt:UserController.repo -references[resolved]-> Routes.kt:UserRepo
 Routes.kt:UserController.show -calls[resolved]-> Routes.kt:UserRepo
 Routes.kt:UserController.show -calls[resolved]-> Routes.kt:UserRepo.find
+Routes.kt:UserController.show -reads[resolved]-> Routes.kt:UserController.repo
 Routes.kt:UserController.show -references[resolved]-> Routes.kt:User
 Routes.kt:UserRepo.find -calls[resolved]-> Routes.kt:User
 Routes.kt:UserRepo.find -references[resolved]-> Routes.kt:User

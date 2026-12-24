@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <tuple>
 
 namespace ulsp::plugin {
 namespace {
@@ -116,6 +117,11 @@ public:
             const std::string shown = join(key, table.keys[i]);
             const FieldSpec* spec = spec_for(child);
             if (spec == nullptr) {
+                const auto removed =
+                    std::ranges::find(removed_keys(), std::string_view(child), &RemovedKey::path);
+                if (removed != removed_keys().end()) {
+                    fail_at(source_, shown, std::string(removed->why), std::string(removed->fix));
+                }
                 std::string known;
                 for (const FieldSpec* row : children(spec_path)) {
                     known += (known.empty() ? "" : ", ") + std::string(last(row->path));
@@ -219,18 +225,21 @@ std::string type_text(const FieldSpec& spec) {
 /// A Markdown table padded the way the repo's formatter (biome) writes one, so
 /// the generated file passes the docs format check unchanged.
 std::string markdown_table(const std::vector<const FieldSpec*>& specs) {
-    std::vector<std::array<std::string, 4>> cells{{"Key", "Type", "Required", "Meaning"}};
+    using Row = std::array<std::string, 5>;
+    std::vector<Row> cells{{"Key", "Type", "Required", "Stability", "Meaning"}};
     for (const FieldSpec* spec : specs) {
         cells.push_back({"`" + std::string(spec->path) + "`", type_text(*spec),
-                         spec->required ? "yes" : "no", std::string(spec->summary)});
+                         spec->required ? "yes" : "no",
+                         provisional(spec->path) == nullptr ? "stable" : "provisional",
+                         std::string(spec->summary)});
     }
-    std::array<std::size_t, 4> width{};
+    std::array<std::size_t, std::tuple_size_v<Row>> width{};
     for (const auto& row : cells) {
         for (std::size_t c = 0; c < width.size(); ++c) {
             width[c] = std::max(width[c], row[c].size());
         }
     }
-    const auto line = [&](const std::array<std::string, 4>& row) {
+    const auto line = [&](const Row& row) {
         std::string out = "|";
         for (std::size_t c = 0; c < width.size(); ++c) {
             out += " " + row[c] + std::string(width[c] - row[c].size(), ' ') + " |";
@@ -257,6 +266,33 @@ const Tree* Table::find(std::string_view key) const noexcept {
                                           : &values[static_cast<std::size_t>(it - keys.begin())];
 }
 
+const ProvisionalKey* provisional(std::string_view path) {
+    const auto keys = provisional_keys();
+    const auto it = std::ranges::find_if(keys, [&](const ProvisionalKey& key) {
+        return path.starts_with(key.path) &&
+               (path.size() == key.path.size() || path[key.path.size()] == '.' ||
+                path[key.path.size()] == '[');
+    });
+    return it == keys.end() ? nullptr : &*it;
+}
+
+std::vector<std::string_view> provisional_in(const Table& root) {
+    std::vector<std::string_view> out;
+    for (const ProvisionalKey& key : provisional_keys()) {
+        const Table* at = &root;
+        std::string_view rest = key.path;
+        for (auto dot = rest.find('.'); at != nullptr && dot != std::string_view::npos;
+             dot = rest.find('.')) {
+            at = table_at(*at, rest.substr(0, dot));
+            rest.remove_prefix(dot + 1);
+        }
+        if (at != nullptr && at->find(rest) != nullptr) {
+            out.push_back(key.path);
+        }
+    }
+    return out;
+}
+
 void fail_at(std::string_view source, std::string_view key, const std::string& problem,
              const std::string& fix) {
     throw core::PluginError(std::string(source), "key '" + std::string(key) + "' " + problem, fix);
@@ -281,7 +317,16 @@ std::string render_schema_markdown() {
         "unknown key, a wrong type or a missing required key refuses the plugin with an error "
         "naming the key and the fix. `[]` means \"each item of the list\". \"Required\" is "
         "relative to the enclosing table. How to use each tier: "
-        "[authoring.md](authoring.md).\n";
+        "[authoring.md](authoring.md).\n\n"
+        "A **stable** key keeps its name and meaning until the next major version of the engine. "
+        "A **provisional** one may change or leave in a minor release; `ulsp plugin check` names "
+        "those a plugin uses. What else a plugin can rely on: "
+        "[stability.md](../engine/stability.md#plugins). Provisional:\n\n";
+    for (const ProvisionalKey& key : provisional_keys()) {
+        out += "- `" + std::string(key.path) + "`: " + std::string(key.why) + "\n";
+    }
+    out += "- the route captures (`@definition.route`, `@route.*`) in `queries.facts`: "
+           "frameworks still add shapes ([authoring.md](authoring.md#routes))\n";
     out += "\n## Top level\n\n" + markdown_table(children(""));
     for (const FieldSpec* top : children("")) {
         if (top->type != list && top->type != record) {

@@ -39,7 +39,7 @@ TEST(Resolve, PhpUseResolvesThroughComposerPsr4) {
     EXPECT_FALSE(has_edge(g, "index.php -imports[resolved]-> src/Billing/Invoice.php"))
         << test::reference_edges(g);
     EXPECT_TRUE(has_edge(
-        g, "index.php -instantiates[resolved]-> src/Shapes/Circle.php:Acme\\Shapes::Circle"))
+        g, "index.php -instantiates[resolved]-> src/Shapes/Circle.php:Acme\\Shapes\\Circle"))
         << test::reference_edges(g);
 }
 
@@ -58,14 +58,14 @@ TEST(Resolve, PhpClassAliasesBelongToTheirNamespaceSection) {
                        {"src/Second.php", "<?php namespace Lib; class Second {}"},
                        {"use.php", imports}});
         const bool nested = std::string_view(imports).find("function") != std::string_view::npos;
-        const auto first = nested ? "A::first" : "A";
-        const auto second = nested ? "A::second" : "B";
+        const auto first = nested ? "A\\first" : "A";
+        const auto second = nested ? "A\\second" : "B";
         const auto edges = test::reference_edges(g);
         EXPECT_TRUE(has_edge(g, std::string("use.php:") + first +
-                                    " -instantiates[resolved]-> src/First.php:Lib::First"))
+                                    " -instantiates[resolved]-> src/First.php:Lib\\First"))
             << edges;
         EXPECT_TRUE(has_edge(g, std::string("use.php:") + second +
-                                    " -instantiates[resolved]-> src/Second.php:Lib::Second"))
+                                    " -instantiates[resolved]-> src/Second.php:Lib\\Second"))
             << edges;
     }
 }
@@ -157,7 +157,7 @@ TEST(Resolve, PhpUseListsImportEachClass) {
         << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> src/B.php"))
         << test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/B.php:App::B"))
+    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/B.php:App\\B"))
         << test::reference_edges(g);
 }
 
@@ -455,7 +455,7 @@ TEST(Resolve, PhpPsr4MatchesAClassInsideABracketedNamespace) {
     test::load(g, {{"composer.json", R"({"autoload":{"psr-4":{"App\\":"src/"}}})"},
                    {"src/User.php", "<?php namespace App { class User {} }"},
                    {"index.php", "<?php use App\\User; new User();"}});
-    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/User.php:App::User"))
+    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/User.php:App\\User"))
         << test::reference_edges(g);
 }
 
@@ -473,7 +473,7 @@ TEST(Resolve, PhpPsr4RequiresTheSemicolonNamespaceToMatch) {
                                     "namespace App; class User {}"}});
     EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> src/User.php"))
         << test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/User.php:App::User"))
+    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/User.php:App\\User"))
         << test::reference_edges(g);
 }
 

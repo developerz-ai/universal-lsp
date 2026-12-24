@@ -13,30 +13,109 @@
   name: (qualified_identifier name: (template_function name: (identifier) @name)))) @reference.call
 (call_expression function: (field_expression
   field: (template_method name: (field_identifier) @name))) @reference.call
+; `EACH(x, xs) {` in a function: a macro's (tags.scm).
+(compound_statement (function_definition !type
+  declarator: (function_declarator declarator: (identifier) @name)) @reference.call)
+; `int (next)(state* s);`: a function too (plugins/c/queries/facts.scm).
+(function_declarator
+  declarator: (parenthesized_declarator (identifier) @name)) @definition.function
 (preproc_include path: (_) @import.source) @import
-(assignment_expression left: (identifier) @name) @reference.write
 (type_identifier) @name @reference.type
+; Every other name of an expression: a macro, an enumerator, a variable, a function that
+; is a value (`&f`, a table of callbacks). What declares a name, and what a parameter or
+; a local variable is, the scope walk leaves out (analysis/src/extract/cpp_scopes.cpp);
+; it also reads the bodies of macros and the names an `#if` asks about.
+(identifier) @name @reference.read
+((template_function name: (identifier) @reference.skip)
+  (#any-of? @reference.skip "static_cast" "dynamic_cast" "const_cast" "reinterpret_cast"))
+(field_expression field: (field_identifier) @name) @reference.read
+(offsetof_expression member: (field_identifier) @name) @reference.read
+(assignment_expression left: (identifier) @name) @reference.write
+(assignment_expression left: (field_expression field: (field_identifier) @name)) @reference.write
+(update_expression argument: [
+  (identifier) @name
+  (field_expression field: (field_identifier) @name)]) @reference.write
+; `{.port = 80}`: whose `port`, the walk finds in what is initialized. With `designator:` in
+; front a match has the first of `.a.b` alone: a field said again is seen once.
+(initializer_pair (field_designator (field_identifier) @name) @reference.write)
+; No uses: a macro's parameters, the names of attributes and of `asm` operands.
+(preproc_params) @reference.skip
+(attribute_specifier (argument_list [
+  (identifier) @reference.skip
+  (call_expression function: (identifier) @reference.skip)]))
+(gnu_asm_output_operand symbol: (identifier) @reference.skip)
+(gnu_asm_input_operand symbol: (identifier) @reference.skip)
+(assignment_expression left: (qualified_identifier name: (identifier) @name)) @reference.write
+; `Box() : size_(0)`, and `int Box::count = 0;` outside the class.
+(field_initializer (field_identifier) @name) @reference.write
+(declaration declarator: (qualified_identifier name: (identifier) @name)) @reference.write
+(declaration declarator: (init_declarator
+  declarator: (qualified_identifier name: (identifier) @name))) @reference.write
+(destructor_name) @reference.skip
+(attribute_declaration) @reference.skip
 
-(function_definition
-  declarator: (function_declarator declarator: [(identifier) (field_identifier)] @name)) @definition.function
-(function_definition
-  declarator: (function_declarator
-    declarator: (qualified_identifier scope: (_) @qualifier name: (_) @name))) @definition.method
-(field_declaration_list
-  (function_definition
-    declarator: (function_declarator declarator: (field_identifier) @name)) @definition.method)
+; Macros, members, variables outside functions, and the typedefs whose name is inside a
+; declarator: as in C, and references.
+; A comment in a macro's text that goes on behind it: the parser gives up on the head,
+; and takes a word behind the comment for the name.
+(preproc_def . name: (identifier) @name) @definition.macro
+(preproc_function_def . name: (identifier) @name) @definition.macro
+(preproc_def . (ERROR . (identifier) @name . (preproc_params))) @definition.macro
+(preproc_function_def . (ERROR . (identifier) @name . (preproc_params))) @definition.macro
+(type_definition
+  declarator: [(pointer_declarator) (array_declarator) (function_declarator) (reference_declarator)] @name.declarator) @definition.type
+(field_declaration declarator: (_) @name.declarator) @definition.field
+((declaration
+  (type_qualifier) @_const (#any-of? @_const "const" "constexpr")
+  declarator: [
+    (identifier) @name
+    (array_declarator declarator: (identifier) @name)
+    (init_declarator
+      declarator: [
+        (identifier) @name
+        (array_declarator declarator: (identifier) @name)])]) @definition.constant
+  (#not-has-ancestor? @definition.constant function_definition lambda_expression compound_statement))
+; `char* const p`, `char* const names[]`: here it is `p` that is constant.
+((declaration
+  declarator: [
+    (pointer_declarator
+      (type_qualifier) @_const
+      declarator: [
+        (identifier) @name
+        (array_declarator declarator: (identifier) @name)])
+    (init_declarator
+      declarator: (pointer_declarator
+        (type_qualifier) @_const
+        declarator: [
+          (identifier) @name
+          (array_declarator declarator: (identifier) @name)]))]) @definition.constant
+  (#eq? @_const "const")
+  (#not-has-ancestor? @definition.constant function_definition lambda_expression compound_statement))
+; `constexpr const char* name = "x";` is one whatever it points to.
+((declaration
+  (type_qualifier) @_const (#eq? @_const "constexpr")
+  declarator: (init_declarator
+    declarator: (pointer_declarator declarator: (identifier) @name))) @definition.constant
+  (#not-has-ancestor? @definition.constant function_definition lambda_expression compound_statement))
+((declaration declarator: (_) @name.declarator) @definition.variable
+  (#not-has-ancestor? @definition.variable function_definition lambda_expression compound_statement))
+
+; `Info* Suite::get() {`: its definition is the function around it, whatever it returns
+; (function_of, analysis/src/extract/cpp_declarators.hpp).
+(function_declarator
+  declarator: (qualified_identifier scope: (_) @qualifier name: (_) @name)) @definition.method
 ; A specialization is a class beside the one it specializes: its arguments are
 ; part of its qualified name, and its head is no use of the template.
 (class_specifier name: (template_type
     name: (type_identifier) @name arguments: (_) @name.arguments) body: (_)) @definition.class
 (struct_specifier name: (template_type
-    name: (type_identifier) @name arguments: (_) @name.arguments) body: (_)) @definition.class
+    name: (type_identifier) @name arguments: (_) @name.arguments) body: (_)) @definition.struct
 (class_specifier name: (qualified_identifier scope: (_) @qualifier
     name: (template_type name: (type_identifier) @name arguments: (_) @name.arguments))
   body: (_)) @definition.class
 (struct_specifier name: (qualified_identifier scope: (_) @qualifier
     name: (template_type name: (type_identifier) @name arguments: (_) @name.arguments))
-  body: (_)) @definition.class
+  body: (_)) @definition.struct
 (namespace_definition name: (namespace_identifier) @name) @definition.module
 ; C++17 `namespace a::b::c {`: a module per segment, each nested in the one before.
 (namespace_definition name: (nested_namespace_specifier) @name.path) @definition.module
@@ -54,14 +133,11 @@
   name: (template_type name: (type_identifier) @name))) @reference.inherit
 (base_class_clause (qualified_identifier
   name: (qualified_identifier name: (type_identifier) @name))) @reference.inherit
-(enumerator name: (identifier) @name) @definition.constant
+(enumerator name: (identifier) @name) @definition.enum_member
 ; `using Id = unsigned long;`, `template <typename T> using Pile = Stack<T, 8>;`
-; and concepts.
+; and concepts, which say what a type must offer.
 (alias_declaration name: (type_identifier) @name) @definition.type
-(concept_definition name: (identifier) @name) @definition.type
-(init_declarator value: (identifier) @name) @reference.read
-(return_statement (identifier) @name) @reference.read
-(array_declarator size: (identifier) @name) @reference.read
+(concept_definition name: (identifier) @name) @definition.interface
 ; `if (b) int x = 0;`: a declaration right after a condition parses as an
 ; assignment behind an error that holds its type. It writes no `x` outside.
 (if_statement (ERROR) . consequence: (expression_statement

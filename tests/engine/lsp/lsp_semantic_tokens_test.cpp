@@ -21,22 +21,28 @@ using analysis::parse::LanguageRegistry;
 
 constexpr std::uint32_t to_the_end = std::numeric_limits<std::uint32_t>::max();
 
+analysis::parse::TreeHandle parsed(const Language& language, const std::string& source) {
+    return analysis::parse::parse({.language = language.ts_language(),
+                                   .bytes = source,
+                                   .old_tree = nullptr,
+                                   .included_ranges = {}},
+                                  {})
+        .value();
+}
+
 /// The highlights of `source` that touch [from, to).
 std::vector<lsp::Highlight> highlights(const Language& language, const std::string& source,
-                                       std::uint32_t from = 0, std::uint32_t to = to_the_end) {
-    const auto tree = analysis::parse::parse({.language = language.ts_language(),
-                                              .bytes = source,
-                                              .old_tree = nullptr,
-                                              .included_ranges = {}},
-                                             {})
-                          .value();
+                                       std::uint32_t from = 0, std::uint32_t to = to_the_end,
+                                       const lsp::HighlightScan* scan = nullptr) {
+    const auto tree = parsed(language, source);
     return lsp::highlight({.language = &language,
                            .registry = &LanguageRegistry::builtin(),
                            .root = ts_tree_root_node(tree.get()),
                            .source = source,
                            .from = from,
                            .to = to,
-                           .stop = {}});
+                           .stop = {},
+                           .scan = scan});
 }
 
 /// "style text".
@@ -192,31 +198,30 @@ TEST(Highlight, ARangeAnswersWhatTheWholeFileDoes) {
     }
 }
 
-// A range request still reads the whole file once: the locals query (a name
-// in the range may be declared anywhere in a scope around it) and the
-// injections scan (a combined injection's ranges span the file). Linear in the
-// file, not in the range (docs/analysis/known-limits.md). Measured on a debug
-// build, a 200-byte range: Ruby 45 / 92 / 189 / 414 ms at 1 000 / 2 000 / 4 000
-// / 8 000 methods. This pins that a range costs no more than the file once
-// over: a walk per token, or per scope, would be its square.
-TEST(Highlight, ARangeOfALongFileCostsOneReadOfTheFile) {
-    std::string source;
-    for (int i = 0; i < 2'000; ++i) {
-        source += "def total(items)\n  sum = items\n  \"a#{sum}b\"\nend\n";
-    }
-    const auto& ruby = *LanguageRegistry::builtin().find("ruby");
-    const auto whole = highlights(ruby, source);
-    const auto start = std::chrono::steady_clock::now();
-    for (const std::uint32_t at : {0U, 30'000U, 60'000U, 90'000U}) {
-        Lines expected;
-        for (const auto& h : whole) {
-            if (h.end > at && h.begin < at + 200) {
-                expected.push_back(shown(h, source));
+// What a request reads of the whole file is kept with the document's version: the
+// next one, of any range, reads none of it again and answers the same.
+TEST(Highlight, RangesOfOneTextShareWhatIsReadOfAllOfIt) {
+    for (const auto& [id, source] :
+         {std::pair<std::string_view, std::string>{
+              "ruby", "def total(items)\n  sum = region\n  \"a#{sum}b\"\nend\n"},
+          {"erb", "<b id=\"c\"><%= count + 1 %></b><script>let a = `b${c}d`;</script>"}}) {
+        const auto& language = *LanguageRegistry::builtin().find(id);
+        const auto tree = parsed(language, source);
+        const TSNode root = ts_tree_root_node(tree.get());
+        const lsp::HighlightScan scan;
+        const auto* locals = scan.locals(language, root, source, {});
+        const auto injections = scan.injections(language, root, source, {});
+        for (std::uint32_t at = 0; at < source.size(); at += 5) {
+            const auto alone = highlights(language, source, at, at + 12);
+            const auto shared = highlights(language, source, at, at + 12, &scan);
+            ASSERT_EQ(shared.size(), alone.size()) << id << " at " << at;
+            for (std::size_t i = 0; i < shared.size(); ++i) {
+                EXPECT_EQ(shown(shared[i], source), shown(alone[i], source));
             }
         }
-        EXPECT_EQ(painted(ruby, source, at, at + 200), expected) << at;
+        EXPECT_EQ(scan.locals(language, root, source, {}), locals);
+        EXPECT_EQ(scan.injections(language, root, source, {}).data(), injections.data());
     }
-    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds{10});
 }
 
 TEST(Highlight, OfTwoInjectionsOnTheSameTextTheFirstKeepsIt) {

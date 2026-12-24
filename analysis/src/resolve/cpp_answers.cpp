@@ -8,19 +8,8 @@
 
 namespace ulsp::analysis::resolve {
 
-using extract::DefKind;
 using extract::RefContext;
 using extract::Span;
-
-namespace {
-
-Outcome parked() {
-    Outcome out;
-    out.kind = Outcome::Kind::parked;
-    return out;
-}
-
-} // namespace
 
 bool Lookup::cpp_unheard(Sid name) const {
     return ws_.names.by_name(name).empty() && ws_.cpp_names.by_name(name).empty();
@@ -30,8 +19,7 @@ bool Lookup::cpp_unheard(Sid name) const {
 /// name is looked up in are the same from its name to its end.
 bool Lookup::cpp_plain(std::uint32_t function) {
     const auto& defs = facts_.defs;
-    if (function == extract::kNone ||
-        (defs.kind[function] != DefKind::function && defs.kind[function] != DefKind::method)) {
+    if (function == extract::kNone || !extract::callable(defs.kind[function])) {
         return false;
     }
     const Span body{defs.name_range[function].bytes.end, defs.range[function].bytes.end};
@@ -71,15 +59,20 @@ Outcome Lookup::cpp_bare(std::string_view text, RefContext context, std::uint32_
                          std::uint32_t call) {
     const auto name = consult(text);
     if (cpp_unheard(name)) {
-        return parked();
+        return Outcome::park();
     }
-    // The arguments of a call bring in their own namespaces.
-    const bool by_arguments =
-        call != extract::kNone && std::ranges::binary_search(facts_.cpp->argument_call, call);
-    if (by_arguments || !cpp_plain(enclosing) || !cpp_undeclared_in(enclosing, name)) {
+    // The arguments of a call bring in their own namespaces: one of a type nobody knows, any.
+    const auto& cpp = *facts_.cpp;
+    const auto typed = std::ranges::equal_range(cpp.argument_call, call);
+    const bool unknown =
+        typed.size() == 1 && facts_.str(cpp.argument_type[static_cast<std::size_t>(
+                                 typed.begin() - cpp.argument_call.begin())]) == "?";
+    if ((!typed.empty() && !unknown) || !cpp_plain(enclosing) ||
+        !cpp_undeclared_in(enclosing, name)) {
         return cpp_find_bare(text, context, enclosing, call);
     }
-    const CppQuestion question{name, enclosing, context, passed_.value_or(extract::kAnyArity)};
+    const CppQuestion question{name, enclosing, context, passed_.value_or(extract::kAnyArity),
+                               unknown};
     if (const auto known = cpp_answers_.find(question); known != cpp_answers_.end()) {
         return known->second;
     }

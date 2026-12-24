@@ -6,110 +6,17 @@
 #include "paths.hpp"
 #include "python_scopes.hpp"
 #include "records.hpp"
+#include "ruby_lookup.hpp"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
-namespace {
+
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
-
-bool class_like(DefKind kind) {
-    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
-           kind == DefKind::module;
-}
-
-// Several entries for one Ruby constant are a reopened module or class;
-// Zeitwerk's file for the constant is its home.
-void prefer_zeitwerk(const Workspace& ws, std::string_view constant, std::vector<SymRef>& refs) {
-    if (refs.size() < 2) {
-        return;
-    }
-    const auto homes = zeitwerk_files(constant, ws.files);
-    std::vector<SymRef> kept;
-    for (const auto r : refs) {
-        if (std::ranges::find(homes, r.file) != homes.end()) {
-            kept.push_back(r);
-        }
-    }
-    if (kept.size() == 1) {
-        refs = std::move(kept);
-    }
-}
-
-} // namespace
-
-bool member_kind(DefKind kind) noexcept {
-    return kind == DefKind::method || kind == DefKind::field;
-}
-
-void Outcome::demote() {
-    if (kind == Kind::resolved) {
-        kind = Kind::candidates;
-        provenance = Provenance::heuristic;
-    }
-}
-
-Outcome Outcome::of(std::vector<SymRef> targets, Provenance certain) {
-    Outcome o;
-    std::ranges::sort(targets, {}, [](SymRef r) { return std::pair{r.file, r.def}; });
-    targets.erase(std::ranges::unique(targets).begin(), targets.end());
-    o.count = static_cast<std::uint32_t>(targets.size());
-    if (targets.empty()) {
-        return o;
-    }
-    if (targets.size() == 1) {
-        o.kind = Kind::resolved;
-        o.provenance = certain;
-    } else if (targets.size() <= kCandidateCap) {
-        o.kind = Kind::candidates;
-        o.provenance = Provenance::heuristic;
-    } else {
-        o.kind = Kind::over_cap;
-        targets.clear();
-    }
-    o.targets = std::move(targets);
-    return o;
-}
-
-bool in_class(const extract::FileFacts& facts, std::uint32_t def) {
-    const auto parent = facts.defs.parent[def];
-    return parent != extract::kNone && class_like(facts.defs.kind[parent]) &&
-           facts.defs.kind[parent] != DefKind::module;
-}
-
-bool in_namespace(const extract::FileFacts& facts, std::uint32_t def) {
-    const auto parent = facts.defs.parent[def];
-    return facts.language == "cpp" && parent != extract::kNone &&
-           facts.defs.kind[parent] == DefKind::module;
-}
-
-bool accepts(RefContext context, DefKind kind) noexcept {
-    switch (context) {
-    case RefContext::call:
-        return kind == DefKind::function || kind == DefKind::method || kind == DefKind::class_ ||
-               kind == DefKind::macro || kind == DefKind::type;
-    case RefContext::instantiate:
-        // Java's `new Listener() { ... }` names an interface.
-        return kind == DefKind::class_ || kind == DefKind::type || kind == DefKind::interface;
-    case RefContext::type:
-    case RefContext::inherit:
-        return class_like(kind);
-    case RefContext::decorate:
-        return kind == DefKind::function || kind == DefKind::class_;
-    case RefContext::constant:
-        return class_like(kind) || kind == DefKind::constant;
-    case RefContext::write:
-        return kind == DefKind::variable || kind == DefKind::field || kind == DefKind::constant;
-    case RefContext::read:
-        return kind != DefKind::section && kind != DefKind::macro && kind != DefKind::route;
-    case RefContext::import:
-        break;
-    }
-    return false;
-}
 
 Lookup::Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
                std::vector<std::string>& stems)
@@ -123,6 +30,13 @@ CppLookup& Lookup::cpp() {
         cpp_ = std::make_unique<CppLookup>(*this);
     }
     return *cpp_;
+}
+
+RubyLookup& Lookup::ruby() {
+    if (ruby_ == nullptr) {
+        ruby_ = std::make_unique<RubyLookup>(*this);
+    }
+    return *ruby_;
 }
 
 Sid Lookup::consult(std::string_view text) {
@@ -150,9 +64,15 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (call != arity.call.end() && *call == ref) {
         passed_ = arity.passed[static_cast<std::size_t>(call - arity.call.begin())];
     }
-    auto o = resolve_reference(ref);
+    auto o = c_family(self_.language) ? cpp_given(ref) : resolve_reference(ref);
     if (o.certain() && !takes_arguments(o.targets.front())) {
         o.demote(); // some overload this lookup did not see
+    }
+    if (self_.language == "rust" && facts_.refs.guarded[ref] != 0) {
+        o.demote(); // a macro decides what becomes of the name
+    }
+    if (!facts_.snippets.empty() && o.certain() && o.targets.front().file != file_) {
+        o.demote(); // two documents are not one program
     }
     if (self_.language == "swift") {
         limit_to_seen(o);
@@ -171,22 +91,40 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     }
     const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     at_ = refs.range[ref].bytes.begin;
-    if (self_.language == "cpp" && cpp_unheard(consult(text))) {
-        Outcome parked; // whatever the scopes and receivers say
-        parked.kind = Outcome::Kind::parked;
-        return parked;
+    const bool c = c_family(self_.language);
+    if (c && cpp_unheard(consult(text))) {
+        return Outcome::park(); // whatever the scopes and receivers say
+    }
+    if (c && refs.enclosing[ref] != extract::kNone &&
+        facts_.defs.kind[refs.enclosing[ref]] == DefKind::macro) {
+        return cpp_macro_body(ref);
+    }
+    if (c && !receiver.empty()) {
+        const CppLookup::Site site{.offset = at_, .enclosing = refs.enclosing[ref]};
+        if (auto macros = cpp().macros(consult(text), context, site); macros.decided) {
+            return Outcome::of(std::move(macros.targets), Provenance::resolved);
+        }
+        if (self_.language == "c" && refs.receiver_is_path[ref] != 0) {
+            return cpp().c_tag(text, site); // `struct node`
+        }
     }
     if (!receiver.empty()) {
         // `x.level = v` is the call `x.level=(v)`, never the getter.
         const bool setter = self_.calls_setter(facts_, ref);
         const auto called =
             std::string(text) + std::string(setter ? self_.setter_suffix : std::string_view{});
+        if (self_.language == "ruby" && receiver == "super") {
+            const auto owner = owner_of(refs.enclosing[ref]);
+            return owner
+                       ? ruby().super_call(*owner, text, rec(file_).is_static(refs.enclosing[ref]))
+                       : Outcome{};
+        }
         auto o =
             member(receiver, refs.receiver_is_path[ref] != 0, called,
                    setter ? RefContext::call : context, refs.enclosing[ref],
                    {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
         if (self_.language == "ruby") {
-            ruby_class_call(receiver, o);
+            ruby().class_call(receiver, o);
         }
         return o;
     }
@@ -203,38 +141,26 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     if (self_.language == "ruby" && context == RefContext::call) {
         if (const auto owner = owner_of(refs.enclosing[ref])) {
             const bool on_class = rec(file_).is_static(refs.enclosing[ref]);
-            if (auto o = ruby_self_call(*owner, text, context, on_class);
+            if (auto o = ruby().self_call(*owner, text, context, on_class);
                 o.kind != Outcome::Kind::none) {
                 return o;
             }
         }
     }
-    if (self_.language == "cpp") {
+    if (c) {
         return cpp_bare(text, context, refs.enclosing[ref],
                         context == RefContext::call ? ref : extract::kNone);
     }
     return by_name(text, context, refs.enclosing[ref]);
 }
 
-Outcome Lookup::cpp_find_bare(std::string_view text, RefContext context, std::uint32_t enclosing,
-                              std::uint32_t call) {
-    auto found = cpp().unqualified(text, context, {.offset = at_, .enclosing = enclosing}, call);
-    if (found.any()) {
-        return cpp().outcome(std::move(found), context);
+bool Lookup::same_language(SymRef target) const {
+    const auto& there = rec(target.file).surface();
+    if (there.snippets.empty() || at_ == extract::kNone) {
+        return true;
     }
-    if (context == RefContext::read || context == RefContext::write) {
-        Outcome parked; // a variable no table lists: never a same-named enumerator elsewhere
-        parked.kind = Outcome::Kind::parked;
-        return parked;
-    }
-    // Not in view: whoever the name alone suggests, and never for certain
-    // unless it is this file's own.
-    auto o = chain(text, context, enclosing);
-    if (o.certain() &&
-        (o.targets.front().file != file_ || cpp().excluded(o.targets.front(), at_))) {
-        o.demote();
-    }
-    return o;
+    return family(facts_.language_at(at_)) ==
+           family(there.language_at(there.defs.name_range[target.def].bytes.begin));
 }
 
 bool Lookup::reachable(const NameEntry& e) {
@@ -263,23 +189,39 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
     if (elixir_module_name(text)) {
         return elixir_named(elixir_module(text, enclosing), context);
     }
-    return self_.language == "cpp" ? cpp_bare(text, context, enclosing, extract::kNone)
-                                   : chain(text, context, enclosing);
+    if (self_.language == "elixir" && context == RefContext::read) {
+        return elixir_attribute(consult(text), enclosing);
+    }
+    return c_family(self_.language) ? cpp_bare(text, context, enclosing, extract::kNone)
+                                    : chain(text, context, enclosing);
 }
 
 Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t enclosing) {
     if (self_.language == "rust") {
-        auto o = rust_outcome(rust_visible(text, context, enclosing));
-        if (context == RefContext::write) {
-            // `x = 2` writes a `let mut x` the facts do not hold (the locals
-            // walk is not run for Rust) or, rarely, a `static mut x`: a guess.
-            o.demote();
-        }
-        return o;
+        return rust_outcome(context == RefContext::macro ? rust_macro(text, enclosing)
+                                                         : rust_visible(text, context, enclosing));
+    }
+    if (self_.language == "php" && text.find('\\') != std::string_view::npos) {
+        return php_named(text, context, enclosing);
     }
     const auto name = consult(text);
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
+    }
+    // `isIP(host)` after `const isIP = require("net").isIP`: the variable is what is called,
+    // and hides a function of the name elsewhere.
+    const bool may_hold = context == RefContext::call && holds_functions(self_.language);
+    const auto variable = [&](const Outcome& o) {
+        if (!o.certain()) {
+            return false;
+        }
+        return may_hold_function(
+            rec(o.targets.front().file).surface().defs.kind[o.targets.front().def]);
+    };
+    if (may_hold) {
+        if (auto o = local(name, RefContext::read, enclosing); variable(o)) {
+            return o;
+        }
     }
     if (self_.implicit_self && enclosing != extract::kNone) {
         // `double Circle::area() { return scale(); }`: a bare member of the
@@ -290,7 +232,9 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         if (const auto owner = owner_of(enclosing);
             owner && (owner->file != file_ || !names_type)) {
             if (auto found = member_of(*owner, text, context, 0); !found.empty()) {
-                return ruby_maybe_past(*owner, text, context, enclosing, std::move(found));
+                return self_.language == "ruby"
+                           ? ruby().maybe_past(*owner, text, context, enclosing, std::move(found))
+                           : Outcome::of(std::move(found), Provenance::resolved);
             }
         }
     }
@@ -300,6 +244,10 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         }
     }
     if (auto o = imported(name, text, context, enclosing); o.kind != Outcome::Kind::none) {
+        if (may_hold && !o.found()) {
+            auto held = imported(name, text, RefContext::read, enclosing);
+            return variable(held) ? held : o;
+        }
         return o;
     }
     if (auto o = same_module(name, context); o.kind != Outcome::Kind::none) {
@@ -307,6 +255,11 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     }
     if (auto o = nested(text, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
+    }
+    if (self_.language == "csharp") {
+        if (auto o = csharp_project_type(name, context, enclosing); o.found()) {
+            return o;
+        }
     }
     return global(name, context, false, false, enclosing);
 }
@@ -320,16 +273,20 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
     int best_depth = -1;
     std::vector<SymRef> best;
     for (const auto d : rows) {
+        ws_.candidates_examined.step(); // each as deep as the file nests
         const auto kind = defs.kind[d];
         const auto parent = defs.parent[d];
-        if (!accepts(context, kind)) {
+        if (!accepts(context, kind) || !same_language(SymRef{file_, d})) {
             continue;
         }
-        if (member_kind(kind) &&
+        if (is_member(facts_, d) &&
             (parent == extract::kNone || !bare_reaches_members(parent, enclosing))) {
             continue;
         }
-        if (!visible_from(parent, enclosing) ||
+        if (self_.language == "php" && context == RefContext::read && in_class(facts_, d)) {
+            continue; // `TOP` is a constant of the namespace; a class's is `self::TOP`
+        }
+        if (!visible_from(seen_in(facts_, d), enclosing) ||
             (self_.language == "csharp" &&
              detail::csharp_outside_namespace(facts_, d, enclosing)) ||
             (self_.language == "python" &&
@@ -352,10 +309,13 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
 }
 
 Outcome Lookup::same_module(Sid name, RefContext context) {
-    // A package is a directory in Go and the JVM languages: its files share
-    // one namespace without importing each other.
+    // A package is a directory in Go, and in the JVM languages where none is declared:
+    // its files share one namespace without importing each other.
     if (!self_.directory_package) {
         return {};
+    }
+    if (!self_.surface().package.empty() && self_.unseen_names == extract::UnseenNames::package) {
+        return jvm_package(name, context);
     }
     std::vector<SymRef> found;
     for (const auto f : ws_.files.in_dir(paths::dirname(ws_.files.path(file_)))) {
@@ -366,8 +326,7 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
         if (const auto rows = r.exports.find(name); !rows.empty()) {
             for (const auto d : rows) {
                 ++ws_.candidates_examined;
-                if (accepts(context, r.surface().defs.kind[d]) &&
-                    !member_kind(r.surface().defs.kind[d])) {
+                if (accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d)) {
                     found.push_back({f, d});
                 }
             }
@@ -378,7 +337,10 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
 
 bool Lookup::bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing) {
     if (!self_.implicit_self) {
-        return false;
+        // Python: in the class body itself (`double = unit * 2`), never in a method.
+        return self_.language == "python" && visible_from(cls, enclosing) &&
+               !python_class_skipped(facts_.defs, enclosing,
+                                     [cls](std::uint32_t p) { return p == cls; });
     }
     // A Ruby class does not see the methods of the one around it.
     return self_.language != "ruby" || owner_of(enclosing) == SymRef{file_, cls};
@@ -387,13 +349,15 @@ bool Lookup::bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing) {
 Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t enclosing) {
     const auto& defs = facts_.defs;
     for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {
-        if (!class_like(defs.kind[scope]) ||
+        if (!extract::owns_members(defs.kind[scope]) ||
+            (self_.language == "php" && context == RefContext::read &&
+             defs.kind[scope] != DefKind::module) ||
             (self_.language == "python" &&
              python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == scope; }))) {
             continue; // a method does not see its class body's names bare
         }
         std::string q(facts_.str(defs.qualified_name[scope]));
-        q += self_.sep;
+        q += defs.kind[scope] == DefKind::module ? self_.module_sep : self_.sep;
         q += text;
         const auto qsid = ws_.strings.find(q);
         if (!qsid) {
@@ -404,7 +368,7 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
         for (const auto& e : ws_.names.by_qname(*qsid)) {
             ++ws_.candidates_examined;
             if (e.family == self_.family && reachable(e) && accepts(context, e.kind) &&
-                (own || !member_kind(e.kind))) {
+                same_language(e) && (own || !is_member(rec(e.ref.file).surface(), e.ref.def))) {
                 found.push_back(e.ref);
             }
         }
@@ -434,15 +398,29 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         o.count = static_cast<std::uint32_t>(entries.size());
         return o;
     }
+    // C has no methods: `s->get(s)` calls what the field `get` points to.
+    const bool pointer = member && context == RefContext::call && self_.language == "c";
     std::vector<SymRef> found;
     bool certain = true;
     for (const auto& e : entries) {
         ++ws_.candidates_examined;
-        if (e.family != self_.family || !e.global || !reachable(e) || !accepts(context, e.kind)) {
+        // What a function declares is seen in it alone: a field of a table test's struct.
+        const bool here = !e.global && member && e.ref.file == file_ &&
+                          visible_from(facts_.defs.parent[e.ref.def], enclosing);
+        if (e.family != self_.family || !(e.global || here) || !reachable(e) ||
+            !(pointer ? e.kind == DefKind::field : accepts(context, e.kind)) || !same_language(e)) {
             continue;
         }
-        if (member_kind(e.kind) != member && !(member && e.kind == DefKind::function)) {
+        if (is_member(rec(e.ref.file).surface(), e.ref.def) != member &&
+            !(member && e.kind == DefKind::function)) {
             continue; // bare names never land on members; `x.m` lands on members or functions
+        }
+        if (rust_value_ && !rust_reaches(e, context)) {
+            continue;
+        }
+        if (!member && e.kind == DefKind::enum_member && names_constants_whole(self_.language) &&
+            in_class(rec(e.ref.file).surface(), e.ref.def)) {
+            continue; // `red` is no `Color.red`: local() has those of the types around
         }
         if (member && self_.members_only &&
             ((e.kind == DefKind::function && !in_class(rec(e.ref.file).surface(), e.ref.def)) ||

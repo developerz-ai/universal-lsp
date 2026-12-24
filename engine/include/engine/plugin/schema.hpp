@@ -62,6 +62,30 @@ struct FieldSpec {
 /// Every row, parents before children.
 std::span<const FieldSpec> schema();
 
+/// A key a minor release may change or remove (docs/engine/stability.md), with
+/// everything under it. Every other row is stable within a major version.
+struct ProvisionalKey {
+    std::string_view path;
+    std::string_view why;
+};
+
+std::span<const ProvisionalKey> provisional_keys();
+
+/// The provisional key `path` is or sits under; nullptr for a stable one.
+const ProvisionalKey* provisional(std::string_view path);
+
+/// The provisional keys the validated table `root` holds, in the schema's order.
+std::vector<std::string_view> provisional_in(const Table& root);
+
+/// A key that left the schema: what its refusal says instead of "unknown".
+struct RemovedKey {
+    std::string_view path;
+    std::string_view why;
+    std::string_view fix;
+};
+
+std::span<const RemovedKey> removed_keys();
+
 /// Throws `PluginError` (seam `source`) at the first key that breaks the
 /// schema: an unknown key, a wrong type, a value outside `choices`, a missing
 /// required key. The message names the key as plugin.lua spells it.

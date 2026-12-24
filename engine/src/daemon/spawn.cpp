@@ -1,6 +1,6 @@
-// The product's one process spawn (ADR 0013), pinned by path in
-// scripts/lint/no-subprocess-allowlist.ts: the shim starting the shared
-// daemon. It runs this same binary (`<self> daemon run`), never another tool.
+// The shim starting the shared daemon (ADR 0013), pinned by path in
+// scripts/lint/no-subprocess-allowlist.ts: the one process a serving ulsp starts.
+// It runs this same binary (`<self> daemon run`), never another tool.
 #include "daemon/spawn.hpp"
 
 #include "engine/core/error.hpp"

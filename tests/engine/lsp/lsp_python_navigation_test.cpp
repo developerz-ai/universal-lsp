@@ -86,8 +86,18 @@ TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
     const auto rename =
         request("textDocument/rename", R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +
                                            position(0, 6) + R"(,"newName":"options"})");
-    EXPECT_NE(rename.error(), 0) << dump(rename);
-    EXPECT_NE(rename.message().find("index can miss reads"), std::string::npos) << dump(rename);
+    // The parameter, its read, and the keyword of the call that is proven to be its own.
+    ASSERT_EQ(rename.error(), 0) << dump(rename);
+    std::vector<Loc> edits;
+    for (const auto& edit : rename.result().require("changes").require(calls).elements()) {
+        const auto start = edit.require("range").require("start");
+        edits.emplace_back("pkg/keyword_calls.py", start.require("line").as_uint32(),
+                           start.require("character").as_uint32());
+    }
+    std::ranges::sort(edits);
+    EXPECT_EQ(edits, (std::vector<Loc>{{"pkg/keyword_calls.py", 0, 6},
+                                       {"pkg/keyword_calls.py", 1, 11},
+                                       {"pkg/keyword_calls.py", 6, 6}}));
 }
 
 class LspKeywordReceiverCollision : public LspNavigation {

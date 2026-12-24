@@ -23,11 +23,12 @@ bool module_kind(DefKind kind) {
 
 } // namespace
 
-ImportResolution detail::resolve_elixir(const ImportRequest& r, const Workspace& ws) {
+ImportResolution detail::resolve_elixir(const ImportRequest& r, Workspace& ws) {
     ImportResolution out;
     out.original = std::string(r.spec);
     if (const auto sid = ws.strings.find(r.spec)) {
         for (const auto& e : ws.names.by_qname(*sid)) {
+            ws.candidates_examined.step();
             if (module_kind(e.kind) && ws.records[e.ref.file].language == r.language &&
                 std::ranges::find(out.targets, e.ref.file) == out.targets.end()) {
                 out.targets.push_back(e.ref.file);
@@ -43,7 +44,8 @@ bool Lookup::elixir_module_name(std::string_view text) const {
            text.front() <= 'Z';
 }
 
-std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing) {
+std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing, int depth) {
+    constexpr int max_depth = 32; // an alias of an alias of an alias
     const auto first = text.substr(0, text.find('.'));
     const auto rest = text.substr(first.size());
     // `alias` and a nested `defmodule` both bind the name from where they stand
@@ -60,11 +62,11 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
         alias = entry.row;
         return false;
     });
-    if (alias != extract::kNone) {
+    if (alias != extract::kNone && depth < max_depth) {
         // `alias S.Repo` after `alias Shop, as: S`: its own first segment is
         // read where it stands. Each one read stands before the last.
         const auto here = std::exchange(at_, from);
-        whole = elixir_module(self_.imports[alias].original, enclosing);
+        whole = elixir_module(self_.imports[alias].original, enclosing, depth + 1);
         at_ = here;
     }
     for (auto scope = enclosing; scope != extract::kNone; scope = facts_.defs.parent[scope]) {
@@ -146,6 +148,26 @@ Outcome Lookup::elixir_named(const std::string& qualified, RefContext context) {
         o.kind = Outcome::Kind::parked; // a module named whole is that module or none here
     }
     return o;
+}
+
+Outcome Lookup::elixir_attribute(Sid name, std::uint32_t enclosing) {
+    const auto& defs = facts_.defs;
+    const auto module_of = [&](std::uint32_t def) {
+        while (def != extract::kNone && !module_kind(defs.kind[def])) {
+            def = defs.parent[def]; // one set in a macro's `quote` too
+        }
+        return def;
+    };
+    const auto around = module_of(enclosing);
+    auto last = extract::kNone;
+    for (const auto row : self_.by_name.find(name)) {
+        ++ws_.candidates_examined;
+        if (defs.kind[row] == DefKind::constant && module_of(row) == around &&
+            defs.range[row].bytes.begin < at_) {
+            last = row; // in document order
+        }
+    }
+    return last == extract::kNone ? Outcome{} : Outcome::of({{file_, last}}, Provenance::resolved);
 }
 
 } // namespace ulsp::analysis::resolve

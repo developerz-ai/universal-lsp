@@ -17,7 +17,6 @@ namespace {
 using analysis::extract::DefKind;
 using analysis::extract::FileFacts;
 using analysis::extract::kNone;
-using analysis::graph::NodeKind;
 
 std::uint32_t line_of(const DocView& view, std::uint32_t byte) {
     const auto at = static_cast<std::uint32_t>(std::min<std::size_t>(byte, view.text().size()));
@@ -178,78 +177,6 @@ rpc::MutVal selection_ranges(rpc::MutDoc& out, const DocView& view, const rpc::J
 }
 
 } // namespace
-
-std::int64_t symbol_kind(DefKind kind) noexcept {
-    switch (kind) {
-    case DefKind::function:
-    case DefKind::macro:
-        return 12;
-    case DefKind::method:
-        return 6;
-    case DefKind::class_:
-        return 5;
-    case DefKind::interface:
-        return 11;
-    case DefKind::module:
-        return 2;
-    case DefKind::type:
-        return 23;
-    case DefKind::constant:
-        return 14;
-    case DefKind::variable:
-        return 13;
-    case DefKind::field:
-        return 8;
-    case DefKind::section:
-        return 15;
-    case DefKind::route:
-        return 12;
-    }
-    return 13;
-}
-
-std::int64_t symbol_kind(NodeKind kind) noexcept {
-    switch (kind) {
-    case NodeKind::file:
-        return 1;
-    case NodeKind::module:
-        return 2;
-    case NodeKind::namespace_:
-        return 3;
-    case NodeKind::class_:
-        return 5;
-    case NodeKind::struct_:
-    case NodeKind::type:
-        return 23;
-    case NodeKind::interface:
-    case NodeKind::trait:
-        return 11;
-    case NodeKind::enum_:
-        return 10;
-    case NodeKind::enum_member:
-        return 22;
-    case NodeKind::function:
-    case NodeKind::route:
-    case NodeKind::test:
-    case NodeKind::macro:
-        return 12;
-    case NodeKind::method:
-        return 6;
-    case NodeKind::field:
-        return 8;
-    case NodeKind::property:
-        return 7;
-    case NodeKind::constant:
-        return 14;
-    case NodeKind::variable:
-        return 13;
-    case NodeKind::type_alias:
-        return 26;
-    case NodeKind::doc_section:
-        return 15;
-    }
-    return 13;
-}
 
 namespace {
 

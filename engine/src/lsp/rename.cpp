@@ -1,17 +1,27 @@
 // L3 rename: the definition plus every reference the resolver proved means
 // it, with open documents edited at their buffer positions. Anything only
 // guessed — a candidate edge, a heuristic receiver, a same-name fallback, a
-// use found lexically — makes the rename refuse with the sites listed: an
-// editor rename has no `include_candidates`, and a wrong rename is silent
-// damage (the MCP `rename` tool shares the same reference sites).
+// use found lexically — or not explained at all (a use of the name no edge
+// covers) makes the rename refuse with the sites listed: an
+// editor rename has no `allow_heuristic`, and a wrong rename is silent
+// damage (the MCP `rename` tool shares the same reference sites). A type takes its
+// constructors and the like along, and a symbol its other definitions in the same scope
+// (indexer::NameUses::along).
+#include "engine/index/callers.hpp"
+#include "engine/index/name_uses.hpp"
+#include "engine/render/uses.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/rename_local.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 
 namespace ulsp::lsp::detail {
 namespace {
+
+using analysis::parse::LocalNames;
 
 constexpr std::string_view seam = "lsp rename";
 
@@ -35,19 +45,191 @@ struct Target {
     Symbol symbol;
 };
 
+/// What the scopes of its document say is at `begin` of `uri`, when that is `own`. No
+/// text has to be read for it: the parameter of `constructor(private store: Store)` is a
+/// local to whoever reads `store.trim()` alone, and it is the property too.
+const LocalNames::Use* own_use(const std::optional<Local>& own, std::string_view uri,
+                               std::uint32_t begin) {
+    if (!own || own->view->uri() != uri) {
+        return nullptr;
+    }
+    const auto* use = own->names->at(begin);
+    return use != nullptr && use->variable == own->variable ? use : nullptr;
+}
+
+/// Whether a site is the name alone, as an edit needs it.
+bool spelled(const Site& site, std::string_view name) {
+    const std::string_view text = site.text.locator->text();
+    return site.span.end <= text.size() &&
+           text.substr(site.span.begin, site.span.end - site.span.begin) == name;
+}
+
+/// The sites in indexed files, as the index reads a place in them.
+struct IndexedPlaces {
+    std::vector<indexer::SitePlace> places;
+    std::vector<std::size_t> site; // of each place, into the sites
+};
+
+IndexedPlaces indexed_places(Service& service, const Symbol& symbol,
+                             const std::vector<Site>& sites) {
+    IndexedPlaces out;
+    if (!symbol.snap || symbol.row == kNoRow) {
+        return out;
+    }
+    std::map<std::string, std::uint32_t, std::less<>> by_uri;
+    for (std::uint32_t f = 0; f < symbol.snap->files().size(); ++f) {
+        by_uri.emplace(service.uri_for(*symbol.folder, symbol.snap->files()[f]->path), f);
+    }
+    for (std::size_t i = 0; i < sites.size(); ++i) {
+        const auto file = by_uri.find(sites[i].text.uri);
+        if (file != by_uri.end() && spelled(sites[i], symbol.name)) {
+            out.places.push_back({file->second, sites[i].span.begin, sites[i].certain});
+            out.site.push_back(i);
+        }
+    }
+    return out;
+}
+
+/// An edge speaks for a whole function: reads each site to tell `io.load` from the
+/// `json.load` beside it (indexer::site_meanings), and drops what is another's.
+void settle_sites(Service& service, const Symbol& symbol, const std::optional<Local>& own,
+                  std::vector<Site>& sites, const std::stop_token& stop) {
+    const auto [places, site] = indexed_places(service, symbol, sites);
+    if (places.empty()) {
+        return;
+    }
+    const auto meanings = indexer::site_meanings(*symbol.snap, symbol.snap->row_node(symbol.row),
+                                                 places, name_scan(service, symbol, 0, stop));
+    for (std::size_t k = site.size(); k-- > 0;) {
+        const Site& place = sites[site[k]];
+        if (place.declaration || own_use(own, place.text.uri, place.span.begin) != nullptr) {
+            continue;
+        }
+        if (meanings[k] == indexer::SiteMeaning::other) {
+            sites.erase(sites.begin() + static_cast<std::ptrdiff_t>(site[k]));
+        } else if (meanings[k] != indexer::SiteMeaning::listed) {
+            sites[site[k]].certain = meanings[k] == indexer::SiteMeaning::subject;
+        }
+    }
+}
+
+/// What goes in place of each site's name.
+std::vector<std::string> new_texts(Service& service, const Symbol& symbol,
+                                   const std::vector<Site>& sites, const std::string& new_name,
+                                   const std::stop_token& stop) {
+    std::vector<std::string> out(sites.size(), new_name);
+    const auto [places, site] = indexed_places(service, symbol, sites);
+    if (places.empty()) {
+        return out;
+    }
+    auto spellings =
+        indexer::renamed_spellings(*symbol.snap, symbol.snap->row_node(symbol.row), places,
+                                   new_name, name_scan(service, symbol, 0, stop));
+    for (std::size_t k = 0; k < site.size(); ++k) {
+        out[site[k]] = std::move(spellings[k]);
+    }
+    return out;
+}
+
+constexpr std::size_t uses_named = 10;
+
+/// What the text says of the name beside the index (index/name_uses.hpp). The scopes have
+/// placed the uses of `own`.
+indexer::NameUses text_uses(Service& service, const Symbol& symbol, const std::optional<Local>& own,
+                            const std::stop_token& stop) {
+    if (!symbol.snap || symbol.row == kNoRow) {
+        return {};
+    }
+    const std::size_t placed = own ? own->uses().size() : 0;
+    auto scan = name_scan(service, symbol, uses_named + placed, stop);
+    scan.again = true;
+    auto uses = indexer::unexplained_uses(*symbol.snap, symbol.snap->row_node(symbol.row), scan);
+    std::erase_if(uses.unexplained, [&](const indexer::NameUse& use) {
+        const auto uri = service.uri_for(*symbol.folder, symbol.snap->files()[use.file]->path);
+        return own_use(own, uri, use.begin) != nullptr;
+    });
+    return uses;
+}
+
+/// A type's constructors and the like, and a symbol's other definitions in its scope, which
+/// are renamed with it.
+void add_along(Places& places, const Symbol& symbol, const indexer::NameUses& uses,
+               std::vector<Site>& sites) {
+    for (const auto& use : uses.along) {
+        if (const auto text = places.file(*symbol.folder, symbol.snap->files()[use.file]->path)) {
+            sites.push_back({*text, {use.begin, use.end}, true, false, true});
+        }
+    }
+    unique_sites(sites);
+}
+
+/// An editor renames nothing while the index cannot place a use of the name, nor one of two
+/// definitions that may be of one symbol.
+void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses) {
+    if (!uses.again.empty()) {
+        std::string list;
+        for (std::size_t i = 0; i < uses.again.size() && i < uses_named; ++i) {
+            const auto& use = uses.again[i];
+            list += (i == 0 ? "" : ", ") + symbol.snap->files()[use.file]->path + ":" +
+                    std::to_string(use.line + 1);
+        }
+        refuse("rename of `" + symbol.name + "` refused: " + std::to_string(uses.again.size()) +
+                   " place(s) of another definition that may be this symbol's (" + list +
+                   (uses.again.size() > uses_named ? ", ..." : "") + "); nothing was changed",
+               "use the MCP rename tool, whose allow_heuristic and keep say which of them to "
+               "rename");
+    }
+    if (uses.unexplained.empty() && !uses.complete) {
+        refuse("rename of `" + symbol.name +
+                   "` refused: the search for other uses of the name did "
+                   "not finish; nothing was changed",
+               "retry, or use the MCP rename tool, whose allow_heuristic renames what was found");
+    }
+    if (!uses.unexplained.empty()) {
+        refuse("rename of `" + symbol.name + "` refused: no edge explains " +
+                   render::unexplained(*symbol.snap, uses, uses_named) + "; nothing was changed",
+               "edit those lines by hand first, or use the MCP rename tool, whose allow_heuristic "
+               "and keep say which of them to rename");
+    }
+}
+
+/// A constructor or a destructor that is called what its type is stands for the type.
+void name_types(Service& service, std::vector<Symbol>& symbols, Cursor& cursor,
+                const std::stop_token& stop) {
+    std::vector<Symbol> out;
+    for (Symbol& symbol : symbols) {
+        const bool indexed = symbol.snap && symbol.row != kNoRow && !symbol.local;
+        const Row owner = indexed ? indexer::name_owner(*symbol.snap, symbol.row) : symbol.row;
+        if (owner != symbol.row) {
+            symbol =
+                symbol_for_row(service, symbol.folder, symbol.snap, owner, symbol.certain, stop);
+            if (cursor.name.ends_with(symbol.name)) { // `~Gate`
+                cursor.begin = cursor.end - static_cast<std::uint32_t>(symbol.name.size());
+                cursor.name = symbol.name;
+            }
+        }
+        if (!indexed || std::ranges::find(out, owner, &Symbol::row) == out.end()) {
+            out.push_back(std::move(symbol));
+        }
+    }
+    symbols = std::move(out);
+}
+
 /// The one proven definition under the cursor, or a refusal saying why not.
 Target target(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const std::uint32_t offset = request_offset(context, *view, service.encoding());
-    const auto cursor = cursor_at(*view, view->facts(context.stop()), offset);
+    auto cursor = cursor_at(*view, view->facts(context.stop()), offset);
     if (!cursor) {
         refuse("there is no identifier at the cursor", "place the cursor on a symbol's name");
     }
     std::vector<Symbol> symbols = resolve(service, view, *cursor, context.stop());
+    name_types(service, symbols, *cursor, context.stop());
     if (symbols.empty()) {
         refuse("`" + cursor->name + "` resolves to no definition",
                "rename at a definition, or wait for the index (ulsp/settle)");
     }
-    if (!symbols.front().certain) {
+    Symbol& first = symbols.front();
+    if (!first.certain) {
         refuse("rename of `" + cursor->name + "` refused: it reaches " +
                    std::to_string(symbols.size()) +
                    " definition(s) only through candidate edges the index did not prove; "
@@ -59,20 +241,73 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
                    std::to_string(symbols.size()) + " definitions; nothing was changed",
                "rename from the definition itself");
     }
-    if (symbols.front().param != kNone) {
-        refuse("Python parameter rename is unavailable: the index can miss reads in the body",
-               "rename the parameter and its uses manually");
+    if (first.local && !first.local->shared) {
+        check_local_rename(service, first, context.stop());
+        return {*cursor, std::move(first)};
     }
-    if (!symbols.front().snap && symbols.front().def != kNone) {
+    if (first.param != kNone) {
+        refuse("`" + cursor->name + "` names a parameter of what is called here",
+               "rename it at the parameter");
+    }
+    if (!first.snap && first.def != kNone) {
         refuse("`" + cursor->name + "` is not in the workspace index, so its uses are unknown",
                "save the file inside a workspace folder and retry after ulsp/settle");
     }
-    return {*cursor, std::move(symbols.front())};
+    return {*cursor, std::move(first)};
 }
 
 std::string where(const Site& site) {
     const auto at = site.text.locator->position(site.span.begin, text::PositionEncoding::utf8);
     return site.text.uri + ":" + std::to_string(at.line + 1);
+}
+
+/// A `WorkspaceEdit`. Each document's edits are of one text of it: `documentChanges` says
+/// which, so that a client that has another by now applies none of them.
+rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits) {
+    struct File {
+        std::optional<std::int64_t> version;
+        rpc::MutVal edits;
+    };
+
+    std::map<std::string, File> files;
+    for (const Edit& edit : edits) {
+        const auto [at, first] = files.try_emplace(edit.text.uri, File{edit.text.version, nullptr});
+        if (first) {
+            at->second.edits = out.array();
+        } else if (at->second.version != edit.text.version) {
+            throw rpc::RpcError(rpc::ErrorCode::content_modified, std::string(seam),
+                                edit.text.uri + " was edited while the rename was worked out; "
+                                                "nothing was changed",
+                                "ask again");
+        }
+        rpc::MutVal item = out.object();
+        out.set(item, "range",
+                range_json(out, *edit.text.locator, edit.span.begin, edit.span.end,
+                           service.encoding()));
+        out.set(item, "newText", out.string(edit.replacement));
+        out.push(at->second.edits, item);
+    }
+    rpc::MutVal result = out.object();
+    if (!service.client().document_changes) {
+        rpc::MutVal changes = out.object();
+        for (const auto& [uri, file] : files) {
+            out.set(changes, uri, file.edits);
+        }
+        out.set(result, "changes", changes);
+        return result;
+    }
+    rpc::MutVal changes = out.array();
+    for (const auto& [uri, file] : files) {
+        rpc::MutVal document = out.object();
+        out.set(document, "uri", out.string(uri));
+        out.set(document, "version", file.version ? out.integer(*file.version) : out.null());
+        rpc::MutVal change = out.object();
+        out.set(change, "textDocument", document);
+        out.set(change, "edits", file.edits);
+        out.push(changes, change);
+    }
+    out.set(result, "documentChanges", changes);
+    return result;
 }
 
 rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
@@ -94,14 +329,18 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                                   "send an identifier different from \"" + t.cursor.name + "\"");
     }
     Places places(service);
-    const std::vector<Site> sites = references(service, places, t.symbol, true, context.stop());
+    if (t.symbol.local && !t.symbol.local->shared) {
+        return workspace_edit(service, context.out(),
+                              rename_local(service, places, t.symbol, new_name, context.stop()));
+    }
+    const auto own = own_local(service, t.symbol, context.stop());
+    std::vector<Site> sites = references(service, places, t.symbol, true, context.stop());
+    settle_sites(service, t.symbol, own, sites, context.stop());
+    const auto uses = text_uses(service, t.symbol, own, context.stop());
+    add_along(places, t.symbol, uses, sites);
     std::vector<const Site*> unproven;
     for (const Site& site : sites) {
-        const std::string_view text = site.text.locator->text();
-        const bool spelled =
-            site.span.end <= text.size() &&
-            text.substr(site.span.begin, site.span.end - site.span.begin) == t.cursor.name;
-        if (!site.certain || !spelled) {
+        if (!site.certain || !spelled(site, t.cursor.name)) {
             unproven.push_back(&site);
         }
     }
@@ -114,29 +353,22 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                    " of " + std::to_string(sites.size()) +
                    " references are not proven to mean this symbol (" + list +
                    (unproven.size() > 10 ? ", ..." : "") + "); nothing was changed",
-               "edit those sites by hand, or use the MCP rename tool with include_candidates");
+               "edit those sites by hand, or use the MCP rename tool with allow_heuristic");
     }
-    rpc::MutDoc& out = context.out();
-    std::map<std::string, rpc::MutVal> edits;
-    for (const Site& site : sites) {
-        rpc::MutVal& list = edits[site.text.uri];
-        if (list == nullptr) {
-            list = out.array();
-        }
-        rpc::MutVal edit = out.object();
-        out.set(edit, "range",
-                range_json(out, *site.text.locator, site.span.begin, site.span.end,
-                           service.encoding()));
-        out.set(edit, "newText", out.string(new_name));
-        out.push(list, edit);
+    refuse_unexplained(t.symbol, uses);
+    const auto texts = new_texts(service, t.symbol, sites, new_name, context.stop());
+    std::vector<Edit> edits;
+    edits.reserve(sites.size());
+    for (std::size_t i = 0; i < sites.size(); ++i) {
+        const auto* use = own_use(own, sites[i].text.uri, sites[i].span.begin);
+        edits.push_back(
+            {sites[i].text, sites[i].span,
+             use == nullptr ? texts[i] : written(use->rename, t.cursor.name, new_name).text});
     }
-    rpc::MutVal changes = out.object();
-    for (const auto& [uri, list] : edits) {
-        out.set(changes, uri, list);
+    if (own) {
+        check_scopes(*own, places.doc(own->view), new_name, context.stop());
     }
-    rpc::MutVal result = out.object();
-    out.set(result, "changes", changes);
-    return result;
+    return workspace_edit(service, context.out(), edits);
 }
 
 } // namespace

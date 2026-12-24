@@ -10,6 +10,8 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_LEXICAL_HINTS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_LEXICAL_HINTS_HPP
 
+#include <tree_sitter/api.h>
+
 #include <cstdint>
 #include <string_view>
 
@@ -43,7 +45,7 @@ struct ConstructionSyntax {
     bool new_method = false;
 };
 
-/// Receiver of a member access whose name starts at `at`.
+/// Receiver of a member access: what the name `name` is a member of.
 struct Receiver {
     /// `obj` in `obj.m`, `obj?.m`, `Mod::m`, plus the spellings in `syntax`.
     /// A chain is spelled whole: `a.b` in `a.b.m`, `a::b` in `a::b::m` (but
@@ -55,7 +57,7 @@ struct Receiver {
     bool path = false;
 };
 
-Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax syntax);
+Receiver receiver_before(std::string_view source, TSNode name, MemberSyntax syntax);
 
 /// The type constructed into a name ending at `end`: `x = new Foo(`, and the
 /// shapes `syntax` enables: `x = Foo(`, `x := &Foo{`, `x = Foo.new`,

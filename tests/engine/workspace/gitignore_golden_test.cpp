@@ -224,10 +224,11 @@ TEST(EngineGitignoreGolden, MatchesGitCheckIgnoreOnEveryFixture) {
                                              });
         };
         const Config config;
+        const TrackedFiles tracked;
         const auto layout = find_git_layout(repo);
         IgnoreTree tree;
         const IgnoreLayer* top = load_base_layers(tree, layout.value(), GitEnv{home, {}});
-        const WalkResult walked = walk(WalkSpec{repo, "", "", top, &config}, pool);
+        const WalkResult walked = walk(WalkSpec{repo, "", "", top, &config, &tracked}, pool);
         for (const std::string& query : golden.queries) {
             if (unrepresentable(query) || shares_a_file(query)) {
                 continue;

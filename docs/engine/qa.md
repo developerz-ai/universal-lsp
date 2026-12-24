@@ -44,8 +44,7 @@ setup error.
 ## Verdicts
 
 Every check is `pass`, `fail` or `gap`. A **gap** is a number the engine does not
-report yet (per-language parse errors in `status`, an `explore` tool) — the check
-cannot run, and that is itself a finding, never a pass.
+report: the check cannot run, and that is itself a finding, never a pass.
 
 Budgets come from [performance.md](performance.md). A one-shot CLI question is a
 cold process, so its budget is "warm restart → first answer ≤ 250 ms", not the
@@ -73,7 +72,7 @@ says it runs that binary. Repositories are reported as `<language>-<size>`, neve
 | Scenario      | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Fails when                                                                                                                                                                       |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agents        | One per repository (`--agents`): writes definitions in the repository's language under `__soak__/`, asks for each in the next call, asks `search`/`explore` about definitions sampled from its sources. An answer that names a wait (still loading, or `status: partial` with `retry_after`) is asked again after it, as the tool contract says; latency runs to the complete answer. The first repository's agents do not think in alternate 5-minute windows: the aggressive neighbour, and the others' latency in both kinds of window is the fairness evidence. | a stale answer, an error, a session that ends with nothing to explain it                                                                                                         |
-| Idle offload  | Every second repository goes quiet for `--idle-ms` (`ULSP_WORKSPACE_IDLE_MS`, default 4 min) plus a minute; its next answer is the reload latency, counted only when `ulsp daemon status` showed the workspace `evicted`.                                                                                                                                                                                                                                                                                                                                           | no idle period ends offloaded                                                                                                                                                    |
+| Idle offload  | Every second repository goes quiet for `--idle-ms` (`ULSP_WORKSPACE_IDLE`, default 4 min) plus a minute; its next answer is the reload latency, counted only when `ulsp daemon status` showed the workspace `evicted`.                                                                                                                                                                                                                                                                                                                                              | no idle period ends offloaded                                                                                                                                                    |
 | Branch switch | Every 3 min, in turn, a repository that never idles checks out its newest other branch (else `HEAD~20`), then back; a session of the driver's own calls `settle` until nothing is pending.                                                                                                                                                                                                                                                                                                                                                                          | a switch not settled in 5 min                                                                                                                                                    |
 | Daemon kill   | SIGKILL at 35 % and 70 % of the run. Every session ends; its agent opens a new one, which spawns a daemon that loads from the cache.                                                                                                                                                                                                                                                                                                                                                                                                                                | a repository never served after a kill                                                                                                                                           |
 | Upgrade       | At 8 %, `--upgrade-from`'s binary is replaced by `ULSP_BIN` with one rename, as `ulsp update` does. Old sessions keep asking for 20 s, then each agent restarts its session: the first one makes the old daemon hand off.                                                                                                                                                                                                                                                                                                                                           | old sessions not answered, no overlap (the new daemon complete as the cache's reader while the old one is its writer), the old daemon still running 2 min after its last session |
@@ -154,8 +153,17 @@ answers over one `serve --lsp --no-daemon` session, settled first:
 
 - **definitions**: `documentSymbol` lines vs SCIP definition lines, by path+line.
 - **references**: `definition` at up to `--refs N` (default 2000) reference starts,
-  sampled by hash so two runs ask the same questions; right when an answer lands on
-  the SCIP definition's line.
+  sampled by hash so two runs ask the same questions; right when an answer lands on the
+  definition of any symbol the index has at that place. It may have several: an import alias
+  and its target, or at a C++ macro all that the expansion names (27 symbols at googletest's
+  `EXPECT_EQ`), the macro among them. The run prints how many were right by another symbol.
+  An answer that only points back at the place it was asked from is never right, whatever
+  the index defines there. Where it has a definition and none elsewhere, as at Ruby's
+  `@app = app`, there is nothing to go to: that is no question, and the run prints how many
+  it left out.
+- **references at their own name**, C++ alone: those whose name is written where they are,
+  each held to its own target. More than half of fmt's references are written by a macro, so
+  a miss at a name would hardly move the number above; this pair is pinned beside it.
 
 **A corpus project's own build never runs on your machine.** rust-analyzer runs the build
 scripts and procedural macros of ripgrep and of every crate its lockfile pins, so that row is
@@ -172,6 +180,18 @@ overall number hides that ulsp does not resolve parameters yet. A document with 
 `position_encoding` is read as UTF-16 (the TypeScript-based indexers leave it unset).
 More than one point below [`tests/corpus/scip/baseline.json`](../../tests/corpus/scip/baseline.json)
 exits 1; the JSON lists every missed reference with what ulsp answered.
+
+**Certain edges** are held to more: once a row's `adjusted` precision meets 0.95, the plan's
+target, it may not fall under it again. C++ (fmt, scip-clang) has another rule, as SCIP says
+nothing there of code that depends on a template's parameters, nor mostly of a macro no file
+uses, and `adjusted` counts all of that wrong:
+
+- of the certain edges SCIP has an opinion on, 0.99 must be right;
+- the share it has none on may not grow by more than a point. Such an edge is not judged,
+  which is not to say right, so a wrong one shows only there.
+  [scip-samples.md](scip-samples.md) has the edges read by hand, and how to draw more.
+
+`raw` and `adjusted` of that row are still printed, and pinned within a point like any number.
 
 ## dz's `explore` regexes
 

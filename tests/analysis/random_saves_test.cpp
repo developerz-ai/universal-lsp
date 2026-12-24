@@ -1,12 +1,15 @@
 // Invalidation, checked whole: random edits to every language's resolve
 // fixture, and the updated graph compared with a fresh one after each. The
 // same seeds give the same edits, so a failure here repeats; the message names
-// the edit and the first answers that differ.
+// the edit and the first answers that differ. Each run is made twice, on a graph extracted
+// and settled in place, and on one restored from what a cache kept (restored.hpp): the
+// state every daemon and every CLI init begins in.
 #include "random_saves.hpp"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -16,12 +19,20 @@ namespace {
 using namespace ulsp::analysis;
 namespace fs = std::filesystem;
 
-class RandomSaves : public testing::TestWithParam<std::tuple<std::string, std::uint32_t>> {};
+/// The parameter `start` of a run, a word of its name.
+test::Start start_of(const std::string& word) {
+    return word == "restored" ? test::Start::restored : test::Start::extracted;
+}
+
+using NameSeedStart = std::tuple<std::string, std::uint32_t, std::string>;
+using SeedStart = std::tuple<std::uint32_t, std::string>;
+
+class RandomSaves : public testing::TestWithParam<NameSeedStart> {};
 
 TEST_P(RandomSaves, LeaveWhatAFreshGraphSays) {
-    const auto& [language, seed] = GetParam();
+    const auto& [language, seed, start] = GetParam();
     const auto project = test::read_tree(fs::path(ULSP_ANALYSIS_FIXTURES) / language / "resolve");
-    test::RandomSaves saves(project, seed);
+    test::RandomSaves saves(project, seed, start_of(start));
     ASSERT_TRUE(saves.any()) << language << " has no source file";
     int resolved_nothing = 0;
     for (int edit = 0; edit < 60; ++edit) {
@@ -38,27 +49,67 @@ TEST_P(RandomSaves, LeaveWhatAFreshGraphSays) {
 // A `.h` goes from C to C++ and back as its text does, its names and the
 // edges to them with it, whoever includes it. One ctest entry per seed: all
 // twelve in one were 8 s of CPU, at the per-test budget under load.
-class RandomSavesOfHeaders : public testing::TestWithParam<std::uint32_t> {};
+const test::Project kHeaders{
+    {"include/shape.h", "struct shape { int sides; };\nint area(struct shape *s);\n"
+                        "int scale(int n);\n"},
+    {"include/box.h", "#include \"shape.h\"\nnamespace box {\nclass Box {\npublic:\n"
+                      "  int area() const;\n  int grow(int by) { return scale(by); }\n};\n}\n"},
+    {"src/shape.c", "#include \"../include/shape.h\"\nint scale(int n) { return n; }\n"
+                    "int area(struct shape *s) { return scale(s->sides); }\n"},
+    {"src/box.cpp", "#include \"../include/box.h\"\nnamespace box {\n"
+                    "int Box::area() const { return scale(2); }\n}\n"
+                    "int use() { box::Box b; return b.grow(1) + b.area(); }\n"}};
+
+class RandomSavesOfHeaders : public testing::TestWithParam<SeedStart> {};
 
 TEST_P(RandomSavesOfHeaders, ChangeLanguageAndLeaveWhatAFreshGraphSays) {
-    const test::Project project{
-        {"include/shape.h", "struct shape { int sides; };\nint area(struct shape *s);\n"
-                            "int scale(int n);\n"},
-        {"include/box.h", "#include \"shape.h\"\nnamespace box {\nclass Box {\npublic:\n"
-                          "  int area() const;\n  int grow(int by) { return scale(by); }\n};\n}\n"},
-        {"src/shape.c", "#include \"../include/shape.h\"\nint scale(int n) { return n; }\n"
-                        "int area(struct shape *s) { return scale(s->sides); }\n"},
-        {"src/box.cpp", "#include \"../include/box.h\"\nnamespace box {\n"
-                        "int Box::area() const { return scale(2); }\n}\n"
-                        "int use() { box::Box b; return b.grow(1) + b.area(); }\n"}};
-    const std::uint32_t seed = GetParam();
-    test::RandomSaves saves(project, seed);
+    const auto& [seed, start] = GetParam();
+    test::RandomSaves saves(kHeaders, seed, start_of(start));
     for (int edit = 0; edit < 60; ++edit) {
         ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(Seeds, RandomSavesOfHeaders, testing::Range(1U, 13U));
+std::string seed_and_start(const testing::TestParamInfo<SeedStart>& run) {
+    return "seed" + std::to_string(std::get<0>(run.param)) + "_" + std::get<1>(run.param);
+}
+
+INSTANTIATE_TEST_SUITE_P(Seeds, RandomSavesOfHeaders,
+                         testing::Combine(testing::Values(1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U,
+                                                          11U, 12U),
+                                          testing::Values("extracted", "restored")),
+                         seed_and_start);
+
+// What a macro is where it is used is decided by the lines around it, in any header: an
+// `#undef` that moves into an `#if` or over an `#include`, one that makes another name of
+// what it is given, and an include nobody can read. A tag and a typedef are two names.
+const test::Project kMacros{
+    {"limit.h", "#define LIMIT 1\n#undef LIMIT\n#if WIDE\n#define LIMIT 2\n#endif\n"
+                "#include \"take.h\"\n#undef TAKE\n#define TAKE(o, f) SAME((o)->f)\n"},
+    {"take.h", "#define SAME(x) (x)\n#define TAKE(o, f) f\n#include CONFIG_H\n#define NAME(x) #x\n"
+               "#define HAND(x) SAME(x)\n#define BOTH(x) NAME(x)\n"},
+    {"color.h", "enum color { RED };\ntypedef enum { BLUE } shade;\nstruct vt { int n; };\n"
+                "typedef struct vt vt;\ntypedef struct { int n; } box;\nint n;\n"},
+    {"main.c", "#include \"limit.h\"\n#include \"color.h\"\n"
+               "int run(vt *v, struct vt *w, box *b) {\n  enum color c = RED;\n  shade s = BLUE;\n"
+               "  if (LIMIT) { enum { RED }; c = RED; }\n  NAME(n); HAND(n); BOTH(n);\n"
+               "  return v->n + w->n + b->n + TAKE(v, n) + LIMIT;\n}\n"}};
+
+class RandomSavesOfMacros : public testing::TestWithParam<SeedStart> {};
+
+TEST_P(RandomSavesOfMacros, LeaveWhatAFreshGraphSays) {
+    const auto& [seed, start] = GetParam();
+    test::RandomSaves saves(kMacros, seed, start_of(start));
+    for (int edit = 0; edit < 60; ++edit) {
+        ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Seeds, RandomSavesOfMacros,
+                         testing::Combine(testing::Values(1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U,
+                                                          11U, 12U),
+                                          testing::Values("extracted", "restored")),
+                         seed_and_start);
 
 // Imports of one block, one inline module and one class, names that get another one
 // on the way, globs both ways: what a file depends on reaches through all of them.
@@ -73,6 +124,29 @@ const test::Project kScopedRust{
     {"src/face.rs", "pub use crate::a::{f as run, inner::f};\npub use crate::b::{Thing, h};\n"
                     "use args::f as other;\nmod args;\nfn go() { other(); h(); }\n"},
     {"src/face/args.rs", "use super::h;\npub fn f() { h(); super::go(); }\n"}};
+// Two crates, a module whose file a `#[path]` names, `impl`s in another file, and macros
+// of which one declares something into the block that calls it.
+const test::Project kRustCrates{
+    {"Cargo.toml", "[workspace]\nmembers = [\"core\", \"app\"]\n"},
+    {"core/Cargo.toml", "[package]\nname = \"my-core\"\nedition = \"2021\"\n"},
+    {"app/Cargo.toml", "[package]\nname = \"app\"\nedition = \"2021\"\n"
+                       "[dependencies]\nmy-core = { path = \"../core\" }\n"},
+    {"core/src/lib.rs",
+     "mod kind;\npub mod seq;\npub use kind::kind;\npub use seq::*;\n"
+     "pub use kind::Kind;\n#[macro_export]\nmacro_rules! show { () => { 1 } }\n"
+     "macro_rules! def { () => { fn made() {} } }\nfn run() { show!(); step(); }\n"
+     "fn all() { def!(); step(); }\n"},
+    {"core/src/kind.rs", "pub enum Kind { Bare, Tuple(u8) }\npub const MAX: u8 = 1;\n"
+                         "pub fn kind() -> Kind { Kind::Tuple(MAX) }\n"
+                         "impl Kind { pub const ALL: u8 = MAX; }\n"},
+    {"core/src/seq.rs", "use crate::kind::{Kind, MAX};\npub struct Seq { pub at: u8 }\n"
+                        "impl Kind { pub fn next(&self) -> u8 { Self::ALL + MAX } }\n"
+                        "pub fn step() -> Seq { Seq { at: MAX } }\n"
+                        "#[path = \"seq_tests.rs\"]\nmod tests;\n"},
+    {"core/src/seq_tests.rs", "use super::*;\nfn t() { let s = step(); s.at; Kind::next(&k); }\n"},
+    {"app/src/lib.rs", "use my_core::{step, Kind};\nuse my_core::kind as make;\npub fn go() {\n"
+                       "    step(); make(); f(Kind::Bare);\n    my_core::seq::step();\n}\n"},
+    {"app/tests/it.rs", "use app::go;\nuse my_core::*;\nfn it() { go(); step(); show!(); }\n"}};
 const test::Project kScopedPython{
     {"a.py", "def f(): ...\nclass T:\n    def go(self): ...\n"},
     {"b.py", "from a import f as g\nfrom a import T\ndef f(): ...\ndef make() -> T: ...\n"},
@@ -88,45 +162,9 @@ const test::Project kScopedPhp{
                   "use function App\\{area, gone as away};\nuse App\\Shape;\n"
                   "function go() { fmt(); area()->go(); away(); }\nfunction fmt2() { go(); }\n"}};
 
-/// Seeds `first` on, `seeds` of them, sixty saves each: a few seconds of work, one test.
-void saves_leave_a_fresh_graph(const test::Project& project, std::uint32_t first,
-                               std::uint32_t seeds = 6) {
-    for (std::uint32_t seed = first; seed < first + seeds; ++seed) {
-        test::RandomSaves saves(project, seed);
-        for (int edit = 0; edit < 60; ++edit) {
-            ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
-        }
-    }
-}
-
-TEST(RandomSavesOfScopedImports, RustFirstSeeds) {
-    saves_leave_a_fresh_graph(kScopedRust, 1);
-}
-
-TEST(RandomSavesOfScopedImports, RustLaterSeeds) {
-    saves_leave_a_fresh_graph(kScopedRust, 7);
-}
-
-TEST(RandomSavesOfScopedImports, PythonFirstSeeds) {
-    saves_leave_a_fresh_graph(kScopedPython, 1);
-}
-
-TEST(RandomSavesOfScopedImports, PythonLaterSeeds) {
-    saves_leave_a_fresh_graph(kScopedPython, 7);
-}
-
-TEST(RandomSavesOfScopedImports, PhpFirstSeeds) {
-    saves_leave_a_fresh_graph(kScopedPhp, 1);
-}
-
-TEST(RandomSavesOfScopedImports, PhpLaterSeeds) {
-    saves_leave_a_fresh_graph(kScopedPhp, 7);
-}
-
 // Routes and what serves them, each way an edge out of one is made: a name, a
 // closure, a decorated function, an action named by convention, and prefixes
-// from elsewhere in the file. Each save rebuilds a fresh graph to compare: four
-// seeds a test keeps each under the per-test budget.
+// from elsewhere in the file.
 const test::Project kRoutes{
     {"config/routes.rb", "Rails.application.routes.draw do\n  get 'about', to: 'pages#about'\n"
                          "  namespace :api do\n    resources :users, only: [:show]\n  end\nend\n"},
@@ -144,14 +182,6 @@ const test::Project kRoutes{
     {"src/users.ts", "export function show() {}\nexport function list() {}\n"},
     {"src/auth.ts", "export function auth() {}\n"}};
 
-TEST(RandomSavesOfRoutes, FirstSeedsLeaveWhatAFreshGraphSays) {
-    saves_leave_a_fresh_graph(kRoutes, 1, 4);
-}
-
-TEST(RandomSavesOfRoutes, LaterSeedsLeaveWhatAFreshGraphSays) {
-    saves_leave_a_fresh_graph(kRoutes, 5, 4);
-}
-
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
@@ -163,12 +193,94 @@ std::vector<std::string> languages() {
     return out;
 }
 
+std::string name_seed_start(const testing::TestParamInfo<NameSeedStart>& run) {
+    return std::get<0>(run.param) + "_seed" + std::to_string(std::get<1>(run.param)) + "_" +
+           std::get<2>(run.param);
+}
+
 INSTANTIATE_TEST_SUITE_P(Languages, RandomSaves,
                          testing::Combine(testing::ValuesIn(languages()),
-                                          testing::Values(1U, 2U, 3U, 4U)),
-                         [](const auto& param) {
-                             return std::get<0>(param.param) + "_seed" +
-                                    std::to_string(std::get<1>(param.param));
-                         });
+                                          testing::Values(1U, 2U, 3U, 4U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes", &kScopedRust},
+                                                            {"crates", &kRustCrates},
+                                                            {"headers", &kHeaders},
+                                                            {"macros", &kMacros},
+                                                            {"php_scopes", &kScopedPhp},
+                                                            {"python_scopes", &kScopedPython},
+                                                            {"routes", &kRoutes}};
+
+/// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
+/// which keeps a test under the per-test budget.
+class RandomSavesOfProjects : public testing::TestWithParam<NameSeedStart> {};
+
+TEST_P(RandomSavesOfProjects, LeaveWhatAFreshGraphSays) {
+    const auto& [name, first, start] = GetParam();
+    for (std::uint32_t seed = first; seed < first + 2; ++seed) {
+        test::RandomSaves saves(*kProjects.at(name), seed, start_of(start));
+        for (int edit = 0; edit < 60; ++edit) {
+            ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Scopes, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("a_crate_of_scopes", "php_scopes",
+                                                          "python_scopes"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+INSTANTIATE_TEST_SUITE_P(Crates, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("crates"), testing::Values(1U, 3U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+INSTANTIATE_TEST_SUITE_P(Routes, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("routes"),
+                                          testing::Values(1U, 3U, 5U, 7U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+// A branch switched is many files at once, edited, new and gone: what one means to another
+// is asked while neither is resolved again.
+class RandomBatches : public testing::TestWithParam<NameSeedStart> {};
+
+TEST_P(RandomBatches, LeaveWhatAFreshGraphSays) {
+    const auto& [name, seed, start] = GetParam();
+    const auto known = kProjects.find(name);
+    test::RandomSaves saves(
+        known != kProjects.end()
+            ? *known->second
+            : test::read_tree(fs::path(ULSP_ANALYSIS_FIXTURES) / name / "resolve"),
+        seed, start_of(start));
+    for (int batch = 0; batch < 12; ++batch) {
+        ASSERT_EQ(saves.step(15), "") << "seed " << seed << ", batch " << batch;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Languages, RandomBatches,
+                         testing::Combine(testing::ValuesIn(languages()),
+                                          testing::Values(1U, 2U, 3U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+// By their names, which scripts/lib/test-targets.ts reads: those of kProjects.
+INSTANTIATE_TEST_SUITE_P(Projects, RandomBatches,
+                         testing::Combine(testing::Values("a_crate_of_scopes", "crates", "headers",
+                                                          "macros", "php_scopes", "python_scopes",
+                                                          "routes"),
+                                          testing::Values(1U, 2U, 3U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+// Each failed before an entry held what is around a definition. What takes hundreds of
+// seeds to meet has a row in invalidation_test instead.
+INSTANTIATE_TEST_SUITE_P(OnceStale, RandomSaves,
+                         testing::Combine(testing::Values("swift"), testing::Values(15U, 20U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
 
 } // namespace

@@ -1,0 +1,168 @@
+// What a rename of a local refuses, and that it then says why: a name that already
+// means something else there, a use that is not proven, a name other files may use.
+#include "lsp_navigation_fixture.hpp"
+
+namespace ulsp::test {
+namespace {
+
+struct Refusal {
+    std::string name;
+    std::string path;
+    std::string language;
+    std::string text; // `|` is the cursor
+    std::string new_name;
+    std::string because;
+};
+
+void PrintTo(const Refusal& r, std::ostream* out) {
+    *out << r.name;
+}
+
+const std::vector<Refusal>& refusals() {
+    static const std::vector<Refusal> kRefusals{
+        {"ANameTheScopeHas", "src/r1.ts", "typescript",
+         "function f(|a: number) { const b = 1; return a + b; }\n", "b", "already means"},
+        {"ANameAnInnerScopeHas", "src/r2.ts", "typescript",
+         "function f(|a: number) { { const c = 1; g(a, c); } }\n", "c", "already means"},
+        {"ANameTheClosureReads", "src/r3.ts", "typescript",
+         "function f(outer: number) { return (|a: number) => a + outer; }\n", "outer",
+         "already means"},
+        {"AKeyword", "src/r4.ts", "typescript", "function f(|a: number) { return a; }\n", "class",
+         "no longer parse"},
+        {"PythonShadowing", "pkg/r6.py", "python",
+         "def f(|a):\n    total = 1\n    return a + total\n", "total", "already means"},
+        {"GoShortVariable", "shop/r7.go", "go",
+         "package shop\n\nfunc F(|a int) int {\n\tb := 1\n\treturn a + b\n}\n", "b",
+         "already means"},
+        {"RustLet", "src/r8.rs", "rust", "fn f(|a: u32) -> u32 { let b = 1; a + b }\n", "b",
+         "already means"},
+    };
+    return kRefusals;
+}
+
+class LspLocalRename : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/both.ts", saved(kBoth));
+        spit(repo() / "src/own_name.ts", saved(kOwnName));
+        spit(repo() / "src/imports_own.ts", kImports);
+        spit(repo() / "src/beside.ts", saved(kBeside));
+        spit(repo() / "src/lone.ts", saved(kLone));
+        spit(repo() / "src/lone_beside.ts",
+             "import { lone } from \"./lone\";\n"
+             "export function both(o: any) { return lone + o.lone; }\n");
+        spit(repo() / "src/Point.java", saved(kRecord));
+        LspNavigation::SetUp();
+    }
+
+    static std::string saved(std::string text) { return text.erase(text.find('|'), 1); }
+
+    const std::string kBoth = "export class C {\n"
+                              "  constructor(private |store: string) { store.trim(); }\n"
+                              "  size(): number { return this.store.length; }\n}\n";
+    const std::string kOwnName = "export const |total = 1;\nexport const made = { total };\n";
+    const std::string kImports = "import { total } from \"./own_name\";\n"
+                                 "export const kept = { total };\n";
+    const std::string kBeside = "export const |total = 1;\n"
+                                "export function sum(o: any) { return total + o.total; }\n";
+    const std::string kLone = "export const |lone = 1;\n";
+    const std::string kRecord =
+        "record Point(int |x, int y) { int sum() { return x + y + x(); } }\n";
+
+    Reply rename(const std::string& path, const std::string& language, std::string text,
+                 const std::string& new_name) {
+        const auto cursor = text.find('|');
+        const auto line = text.rfind('\n', cursor) + 1; // npos + 1 is 0
+        const auto row =
+            static_cast<std::uint32_t>(std::ranges::count(text.substr(0, cursor), '\n'));
+        text.erase(cursor, 1);
+        open(uri(path), text, language);
+        std::string params = at(uri(path), row, static_cast<std::uint32_t>(cursor - line));
+        params.pop_back();
+        return request("textDocument/rename", params + R"(,"newName":")" + new_name + R"("})");
+    }
+};
+
+class LspLocalRenameRefusal : public LspLocalRename, public testing::WithParamInterface<Refusal> {};
+
+TEST_P(LspLocalRenameRefusal, SaysWhy) {
+    const Refusal& r = GetParam();
+    const auto reply = rename(r.path, r.language, r.text, r.new_name);
+    EXPECT_NE(reply.error(), 0) << dump(reply);
+    EXPECT_NE(reply.message().find(r.because), std::string::npos) << reply.message();
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, LspLocalRenameRefusal, testing::ValuesIn(refusals()),
+                         [](const auto& test) { return test.param.name; });
+
+// `store` is a parameter and a property: its scope proves the one, the index the other.
+TEST_F(LspLocalRename, AParameterPropertyIsRenamedAsBoth) {
+    const auto reply = rename("src/both.ts", "typescript", kBoth, "held");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(reply.result().require("changes").require(uri("src/both.ts")).elements().size(), 3U)
+        << dump(reply);
+}
+
+// `{ total }` of a file's own constant: the key is no part of the name either, here or
+// in a file that imports it.
+TEST_F(LspLocalRename, AFilesOwnNameKeepsAShorthandKey) {
+    const auto reply = rename("src/own_name.ts", "typescript", kOwnName, "sum");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    for (const std::string file : {"src/own_name.ts", "src/imports_own.ts"}) {
+        std::vector<std::string> written;
+        for (const auto& edit : reply.result().require("changes").require(uri(file)).elements()) {
+            written.emplace_back(edit.require("newText").as_string());
+        }
+        std::ranges::sort(written);
+        EXPECT_EQ(written, (std::vector<std::string>{"sum", "total: sum"})) << file;
+    }
+}
+
+// An edge says that `sum` uses `total`, not where in it.
+TEST_F(LspLocalRename, AMemberOfAnotherValueBesideAFilesOwnNameStays) {
+    const auto reply = rename("src/beside.ts", "typescript", kBeside, "sums");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(reply.result().require("changes").require(uri("src/beside.ts")).elements().size(), 2U)
+        << dump(reply);
+}
+
+// In a file that imports the name the text tells them apart: `lone` is the import.
+TEST_F(LspLocalRename, AMemberBesideAnImportedNameStays) {
+    const auto reply = rename("src/lone.ts", "typescript", kLone, "only");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    std::vector<std::string> edited;
+    for (const auto& edit :
+         reply.result().require("changes").require(uri("src/lone_beside.ts")).elements()) {
+        const auto start = edit.require("range").require("start");
+        edited.push_back(std::to_string(start.require("line").as_uint32()) + ":" +
+                         std::to_string(start.require("character").as_uint32()));
+    }
+    std::ranges::sort(edited);
+    EXPECT_EQ(edited, (std::vector<std::string>{"0:9", "1:38"})) << dump(reply);
+}
+
+// `x()` is the accessor that the component `x` makes: it is renamed with it.
+TEST_F(LspLocalRename, AJavaRecordComponentTakesItsAccessorWithIt) {
+    const auto reply = rename("src/Point.java", "java", kRecord, "left");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(reply.result().require("changes").require(uri("src/Point.java")).elements().size(),
+              3U)
+        << dump(reply);
+}
+
+TEST_F(LspLocalRename, AShorthandPropertyKeepsItsKey) {
+    const auto reply = rename("src/k1.ts", "typescript",
+                              "function f(|total: number) { return { total }; }\n", "sum");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_NE(dump(reply).find("total: sum"), std::string::npos) << dump(reply);
+}
+
+TEST_F(LspLocalRename, APhpVariableKeepsItsSigil) {
+    const auto reply =
+        rename("src/k2.php", "php", "<?php\nfunction f($|total) { return $total; }\n", "sum");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_NE(dump(reply).find("\"$sum\""), std::string::npos) << dump(reply);
+}
+
+} // namespace
+} // namespace ulsp::test

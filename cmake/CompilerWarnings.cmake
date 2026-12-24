@@ -32,7 +32,9 @@ target_compile_options(ulsp_warnings INTERFACE
 # its own _dupenv_s / fopen_s, which exist nowhere else. That is a vendor
 # preference, not a defect in portable code: this opts out of that one family
 # and nothing more (every other -Wdeprecated-declarations still fails the build).
-target_compile_definitions(ulsp_warnings INTERFACE $<$<PLATFORM_ID:Windows>:_CRT_SECURE_NO_WARNINGS>)
+# NOMINMAX: <windows.h> otherwise makes macros of min and max, and std::min no longer compiles.
+target_compile_definitions(ulsp_warnings INTERFACE
+    "$<$<PLATFORM_ID:Windows>:_CRT_SECURE_NO_WARNINGS;NOMINMAX>")
 
 if(ULSP_WERROR)
     target_compile_options(ulsp_warnings INTERFACE -Werror)

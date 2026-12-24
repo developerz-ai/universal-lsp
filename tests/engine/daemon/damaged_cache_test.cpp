@@ -47,6 +47,7 @@ protected:
         ASSERT_FALSE(a.host().settle({}, deadline).timed_out);
         ASSERT_FALSE(b.host().settle({}, deadline).timed_out);
         cache_a_ = a.host().status().cache_dir;
+        cached_epoch_ = a.host().status().epoch;
         a.host().evict().get();
         ASSERT_EQ(test::damage_facts(cache_a_), 30U) << "package.json holds no facts";
     }
@@ -56,6 +57,7 @@ protected:
     }
 
     fs::path cache_a_;
+    std::uint64_t cached_epoch_ = 0;
     core::FakeClock clock_;
     test::TempDir scratch_;
 };
@@ -86,7 +88,8 @@ TEST_F(DamagedCacheTest, AnEditRebuildsThatProjectAndTheOtherNeverNotices) {
 }
 
 // A question alone meets it, with nothing edited: that one fails, the next is
-// answered from a rebuilt index.
+// answered from a rebuilt index. The index going live in the background reads the same
+// facts, and may meet it first: then the question is asked of the index dropped for it.
 TEST_F(DamagedCacheTest, AQuestionRebuildsItForTheNextOne) {
     session::WorkspaceRegistry registry(options());
     const session::Lease a = registry.acquire(repo("a"));
@@ -97,7 +100,13 @@ TEST_F(DamagedCacheTest, AQuestionRebuildsItForTheNextOne) {
             }
         }
     };
-    EXPECT_THROW(decode_all(a.host().prepare({}, {}, deadline).snapshot), cache::CacheRejected);
+    const auto first = a.host().prepare({}, {}, deadline).snapshot;
+    ASSERT_NE(first, nullptr);
+    if (first->status().epoch == cached_epoch_) {
+        EXPECT_THROW(decode_all(first), cache::CacheRejected);
+    } else {
+        EXPECT_NO_THROW(decode_all(first)) << "nothing of the cache is left in it";
+    }
     const auto next = a.host().settle({}, deadline);
     ASSERT_FALSE(next.timed_out);
     EXPECT_EQ(next.snapshot->files().size(), 31U);

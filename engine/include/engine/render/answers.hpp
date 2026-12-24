@@ -1,6 +1,8 @@
-// Answers as text and as JSON, from one function per answer shape, so the two
-// can never drift. The CLI prints `text` (or wraps `data` in its --json
-// envelope); the MCP tools (slice 13) reuse the same renderers. Positions are
+// The CLI's answers as text and as JSON, from one function per answer shape, so
+// the two can never drift. The MCP tools lay their frames out themselves
+// (mcp/tools/) and share the parts both print: `provenance`, `other_matches`,
+// signatures (render/source_block.hpp), what a zero is worth (render/uses.hpp)
+// and the risk class (index/queries.hpp). Positions are
 // 1-based lines for people and agents reading paths (`src/a.ts:12`) — this is
 // not the LSP wire, which converts at its own boundary.
 #ifndef ULSP_ENGINE_RENDER_ANSWERS_HPP
@@ -32,31 +34,48 @@ struct JsonOut {
     rpc::MutVal data;
 };
 
+/// What an edge is short of proven by, ` (candidate 1 of 3)` or ` (heuristic)`;
+/// empty for a resolved one.
+std::string provenance(const indexer::QueryEdge& edge);
+
+/// The symbols beside the first of `rows` that `spec` names as well, a line each
+/// under a line that says so; empty when it names one symbol. An answer about one
+/// of several says which others it is not about.
+std::string other_matches(const indexer::IndexSnapshot& snap, std::string_view spec,
+                          const std::vector<indexer::Row>& rows);
+
 /// A node as JSON: {path, kind, name, line, end_line, handle}.
 rpc::MutVal node_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std::uint32_t node);
 
+/// The first `limit` of `hits`; the total is said when that cuts them.
 Rendered search(const indexer::IndexSnapshot& snap, std::string_view query,
-                const std::vector<indexer::SearchHit>& hits, JsonOut out);
+                const std::vector<indexer::SearchHit>& hits, std::size_t limit, JsonOut out);
 
+/// The first `limit` of `rows`, the total said when that cuts them.
 /// `root` is read for signatures when the file is unchanged since indexing.
 /// `history` (may be null): piped-in blame, profile and co-change lines.
 Rendered symbols(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
-                 std::string_view spec, const std::vector<indexer::Row>& rows, JsonOut out,
-                 const indexer::History* history = nullptr);
+                 std::string_view spec, std::vector<indexer::Row> rows, std::size_t limit,
+                 JsonOut out, const indexer::History* history = nullptr);
 
-Rendered relations(const indexer::IndexSnapshot& snap, const indexer::Relations& rel, JsonOut out);
+/// At most `limit` edges each way; the totals count every one.
+Rendered relations(const indexer::IndexSnapshot& snap, const indexer::Relations& rel,
+                   std::size_t limit, JsonOut out);
 
+/// The first `limit` dependents; the total, the files and the tests are of them all.
 Rendered impact(const indexer::IndexSnapshot& snap, const indexer::Impact& impact,
-                std::uint32_t depth, JsonOut out);
+                std::uint32_t depth, std::size_t limit, JsonOut out);
 
-/// Every hop with the edge it took and that edge's provenance.
-Rendered path(const indexer::IndexSnapshot& snap, std::string_view from, std::string_view to,
-              const indexer::PathResult& result, JsonOut out);
+/// One route: every hop with the edge it took and that edge's provenance, a line
+/// each. `out.data` becomes the route's own object.
+std::string route(const indexer::IndexSnapshot& snap, const indexer::DependencyPath& path,
+                  JsonOut out);
 
 Rendered cycles(const std::vector<std::vector<std::string>>& cycles, JsonOut out);
 
 /// Paths one per line (affected tests, impacted files).
-Rendered path_list(std::string_view what, const std::vector<std::string>& paths, JsonOut out);
+Rendered path_list(std::string_view what, const std::vector<std::string>& paths, std::size_t limit,
+                   JsonOut out);
 
 } // namespace ulsp::render
 

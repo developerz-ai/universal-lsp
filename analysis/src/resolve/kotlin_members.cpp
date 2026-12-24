@@ -7,18 +7,8 @@
 
 namespace ulsp::analysis::resolve {
 
-using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
-
-namespace {
-
-bool class_like(DefKind kind) {
-    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
-           kind == DefKind::module;
-}
-
-} // namespace
 
 Outcome Lookup::nested_type_member(std::string_view type, std::string_view member,
                                    RefContext context, std::uint32_t enclosing) {
@@ -70,7 +60,8 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view 
         const auto& target = rec(file);
         for (const auto row : target.by_name.find(leaf)) {
             ++ws_.candidates_examined;
-            if (class_like(target.surface().defs.kind[row]) && target.declares_import(type, row)) {
+            if (extract::owns_members(target.surface().defs.kind[row]) &&
+                target.declares_import(type, row)) {
                 owners.push_back({file, row});
             }
         }

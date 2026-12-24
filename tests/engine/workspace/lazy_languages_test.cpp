@@ -6,8 +6,10 @@
 // at zero in each.
 #include "../core/temp_dir.hpp"
 #include "../daemon/repo_fixture.hpp"
+#include "engine/cache/location.hpp"
 #include "engine/index/index_stats.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/workspace_index.hpp"
 #include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 #include "engine/session/workspace_registry.hpp"
@@ -21,6 +23,7 @@
 #include <latch>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -63,7 +66,8 @@ TEST_F(LazyLanguages, NoPluginLoadsUntilAWorkspaceDoes) {
 
 #if !defined(_WIN32)
 // The cache is written by a process of its own: in this one the languages would
-// be loaded already.
+// be loaded already. It is read as a CLI verb reads it: a daemon that writes the cache
+// loads the graph behind its first answer, and with it the languages the graph has.
 TEST_F(LazyLanguages, AWarmAnswerLoadsNoPlugin) {
     const fs::path repo = scratch_.path() / "a";
     test::make_chain_repo(repo, "alpha", 3);
@@ -76,7 +80,17 @@ TEST_F(LazyLanguages, AWarmAnswerLoadsNoPlugin) {
     };
     EXPECT_EXIT(std::exit(settled() && plugin::official_plugin_loads() == 1U ? 0 : 1),
                 testing::ExitedWithCode(0), "");
-    EXPECT_TRUE(settled());
+    core::BackgroundPool pool(2);
+    indexer::IndexOptions o;
+    o.registry = {std::shared_ptr<const void>{}, &session::languages(options().host)};
+    o.pool = &pool;
+    o.clock = &clock_;
+    o.cache_dir = cache::cache_dir_for(repo, options().host.cache_env);
+    indexer::WorkspaceIndex index(repo, std::move(o));
+    index.load_answers();
+    const auto answer = index.settle();
+    EXPECT_EQ(index.load_report().source, indexer::LoadReport::Source::own);
+    EXPECT_FALSE(indexer::resolve_symbol(*answer.snapshot, "alphaFn2").empty());
     EXPECT_EQ(plugin::official_plugin_loads(), 0U);
 }
 #endif
@@ -97,7 +111,7 @@ TEST_F(LazyLanguages, NamingALanguageAndCompilingItsQueriesLoadsNoPlugin) {
     EXPECT_EQ(languages.detect("x.h", "namespace a {\nclass B {};\n}\n"), languages.find("cpp"));
     for (const auto& language : languages.languages()) {
         EXPECT_NE(language->extractor_version(), 0U);
-        EXPECT_FALSE(indexer::declared_level(*language).empty());
+        EXPECT_FALSE(indexer::declared_tier(*language).empty());
     }
     EXPECT_GT(languages.find("go")->queries().extraction().pattern_count(), 0U);
     EXPECT_NE(languages.find("go")->highlights(), nullptr);

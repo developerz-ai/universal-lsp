@@ -14,11 +14,41 @@
 ; Class attributes, dataclass fields and enum members: `side: float`, `RED = 1`.
 (class_definition
   body: (block (expression_statement (assignment left: (identifier) @name) @definition.field)))
+; `MAX = 16` in a class body, by its spelling as in a module.
+((class_definition
+  body: (block (expression_statement (assignment left: (identifier) @name) @definition.constant)))
+  (#match? @name "^_*[A-Z][A-Z0-9_]*$"))
+; A class over the standard library's `Enum` or `Protocol` is an enum or an interface. By
+; the base's own name: one over a class of the project that is one is a class.
+((class_definition
+  name: (identifier) @name
+  superclasses: (argument_list
+    [(identifier) @_base (attribute attribute: (identifier) @_base)])) @definition.enum
+  (#any-of? @_base "Enum" "IntEnum" "StrEnum" "Flag" "IntFlag" "TextChoices" "IntegerChoices"))
+((class_definition
+  superclasses: (argument_list
+    [(identifier) @_base (attribute attribute: (identifier) @_base)])
+  body: (block (expression_statement
+    (assignment left: (identifier) @name right: (_)) @definition.enum_member)))
+  (#any-of? @_base "Enum" "IntEnum" "StrEnum" "Flag" "IntFlag" "TextChoices" "IntegerChoices")
+  (#not-match? @name "^_"))
+((class_definition
+  name: (identifier) @name
+  superclasses: (argument_list [
+    (identifier) @_base
+    (attribute attribute: (identifier) @_base)
+    (subscript value: [(identifier) @_base (attribute attribute: (identifier) @_base)])]))
+  @definition.interface
+  (#eq? @_base "Protocol"))
 ; `self.label = ...` declares no field here: a member written in a method takes
 ; the type hint of a parameter of its name out of the method and into the class
 ; (`def __init__(self, name: str): self.name = name`), where sibling methods
 ; would read it. Pinned by tests/plugins/python/attributes.py.
-; `type Matrix = list[Vector]` (3.12).
+; `Id: TypeAlias = str`; `type Matrix = list[Vector]` (3.12).
+((module (expression_statement (assignment
+  left: (identifier) @name
+  type: (type [(identifier) @_alias (attribute attribute: (identifier) @_alias)])) @definition.type))
+  (#eq? @_alias "TypeAlias"))
 (type_alias_statement left: (type . (identifier) @name .)) @definition.type
 (type_alias_statement
   left: (type (generic_type . (identifier) @name))) @definition.type
@@ -42,9 +72,28 @@
 (decorator (attribute attribute: (identifier) @name)) @reference.decorate
 (decorator (call function: (identifier) @name)) @reference.decorate
 (decorator (call function: (attribute attribute: (identifier) @name))) @reference.decorate
-(assignment left: (identifier) @name) @reference.write
-; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
-(assignment left: (identifier) @reference.local)
+([(assignment left: (identifier) @name) (augmented_assignment left: (identifier) @name)]
+  @reference.write)
+; `count = 2` with a parameter or local `count` around it writes that, not an outer
+; `count`; `run()` after `run = pick()` calls it.
+[
+  (assignment left: (identifier) @reference.local)
+  (augmented_assignment left: (identifier) @reference.local)
+  (call function: (identifier) @reference.local)
+]
+; Attributes: `self.side = 1`, `order.total += tax`.
+([(assignment left: (attribute attribute: (identifier) @name))
+  (augmented_assignment left: (attribute attribute: (identifier) @name))] @reference.write)
+; A name used as a value: a constant, a function or a class handed on, what an
+; attribute is read on, and the attribute itself (`Color.RED`, `self.side`: its receiver
+; says whose). None where a parameter or a local of a function around has the name.
+((identifier) @name @reference.read @reference.local
+  (#not-has-parent? @name
+    keyword_argument keyword_pattern dotted_name global_statement nonlocal_statement
+    import_from_statement aliased_import))
+; `case Color.RED:`.
+(case_pattern (dotted_name . (identifier) @name @reference.read @reference.local . (identifier)))
+(case_pattern (dotted_name (identifier) . (identifier) @name .)) @reference.read
 (type (identifier) @name) @reference.type
 
 ; pytest / unittest naming.
@@ -94,6 +143,7 @@
 ; definition or a lexical local. This is what lands in FileFacts::refs.
 (keyword_argument name: (identifier) @reference.read)
 (keyword_argument value: (identifier) @reference.read)
+(keyword_argument value: (identifier) @name @reference.read @reference.local)
 
 ; Match only a bare return operand in the function's own block.
 (function_definition body: (block (return_statement . (identifier) @reference.parameter_read .)))

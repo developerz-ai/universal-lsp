@@ -1,5 +1,6 @@
 #include "engine/index/trace.hpp"
 
+#include "engine/core/path_encoding.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/text/position.hpp"
 #include "index/trace_path_win.hpp"
@@ -117,16 +118,16 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
         if (expired && expired()) {
             break; // the caller's deadline: the frames so far are the answer
         }
-        ResolvedFrame r{frame, std::nullopt, false, false, std::nullopt};
+        ResolvedFrame r{frame, std::nullopt, false, false, std::nullopt, false};
         std::string separators = frame.path;
         std::ranges::replace(separators, '\\', '/');
-        const auto written = std::filesystem::path(separators).lexically_normal();
-        std::string normal = written.generic_string();
+        const auto written = core::path_from_utf8(separators).lexically_normal();
+        std::string normal = core::path_to_utf8(written);
         bool inside_workspace = false;
         if (written.is_absolute() && !root.empty()) {
             const auto inside = workspace_relative(written, root);
             if (!inside.empty()) {
-                normal = inside.generic_string();
+                normal = core::path_to_utf8(inside);
                 inside_workspace = true;
             }
         }
@@ -151,6 +152,7 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
             }
             r.suffix_only = r.file.has_value() && given > 1;
         }
+        r.unindexed = inside_workspace && !r.file;
         if (r.file && !r.ambiguous) {
             const auto file = *r.file;
             std::optional<std::uint32_t> byte;

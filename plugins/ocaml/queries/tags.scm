@@ -1,7 +1,7 @@
 ; From tree-sitter/tree-sitter-ocaml (MIT, grammar-ocaml in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
-; Adapted to the engine's vocabulary: variant constructors are constants,
-; exceptions are types, operator definitions are functions, module-level values
+; Adapted to the engine's vocabulary: a variant is an enum and its constructors the
+; members, a record is a struct, exceptions are types, operator definitions are functions, module-level values
 ; are constants. Dropped: polymorphic variant tags (no single definition) and
 ; every built-in operator use as a call.
 
@@ -74,13 +74,28 @@
   (#strip! @doc "^\\(\\*+\\s*|\\s*\\*+\\)$")
 )
 
+(type_definition
+  (type_binding
+    name: [
+      (type_constructor) @name
+      (type_constructor_path (type_constructor) @name)
+    ]
+    body: (variant_declaration)) @definition.enum)
+(type_definition
+  (type_binding
+    name: [
+      (type_constructor) @name
+      (type_constructor_path (type_constructor) @name)
+    ]
+    body: (record_declaration)) @definition.struct)
+
 (type_constructor_path (type_constructor) @name) @reference.type
 
 (exception_definition
   (constructor_declaration (constructor_name) @name)) @definition.type
 
 (variant_declaration
-  (constructor_declaration (constructor_name) @name) @definition.constant)
+  (constructor_declaration (constructor_name) @name) @definition.enum_member)
 
 (constructor_path (constructor_name) @name) @reference.read
 

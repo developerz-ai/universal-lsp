@@ -11,7 +11,11 @@
 // queue key names, in the pool shared by every session; workspaces take turns
 // and one holds at most half the workers. Messages of one queue with the same
 // serial key run one at a time in arrival order — text sync for one document
-// can never overtake itself. Others run concurrently.
+// can never overtake itself. Others run concurrently, but for two rules
+// (message_order.hpp), and what they hold back waits in the session, on no worker:
+// a request that reads what other messages write (`Shared`; LSP: every open
+// document) starts after those that came before it, and work every later message
+// depends on (LSP: opening the workspace folders) runs with `run_ahead`.
 //
 // Cancellation: `$/cancelRequest` (LSP) and `notifications/cancelled` (MCP)
 // fire the in-flight request's stop token. A cancelled LSP request answers
@@ -28,6 +32,7 @@
 #include "engine/core/log.hpp"
 #include "engine/rpc/json.hpp"
 #include "engine/rpc/message.hpp"
+#include "engine/rpc/message_order.hpp"
 #include "engine/rpc/session.hpp"
 
 #include <condition_variable>
@@ -49,16 +54,18 @@ namespace ulsp::rpc {
 using Sink = std::function<void(std::string body)>;
 
 enum class Exec : std::uint8_t {
-    /// Runs on the I/O thread during `receive`: only lifecycle bookkeeping
-    /// that must be ordered with admission (initialize, shutdown, exit, ping).
+    /// Runs on the I/O thread during `receive`: only bookkeeping that must be
+    /// ordered with admission (initialize, shutdown, exit, ping) or that hands its
+    /// work to `run_ahead`. In the daemon the thread is every session's: no disk,
+    /// and no lock a worker may hold for long.
     io_thread,
     /// Runs on the interactive pool, queued under its workspace (`QueueKey`).
     worker,
 };
 
 /// Serial key for `Exec::worker`: messages of one queue with equal keys run
-/// one at a time, in arrival order.
-using SerialKey = std::function<std::uint32_t(const JsonValue& params)>;
+/// one at a time, in arrival order. Nullopt: this one is in no such order.
+using SerialKey = std::function<std::optional<std::uint32_t>(const JsonValue& params)>;
 
 /// The workspace a worker message is about (ADR 0023): the pool's queue for
 /// it. Runs on the I/O thread for every worker message, so it must be cheap
@@ -69,6 +76,8 @@ struct MethodOptions {
     Exec exec = Exec::worker;
     /// Empty: no ordering with other messages, so independent requests spread.
     SerialKey serial;
+    /// For `Exec::worker`.
+    Shared shared = Shared::untouched;
 };
 
 namespace detail {
@@ -155,6 +164,12 @@ public:
     /// I/O thread: one unframed message body.
     void receive(std::string_view body);
 
+    /// I/O thread, during `receive`: runs `work` on a worker, queued like a
+    /// message. No worker message received after it starts before `work` is done;
+    /// they keep their order. What it throws is logged under `name`, which
+    /// outlives this, and the messages go on.
+    void run_ahead(std::string_view name, std::function<void()> work);
+
     Lifecycle& lifecycle() noexcept { return lifecycle_; }
 
     Protocol protocol() const noexcept { return lifecycle_.protocol(); }
@@ -198,20 +213,23 @@ private:
                           RequestId id, const JsonValue& params, const detail::Reply& reply);
     void dispatch_notification(const std::shared_ptr<const JsonDoc>& doc, std::string_view name,
                                const Method& method, const JsonValue& params);
-    void run_request(const Method& method, const RequestId& id, const JsonValue& params,
-                     const std::stop_token& stop, const detail::Reply& reply) noexcept;
+    /// The response; nullopt when there must be none.
+    std::optional<std::string> run_request(const Method& method, const RequestId& id,
+                                           const JsonValue& params,
+                                           const std::stop_token& stop) noexcept;
     void run_notification(std::string_view name, const Method& method,
                           const JsonValue& params) noexcept;
 
-    /// Where a worker message is queued. Throws ProtocolError from a serial key.
-    struct Route {
-        std::string queue;
-        std::optional<std::uint32_t> serial;
-    };
+    using Job = detail::MessageOrder::Job;
 
-    Route route(const Method& method, const JsonValue& params) const;
+    /// Where and when a worker message runs. Throws ProtocolError from a serial key.
+    Job routed(const Method& method, const JsonValue& params) const;
+    /// I/O thread: counts `job` in `pending_` and starts it when its order allows.
+    void submit(Job job);
+    /// Gives the pool every job that may start.
+    void start_ready();
     void cancel(const JsonValue& params);
-    void finish_job(const std::optional<RequestId>& id);
+    void finish_job(const detail::MessageOrder::Ticket& ticket);
     void reject(const detail::Reply& reply, const std::optional<RequestId>& id, ErrorCode code,
                 const std::string& message) const;
 
@@ -228,6 +246,10 @@ private:
     std::map<RequestId, std::stop_source> in_flight_;
     std::size_t pending_ = 0;
     std::function<void()> on_idle_;
+    detail::MessageOrder order_;
+    /// A thread is giving jobs to the pool, one by one and not under the lock, which
+    /// a pool that stops would take again; it finds what others make ready meanwhile.
+    bool starting_ = false;
 };
 
 /// `{"jsonrpc":"2.0","id":…,"error":{"code":…,"message":…}}`; `id` null when unknown.

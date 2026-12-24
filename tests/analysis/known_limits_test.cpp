@@ -65,6 +65,20 @@ TEST(KnownLimits, ARawStringInADefaultValueHoldsNoDirective) {
                   test::Targets{"main.cpp:1"})
             << text;
     }
+    // #388: nor a comma, a bracket, a comment or an end of the list.
+    for (const std::string text :
+         {"R\"(a, b)\"", "R\"(, int c)\"", "R\"x())\" ...)x\"", "u8R\"(/* , // )\"", "LR\"(\\\")\"",
+          "R\"(a, b)\" R\"(c, d)\""}) {
+        EXPECT_EQ(test::targets_in("void f(int, int);\nvoid f(const char* s = " + text +
+                                   ");\nvoid run() { f(1, 2); }\nvoid one() { f(); }\n"),
+                  test::Targets{"main.cpp:1"})
+            << text;
+        EXPECT_EQ(test::targets_in("void f(int, int);\nvoid f(const char* s = " + text +
+                                       ");\nvoid run() { f(1, 2); }\nvoid one() { f(); }\n",
+                                   "main.cpp:one"),
+                  test::Targets{"main.cpp:2"})
+            << text;
+    }
     // A directive the list really holds still leaves the count unknown.
     EXPECT_EQ(
         test::targets_in("void f(int, int);\nvoid f(int a\n#if A\n, int b, int c\n#endif\n);\n"
@@ -87,6 +101,28 @@ TEST(KnownLimits, AValueTemplateArgumentAssociatesNoNamespace) {
                                "namespace N { struct T {}; void g(Box<T>); }\n"
                                "void run() { Box<N::T> b; g(b); }\n"),
               (test::Targets{"main.cpp:1", "main.cpp:2"}));
+}
+
+// #381: a parameter's default is an argument too. A value associates nothing,
+// whatever namespace it is spelled with; a type does.
+TEST(KnownLimits, ADefaultValueTemplateArgumentAssociatesNoNamespace) {
+    const std::string space = "namespace N { struct T {}; constexpr int k = 1; }\n";
+    for (const std::string value : {"4", "N::k", "sizeof(N::T)", "alignof(N::T)"}) {
+        const auto text = space + "template <int V = " + value +
+                          "> struct Box {};\nnamespace N { void g(Box<>); }\nvoid g(Box<>);\n"
+                          "void run() { Box<> b; g(b); }\n";
+        EXPECT_EQ(test::targets_in(text), (test::Targets{"main.cpp:2", "main.cpp:4"})) << value;
+    }
+}
+
+// Pinned, docs/analysis/known-limits.md: `Box<>` is `Box<N::T>`, whose `N` is not
+// asked, so a `g` in view that takes one argument is the only one seen.
+TEST(KnownLimits, PinnedADefaultTypeTemplateArgumentAssociatesNoNamespace) {
+    EXPECT_EQ(test::targets_in("namespace N { struct T {}; }\n"
+                               "template <class V = N::T> struct Box {};\n"
+                               "namespace N { void g(Box<>); }\nvoid g(int);\n"
+                               "void run() { Box<> b; g(b); }\n"),
+              (test::Targets{"main.cpp:2", "main.cpp:4"}));
 }
 
 // #256: a module the class includes stands before its superclass, so what is
@@ -211,27 +247,18 @@ TEST(KnownLimits, PinnedJavaLabelsOverANestedEnumAMethodReturnsAreCandidates) {
     expect_no(found, "Use.own -reads[");
 }
 
-TEST(KnownLimits, PinnedAPythonClassmethodOfAnImportedClassTypesNothing) {
-    // Known limit: `Repo.create()` on an imported Python class types nothing
-    // yet (a classmethod's declared result is not carried to the variable):
-    // what is called on its result stays a candidate set, never a certain edge
-    // to the wrong class.
-    const auto found =
-        edges({{"shop/__init__.py", ""},
-               {"shop/repo.py", "class Cache:\n    def put(self): pass\n\n"
-                                "class Store:\n    def put(self): pass\n\n"
-                                "class Repo:\n    @classmethod\n"
-                                "    def create(cls) -> \"Repo\":\n        return cls()\n\n"
-                                "    def cached(self) -> Cache:\n        return Cache()\n"},
-               {"shop/app.py", "from shop.repo import Repo\n\n"
-                               "def run():\n    made = Repo.create()\n"
-                               "    made.cached().put()\n"}});
-    for (const auto* line : {"shop/app.py:run -calls[resolved]-> shop/repo.py:Repo.create\n",
-                             "shop/app.py:run -calls_candidate[heuristic of 2]-> "
-                             "shop/repo.py:Cache.put\n"}) {
-        EXPECT_NE(found.find(line), std::string::npos) << line << found;
-    }
-    EXPECT_EQ(found.find("-calls[resolved]-> shop/repo.py:Cache.put"), std::string::npos) << found;
+TEST(KnownLimits, PinnedAPythonAttributeOnlyAssignedIsNoDefinition) {
+    const auto found = edges({{"shop.py", "class Store:\n    def put(self): pass\n\n"
+                                          "class Repo:\n    limit = 1\n"
+                                          "    def __init__(self):\n"
+                                          "        self.store = Store()\n\n"
+                                          "    def run(self):\n"
+                                          "        self.store.put()\n"
+                                          "        return self.limit\n"}});
+    EXPECT_EQ(found.find("shop.py:Repo.store"), std::string::npos) << found;
+    // What the class body declares is one, and the attribute's type is known.
+    expect(found, "shop.py:Repo.run -reads[resolved]-> shop.py:Repo.limit");
+    expect(found, "shop.py:Repo.run -calls[resolved]-> shop.py:Store.put");
 }
 
 } // namespace

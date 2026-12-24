@@ -9,6 +9,7 @@
 #include <exception>
 #include <limits>
 #include <map>
+#include <type_traits>
 #include <utility>
 
 namespace ulsp::workspace {
@@ -18,8 +19,8 @@ namespace {
 /// four workers share a 100-file batch.
 constexpr std::size_t files_per_task = 32;
 
-ContentRead read_one(const std::filesystem::path& file) {
-    auto mapped = core::MappedFile::open(file);
+ContentRead read_one(const std::filesystem::path& root, const std::string& path) {
+    auto mapped = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
     if (!mapped) {
         return {std::nullopt, mapped.error().problem()};
     }
@@ -27,7 +28,7 @@ ContentRead read_one(const std::filesystem::path& file) {
     if (looks_binary(bytes)) {
         return {Content{{}, false, true}, {}};
     }
-    return {Content{core::hash128(bytes), looks_generated(bytes)}, {}};
+    return {Content{core::hash128(bytes), looks_minified(bytes)}, {}};
 }
 
 bool hash_less(core::Hash128 a, core::Hash128 b) {
@@ -56,7 +57,7 @@ std::vector<ContentRead> read_contents(const std::filesystem::path& root,
         }
         tasks.push_back(pool.submit(cost, [&, begin, end](const std::stop_token&) {
             for (std::size_t i = begin; i < end && !stop.stop_requested(); ++i) {
-                out[i] = read_one(root / core::path_from_utf8(paths[i]));
+                out[i] = read_one(root, paths[i]);
             }
         }));
     }
@@ -112,6 +113,12 @@ std::vector<StoredFile> FileTable::stored() const {
     return out;
 }
 
+std::uint64_t signature_of(const FileStat& stat) {
+    static_assert(std::has_unique_object_representations_v<FileStat>);
+    const auto hash = core::hash64({reinterpret_cast<const char*>(&stat), sizeof(stat)});
+    return hash == 0 ? 1 : hash;
+}
+
 std::optional<core::FileId> FileTable::find(std::string_view path) const {
     const auto it = index_.find(path);
     return it == index_.end() ? std::nullopt : std::optional<core::FileId>(it->second);
@@ -121,6 +128,11 @@ bool FileTable::unchanged(core::FileId file, const FileStat& stat) const {
     const std::size_t row = file.value();
     return live(file) && stats_.at(row) == stat &&
            stats_[row].mtime_ns + racy_window_ns < verified_ns_[row];
+}
+
+std::uint64_t FileTable::signature(core::FileId file) const {
+    const FileStat& indexed = stats_.at(file.value());
+    return unchanged(file, indexed) ? signature_of(indexed) : 0;
 }
 
 void FileTable::read_as(core::FileId file, core::Hash128 content) {

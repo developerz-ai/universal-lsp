@@ -5,15 +5,17 @@
 // `--rules <file>` runs a set of named patterns as a lint gate (exit 1 on
 // any match). Both read the files as they are on disk now.
 #include "cli/verbs.hpp"
+#include "engine/core/one_line.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/core/shell_word.hpp"
 #include "engine/edit/structural_rewrite.hpp"
 #include "engine/edit/text_edit.hpp"
+#include "engine/index/path_scope.hpp"
 #include "engine/render/source_block.hpp"
 #include "workspace/read_text.hpp"
 #include "workspace/toml_lite.hpp"
 
 #include <algorithm>
-#include <iterator>
 #include <optional>
 
 namespace ulsp::cli {
@@ -48,52 +50,29 @@ std::string join(const Parts&... parts) {
     return out;
 }
 
-std::string scope_prefix(std::string_view given) {
-    const fs::path scope(given);
-    if (scope.has_root_directory() || scope.has_root_name()) {
-        throw UsageError("scope '" + std::string(given) + "' is absolute",
-                         "name a directory relative to the workspace root, e.g. src/");
+/// The files `paths` name. A wrong one is the command line's to put right, or that of the
+/// rules file it gave; `whose` says which rule.
+indexer::PathScope scope_of(const Session& s, const indexer::IndexSnapshot& snap,
+                            const std::vector<std::string>& paths, const std::string& whose = {}) {
+    try {
+        indexer::PathScope scope(s.root(), paths);
+        scope.require_files(snap);
+        return scope;
+    } catch (const indexer::PathScopeError& e) {
+        throw UsageError(whose + e.problem(), e.fix());
     }
-    const auto normalized = scope.lexically_normal();
-    if (!normalized.empty() && *normalized.begin() == "..") {
-        throw UsageError("scope '" + std::string(given) + "' leaves the workspace",
-                         "name a directory relative to the workspace root, e.g. src/");
-    }
-    std::string prefix = normalized.generic_string();
-    while (prefix.ends_with('/')) {
-        prefix.pop_back();
-    }
-    if (prefix == ".") {
-        prefix.clear();
-    }
-    return prefix;
 }
 
-/// A prefix matches itself or a whole directory component.
-bool inside(std::string_view path, std::string_view prefix) {
-    return prefix.empty() || path == prefix ||
-           (path.starts_with(prefix) && path[prefix.size()] == '/');
-}
-
-bool under(std::string_view path, const std::vector<std::string>& prefixes) {
-    return prefixes.empty() || std::any_of(prefixes.begin(), prefixes.end(),
-                                           [&](const auto& p) { return inside(path, p); });
-}
-
-/// Indexed files of `lang` under `prefixes`, with their text on disk now.
+/// Indexed files of `lang` in `scope`, with their text on disk now.
 template <class F>
 void each_file(const indexer::IndexSnapshot& snap, const fs::path& root,
-               const analysis::parse::Language& lang, const std::vector<std::string>& paths,
-               F&& fn) {
-    std::vector<std::string> prefixes;
-    prefixes.reserve(paths.size());
-    std::ranges::transform(paths, std::back_inserter(prefixes), scope_prefix);
+               const analysis::parse::Language& lang, const indexer::PathScope& scope, F&& fn) {
     for (const auto& rec : snap.files()) {
         if (!rec->extracted || rec->extracted->facts().language != lang.id() ||
-            !under(rec->path, prefixes)) {
+            !scope.covers(rec->path)) {
             continue;
         }
-        if (const auto text = workspace::read_text_if_exists(root / rec->path)) {
+        if (const auto text = workspace::read_text_beneath(root, core::path_from_utf8(rec->path))) {
             fn(rec->path, *text);
         }
     }
@@ -108,7 +87,7 @@ struct Rule {
 };
 
 std::vector<Rule> read_rules(const std::string& text, const std::string& source) {
-    const auto doc = workspace::toml::parse(text, source);
+    const auto doc = named_input([&] { return workspace::toml::parse(text, source); });
     std::vector<std::pair<unsigned, Rule>> rules;
     for (const auto& [name, table] : doc) {
         if (name.empty() && table.entries.empty()) {
@@ -166,6 +145,7 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     Session::require_fresh(*snap);
+    const auto scope = scope_of(s, *snap, params.paths);
     const bool dry_run = s.args().has("--dry-run");
 
     struct Planned {
@@ -177,12 +157,16 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
 
     std::vector<Planned> plan;
     std::vector<edit::Replacement> files; // of `plan`; a dry run holds no file's text
-    std::vector<std::string> refused;
-    std::string refused_text;
+
+    struct Refused {
+        std::string path;
+        std::string reason;
+    };
+
+    std::vector<Refused> refused;
     try {
         each_file(
-            *snap, s.root(), lang, params.paths,
-            [&](const std::string& path, const std::string& text) {
+            *snap, s.root(), lang, scope, [&](const std::string& path, const std::string& text) {
                 if (!pattern->may_match(text)) {
                     return; // no parse for a file without the pattern's literals
                 }
@@ -192,9 +176,7 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                 }
                 std::string after = edit::apply_edits(text, planned);
                 if (edit::syntax_error_count(lang, after) > edit::syntax_error_count(lang, text)) {
-                    refused.push_back(path);
-                    refused_text +=
-                        "refused: " + path + " (the rewrite adds parse errors; left unchanged)\n";
+                    refused.push_back({path, "the rewrite adds parse errors; left unchanged"});
                     return;
                 }
                 const std::size_t replacements = planned.size();
@@ -205,7 +187,8 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                                     {}});
                 } else {
                     plan.push_back({path, replacements, {}, std::move(planned)});
-                    files.push_back({s.root() / path, text, std::move(after)});
+                    files.push_back(
+                        {s.root() / core::path_from_utf8(path), text, std::move(after)});
                 }
             });
     } catch (const indexer::PatternError& e) {
@@ -216,9 +199,7 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     a.exit = refused.empty() ? Exit::ok : Exit::verdict_false;
     const auto outcome = dry_run ? edit::ReplaceOutcome{} : edit::replace_files(files, fault);
     for (const auto& b : outcome.blocked) {
-        refused.push_back(plan[b.file].path);
-        refused_text +=
-            "refused: " + plan[b.file].path + " (" + b.problem + "; fix: " + b.fix + ")\n";
+        refused.push_back({plan[b.file].path, b.problem + "; fix: " + b.fix});
         if (!b.drifted) {
             a.exit = Exit::internal;
         } else if (a.exit == Exit::ok) {
@@ -241,8 +222,13 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     d.set(s.data(), "files", changed);
     d.set(s.data(), "replaced", d.integer(static_cast<std::int64_t>(replaced)));
     const auto refused_list = d.array();
+    std::string refused_text;
     for (const auto& r : refused) {
-        d.push(refused_list, d.string(r));
+        refused_text += "refused: " + r.path + " (" + r.reason + ")\n";
+        const auto item = d.object();
+        d.set(item, "path", d.string(r.path));
+        d.set(item, "reason", d.string(r.reason));
+        d.push(refused_list, item);
     }
     d.set(s.data(), "refused", refused_list);
     d.set(s.data(), "dry_run", d.boolean(dry_run));
@@ -269,7 +255,14 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     }
     a.text = diff + refused_text + split + a.summary + "\n";
     if (dry_run && replaced != 0) {
-        a.next.push_back("rerun without --dry-run to write");
+        std::string write = "ulsp sg --root " + core::shell_word(s.root().string()) + " --lang " +
+                            core::shell_word(params.lang) +
+                            " --rewrite=" + core::shell_word(replacement) + " -- " +
+                            core::shell_word(params.pattern);
+        for (const auto& path : scope.paths()) { // absolute: it may be run from anywhere
+            write += " " + core::shell_word((s.root() / core::path_from_utf8(path)).string());
+        }
+        a.next.push_back(std::move(write));
     }
     if (!dry_run && replaced != 0) {
         a.next.push_back("ulsp sync " + core::shell_word(s.root().string()));
@@ -287,14 +280,19 @@ Answer sg_rules(Session& s, const std::string& file) {
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     Session::require_fresh(*snap);
+    std::vector<indexer::PathScope> scopes;
+    scopes.reserve(rules.size());
+    for (const auto& rule : rules) {
+        scopes.push_back(scope_of(s, *snap, rule.paths, "[rule." + rule.id + "]: "));
+    }
     auto& d = s.doc();
     const auto list = d.array();
     std::string text;
     std::size_t matches = 0;
-    for (const auto& entry : compiled) {
-        const Rule* rule = entry.first;
-        const indexer::StructuralPattern& pattern = *entry.second;
-        each_file(*snap, s.root(), language(s, rule->lang), rule->paths,
+    for (std::size_t i = 0; i < compiled.size(); ++i) {
+        const Rule* rule = compiled[i].first;
+        const indexer::StructuralPattern& pattern = *compiled[i].second;
+        each_file(*snap, s.root(), language(s, rule->lang), scopes[i],
                   [&](const std::string& path, const std::string& source) {
                       if (!pattern.may_match(source)) {
                           return; // no parse for a file without the pattern's literals
@@ -305,7 +303,7 @@ Answer sg_rules(Session& s, const std::string& file) {
                           const auto line = m.start_line + 1;
                           text += path + ":" + std::to_string(line) + ": " + rule->id +
                                   (rule->message.empty() ? "" : ": " + rule->message) + "\n    " +
-                                  std::string(src.line(line)) + "\n";
+                                  core::visible(src.line(line)) + "\n";
                           const auto item = d.object();
                           d.set(item, "rule", d.string(rule->id));
                           d.set(item, "path", d.string(path));

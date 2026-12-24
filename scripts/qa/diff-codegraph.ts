@@ -159,7 +159,10 @@ export async function diffRepo(target: Target, symbols: number): Promise<DiffRep
     for (const kind of KINDS) {
       const args =
         kind === 'callers' || kind === 'callees'
-          ? { u: ['relations', p.handle], c: [kind, short, '-f', p.path, '-l', '500'] }
+          ? {
+              u: ['relations', p.handle, '--limit', '500'],
+              c: [kind, short, '-f', p.path, '-l', '500'],
+            }
           : kind === 'impact'
             ? {
                 u: ['impact', p.handle, '--depth', '2', '--limit', '500'],

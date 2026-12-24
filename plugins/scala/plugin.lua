@@ -1,4 +1,4 @@
--- The official Scala plugin. Level: T1+tags (ADR 0005): highlights, folds,
+-- The official Scala plugin. Tier: syntax (ADR 0005): highlights, folds,
 -- outline, and definitions/references from queries/tags.scm (the grammar's
 -- tags.scm, adapted). `import` names a package member, not a file, and the
 -- grammar has no node for the whole path: no import facts.
@@ -6,7 +6,7 @@
 return {
   name = "scala",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Scala 2 and 3",
 
   languages = {
@@ -33,17 +33,7 @@ return {
     },
   },
 
-  receivers = { implicit_self = true, unseen_names = "candidates" },
-
-  -- ScalaTest / MUnit.
-  test_markers = {
-    files = { "src/test/**/*.scala", "**/*Spec.scala", "**/*Suite.scala", "**/*Test.scala" },
-    calls = { "test", "it", "describe" },
-  },
+  receivers = { constructors = { "this" }, implicit_self = true, unseen_names = "candidates" },
 
   entrypoints = { functions = { "main" } },
-
-  string_literals = {
-    { kind = "env_var", calls = { "sys.env", "sys.env.get", "sys.env.getOrElse", "System.getenv" } },
-  },
 }

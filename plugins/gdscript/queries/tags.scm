@@ -11,8 +11,8 @@
 (constructor_definition "_init" @name) @definition.method
 
 (signal_statement name: (name) @name) @definition.field
-(enum_definition name: (name) @name) @definition.type
-(enumerator left: (identifier) @name) @definition.constant
+(enum_definition name: (name) @name) @definition.enum
+(enumerator left: (identifier) @name) @definition.enum_member
 
 (source (const_statement name: (name) @name) @definition.constant)
 (class_body (const_statement name: (name) @name) @definition.constant)

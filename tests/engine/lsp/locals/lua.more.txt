@@ -1,0 +1,15 @@
+local function outer(‹oa›limit)
+  local function ‹oh›helper(‹ox›n)
+    return ‹ox›n > 0 and ‹oh›helper(‹oa›limit)
+  end
+  return ‹oh›helper(1)
+end
+
+local ‹x›x = 1
+if ‹x›x then local ‹a›x = ‹x›x; f(‹a›x) elseif ‹x›x then local ‹b›x = 2; f(‹b›x) else f(‹x›x) end
+while ‹x›x do local ‹c›x = 1; ‹c›x = 2 end
+for ‹d›x in ‹x›x:pairs() do local ‹e›x = ‹d›x; f(‹e›x) end
+for ‹g›x = ‹x›x, 2 do f(‹g›x) end
+goto x
+::x::
+return { x = ‹x›x, [‹x›x] = 1, ‹x›x }, M.x, M:x()

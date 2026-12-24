@@ -3,10 +3,12 @@
 ; locals plus TypeScript's parameters. Copied so the plugin is self-contained;
 ; keep in step with the vendored grammar pins. Shared with plugins/tsx.
 ; Changed: a file's own top-level names are definitions, not locals; loops, `catch`
-; and lower-case JSX tags are scopes; a `var` belongs to its function.
+; and lower-case JSX tags are scopes; a `var` belongs to its function; what a rename
+; must know of a use (`{ total }` is a key too).
 
+; A block has its names from its start: `const run = () => later; const later = 1;`.
+[(program) (statement_block) (switch_body)] @local.scope.whole
 [
-  (statement_block)
   (function_expression)
   (arrow_function)
   (function_declaration)
@@ -16,7 +18,6 @@
   (for_statement)
   (for_in_statement)
   (catch_clause)
-  (switch_body)
 ] @local.scope
 ; What a `var` in them belongs to.
 [
@@ -34,6 +35,7 @@
 
 (arrow_function parameter: (identifier) @local.definition)
 (catch_clause parameter: (identifier) @local.definition)
+(function_expression name: (identifier) @local.definition) ; its own, for recursion
 ; `for (x of all)` assigns an `x` there is.
 (for_in_statement kind: _ left: (identifier) @local.definition)
 (for_statement initializer: (_ (variable_declarator name: (identifier) @local.definition)))
@@ -51,23 +53,59 @@
 (variable_declaration (variable_declarator name: (_) @local.hoisted))
 (for_in_statement kind: "var" left: (_) @local.hoisted)
 
-; No definition lists a top-level `let`, so its uses stay unresolved.
-(program (lexical_declaration "let" (variable_declarator name: (identifier) @local.definition)))
-(program (export_statement
-  (lexical_declaration "let" (variable_declarator name: (identifier) @local.definition))))
 (export_specifier alias: (identifier) @local.definition) @local.scope
 ; `import { a as b }` and `export { a as b } from "x"`: `a` is the other module's.
 (import_specifier name: (identifier) @local.definition alias: (_)) @local.scope
-(export_statement
-  (export_clause (export_specifier name: (identifier) @local.definition))
-  source: (_)) @local.scope
+(import_specifier name: (identifier) @local.member alias: (_))
+(export_specifier alias: (identifier) @local.member)
+(export_specifier name: (identifier) @local.definition) @local.scope
+; `export { a }` is this file's own. What has no `source` says it at the statement's start: a
+; pattern that asks for one waits for it at every name of the list, each compared with all.
+(export_statement !source
+  (export_clause (export_specifier name: (identifier) @local.free)))
 
 ; Destructuring: `{ a, b: c, ...d }`, `[e, f = 1]`.
-(shorthand_property_identifier_pattern) @local.definition
+((shorthand_property_identifier_pattern) @local.definition
+  (#set! local.rename "{old}: {new}"))
 (pair_pattern value: (identifier) @local.definition)
 (array_pattern (identifier) @local.definition)
 (rest_pattern (identifier) @local.definition)
 (assignment_pattern left: (identifier) @local.definition)
+; `({ a, b: c } = all)`, `[e, f] = [f, e]` assign what there is.
+((assignment_expression left: (object_pattern [
+  (shorthand_property_identifier_pattern) @local.free @local.reference.write
+  (object_assignment_pattern
+    left: (shorthand_property_identifier_pattern) @local.free @local.reference.write)]))
+  (#set! local.rename "{old}: {new}"))
+(assignment_expression left: (object_pattern [
+  (pair_pattern value: (identifier) @local.free @local.reference.write)
+  (rest_pattern (identifier) @local.free @local.reference.write)]))
+(assignment_expression left: (array_pattern [
+  (identifier) @local.free @local.reference.write
+  (assignment_pattern left: (identifier) @local.free @local.reference.write)
+  (rest_pattern (identifier) @local.free @local.reference.write)]))
+; `a` and `b` of `{ a, b: c } = all` are fields of what `all` is, whatever they bind.
+(object_pattern [
+  (shorthand_property_identifier_pattern) @local.field
+  (object_assignment_pattern left: (shorthand_property_identifier_pattern) @local.field)
+  (pair_pattern key: (property_identifier) @local.field)]) @local.field.in
+(variable_declarator name: (object_pattern) @local.fields value: [
+  (identifier) (this) (member_expression) (call_expression) (new_expression)] @local.fields.of)
+(assignment_expression left: (object_pattern) @local.fields right: [
+  (identifier) (this) (member_expression) (call_expression) (new_expression)] @local.fields.of)
+(pair_pattern key: (property_identifier) @local.fields.key value: (object_pattern) @local.fields)
+(variable_declarator name: (object_pattern) @local.fields
+  type: (type_annotation (_) @local.fields.type))
+(required_parameter pattern: (object_pattern) @local.fields
+  type: (type_annotation (_) @local.fields.type))
+(optional_parameter pattern: (object_pattern) @local.fields
+  type: (type_annotation (_) @local.fields.type))
+
+(identifier) @local.reference
+((shorthand_property_identifier) @local.reference (#set! local.rename "{old}: {new}"))
+(assignment_expression left: (identifier) @local.reference.write)
+(augmented_assignment_expression left: (identifier) @local.reference.write)
+(update_expression argument: (identifier) @local.reference.write)
 
 ; TypeScript: a signature's parameters are its own.
 [
@@ -81,13 +119,18 @@
 ] @local.scope
 (required_parameter pattern: (identifier) @local.definition)
 (optional_parameter pattern: (identifier) @local.definition)
+; `constructor(private store: Store)`: a field of the class too.
+((required_parameter [(accessibility_modifier) (override_modifier) "readonly"]
+  pattern: (identifier) @local.definition) (#set! local.member))
+(nested_type_identifier module: (identifier) @local.member)
 (index_signature name: (identifier) @local.definition) @local.scope
 
 ; JSX only (plugins/tsx, plugins/javascript).
-; `<style>` is an element, whatever this file imports as `style`.
+; `<style>` is an element, whatever this file imports as `style`: an entry of the interface
+; that says which there are.
 ((jsx_opening_element name: (identifier) @local.definition) @local.scope
-  (#match? @local.definition "^[a-z]"))
+  (#match? @local.definition "^[a-z]") (#set! local.member_of "IntrinsicElements"))
 ((jsx_closing_element name: (identifier) @local.definition) @local.scope
-  (#match? @local.definition "^[a-z]"))
+  (#match? @local.definition "^[a-z]") (#set! local.member_of "IntrinsicElements"))
 ((jsx_self_closing_element name: (identifier) @local.definition) @local.scope
-  (#match? @local.definition "^[a-z]"))
+  (#match? @local.definition "^[a-z]") (#set! local.member_of "IntrinsicElements"))

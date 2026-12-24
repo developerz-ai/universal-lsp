@@ -1,9 +1,13 @@
 #include "cli/session.hpp"
 
 #include "engine/cache/overlay.hpp"
+#include "engine/cache/workspace_root.hpp"
+#include "engine/core/count.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/stdio.hpp"
-#include "engine/index/index_stats.hpp"
+#include "engine/render/left_out.hpp"
+#include "engine/render/stats.hpp"
+#include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_languages.hpp"
 
 #include <ostream>
@@ -17,51 +21,65 @@ namespace fs = std::filesystem;
 
 constexpr std::size_t max_listed_pending = 20;
 
-std::int64_t to_int(std::size_t n) {
-    return static_cast<std::int64_t>(n);
-}
-
 bool inside_root(const fs::path& relative) {
     return !relative.empty() && *relative.begin() != "..";
 }
 
-} // namespace
-
-std::string_view status_name(Exit exit) noexcept {
-    switch (exit) {
-    case Exit::ok:
-        return "ok";
-    case Exit::verdict_false:
-        return "false";
-    case Exit::usage:
-        return "usage";
-    case Exit::unusable:
-        return "unusable";
-    case Exit::internal:
-        return "error";
+/// Whether another process, the daemon, writes the index that belongs there.
+bool being_written(const fs::path& cache_dir) {
+    std::error_code ec;
+    if (!fs::exists(cache_dir / session::writer_lock_file, ec)) {
+        return false;
     }
-    return "error";
+    session::CacheWriterLock lock(cache_dir);
+    return !lock.try_acquire();
 }
 
-Session::Session(const Parsed& parsed, const CliEnv& env, std::optional<std::size_t> root_operand)
+/// Of the pool. A wrong ULSP_MAX_THREADS stops every command but `doctor`, which has a row
+/// that says so.
+std::size_t threads_for(const Command& command) {
+    try {
+        return core::default_thread_count();
+    } catch (const core::ConfigError&) {
+        if (command.verb != "doctor") {
+            throw;
+        }
+        return core::available_threads(nullptr);
+    }
+}
+
+} // namespace
+
+Session::Session(const Parsed& parsed, const CliEnv& env)
     : parsed_(parsed), env_(env), data_(doc_.object()) {
-    fs::path root = env.cwd;
-    if (root_operand && *root_operand < parsed.positional.size()) {
-        root = parsed.positional[*root_operand];
-    } else if (const auto flag = parsed.value("--root")) {
-        root = *flag;
+    std::optional<fs::path> named;
+    if (const auto given = parsed.value("--root")) {
+        named = *given;
     }
-    if (root.is_relative()) {
-        root = env.cwd / root;
+    const auto& operands = parsed.command->operands;
+    for (std::size_t i = 0; i < operands.size() && i < parsed.positional.size(); ++i) {
+        if (operands[i].workspace) {
+            named = parsed.positional[i];
+        }
     }
+    const fs::path root = named ? env.cwd / *named : env.cwd; // an absolute one replaces cwd
     std::error_code ec;
     if (!fs::is_directory(root, ec)) {
-        throw VerbFailure(Exit::usage, "workspace '" + root.string() + "' is not a directory",
-                          "pass an existing directory");
+        throw UsageError("workspace '" + root.string() + "' is not a directory",
+                         "pass an existing directory", parsed.command);
     }
     root_ = fs::canonical(root);
+    if (!named) {
+        const auto workspace = cache::workspace_root_of(root_);
+        root_ = workspace.root;
+        root_note_ = workspace.note();
+        if (workspace.by == cache::WorkspaceRoot::By::repository &&
+            parsed.command->verb == "init") {
+            root_note_ += "; `ulsp init .` indexes this directory alone";
+        }
+    }
     cache_dir_ = cache::cache_dir_for(root_, env.cache);
-    pool_ = std::make_unique<core::BackgroundPool>(core::default_thread_count());
+    pool_ = std::make_unique<core::BackgroundPool>(threads_for(*parsed.command));
 }
 
 std::string Session::workspace_path(fs::path path) const {
@@ -122,6 +140,7 @@ indexer::IndexOptions Session::options(bool load_cache) {
     o.log = log_.get();
     o.cache_dir = cache_dir_;
     o.cache_env = env_.cache;
+    o.git_env = env_.git;
     o.load_cache = load_cache;
     if (const auto base = parsed_.value("--base")) {
         fs::path dir = *base;
@@ -131,7 +150,19 @@ indexer::IndexOptions Session::options(bool load_cache) {
 }
 
 indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
-    index_ = std::make_unique<indexer::WorkspaceIndex>(root_, options(!rebuild));
+    auto o = options(!rebuild);
+    if (env_.err_is_terminal && !json()) {
+        progress_ = std::make_unique<ProgressLine>(env_.err, env_.clock);
+        o.progress = [line = progress_.get()](std::size_t done, std::size_t known) {
+            line->files(done, known);
+        };
+    }
+    index_ = std::make_unique<indexer::WorkspaceIndex>(root_, std::move(o));
+    if (const auto& refused = index_->load_report().base_refused; !refused.empty()) {
+        throw VerbFailure(Exit::usage, "--base cannot be used: " + refused,
+                          "pass a directory made by `ulsp index snapshot <dir>`, or leave --base "
+                          "out");
+    }
     if (const auto& discarded = index_->load_report().discarded; !discarded.empty()) {
         env_.err << "ulsp: discarded the cached index (" << discarded << "); rebuilding\n";
     }
@@ -142,7 +173,20 @@ void Session::open_checkpoint() {
     std::error_code ec;
     const bool own = fs::exists(cache_dir_ / cache::index_file, ec);
     if (!own && !cache::default_base_dir(root_, env_.cache)) {
-        throw VerbFailure(Exit::unusable, "no index for " + root_.string(),
+        if (being_written(cache_dir_)) {
+            throw VerbFailure(Exit::unusable,
+                              "no index for " + root_.string() +
+                                  " yet: a running ulsp is building it",
+                              "try again in a moment");
+        }
+        // After an upgrade: the index is there, and it is the old version's.
+        const auto others = cache::caches_of_other_versions(cache_dir_);
+        throw VerbFailure(Exit::unusable,
+                          "no index for " + root_.string() +
+                              (others.empty()
+                                   ? std::string()
+                                   : " by this version (each ulsp version keeps its own; " +
+                                         others.back().filename().string() + " is another's)"),
                           "run `ulsp init " + root_.string() + "`");
     }
     index_ = std::make_unique<indexer::WorkspaceIndex>(root_, options(true));
@@ -159,7 +203,7 @@ std::unique_ptr<indexer::WorkspaceIndex> Session::open_baseline(const fs::path& 
     const fs::path at = dir.is_relative() ? env_.cwd / dir : dir;
     std::error_code ec;
     if (!fs::exists(at / cache::index_file, ec)) {
-        throw VerbFailure(Exit::unusable, "no index checkpoint in '" + at.string() + "'",
+        throw VerbFailure(Exit::usage, "no index checkpoint in '" + at.string() + "'",
                           "pass a directory made by `ulsp index snapshot <dir>`");
     }
     auto o = options(true);
@@ -169,7 +213,7 @@ std::unique_ptr<indexer::WorkspaceIndex> Session::open_baseline(const fs::path& 
     o.write_cache = false;
     auto index = std::make_unique<indexer::WorkspaceIndex>(root_, std::move(o));
     if (index->load_report().source == indexer::LoadReport::Source::none) {
-        throw VerbFailure(Exit::unusable,
+        throw VerbFailure(Exit::usage,
                           "the index in '" + at.string() +
                               "' is unusable: " + index->load_report().discarded,
                           "take a new one with `ulsp index snapshot <dir>`");
@@ -182,9 +226,9 @@ void Session::require_fresh(const indexer::IndexSnapshot& snap) {
     const auto pending = snap.status().pending;
     if (pending != 0) {
         throw VerbFailure(Exit::unusable,
-                          std::to_string(pending) +
-                              " files changed on disk since the last sync; this answer would miss "
-                              "them",
+                          core::counted(pending, "file") +
+                              " changed on disk since the last sync; this answer would miss " +
+                              core::plural(pending, "it", "them"),
                           "run `ulsp sync` first");
     }
 }
@@ -213,12 +257,21 @@ indexer::WorkspaceIndex& Session::open_warm() {
     return *index_;
 }
 
+indexer::WorkspaceIndex& Session::open_for_status() {
+    open_checkpoint();
+    index_->reconcile();
+    return *index_;
+}
+
 indexer::WorkspaceIndex& Session::open_for_query() {
     open_checkpoint();
     const auto& load = index_->load_report();
     index_->prefetch_answers(); // decodes while reconcile walks the disk
     index_->reconcile();
     index_->load_answers();
+    if (load.source == indexer::LoadReport::Source::base) {
+        index_->drop_gone(); // files of the other checkout that this one never had
+    }
     if (load.source == indexer::LoadReport::Source::none) {
         throw VerbFailure(Exit::unusable,
                           "the index for " + root_.string() + " is unusable: " + load.discarded,
@@ -230,9 +283,10 @@ indexer::WorkspaceIndex& Session::open_for_query() {
 void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool stats) {
     const auto& status = snap.status();
     pending_ = status.pending;
+    left_out_ = render::left_out_note(status);
     const auto obj = doc_.object();
-    doc_.set(obj, "root", doc_.string(root_.string()));
-    doc_.set(obj, "cache_dir", doc_.string(cache_dir_.string()));
+    doc_.set(obj, "root", doc_.path(root_));
+    doc_.set(obj, "cache_dir", doc_.path(cache_dir_));
     doc_.set(obj, "epoch", doc_.integer(static_cast<std::int64_t>(status.epoch)));
     doc_.set(obj, "reconciled", doc_.boolean(status.reconciled));
     doc_.set(obj, "pending_files", doc_.integer(static_cast<std::int64_t>(pending_)));
@@ -241,38 +295,13 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool
         doc_.push(pending, doc_.string(path));
     }
     doc_.set(obj, "pending", pending);
+    render::set_left_out(doc_, obj, status);
     if (counts) {
         doc_.set(obj, "files", doc_.integer(static_cast<std::int64_t>(snap.files().size())));
         doc_.set(obj, "symbols", doc_.integer(static_cast<std::int64_t>(snap.symbol_count())));
     }
     if (stats) {
-        const auto st = indexer::index_stats(snap, snap.languages());
-        doc_.set(obj, "edges", doc_.integer(to_int(st.edges)));
-        doc_.set(obj, "parse_errors", doc_.integer(to_int(st.parse_errors)));
-        doc_.set(obj, "unparsed", doc_.integer(to_int(st.unparsed)));
-        doc_.set(obj, "failed", doc_.integer(to_int(st.failed)));
-        const auto languages = doc_.object();
-        for (const auto& [id, l] : st.languages) {
-            const auto lang = doc_.object();
-            if (!l.level.empty()) {
-                doc_.set(lang, "level", doc_.string(l.level));
-            }
-            doc_.set(lang, "files", doc_.integer(to_int(l.files)));
-            doc_.set(lang, "symbols", doc_.integer(to_int(l.symbols)));
-            doc_.set(lang, "parse_errors", doc_.integer(to_int(l.parse_errors)));
-            doc_.set(lang, "unparsed", doc_.integer(to_int(l.unparsed)));
-            doc_.set(lang, "failed", doc_.integer(to_int(l.failed)));
-            doc_.set(languages, id, lang);
-        }
-        doc_.set(obj, "languages", languages);
-        const auto failures = doc_.array();
-        for (const auto& f : st.failures) {
-            const auto item = doc_.object();
-            doc_.set(item, "path", doc_.string(f.path));
-            doc_.set(item, "reason", doc_.string(f.reason));
-            doc_.push(failures, item);
-        }
-        doc_.set(obj, "failures", failures);
+        render::set_stats(doc_, obj, indexer::index_stats(snap, snap.languages()));
     }
     if (index_) {
         const auto ms = [](std::chrono::nanoseconds d) {
@@ -290,25 +319,25 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool
 }
 
 Exit Session::emit(const Answer& answer) {
+    if (progress_) {
+        progress_->clear();
+    }
     if (json()) {
-        const auto env = doc_.object();
-        doc_.set(env, "status", doc_.string(status_name(answer.exit)));
-        doc_.set(env, "summary", doc_.string(answer.summary));
-        doc_.set(env, "data", data_);
-        const auto next = doc_.array();
-        for (const auto& n : answer.next) {
-            doc_.push(next, doc_.string(n));
-        }
-        doc_.set(env, "next", next);
-        env_.out << doc_.write(env) << '\n';
+        env_.out << envelope(doc_, answer, data_);
         return answer.exit;
     }
     env_.out << (answer.text.empty() && !answer.raw ? answer.summary + "\n" : answer.text);
+    // Raw output is data (paths for a pipe, an export): a note goes to stderr.
+    std::ostream& notes = answer.raw ? env_.err : env_.out;
     if (pending_ != 0) {
-        // Raw output is data (paths for a pipe, an export): the note goes to stderr.
-        (answer.raw ? env_.err : env_.out)
-            << "note: " << pending_
-            << " files changed on disk since the last sync (run `ulsp sync`)\n";
+        notes << "note: " << core::counted(pending_, "file")
+              << " changed on disk since the last sync (run `ulsp sync`)\n";
+    }
+    if (!left_out_.empty() && !answer.lists_left_out) {
+        notes << "note: " << left_out_ << " (`ulsp status` says why)\n";
+    }
+    if (!root_note_.empty()) { // never on stdout: `sync` prints one promised line there
+        env_.err << "note: " << root_note_ << "\n";
     }
     return answer.exit;
 }

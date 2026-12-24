@@ -92,6 +92,32 @@ TEST_F(QueryRunner, NeovimPredicatesTheBreadthGrammarsShip) {
               (V{"ALPHA_1", "beta"}));
 }
 
+TEST_F(QueryRunner, HasParentLooksOneNodeUp) {
+    using V = std::vector<std::string>;
+    constexpr std::string_view kMixed = "a = b\nf(c)\ng(d=e)\n";
+    EXPECT_EQ(names(R"(((identifier) @name (#has-parent? @name assignment)))", kMixed),
+              (V{"a", "b"}));
+    EXPECT_EQ(names(R"(((identifier) @name (#not-has-parent? @name assignment call)))", kMixed),
+              (V{"c", "d", "e"}));
+    EXPECT_EQ(names(R"(((identifier) @name (#has-parent? @name expression_statement)))", kMixed),
+              V{});
+}
+
+// A field that stands after what a pattern lists: asked of a match, not waited for.
+TEST_F(QueryRunner, HasFieldAsksForAChildInAField) {
+    using V = std::vector<std::string>;
+    constexpr std::string_view kTyped = "a = 1\nb: int = 2\nc: int\n";
+    EXPECT_EQ(
+        names(R"(((assignment left: (identifier) @name) @_a (#has-field? @_a type)))", kTyped),
+        (V{"b", "c"}));
+    EXPECT_EQ(
+        names(R"(((assignment left: (identifier) @name) @_a (#has-field? @_a right)))", kTyped),
+        (V{"a", "b"}));
+    EXPECT_THROW(
+        CompiledQuery(lang().ts_language(), R"(((assignment) @c (#has-field? @c kind)))", "q"),
+        ulsp::core::ConfigError);
+}
+
 TEST_F(QueryRunner, HasAncestorThroughSkipsOneNodeTypeOnly) {
     // The first ancestor not of the first type is of one of the rest: `a()()`
     // and `b()` stand in their statements, `c()` in an assignment, `e()` in an

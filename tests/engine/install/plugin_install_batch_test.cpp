@@ -57,7 +57,7 @@ TEST_F(EngineInstallPlugin, InstallNeedsEveryOtherPinInTheStore) {
     fs::remove_all(env.store);
     const std::string other = other_repo(
         "other", c2,
-        {{"plugin.lua", "return { name = \"other\", version = \"0.1.0\", engine = \">=0.0\",\n"
+        {{"plugin.lua", "return { name = \"other\", version = \"0.1.0\", engine = \">=1.0\",\n"
                         "  languages = { { id = \"other\", extensions = { \".toy\" } } },\n"
                         "  grammar = { official = \"lua\" } }\n"}});
     const std::string error =
@@ -279,6 +279,91 @@ TEST_F(EngineInstallPlugin, ALeaseDirectoryThatIsNotARealDirectoryIsRefused) {
     install_plugin(env, {git, "v1.0.0"});
     EXPECT_FALSE(fs::exists(elsewhere / "target"));
 #endif
+}
+
+/// A plugin of ulsp 0.x: its `engine`, and a key that 1.0 has not.
+test::Files made_for_0x(const std::string& name) {
+    test::Files files = test::plugin_files(name);
+    std::string& lua = files.at(0).second;
+    lua.replace(lua.find(">=1.0"), 5, ">=0.5");
+    lua.insert(lua.rfind('}'), "  scopes = { \"block\" },\n");
+    return files;
+}
+
+std::string refused_line(const std::string& name, const std::string& source) {
+    return "warning: plugin '" + name + "' (" + source + "): key 'engine' asks for >=0.5, ";
+}
+
+// A project with two plugins pinned in 0.x, on a machine new to it: neither pin may keep
+// the other from being stored, moved or updated, or the project never reaches 1.0.
+TEST_F(EngineInstallPlugin, PinsOfAnotherMajorMoveOneAtATime) {
+    const test::Files old_toy = made_for_0x("toy");
+    const test::Files old_zed = made_for_0x("zed");
+    forge.routes[by("v0.1.0")] = test::forge_archive(c1, old_toy);
+    forge.routes[by(c1)] = forge.routes[by("v0.1.0")];
+    const std::string other = other_repo("zed", c2, old_zed);
+    const std::string toy_refused = refused_line("toy", git + "@111111111111");
+    const std::string zed_refused = refused_line("zed", other + "@222222222222");
+    const plugin::LockedPlugin zed{"zed", other, "HEAD", c2, test::content_of(old_zed)};
+    std::ofstream(env.root / "ulsp.lock", std::ios::binary)
+        << plugin::render_lockfile({{pin("v0.1.0", c1, old_toy), zed}});
+
+    const std::string restored = restore_plugins(env);
+    EXPECT_TRUE(
+        restored.starts_with("toy 111111111111 fetched\nzed 222222222222 fetched\n" + toy_refused))
+        << restored;
+    EXPECT_NE(restored.find(zed_refused), std::string::npos) << restored;
+    EXPECT_NE(restored.find("`ulsp plugin install " + other + "@<ref>` moves it"),
+              std::string::npos)
+        << restored;
+    EXPECT_EQ(stored(), 2U);
+    EXPECT_EQ(list_plugins(env), "toy  v0.1.0  111111111111  refused  " + git +
+                                     "\nzed  HEAD  222222222222  refused  " + other + "\n");
+    const std::string same = update_plugins(env, "");
+    EXPECT_NE(same.find("zed is up to date at HEAD"), std::string::npos) << same;
+    EXPECT_NE(same.find(toy_refused), std::string::npos) << same;
+    EXPECT_NE(same.find(zed_refused), std::string::npos) << same;
+
+    // `toy` has a version for this major: only `zed` is still warned about.
+    forge.routes[by("v1.0.0")] =
+        test::forge_archive(std::string(40, '3'), test::plugin_files("toy"));
+    const std::string moved = install_plugin(env, {git, "v1.0.0"});
+    EXPECT_TRUE(moved.starts_with("installed toy 0.1.0 from " + git + " at v1.0.0")) << moved;
+    EXPECT_EQ(moved.find(toy_refused), std::string::npos) << moved;
+    EXPECT_NE(moved.find(zed_refused), std::string::npos) << moved;
+    // What serves the project still refuses, and names the pin, not a directory of the store.
+    const std::string served = error_of<plugin::EngineRefused>(
+        [&] { static_cast<void>(plugin::load_locked_plugins(env.root, env.store, env.options)); });
+    EXPECT_NE(served.find("plugin 'zed' (" + other + "@222222222222): key 'engine' asks for"),
+              std::string::npos)
+        << served;
+    EXPECT_EQ(served.find(env.store.generic_string()), std::string::npos) << served;
+
+    forge.routes[other + "/archive/HEAD.tar.gz"] =
+        test::forge_archive(std::string(40, '4'), test::plugin_files("zed"));
+    EXPECT_EQ(update_plugins(env, ""),
+              "toy is up to date at v1.0.0 (333333333333)\n"
+              "updated zed to 0.1.0 at HEAD (222222222222 -> 444444444444)\n");
+    EXPECT_EQ(plugin::load_locked_plugins(env.root, env.store, env.options).size(), 2U);
+}
+
+// Only a pin that is there already is forgiven: nothing new comes in that would not load.
+TEST_F(EngineInstallPlugin, APluginOfAnotherMajorIsNeverInstalledNorUpdatedTo) {
+    forge.routes[by("v0.1.0")] = test::forge_archive(c2, made_for_0x("toy"));
+    const std::string error =
+        error_of<plugin::EngineRefused>([&] { install_plugin(env, {git, "v0.1.0"}); });
+    EXPECT_NE(error.find(git + "@222222222222/plugin.lua: key 'engine' asks for >=0.5"),
+              std::string::npos)
+        << error;
+    EXPECT_EQ(stored(), 0U);
+    EXPECT_FALSE(fs::exists(env.root / "ulsp.lock"));
+
+    forge.routes[by("main")] = forge.routes[by("v1.0.0")];
+    install_plugin(env, {git, "main"});
+    const std::string before = lock_text();
+    forge.routes[by("main")] = forge.routes[by("v0.1.0")];
+    EXPECT_THROW(update_plugins(env, ""), plugin::EngineRefused);
+    EXPECT_EQ(lock_text(), before);
 }
 
 } // namespace

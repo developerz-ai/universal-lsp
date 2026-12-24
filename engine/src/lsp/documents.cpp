@@ -1,6 +1,8 @@
 #include "lsp/documents.hpp"
 
 #include "analysis/extract/skip_policy.hpp"
+#include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
 #include "engine/crash/activity.hpp"
 #include "engine/index/extract_job.hpp"
@@ -16,7 +18,9 @@ namespace {
 
 namespace fs = std::filesystem;
 using analysis::parse::InteractiveTree;
+using analysis::parse::kMaxFileTime;
 using analysis::parse::Language;
+using analysis::parse::TimeLimit;
 using analysis::parse::TreeHandle;
 
 constexpr std::string_view seam = "lsp::Documents";
@@ -40,8 +44,12 @@ std::optional<InteractiveTree> parse_open(const Language* language, std::string_
         return std::nullopt; // too large, minified or binary: text only, like the indexer
     }
     const crash::Doing doing(&crash::Activity::language, language->id());
+    TimeLimit limit(kMaxFileTime);
     auto tree = InteractiveTree::open(language->ts_language(), std::string(text), {});
     if (!tree) {
+        if (limit.over()) {
+            return std::nullopt; // text only, as the indexer has it
+        }
         raise(tree.error()); // nothing stops a notification's parse: a bug if reached
     }
     return std::move(tree).value();
@@ -72,7 +80,8 @@ void raise(const core::Error& error) {
 }
 
 DocView::DocView(std::string uri, std::optional<fs::path> path, const Language* language,
-                 std::int64_t version, std::string text, TreeHandle tree, Languages registry)
+                 std::optional<std::int64_t> version, std::string text, TreeHandle tree,
+                 Languages registry)
     : uri_(std::move(uri)), path_(std::move(path)), language_(language), version_(version),
       text_(std::move(text)), tree_(std::move(tree)), registry_(std::move(registry)),
       locator_(text_) {
@@ -97,9 +106,15 @@ const analysis::extract::FileFacts& DocView::facts(const std::stop_token& stop) 
         analysis::extract::ExtractContext context;
         context.registry = registry_.get();
         context.stop = stop;
+        TimeLimit limit(kMaxFileTime);
         auto extracted =
             analysis::extract::extract_from_tree(*language_, mine.get(), text_, context);
         if (!extracted) {
+            if (!stop.stop_requested() && limit.over()) {
+                facts_.language = std::string(language_->id());
+                facts_.unparsed = true; // for good: the next request need not wait too
+                return;
+            }
             raise(extracted.error()); // the once-flag stays unset: the next caller retries
         }
         facts_ = std::move(extracted).value();
@@ -107,27 +122,44 @@ const analysis::extract::FileFacts& DocView::facts(const std::stop_token& stop) 
     return facts_;
 }
 
-const analysis::parse::LocalsIndex* DocView::locals(const std::stop_token& stop) const {
-    locals_once_.call([&] {
-        if (!tree_) {
+const analysis::parse::LocalNames* DocView::names(const std::stop_token& stop) const {
+    names_once_.call([&] {
+        names_query_ = tree_ ? language_->names_query() : nullptr;
+        if (names_query_ == nullptr) {
             return;
         }
-        const auto queries = language_->queries();
-        if (const auto* query = queries.scope_query()) {
-            const auto mine = tree();
-            analysis::parse::RunResult result;
-            auto locals = analysis::parse::LocalsIndex::build(
-                *query, ts_tree_root_node(mine.get()), text_,
-                {.match_limit = language_->rules().match_limit, .stop = stop}, result);
-            if (result.cancelled) {
-                throw core::Cancelled("lsp::DocView::locals", "local scopes", "request again");
+        const TreeHandle mine = tree();
+        analysis::parse::RunResult result;
+        TimeLimit limit(kMaxFileTime);
+        auto names = analysis::parse::LocalNames::build(
+            *names_query_, ts_tree_root_node(mine.get()), text_,
+            // tree-sitter's maximum: it runs once a version, and may not miss a use.
+            {.match_limit = 0xFFFF, .stop = stop, .locals = nullptr}, result);
+        if (result.cancelled) {
+            if (!stop.stop_requested() && limit.over()) {
+                return; // for good: the next request need not wait too
             }
-            if (!result.exceeded_match_limit) {
-                locals_ = std::move(locals);
-            }
+            throw core::Cancelled("lsp::DocView::names", "local names", "request again");
+        }
+        if (!result.exceeded_match_limit) {
+            names_ = std::move(names);
         }
     });
-    return locals_ ? &*locals_ : nullptr;
+    return names_ ? &*names_ : nullptr;
+}
+
+ViewPtr edited(const DocView& view, std::string text, const std::stop_token& stop) {
+    auto tree = analysis::parse::parse({.language = view.language()->ts_language(),
+                                        .bytes = text,
+                                        .old_tree = nullptr,
+                                        .included_ranges = {}},
+                                       stop);
+    if (!tree) {
+        raise(tree.error());
+    }
+    return std::make_shared<const DocView>(view.uri(), view.path(), view.language(),
+                                           view.client_version(), std::move(text),
+                                           std::move(tree).value(), view.languages());
 }
 
 std::string Documents::override_of(const std::optional<fs::path>& path) const {
@@ -323,9 +355,9 @@ ViewPtr Documents::view(std::string_view uri) const {
     Languages registry = languages_(canonical);
     const Language* language = detect(*registry, canonical, override_of(canonical), {}, text);
     std::optional<InteractiveTree> tree = parse_open(language, text);
-    return std::make_shared<const DocView>(std::string(uri), canonical, tree ? language : nullptr,
-                                           0, text, tree ? tree->copy_tree() : TreeHandle{},
-                                           std::move(registry));
+    return std::make_shared<const DocView>(
+        std::string(uri), canonical, tree ? language : nullptr, std::nullopt, text,
+        tree ? tree->copy_tree() : TreeHandle{}, std::move(registry));
 }
 
 } // namespace ulsp::lsp::detail

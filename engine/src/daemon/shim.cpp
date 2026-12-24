@@ -8,7 +8,7 @@
 #include <array>
 #include <chrono>
 #include <csignal>
-#include <iostream>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -80,38 +80,56 @@ int run_shim(rpc::Protocol protocol, const fs::path& cwd) {
     cache::ensure_private_dir(paths.dir);
     const auto stream = open_session(
         paths, protocol == rpc::Protocol::lsp ? ClientKind::lsp : ClientKind::mcp, cwd);
-    return forward_stdio(stream.get());
+    const auto code = forward_stdio(stream.get());
+    if (!code) {
+        throw core::IoError("daemon shim", "the daemon left in the middle of the session",
+                            "restart the client: it starts another daemon; `ulsp report` "
+                            "says why this one went");
+    }
+    return *code;
 }
 
-int run_control(std::string_view command, std::ostream& out,
-                std::optional<std::chrono::milliseconds> patience) {
+std::optional<ControlReply> ask_control(std::string_view command,
+                                        std::optional<std::chrono::milliseconds> patience) {
+    const auto lost = [](const std::string& problem) {
+        return core::IoError("daemon control", problem,
+                             "try again; if it stays so, `ulsp daemon stop` or kill it");
+    };
     const DaemonPaths paths = daemon_paths_from_environment();
+    std::error_code ec;
+    if (!fs::exists(fs::symlink_status(paths.dir, ec))) {
+        return std::nullopt;
+    }
+    // As run_shim(): in a shared /tmp, whoever made this directory is who would answer.
+    cache::ensure_private_dir(paths.dir);
     const auto stream = connect_local(paths.socket);
     if (!stream) {
-        out << "daemon: not running (" << paths.socket.string() << ")\n";
-        return 1;
+        return std::nullopt;
     }
     if (patience) {
         limit_waits(stream->get(), *patience);
     }
-    std::error_code ec;
     const fs::path cwd = fs::current_path(ec);
     if (!write_all(stream->get(), encode(Hello{std::string(version_string()), ClientKind::control,
                                                ec ? fs::path("/") : cwd}) +
                                       std::string(command) + "\n")) {
-        out << "daemon: the connection failed\n";
-        return 1;
+        return std::nullopt; // it went away: a dying process holds its socket a moment longer
     }
-    const auto reply = read_line(stream->get(), max_handshake_line);
-    if (!reply || !parse_reply(*reply)) {
-        out << "daemon: no handshake reply\n";
-        return 1;
+    const auto line = read_line(stream->get(), max_handshake_line);
+    if (!line && !patience) {
+        return std::nullopt; // closed unanswered, as above: with no limit, no read gives up
     }
+    const auto reply =
+        line ? parse_reply(*line) : core::Result<Reply>(core::fail(lost("no handshake reply")));
+    if (!reply) {
+        throw lost("no handshake reply");
+    }
+    ControlReply out{{}, reply.value().version};
     std::array<char, 4096> buffer{};
     while (const auto got = read_some(stream->get(), buffer)) {
-        out.write(buffer.data(), static_cast<std::streamsize>(got));
+        out.text.append(buffer.data(), got);
     }
-    return 0;
+    return out;
 }
 
 } // namespace ulsp::daemon

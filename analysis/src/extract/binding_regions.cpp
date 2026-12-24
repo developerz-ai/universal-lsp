@@ -139,6 +139,9 @@ Declared pattern_regions(TSNode instance, Span block) {
 // empty when there is none, or when `name` is only assigned there: in
 // `let app; before(() => { app = new App() })` the outer `app` has the type.
 Declared declared_in(TSNode outer, TSNode name) {
+    if (ts_node_start_byte(name) == ts_node_end_byte(name)) {
+        return {}; // left out in the text; the walk down to it would call itself per level
+    }
     Span region;
     Span closure;
     TSNode tried{}; // the body of Java's `try (Repo r = open()) { }`

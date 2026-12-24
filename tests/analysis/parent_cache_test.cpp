@@ -44,6 +44,13 @@ void expect_parents(const std::vector<TSNode>& nodes) {
     }
 }
 
+void expect_parents_without_a_cache(const std::vector<TSNode>& nodes) {
+    for (const TSNode node : nodes) {
+        ASSERT_TRUE(ts_node_eq(parse::parent_of(node), ts_node_parent(node)))
+            << ts_node_type(node) << " at " << ts_node_start_byte(node);
+    }
+}
+
 void expect_same_parents(const parse::Language& language, std::string_view text,
                          std::uint32_t seed) {
     const auto tree = parse::parse({.language = language.ts_language(),
@@ -53,6 +60,7 @@ void expect_same_parents(const parse::Language& language, std::string_view text,
                                    {})
                           .value();
     auto nodes = every_node(ts_tree_root_node(tree.get()));
+    expect_parents_without_a_cache(nodes);
     expect_parents(nodes); // document order: what finalize() does
     std::ranges::reverse(nodes);
     expect_parents(nodes);

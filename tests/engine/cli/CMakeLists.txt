@@ -5,6 +5,13 @@ set_tests_properties(engine_cli_smoke.version PROPERTIES
     PASS_REGULAR_EXPRESSION "^${PROJECT_VERSION}\n$"
     LABELS "unit")
 
+# An argument outside every Windows code page: cmake/Utf8.manifest in the binary or not.
+# Without it the process is handed a `?`.
+add_test(NAME engine_cli_smoke.utf8 COMMAND ulsp status --root "${CMAKE_CURRENT_BINARY_DIR}/中")
+set_tests_properties(engine_cli_smoke.utf8 PROPERTIES
+    PASS_REGULAR_EXPRESSION "workspace '[^?]*' is not a directory"
+    LABELS "unit")
+
 # `ulsp serve` end to end: a C++ driver spawns the built binary — nothing
 # else — so the test runs without a toolchain (`bin/qa sandbox`).
 if(NOT WIN32)
@@ -13,14 +20,71 @@ if(NOT WIN32)
         LINK    ulsp::index)
     target_compile_definitions(engine_cli_smoke PRIVATE ULSP_BINARY="$<TARGET_FILE:ulsp>")
     add_dependencies(engine_cli_smoke ulsp)
+
+    # Every `ulsp ...` command the README and the docs show is one the binary takes.
+    ulsp_add_test(engine_doc_commands_test
+        SOURCES doc_commands_test.cpp
+        LINK    ulsp::index)
+    target_compile_definitions(engine_doc_commands_test PRIVATE
+        ULSP_BINARY="$<TARGET_FILE:ulsp>"
+        ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")
+    add_dependencies(engine_doc_commands_test ulsp)
 endif()
 
 # The batch verbs in-process (plan 101 slice 14): goldens, envelopes, exit codes.
 ulsp_add_test(engine_cli_verbs_test
-    SOURCES cli_verbs_test.cpp
+    SOURCES cli_verbs_test.cpp cli_affected_test.cpp progress_line_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_cli_verbs_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_cli_verbs_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+ulsp_add_test(engine_cli_path_test
+    SOURCES cli_path_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_path_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# Exit codes by whose mistake it is, what a wrong value gets, a stdout that takes nothing.
+ulsp_add_test(engine_cli_exit_test
+    SOURCES cli_exit_test.cpp
+    LINK    ulsp::index)
+target_include_directories(engine_cli_exit_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_compile_definitions(engine_cli_exit_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# Which repository a command is about when nobody names one.
+ulsp_add_test(engine_cli_root_test
+    SOURCES cli_root_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_root_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# `ulsp doctor`, against a daemon and clients the test makes up.
+ulsp_add_test(engine_cli_doctor_test
+    SOURCES cli_doctor_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_doctor_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# What the index leaves out by itself, in every command that could mislead without it.
+ulsp_add_test(engine_cli_left_out_test
+    SOURCES cli_left_out_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_left_out_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# Where a checkout without an index of its own starts, bare repositories included.
+ulsp_add_test(engine_cli_worktree_test
+    SOURCES cli_worktree_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_worktree_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
@@ -38,11 +102,10 @@ ulsp_add_test(engine_cli_report_test
     LINK    ulsp::index)
 target_include_directories(engine_cli_report_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
-# The argument parser is engine-private (engine/src/cli/); its test reaches in.
-ulsp_add_test(engine_cli_args_test
-    SOURCES args_test.cpp
-    LINK    ulsp::index)
-target_include_directories(engine_cli_args_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+# The command table and its parser, help and completions.
+ulsp_add_test(engine_cli_command_test
+    SOURCES command_test.cpp
+    LINK    ulsp::engine)
 
 # `ulsp hook pre-tool-use` (plan 101 slice 21): the pure pattern/hint half
 # reaches into engine/src/cli/; the verb runs in-process like the others.

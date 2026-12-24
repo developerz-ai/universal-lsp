@@ -8,7 +8,8 @@
 //   bun run bench/evals/run.ts [--tasks <file.json>]... [--repo <dir>] [--read-files 5]
 //       [--hook-runs 5] [--codegraph] [--json]
 //
-// Default task set: bench/evals/tasks/self.json (this repo). A task set for another
+// Default task set: bench/evals/tasks/self.json (this repo). A set over a pinned corpus
+// repo names it `name@commit` (`bin/qa corpus fetch <name>` first); one for another
 // checkout names it in `repo` (relative to the main checkout's parent) or takes --repo;
 // sets that quote private code stay out of this tree. ULSP_BIN picks the binary
 // (default build/dev/ulsp; numbers in the docs come from a release build).
@@ -25,6 +26,7 @@ import {
 import { join, resolve } from 'node:path';
 
 import { has } from '../../scripts/lib/cmd.ts';
+import { resolveTarget } from '../../scripts/qa/corpus.ts';
 import {
   type ArmResult,
   answerKeyPaths,
@@ -234,6 +236,18 @@ async function oneCall(
   };
 }
 
+/** `self`, a pinned corpus repo (`chi@0a20a0e3400e`), or a path beside the main checkout. */
+async function repoOf(spec: string): Promise<string> {
+  if (spec === 'self') return REPO_ROOT;
+  const [name, commit] = spec.split('@');
+  if (!name || !commit) return resolve(await mainCheckoutRoot(), '..', spec);
+  const target = await resolveTarget(name);
+  if (!target.revision?.startsWith(commit)) {
+    throw new QaError(`${spec}: the corpus pins ${name} at ${target.revision}; repin the task set`);
+  }
+  return target.root;
+}
+
 async function main(argv: string[]): Promise<number> {
   const p = parseArgs(
     argv,
@@ -253,9 +267,7 @@ async function main(argv: string[]): Promise<number> {
     const set = JSON.parse(readFileSync(file, 'utf8')) as TaskSet;
     const errors = validateTaskSet(set);
     if (errors.length) throw new QaError(`${file}:\n  ${errors.join('\n  ')}`);
-    const repo =
-      p.values['--repo'] ??
-      (set.repo === 'self' ? REPO_ROOT : resolve(await mainCheckoutRoot(), '..', set.repo));
+    const repo = p.values['--repo'] ?? (await repoOf(set.repo));
     runs.push(await runSet(set, repo, opts, taskFiles));
   }
   const results = runs.flatMap((r) => r.results);

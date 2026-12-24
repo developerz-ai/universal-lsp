@@ -3,7 +3,10 @@
 // `initialize` negotiates `positionEncoding` (utf-8, then utf-32, else the
 // mandatory utf-16), captures the workspace folders, and advertises
 // capabilities built from the per-language tier table — a language claims
-// only what its tier answers (spec §6.1). `shutdown` / `exit` follow LSP 3.17:
+// only what its tier answers (spec §6.1). It is answered before the folders are
+// open: opening one reads the disk, so a worker does, and what the client sends
+// next waits for it in order (rpc::Dispatcher::run_ahead). In the daemon one I/O
+// thread serves every session. `shutdown` / `exit` follow LSP 3.17:
 // the exit code is 0 only after a shutdown. `didOpen` / `didChange`
 // (incremental) / `didSave` / `didClose` maintain the open-document text
 // store, one lane per document URI so a document's edits apply in order.
@@ -76,11 +79,12 @@ public:
     virtual void register_methods(LspServer& server, rpc::Dispatcher& dispatcher) = 0;
     /// Adds its providers to the `initialize` capabilities (I/O thread).
     virtual void advertise(rpc::MutDoc& out, rpc::MutVal capabilities) const = 0;
-    /// The folders and client capabilities `initialize` named (I/O thread,
-    /// before any document hook; `capabilities` is borrowed for the call).
-    virtual void initialized(std::span<const WorkspaceFolder> folders,
-                             const rpc::JsonValue& capabilities) = 0;
-    /// `workspace/didChangeWorkspaceFolders`.
+    /// The client capabilities `initialize` named (I/O thread: no disk; before
+    /// any other hook; borrowed for the call).
+    virtual void initialized(const rpc::JsonValue& capabilities) = 0;
+    /// The folders `initialize` named, then each `workspace/didChangeWorkspaceFolders`:
+    /// on a worker, one at a time and in order, done before any message sent
+    /// after it is handled.
     virtual void folders_changed(std::span<const WorkspaceFolder> added,
                                  std::span<const WorkspaceFolder> removed) = 0;
     virtual void opened(std::string_view uri, std::string_view language_id, std::int64_t version,
@@ -128,6 +132,9 @@ private:
     void did_close(const rpc::JsonValue& params);
     void did_change_folders(const rpc::JsonValue& params);
     void did_change_watched(const rpc::JsonValue& params);
+    /// Has the backend open and drop folders ahead of what the client sends next.
+    void change_folders(std::string_view method, std::vector<WorkspaceFolder> added,
+                        std::vector<WorkspaceFolder> removed);
 
     rpc::Dispatcher& dispatcher_;
     std::vector<LanguageTier> tiers_;

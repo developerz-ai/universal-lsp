@@ -1,0 +1,53 @@
+# 0029 — The parser reads spaces for the macros in front of a C or C++ declaration
+
+**Status:** Accepted
+**Date:** 2026-12-22
+
+## Context
+
+- tree-sitter runs no preprocessor. `API void f();` reads as a declaration of type
+  `API` with an error in it; `API X(int n) : a_(n), b_{n} {}` takes the class around it
+  apart, and its initializers come out as fields, functions and globals.
+- Since variables, fields and macros are definitions in C and C++, a torn declaration
+  is wrong answers, not only missing ones.
+- Real code does this everywhere: `FMT_CONSTEXPR`, `LUA_API`, `REDISMODULE_API`.
+
+## Decision
+
+- `parse::parse()`, the one place a text becomes a tree, gives the C and C++ grammars a
+  copy with those words as spaces (`parse/prefix_macros.cpp`). Every byte keeps its
+  offset, so ranges, positions and edits are the file's own.
+- Which words they are is told from the file's text alone: a name in capitals where a
+  declaration is complete without it. What may be a type stays (`DWORD f(int)`), and a
+  statement or a value does.
+- A text that has or had one is parsed in full, never from the last tree: an edit can
+  make a word far from it a macro, or no longer one.
+- What the tree does not show is added back: a definition starts at the macro in front
+  of it, and the macro is a use, looked up like any other.
+
+Parse errors, before and after, by the scratch harness of this change:
+
+| tree                      | files | before | after | files with more |
+| ------------------------- | ----: | -----: | ----: | --------------: |
+| fmt 11 (C++)              |    66 |    943 |   343 |               0 |
+| Lua 5.4.7 (C)             |    68 |    666 |   287 |               0 |
+| Redis 7.2.5 (C, jemalloc) |   692 |  3 255 | 1 964 |               0 |
+
+## Consequences
+
+- Highlighting, folding and structural search see the same tree as extraction: a blanked
+  macro has no highlight, and a structural pattern cannot match one.
+- A signature no longer shows the macro; the definition's source does.
+- An edit to such a file costs a whole parse, as one to a file with a syntax error does.
+- A macro in lower case, one with arguments (`DEPRECATED("x") void f();`) or one after a
+  declarator is read as before.
+
+## Alternatives rejected
+
+- **The macros a workspace defines.** The tree of a file would depend on other files:
+  facts are cached by one file's content alone.
+- **A list in the plugin or the configuration.** Every project has its own names.
+- **Mending the tree after the parse.** Each shape of wreckage is another special case,
+  and highlighting would still read the broken tree.
+- **Expanding macros.** A preprocessor needs the build's flags and system headers, and
+  one file then has many texts.

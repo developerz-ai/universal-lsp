@@ -1,4 +1,4 @@
--- The official Astro plugin. Level: T1+tags. Reference: plugins/lua/plugin.lua,
+-- The official Astro plugin. Tier: syntax. Reference: plugins/lua/plugin.lua,
 -- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
 --
 -- A page's definitions, references and imports come from its frontmatter and
@@ -8,7 +8,7 @@
 return {
   name = "astro",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Astro pages and components",
 
   languages = {
@@ -25,5 +25,5 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { unseen_names = "es_module" },
+  receivers = { constructors = { "constructor" }, unseen_names = "es_module" },
 }

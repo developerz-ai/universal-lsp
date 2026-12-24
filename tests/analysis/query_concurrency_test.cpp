@@ -1,6 +1,6 @@
 // Queries compile on whichever worker first needs them, so two languages' (or
 // two documents') queries compile at once. Their regex predicates must not
-// race: the nightly TSan lane fails on any data race, benign or not.
+// race: the TSan step of `bin/check --deep` fails on any data race, benign or not.
 #include "analysis/parse/query_runner.hpp"
 #include "support.hpp"
 

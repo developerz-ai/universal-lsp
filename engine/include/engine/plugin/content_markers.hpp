@@ -18,7 +18,8 @@ class ContentMarkers {
 public:
     /// What is wrong with `marker`, to follow its quoted text; empty when
     /// nothing is. A marker is two or more tokens with one space between them,
-    /// the first a word: `class * {`, `std :: *`. `*` is any one word.
+    /// the first a word: `class * {`, `std :: *`. `*` is any one word, `...` any
+    /// tokens of one statement (none, or up to a `;`, `{` or `}`).
     static std::string_view problem(std::string_view marker);
 
     /// Throws ConfigError for a marker with a `problem`.

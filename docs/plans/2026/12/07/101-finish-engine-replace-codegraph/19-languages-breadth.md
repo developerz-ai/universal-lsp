@@ -48,7 +48,7 @@ languages. They answer "who uses table `orders`" or "which client hits
 ## Tests
 
 - One golden fixture per language (outline + tags + highlights spot-check).
-- The nightly corpus has one pinned real file set per group.
+- The corpus has one pinned real file set per group.
 - A grammar registry test (06) covers every row.
 
 ## Done when

@@ -15,9 +15,9 @@ def module Shop.Accounts @1:1-1:75 name@1:13-1:26 sig="port module Shop.Accounts
 def type Account @8:1-11:6 name@8:12-8:19 sig="type alias Account ="
   def field Account.id @9:7-9:15 name@9:7-9:9 sig="id : Int"
   def field Account.name @10:7-10:20 name@10:7-10:11 sig="name : String"
-def type Msg @14:1-16:20 name@14:6-14:9 sig="type Msg"
-  def constant Msg.Greet @15:7-15:12 name@15:7-15:12 sig="Greet"
-  def constant Msg.Rename @16:7-16:20 name@16:7-16:13 sig="Rename String"
+def enum Msg @14:1-16:20 name@14:6-14:9 sig="type Msg"
+  def enum_member Msg.Greet @15:7-15:12 name@15:7-15:12 sig="Greet"
+  def enum_member Msg.Rename @16:7-16:20 name@16:7-16:13 sig="Rename String"
 def function saveAccount @19:1-19:37 name@19:6-19:17 sig="port saveAccount : String -> Cmd msg"
 def function greet @23:1-24:41 name@23:1-23:6 sig="greet account ="
 def function displayName @28:1-29:26 name@28:1-28:12 sig="displayName account ="
@@ -70,4 +70,4 @@ Accounts.elm -references[resolved]-> Accounts.elm:Account
 Accounts.elm -references[resolved]-> Accounts.elm:Msg
 Accounts.elm:greet -calls[resolved]-> Accounts.elm:displayName
 Accounts.elm:view -calls[resolved]-> Accounts.elm:greet
-Accounts.elm:view -reads[name_unique]-> Accounts.elm:Msg.Greet
+Accounts.elm:view -reads[resolved]-> Accounts.elm:Msg.Greet

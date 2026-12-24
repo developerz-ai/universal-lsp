@@ -1,0 +1,150 @@
+// A name, or a handle, that more than one symbol has. A question about one symbol is
+// answered for none of them: it lists them with their handles, for an answer about the
+// best ranked one reads as the answer about the one that was meant. `impact` is about a
+// set and starts from every one.
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using ulsp::test::slurp;
+using ulsp::test::spit;
+using ulsp::test::ToolCall;
+
+bool has(const ToolCall& answer, std::string_view text) {
+    return answer.text.find(text) != std::string::npos;
+}
+
+/// The handle on the first line of `text` that has `place`.
+std::string handle_of(const std::string& text, std::string_view place) {
+    const auto at = text.find('#', text.find(place));
+    return at == std::string::npos
+               ? std::string()
+               : text.substr(at, text.find_first_not_of("0123456789abcdef", at + 1) - at);
+}
+
+class EngineMcpNaming : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/pools.py", "class Store:\n    def drain(self):\n        return 1\n\n\n"
+                                      "class Queue:\n    def drain(self):\n        return 2\n\n\n"
+                                      "def one():\n    return Store().drain()\n\n\n"
+                                      "def two():\n    return Queue().drain()\n");
+        // Two whose hashes begin with the same six digits, #808dea, found by trying names.
+        spit(repo() / "m.py", "def f3505():\n    return 1\n\n\ndef f3927():\n    return 2\n\n\n"
+                              "def calls_one():\n    return f3505()\n\n\n"
+                              "def calls_other():\n    return f3927()\n");
+        start();
+    }
+};
+
+TEST_F(EngineMcpNaming, AQuestionAboutOneSymbolIsAnsweredForNoneOfSeveral) {
+    const std::string store = handle_of(call("search", R"({"query":"Store.drain"})").text, ":2");
+    ASSERT_GE(store.size(), 7U);
+    for (const auto& [tool, before, after] :
+         std::vector<std::tuple<std::string, std::string, std::string>>{
+             {"symbol", R"({"handle":)", "}"},
+             {"relations", R"({"handle":)", "}"},
+             {"path", R"({"to":"one","from":)", "}"},
+             {"path", R"({"from":"one","to":)", "}"},
+             {"rename", R"({"new_name":"empty","handle":)", "}"},
+             {"edit_symbol", R"({"op":"delete","handle":)", "}"},
+         }) {
+        SCOPED_TRACE(tool + before);
+        const auto several = call(tool, before + "\"drain\"" + after);
+        EXPECT_FALSE(several.is_error) << several.text;
+        EXPECT_TRUE(has(several, "status: refused\nsummary: \"drain\" names 2 symbols"))
+            << several.text;
+        EXPECT_TRUE(has(several, "- method Store.drain (pkg/pools.py:2) #")) << several.text;
+        EXPECT_TRUE(has(several, "- method Queue.drain (pkg/pools.py:7) #")) << several.text;
+        const auto next = several.next();
+        ASSERT_EQ(next.size(), 2U) << several.text;
+        for (const auto& one : next) {
+            EXPECT_EQ(one.tool, tool);
+            const auto followed = call(one.tool, one.arguments);
+            EXPECT_FALSE(has(followed, "names 2 symbols")) << followed.text;
+        }
+        const auto one = call(tool, before + '"' + store + '"' + after);
+        EXPECT_FALSE(has(one, "names 2 symbols")) << one.text;
+    }
+}
+
+TEST_F(EngineMcpNaming, NothingIsWrittenForANameTwoSymbolsHave) {
+    const std::string pools = slurp(repo() / "pkg/pools.py");
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"rename", R"({"handle":"drain","new_name":"empty","apply":true})"},
+             {"edit_symbol", R"({"handle":"drain","op":"delete","apply":true})"}}) {
+        const auto refused = call(tool, arguments);
+        EXPECT_TRUE(has(refused, "status: refused")) << refused.text;
+        for (const auto& next : refused.next()) {
+            EXPECT_EQ(next.arguments.find("apply"), std::string::npos) << next.arguments;
+            static_cast<void>(call(next.tool, next.arguments));
+        }
+    }
+    EXPECT_EQ(slurp(repo() / "pkg/pools.py"), pools);
+}
+
+TEST_F(EngineMcpNaming, ImpactStartsFromEverySymbolOfTheNameAndSaysSo) {
+    const auto both = call("impact", R"({"handles":["drain"]})");
+    EXPECT_TRUE(has(both, "\"drain\" names 2 symbols: every one is taken as changed")) << both.text;
+    EXPECT_TRUE(has(both, "changed (2):")) << both.text;
+    EXPECT_TRUE(has(both, "function one (pkg/pools.py:11)")) << both.text;
+    EXPECT_TRUE(has(both, "function two (pkg/pools.py:15)")) << both.text;
+    const auto one = call("impact", R"({"handles":["Queue.drain"]})");
+    EXPECT_FALSE(has(one, "taken as changed")) << one.text;
+    EXPECT_FALSE(has(one, "function one (pkg/pools.py:11)")) << one.text;
+}
+
+// "No path" was said of the first overload, while another one had it.
+TEST_F(EngineMcpNaming, APathMayStartAndEndAtAnyOverload) {
+    write_file("native/put.cpp", "int sink(int a) {\n    return a;\n}\n\n"
+                                 "int put(int a) {\n    return a;\n}\n\n"
+                                 "int put(int a, int b) {\n    return sink(a + b);\n}\n\n"
+                                 "int put(int a, int b, int c) {\n    return a;\n}\n\n"
+                                 "int caller() {\n    return put(1, 2);\n}\n");
+    const auto from = call("path", R"({"from":"put","to":"sink","allow_heuristic":true})");
+    EXPECT_TRUE(has(from, "summary: 1 hops from put to sink")) << from.text;
+    EXPECT_TRUE(has(from, "function put (native/put.cpp:9)")) << from.text;
+    const auto to = call("path", R"({"from":"caller","to":"put","allow_heuristic":true})");
+    EXPECT_TRUE(has(to, "summary: 1 hops from caller to put")) << to.text;
+}
+
+TEST_F(EngineMcpNaming, AHandleOnALineIsOfThatSymbolAndOfNoOther) {
+    const auto found = call("search", R"({"query":"f3505"})");
+    const std::string first = handle_of(found.text, "f3505 m.py:1");
+    const std::string second =
+        handle_of(call("search", R"({"query":"f3927"})").text, "f3927 m.py:5");
+    ASSERT_NE(first, second);
+    for (const auto& handle : {first, second}) {
+        EXPECT_GT(handle.size(), 7U) << handle;
+        EXPECT_TRUE(handle.starts_with("#808dea")) << handle;
+    }
+    const auto callers = call("relations", R"({"handle":")" + second + R"("})");
+    EXPECT_TRUE(has(callers, "subject: function f3927 (m.py:5) " + second)) << callers.text;
+    EXPECT_TRUE(has(callers, "calls_other")) << callers.text;
+    EXPECT_FALSE(has(callers, "calls_one")) << callers.text;
+
+    // Six digits, from before the other one was written: it says it names both now.
+    const auto old = call("relations", R"({"handle":"#808dea"})");
+    EXPECT_TRUE(has(old, "status: refused\nsummary: \"#808dea\" names 2 symbols")) << old.text;
+    EXPECT_TRUE(has(old, first + "\n")) << old.text;
+    EXPECT_TRUE(has(old, second + "\n")) << old.text;
+
+    // An edit by the longer one lands in its symbol.
+    const auto edited =
+        call("edit_symbol", R"({"handle":")" + second +
+                                R"(","op":"replace_body","text":"def f3927():\n    return 3",)" +
+                                R"("apply":true})");
+    EXPECT_TRUE(has(edited, "status: applied")) << edited.text;
+    const auto text = slurp(repo() / "m.py");
+    EXPECT_NE(text.find("def f3505():\n    return 1\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("def f3927():\n    return 3\n"), std::string::npos) << text;
+}
+
+} // namespace

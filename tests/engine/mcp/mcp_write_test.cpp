@@ -1,7 +1,8 @@
 // The write tools: preview writes nothing and shows exactly the diff an apply
-// writes; an edit adding parse errors is refused with the file untouched;
-// rename refuses on unproven references; a file that drifted since indexing
-// is refused. Plus the pure edit layer (apply, unified diff, error count).
+// writes; an edit adding parse errors is refused with the file untouched; a file
+// that drifted since indexing is refused. What rename and a delete do about uses
+// that are not proven: mcp_write_guard_test.cpp. Plus the pure edit layer (apply,
+// unified diff, error count).
 #include "engine/edit/text_edit.hpp"
 #include "mcp/tools/write_plan.hpp"
 #include "mcp_fixture.hpp"
@@ -147,19 +148,6 @@ TEST_F(EngineMcpWrite, AWriteThatCannotStageItsLastFileWritesNone) {
     EXPECT_EQ(slurp(repo() / "pkg/service.py"), request.files[0].before);
 }
 #endif
-
-TEST_F(EngineMcpWrite, RenameRefusesOnCandidates) {
-    const std::string before = slurp(repo() / "pkg/service.py");
-    const auto r = call("rename", R"({"handle":"Store.get","new_name":"fetch","apply":true})");
-    EXPECT_NE(r.text.find("status: refused"), std::string::npos) << r.text;
-    EXPECT_NE(r.text.find("pkg/service.py:6"), std::string::npos) << r.text;
-    EXPECT_NE(r.text.find("include_candidates"), std::string::npos) << r.text;
-    EXPECT_EQ(slurp(repo() / "pkg/service.py"), before);
-    const auto forced =
-        call("rename", R"({"handle":"Store.get","new_name":"fetch","include_candidates":true})");
-    EXPECT_NE(forced.text.find("status: preview"), std::string::npos) << forced.text;
-    EXPECT_NE(forced.text.find("+    return store.fetch(\"k\")"), std::string::npos) << forced.text;
-}
 
 /// Its files are there before the index is built.
 class EngineMcpCppWrite : public ulsp::test::McpFixture {};

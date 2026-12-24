@@ -59,6 +59,10 @@ core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& pat
     return std::optional<PathInfo>(info);
 }
 
+core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel) {
+    return stat_path(root.path / core::path_from_utf8(rel));
+}
+
 struct DirReader::State {
     HANDLE find = INVALID_HANDLE_VALUE;
     WIN32_FIND_DATAW data{};
@@ -109,7 +113,12 @@ core::Result<std::optional<std::string>> DirReader::read_gitignore() {
     if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
         return std::optional<std::string>();
     }
-    return read_text_if_exists(file);
+    try {
+        return read_config_if_exists(file);
+    } catch (const core::IoError& error) {
+        // Too large, or not ours to read: a problem of this file, and no end of the walk.
+        return core::fail(error);
+    }
 }
 
 core::Result<std::optional<DirEntry>> DirReader::next() {

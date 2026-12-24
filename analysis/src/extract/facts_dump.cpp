@@ -126,8 +126,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (f.refs.guarded[i] != 0) {
             out += " guarded";
         }
-        if (f.refs.singleton[i] != 0) {
-            out += " singleton";
+        if (const auto mixin = f.refs.mixed(static_cast<std::uint32_t>(i));
+            mixin == Mixin::prepended || mixin == Mixin::extended) {
+            out += mixin == Mixin::prepended ? " prepended" : " singleton";
         }
         out += '\n';
     }
@@ -178,8 +179,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
     }
     const auto& aliases = f.namespace_aliases;
     for (std::size_t i = 0; i < aliases.size(); ++i) {
-        out += "namespace " + std::string(f.str(aliases.name[i])) + " = " +
-               std::string(f.str(aliases.target[i])) + span(aliases.statement[i]);
+        out += (f.language == "cpp" ? "namespace " : "export ") +
+               std::string(f.str(aliases.name[i])) + " = " + std::string(f.str(aliases.target[i])) +
+               span(aliases.statement[i]);
     }
     for (std::size_t i = 0; i < f.tests.size(); ++i) {
         out += "test " + std::string(to_string(f.tests.kind[i])) + " " +

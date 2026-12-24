@@ -1,7 +1,8 @@
-// One C/C++ function, declared any number of times and defined once. Its rows
+// One C/C++ function or variable, declared any number of times and defined once. Its rows
 // are one entity when they share the qualified name, the linkage and the
 // parameter types, and exactly one is a definition. A second definition is
-// another program's, or another function's: then nothing is proven.
+// another program's, or another function's: then only what one file both declares and
+// defines is proven.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_CPP_ENTITIES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_CPP_ENTITIES_HPP
 

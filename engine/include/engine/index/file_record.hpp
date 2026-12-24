@@ -22,9 +22,8 @@
 
 namespace ulsp::indexer {
 
-/// What SymbolTable::add_file derives from a definition's text.
+/// The hashes of a definition's text: what two versions of it are compared by.
 struct DefDigest {
-    std::string doc_head;
     std::uint64_t body = 0;
     std::uint64_t signature = 0;
     /// The body hash with the definition's own name left out (def_shape.hpp);
@@ -93,14 +92,22 @@ public:
     using SurfaceDecoder =
         std::unique_ptr<const analysis::extract::FileFacts> (*)(std::string_view encoded);
 
-    Extracted(analysis::extract::FactsKey key, analysis::extract::FileFacts facts,
-              std::vector<DefDigest> digests, std::string failure = {});
+    /// What is kept beside the facts, and read without decoding one.
+    struct Beside {
+        /// The words of its code (analysis/extract/code_words.hpp); empty: nobody read them.
+        std::string_view words;
+        /// encode_docs(): what doc_heads() gives.
+        std::string_view docs;
+    };
 
-    /// Lazy: `encoded` stays valid while `keep` lives, and so does `health` (null:
-    /// nobody is told of an entry that does not decode).
+    Extracted(analysis::extract::FactsKey key, analysis::extract::FileFacts facts,
+              std::vector<DefDigest> digests, std::string failure = {}, Beside beside = {});
+
+    /// Lazy: `beside` and `encoded` stay valid while `keep` lives, and so does `health`
+    /// (null: nobody is told of an entry that does not decode).
     Extracted(analysis::extract::FactsKey key, FactsSummary summary, std::string failure,
-              std::string_view encoded, std::shared_ptr<const void> keep, Decoder decode,
-              SurfaceDecoder decode_surface, DecodeHealth* health = nullptr);
+              Beside beside, std::string_view encoded, std::shared_ptr<const void> keep,
+              Decoder decode, SurfaceDecoder decode_surface, DecodeHealth* health = nullptr);
 
     ~Extracted() override = default;
     Extracted(const Extracted&) = delete;
@@ -115,6 +122,11 @@ public:
     std::string failure;
 
     const FactsSummary& summary() const noexcept { return summary_; }
+
+    const Beside& beside() const noexcept { return beside_; }
+
+    /// The docs of its definitions (analysis::index::DocHeads), read anew by each call.
+    std::vector<std::string> doc_heads() const;
 
     /// Decodes on first use (thread-safe), and keeps them.
     const analysis::extract::FileFacts& facts() const { return body().facts; }
@@ -146,8 +158,9 @@ private:
     auto checked(F&& decode) const;
 
     FactsSummary summary_;
+    Beside beside_;
     std::string_view encoded_;
-    std::shared_ptr<const void> keep_;
+    std::shared_ptr<const void> keep_; // owns what both of these view
     Decoder decode_ = nullptr;
     SurfaceDecoder decode_surface_ = nullptr;
     DecodeHealth* health_ = nullptr; // `keep_` owns it
@@ -162,6 +175,10 @@ private:
     mutable std::unique_ptr<const analysis::extract::FileFacts> surface_body_;
 };
 
+/// The docs of a file's definitions (analysis::index::doc_heads_of) as Extracted holds
+/// them, small; empty for none.
+std::string encode_docs(const std::vector<std::string>& heads);
+
 /// The summary `facts` imply.
 FactsSummary summarize(const analysis::extract::FileFacts& facts);
 
@@ -174,6 +191,15 @@ struct KeywordTarget {
     friend bool operator==(const KeywordTarget&, const KeywordTarget&) = default;
 };
 
+/// What only resolving a file tells of it, and no definition or edge of the graph holds. A
+/// saved file whose text only moved is not resolved again: it keeps the one it had
+/// (LiveIndex::apply), so whatever is added here is never lost to such a save.
+struct ResolvedTables {
+    std::vector<KeywordTarget> keyword_targets; // sorted by reference row
+
+    friend bool operator==(const ResolvedTables&, const ResolvedTables&) = default;
+};
+
 struct FileRecord {
     std::string path;
     core::Hash128 content;
@@ -184,7 +210,7 @@ struct FileRecord {
     std::uint64_t file_node = 0;
     /// One per definition, in defs order.
     std::vector<std::uint64_t> def_nodes;
-    std::vector<KeywordTarget> keyword_targets; // sorted by reference row
+    ResolvedTables resolved;
 
     bool is_config() const noexcept { return extracted == nullptr; }
 

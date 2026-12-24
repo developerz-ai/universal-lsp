@@ -4,9 +4,20 @@
 
 namespace ulsp::mcp {
 
-bool SessionState::seen(const std::string& key) {
+bool SessionState::sent(const std::string& key) const {
     const std::scoped_lock lock(mutex_);
-    return !sent_.insert(key).second;
+    return sent_.contains(key);
+}
+
+void SessionState::note_sent(const std::vector<render::ShownSource>& sources,
+                             std::string_view answer) {
+    for (const auto& source : sources) {
+        // From the start of a line: "12\tx" is in "112\tx" too.
+        if (!source.lines.empty() && answer.find("\n" + source.lines) != std::string_view::npos) {
+            const std::scoped_lock lock(mutex_);
+            sent_.insert(source.key);
+        }
+    }
 }
 
 void SessionState::note_focus(const std::vector<std::string>& items) {

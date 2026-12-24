@@ -5,6 +5,8 @@
 #include "cli/verbs.hpp"
 #include "cli_fixture.hpp"
 
+#include <algorithm>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <vector>
@@ -55,8 +57,11 @@ TEST_F(CliRewrite, SgRewriteWritesNoFileWhenOneCannotBeReplaced) {
     EXPECT_EQ(data.require("files").elements().size(), 0U) << blocked.out;
     EXPECT_EQ(data.require("replaced").as_int(), 0);
     ASSERT_EQ(data.require("refused").elements().size(), 2U) << blocked.out;
-    EXPECT_EQ(data.require("refused").elements()[0].as_string(), "rw/b.ts");
-    EXPECT_EQ(data.require("refused").elements()[1].as_string(), "rw/locked/c.ts");
+    const auto refused = data.require("refused").elements();
+    EXPECT_EQ(refused[0].require("path").as_string(), "rw/b.ts");
+    EXPECT_NE(refused[0].require("reason").as_string().find("parse errors"), std::string::npos);
+    EXPECT_EQ(refused[1].require("path").as_string(), "rw/locked/c.ts");
+    EXPECT_NE(refused[1].require("reason").as_string().find("fix: "), std::string::npos);
     EXPECT_EQ(text.exit, Exit::internal);
     EXPECT_NE(text.out.find("refused: rw/b.ts"), std::string::npos) << text.out;
     EXPECT_NE(text.out.find("refused: rw/locked/c.ts"), std::string::npos) << text.out;
@@ -69,6 +74,22 @@ TEST_F(CliRewrite, SgRewriteWritesNoFileWhenOneCannotBeReplaced) {
     EXPECT_EQ(slurp(repo() / files[2]), "let y = 3;\n");
 }
 #endif
+
+TEST_F(CliRewrite, NextOfADryRunWritesWhatItShowed) {
+    spit(repo() / "rw/a.ts", "f('a b');\n");
+    spit(repo() / "other/b.ts", "f(2);\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto dry = run({"sg", "f($X)", "rw", "--lang", "typescript", "--rewrite", "-g($X, 'it')",
+                          "--dry-run", "--json"});
+    ASSERT_EQ(dry.exit, Exit::ok) << dry.out << dry.err;
+    const auto next = dry.json().root().require("next").elements();
+    ASSERT_EQ(next.size(), 1U) << dry.out;
+    const auto words = shell_commands(next[0].as_string()).front();
+    EXPECT_EQ(slurp(repo() / "rw/a.ts"), "f('a b');\n");
+    EXPECT_EQ(run({words.begin() + 1, words.end()}).exit, Exit::ok) << next[0].as_string();
+    EXPECT_EQ(slurp(repo() / "rw/a.ts"), "-g('a b', 'it');\n");
+    EXPECT_EQ(slurp(repo() / "other/b.ts"), "f(2);\n");
+}
 
 TEST_F(CliRewrite, SgRewriteThatFailsMidwayNamesWhatItWrote) {
     const std::vector<std::string> files{"rw/a.ts", "rw/b.ts", "rw/c.ts"};
@@ -85,11 +106,13 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayNamesWhatItWrote) {
         std::ostringstream out;
         std::ostringstream err;
         const cli::CliEnv env{repo(), cache_env(), in, out, err, clock_};
-        cli::Parsed parsed;
+        std::vector<std::string_view> args{"sg",         "f($X)",     "--lang",
+                                           "typescript", "--rewrite", "h($X)"};
         if (json) {
-            parsed.flags["--json"] = "";
+            args.emplace_back("--json");
         }
-        cli::Session session(parsed, env, std::nullopt);
+        const auto parsed = cli::parse(args);
+        cli::Session session(parsed, env);
         mcp::StructuralParams params;
         params.pattern = "f($X)";
         params.lang = "typescript";
@@ -163,6 +186,47 @@ TEST_F(CliRewrite, SgRewriteDryRunThenWrite) {
     EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--rewrite", "log($Y)"}).exit,
               Exit::usage);
     EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--dry-run"}).exit, Exit::usage);
+}
+
+TEST_F(CliRewrite, ASearchSaysWhetherTheLimitCutIt) {
+    spit(repo() / "rw/a.ts", "f(1);\nf(2);\n");
+    spit(repo() / "rw/b.ts", "f(3);\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::string limit : {"1", "2", "3", "4"}) {
+        const auto r =
+            run({"sg", "f($X)", "rw", "--lang", "typescript", "--limit", limit, "--json"});
+        const bool cut = std::stoi(limit) < 3;
+        EXPECT_EQ(r.json().root().require("data").require("truncated").as_bool(), cut) << r.out;
+        EXPECT_EQ(r.out.find("limit reached") != std::string::npos, cut) << r.out;
+        const int shown = std::min(std::stoi(limit), 3);
+        EXPECT_NE(r.out.find(std::to_string(shown) + (shown == 1 ? " match in " : " matches in ")),
+                  std::string::npos)
+            << r.out;
+    }
+    // Out of how many files: not of those it came to before it stopped.
+    const auto stopped = run({"sg", "f($X)", "rw", "--lang", "typescript", "--limit", "1"}).out;
+    EXPECT_NE(stopped.find("1 match in 1 file (limit reached after 1 of 2 typescript files)"),
+              std::string::npos)
+        << stopped;
+}
+
+// The size an MCP answer is held to is no limit of the command: 700 were asked for.
+TEST_F(CliRewrite, ASearchListsAsManyAsItsLimitTakes) {
+    std::string text;
+    for (int i = 100; i < 800; ++i) {
+        text += "wide(" + std::to_string(i) + ");\n";
+    }
+    spit(repo() / "rw/many.ts", text);
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"sg", "wide($X)", "--lang", "typescript", "--limit", "1000", "--json"});
+    const auto doc = r.json();
+    const auto data = doc.root().require("data");
+    EXPECT_FALSE(data.require("truncated").as_bool());
+    const auto listed = data.require("text").as_string();
+    EXPECT_NE(listed.find("700 matches in 1 of "), std::string::npos) << listed.substr(0, 200);
+    EXPECT_NE(listed.find("$X = 100\n"), std::string::npos);
+    EXPECT_NE(listed.find("$X = 799\n"), std::string::npos);
+    EXPECT_EQ(listed.find("[truncated"), std::string::npos);
 }
 
 TEST_F(CliRewrite, SgRelationalRulesKeepWhatTheMcpToolKeeps) {

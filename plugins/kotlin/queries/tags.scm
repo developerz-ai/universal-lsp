@@ -1,13 +1,14 @@
 ; Authored here: fwcd/tree-sitter-kotlin ships no tags.scm.
-; A `class_declaration` is a class, an interface or an enum class by its
-; keyword. Functions and properties declared inside another function are left
-; out: they are locals.
+; A `class_declaration` is a class, an interface or an enum by its keyword; an
+; `object` is a class with one instance. Functions and properties declared inside
+; another function are left out: they are locals.
 
 (class_declaration "class" (type_identifier) @name) @definition.class
 (class_declaration "interface" (type_identifier) @name) @definition.interface
-(object_declaration (type_identifier) @name) @definition.module
+(class_declaration "enum" (type_identifier) @name) @definition.enum
+(object_declaration (type_identifier) @name) @definition.class
 (type_alias (type_identifier) @name) @definition.type
-(enum_entry (simple_identifier) @name) @definition.constant
+(enum_entry (simple_identifier) @name) @definition.enum_member
 
 (source_file (function_declaration (simple_identifier) @name) @definition.function)
 (class_body (function_declaration (simple_identifier) @name) @definition.method)
@@ -23,9 +24,32 @@
 (enum_class_body
   (property_declaration
     (variable_declaration (simple_identifier) @name)) @definition.field)
+; `const val LIMIT = 8`, and a `val` with a value of a file, an object or a companion:
+; one value, never assigned again. One with a getter is computed, a variable.
+((property_declaration
+  (modifiers (property_modifier) @_const)
+  (variable_declaration (simple_identifier) @name)) @definition.constant
+  (#eq? @_const "const"))
+(source_file
+  (property_declaration
+    (binding_pattern_kind "val")
+    (variable_declaration (simple_identifier) @name)
+    "=") @definition.constant)
+(object_declaration
+  (class_body
+    (property_declaration
+      (binding_pattern_kind "val")
+      (variable_declaration (simple_identifier) @name)
+      "=") @definition.constant))
+(companion_object
+  (class_body
+    (property_declaration
+      (binding_pattern_kind "val")
+      (variable_declaration (simple_identifier) @name)
+      "=") @definition.constant))
 (class_parameter
   (binding_pattern_kind)
-  (simple_identifier) @name) @definition.field
+  . (simple_identifier) @name) @definition.field
 
 (delegation_specifier (user_type (type_identifier) @name)) @reference.inherit
 (delegation_specifier

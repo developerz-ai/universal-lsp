@@ -17,17 +17,30 @@ ref call require @1:15-1:22
 ref import util @2:7-2:11
 ref call require @2:14-2:21
 ref write app @4:7-4:10
+ref read lapis @4:13-4:18
 ref call Application @4:19-4:30 recv=lapis rcall=require
+ref read os @9:10-9:12 in=secret
 ref call getenv @9:13-9:19 in=secret recv=os
+ref read M @12:10-12:11 in=M.render
+ref read util @13:10-13:14 in=M.render
 ref call escape @13:15-13:21 in=M.render recv=util rcall=require
 ref call secret @13:31-13:37 in=M.render
+ref read M @16:10-16:11 in=M.show
+ref read M @17:10-17:11 in=M.show
 ref call render @17:12-17:18 in=M.show recv=M
+ref read app @20:1-20:4
 ref call get @20:5-20:8 recv=app rpath=require() Application()
+ref read M @21:10-21:11 in=GET /users/:id
 ref call show @21:12-21:16 in=GET /users/:id recv=M
+ref read params @21:22-21:28 in=GET /users/:id recv=self
+ref read id @21:29-21:31 in=GET /users/:id recv=params
+ref read app @23:1-23:4
 ref call match @23:5-23:10 recv=app rpath=require() Application()
 ref call describe @25:1-25:9
 ref call it @26:3-26:5
+ref read M @27:5-27:6
 ref call render @27:7-27:13 recv=M
+ref read M @31:8-31:9
 import "lapis" @1:1-1:31 names=lapis in @0-
 import "app.util" @2:1-2:33 names=util in @31-
 test suite "render" @25:1-29:5
@@ -36,6 +49,10 @@ literal env_var "SECRET_KEY" @9:20-9:32
 
 ## edges
 app.lua -calls[resolved]-> app.lua:M.render
+app.lua -reads[resolved]-> app.lua:M
 app.lua:GET /users/:id -calls[resolved]-> app.lua:M.show
+app.lua:GET /users/:id -reads[resolved]-> app.lua:M
 app.lua:M.render -calls[resolved]-> app.lua:secret
+app.lua:M.render -reads[resolved]-> app.lua:M
 app.lua:M.show -calls[resolved]-> app.lua:M.render
+app.lua:M.show -reads[resolved]-> app.lua:M

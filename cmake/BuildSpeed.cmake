@@ -36,26 +36,29 @@ endfunction()
 #                        a header saved mid-compile from caching the old object under
 #                        the new header's hash, and an agent saving mid-build is normal
 #   DEPEND               a miss skips the extra preprocessor run (ninja passes -MD)
-#   ccache-size.sh       20 GB where nobody chose a size. ccache's own 5 GiB is less than two
-#                        branches' trees, and every compile trims the cache to the size it
-#                        is told: one build started without this evicts what the others
-#                        stored (13 340 cleanups and 44% hits before it was here). Not on
-#                        Windows, which has no sh to run it
+#   ccache.sh            the two things no setting says. A cache of 20 GB where nobody chose a
+#                        size: ccache's own 5 GiB is less than two branches' trees, and every
+#                        compile trims the cache to the size it is told, so one build started
+#                        without this evicts what the others stored (13 340 cleanups and 44%
+#                        hits before it was here). And a precompiled header known by the text
+#                        and flags it is made of, so what is compiled with it is shared too.
+#                        Not on Windows, which has no sh to run it: there the header is known
+#                        by its bytes, which clang writes the same again in the same checkout
 ulsp_forget_missing_program(ULSP_CCACHE)
 find_program(ULSP_CCACHE ccache)
 if(ULSP_CCACHE)
-    set(ulsp_ccache_size "")
+    set(ulsp_ccache_script "")
     if(NOT WIN32)
-        set(ulsp_ccache_size "${CMAKE_CURRENT_LIST_DIR}/ccache-size.sh" "${ULSP_CCACHE}")
+        set(ulsp_ccache_script "${CMAKE_CURRENT_LIST_DIR}/ccache.sh")
     endif()
     set(ulsp_ccache_launcher
-        ${ulsp_ccache_size}
         "${CMAKE_COMMAND}" -E env
         "CCACHE_BASEDIR=${PROJECT_SOURCE_DIR}"
         CCACHE_NOHASHDIR=true
         CCACHE_SLOPPINESS=pch_defines,time_macros
         CCACHE_COMPRESS=true
         CCACHE_DEPEND=true
+        ${ulsp_ccache_script}
         "${ULSP_CCACHE}")
     foreach(lang C CXX)
         if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
@@ -65,37 +68,32 @@ if(ULSP_CCACHE)
     message(STATUS "Compiler launcher: ${ULSP_CCACHE} (shared across checkouts)")
 endif()
 
-# Makes the precompiled header `target` builds safe to cache. Clang writes into it
-#   the mtimes of its headers       a hit must survive a checkout's own timestamps,
-#                                   so they are left out
-#   its source's absolute path      and refuses the file once that path is gone: a hit
-#                                   from a build tree since removed failed every build.
-#                                   The tree is part of the key, so none is shared
-# GCC writes neither.
-function(ulsp_cacheable_pch target)
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang$" AND NOT MSVC)
-        string(MD5 tree "${PROJECT_BINARY_DIR}")
-        target_compile_options(${target} PRIVATE
-            "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>"
-            # Clang takes the flag and does nothing with it; ccache hashes it.
-            "$<$<COMPILE_LANGUAGE:CXX>:-frandom-seed=${tree}>")
-    endif()
-endfunction()
-
 # Parses the headers most of `target`'s files include once, in the trees people build in all
 # day. Two thirds of a compile was headers, most of it ours: the PCH takes 25-43% off a file.
 # List a header only when most files include it: an edit to it rebuilds the whole target.
 # Debug only (ULSP_PRECOMPILE): the release build and clang-tidy (scripts/lib/tidy-db.ts) read
-# every file without it, so a file that forgot an include still fails.
-#
-# Not on Windows: clang forgets, in a precompiled header, that a thrown exception has a copy
-# constructor (scripts/pch-exceptions.test.ts). std::exception_ptr then copies its bytes, and
-# an error carried from a worker thread to its caller is freed twice.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT WIN32)
+# every file without it. Before a tag both are Linux alone, whose standard headers include more
+# of each other than libc++'s and the MSVC STL's: an include forgotten there fails on macOS or
+# Windows, in release-build.yml only. Guard: scripts/lint/std-includes.ts.
+# On Windows by clang's own driver, the only one the build is made for there.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug"
+        AND (NOT WIN32 OR (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT MSVC)))
     set(ULSP_PRECOMPILE ON)
 else()
     set(ULSP_PRECOMPILE OFF)
 endif()
+
+# On Windows clang forgets, in a precompiled header, that a thrown exception has a copy
+# constructor: windows_pch_exceptions.hpp tells it again. That has to be read after the header by
+# each file, and `-include` as an option of the target is not: clang skips a file the header was
+# compiled with too. CMake's own words for "use one" are only in the files that do. In the header
+# as well, so that what it includes is parsed once.
+set(ulsp_thrown_types "")
+if(WIN32 AND ULSP_PRECOMPILE)
+    set(ulsp_thrown_types "${CMAKE_CURRENT_LIST_DIR}/windows_pch_exceptions.hpp")
+    list(APPEND CMAKE_CXX_COMPILE_OPTIONS_USE_PCH -include "${ulsp_thrown_types}")
+endif()
+
 function(ulsp_precompile target)
     if(NOT ULSP_PRECOMPILE)
         return()
@@ -104,8 +102,13 @@ function(ulsp_precompile target)
     foreach(header IN LISTS ARGN)
         list(APPEND headers "$<$<COMPILE_LANGUAGE:CXX>:<${header}$<ANGLE-R>>")
     endforeach()
-    target_precompile_headers(${target} PRIVATE ${headers})
-    ulsp_cacheable_pch(${target})
+    target_precompile_headers(${target} PRIVATE ${headers} ${ulsp_thrown_types})
+    # Clang writes the mtimes of its headers into it and refuses it when they are others. One
+    # from the cache must outlive a checkout's timestamps. GCC writes none.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang$")
+        target_compile_options(${target} PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>")
+    endif()
 endfunction()
 
 # Debug info of a Debug build stays beside its object (`x.cpp.dwo`) and out of the link.

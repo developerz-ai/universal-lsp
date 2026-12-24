@@ -7,6 +7,8 @@
 //
 // To re-pin after a deliberate change: run the test, read the measured
 // numbers from its output, update the budgets below and say why in the PR.
+#include "engine/index/export.hpp"
+#include "engine/render/answers.hpp"
 #include "index_fixture.hpp"
 
 #include <array>
@@ -14,6 +16,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <new>
+#include <numeric>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -131,10 +135,12 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
         static_cast<unsigned long long>(checkpoint.calls));
 #if defined(_MSVC_STL_VERSION)
     EXPECT_LT(answers.bytes, 355'000U);
-    EXPECT_LT(live.bytes, 145'000U); // measured 128'031 on Windows clang++ dev before compaction
+    // 128'031, and 148'156 with what 1.0 keeps of a file.
+    EXPECT_LT(live.bytes, 152'000U);
 #else
     EXPECT_LT(answers.bytes, 342'000U); // measured 303'323 (gcc 13, dev): bodies behind pointers
-    EXPECT_LT(live.bytes, 94'000U);     // measured 81'372: surfaces only, no references
+    // Surfaces only, no references: 81'372, and 92'251 with what 1.0 keeps of a file.
+    EXPECT_LT(live.bytes, 94'000U);
 #endif
     EXPECT_LT(save.bytes, 2'150'000U);       // measured 1'867'018
     EXPECT_LT(checkpoint.bytes, 2'150'000U); // measured 1'868'301, most of it the search index
@@ -172,39 +178,101 @@ TEST_F(MemoryTest, AChunkCostsTheSameHoweverManyFilesWait) {
     EXPECT_LT(many, few + 2000); // a byte a file would already be more than a counter
 }
 
-TEST(EngineQueryGraphMemory, PackedEdgesDoNotAllocateAnExpandedArrayOnAdoption) {
-    constexpr std::uint32_t edges = 32768;
-    const std::array<std::uint64_t, 2> ids{1, 2};
-    const std::array<indexer::NodeRef, 2> refs{};
-    std::vector<indexer::QueryEdge> endpoints;
-    endpoints.reserve(edges);
-    for (std::uint32_t i = 0; i < edges; ++i) {
-        endpoints.push_back({1, static_cast<std::uint16_t>(i),
-                             analysis::graph::EdgeKind::calls_candidate,
-                             analysis::graph::Provenance::heuristic});
+// The docs of a file are read for all its definitions at once. Asked for them again by each
+// definition, an answer about a generated file of 20,000 would build 400 million strings.
+TEST_F(MemoryTest, WhatShowsManyDefinitionsOfAFileReadsItsDocsOnce) {
+    const auto shown = [&](int functions) {
+        fs::remove_all(repo());
+        std::string text;
+        for (int i = 0; i < functions; ++i) {
+            text += "def f" + std::to_string(i) + "():\n    \"\"\"Does it.\"\"\"\n    pass\n\n\n";
+        }
+        spit(repo() / "generated.py", text);
+        const auto index = open(options(scratch_.path() / std::to_string(functions)));
+        const auto snap = index->settle().snapshot;
+        std::vector<indexer::Row> rows;
+        for (const auto row : snap->rows_of_file(0)) {
+            rows.push_back(row);
+        }
+        EXPECT_EQ(rows.size(), static_cast<std::size_t>(functions));
+        std::ostringstream scip;
+        const Counted exported = count([&] { indexer::export_scip(*snap, repo(), scip); });
+        EXPECT_NE(scip.str().find("Does it."), std::string::npos);
+        rpc::MutDoc doc;
+        std::string text_of_all;
+        const Counted answered = count([&] {
+            text_of_all = render::symbols(*snap, repo(), "f", rows, rows.size(),
+                                          {.doc = doc, .data = doc.object()}, nullptr)
+                              .text;
+        });
+        EXPECT_NE(text_of_all.find("  doc: Does it."), std::string::npos);
+        return std::pair(exported, answered);
+    };
+    const auto [exported, answered] = shown(200);
+    const auto [exported_ten_times, answered_ten_times] = shown(2000);
+    const auto print = [](const char* what, const Counted& few, const Counted& many) {
+        std::printf(
+            "measured: %s of 200 definitions %llu B in %llu calls, of 2000 %llu B in %llu\n", what,
+            static_cast<unsigned long long>(few.bytes), static_cast<unsigned long long>(few.calls),
+            static_cast<unsigned long long>(many.bytes),
+            static_cast<unsigned long long>(many.calls));
+    };
+    print("an export", exported, exported_ten_times);
+    print("an answer", answered, answered_ten_times);
+    EXPECT_LE(exported_ten_times.bytes, 15 * exported.bytes);
+    EXPECT_LE(answered_ten_times.bytes, 15 * answered.bytes);
+}
+
+// 256 functions that use a name with 256 definitions: 65536 edges each way, over 512
+// records and one candidate set. Adopting them allocates for neither, and reading one node
+// for that node only.
+TEST(EngineQueryGraphMemory, AdoptedEdgesStayMappedAndCandidateSetsShared) {
+    constexpr std::uint32_t half = 256;
+    std::vector<std::uint32_t> ids(2 * half);
+    std::iota(ids.begin(), ids.end(), 1);
+    const std::vector<std::uint32_t> files(ids.size(), indexer::QueryGraph::file_bit);
+    const std::vector<std::uint32_t> names(ids.size());
+    indexer::CandidateSetWriter sets(names);
+    std::vector<indexer::QueryEdge> targets;
+    for (std::uint32_t t = half; t < 2 * half; ++t) {
+        targets.push_back({t, half, analysis::graph::EdgeKind::calls_candidate,
+                           analysis::graph::Provenance::heuristic});
     }
-    const std::string out = indexer::QueryEdges::pack(endpoints);
-    for (auto& edge : endpoints) {
-        edge.node = 0;
+    std::vector<indexer::QueryEdge> named;
+    std::vector<std::uint32_t> out(1);
+    std::vector<std::uint32_t> in(1);
+    for (std::uint32_t v = 0; v < 2 * half; ++v) {
+        if (v < half) {
+            named.push_back(sets.add(v, targets).at(0));
+        }
+        out.push_back(std::min(v + 1, half));
+        in.push_back(v < half ? 0 : v + 1 - half);
     }
-    const std::string in = indexer::QueryEdges::pack(endpoints);
-    const std::array<std::uint32_t, 3> out_offsets{0, edges, edges};
-    const std::array<std::uint32_t, 3> in_offsets{0, 0, edges};
+    const std::string records = indexer::EdgeRecords::pack(named);
+    const auto packed = sets.finish();
     const indexer::QueryGraph::Columns columns{
-        .ids = core::CowArray<std::uint64_t>::adopt(ids, {}),
-        .refs = core::CowArray<indexer::NodeRef>::adopt(refs, {}),
-        .out = out_offsets,
-        .in = in_offsets,
-        .out_edges = indexer::QueryEdges::adopt(out),
-        .in_edges = indexer::QueryEdges::adopt(in),
+        .ids = core::CowArray<std::uint32_t>::adopt(ids, {}),
+        .stands_for = core::CowArray<std::uint32_t>::adopt(files, {}),
+        .row_file = {},
+        .out = out,
+        .in = in,
+        .records = {indexer::EdgeRecords::adopt(records), indexer::EdgeRecords::adopt(records)},
+        .sets = {.rows = packed.rows,
+                 .members = {indexer::EdgeRecords::adopt(packed.members[0]),
+                             indexer::EdgeRecords::adopt(packed.members[1])}},
     };
     indexer::QueryGraph graph;
     const Counted adopted = count([&] { graph = indexer::QueryGraph::adopt(columns, {}); });
-    EXPECT_EQ(graph.out(0).size(), edges);
-    EXPECT_EQ(graph.in(1)[edges - 1].candidates, edges - 1);
-    // The node-id lookup needs one page. Expanding either edge array
-    // would allocate 256 KiB regardless of the two-node graph.
-    EXPECT_LT(adopted.bytes, 32U * 1024);
+    EXPECT_EQ(graph.edge_count(), std::size_t{half} * half);
+    // The node-id lookup needs one page. Expanding either direction would allocate 512 KiB.
+    EXPECT_LT(adopted.bytes, 48U * 1024);
+    const Counted read = count([&] {
+        EXPECT_EQ(graph.out(0).size(), half);
+        EXPECT_EQ(graph.in(half)[half - 1],
+                  (indexer::QueryEdge{half - 1, half, analysis::graph::EdgeKind::calls_candidate,
+                                      analysis::graph::Provenance::heuristic}));
+    });
+    EXPECT_LT(read.bytes, 16U * 1024);
 }
 
 } // namespace

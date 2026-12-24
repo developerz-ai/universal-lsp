@@ -77,21 +77,9 @@ TSNode __wrap_ts_node_child_by_field_name(TSNode node, const char* name, std::ui
     g_reads.walk_steps += ts_node_child_count(node) + 1;
     return __real_ts_node_child_by_field_name(node, name, length);
 }
-
-TSNode __wrap_ts_node_parent(TSNode node) {
-    const auto parent = __real_ts_node_parent(node);
-    g_reads.walk_steps += (ts_node_is_null(parent) ? 0 : ts_node_child_count(parent)) + 1;
-    return parent;
-}
 }
 
 namespace {
-
-/// A sibling is found by scanning the parent's children.
-std::uint64_t sibling_cost(TSNode node) {
-    const auto parent = __real_ts_node_parent(node);
-    return (ts_node_is_null(parent) ? 0 : ts_node_child_count(parent)) + 1;
-}
 
 /// A descent from `node` to the smallest node holding [begin, end) scans each
 /// level's children from the first: charged every child it passes.
@@ -111,26 +99,38 @@ std::uint64_t descent_cost(TSNode node, std::uint32_t begin, std::uint32_t end) 
     return cost;
 }
 
+/// tree-sitter finds a node's parent by that descent from the root, and a sibling by
+/// finding the parent first: the width of every level above the node, not of its own.
+std::uint64_t parent_cost(TSNode node) {
+    return descent_cost(ts_tree_root_node(node.tree), __real_ts_node_start_byte(node),
+                        ts_node_end_byte(node));
+}
+
 } // namespace
 
 extern "C" {
+TSNode __wrap_ts_node_parent(TSNode node) {
+    g_reads.walk_steps += parent_cost(node);
+    return __real_ts_node_parent(node);
+}
+
 TSNode __wrap_ts_node_next_sibling(TSNode node) {
-    g_reads.walk_steps += sibling_cost(node);
+    g_reads.walk_steps += parent_cost(node);
     return __real_ts_node_next_sibling(node);
 }
 
 TSNode __wrap_ts_node_prev_sibling(TSNode node) {
-    g_reads.walk_steps += sibling_cost(node);
+    g_reads.walk_steps += parent_cost(node);
     return __real_ts_node_prev_sibling(node);
 }
 
 TSNode __wrap_ts_node_next_named_sibling(TSNode node) {
-    g_reads.walk_steps += sibling_cost(node);
+    g_reads.walk_steps += parent_cost(node);
     return __real_ts_node_next_named_sibling(node);
 }
 
 TSNode __wrap_ts_node_prev_named_sibling(TSNode node) {
-    g_reads.walk_steps += sibling_cost(node);
+    g_reads.walk_steps += parent_cost(node);
     return __real_ts_node_prev_named_sibling(node);
 }
 

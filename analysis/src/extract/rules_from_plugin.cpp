@@ -52,6 +52,7 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
     r.locals_query = query_text(q.query(plugin::QueryKind::locals));
     r.injections_query = query_text(q.query(plugin::QueryKind::injections));
     r.qualifier = table.qualifier;
+    r.module_qualifier = table.module_qualifier;
     r.setter_suffix = table.setter_suffix;
     for (const auto& k : table.keywords) {
         r.keywords.push_back(
@@ -71,6 +72,7 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                    .literal = has(rt.constructions, 1),
                    .any_case_literal = has(rt.constructions, 2),
                    .new_method = has(rt.constructions, 3),
+                   .constructors = rt.constructors,
                    .declarations = rt.declarations
                                        ? static_cast<DeclarationOrder>(*rt.declarations + 1)
                                        : DeclarationOrder::none,
@@ -128,17 +130,19 @@ private:
 std::string rules_fingerprint(const ExtractionRules& rules, std::string_view types) {
     // The bindings name every field: one added to the rules stops this compiling until
     // it is said where it goes.
-    const auto& [tags, facts, locals, injections, qualifier, setter_suffix, keywords, wrappers,
-                 name_visibility, receivers, match_limit] = rules;
+    const auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter_suffix,
+                 keywords, wrappers, name_visibility, receivers, match_limit] = rules;
     static_cast<void>(tags); // the queries are hashed as texts (parse::extractor_version)
     static_cast<void>(facts);
     static_cast<void>(locals);
     static_cast<void>(injections);
-    const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, declarations,
-                 implicit_self, directory_package, members_only, unseen_names, agreeing_writes] =
-        receivers;
+    const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, constructors,
+                 declarations, implicit_self, directory_package, members_only, unseen_names,
+                 agreeing_writes] = receivers;
+    static_cast<void>(constructors); // no fact of a file depends on them
     Fingerprint out;
     out.add(qualifier);
+    out.add(module_qualifier);
     out.add(setter_suffix);
     out.list(keywords, [&out](const KeywordRule& k) {
         const auto& [token, visibility, modifiers] = k;

@@ -5,7 +5,7 @@
 return {
   name = "markdown",
   version = "0.1.0",
-  engine = ">=0.0",
+  engine = ">=1.0",
   description = "Markdown (CommonMark, GFM)",
 
   languages = {

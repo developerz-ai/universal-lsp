@@ -31,7 +31,10 @@ public:
     /// Inclusions followed before giving up: past it the unit is not
     /// `complete()` and nothing is concluded from what it does not show.
     static constexpr std::size_t kMaxInclusions = 2048;
+    /// The same for the stretches of text between their lines, each of which is kept.
+    static constexpr std::uint32_t kMaxSegments = 1U << 18U;
 
+    /// Throws core::Cancelled where the time of the file being resolved is out (WorkCount).
     TranslationUnit(const Workspace& ws, FileId root);
 
     /// Every file of the unit, in first-read order; the root first.
@@ -83,6 +86,10 @@ private:
         std::vector<std::uint32_t> since;
         /// That of the first unconditional inclusion.
         std::uint32_t certain = extract::kNone;
+        /// One of them is `{kNone, nested}`.
+        bool nested = false;
+        /// While the walk is in it: what it includes may name it again.
+        bool open = false;
     };
 
     TuPoint at(const Visit& visit, std::uint32_t offset) const;

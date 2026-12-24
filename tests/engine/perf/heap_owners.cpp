@@ -19,6 +19,7 @@ struct alignas(std::max_align_t) Header {
 constexpr std::uint32_t max_threads = 256;
 
 std::array<std::atomic<std::int64_t>, max_threads> g_uncollected{};
+std::array<std::atomic<bool>, max_threads> g_exited{};
 std::atomic<std::uint32_t> g_threads{0};
 
 std::uint32_t this_thread() noexcept {
@@ -27,7 +28,25 @@ std::uint32_t this_thread() noexcept {
     return id;
 }
 
+/// A thread that ended holds nothing: mimalloc gives its heap up for others to take.
+struct Exit {
+    explicit Exit(std::uint32_t thread) noexcept : id(thread) {}
+
+    ~Exit() {
+        g_exited.at(id).store(true);
+        g_uncollected.at(id).store(0);
+    }
+
+    Exit(const Exit&) = delete;
+    Exit& operator=(const Exit&) = delete;
+    Exit(Exit&&) = delete;
+    Exit& operator=(Exit&&) = delete;
+
+    std::uint32_t id;
+};
+
 void* owned(std::size_t n) noexcept {
+    thread_local const Exit at_exit(this_thread());
     auto* header = static_cast<Header*>(std::malloc(sizeof(Header) + n));
     if (header == nullptr) {
         return nullptr;
@@ -48,7 +67,7 @@ void release(void* p) noexcept {
         return;
     }
     Header* header = static_cast<Header*>(p) - 1;
-    if (header->owner != this_thread()) {
+    if (header->owner != this_thread() && !g_exited.at(header->owner).load()) {
         g_uncollected.at(header->owner)
             .fetch_add(static_cast<std::int64_t>(header->bytes), std::memory_order_relaxed);
     }

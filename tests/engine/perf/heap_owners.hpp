@@ -10,7 +10,7 @@
 
 namespace ulsp::perf {
 
-/// Held now for every thread but the calling one.
+/// Held now for every living thread but the calling one.
 std::int64_t uncollected_bytes() noexcept;
 
 } // namespace ulsp::perf

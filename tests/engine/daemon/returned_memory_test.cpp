@@ -57,7 +57,7 @@ protected:
     static constexpr int files = 300; // more than a request integrates by itself: bulk work
     static_assert(files > static_cast<int>(indexer::WorkspaceIndex::bulk_batch));
     static constexpr int functions = 20;
-    /// Measured: 0 to 0.4 MiB. Without a return 5 MiB, 2.6 of them the bulk pool's.
+    /// Measured with two threads a pool: 0 to 0.4 MiB. Without a return 5 to 7 MiB.
     static constexpr std::int64_t budget = std::int64_t{1} << 20;
 
     fs::path repo() const { return scratch_.path() / "repo"; }
@@ -67,7 +67,7 @@ protected:
         o.registry = &analysis::parse::LanguageRegistry::builtin();
         o.clock = &clock_; // stands still: no checkpoint comes due
         o.cache_env.xdg_cache_home = (scratch_.path() / "cache").string();
-        o.threads = 2;
+        o.threads = 4; // a checkpoint wakes one of the bulk pool's: the others sleep on
         o.tick = 5ms;
         return o;
     }
@@ -120,6 +120,25 @@ TEST_F(ReturnedMemoryTest, SavingEveryFileOnceLeavesNothingWithTheThreadsThatInd
         }
         ASSERT_FALSE(host.settle({}, 60s).timed_out);
     }
+    EXPECT_TRUE(given_back());
+}
+
+TEST_F(ReturnedMemoryTest, AReaderThatReopensTheCacheGivesBackTheIndexItHad) {
+    write_files();
+    const fs::path root = fs::canonical(repo());
+    session::WorkspaceHost writer(root, options());
+    ASSERT_FALSE(writer.settle({}, 60s).timed_out);
+    session::WorkspaceHost reader(root, options());
+    ASSERT_FALSE(reader.settle({}, 60s).timed_out);
+    ASSERT_EQ(reader.status().role, session::CacheRole::reader);
+    for (int file = 0; file < files; ++file) {
+        save(file);
+    }
+    ASSERT_FALSE(reader.settle({}, 60s).timed_out); // facts of its own, on its own threads
+    ASSERT_FALSE(writer.settle({}, 60s).timed_out);
+    const std::uint64_t reloads = reader.status().reloads;
+    clock_.advance(indexer::WorkspaceIndex::checkpoint_interval + 1s);
+    ASSERT_TRUE(wait_until([&] { return reader.status().reloads > reloads; }));
     EXPECT_TRUE(given_back());
 }
 

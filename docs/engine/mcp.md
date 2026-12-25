@@ -27,7 +27,10 @@ with `2025-11-25`). Adding a revision means reading its changelog for MUSTs firs
 
 stdio, one JSON-RPC message per line (`\n`, a trailing `\r` tolerated, blank lines
 skipped). A line over 64 MiB ends the session: the stream cannot be resynchronised.
-stdout carries only protocol messages; logs go to stderr as JSON lines. The process
+stdout carries only protocol messages; logs go to stderr as JSON lines. A batch holds at most
+256 messages: a larger one is answered with one `InvalidRequest` (-32600) that says so, and none of
+it runs. A client that asks and does not read its answers is not read either, until it does
+([daemon.md](daemon.md#a-client-that-does-not-read)). The process
 the client spawned (the shim, or the runner with `--no-daemon`) exits on stdin EOF after
 answering what is still in flight, on SIGTERM / SIGINT / SIGHUP, and on parent death
 (Linux `PR_SET_PDEATHSIG`; macOS kqueue `NOTE_EXIT`). The shared daemon behind a shim
@@ -80,7 +83,10 @@ answer says what it waited for ("cut short: indexing 1 file"), counts the files 
 changed on disk and are not in it, and names the first ten; if time ran out before the
 disk was read for this call, its `index:` line says `not reconciled with the disk yet`,
 because then nobody has counted. A
-`projectPath` that is not a directory is `isError` naming the fix.
+`projectPath` that is not a directory is `isError` naming the fix. So is a home directory, the
+root of the filesystem or a system directory without a sign that it is a project
+([which are](cli.md#which-repository)): a client opened in `~` starts and lists the tools, a call
+with a `projectPath` works, and one without is told to name it. Nothing below `~` is read.
 
 `search` and `symbol` take `federated: true` (ADR 0015): `search` asks every other
 workspace the process has loaded, and what one of them has is found (`status: ok`, the summary

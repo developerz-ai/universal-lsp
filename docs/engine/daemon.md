@@ -100,7 +100,9 @@ file again, and the first that fits comes after one that says how many are missi
 
 - **Created by the first request that names a root** — MCP `projectPath` (default:
   the client's cwd), LSP `workspaceFolders` on the first request. No `init` needed.
-  The realpath is the key; sessions on one root share one workspace.
+  The realpath is the key; sessions on one root share one workspace. A home directory, `/`,
+  `/usr` and their like are refused, with what to do, unless they say that they are a project
+  ([cli.md](cli.md#which-repository)): a client started in `~` would have all of it read.
 - **One host per workspace**: its own thread, its own two pools (bulk work at background
   priority, what a request waits for at normal: [concurrency.md](concurrency.md)), its own
   index — all only while loaded: a cold or evicted
@@ -202,6 +204,22 @@ that is back, without anyone waiting but [a drain](#how-it-stops), and that not 
 `engine_daemon_server_test` holds all of it against a workspace whose disk does not answer. The
 cap is per workspace: editors on enough different workspaces of one such disk still take
 every worker.
+
+### A client that does not read
+
+What a session may leave in the daemon's memory is limited, and nothing it is owed is dropped:
+
+- **Answers.** Over 16 MiB of them waiting to be written, no further message of that session is
+  read until it takes some. The rest of what it sent stays in the socket, and then the client
+  itself waits to send. One answer larger than that still goes out.
+- **Requests.** Nor while 256 of its messages wait or run. A cancellation is a message too: it is
+  read once one of them is done.
+- **Batches** (MCP) hold at most 256 messages, as their answers leave together.
+
+A client that writes all it has to ask before it reads anything can therefore stop at more than
+16 MiB of answers, as with any program behind a pipe: read while you write. 40,000 `tools/list` calls
+and no reader used to take the daemon to 648 MB. Between the messages of a client that sends many
+at once, the I/O thread turns to the others (every 64). `runner` mode has the same limits.
 
 A request that waits for its workspace (a load, demand indexing, a reload, `settle`)
 still waits on its worker, up to the 8 s answer deadline; the cap is what keeps those

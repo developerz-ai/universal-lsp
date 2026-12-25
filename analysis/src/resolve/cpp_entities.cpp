@@ -114,8 +114,7 @@ private:
     /// Whether `body` has to have a declaration elsewhere, and `declared` are all of one that it
     /// may be: in its class, or, of a function, in a file other than its own. Written in a class
     /// or a header, it needs none.
-    static bool of_one(Workspace& ws, const Member& defined,
-                       const std::vector<Member*>& declared) {
+    static bool of_one(Workspace& ws, const Member& defined, const std::vector<Member*>& declared) {
         const auto body = defined.ref;
         const auto parameters = defined.key.parameters;
         const auto member = [&](SymRef ref) {

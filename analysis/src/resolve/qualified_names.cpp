@@ -210,8 +210,8 @@ NameEntry QualifiedNames::saved_entry(const Saved::Def& def) {
             .global = def.global,
             .file_local = Tri::maybe,
             .among_snippets = true,
-            .family = strings_.intern(
-                languages_.family(program_of(saved_->language(def.ref.file))))};
+            .family =
+                strings_.intern(languages_.family(program_of(saved_->language(def.ref.file))))};
 }
 
 void QualifiedNames::bring_name(Sid name) {

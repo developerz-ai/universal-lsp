@@ -57,7 +57,7 @@ Answer answer(Session& s, const session::Demand& about, F&& fn, bool to_the_end 
     a.summary = frame.summary; // Session::emit says what the index lacks
     a.exit = frame.status == "not_found" ? Exit::verdict_false : Exit::ok;
     render::qualify(frame, snap->status());
-    frame.retry_after_s.reset(); // nothing indexes meanwhile: `ulsp sync` does
+    frame.retry_after_s.reset();       // nothing indexes meanwhile: `ulsp sync` does
     if (snap->status().pending == 0) { // all that is on disk is in the answer
         std::erase(frame.next, render::Call{"settle", {}});
     }

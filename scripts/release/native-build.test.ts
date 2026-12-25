@@ -57,13 +57,12 @@ describe('native release build', () => {
     expect(() => parseArgs(['--graph-lite', '--target', 'darwin-x64'])).toThrow(/usage/);
   });
 
-  it('builds a target only on its own OS and CPU: these are not cross-compiles', () => {
+  it('builds a target only where its runner is: both macOS ones on arm64', () => {
     expect(hostProblem('darwin-arm64', 'darwin', 'arm64')).toBeUndefined();
-    expect(hostProblem('darwin-x64', 'darwin', 'x64')).toBeUndefined();
+    expect(hostProblem('darwin-x64', 'darwin', 'arm64')).toBeUndefined();
     expect(hostProblem('windows-x64', 'win32', 'x64')).toBeUndefined();
-    // Rosetta or a mislabelled runner would ship the wrong architecture under the right name.
-    expect(hostProblem('darwin-x64', 'darwin', 'arm64')).toBe(
-      'darwin-x64 builds natively on darwin/x64; this host is darwin/arm64',
+    expect(hostProblem('darwin-x64', 'darwin', 'x64')).toBe(
+      'darwin-x64 is built on darwin/arm64; this host is darwin/x64',
     );
     expect(hostProblem('windows-x64', 'linux', 'x64')).toContain('this host is linux/x64');
   });

@@ -356,7 +356,9 @@ the key is not in a build. That path is `tests/engine/update/`, and
 
 The macOS and Windows builds are one script, `scripts/release/native-build.ts`:
 configure and build `release-static`, stage the symbols (macOS: `.dSYM`, strip,
-ad-hoc re-sign), then `ulsp --version` and the grammar smoke. `release-build.yml` runs it, and
+ad-hoc re-sign), then `ulsp --version` and the grammar smoke. Both macOS binaries are built on
+arm64, where Apple's clang makes either and Rosetta runs it: 11 minutes for the Intel one, 30 on an
+Intel runner. `lipo` says that it is one, and `install` runs it on an Intel Mac. `release-build.yml` runs it, and
 `release.yml`'s `macos` job runs the whole engine suite there (`native-build.ts --macos-dev`)
 before anything is signed. A failure in either leaves the release a draft: fix it on `main`
 and merge the next release PR. No macOS runner to be had is the same stop: `sign` needs both, so

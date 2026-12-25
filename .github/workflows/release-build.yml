@@ -112,8 +112,10 @@ jobs:
         include:
           - target: darwin-arm64
             runner: macos-15
+          # Built for Intel on arm64: an Intel runner takes three times as long. `install` runs
+          # the files on one.
           - target: darwin-x64
-            runner: macos-15-intel
+            runner: macos-15
           - target: windows-x64
             runner: windows-2025
     steps:

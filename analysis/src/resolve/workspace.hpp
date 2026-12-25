@@ -10,6 +10,7 @@
 #include "cargo_crates.hpp"
 #include "cpp_names.hpp"
 #include "csharp_projects.hpp"
+#include "edited_files.hpp"
 #include "file_records.hpp"
 #include "file_set.hpp"
 #include "member_writes.hpp"
@@ -106,6 +107,7 @@ struct Workspace {
     /// The saved files not joined yet whose functions a framework hands to others.
     std::vector<FileId> providing;
     WorkCount candidates_examined;
+    EditedFiles edited;
     /// References resolved through a Tier 3 receiver type (cumulative).
     std::uint64_t typed_receivers = 0;
     /// (file << 32 | import) -> the targets of a re-export statement. Valid
@@ -177,6 +179,7 @@ struct Workspace {
 
     /// Forgets all that is for one batch.
     void clear_answers() {
+        edited.clear();
         written_answers.clear();
         reexport_targets.clear();
         export_walks.clear();

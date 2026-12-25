@@ -8,6 +8,7 @@
 #include "engine/cli/cli.hpp"
 #include "engine/index/workspace_index.hpp"
 #include "engine/rpc/json.hpp"
+#include "engine/session/demand.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -68,9 +69,12 @@ public:
     indexer::WorkspaceIndex& open_for_query();
 
     /// The same for a question about the code as it is: takes in what changed on disk, for this
-    /// answer, and writes nothing. Of more than `taken_in_at_once` files only those whose path or
-    /// text has a word of the command's operands; the others stay pending.
-    indexer::WorkspaceIndex& open_for_question();
+    /// answer, and writes nothing. Of more than `taken_in_at_once` files only those `asked` is
+    /// about (session::select_seed); the others stay pending.
+    indexer::WorkspaceIndex& open_for_question(const session::Demand& asked);
+
+    /// What the command's operands ask about: paths, and words of a path or a text.
+    session::Demand operands() const;
 
     /// Builds this version's index where an update left one of another version alone
     /// (cache::index_before_update), and says so on stderr: updates come by themselves, and

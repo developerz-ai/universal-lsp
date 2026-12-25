@@ -122,8 +122,6 @@ private:
     bool all_dirty_ = false;
     bool autoload_moved_ = false; // every file of the language that has it resolves again
     std::vector<FileId> dirty_;
-    /// Given since the last batch: what they import is resolved with the next one.
-    std::vector<FileId> edited_;
     /// The paths of the files that are new or gone since the last resolve().
     std::vector<std::string> came_or_went_;
     std::vector<FileId> cut_short_;

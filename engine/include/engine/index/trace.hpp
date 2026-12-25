@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -65,6 +66,11 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
                                          const std::filesystem::path& root,
                                          const std::vector<TraceFrame>& frames,
                                          const std::function<bool()>& expired = {});
+
+/// Of `files`, sorted, which the index may not have as they are: those that resolve_trace() has to
+/// read for the frames of `trace`. Of several that fit a frame equally well, two: it is ambiguous.
+std::vector<std::string> files_of_trace(std::string_view trace, std::span<const std::string> files,
+                                        const std::filesystem::path& root);
 
 /// The innermost live definition of `file` containing 0-based `line`; with
 /// `byte` (the frame's offset in the file), the innermost containing it.

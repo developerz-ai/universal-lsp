@@ -868,8 +868,9 @@ taken.
 - **What needs a live index within seconds of a start waits for it.** Until
   [ADR 0034](../architecture/decisions/0034-a-change-starts-from-what-was-saved.md) that was 5.5 to
   22 s for 450,696 symbols: every file's definitions were read back first. Now a file is read when
-  a change comes by it ([measured](#measured-one-changed-file-2026-12-25)); Java, Kotlin, Go, Rust,
-  C, C++, C#, PHP and Swift are still read whole.
+  a change comes by it ([measured](#measured-one-changed-file-2026-12-25)). That holds for
+  JavaScript, TypeScript, Python, Ruby and Lua, and for files without code; every other language
+  (Java, Kotlin, Go, Rust, C, C++, C#, PHP, Swift, Elixir and the rest) is still read whole.
 - **Nothing is loaded before somebody asks** (ADR 0015). An editor's folders load at
   `initialize`, where questions are sure to come. An MCP client lists the tools in every
   session, and most sessions never ask about most repositories: 600 MB and 7 s of CPU are not

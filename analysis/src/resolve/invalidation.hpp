@@ -37,14 +37,13 @@ struct FileSurface {
 FileSurface surface_of(Workspace& ws, const FileRecord& record);
 
 /// The files to resolve again now that `id`'s record replaced `before`, but for those of
-/// dependents_of_paths(). `edited`: the files given since the last batch was resolved.
+/// dependents_of_paths().
 void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
-                          std::span<const FileId> edited, FlatSet<FileId>& dirty);
+                          FlatSet<FileId>& dirty);
 
 /// The files to resolve again for what `id` defines, and for the members it writes, when it
 /// goes.
-void dependents_of_definitions(Workspace& ws, FileId id, std::span<const FileId> edited,
-                               FlatSet<FileId>& dirty);
+void dependents_of_definitions(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
 
 /// The files to resolve again now that a file came to or went from each of `paths`: those
 /// with an import that resolves otherwise for it, and whoever looks through one of them.
@@ -70,15 +69,6 @@ bool hands_on_module(const extract::FileFacts& facts, std::uint32_t def, std::st
 /// Every file whose translation unit `id` is part of, `id` left out, and the
 /// files an #include of its name could now reach it from.
 void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
-
-/// Whoever asked by a name `entry` answers to: its own, the whole one, and for a
-/// namespace declared as `A.B` its last part.
-void dependents_of_entry(Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty);
-
-/// Whoever asked who may write one of these members, or what is above and below one of
-/// these classes (written_elsewhere).
-void dependents_of_members(Workspace& ws, std::span<const MemberWrite> writes,
-                           std::span<const ClassBase> bases, FlatSet<FileId>& dirty);
 
 /// Whoever asked whether a namespace `facts` names in a C# `global using` is in
 /// scope (csharp_in_scope): those answers change when the file goes.

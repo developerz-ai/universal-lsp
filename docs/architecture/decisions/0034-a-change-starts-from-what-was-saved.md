@@ -25,7 +25,7 @@
 2. **A checkpoint copies what did not change**, RESOLVE a file at a time and the graph's edges a
    node at a time, and renumbers where files came or went.
 3. **A question takes in what changed first**, for its own answer, and writes nothing. Past 256
-   files it takes in those that have a word of the question.
+   files it takes in those that have a word of the question, or that a frame of the trace is in.
 4. **A name not found while files are pending is `partial`.** `ok` and `not_found` speak of the
    files as they are.
 5. **Only those that could have got to a definition resolve again for it**, in ECMAScript: through
@@ -43,9 +43,14 @@
   with one made from nothing. A new table of the resolver has to say how a saved file gets into it
   (`Workspace::join`); one that forgets throws there for the languages that need nothing joined.
 - `SaveGrowth.ACommandThatTakesInOneChangeReadsNoOtherFile` counts what a file more costs.
-- Languages whose files are found by a package, a crate, a header or an extension's receiver are
-  still read whole at the start: Java, Kotlin, Go, Rust, C, C++, C#, PHP, Swift. Python,
-  JavaScript, Ruby and Lua are not.
+- Of the languages with code, all but JavaScript and TypeScript (a page's script too), Python,
+  Ruby and Lua are still read whole at the start. Most have files that are found by a package, a
+  crate, a header or an extension's receiver: Java, Kotlin, Go, Rust, C, C++, C#, PHP, Swift,
+  Elixir. The rest (Dart, Scala, Haskell and others) wait for somebody to show that they need
+  not be (`joins()`, `analysis/src/resolve/saved_files.cpp`).
+- Who resolves again is found in steps that grow with the change and with what it concerns, not
+  with one times the other: a generated `.d.ts` has ten thousand names
+  (`tests/analysis/change_steps_test.cpp`).
 - Rule 5 holds for ECMAScript alone. The others resolve everyone who asked for the name.
 
 ## Alternatives rejected

@@ -71,6 +71,16 @@ TEST_F(CliFreshTest, EveryQuestionSeesAFunctionJustWritten) {
     EXPECT_EQ(stored_index(), before) << "a question wrote to the index";
 }
 
+TEST_F(CliFreshTest, NoQuestionSeesAFunctionWhoseFileIsGone) {
+    const auto before = stored_index();
+    ASSERT_EQ(run({"symbol", "parseConfig"}).exit, cli::Exit::ok);
+    fs::remove(repo() / "src/config.ts");
+    EXPECT_EQ(run({"symbol", "parseConfig"}).exit, cli::Exit::verdict_false);
+    const auto found = run({"search", "parseConfig"});
+    EXPECT_EQ(found.out.find("src/config.ts"), std::string::npos) << found.out;
+    EXPECT_EQ(stored_index(), before) << "a question wrote to the index";
+}
+
 TEST_F(CliFreshTest, StatusIsAboutTheIndexAsItWasSaved) {
     spit(repo() / "src/fresh.ts", "export function justWritten(): void {}\n");
     ASSERT_EQ(run({"explore", "justWritten"}).exit, cli::Exit::ok);
@@ -89,6 +99,18 @@ TEST_F(CliFreshTest, OfABurstItTakesInWhatItIsAskedAbout) {
     EXPECT_TRUE(r.out.starts_with("status: partial\n")) << r.out;
     EXPECT_NE(r.out.find("return 217;"), std::string::npos) << r.out;
     EXPECT_NE(r.out.find("299 files not indexed yet"), std::string::npos) << r.out;
+}
+
+TEST_F(CliFreshTest, OfABurstATraceTakesInTheFilesOfItsFrames) {
+    write_many();
+    // Of this checkout, of another one, and by their names alone.
+    const std::string here = (repo() / "burst/b217.ts").string();
+    for (const auto& path : {here, std::string("/app/burst/b217.ts"), std::string("b217.ts")}) {
+        const auto r = run({"trace"}, "Error: x\n    at burstFn217 (" + path + ":2:3)\n");
+        EXPECT_EQ(r.exit, cli::Exit::ok) << path;
+        EXPECT_TRUE(r.out.starts_with("status: partial\n")) << r.out;
+        EXPECT_NE(r.out.find("burstFn217"), std::string::npos) << r.out;
+    }
 }
 
 TEST_F(CliFreshTest, WhatItDidNotTakeInMakesTheAnswerPartialNotOk) {

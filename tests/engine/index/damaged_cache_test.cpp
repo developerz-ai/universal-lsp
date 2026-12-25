@@ -3,7 +3,14 @@
 // is open and answering when the first one fails: inside a commit, or in a query
 // on another thread. Either way the workspace is rebuilt from source, once.
 #include "damaged_cache.hpp"
+#include "engine/cache/cold_block.hpp"
+#include "engine/cache/stored_resolutions.hpp"
 #include "index_fixture.hpp"
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -21,6 +28,50 @@ protected:
         const auto wanted = fresh->settle().snapshot;
         EXPECT_EQ(symbols(snap), symbols(*wanted));
         EXPECT_EQ(edges(snap), edges(*wanted));
+    }
+
+    /// The place of pkg/store.py among the source files.
+    static analysis::resolve::FileId source_ordinal(const indexer::ReadModel& model) {
+        analysis::resolve::FileId file = 0;
+        for (const auto& record : model.records()) {
+            if (record->path == "pkg/store.py") {
+                break;
+            }
+            file += record->is_config() ? 0U : 1U;
+        }
+        return file;
+    }
+
+    static bool rejected(const std::function<void()>& read) {
+        try {
+            read();
+        } catch (const cache::CacheRejected&) {
+            return true;
+        }
+        return false;
+    }
+
+    /// `section` (RESOLVE) with one byte of what it has of `file` changed: nothing is wrong
+    /// with it until that is read. Null when no byte is like that.
+    static std::shared_ptr<const std::string> damaged_part(const std::string& section,
+                                                           analysis::resolve::FileId file) {
+        std::string scratch;
+        const std::string bytes(cache::decode_cold_block(section, scratch));
+        const std::string part(
+            cache::StoredResolutions(section, std::make_shared<int>()).body(file));
+        for (std::size_t i = 0; i < part.size(); ++i) {
+            auto changed = bytes;
+            changed.at(bytes.find(part) + i) = '\x7f';
+            const auto out = std::make_shared<const std::string>(cache::encode_cold_block(changed));
+            std::unique_ptr<const cache::StoredResolutions> opened;
+            const auto open = [&] {
+                opened = std::make_unique<const cache::StoredResolutions>(*out, out);
+            };
+            if (!rejected(open) && rejected([&] { (void)opened->resolution(file); })) {
+                return out;
+            }
+        }
+        return nullptr;
     }
 
     static void read_every_file(const indexer::IndexSnapshot& snap) {
@@ -149,6 +200,41 @@ TEST_F(DamagedCacheTest, AnOverlayBaseIsDroppedWithIt) {
     EXPECT_TRUE(index->complete());
     EXPECT_EQ(index->base(), nullptr);
     expect_fresh(*report.snapshot);
+}
+
+// How a file was resolved is read when a change comes by it, in the middle of the apply.
+TEST_F(DamagedCacheTest, AnApplyThatMeetsADamagedResolutionResolvesAnew) {
+    const auto before = open()->settle().snapshot;
+    const auto languages = analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
+    const auto copy = [](const indexer::RecordPtr& record) {
+        return std::make_shared<indexer::FileRecord>(*record);
+    };
+    std::vector<std::shared_ptr<indexer::FileRecord>> all;
+    for (const auto& record : before->files()) {
+        all.push_back(copy(record));
+    }
+    indexer::LiveIndex saved(repo().string(), languages);
+    saved.apply(all, {});
+    indexer::LiveIndex::Resolutions encoded(saved);
+    while (encoded.encode(saved, 100)) {
+    }
+    const auto section = damaged_part(encoded.finish(), source_ordinal(*saved.model()));
+    ASSERT_NE(section, nullptr);
+    indexer::LiveIndex live(repo().string(), languages);
+    live.adopt(
+        saved.model(),
+        [section] { return std::make_shared<const cache::StoredResolutions>(*section, section); },
+        saved.node_end());
+    const auto prepared = live.prepare();
+    EXPECT_TRUE(prepared.problems.empty()) << prepared.problems.front();
+    EXPECT_TRUE(prepared.restored) << "nothing has read the damage yet";
+
+    spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\n\ndef extra():\n    pass\n");
+    const auto after = open()->settle().snapshot;
+    const auto stats = live.apply({copy(after->files()[*after->file_index("pkg/store.py")])}, {});
+    EXPECT_TRUE(stats.materialized);
+    ASSERT_EQ(stats.problems.size(), 1U);
+    expect_fresh(*live.publish({}, nullptr));
 }
 
 // The seam itself: whatever an apply throws, half of it is never built upon.

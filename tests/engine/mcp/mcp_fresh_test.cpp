@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -39,13 +41,32 @@ TEST_F(McpFresh, WhatPendingFilesMayHaveMakesTheAnswerPartial) {
     const auto there = call("explore", R"({"query":"burstFn217"})");
     EXPECT_TRUE(there.text.starts_with("status: partial\n")) << there.text;
     EXPECT_NE(there.text.find("return 217;"), std::string::npos) << there.text;
-    for (const std::string asked : {"parseConfigs", "zqxGoneFn"}) {
-        const auto missing = call("explore", R"({"query":")" + asked + R"("})");
-        EXPECT_TRUE(missing.text.starts_with("status: partial\n")) << missing.text;
-        EXPECT_NE(missing.text.find("files not indexed yet"), std::string::npos) << missing.text;
-        ASSERT_FALSE(missing.next().empty()) << missing.text;
-        EXPECT_EQ(missing.next().front().tool, "settle");
+    const std::string outside = "/elsewhere/gone.ts:3:1";
+    const std::string inside = (repo() / "src/gone.ts").generic_string() + ":3:1";
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"explore", R"({"query":"parseConfigs"})"},
+             {"explore", R"({"query":"zqxGoneFn"})"},
+             {"symbol", R"({"handle":"zqxGoneFn"})"},
+             {"relations", R"({"handle":"zqxGoneFn"})"},
+             {"path", R"({"from":"parseConfig","to":"zqxGoneFn"})"},
+             {"impact", R"({"handles":["zqxGoneFn"]})"},
+             {"impact", R"({"handles":["parseConfig","zqxGoneFn"]})"},
+             {"trace_to_symbols", R"({"trace":"    at f ()" + inside + R"()\n"})"}}) {
+        const auto missing = call(tool, arguments);
+        const auto of = tool + " " + arguments + "\n" + missing.text;
+        EXPECT_TRUE(missing.text.starts_with("status: partial\n")) << of;
+        EXPECT_NE(missing.text.find("files not indexed yet"), std::string::npos) << of;
+        ASSERT_FALSE(missing.next().empty()) << of;
+        EXPECT_EQ(missing.next().front().tool, "settle") << of;
     }
+    // Of what is found the pending ones may be a user: no tool says `ok` before they are read.
+    const auto found = call("impact", R"({"handles":["parseConfig"]})");
+    EXPECT_TRUE(found.text.starts_with("status: partial\n")) << found.text;
+    const auto traced = call("trace_to_symbols", R"({"trace":"    at f ()" +
+                                                     (repo() / "burst/b9.ts").generic_string() +
+                                                     R"(:2:3)\n    at g ()" + outside + R"()\n"})");
+    EXPECT_TRUE(traced.text.starts_with("status: partial\n")) << traced.text;
+    EXPECT_NE(traced.text.find("burstFn9"), std::string::npos) << traced.text;
 }
 
 } // namespace

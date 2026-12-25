@@ -48,6 +48,26 @@ TEST(EngineDaemonUnits, SeedTakesNamedPathsThenFileNamesThenContents) {
     EXPECT_EQ(capped.size(), 1U);
 }
 
+TEST(EngineDaemonUnits, SeedOfATraceIsTheFilesItsFramesAreIn) {
+    test::TempDir dir;
+    const std::vector<std::string> live = {"a/src/main.ts", "b/src/main.ts", "c/src/main.ts",
+                                           "c/src/store.ts", "lib/main.ts"};
+    core::BackgroundPool pool(1);
+    const auto seed = [&](const std::string& path) {
+        const session::Demand demand{
+            .paths = {}, .query = {}, .trace = "Error: x\n    at f (" + path + ":2:3)\n"};
+        return session::select_seed(live, dir.path(), demand, {}, pool, {});
+    };
+    using session::PathSet;
+    EXPECT_EQ(seed(core::path_to_utf8(dir.path() / "b/src/main.ts")), PathSet{"b/src/main.ts"});
+    EXPECT_EQ(seed(core::path_to_utf8(dir.path() / "src/main.ts")), PathSet{});
+    EXPECT_EQ(seed("/ci/build/b/src/main.ts"), PathSet{"b/src/main.ts"});
+    EXPECT_EQ(seed("/ci/build/src/store.ts"), PathSet{"c/src/store.ts"});
+    EXPECT_EQ(seed("/usr/lib/store.ts"), PathSet{});
+    EXPECT_EQ(seed("src/main.ts").size(), 2U) << "two tell that it is not clear which";
+    EXPECT_EQ(seed("main.ts").size(), 2U);
+}
+
 TEST(EngineDaemonUnits, PrioritizeOrdersByNearnessToTheFocusThenPath) {
     const std::vector<std::string> pending = {"a/x.ts", "b/c/y.ts", "b/c/d/z.ts", "b/w.ts"};
     EXPECT_EQ(session::prioritize(pending, {"b/c/d/q.ts"}),

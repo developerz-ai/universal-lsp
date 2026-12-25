@@ -683,7 +683,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   lookup looks through (128) concerns fewer than all who asked for it: those that got to
   the class or the object it is in, or import the file (`resolve/definition_readers.hpp`);
   what an import binds concerns those that look through the file's types and bases
-  (`resolve/import_readers.cpp`). Where that is not certain it is all who asked. A body
+  (`resolve/import_readers.cpp`). Where that is not certain it is all who asked, and so it is
+  past 64 names that would have to be looked for in every saved file. A body
   edit re-resolves none. A save
   that only shifts text (a comment, a blank line) re-resolves nothing, not even
   its own file (`resolve/shifted_facts.hpp`); a new FileFacts column does not

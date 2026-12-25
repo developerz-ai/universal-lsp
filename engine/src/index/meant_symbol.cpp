@@ -57,7 +57,7 @@ Meant meant_symbol(const IndexSnapshot& snap, std::string_view spec) {
     const auto beside = std::ranges::stable_partition(
         symbols, [&](const std::vector<Row>& symbol) { return !aside(snap, symbol); });
     const auto& t = snap.symbols();
-    if (!spec.starts_with('#') && beside.begin() == symbols.begin() + 1 &&
+    if (!spec.starts_with('#') && symbols.size() - beside.size() == 1 &&
         (t.flags[symbols.front().front()] & symbol_flags::vendored) == 0) {
         out.rows = std::move(symbols.front());
         symbols.erase(symbols.begin());

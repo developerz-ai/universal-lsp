@@ -5,7 +5,9 @@ import { run } from './iterator-ranges.ts';
 
 async function flagged(...lines: string[]): Promise<string[]> {
   const fx = await fixture({ 'analysis/src/a.cpp': `${lines.join('\n')}\n` });
-  return (await run(fx.root)).map((f) => `${f.line} ${/`.*`/.exec(f.message)?.[0]}`);
+  return (await run(fx.root)).map(
+    (f) => `${f.line} ${/`.*`(?: to compare it.*empty)?/.exec(f.message)?.[0]}`,
+  );
 }
 
 describe('iterator-ranges', () => {
@@ -39,6 +41,25 @@ describe('iterator-ranges', () => {
         '}',
       ),
     ).toEqual(['2 `v.first(3)` and compares with the end of `v`']);
+  });
+
+  it('flags an iterator moved to be compared, which an empty range has none to move', async () => {
+    expect(
+      await flagged(
+        'bool one_first(const Rows& rest, const std::vector<int>& all) {',
+        '    if (rest.begin() == all.begin() + 1) return true;',
+        '    return all.end() - 1 != rest.end();',
+        '}',
+        'void drop(std::vector<int>& all, std::size_t n) {',
+        '    const bool some = all.size() - n == 1;',
+        '    std::sort(all.begin() + 1, all.end());',
+        '    if (some && at - all.begin() == 1) all.erase(all.begin());',
+        '}',
+      ),
+    ).toEqual([
+      '2 `all` to compare it: undefined where that is empty',
+      '3 `all` to compare it: undefined where that is empty',
+    ]);
   });
 
   it('leaves one range alone, however the search is given it', async () => {

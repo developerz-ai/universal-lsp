@@ -128,35 +128,6 @@ the callees as names. Now, when a query term names a symbol (`focused`, docs/eng
 - The walk weighs a candidate edge 1/candidates and stops at namespaces, modules and
   files; Relationships (unfocused answers only) drop candidate edges.
 
-## Model-in-the-loop: sidekiq (Ruby, hand-run)
-
-A separate, model-in-the-loop benchmark asks an agent real questions about sidekiq pinned
-at `1b9e2c30c168a1733c748872fce813f0c7938d6d` (v8.1.8,
-[`tests/corpus/manifest.json`](../../tests/corpus/manifest.json)). Suite:
-[`evals/suites/sidekiq.json`](../../evals/suites/sidekiq.json), ten cases across four
-hand-written truth kinds: which tests must run, every caller with `path:line`, where a
-symbol is defined, and a used/unused verdict. Truths live in each case's `exact` checks;
-`rubrics/tests-to-run.md` and `rubrics/unused.md` add the two new judge scales, and the
-definition and caller cases reuse `navigation.md` and `impact.md`.
-
-| Arm             | Condition |
-| --------------- | --------- |
-| `grep-baseline` | grep-only |
-| `ulsp`          | with ulsp |
-
-Each row records right/wrong, `missed` facts, tool calls and tokens (input + cache read +
-output). `bin/qa evals --suite sidekiq` produces the traces; `bin/qa judge` scores them
-blind against the rubrics. Run by hand before a release, never in CI and never on a
-schedule: it needs a model (qa.md, "Never in the gate"). This is distinct from the offline
-tables above, which need no model and answer different questions.
-
-[`evals/results/sidekiq-agent.json`](../../evals/results/sidekiq-agent.json) is the checked-in
-result checked by `bun test scripts/qa/evals/agent-results.test.ts`. Its rows are a
-**synthetic fixture, not a measurement**: the trial arm returned
-`Not logged in · Please run /login`, so no agent answers, tool calls or tokens were
-produced here. Re-run both commands with an authenticated model CLI and replace the rows
-with the recorded output before citing any arm comparison.
-
 ### Reading the numbers
 
 - **Calls**: one `explore` replaces 5–6 grep/read calls on both repos.
@@ -164,3 +135,33 @@ with the recorded output before citing any arm comparison.
   2293, grep-read 7667) and 877 on dz (grep-read 37177).
 - **Answers**: `explore` answers every self task and as many dz tasks as grep-read; the
   one dz miss is a comment mention, which no index of code facts holds.
+
+## Model-in-the-loop: sidekiq (defined, not yet run)
+
+A separate, model-in-the-loop benchmark asks an agent real questions about sidekiq pinned
+at `1b9e2c30c168a1733c748872fce813f0c7938d6d` (v8.1.8,
+[`tests/corpus/manifest.json`](../../tests/corpus/manifest.json)). Suite:
+[`evals/suites/sidekiq.json`](../../evals/suites/sidekiq.json), ten cases across four
+truth kinds: which tests must run, every caller with `path:line`, where a symbol is
+defined, and a used/unused verdict. The tests-to-run truths are the cases that fail when
+the method is broken at its pinned line; they live in each case's `exact` checks, which
+`bun test scripts/qa/evals/agent-results.test.ts` applies to every recorded answer.
+`rubrics/tests-to-run.md` and `rubrics/unused.md` add the two judge scales; the definition
+and caller cases reuse `navigation.md` and `impact.md`.
+
+| Arm             | Condition |
+| --------------- | --------- |
+| `grep-baseline` | grep-only |
+| `ulsp`          | with ulsp |
+
+A run records right/wrong, `missed` facts, tool calls and tokens (input + cache read +
+output) for each arm. `bin/qa evals --suite sidekiq` produces the traces; `bin/qa judge`
+scores them blind against the rubrics. Run by hand before a release, never in CI and never
+on a schedule: it needs a model (qa.md, "Never in the gate"). This is distinct from the
+offline tables above, which need no model and answer different questions.
+
+[`evals/results/sidekiq-agent.json`](../../evals/results/sidekiq-agent.json) is the checked-in
+result file, checked by `bun test scripts/qa/evals/agent-results.test.ts`. It holds **no
+run and no rows**: the trial arm returned `Not logged in · Please run /login`, so no
+answers, tool calls or tokens were produced here. Run both arms with an authenticated model
+CLI and replace the file with their recorded output before citing any comparison.

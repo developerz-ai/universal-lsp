@@ -224,9 +224,38 @@ describe('README', () => {
     expect(screen.match(/^```/gm)).toHaveLength(2);
   });
 
-  it('grounds the agent comparison in the recorded sidekiq run and its summary', () => {
-    expect(readme).toContain('evals/results/sidekiq-agent.json');
-    expect(readme).toContain('docs/engine/evals.md');
+  it('states the sidekiq definition and the run status the recorded result holds', async () => {
+    expect(readme, 'README must lead to the result file and its method').toContain(
+      'evals/results/sidekiq-agent.json',
+    );
+    expect(readme, 'README must lead to the result file and its method').toContain(
+      'docs/engine/evals.md',
+    );
+    const results = (await Bun.file(`${REPO_ROOT}/evals/results/sidekiq-agent.json`).json()) as {
+      measured?: boolean;
+      rows?: unknown[];
+    };
+    const claim = readme.slice(
+      readme.indexOf('A model-in-the-loop eval'),
+      readme.indexOf('## Build from source'),
+    );
+    expect(claim.length).toBeGreaterThan(0);
+    if (results.measured === true && (results.rows?.length ?? 0) > 0) {
+      expect(claim, 'a measured run may be cited as a result, with its numbers').toMatch(
+        /recorded|measured|result|comparison/i,
+      );
+      expect(claim, 'a measured run must not be called unrecorded').not.toContain(
+        'No run has been recorded',
+      );
+    } else {
+      expect(results.rows, 'a synthetic fixture must hold no answer rows').toEqual([]);
+      expect(claim, 'an unmeasured run must not be cited as a measurement').toContain(
+        'No run has been recorded',
+      );
+      expect(claim, 'an unmeasured run must not be said to have recorded results').not.toMatch(
+        /recorded right\/wrong|recorded results|measured results/i,
+      );
+    }
   });
 
   it('leads with the entry to share, a first answer, install, the transcript, the numbers and the comparison, in that order', () => {

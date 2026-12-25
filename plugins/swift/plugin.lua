@@ -51,6 +51,11 @@ return {
   entrypoints = {
     files = { "main.swift", "Sources/*/main.swift" },
     functions = { "main" },
+    private_decorators = {
+      "available", "discardableResult", "inlinable", "inline", "usableFromInline", "frozen",
+      "MainActor", "Sendable", "preconcurrency", "dynamicMemberLookup", "dynamicCallable",
+      "propertyWrapper", "resultBuilder",
+    },
   },
 
   completion = {

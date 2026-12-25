@@ -77,6 +77,7 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
         out.keywords.push_back(std::move(k));
     }
     out.wrappers = strings_at(*table, "wrappers");
+    out.provider_files = strings_at(*table, "provider_files");
     if (const std::string* nv = string_at(*table, "name_visibility")) {
         out.name_visibility = index_of(name_visibility_names, *nv);
     }
@@ -347,7 +348,8 @@ Rules compile_rules(const Table& root, std::string_view source) {
     rules.receivers = receivers(root, source);
     if (const Table* t = table_at(root, "entrypoints")) {
         rules.entrypoints = {.files = strings_at(*t, "files"),
-                             .functions = strings_at(*t, "functions")};
+                             .functions = strings_at(*t, "functions"),
+                             .private_decorators = strings_at(*t, "private_decorators")};
     }
     rules.completion = completion(root);
     if (const Table* t = table_at(root, "types")) {

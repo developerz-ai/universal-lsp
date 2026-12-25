@@ -44,6 +44,9 @@ return {
 
   entrypoints = {
     functions = { "main" },
+    private_decorators = {
+      "Override", "Deprecated", "SuppressWarnings", "SafeVarargs", "FunctionalInterface",
+    },
   },
 
   completion = {

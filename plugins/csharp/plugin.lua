@@ -49,7 +49,16 @@ return {
     declarations = "type_name", implicit_self = true, unseen_names = "namespace",
   },
 
-  entrypoints = { files = { "Program.cs" }, functions = { "Main" } },
+  entrypoints = {
+    files = { "Program.cs" },
+    functions = { "Main" },
+    private_decorators = {
+      "Obsolete", "Serializable", "NonSerialized", "Flags", "Conditional", "MethodImpl",
+      "CLSCompliant", "DebuggerDisplay", "DebuggerStepThrough", "EditorBrowsable",
+      "SuppressMessage", "StructLayout", "AttributeUsage", "ThreadStatic",
+      "ExcludeFromCodeCoverage", "GeneratedCode", "DoesNotReturn",
+    },
+  },
 
   completion = {
     keywords = {

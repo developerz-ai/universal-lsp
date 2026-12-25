@@ -50,10 +50,17 @@ public:
         return std::ranges::find(functions, name) != functions.end();
     }
 
+    /// The language's own decorator `name`, which hands what it stands on to nobody.
+    bool private_decorator(std::string_view language, std::string_view name) {
+        const auto& decorators = of(language).private_decorators;
+        return std::ranges::find(decorators, name) != decorators.end();
+    }
+
 private:
     struct Rules {
         std::vector<workspace::PathPattern> files;
         std::vector<std::string> functions;
+        std::vector<std::string> private_decorators;
     };
 
     const Rules& of(std::string_view language) {
@@ -68,6 +75,7 @@ private:
                 }
             }
             rules.functions = lang->spec().entrypoints.functions;
+            rules.private_decorators = lang->spec().entrypoints.private_decorators;
         }
         return cache_.emplace(std::string(language), std::move(rules)).first->second;
     }

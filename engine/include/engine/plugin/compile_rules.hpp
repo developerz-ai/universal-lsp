@@ -74,6 +74,8 @@ struct ImportRules {
 struct EntrypointRules {
     std::vector<std::string> files;
     std::vector<std::string> functions;
+    /// The decorators that hand what they stand on to nobody.
+    std::vector<std::string> private_decorators;
 };
 
 struct Snippet {
@@ -111,6 +113,7 @@ struct ExtractionTable {
     std::string setter_suffix;
     std::vector<KeywordToken> keywords;
     std::vector<std::string> wrappers;
+    std::vector<std::string> provider_files;
     std::optional<std::uint8_t> name_visibility; // index into name_visibility_names
 };
 

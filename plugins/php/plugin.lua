@@ -57,7 +57,13 @@ return {
     member_access = { "arrow" }, declarations = "type_name", unseen_names = "namespace",
   },
 
-  entrypoints = { files = { "index.php", "public/index.php", "artisan", "bin/*" } },
+  entrypoints = {
+    files = { "index.php", "public/index.php", "artisan", "bin/*" },
+    private_decorators = {
+      "Override", "Deprecated", "ReturnTypeWillChange", "AllowDynamicProperties", "NoDiscard",
+      "Attribute",
+    },
+  },
 
   completion = {
     keywords = {

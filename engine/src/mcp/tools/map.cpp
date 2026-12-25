@@ -59,7 +59,9 @@ std::vector<std::uint32_t> focus_nodes(const ToolEnv& env, const std::vector<std
             }
         }
         if (asked && out.size() == before) {
-            const auto nearest = indexer::nearest_symbols(snap, f, 1);
+            const bool path = f.find('/') != std::string::npos && f.find(':') == std::string::npos;
+            const auto nearest =
+                path ? std::vector<indexer::Row>{} : indexer::nearest_symbols(snap, f, 1);
             throw indexer::PathScopeError(
                 "'" + f + "' is no indexed file or directory, and no symbol",
                 (nearest.empty()

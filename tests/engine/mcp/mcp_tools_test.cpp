@@ -336,6 +336,9 @@ TEST_F(EngineMcpTools, NotFoundSymbolOffersNearestMatches) {
     EXPECT_EQ(several.next().front().arguments.find("parseConfg"), std::string::npos);
     const auto focus = call("map", R"({"focus":["parseConfg"]})");
     EXPECT_NE(focus.text.find("nearest: function parseConfig ("), std::string::npos) << focus.text;
+    const auto path = call("map", R"({"focus":["srcc/lgo"]})");
+    EXPECT_NE(path.text.find("'srcc/lgo' is no indexed file"), std::string::npos) << path.text;
+    EXPECT_EQ(path.text.find("nearest:"), std::string::npos) << "no symbol is like a path";
 }
 
 // Off unless asked: a subagent shares the session and never saw what another was sent.

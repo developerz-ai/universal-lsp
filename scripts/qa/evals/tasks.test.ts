@@ -272,6 +272,21 @@ describe('the checked-in sets and results', () => {
       expect(said).toEqual([]);
     }
   });
+  it('are what the pages say, with every repository to fetch', async () => {
+    const page = await Bun.file(join(REPO_ROOT, 'docs/engine/evals.md')).text();
+    const sets = (await loadTaskSets()).map((s) => ({
+      ...s,
+      repo: s.repo.split('@')[0] as string,
+    }));
+    const rows = [...page.matchAll(/^\| `([\w-]+)` +\| ([\w-]+) +\| (\d+) +\|$/gm)];
+    expect(rows.map((row) => row.slice(1).join(' '))).toEqual(
+      sets.map((s) => `${s.name} ${s.repo} ${s.tasks.length}`),
+    );
+    const repos = [...new Set(sets.map((s) => s.repo))];
+    expect(page).toContain(`\nbin/qa corpus fetch ${repos.join(' ')}\n`);
+    const layers = await Bun.file(join(REPO_ROOT, 'docs/engine/real-projects.md')).text();
+    expect(layers).toContain(`| ${repos.join(', ')}: truths taken`);
+  });
   it('hold verdicts the checker still gives', async () => {
     const dir = join(REPO_ROOT, 'evals/results');
     const sets = new Map((await loadTaskSets()).map((s) => [s.name, s]));

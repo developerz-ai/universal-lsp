@@ -174,8 +174,18 @@ the callees as names. Now, when a query term names a symbol (`focused`, docs/eng
 
 `bin/qa tasks` gives a model the questions an agent has before it changes code, once with
 the ulsp server and once without, and a program checks the answers. The sets are
-[`evals/tasks/`](../../evals/tasks): ten tasks on rack, five on hono, both at their corpus
-pin. It is run by hand, before a release: never by the gate, by CI or on a schedule.
+[`evals/tasks/`](../../evals/tasks), each at its corpus pin. It is run by hand, before a release:
+never by the gate, by CI or on a schedule.
+
+| Set         | Repository | Tasks |
+| ----------- | ---------- | ----- |
+| `django`    | django     | 4     |
+| `hono`      | hono       | 5     |
+| `rack`      | rack       | 10    |
+| `rack-deep` | rack       | 1     |
+
+`django` and `rack-deep` are the tasks that are hard for a text search. They came after
+[the results below](#2026-12-25-ulsp-120), which are of the other two.
 
 | Kind         | Question                                                    | Truth, and where it comes from                                                                                                                  |
 | ------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -194,11 +204,12 @@ pin. It is run by hand, before a release: never by the gate, by CI or on a sched
 
 No arm has Bash, so none can run the tests or start `ulsp` itself. The user's settings, hooks,
 CLAUDE.md and other MCP servers stay out (`scripts/qa/evals/session.ts`). A run whose session
-had other tools than its arm, or a baseline whose transcript names ulsp, stops everything.
+had other tools than its arm, a baseline whose transcript names ulsp, or an agent that changed a file
+of the copy its runs share stops everything, and that run is not stored.
 
 ```bash
-bin/qa corpus fetch rack hono
-bin/qa truth                       # do the truths still hold? some 10 minutes; installs gems and npm packages in a scratch copy
+bin/qa corpus fetch django hono rack
+bin/qa truth                       # do the truths still hold? rack and hono: some 10 minutes; installs gems, npm and pip packages in a scratch copy
 ULSP_BIN=~/.local/bin/ulsp bin/qa tasks --model claude-haiku-5-5 --into evals/results/<date>-ulsp-<version>.json
 bin/qa tasks --report evals/results/2026-12-25-ulsp-1.2.0.json   # the tables again, no model called
 ```

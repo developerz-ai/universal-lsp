@@ -252,11 +252,12 @@ Outcome Lookup::rust_outcome(RustFound found) {
     auto o = Outcome::of(std::move(found.refs), graph::Provenance::resolved);
     if (o.kind == Outcome::Kind::none) {
         o.kind = found.external ? Outcome::Kind::external : Outcome::Kind::parked;
-    } else if (found.doubt || !rust_handed_on(o)) {
+        return o;
+    }
+    o.closed = o.kind == Outcome::Kind::candidates &&
+               ClosedSets::one_name(*this, o.targets); // `impl Store<u8>`, `impl Store<u16>`
+    if (found.doubt || !rust_handed_on(o)) {
         o.demote();
-    } else {
-        o.closed = o.kind == Outcome::Kind::candidates &&
-                   ClosedSets::one_name(*this, o.targets); // `#[cfg]` twins
     }
     return o;
 }

@@ -405,16 +405,21 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
     if (!self_.surface().package.empty() && self_.unseen_names == extract::UnseenNames::package) {
         return jvm_package(name, context);
     }
+    const bool jvm = self_.unseen_names == extract::UnseenNames::package;
     std::vector<SymRef> found;
     for (const auto f : ws_.files.in_dir(paths::dirname(ws_.files.path(file_)))) {
         const auto& r = rec(f);
-        if (f == file_ || !r.live || r.family != self_.family) {
+        if (f == file_ || !r.live || r.family != self_.family ||
+            (jvm && r.package != self_.package)) {
             continue;
         }
         if (const auto rows = r.exports.find(name); !rows.empty()) {
             for (const auto d : rows) {
                 ++ws_.candidates_examined;
-                if (accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d)) {
+                const auto& defs = r.surface().defs;
+                if (accepts(context, defs.kind[d]) && !is_member(r.surface(), d) &&
+                    seen_bare(self_, r, d) &&
+                    !(jvm && defs.visibility[d] == extract::Visibility::private_)) {
                     found.push_back({f, d});
                 }
             }

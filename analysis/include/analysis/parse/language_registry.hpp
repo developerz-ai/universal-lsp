@@ -253,7 +253,7 @@ public:
     /// What says which scope a name is in, for a LocalsIndex: the locals query without the
     /// patterns that only say where a name is used (names_query() has them). And what says
     /// which other language a text is. Each compiled when it is first asked for, also where
-    /// queries() are not: Rust's scopes take 13 ms, for a command that asks once and ends.
+    /// queries() are not: a command that asks once and ends needs no more of them.
     /// nullptr: the language has none. Thread-safe; throws ConfigError as compiling does.
     std::shared_ptr<const CompiledQuery> scope_query() const;
     std::shared_ptr<const CompiledQuery> injections_query() const;

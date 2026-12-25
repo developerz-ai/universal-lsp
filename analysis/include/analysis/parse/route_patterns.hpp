@@ -12,8 +12,8 @@
 // `@.get` in a decorator (`@app.get`), `!get` after no dot, `~outer` ends a
 // longer word. A pattern that says nothing is run on every file.
 //
-// Compiling the query costs 6 to 50 ms, once, so what sets it off matters more
-// than what it costs on a file: `client.get("/health")` in a test must not.
+// An installed plugin's costs 6 to 50 ms to compile, once, so what sets it off matters
+// more than what it costs on a file: `client.get("/health")` in a test must not.
 #ifndef ULSP_ANALYSIS_PARSE_ROUTE_PATTERNS_HPP
 #define ULSP_ANALYSIS_PARSE_ROUTE_PATTERNS_HPP
 

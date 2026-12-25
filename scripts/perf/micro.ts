@@ -2,7 +2,8 @@
 /**
  * The micro gate (docs/engine/performance.md §Gates): instruction counts and
  * heap allocations of the engine's hot kernels (tests/engine/perf), compared
- * with bench/baselines/micro.json at ±3% (instructions) and ±2% (allocations).
+ * with bench/baselines/micro.json at ±3% (instructions) and ±2% (allocations); what
+ * loading a language costs, at ±25%.
  *
  *   bun run scripts/perf/micro.ts --bench <engine_micro_bench> \
  *       [--baseline bench/baselines/micro.json] [--changed-from <ref>] [--record]
@@ -19,10 +20,10 @@
  * `--record` prints a baseline for what it measured: how a re-pin is made (on
  * the runner the gate runs on — its log carries the same block on failure).
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../lib/cmd.ts';
-import { changedFiles, UNKNOWN_BASE } from '../lib/git.ts';
+import { changedFiles, REPO_ROOT, UNKNOWN_BASE } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import {
   type Baseline,
@@ -32,8 +33,33 @@ import {
   parseBaseline,
   type Row,
 } from './gate.ts';
+import { unlistedCode } from './measured-code.ts';
 
-/** What each kernel's count depends on, beyond the global inputs below. */
+/** `load_<plugin>`: what the first file of a language costs a process, one kernel a plugin. */
+const LOAD = 'load_';
+const LOAD_SOURCES = [
+  'analysis/src/extract/rules_from_plugin.cpp',
+  'analysis/src/extract/vocabulary.cpp',
+  'analysis/include/analysis/extract/',
+  'analysis/src/grammars/',
+  'analysis/src/parse/',
+  'analysis/include/analysis/parse/',
+  'analysis/src/types/rule_index.cpp',
+  'analysis/src/types/rules.cpp',
+  'analysis/include/analysis/types/',
+  'engine/src/core/hash.cpp',
+  'engine/src/core/thread_time.cpp',
+  'engine/src/plugin/',
+  'engine/include/engine/plugin/',
+];
+const officialPlugins = readdirSync(join(REPO_ROOT, 'plugins'), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name);
+
+/**
+ * What each kernel's count depends on, beyond the global inputs below. A run that finds the kernel
+ * in a file of neither is refused (measured-code.ts).
+ */
 export const KERNEL_SOURCES: Record<string, string[]> = {
   position: ['engine/src/text/', 'engine/include/engine/text/'],
   interner: ['engine/src/core/string_store.cpp', 'engine/include/engine/core/string_store.hpp'],
@@ -43,6 +69,7 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
     'analysis/src/index/',
     'analysis/include/analysis/index/',
     'analysis/include/analysis/extract/',
+    'engine/src/core/hash.cpp',
   ],
   search_query: [
     'analysis/src/search/',
@@ -50,14 +77,22 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
     'analysis/src/index/',
     'analysis/include/analysis/index/',
     'analysis/include/analysis/extract/',
+    'analysis/src/rank/score.cpp',
+    'analysis/include/analysis/rank/',
   ],
   // Inference runs the rules Python's plugin declares; parsing is not in the measured part.
   types_python: [
     'analysis/src/types/',
     'analysis/include/analysis/types/',
     'analysis/include/analysis/parse/ts_handles.hpp',
+    'analysis/src/parse/parent_cache.cpp',
+    'analysis/src/parse/time_limit.cpp',
+    'engine/src/core/hash.cpp',
     'plugins/python/',
   ],
+  ...Object.fromEntries(
+    officialPlugins.map((dir) => [LOAD + dir, [...LOAD_SOURCES, `plugins/${dir}/`]]),
+  ),
 };
 
 /** A change here can move every kernel's count. micro.yml's path filter covers these (micro.test.ts). */
@@ -77,6 +112,11 @@ export const GLOBAL_SOURCES = [
 ];
 
 export const TOLERANCE = { instructions: 0.03, allocs: 0.02, alloc_bytes: 0.02 } as const;
+/**
+ * Of every count of a `load_` kernel. One moves with each pattern a plugin gains, and what it is
+ * there to catch is a query that costs many times what the others do.
+ */
+export const LOAD_TOLERANCE = 0.25;
 
 /** The kernels a change to `changed` can move; every kernel when the base is unknown. */
 export function affectedKernels(changed: string[], kernels: string[]): string[] {
@@ -190,7 +230,8 @@ export function record(
       ...Object.fromEntries(
         Object.entries(measured.metrics).map(([name, value]) => {
           const kind = name.split('.')[1] as keyof typeof TOLERANCE;
-          return [name, { value, tolerance: TOLERANCE[kind], better: 'lower' as const }];
+          const tolerance = name.startsWith(LOAD) ? LOAD_TOLERANCE : TOLERANCE[kind];
+          return [name, { value, tolerance, better: 'lower' as const }];
         }),
       ),
     },
@@ -211,7 +252,16 @@ async function runKernel(bench: string, kernel: string, scratch: string) {
   ]);
   if (r.code !== 0) throw new PerfGateError(`${bench} ${kernel} exited ${r.code}:\n${r.stderr}`);
   const line = benchLine(r.stdout);
-  return { line, instructions: callgrindTotal(readFileSync(out, 'utf8')) };
+  const profile = readFileSync(out, 'utf8');
+  const sources = [...(KERNEL_SOURCES[kernel] ?? []), ...GLOBAL_SOURCES];
+  const unlisted = unlistedCode(profile, sources, REPO_ROOT);
+  if (unlisted.length > 0) {
+    throw new PerfGateError(
+      `kernel "${kernel}" runs code that KERNEL_SOURCES (scripts/perf/micro.ts) does not list, so a ` +
+        `change there would not measure it. Add the file that defines each:\n  ${unlisted.join('\n  ')}`,
+    );
+  }
+  return { line, instructions: callgrindTotal(profile) };
 }
 
 async function main(argv: string[]): Promise<number> {

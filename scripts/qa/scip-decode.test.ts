@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-
+import { scratchDir } from '../lib/scratch.ts';
 import {
   decodeScip,
   lspEncoding,
@@ -166,7 +166,7 @@ describe('rebase', () => {
   });
 
   it('prefixes paths with the project root below the tree, and refuses one outside it', () => {
-    const root = mkdtempSync(join(tmpdir(), 'scip-rebase-'));
+    const root = scratchDir('scip-rebase-').dir;
     try {
       mkdirSync(join(root, 'pkg'));
       const idx = { ...sample, projectRoot: pathToFileURL(join(root, 'pkg')).href };

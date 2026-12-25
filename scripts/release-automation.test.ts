@@ -1,9 +1,9 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPO_ROOT } from './lib/git.ts';
+import { scratchDir } from './lib/scratch.ts';
 
 /**
  * How a release is cut, end to end, asserted because it runs unattended and a
@@ -184,7 +184,7 @@ describe('publishing', () => {
    * and every `gh` call. `there`: the SHA256SUMS of the release on GitHub, if it has one.
    */
   async function run(tag: string, view: 'draft' | 'published' | 'missing', there?: string) {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-publish-'));
+    const dir = scratchDir('ulsp-publish-').dir;
     const log = join(dir, 'gh.log');
     const viewed = { draft: 'echo true', published: 'echo false', missing: 'exit 1' }[view];
     writeFileSync(

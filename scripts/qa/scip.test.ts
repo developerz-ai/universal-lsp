@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-
+import { scratchDir } from '../lib/scratch.ts';
 import { loadManifest } from './corpus-manifest.ts';
 import { REPO_ROOT } from './lib/paths.ts';
 import { documentCoverage } from './scip.ts';
@@ -49,7 +48,7 @@ const noText = new ScipText({ documents: [] }, 'utf-16', new Map());
 
 describe('documentCoverage', () => {
   it('reports sources never indexed, drops documents outside the scope, refuses duplicates', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'ulsp-scip-coverage-'));
+    const root = scratchDir('ulsp-scip-coverage-').dir;
     try {
       mkdirSync(join(root, 'pkg'));
       await Bun.write(join(root, 'pkg/a.py'), 'def a(): pass\n');

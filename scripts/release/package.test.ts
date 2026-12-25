@@ -1,14 +1,14 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 import { loadManifest } from '../vendor/manifest.ts';
 import { packageTarget } from './package.ts';
 
-const work = mkdtempSync(join(tmpdir(), 'ulsp-package-'));
+const work = scratchDir('ulsp-package-').dir;
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 const binary = join(work, 'ulsp');

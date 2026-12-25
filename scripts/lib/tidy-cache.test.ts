@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtemp, readdir, rm, symlink, unlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, rm, symlink, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-
+import { scratchDir } from './scratch.ts';
 import {
   cacheConfig,
   compileDirectory,
@@ -21,7 +20,7 @@ import {
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'ulsp-tidy-cache-'));
+  root = scratchDir('ulsp-tidy-cache-').dir;
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });

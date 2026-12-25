@@ -29,8 +29,12 @@ inline constexpr std::array<std::string_view, 4> resolver_kind_names{"relative",
                                                                      "callback"};
 
 /// What a `@literal.<kind>` capture says a string names.
-inline constexpr std::array<std::string_view, 5> literal_kind_names{"env_var", "sql_table", "topic",
-                                                                    "event", "css_class"};
+/// From `autoload_root` on they are read of a project's settings, for `autoload` (AutoloadRules):
+/// a directory below which constants are autoloaded, one that is not, a library the project
+/// depends on, a word whose capitals are its own (`HTTP`).
+inline constexpr std::array<std::string_view, 9> literal_kind_names{
+    "env_var",       "sql_table",       "topic",   "event",  "css_class",
+    "autoload_root", "autoload_ignore", "library", "acronym"};
 
 /// `extraction.keywords[].visibility` values; a rule stores the index.
 inline constexpr std::array<std::string_view, 5> visibility_names{"public", "protected", "private",
@@ -69,6 +73,28 @@ struct ImportResolver {
 struct ImportRules {
     bool wildcard = false;
     std::vector<ImportResolver> resolvers;
+};
+
+/// Where a constant is found that no file requires (Ruby's Zeitwerk): in the file its name
+/// spells, below a root. Paths are globs, `*` for any part of one name.
+struct AutoloadRules {
+    std::string suffix;             // of the files: ".rb"; empty: the language has no autoloader
+    std::string application;        // a file; the directory it is below is a program of its own
+    std::vector<std::string> parts; // files that make a directory a part of one: an engine
+    std::vector<std::string> roots; // directories of an application or a part
+    std::vector<std::string> load_path; // directories where a `require` looks: a rival, no proof
+};
+
+/// `ies` of several is `y` of one.
+struct SingularEnding {
+    std::string many;
+    std::string one;
+};
+
+/// The calls by which a class says which others it holds (`@reference.association`).
+struct AssociationRules {
+    std::vector<std::string> models;      // the classes that have those calls
+    std::vector<SingularEnding> singular; // the first that a name ends with
 };
 
 struct EntrypointRules {
@@ -230,6 +256,8 @@ struct TypeRuleTables {
 struct Rules {
     ExtractionTable extraction;
     ImportRules imports;
+    AutoloadRules autoload;
+    AssociationRules associations;
     ReceiverTable receivers;
     EntrypointRules entrypoints;
     CompletionRules completion;

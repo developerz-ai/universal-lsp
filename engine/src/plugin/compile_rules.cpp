@@ -181,6 +181,41 @@ ImportRules imports(const Table& root, std::string_view source) {
     return out;
 }
 
+AutoloadRules autoload(const Table& root) {
+    const Table* table = table_at(root, "autoload");
+    if (table == nullptr) {
+        return {};
+    }
+    return {.suffix = *string_at(*table, "suffix"),
+            .application = *string_at(*table, "application"),
+            .parts = strings_at(*table, "parts"),
+            .roots = strings_at(*table, "roots"),
+            .load_path = strings_at(*table, "load_path")};
+}
+
+AssociationRules associations(const Table& root, std::string_view source) {
+    AssociationRules out;
+    const Table* table = table_at(root, "associations");
+    if (table == nullptr) {
+        return out;
+    }
+    out.models = strings_at(*table, "models");
+    const auto endings = tables_at(*table, "singular");
+    for (std::size_t i = 0; i < endings.size(); ++i) {
+        out.singular.push_back(
+            {.many = *string_at(*endings[i], "many"), .one = *string_at(*endings[i], "one")});
+        for (std::size_t before = 0; before < i; ++before) {
+            if (out.singular[i].many.ends_with(out.singular[before].many)) {
+                fail_at(source, item_key("associations.singular", i) + ".many",
+                        "is \"" + out.singular[i].many + "\", which \"" +
+                            out.singular[before].many + "\" before it always takes",
+                        "put the longer ending first");
+            }
+        }
+    }
+    return out;
+}
+
 CompletionRules completion(const Table& root) {
     CompletionRules out;
     const Table* table = table_at(root, "completion");
@@ -344,6 +379,8 @@ Rules compile_rules(const Table& root, std::string_view source) {
     Rules rules;
     rules.extraction = extraction(root, source);
     rules.imports = imports(root, source);
+    rules.autoload = autoload(root);
+    rules.associations = associations(root, source);
     rules.receivers = receivers(root, source);
     if (const Table* t = table_at(root, "entrypoints")) {
         rules.entrypoints = {.files = strings_at(*t, "files"),

@@ -162,6 +162,42 @@ TEST(EnginePluginManifest, AnUnknownReceiverSpellingIsRefused) {
                  core::PluginError);
 }
 
+TEST(EnginePluginManifest, AutoloadAndAssociationTablesCompile) {
+    const Plugin p = test::from_source(test::manifest(
+        "x", "  autoload = { suffix = '.rb', application = 'config/application.rb',\n"
+             "    parts = { '*.gemspec' }, roots = { 'app/*' }, load_path = { 'lib' } },\n"
+             "  associations = { models = { 'Record' }, singular = {\n"
+             "    { many = 'news', one = 'news' }, { many = 's', one = '' } } },\n"));
+    const AutoloadRules& a = p.rules.autoload;
+    EXPECT_EQ(a.suffix, ".rb");
+    EXPECT_EQ(a.application, "config/application.rb");
+    EXPECT_EQ(a.parts, (std::vector<std::string>{"*.gemspec"}));
+    EXPECT_EQ(a.roots, (std::vector<std::string>{"app/*"}));
+    EXPECT_EQ(a.load_path, (std::vector<std::string>{"lib"}));
+    EXPECT_EQ(p.rules.associations.models, (std::vector<std::string>{"Record"}));
+    ASSERT_EQ(p.rules.associations.singular.size(), 2U);
+    EXPECT_EQ(p.rules.associations.singular[0].one, "news");
+    EXPECT_EQ(p.rules.associations.singular[1].one, "");
+
+    const Rules none = test::from_source(test::manifest("x", "")).rules;
+    EXPECT_TRUE(none.autoload.suffix.empty());
+    EXPECT_TRUE(none.associations.models.empty());
+}
+
+TEST(EnginePluginManifest, AnEndingThatAnEarlierOneAlwaysTakesIsRefused) {
+    try {
+        (void)test::from_source(test::manifest(
+            "x", "  associations = { models = { 'Record' }, singular = {\n"
+                 "    { many = 's', one = '' }, { many = 'ies', one = 'y' } } },\n"));
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        EXPECT_NE(std::string(e.what()).find("associations.singular[2].many' is \"ies\", which "
+                                             "\"s\" before it always takes"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
 TEST(EnginePluginManifest, RootedResolverDefaultsToTheWorkspaceRoot) {
     const Plugin p = test::from_source(
         test::manifest("x", "  imports = { resolvers = { { kind = 'rooted' } } },\n"));

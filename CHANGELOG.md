@@ -10,6 +10,18 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0](https://github.com/developerz-ai/universal-lsp/compare/v1.0.0...v1.1.0) (2026-12-25)
+
+
+### Features
+
+* ulsp keeps itself up to date ([#441](https://github.com/developerz-ai/universal-lsp/issues/441)) ([feef674](https://github.com/developerz-ai/universal-lsp/commit/feef6741bed712669702f26a2513aa18f01f5c62))
+
+
+### Bug Fixes
+
+* **release:** npm gets the main package once it serves the five parts ([#436](https://github.com/developerz-ai/universal-lsp/issues/436)) ([3e00f18](https://github.com/developerz-ai/universal-lsp/commit/3e00f18b29596b0fbaefd5b9688869e962b96fb8))
+
 ## [1.0.0](https://github.com/developerz-ai/universal-lsp/compare/v0.7.0...v1.0.0) (2026-12-24)
 
 

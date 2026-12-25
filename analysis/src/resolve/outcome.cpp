@@ -70,6 +70,8 @@ bool accepts(RefContext context, DefKind kind) noexcept {
         return extract::owns_members(kind);
     case RefContext::decorate: // Java's `@Override` names an annotation interface
         return kind == DefKind::function || extract::names_type(kind);
+    case RefContext::association:
+        return extract::names_type(kind);
     case RefContext::constant:
         return extract::owns_members(kind) || kind == DefKind::constant;
     case RefContext::write:

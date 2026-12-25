@@ -1,6 +1,7 @@
 // The reference rows of a file: one per name and owner, in document order, the
 // most specific context of each.
 #include "analysis/parse/parent_cache.hpp"
+#include "associations.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "constructors.hpp"
@@ -259,7 +260,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .colon = receivers.colon,
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
-                              .global = f.language == "cpp" || f.language == "rust"};
+                              .global = f.language == "cpp" || f.language == "rust"
+                                            ? GlobalPath::after_operator
+                                        : ruby ? GlobalPath::after_space
+                                               : GlobalPath::none};
     // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
     // member.
     auto type_syntax = syntax;
@@ -320,9 +324,16 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const bool stated = r.context != RefContext::inherit && !ts_node_is_null(r.owner);
         const bool wanted =
             swift && r.context == RefContext::read && implicit_member(r.name, source_);
+        const bool association = r.context == RefContext::association;
+        const auto named =
+            association ? associated_class(r.name, source_, r.many) : AssociatedClass{};
+        if (association && named.name.empty()) {
+            continue;
+        }
         const auto receiver =
-            selector ? *selector
-            : wanted ? Receiver{.text = kCaseLabel, .path = false}
+            selector      ? *selector
+            : association ? Receiver{}
+            : wanted      ? Receiver{.text = kCaseLabel, .path = false}
             : kotlin && r.context == RefContext::read && bare_reference(r.name) ? Receiver{}
             : stated ? stated_receiver(r.owner, source_, rust, r.context == RefContext::call)
             : kotlin || java
@@ -362,6 +373,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
         const auto name = super               ? f.defs.name[owning.first]
+                          : association       ? intern(named.name)
                           : made.name.empty() ? intern(parse::node_text(r.name, source_))
                                               : intern(made.name);
         const auto range = place_of(made, r.name);
@@ -386,6 +398,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const bool unnamed_receiver = hides || type_parameter(receiver.text, r.name);
         const auto receiver_name =
             r.provided           ? intern(kProvided)
+            : association        ? intern(named.path)
             : !made.name.empty() ? intern(made.receiver)
             : unnamed_receiver   ? intern("?" + std::string(receiver.text))
                                  : intern(past_class ? std::string_view{"super"} : receiver.text);
@@ -444,7 +457,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                 record_keyword_owner(f.refs, r.name, source_, call_refs);
             }
             f.refs.receiver.push_back(receiver_name);
-            f.refs.receiver_is_path.push_back(receiver.path || path_head ? 1 : 0);
+            f.refs.receiver_is_path.push_back(
+                receiver.path || path_head || !named.path.empty() ? 1 : 0);
             f.refs.receiver_type.push_back(mixed_into);
             f.refs.receiver_via.push_back(TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.

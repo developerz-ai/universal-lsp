@@ -89,7 +89,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     analysis::extract::FileFacts facts;
     facts.language = "ruby";
     facts.strings = "GET";
-    for (unsigned c = 0; c <= static_cast<unsigned>(RefContext::macro); ++c) {
+    for (unsigned c = 0; c <= static_cast<unsigned>(RefContext::association); ++c) {
         for (unsigned via = 0; via <= static_cast<unsigned>(TypeVia::member_path); ++via) {
             facts.refs.context.push_back(static_cast<RefContext>(c));
             facts.refs.name.push_back({0, 3});

@@ -180,26 +180,6 @@ ImportResolution resolve_with_rules(const ImportRequest& r, const FileSet& files
     return out;
 }
 
-std::string underscore(std::string_view camel) {
-    std::string out;
-    for (std::size_t i = 0; i < camel.size(); ++i) {
-        const char c = camel[i];
-        if (c >= 'A' && c <= 'Z') {
-            const bool after_lower = i > 0 && camel[i - 1] >= 'a' && camel[i - 1] <= 'z';
-            const bool acronym_end = i > 0 && i + 1 < camel.size() && camel[i - 1] >= 'A' &&
-                                     camel[i - 1] <= 'Z' && camel[i + 1] >= 'a' &&
-                                     camel[i + 1] <= 'z';
-            if (after_lower || acronym_end) {
-                out += '_';
-            }
-            out += static_cast<char>(c - 'A' + 'a');
-        } else {
-            out += c;
-        }
-    }
-    return out;
-}
-
 } // namespace
 
 ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
@@ -375,38 +355,6 @@ std::vector<std::string_view> file_stems(std::string_view path) {
         out.push_back(dir);
     }
     std::ranges::copy(swift_target_names(path), std::back_inserter(out));
-    return out;
-}
-
-std::string zeitwerk_path(std::string_view constant) {
-    std::string out;
-    while (!constant.empty()) {
-        const auto sep = constant.find("::");
-        if (!out.empty()) {
-            out += '/';
-        }
-        out += underscore(constant.substr(0, sep));
-        constant = sep == std::string_view::npos ? std::string_view{} : constant.substr(sep + 2);
-    }
-    return out;
-}
-
-std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& files) {
-    const auto rel = zeitwerk_path(constant) + ".rb";
-    std::vector<FileId> out;
-    for (const auto id : files.by_basename(paths::basename(rel))) {
-        const auto p = files.path(id);
-        if (!p.ends_with(rel)) {
-            continue;
-        }
-        const auto root = p.substr(0, p.size() - rel.size());
-        // lib/ or app/<anything>/ — Rails autoloads every app/* directory.
-        const bool app =
-            root.starts_with("app/") && std::ranges::count(root, '/') == 2 && root.ends_with('/');
-        if (root == "lib/" || app || root.empty()) {
-            out.push_back(id);
-        }
-    }
     return out;
 }
 

@@ -263,6 +263,112 @@
   method: (identifier) @_m (#any-of? @_m "fetch" "key?")
   arguments: (argument_list . (string) @literal.env_var))
 
+; Rails: `belongs_to :bar` is of a Bar, `has_many :bars` too (plugin.lua `associations`), and
+; `class_name: "Foo::Bar"` says which class whole. One `through:` another is of what that is
+; of, a `polymorphic:` one of any class: neither says it by its name, nor does one in a
+; `with_options` that has the class.
+(call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "belongs_to" "has_one")
+  arguments: (argument_list . (simple_symbol) @name)) @reference.association
+(call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "has_many" "has_and_belongs_to_many")
+  arguments: (argument_list . (simple_symbol) @name)) @reference.association.many
+(call
+  !receiver
+  method: (identifier) @_m
+    (#any-of? @_m "belongs_to" "has_one" "has_many" "has_and_belongs_to_many")
+  arguments: (argument_list
+    (pair
+      key: [(hash_key_symbol) (simple_symbol)] @_k (#any-of? @_k "class_name" ":class_name")
+      value: (string . (string_content) @name .
+        (#match? @name "^(::)?[A-Z][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*$"))))) @reference.association
+(call
+  !receiver
+  method: (identifier) @_m
+    (#any-of? @_m "belongs_to" "has_one" "has_many" "has_and_belongs_to_many")
+  arguments: (argument_list
+    . (simple_symbol) @reference.skip
+    (pair
+      key: [(hash_key_symbol) (simple_symbol)] @_k
+        (#any-of? @_k "class_name" ":class_name" "through" ":through" "polymorphic" ":polymorphic"))))
+(call
+  method: (identifier) @_w (#eq? @_w "with_options")
+  arguments: (argument_list
+    (pair
+      key: [(hash_key_symbol) (simple_symbol)] @_k
+        (#any-of? @_k "class_name" ":class_name" "through" ":through" "polymorphic" ":polymorphic")))
+  block: (_ body: (_
+    (call
+      method: (identifier) @_m
+        (#any-of? @_m "belongs_to" "has_one" "has_many" "has_and_belongs_to_many")
+      arguments: (argument_list . (simple_symbol) @reference.skip)))))
+
+; Zeitwerk's roots beside `app/*` (plugin.lua `autoload`): `config.autoload_lib(ignore: %w[tasks])`,
+; `config.autoload_paths << root.join("lib")`, `+= %W[#{config.root}/lib]`, `.push("lib")`.
+((call method: (identifier) @literal.autoload_root)
+  (#any-of? @literal.autoload_root "autoload_lib" "autoload_lib_once")
+  (#strip! @literal.autoload_root "^autoload_|_once$"))
+(call
+  method: (identifier) @_m (#any-of? @_m "autoload_lib" "autoload_lib_once")
+  arguments: (argument_list
+    (pair
+      key: (hash_key_symbol) @_k (#eq? @_k "ignore")
+      value: [
+        (string (string_content) @literal.autoload_ignore)
+        (string_array (bare_string) @literal.autoload_ignore)
+        (array (string (string_content) @literal.autoload_ignore))
+      ])))
+(binary
+  left: (call method: (identifier) @_m)
+    (#any-of? @_m "autoload_paths" "eager_load_paths" "autoload_once_paths")
+  operator: "<<"
+  right: [
+    (string) @literal.autoload_root
+    (call method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root)
+    (call receiver: (call
+      method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root))
+  ])
+(operator_assignment
+  left: (call method: (identifier) @_m)
+    (#any-of? @_m "autoload_paths" "eager_load_paths" "autoload_once_paths")
+  right: [
+    (string_array (bare_string) @literal.autoload_root)
+    (array [
+      (string) @literal.autoload_root
+      (call method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root)
+      (call receiver: (call
+        method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root))
+    ])
+  ])
+(call
+  receiver: (call method: (identifier) @_m)
+    (#any-of? @_m "autoload_paths" "eager_load_paths" "autoload_once_paths")
+  method: (identifier) @_add (#any-of? @_add "push" "unshift" "append" "prepend")
+  arguments: (argument_list [
+    (string) @literal.autoload_root
+    (call method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root)
+    (call receiver: (call
+      method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root))
+  ]))
+; Words that keep their capitals: `has_one :http_request` is of an HTTPRequest.
+(call
+  method: (identifier) @_m (#eq? @_m "acronym")
+  arguments: (argument_list . (string (string_content) @literal.acronym)))
+; The gems the project asks for. `twilio-ruby` and `ruby-openai` are named after what they
+; define, as every gem is by convention: `aws-sdk-s3` defines an `Aws`.
+(call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "gem")
+  arguments: (argument_list . (string (string_content) @literal.library))
+  (#strip! @literal.library "^ruby-"))
+(call
+  method: (identifier) @_m
+    (#any-of? @_m "add_dependency" "add_runtime_dependency" "add_development_dependency")
+  arguments: (argument_list . (string (string_content) @literal.library))
+  (#strip! @literal.library "^ruby-"))
+
 ; SQL table names: self.table_name = "users".
 (assignment
   left: (call

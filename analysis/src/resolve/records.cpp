@@ -178,6 +178,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                              rules.receivers.constructors.end();
     r.unseen_names = rules.receivers.unseen_names;
     r.elsewhere = &rules.receivers.elsewhere;
+    if (r.language == "ruby") {
+        ws.autoload.set_rules(ws.languages.find(r.language)->spec().autoload);
+    }
     r.script = r.unseen_names == extract::UnseenNames::es_module &&
                facts->surface().imports.size() == 0 &&
                facts->surface().namespace_aliases->size() == 0 &&

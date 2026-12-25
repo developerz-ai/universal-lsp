@@ -87,6 +87,9 @@ enum class RefContext : std::uint8_t {
     /// that name, and a name the C preprocessor asks about (`#ifdef X`, `defined(X)`,
     /// `#undef X`), whatever else is called that.
     macro,
+    /// A class a framework reads out of another name (Rails' `has_many :bars`), or out of a
+    /// string (`class_name: "Foo::Bar"`): what the member that makes holds.
+    association,
 };
 
 /// `named`: only the name of the definition says that it is a test, so it is one where the path of

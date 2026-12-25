@@ -9,7 +9,6 @@
 // down (two classes of its name) may, where one of them, or what that is
 // built on, has a constant of the name: no certain answer then.
 #include "cpp_paths.hpp"
-#include "imports.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
 
@@ -29,22 +28,6 @@ bool class_like(DefKind kind) {
 }
 
 } // namespace
-
-void prefer_zeitwerk(const Workspace& ws, std::string_view constant, std::vector<SymRef>& refs) {
-    if (refs.size() < 2) {
-        return;
-    }
-    const auto homes = zeitwerk_files(constant, ws.files);
-    std::vector<SymRef> kept;
-    for (const auto r : refs) {
-        if (std::ranges::find(homes, r.file) != homes.end()) {
-            kept.push_back(r);
-        }
-    }
-    if (kept.size() == 1) {
-        refs = std::move(kept);
-    }
-}
 
 Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext context,
                                std::uint32_t enclosing, std::vector<SymRef> found) {
@@ -145,6 +128,30 @@ bool RubyLookup::any_may_hold(SymRef owner, std::string_view name) {
                std::ranges::any_of(holders, [&](Sid holder) { return qnames.contains(holder); });
 }
 
+bool RubyLookup::unproven_base_may_hold(SymRef owner, std::string_view name) {
+    // Whether it has such a base: weighed once per class.
+    const auto [at, fresh] = unpinned_.try_emplace(owner.def, false);
+    bool any = at->second;
+    if (fresh) {
+        for (const auto r : self_.bases.find(owner.def)) {
+            ++ws_.candidates_examined;
+            if (any || lookup_.proven_base(r)) {
+                continue;
+            }
+            const auto sid = ws_.strings.find(self_.base(r).name);
+            if (!sid) {
+                continue; // nothing of the workspace has its name: a gem's
+            }
+            any = std::ranges::any_of(ws_.names.by_name(*sid), [&](const NameEntry& e) {
+                ++ws_.candidates_examined;
+                return e.family == self_.family && class_like(e.kind);
+            });
+        }
+        unpinned_[owner.def] = any;
+    }
+    return any && any_may_hold(owner, name);
+}
+
 Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view name,
                                    RefContext context, std::uint32_t enclosing) {
     const auto owner = lookup_.owner_of(enclosing);
@@ -189,34 +196,9 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
         }
         return true;
     };
-    // A base the workspace has a class of its name for, but none proven: it
-    // may be one that holds the constant. Weighed once per class.
-    const auto unpinned = [&] {
-        const auto [at, fresh] = unpinned_.try_emplace(owner->def, false);
-        if (!fresh) {
-            return at->second;
-        }
-        bool any = false;
-        for (const auto r : self_.bases.find(owner->def)) {
-            ++ws_.candidates_examined;
-            if (any || lookup_.proven_base(r)) {
-                continue;
-            }
-            const auto sid = ws_.strings.find(self_.base(r).name);
-            if (!sid) {
-                continue; // nothing of the workspace has its name: a gem's
-            }
-            any = std::ranges::any_of(ws_.names.by_name(*sid), [&](const NameEntry& e) {
-                ++ws_.candidates_examined;
-                return e.family == self_.family && class_like(e.kind);
-            });
-        }
-        unpinned_[owner->def] = any;
-        return any;
-    };
     const auto held = lookup_.find_member(*owner, first, RefContext::type, 0, false);
     if (!held || held->empty()) {
-        return unpinned() && any_may_hold(*owner, first) ? none : Outcome{};
+        return unproven_base_may_hold(*owner, first) ? none : Outcome{};
     }
     std::vector<SymRef> found;
     for (const auto a : *held) {

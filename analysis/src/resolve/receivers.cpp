@@ -126,11 +126,15 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                 ruby().keep_asked(found);
             }
             prefer_file(found, file_);
+            if (self_.language == "ruby" && ruby_constant(name)) {
+                ruby().prefer_home(q, found);
+            }
         }
         const bool seen = self_.language != "swift" || prefer_swift_module(found);
         auto o = Outcome::of(std::move(found), Provenance::resolved);
-        if (!seen) {
-            o.demote(); // of a module this file does not import
+        if (!seen || (self_.language == "ruby" && scope == extract::kNone &&
+                      ruby_constant(receiver) && ruby().in_library(enclosing))) {
+            o.demote(); // of a module this file does not import; or a gem's may be nearer
         }
         return o;
     };
@@ -249,6 +253,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     if (receiver == "?") {
         return global(name_sid, context, true, false, enclosing);
+    }
+    if (self_.language == "ruby" && receiver.starts_with("::")) {
+        return ruby().rooted(receiver.substr(2), path, name, context);
     }
     if (receiver == extract::kOwnAttribute) {
         const auto owner = owner_of(enclosing);

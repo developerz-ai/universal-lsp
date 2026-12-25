@@ -265,7 +265,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             not_provided_.push_back(c.node);
             break;
         case RoleKind::literal:
-            literals_.push_back({role.label, c.node});
+            literals_.push_back(
+                {role.label, c.node,
+                 query.strip(match.pattern, c.id, parse::node_text(c.node, source_))});
             break;
         case RoleKind::import_wildcard:
             wildcard = true;
@@ -336,11 +338,11 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         }
     }
     if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
-        refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
-                         qualifier_more, ref_role.label == ".unnamed",
-                         ref_role.label.starts_with(".singleton"), ref_role.label == ".also",
-                         ref_role.label.ends_with(".guarded"), bare_read,
-                         ref_role.label == ".provided"});
+        refs_.push_back(
+            {ref_role.context, ts_node_is_null(name) ? ref : name, qualifier, qualifier_more,
+             ref_role.label == ".unnamed", ref_role.label.starts_with(".singleton"),
+             ref_role.label == ".also", ref_role.label.ends_with(".guarded"), bare_read,
+             ref_role.label == ".provided", ref_role.label == ".many" ? &rules.singular : nullptr});
     }
     if (!ts_node_is_null(provider)) {
         providers_.push_back({provider, provided_name, everywhere});
@@ -486,7 +488,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     std::ranges::sort(literals_, {}, [](const RawLiteral& l) { return span_key(l.node); });
     for (const auto& l : literals_) {
         f.literals.label.push_back(intern(l.label));
-        f.literals.value.push_back(intern(unquote(parse::node_text(l.node, source_))));
+        f.literals.value.push_back(intern(unquote(l.text)));
         f.literals.range.push_back(range_of(l.node));
     }
     return f;

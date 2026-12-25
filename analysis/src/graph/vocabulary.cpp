@@ -202,6 +202,8 @@ std::optional<EdgeKind> edge_kind(extract::RefContext context) noexcept {
         return EdgeKind::instantiates;
     case extract::RefContext::decorate:
         return EdgeKind::decorates;
+    case extract::RefContext::association:
+        return EdgeKind::type_of;
     case extract::RefContext::import:
         break;
     }
@@ -213,6 +215,7 @@ EdgeKind candidate_of(EdgeKind certain) {
     case EdgeKind::calls:
         return EdgeKind::calls_candidate;
     case EdgeKind::references:
+    case EdgeKind::type_of: // a guess at what a member holds names a class, and no more
         return EdgeKind::references_candidate;
     case EdgeKind::reads:
         return EdgeKind::reads_candidate;

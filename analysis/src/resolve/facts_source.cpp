@@ -1,5 +1,6 @@
 #include "analysis/resolve/facts_source.hpp"
 
+#include "autoload.hpp"
 #include "engine/core/error.hpp"
 #include "member_writes.hpp"
 
@@ -64,7 +65,15 @@ void reduce_to_surface(extract::FileFacts& f) {
         cpp.given = {};
     }
     f.defs.doc = {}; // text to show, no part of any lookup (shifted_facts.cpp)
-    f.literals = {};
+    kept.clear();
+    for (std::uint32_t k = 0; k < f.literals.size(); ++k) {
+        if (Autoload::sets(f.str(f.literals.label[k]))) {
+            kept.push_back(k);
+        }
+    }
+    keep_rows(f.literals.label, kept);
+    keep_rows(f.literals.value, kept);
+    keep_rows(f.literals.range, kept);
     f.code_spans = {};
 }
 

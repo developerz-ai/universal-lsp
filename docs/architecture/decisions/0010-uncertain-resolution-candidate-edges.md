@@ -109,3 +109,14 @@ doubt after that opens the set again. The default is open.
 
 Rejected: to count a set as proven whenever the question has every candidate. The measurement above
 says why, and the gem's `Client` is the test (`ClosedSets`, `WholeSets`).
+
+## Amendment, 2026-12-25: a place in the program is proof
+
+`impact` of a central Rails model answered "0 proven, 101 uncertain": `Bank` was a guess as soon as
+some module had an `Admin::Bank`, though no bare `Bank` outside of `Admin` is that one. A constant
+in the one file where the autoloader looks for it is now `resolved`: the path is a declared rule, as
+a `require` is. It takes that rule: one definition of the name and no such path stays what it was.
+What Rails reads out of a name or a string (`has_many :bars`, `class_name:`) is an edge of its own
+kind, `type_of`, and proven in a model alone. `synthesized` would have said that it is a convention,
+and hidden it from every answer that counts what is proven; the convention is Rails' own code, and
+the kind says that no constant is written there.

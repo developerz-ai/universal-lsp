@@ -84,6 +84,7 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                    .agreeing_writes = plugin.rules.types && plugin.rules.types->agreeing_writes,
                    .family = rt.family,
                    .elsewhere = rt.elsewhere};
+    r.singular = plugin.rules.associations.singular;
     return r;
 }
 
@@ -134,8 +135,8 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     // The bindings name every field: one added to the rules stops this compiling until
     // it is said where it goes.
     const auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter_suffix,
-                 keywords, wrappers, provider_files, name_visibility, receivers, match_limit] =
-        rules;
+                 keywords, wrappers, provider_files, name_visibility, receivers, singular,
+                 match_limit] = rules;
     static_cast<void>(provider_files); // no fact of a file depends on them
     static_cast<void>(tags);           // the queries are hashed as texts (parse::extractor_version)
     static_cast<void>(facts);
@@ -166,7 +167,13 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     }
     out.add(declarations);
     out.add(unseen_names);
-    out.add(types); // "" when the language has no type rules
+    out.add(types);          // "" when the language has no type rules
+    if (!singular.empty()) { // a language without any hashes what it did before there were
+        out.list(singular, [&out](const plugin::SingularEnding& ending) {
+            out.add(ending.many);
+            out.add(ending.one);
+        });
+    }
     return std::move(out).take();
 }
 

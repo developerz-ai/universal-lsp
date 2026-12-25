@@ -63,6 +63,11 @@
 //                                         `self.extend M`): Refs::mixin
 //   @reference.inherit.singleton.guarded  one the body may not run (Ruby's
 //                                         `extend M if x`)
+//   @reference.association + @name        a class named by a rule of a framework, in
+//                                         snake case (Rails' `belongs_to :bar` is of
+//                                         a `Bar`), or as a string (`"Foo::Bar"`)
+//   @reference.association.many + @name   the same of several (`has_many :bars`): of
+//                                         one by the `associations.singular` table
 //   @reference.write.also                 a second use of the name, beside the one
 //                                         another pattern reports (Ruby's
 //                                         `x.level += 1` calls `level`, then
@@ -183,6 +188,7 @@
 
 #include "analysis/extract/query_text.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/definition_kinds.hpp"
 #include "engine/plugin/elsewhere.hpp"
 
@@ -352,6 +358,8 @@ struct ExtractionRules {
     std::vector<std::string> provider_files;
     NameVisibility name_visibility = NameVisibility::none;
     ReceiverRules receivers;
+    /// The `associations` table's: what `@reference.association.many` names, for one.
+    std::vector<plugin::SingularEnding> singular;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;
 };
 

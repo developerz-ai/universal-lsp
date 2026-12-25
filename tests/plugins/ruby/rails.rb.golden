@@ -1,0 +1,141 @@
+## outline
+L3 class ApplicationRecord
+L6 class Customer
+L13 class Order
+L28 class Address
+L29 class Category
+L30 class Person
+L32 module Shop
+L33 class Person
+L38 module Billed
+L44 class CustomerSerializer
+L48 class Application
+
+## facts
+language ruby
+def class ApplicationRecord @3:1-4:4 name@3:7-3:24 sig="class ApplicationRecord < ActiveRecord::Base" doc="# What Rails reads out of a name or a string: the class of a..."
+def class Customer @6:1-11:4 name@6:7-6:15 sig="class Customer < ApplicationRecord"
+def class Order @13:1-26:4 name@13:7-13:12 sig="class Order < ApplicationRecord"
+def class Address @28:1-28:39 name@28:7-28:14 sig="class Address < ApplicationRecord; end"
+def class Category @29:1-29:40 name@29:7-29:15 sig="class Category < ApplicationRecord; end"
+def class Person @30:1-30:38 name@30:7-30:13 sig="class Person < ApplicationRecord; end"
+def module Shop @32:1-36:4 name@32:8-32:12 sig="module Shop"
+  def class Shop::Person @33:3-35:6 name@33:9-33:15 sig="class Person < ApplicationRecord"
+def module Billed @38:1-42:4 name@38:8-38:14 sig="module Billed"
+def class CustomerSerializer @44:1-46:4 name@44:7-44:25 sig="class CustomerSerializer"
+def class Application @48:1-56:4 name@48:7-48:18 sig="class Application < Rails::Application"
+ref constant ActiveRecord @3:27-3:39 in=ApplicationRecord
+ref inherit Base @3:41-3:45 in=ApplicationRecord recv=ActiveRecord
+ref inherit ApplicationRecord @6:18-6:35 in=Customer
+ref call has_many @7:3-7:11 in=Customer
+ref association Order @7:12-7:19 in=Customer
+ref call order @7:26-7:31 in=Customer
+ref call has_one @8:3-8:10 in=Customer
+ref association Address @8:11-8:19 in=Customer
+ref call has_and_belongs_to_many @9:3-9:26 in=Customer
+ref association Category @9:27-9:38 in=Customer
+ref call has_many @10:3-10:11 in=Customer
+ref inherit ApplicationRecord @13:15-13:32 in=Order
+ref call belongs_to @14:3-14:13 in=Order
+ref association Customer @14:14-14:23 in=Order
+ref call belongs_to @15:3-15:13 in=Order
+ref association Person @15:36-15:48 in=Order recv=Shop
+ref call belongs_to @16:3-16:13 in=Order
+ref association Customer @16:35-16:45 in=Order recv=::
+ref call belongs_to @17:3-17:13 in=Order
+ref call belongs_to @18:3-18:13 in=Order
+ref constant Shop @18:34-18:38 in=Order
+ref constant Person @18:40-18:46 in=Order recv=Shop
+ref call name @18:47-18:51 in=Order recv=Shop::Person
+ref call with_options @19:3-19:15 in=Order
+ref call has_many @20:5-20:13 in=Order
+ref call with_options @22:3-22:15 in=Order
+ref call has_many @23:5-23:13 in=Order
+ref association Address @23:14-23:24 in=Order
+ref call has_many @24:11-24:19 in=Order recv=order
+ref inherit ApplicationRecord @28:17-28:34 in=Address
+ref inherit ApplicationRecord @29:18-29:35 in=Category
+ref inherit ApplicationRecord @30:16-30:33 in=Person
+ref inherit ApplicationRecord @33:18-33:35 in=Shop::Person
+ref call has_many @34:5-34:13 in=Shop::Person
+ref association Order @34:14-34:21 in=Shop::Person
+ref call included @39:3-39:11 in=Billed
+ref call belongs_to @40:5-40:15 in=Billed
+ref association Customer @40:16-40:25 in=Billed
+ref call has_many @45:3-45:11 in=CustomerSerializer
+ref association Order @45:12-45:19 in=CustomerSerializer
+ref constant Rails @48:21-48:26 in=Application
+ref inherit Application @48:28-48:39 in=Application recv=Rails
+ref call config @49:3-49:9 in=Application
+ref call autoload_lib @49:10-49:22 in=Application recv=config rpath=::Application . config()
+ref call config @50:3-50:9 in=Application
+ref call autoload_paths @50:10-50:24 in=Application recv=config rpath=::Application . config()
+ref constant Rails @50:28-50:33 in=Application
+ref call root @50:34-50:38 in=Application recv=Rails
+ref call join @50:39-50:43 in=Application recv=Rails.root rpath=Rails . root()
+ref call config @51:3-51:9 in=Application
+ref call autoload_paths @51:10-51:24 in=Application recv=config rpath=::Application . config()
+ref constant Rails @51:28-51:33 in=Application
+ref call root @51:34-51:38 in=Application recv=Rails
+ref call join @51:39-51:43 in=Application recv=Rails.root rpath=Rails . root()
+ref call to_s @51:54-51:58 in=Application recv=? rpath=Rails . root() join()
+ref call config @52:3-52:9 in=Application
+ref call eager_load_paths @52:10-52:26 in=Application recv=config rpath=::Application . config()
+ref write eager_load_paths @52:10-52:26 in=Application recv=config rpath=::Application . config()
+ref call config @52:35-52:41 in=Application
+ref call root @52:42-52:46 in=Application recv=config rpath=::Application . config()
+ref call config @52:55-52:61 in=Application
+ref call root @52:62-52:66 in=Application recv=config rpath=::Application . config()
+ref call config @53:3-53:9 in=Application
+ref call autoload_once_paths @53:10-53:29 in=Application recv=config rpath=::Application . config()
+ref call push @53:30-53:34 in=Application recv=config.autoload_once_paths rpath=::Application . config() autoload_once_paths()
+ref call root @53:38-53:42 in=Application
+ref call config @54:3-54:9 in=Application
+ref call autoload_paths @54:10-54:24 in=Application recv=config rpath=::Application . config()
+ref write autoload_paths @54:10-54:24 in=Application recv=config rpath=::Application . config()
+ref call root @54:29-54:33 in=Application
+ref call join @54:34-54:38 in=Application recv=root rpath=::Application . root()
+ref call config @55:3-55:9 in=Application
+ref call assets @55:10-55:16 in=Application recv=config rpath=::Application . config()
+ref call paths @55:17-55:22 in=Application recv=config.assets rpath=::Application . config() assets()
+ref constant Rails @55:26-55:31 in=Application
+ref call root @55:32-55:36 in=Application recv=Rails
+ref call join @55:37-55:41 in=Application recv=Rails.root rpath=Rails . root()
+ref constant ActiveSupport @58:1-58:14
+ref constant Inflector @58:16-58:25 recv=ActiveSupport
+ref call inflections @58:26-58:37 recv=ActiveSupport::Inflector
+ref call acronym @59:11-59:18 recv=inflect
+ref call gem @62:1-62:4
+ref call gem @63:1-63:4
+literal autoload_root "lib" @49:10-49:22
+literal autoload_ignore "assets" @49:34-49:40
+literal autoload_ignore "tasks" @49:41-49:46
+literal autoload_root "(\"app\", \"extras\")" @50:43-50:60
+literal autoload_root "(\"extras\")" @51:43-51:53
+literal autoload_root "#{config.root}/more" @52:33-52:52
+literal autoload_root "#{config.root}/most" @52:53-52:72
+literal autoload_root "#{root}/once" @53:35-53:49
+literal autoload_root "(\"two\")" @54:38-54:45
+literal autoload_root "three" @54:47-54:54
+literal acronym "HTTP" @59:20-59:24
+literal library "twilio-ruby" @62:6-62:17
+literal library "openai" @63:6-63:17
+
+## edges
+rails.rb:Address -extends[resolved]-> rails.rb:ApplicationRecord
+rails.rb:Billed -references_candidate[heuristic of 1]-> rails.rb:Customer
+rails.rb:Category -extends[resolved]-> rails.rb:ApplicationRecord
+rails.rb:Customer -extends[resolved]-> rails.rb:ApplicationRecord
+rails.rb:Customer -type_of[resolved]-> rails.rb:Address
+rails.rb:Customer -type_of[resolved]-> rails.rb:Category
+rails.rb:Customer -type_of[resolved]-> rails.rb:Order
+rails.rb:CustomerSerializer -references_candidate[heuristic of 1]-> rails.rb:Order
+rails.rb:Order -extends[resolved]-> rails.rb:ApplicationRecord
+rails.rb:Order -references[resolved]-> rails.rb:Shop
+rails.rb:Order -references[resolved]-> rails.rb:Shop::Person
+rails.rb:Order -type_of[resolved]-> rails.rb:Address
+rails.rb:Order -type_of[resolved]-> rails.rb:Customer
+rails.rb:Order -type_of[resolved]-> rails.rb:Shop::Person
+rails.rb:Person -extends[resolved]-> rails.rb:ApplicationRecord
+rails.rb:Shop::Person -extends[resolved]-> rails.rb:ApplicationRecord
+rails.rb:Shop::Person -type_of[resolved]-> rails.rb:Order

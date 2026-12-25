@@ -104,6 +104,9 @@ struct LanguageSpec {
     std::vector<std::string> aliases;
     /// The plugin's `imports` table; resolution reads its resolvers.
     plugin::ImportRules imports;
+    /// The plugin's `autoload` and `associations` tables, which resolution reads.
+    plugin::AutoloadRules autoload{};
+    plugin::AssociationRules associations{};
     /// The plugin's `entrypoints` table: where execution starts, so code only
     /// they reach is not reported as unreferenced.
     plugin::EntrypointRules entrypoints;

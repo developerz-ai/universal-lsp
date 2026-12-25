@@ -103,6 +103,30 @@ Tier 2: how an import's spec resolves to a file. What is an import, an `@import`
 | `imports.resolvers[].suffixes`  | list of string                                            | no       | stable    | Candidates appended in order, e.g. `.lua`, `/init.lua`; one the spec already ends with is not appended again. The first root with any existing candidate wins, with all of its candidates. Default: the spec as written. |
 | `imports.resolvers[].fn`        | function                                                  | no       | stable    | `callback`: `fn(spec, importing_file)` returns a workspace-relative path, a list of paths, or nil.                                                                                                                       |
 
+## `autoload`
+
+Where a constant is found that no file requires (Ruby's Zeitwerk): in the file its name spells, `Foo::BarBaz` in `foo/bar_baz` below a root, case and `_` aside. A `@literal.autoload_root` in `queries.facts` adds a root the project sets, `@literal.autoload_ignore` takes a directory below it out, `@literal.library` names a library whose module may hold any constant.
+
+| Key                    | Type           | Required | Stability   | Meaning                                                                                                                                                  |
+| ---------------------- | -------------- | -------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `autoload.suffix`      | string         | yes      | provisional | What such a file's name ends with, e.g. `.rb`.                                                                                                           |
+| `autoload.application` | string         | yes      | provisional | A file, e.g. `config/application.rb`: the directory it is below is a program, whose constants no other sees.                                             |
+| `autoload.parts`       | list of string | no       | provisional | Files, e.g. `*.gemspec`: a directory with one is a part of the program around it, with roots of its own.                                                 |
+| `autoload.roots`       | list of string | no       | provisional | Directories below an application or a part, e.g. `app/*`; the longest that a file is below counts.                                                       |
+| `autoload.load_path`   | list of string | no       | provisional | Directories below the workspace where a `require` looks, e.g. `lib`: of several definitions the one there is meant, unless another has such a place too. |
+
+## `associations`
+
+The class that an `@reference.association` names by a rule of its framework: Rails' `has_many :line_items` is of a `LineItem`.
+
+| Key                            | Type           | Required | Stability   | Meaning                                                                                                              |
+| ------------------------------ | -------------- | -------- | ----------- | -------------------------------------------------------------------------------------------------------------------- |
+| `associations.models`          | list of string | no       | provisional | Classes whose subclasses have such calls, whole: `ActiveRecord::Base`. In any other class what one names is a guess. |
+| `associations.singular`        | list of table  | no       | provisional | How a name of several (`@reference.association.many`) reads for one: the first ending it has is replaced.            |
+| `associations.singular[]`      | table          | no       | provisional | One ending.                                                                                                          |
+| `associations.singular[].many` | string         | yes      | provisional | The ending, e.g. `ies`.                                                                                              |
+| `associations.singular[].one`  | string         | yes      | provisional | What takes its place, e.g. `y`.                                                                                      |
+
 ## `receivers`
 
 Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.` access, `new Foo(`, `x: Foo`.

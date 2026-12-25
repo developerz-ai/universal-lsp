@@ -188,8 +188,10 @@ are analysed, not only highlighted: inject a region only when it really is that
 language (what a Rust macro is given is mostly not Rust, so plugins/rust injects
 nothing; the engine finds the calls that are given plain items). `facts` speaks the capture vocabulary in
 `analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes `env_var`,
-`sql_table`, `topic`, `event` or `css_class`, anything else is
-refused when the language is first used. `@scope.file` marks a region whose
+`sql_table`, `topic`, `event` or `css_class`, and what a project's settings say for
+[`autoload`](#autoload-and-associations) (`autoload_root`, `autoload_ignore`, `library`, `acronym`);
+anything else is refused when the language is first used. `#strip!` cuts what it matches out of one.
+`@scope.file` marks a region whose
 definitions only their own file sees (a C++ anonymous namespace, a `static`
 function): no other file's lookup lands on them, except that such a definition in a
 C or C++ header belongs to the files that include the header before the use.
@@ -453,6 +455,40 @@ official plugin with one.
     return nil  -- no answer: the next resolver, or unresolved
   end },
 ```
+
+### `autoload` and `associations`
+
+**Provisional**: one autoloader and one framework have them, Ruby's Zeitwerk and Rails.
+
+```lua
+autoload = {
+  suffix = ".rb",
+  application = "config/application.rb",   -- its directory is a program of its own
+  parts = { "*.gemspec", "package.yml" },  -- a directory with one is a part of the program
+  roots = { "app/*", "app/*/concerns" },   -- below either
+  load_path = { "lib", "" },               -- below the workspace: where a `require` looks
+},
+```
+
+Where a constant is found that no file requires: `Foo::BarBaz` in `foo/bar_baz.rb` below a root,
+case and `_` aside. One definition at such a place is proof (`resolved`), whatever other modules
+have of its last name. Two such places are a guess, and so is what a library may have: a
+`@literal.library` names one, `aws-sdk-s3` for a module `Aws`, and in a module of that name a bare
+constant may be its. A project adds roots in its own files, which a query reads:
+`@literal.autoload_root` (`"lib"`, `"#{config.root}/lib"`, the arguments of a `join`),
+`@literal.autoload_ignore` for a directory below one that is none.
+
+```lua
+associations = {
+  models = { "ActiveRecord::Base" },       -- whose subclasses have the calls
+  singular = { { many = "ies", one = "y" }, { many = "s", one = "" } }, -- the first that fits
+},
+```
+
+What `@reference.association` captures (`belongs_to :bar`, `class_name: "Foo::Bar"`) is looked up as
+Rails does, by the name of the model from the inside out, and gives a `type_of` edge: the class of
+a member. `@reference.association.many` captures a name of several (`has_many :bars`), which
+`singular` turns into that of one.
 
 ### `receivers`
 

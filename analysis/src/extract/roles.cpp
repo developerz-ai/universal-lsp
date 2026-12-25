@@ -74,6 +74,7 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                       : name == "reference.inherit.singleton.guarded" ? ".singleton.guarded"
                       : name == "reference.write.also"                ? ".also"
                       : name == "reference.provided"                  ? ".provided"
+                      : name == "reference.association.many"          ? ".many"
                                                                       : "";
         } else if (name == "file.package") {
             r.kind = RoleKind::package;

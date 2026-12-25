@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -286,15 +287,15 @@ std::string first_line(std::string_view text) {
     return std::string(text.substr(0, text.find_first_of("\r\n")));
 }
 
-/// Why this run is no `release`; empty when it is.
-std::string problem_of(const Run& run, const std::string& release,
+/// Why this run is no ulsp whose version `expected` takes; empty when it is.
+std::string problem_of(const Run& run, const std::function<bool(const std::string&)>& expected,
                        std::chrono::milliseconds limit) {
     if (!run.ended) {
         return "it did not answer `--version` within " + std::to_string(limit.count()) + " ms";
     }
     if (run.code == 0) {
         const std::string said = first_line(run.out);
-        return said == release ? "" : "it says it is '" + said + "'";
+        return expected(said) ? "" : "it says it is '" + said + "'";
     }
     std::string why = "`--version` ended with " + spelled(run.code);
     if (illegal_instruction(run.code)) {
@@ -315,11 +316,27 @@ core::Result<std::monostate> starts_as(const fs::path& binary, const Version& re
         return core::fail(run.error());
     }
     const std::string version = release.to_string();
-    if (const std::string why = problem_of(run.value(), version, limit); !why.empty()) {
+    const auto expected = [&](const std::string& said) { return said == version; };
+    if (const std::string why = problem_of(run.value(), expected, limit); !why.empty()) {
         return core::fail(core::IoError(
             "update::start_check", "ulsp " + version + " does not run on this machine: " + why,
             "nothing was replaced, the ulsp you have is as it was; what each release needs is in "
             "docs/engine/stability.md, and `ulsp update --version X.Y.Z` installs another"));
+    }
+    return std::monostate{};
+}
+
+core::Result<std::monostate> starts(const fs::path& binary, std::chrono::milliseconds limit) {
+    const core::Result<Run> run = run_version(binary, limit);
+    if (!run) {
+        return core::fail(run.error());
+    }
+    const auto expected = [](const std::string& said) { return parse_version(said).has_value(); };
+    if (const std::string why = problem_of(run.value(), expected, limit); !why.empty()) {
+        return core::fail(core::IoError(
+            "update::start_check", binary.string() + " is no ulsp that runs here: " + why,
+            "nothing was replaced, the ulsp you have is as it was; `ulsp update --version X.Y.Z` "
+            "installs another"));
     }
     return std::monostate{};
 }

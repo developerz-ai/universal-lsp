@@ -1,4 +1,4 @@
-// The walk over the sorted names that finds the misspelt one (PrefixIndex::near), held
+// The walk over the sorted names that finds the misspelt one (PrefixIndex::near_names), held
 // against measuring every name.
 #include "analysis/search/prefix.hpp"
 #include "analysis/search/query_parse.hpp"
@@ -27,9 +27,9 @@ search::PrefixIndex index_of(const std::vector<std::string>& names) {
     return index;
 }
 
-Found near(const search::PrefixIndex& index, std::string_view name, std::size_t edits) {
+Found near_names(const search::PrefixIndex& index, std::string_view name, std::size_t edits) {
     Found out;
-    index.near(name, edits, [&](std::uint32_t row, std::size_t d) {
+    index.near_names(name, edits, [&](std::uint32_t row, std::size_t d) {
         EXPECT_TRUE(out.emplace(row, d).second) << "row " << row << " found twice";
     });
     return out;
@@ -37,23 +37,23 @@ Found near(const search::PrefixIndex& index, std::string_view name, std::size_t 
 
 TEST(NearNames, EachKindOfSlipIsOneEdit) {
     const auto index = index_of({"Flask", "flask_app", "mask", "Flask"});
-    EXPECT_EQ(near(index, "Flsk", 1), (Found{{0, 1}, {3, 1}})) << "dropped";
-    EXPECT_EQ(near(index, "Flassk", 1), (Found{{0, 1}, {3, 1}})) << "doubled";
-    EXPECT_EQ(near(index, "Flosk", 1), (Found{{0, 1}, {3, 1}})) << "changed";
-    EXPECT_EQ(near(index, "Falsk", 1), (Found{{0, 1}, {3, 1}})) << "swapped";
-    EXPECT_EQ(near(index, "FLASK", 1), (Found{{0, 0}, {3, 0}})) << "case is no slip";
-    EXPECT_EQ(near(index, "lask", 1), (Found{{0, 1}, {2, 1}, {3, 1}}));
-    EXPECT_EQ(near(index, "Flsk", 0), Found{});
+    EXPECT_EQ(near_names(index, "Flsk", 1), (Found{{0, 1}, {3, 1}})) << "dropped";
+    EXPECT_EQ(near_names(index, "Flassk", 1), (Found{{0, 1}, {3, 1}})) << "doubled";
+    EXPECT_EQ(near_names(index, "Flosk", 1), (Found{{0, 1}, {3, 1}})) << "changed";
+    EXPECT_EQ(near_names(index, "Falsk", 1), (Found{{0, 1}, {3, 1}})) << "swapped";
+    EXPECT_EQ(near_names(index, "FLASK", 1), (Found{{0, 0}, {3, 0}})) << "case is no slip";
+    EXPECT_EQ(near_names(index, "lask", 1), (Found{{0, 1}, {2, 1}, {3, 1}}));
+    EXPECT_EQ(near_names(index, "Flsk", 0), Found{});
 }
 
 TEST(NearNames, NothingIsNearNothingOrWhatNobodyTypes) {
-    EXPECT_EQ(near(index_of({}), "Flask", 2), Found{});
-    EXPECT_EQ(near(index_of({"a", "Flask"}), "", 2), Found{});
-    EXPECT_EQ(near(index_of({"a", "Flask"}), "::", 2), Found{});
+    EXPECT_EQ(near_names(index_of({}), "Flask", 2), Found{});
+    EXPECT_EQ(near_names(index_of({"a", "Flask"}), "", 2), Found{});
+    EXPECT_EQ(near_names(index_of({"a", "Flask"}), "::", 2), Found{});
     const std::string longest(128, 'a');
     const auto index = index_of({longest, longest + "a", longest + "aaaa", "b"});
-    EXPECT_EQ(near(index, longest, 1), (Found{{0, 0}, {1, 1}}));
-    EXPECT_EQ(near(index, longest + "a", 1), Found{});
+    EXPECT_EQ(near_names(index, longest, 1), (Found{{0, 0}, {1, 1}}));
+    EXPECT_EQ(near_names(index, longest + "a", 1), Found{});
 }
 
 // A small alphabet: names that share beginnings, hold each other and swap neighbours.
@@ -80,7 +80,7 @@ TEST(NearNames, TheWalkFindsWhatMeasuringEveryNameFinds) {
                 every.emplace(row, d);
             }
         }
-        ASSERT_EQ(near(index, asked, edits), every) << asked << " within " << edits;
+        ASSERT_EQ(near_names(index, asked, edits), every) << asked << " within " << edits;
     }
 }
 

@@ -33,8 +33,8 @@ public:
     /// for at most `edits` characters inserted, dropped, changed or swapped with their
     /// neighbour, in name order. It walks the sorted names as the tree they are and leaves a
     /// branch where every name in it is further off. Nothing for a name over 128 characters.
-    void near(std::string_view name, std::size_t edits,
-              const std::function<void(std::uint32_t row, std::size_t edits)>& found) const;
+    void near_names(std::string_view name, std::size_t edits,
+                    const std::function<void(std::uint32_t row, std::size_t edits)>& found) const;
 
     /// A finished index as bytes, and back (what a cache persists).
     void save(BytesOut& out) const;

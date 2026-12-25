@@ -141,9 +141,9 @@ public:
     std::vector<index::Row> exact(std::string_view name) const;
 
     /// Calls `found(row, edits)` for each live row whose name is `name` but for a slip or
-    /// two (PrefixIndex::near).
-    void near(std::string_view name, std::size_t edits,
-              const std::function<void(index::Row row, std::size_t edits)>& found) const;
+    /// two (PrefixIndex::near_names).
+    void near_names(std::string_view name, std::size_t edits,
+                    const std::function<void(index::Row row, std::size_t edits)>& found) const;
 
     const Shared& shared() const noexcept { return base_; }
 

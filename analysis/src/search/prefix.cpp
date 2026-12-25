@@ -187,7 +187,7 @@ std::vector<std::uint32_t> PrefixIndex::prefix(std::string_view prefix, std::siz
     return out;
 }
 
-void PrefixIndex::near(
+void PrefixIndex::near_names(
     std::string_view name, std::size_t edits,
     const std::function<void(std::uint32_t row, std::size_t edits)>& found) const {
     constexpr std::size_t longest = 128;

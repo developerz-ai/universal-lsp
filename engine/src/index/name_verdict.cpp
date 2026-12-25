@@ -189,6 +189,9 @@ bool FileNames::of_unnamed_object(const NameSubject& subject, std::uint32_t def)
     if (!subject.member || rows_[def] == kNoIndex) {
         return false;
     }
+    if (!subject.confined.empty() && enforces_private(language_->id())) {
+        return false; // no object written out has the type of a class with a private member
+    }
     const bool ours = std::ranges::any_of(
         subject.nodes, [&](std::uint32_t node) { return of_any_type(snap_, node); });
     if (of_any_type(snap_, node_of(def))) {

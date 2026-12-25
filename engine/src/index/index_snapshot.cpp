@@ -194,11 +194,11 @@ std::vector<analysis::index::Row> IndexSnapshot::exact(std::string_view name) co
     return out;
 }
 
-void IndexSnapshot::near(
+void IndexSnapshot::near_names(
     std::string_view name, std::size_t edits,
     const std::function<void(analysis::index::Row row, std::size_t edits)>& found) const {
     if (search_loaded()) {
-        body_->search->near(name, edits, found);
+        body_->search->near_names(name, edits, found);
         return;
     }
     const auto names = this->names();
@@ -208,13 +208,13 @@ void IndexSnapshot::near(
             found(row, d);
         }
     };
-    names->index.near(name, edits, live);
+    names->index.near_names(name, edits, live);
     analysis::search::PrefixIndex later; // of the rows the index does not have
     for (auto r = names->upto; r < static_cast<analysis::index::Row>(table.size()); ++r) {
         later.add(r, table.name(r));
     }
     later.finish();
-    later.near(name, edits, live);
+    later.near_names(name, edits, live);
 }
 
 std::vector<analysis::index::Row> IndexSnapshot::exact_jvm_type(std::string_view qualified) const {

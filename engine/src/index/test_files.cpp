@@ -42,10 +42,10 @@ std::optional<bool> TestFiles::declared(std::uint32_t file) const {
         const auto* plugin = snap_.languages().find_by_name(record.language());
         if (const auto* lines = plugin == nullptr ? nullptr : &plugin->spec().tests.files;
             lines != nullptr && *lines) {
-            compiled.emplace();
+            workspace::IgnoreRules& rule = compiled.emplace();
             for (const std::string& line : **lines) {
                 if (auto pattern = workspace::PathPattern::parse(line, "")) {
-                    compiled->add(std::move(*pattern));
+                    rule.add(std::move(*pattern));
                 }
             }
         }

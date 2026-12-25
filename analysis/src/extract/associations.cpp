@@ -1,6 +1,8 @@
 #include "associations.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/query_runner.hpp"
+#include "engine/plugin/compile_rules.hpp"
 
 #include <algorithm>
 #include <cctype>

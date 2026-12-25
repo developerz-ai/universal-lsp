@@ -188,15 +188,13 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     }
     if (const auto* own = spec.starts_with('#') ? config->package_around(importer) : nullptr) {
         // `imports` of the package the file is in: `#internal/clock`.
-        const auto named = std::ranges::find_if(own->imports, [&](const auto& each) {
-            return detail::star_match(each.first, spec).has_value();
-        });
-        if (named == own->imports.end()) {
-            return {.file = {}, .external = true};
+        for (const auto& [name, target] : own->imports) {
+            if (const auto star = detail::star_match(name, spec)) {
+                return {.file = detail::package_file(lookup, own->dir,
+                                                     detail::replace_star(target, *star), typed)};
+            }
         }
-        const auto target =
-            detail::replace_star(named->second, detail::star_match(named->first, spec).value());
-        return {.file = detail::package_file(lookup, own->dir, target, typed)};
+        return {.file = {}, .external = true};
     }
     const auto [name, sub] = detail::split_package(spec);
     if (const auto* pkg = config->package_named(name)) {

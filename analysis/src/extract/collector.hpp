@@ -256,36 +256,36 @@ private:
     static void exported_aliases(FileFacts& f, TSNode statement, std::uint32_t first);
 
     struct RawDef {
-        DefKind kind;
+        const ExtractionRules* rules;
+        const RawRoute* route = nullptr; // what a definition of kind `route` is made from
         TSNode node;
         TSNode name;
-        TSNode qualifier;      // may be null
-        TSNode qualifier_more; // a second @qualifier, joined after the first; may be null
-        Span doc;
-        const ExtractionRules* rules;
-        bool from_rules;
-        bool absolute;     // @qualifier.absolute: the qualifier is not under the enclosing def
-        bool prefix;       // @qualifier.prefix: the qualifier goes before the enclosing def's name
-        bool targets;      // @qualifier.targets: emit one definition per list element
-        bool section;      // @definition.module.section: following siblings are in the module
-        bool member;       // @definition.<kind>.member: the class around owns it
-        bool path = false; // a segment of @name.path: nested in the one before
-        parse::Cut name_cut{};           // `#strip! @name "^:"`
-        bool setter = false;             // @definition.method.setter: the name gets `setter_suffix`
+        TSNode qualifier;                // may be null
+        TSNode qualifier_more;           // a second @qualifier, joined after the first; may be null
         TSNode arguments{};              // @name.arguments: end the qualified name; may be null
-        parse::Cut qualifier_cut{};      // `#strip! @qualifier.absolute "^::"`
-        const RawRoute* route = nullptr; // what a definition of kind `route` is made from
-        bool extension = false;          // @receiver[.unnamed]: called on a value
         TSNode receiver{};               // @receiver: the one name of that value's type
-        bool handed = false;             // a C# record parameter: modifier::handed
-        bool positional = false;         // a C# record parameter: its public property
-        bool until = false;              // @definition.<kind>.until: none after `until_`
-        std::uint32_t qualifier_end = 0; // past its node: `a::B` of `int a::B::run() {}`
-        bool assigned = false;           // keep_attributes(): its name is a write of it too
-        bool titled = false;             // title_tests(): TestKind::titled
         TSNode title{};                  // the first of its titles, `name` the last; may be null
-        bool on_class = false;           // @definition.method.static: modifier::static_
-        bool heading = false;            // @definition.section.title: nothing is written in it
+        std::uint32_t qualifier_end = 0; // past its node: `a::B` of `int a::B::run() {}`
+        Span doc;
+        parse::Cut name_cut{};      // `#strip! @name "^:"`
+        parse::Cut qualifier_cut{}; // `#strip! @qualifier.absolute "^::"`
+        DefKind kind;
+        bool from_rules;
+        bool absolute = false;  // @qualifier.absolute: the qualifier is not under the enclosing def
+        bool prefix = false;    // @qualifier.prefix: it goes before the enclosing def's name
+        bool targets = false;   // @qualifier.targets: emit one definition per list element
+        bool section = false;   // @definition.module.section: following siblings are in the module
+        bool member = false;    // @definition.<kind>.member: the class around owns it
+        bool path = false;      // a segment of @name.path: nested in the one before
+        bool setter = false;    // @definition.method.setter: the name gets `setter_suffix`
+        bool extension = false; // @receiver[.unnamed]: called on a value
+        bool handed = false;    // a C# record parameter: modifier::handed
+        bool positional = false; // a C# record parameter: its public property
+        bool until = false;      // @definition.<kind>.until: none after `until_`
+        bool assigned = false;   // keep_attributes(): its name is a write of it too
+        bool titled = false;     // title_tests(): TestKind::titled
+        bool on_class = false;   // @definition.method.static: modifier::static_
+        bool heading = false;    // @definition.section.title: nothing is written in it
     };
 
     struct RawRef {

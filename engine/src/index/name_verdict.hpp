@@ -285,6 +285,9 @@ private:
     bool related(std::string_view type, const NameSubject& subject) const;
     bool inherits_outside(std::string_view base, const NameSubject& subject) const;
     bool declares(std::string_view name);
+    /// Whether the file defines a value of the subject's name at its top: what stands there bare
+    /// is that one, whatever is global besides.
+    bool has_its_own(const NameSubject& subject) const;
     /// Whether definition `row` is proven to be the subject's.
     bool ours(const NameSubject& subject, Row row) const;
     /// Whether the code at `begin` is a member's of the subject itself, of a type nested

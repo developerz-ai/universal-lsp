@@ -58,8 +58,6 @@ struct NameUse {
 struct NameUses {
     /// By path, then offset; at most NameScan::limit.
     std::vector<NameUse> unexplained;
-    /// The limit was reached and the scan of this name stopped: there may be more.
-    bool more = false;
     /// Where another definition has the name of the type asked about: its constructors
     /// (`Gate(int n)`), its destructor, what makes one by its constructor's edge, and the
     /// type before a member that stands outside it (`int Gate::run() {}`). And the other
@@ -82,8 +80,6 @@ struct NameUses {
     /// `@JvmName("other") fun run()`, and an accessor that too much is called like for a guess.
     /// By path, then offset; at most NameScan::limit.
     std::vector<NameUse> elsewhere;
-    /// Some of those are an accessor's, which has another name once this has.
-    bool accessors = false;
     /// The import statements proven to take it by its name where no edge says so, for their file
     /// does no more with it: `export { open } from './a'`, `from .a import open` of a package's
     /// __init__.py, and the name in its `__all__`. Uses, and a rename writes them. By path, then
@@ -96,10 +92,19 @@ struct NameUses {
     /// definitions and files use those: each may run this one, and none says so.
     std::vector<std::uint32_t> overridden;
     std::size_t through = 0;
-    /// Of what is told of the name, what the answer has among its guesses (drop_guessed): there
-    /// are some, and how many of `through`.
-    bool guessed = false;
+    /// How many of `through` the answer has among its guesses (drop_guessed).
     std::size_t through_guessed = 0;
+    /// The files not read, or not to their end: 0 when `complete`.
+    std::size_t unread = 0;
+    /// The languages of the files it was looked for in, by name; empty when those are all that
+    /// are indexed. Nothing is said of a use in another's (a class that JSON names).
+    std::vector<std::string> languages;
+    /// The limit was reached and the scan of this name stopped: there may be more.
+    bool more = false;
+    /// Some of `elsewhere` are an accessor's, which has another name once this has.
+    bool accessors = false;
+    /// Of what is told of the name, some is among the answer's guesses (drop_guessed).
+    bool guessed = false;
     /// It is said to override one, and none is here: a library's, which calls it.
     bool overrides_unseen = false;
     /// Every file that can spell the name was read. False when the deadline
@@ -108,13 +113,8 @@ struct NameUses {
     /// In a file whose extraction failed, or whose places took too long to judge,
     /// every place is unexplained.
     bool complete = true;
-    /// The files not read, or not to their end: 0 when `complete`.
-    std::size_t unread = 0;
-    /// All of those were left for NameScan::most_parsed: a scan without it reads them.
+    /// All of `unread` were left for NameScan::most_parsed: a scan without it reads them.
     bool left = false;
-    /// The languages of the files it was looked for in, by name; empty when those are all that
-    /// are indexed. Nothing is said of a use in another's (a class that JSON names).
-    std::vector<std::string> languages;
 
     /// Nothing in the code spells it that is not known to mean it or something else. Not where
     /// the limit ended the scan: of what it found some may be told as something else since

@@ -45,6 +45,11 @@ std::optional<TSNode> declared_by(TSNode assignment, std::string_view name, std:
     return node_text(declared, text) == name ? std::optional(declared) : std::nullopt;
 }
 
+/// Whether `key` of the Lua field `entry` is a value and no name: `{ [open] = 1 }`.
+bool computed(TSNode entry, TSNode key) {
+    return has_token(entry, "[") && std::string_view(ts_node_type(key)) == "identifier";
+}
+
 /// Whether what is inside a node of this type is no part of the value around it.
 bool encloses(std::string_view type) {
     return type.ends_with("_statement") || type.ends_with("_declaration") ||
@@ -105,7 +110,7 @@ std::optional<std::string> NameSyntax::read_export(std::uint32_t begin, std::uin
         }
         if (type == "pair" || (type == "field" && lua)) {
             const TSNode said = field(up, lua ? "name" : "key");
-            if (!ts_node_is_null(said) && ts_node_eq(said, node)) {
+            if (!ts_node_is_null(said) && (ts_node_eq(said, node) || computed(up, said))) {
                 return std::nullopt;
             }
             key = ts_node_is_null(said) ? key : unquoted(node_text(said, text_));
@@ -184,7 +189,8 @@ std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t e
     if (type == "pair" || (type == "field" && lua)) {
         const TSNode key = field(up, lua ? "name" : "key");
         const TSNode value = field(up, "value");
-        if (ts_node_is_null(key) || ts_node_is_null(value) || !ts_node_eq(key, node)) {
+        if (ts_node_is_null(key) || ts_node_is_null(value) || !ts_node_eq(key, node) ||
+            computed(up, key)) {
             return std::nullopt;
         }
         const TSNode object = analysis::parse::parent_of(up);
@@ -234,6 +240,19 @@ std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t e
             .holder = holder};
     }
     return std::nullopt;
+}
+
+bool FileNames::has_its_own(const NameSubject& subject) const {
+    const auto& defs = facts_->defs;
+    for (std::uint32_t d = 0; d < defs.size() && !subject.in_file(file_); ++d) {
+        const auto kind = defs.kind[d];
+        if (defs.parent[d] == kNone && facts_->str(defs.name[d]) == subject.name &&
+            (analysis::extract::callable(kind) || analysis::extract::holds_value(kind) ||
+             kind == DefKind::class_)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::map<std::uint32_t, HandOut> FileNames::hand_outs(const NameSubject& subject) {

@@ -399,7 +399,7 @@ std::vector<Row> whole_symbol(const IndexSnapshot& snap, std::vector<Row> symbol
         return symbol;
     }
     std::vector<Row> called;
-    std::ranges::copy_if(snap.exact(t.qualified_name(*known)), std::back_inserter(called),
+    std::ranges::copy_if(snap.exact(t.name(*known)), std::back_inserter(called),
                          [&](Row r) { return t.qname_sid[r] == t.qname_sid[*known]; });
     rank_rows(t, called);
     for (const auto& places : reopened(snap, called)) {

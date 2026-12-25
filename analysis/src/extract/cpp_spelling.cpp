@@ -104,8 +104,8 @@ void Spelling::path(TSNode node, Part part, int depth) {
 }
 
 void Spelling::head(TSNode list, int depth) {
-    constexpr int max_depth = 16; // `template <template <template <...`
-    if (depth == max_depth) {
+    constexpr int max_heads = 16; // `template <template <template <...`
+    if (depth == max_heads) {
         out_ += parse::node_text(list, source_);
         return;
     }

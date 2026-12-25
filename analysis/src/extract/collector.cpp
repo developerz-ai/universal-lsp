@@ -327,18 +327,31 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         def = function_of(def);
         if (const auto parameter = csharp_records_.classify(def, name, source_);
             parameter != RecordParameter::elsewhere) {
-            defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
-                             from_rules, absolute, prefix, targets, def_role.label == ".section",
-                             def_role.label == ".member", false, name_cut,
-                             def_role.label == ".setter", name_arguments, qualifier_cut});
-            defs_.back().handed = parameter == RecordParameter::handed;
-            defs_.back().positional = parameter != RecordParameter::none;
-            defs_.back().until = def_role.label == ".until";
-            defs_.back().on_class = def_role.label == ".static";
-            defs_.back().heading = def_role.label == ".title";
-            defs_.back().extension = extension;
-            defs_.back().receiver = receiver;
-            defs_.back().qualifier_end = qualifier_end;
+            defs_.push_back({.rules = &rules,
+                             .node = def,
+                             .name = name,
+                             .qualifier = qualifier,
+                             .qualifier_more = qualifier_more,
+                             .arguments = name_arguments,
+                             .receiver = receiver,
+                             .qualifier_end = qualifier_end,
+                             .doc = doc,
+                             .name_cut = name_cut,
+                             .qualifier_cut = qualifier_cut,
+                             .kind = def_role.def_kind,
+                             .from_rules = from_rules,
+                             .absolute = absolute,
+                             .prefix = prefix,
+                             .targets = targets,
+                             .section = def_role.label == ".section",
+                             .member = def_role.label == ".member",
+                             .setter = def_role.label == ".setter",
+                             .extension = extension,
+                             .handed = parameter == RecordParameter::handed,
+                             .positional = parameter != RecordParameter::none,
+                             .until = def_role.label == ".until",
+                             .on_class = def_role.label == ".static",
+                             .heading = def_role.label == ".title"});
         }
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
@@ -347,8 +360,15 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         // one before (finalize() orders a tie on the node by name position).
         for (const TSNode segment : named_leaves(name_path, scratch_)) {
             if (!zero_width(segment)) {
-                defs_.push_back({def_role.def_kind, def, segment, TSNode{}, TSNode{}, doc, &rules,
-                                 from_rules, false, false, false, false, false, true});
+                defs_.push_back({.rules = &rules,
+                                 .node = def,
+                                 .name = segment,
+                                 .qualifier = TSNode{},
+                                 .qualifier_more = TSNode{},
+                                 .doc = doc,
+                                 .kind = def_role.def_kind,
+                                 .from_rules = from_rules,
+                                 .path = true});
             }
         }
     }

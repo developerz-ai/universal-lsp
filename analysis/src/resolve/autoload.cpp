@@ -316,8 +316,8 @@ Autoload::Home Autoload::home(std::string_view constant, FileId file, FileId ask
         known = places_.emplace(file, place(path)).first;
     }
     const auto wanted = spelled_alike(constant);
-    if (known->second) {
-        const auto& [name, base] = *known->second;
+    if (const auto& at = known->second) {
+        const auto& [name, base] = *at;
         return name == wanted && same_program(base, files_.path(asking)) ? Home::autoloaded
                                                                          : Home::none;
     }

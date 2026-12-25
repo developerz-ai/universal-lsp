@@ -162,6 +162,7 @@ public:
 
     void run() {
         std::vector<std::string_view> names;
+        names.reserve(by_name_.size());
         for (const auto& [name, who] : by_name_) {
             names.push_back(name);
         }

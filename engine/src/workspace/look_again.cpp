@@ -45,7 +45,12 @@ std::size_t Workspace::look_again() {
     for (const core::FileId file : due) {
         const std::string& path = table_.path(file);
         const auto found = detail::stat_in(root.value(), path);
-        if (found && found.value() && found.value()->stat == table_.stat(file)) {
+        bool same = false;
+        if (found) {
+            const auto& there = found.value();
+            same = there && there->stat == table_.stat(file);
+        }
+        if (same) {
             files.push_back(file);
             paths.push_back(path);
             sizes.push_back(table_.stat(file).size);
@@ -59,7 +64,8 @@ std::size_t Workspace::look_again() {
                               "none: the workspace is closing, its table is unchanged");
     }
     for (std::size_t i = 0; i < files.size(); ++i) {
-        if (reads[i].content && reads[i].content->hash == table_.hash(files[i])) {
+        if (const auto& content = reads[i].content;
+            content && content->hash == table_.hash(files[i])) {
             table_.confirm(files[i], now);
             proven_ = true;
         } else {
@@ -74,13 +80,14 @@ void Workspace::follow_clock() {
     const std::int64_t steady =
         std::chrono::duration_cast<std::chrono::nanoseconds>(clock_.now().time_since_epoch())
             .count();
-    const auto before = std::exchange(clocks_, Clocks{steady, wall - steady});
+    const Clocks here{steady, wall - steady};
+    const auto before = std::exchange(clocks_, here);
     std::optional<std::int64_t> set_back_to;
     if (!before && table_.last_verified() > wall) {
         set_back_to = never_verified; // before this process, nobody knows how far
-    } else if (before && clocks_->lead_ns + clock_jitter_ns < before->lead_ns) {
+    } else if (before && here.lead_ns + clock_jitter_ns < before->lead_ns) {
         // At some moment since the last look at it, and not further back than in the first.
-        set_back_to = before->steady_ns + clocks_->lead_ns;
+        set_back_to = before->steady_ns + here.lead_ns;
     }
     if (set_back_to) {
         proofs_ += table_.doubt(*set_back_to) ? 1U : 0U;

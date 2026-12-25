@@ -46,7 +46,7 @@ public:
 
     void look_for(const Spelled& asked) {
         const auto& t = snap_.symbols();
-        snap_.near(asked.name, forgiven(asked.name.size()), [&](Row row, std::size_t edits) {
+        snap_.near_names(asked.name, forgiven(asked.name.size()), [&](Row row, std::size_t edits) {
             if (!asked.holder.empty()) {
                 const Row in = t.parent[row];
                 const auto holder = in == analysis::index::SymbolTable::kNoRow

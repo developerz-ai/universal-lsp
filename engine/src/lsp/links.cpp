@@ -86,7 +86,8 @@ bool lensed(DefKind kind) noexcept {
 rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     rpc::MutDoc& out = context.out();
     rpc::MutVal list = out.array();
-    const auto hit = view->path() ? service.folders().locate(*view->path()) : std::nullopt;
+    const auto& path = view->path();
+    const auto hit = path ? service.folders().locate(*path) : std::nullopt;
     if (!hit || !hit->folder->lacks_after_catching_up(context.stop()).empty()) {
         return list; // counts come from the index, and of a part of it they are too low
     }

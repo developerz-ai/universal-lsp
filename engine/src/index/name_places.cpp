@@ -219,6 +219,13 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     if (self_word(root) && root.size() == place.receiver.size()) {
         return own(subject, root, begin);
     }
+    if (!any && has_its_own(subject)) { // `exports.run = run;`
+        const auto handed =
+            syntax().hand_out(begin, begin + static_cast<std::uint32_t>(subject.name.size()));
+        if (handed && handed->given && handed->module) {
+            return NameVerdict::explained;
+        }
+    }
     if (module_word(root)) {
         return NameVerdict::open;
     }
@@ -377,7 +384,7 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
         const bool global = std::ranges::any_of(subject.files, [&](std::uint32_t f) {
             return snap_.files()[f]->extracted->surface().is_script();
         });
-        return global ? NameVerdict::open : NameVerdict::explained;
+        return global && !has_its_own(subject) ? NameVerdict::open : NameVerdict::explained;
     }
     case UnseenNames::package:
         return wildcard() || same_directory() ? NameVerdict::open : NameVerdict::explained;

@@ -211,7 +211,7 @@ StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
         throw PatternError("the pattern is empty", "pass code such as `foo($X)`");
     }
     std::optional<PatternError> refused; // by the first form that made a program of it
-    const auto refuse = [&](std::string problem, std::string fix) {
+    const auto refuse = [&](const std::string& problem, std::string fix) {
         if (!refused) {
             refused.emplace("the pattern `" + std::string(pattern) + "` " + problem,
                             std::move(fix));

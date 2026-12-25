@@ -181,7 +181,8 @@ std::vector<FolderPtr> Service::asked_of(const rpc::JsonValue& params) const {
     } else if (params.field("textDocument").present()) {
         const ViewPtr view =
             documents_.view(params.require("textDocument").require("uri").as_string());
-        const auto hit = view->path() ? folders_.locate(*view->path()) : std::nullopt;
+        const auto& path = view->path();
+        const auto hit = path ? folders_.locate(*path) : std::nullopt;
         folders = hit ? std::vector<FolderPtr>{hit->folder} : std::vector<FolderPtr>{};
     }
     return folders;

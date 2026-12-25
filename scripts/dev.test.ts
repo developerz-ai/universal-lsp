@@ -12,9 +12,8 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { availableParallelism, loadavg, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadNotice } from './dev.ts';
 import { LOG_HEAD } from './lib/check-log.ts';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -22,13 +21,6 @@ import { suitesOf } from './lib/suites.ts';
 import { HELD_ENV, lockTree } from './lib/tree-lock.ts';
 
 setDefaultTimeout(60_000);
-
-/** A busy host announces the missing load limit; that line is not the command's output. */
-const withoutNotice = (stderr: string) =>
-  stderr
-    .split('\n')
-    .filter((line) => !line.includes('no ninja load limit'))
-    .join('\n');
 
 /**
  * bin/dev and bin/check themselves, in a copy of this checkout that has never been
@@ -103,48 +95,35 @@ describe('a fresh checkout', () => {
     return { ...result, calls: calls.map((call) => call.replace(/ \[.*/, '')), levels: calls };
   }
 
-  it('gives ninja only the arguments asked for, never a load limit', async () => {
-    for (const [argv, expected] of [
-      [['tidy'], ['--quiet']],
-      [['build'], []],
-      [['test', 'Store'], []],
+  it('gives ninja only what a command asks for: a load limit starves it on a busy machine', async () => {
+    for (const [argv, ninja] of [
+      [['tidy'], ' --target ulsp_generated -- --quiet'],
+      [['build'], ''],
+      [['test', 'Store'], ' --target a_test'],
     ] as const) {
-      const result = await command(['bin/dev', ...argv]);
-      const builds = result.calls.filter((call) => call.startsWith('cmake --build'));
-      const ninja = builds.slice(-1).map((call) => {
-        const split = call.split(' -- ');
-        return split[1] === undefined ? [] : split[1].split(' ').filter(Boolean);
+      const builds = (await command(['bin/dev', ...argv])).calls.filter((c) =>
+        c.startsWith('cmake --build'),
+      );
+      expect({ argv, last: builds.at(-1) }).toEqual({
+        argv,
+        last: `cmake --build --preset dev${ninja}`,
       });
-      expect(ninja.flat()).not.toContain('-l');
-      expect(ninja.flat()).not.toContain('--load-average');
-      expect(ninja).toEqual([[...expected]]);
-      if (argv[0] === 'test') expect(builds[0]).toContain(' --target build.ninja');
     }
-  });
-
-  it('announces a busy host instead of silently throttling ninja', async () => {
-    const notice = loadNotice(loadavg()[0] ?? 0, availableParallelism());
-    const built = await command(['bin/dev', 'build']);
-    if (notice === undefined) expect(built.stderr).toBe('');
-    else expect(built.stderr).toContain(notice);
   });
 
   it('configures before the first test run, and builds only what the regex selects', async () => {
     const first = await command(['bin/dev', 'test', 'Store']);
-    expect({ code: first.code, stderr: withoutNotice(first.stderr) }).toMatchObject({
-      code: 0,
-      stderr: '',
-    });
+    expect(first).toMatchObject({ code: 0, stderr: '' });
     expect(first.calls).toEqual([
       'cmake --preset dev',
       'cmake --build --preset dev --target build.ninja',
-      'cmake --build --preset dev --target a_test --',
+      'cmake --build --preset dev --target a_test',
       'ctest --preset dev -R Store --show-only=json-v1',
       'suite ',
     ]);
     const second = await command(['bin/dev', 'test']);
     expect(second.calls).toEqual([
-      'cmake --build --preset dev --',
+      'cmake --build --preset dev',
       'ctest --preset dev --show-only=json-v1',
       'suite ',
     ]);
@@ -171,7 +150,7 @@ describe('a fresh checkout', () => {
     const again = await command(['bin/dev', 'test', '--rerun-failed']);
     expect(again.calls).toEqual([
       'cmake --build --preset dev --target build.ninja',
-      'cmake --build --preset dev --',
+      'cmake --build --preset dev',
       'ctest --preset dev --show-only=json-v1',
       'suite ',
     ]);
@@ -190,12 +169,9 @@ describe('a fresh checkout', () => {
   it('golden runs every suite that writes expectations, and lists the files it changed', async () => {
     await run(['git', 'init', '-q'], root);
     const golden = await command(['bin/dev', 'golden']);
-    expect({ code: golden.code, stderr: withoutNotice(golden.stderr) }).toMatchObject({
-      code: 0,
-      stderr: '',
-    });
+    expect(golden).toMatchObject({ code: 0, stderr: '' });
     expect(golden.calls.slice(-3)).toEqual([
-      'cmake --build --preset dev --target a_test --',
+      'cmake --build --preset dev --target a_test',
       'ctest --preset dev -R ^(a_test)\\. --show-only=json-v1',
       'suite ',
     ]);
@@ -430,14 +406,5 @@ describe('a fresh checkout', () => {
       CLANG_FORMAT: 'absent',
     });
     expect(below.stderr).toContain(`go on from it: cd ${root} && ${hint}\n`);
-  });
-});
-
-describe('the load notice', () => {
-  it('is absent below the core count and explains the missing limit at or above it', () => {
-    expect(loadNotice(7.5, 8)).toBeUndefined();
-    const notice = loadNotice(8, 8);
-    expect(notice).toContain('no ninja load limit is applied');
-    expect(loadNotice(11, 8)).toContain('no ninja load limit is applied');
   });
 });

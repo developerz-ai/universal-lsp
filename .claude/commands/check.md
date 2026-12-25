@@ -7,7 +7,7 @@ allowed-tools: Bash, Read, Edit
 # /check
 
 1. `bin/check --changed`
-2. If it passes, push: the PR's CI runs the whole gate. `heavy bin/check` only to reproduce a red job.
+2. If it passes, push: the PR's CI adds the sanitizers, clang-tidy, macOS and Windows. All of it here: `heavy bin/check`, before a release.
 
 Stop at the first failure, fix it, re-run **only** that command.
 

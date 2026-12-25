@@ -31,7 +31,7 @@ $ARGUMENTS
 6. **Attack it** with the list in CLAUDE.md, "See it before it happens". Search for
    siblings of every bug you meet and fix the class.
 7. **Verify by tier**: `bin/check --files <paths>` after each edit,
-   `bin/check --changed` when the slice compiles and before pushing; CI runs the whole gate.
+   `bin/check --changed` when the slice compiles and before pushing; CI adds the sanitizers.
    Fail one, fix one — re-run only the failing command.
 8. **PR**: `<type>/<slug>` branch, conventional commit, one tracking issue per
    batch (`Closes #N` for the batch), ~110 files max. Ship the fix, its test, its

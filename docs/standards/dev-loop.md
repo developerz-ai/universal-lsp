@@ -76,9 +76,10 @@ clangd needs nothing else: the committed `.clangd` reads the compile database
 
 ## Before you push
 
-`bin/check --changed`. The whole gate is the pull request's CI, on machines that cost nothing;
-here it takes every core for 17 to 47 minutes, from every agent that shares them. To reproduce
-a red job, or before a release:
+`bin/check --changed`. The pull request's CI runs the affected lanes with sanitizers, clang-tidy,
+macOS and Windows, on machines that cost nothing. The whole gate takes every core here for 17 to
+47 minutes, from every agent that shares them, and adds one thing: a break outside the change's
+reach. Before a release, or to reproduce a red job:
 
 ```bash
 heavy bin/check            # the full gate, one at a time on this machine
@@ -476,8 +477,8 @@ exactly the state being asked about.
 - anything only the sanitizer build catches;
 - anything only an integration test covers.
 
-That is an acceptable trade **because** the full gate runs before push. Undocumented
-it would be a trap.
+The first is found by the full gate before a release, the others by the pull request's CI.
+Undocumented it would be a trap.
 
 ## Fail one, fix one
 
@@ -486,7 +487,7 @@ command**. Chaining with `&&` and re-running the chain wastes the fast tiers on 
 known-failing state. `bin/check` prints the exact re-run command for the step that
 failed, and the one that goes on from there: `bin/check --from <step>`. The steps
 before it ran on the tree before your fix, so such a run never counts as the gate and
-says so: the pull request's CI, or the whole of `bin/check`, does.
+says so: the whole of `bin/check` does.
 
 A test that fails "per-test CPU budget" is reported with its CPU time and the machine's
 load beside its wall time. Little CPU under a high load is the machine, not the test:

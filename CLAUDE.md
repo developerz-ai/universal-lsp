@@ -29,10 +29,10 @@ The long form, with reasons: [`working-here.md`](docs/standards/working-here.md)
 | **See it before it happens** | Two at once · killed half way · input 100× larger, empty or hostile · the file changes while it is read · disk full · data of an older version · macOS, Windows, static musl. Test what can happen; say in one line what you leave. |
 | **Try to prove yourself wrong** | Break the code on purpose and watch the new test fail. Read the whole output, not its tail. Measure before saying faster, and after. |
 | **Say what you found** | The risk nobody asked about, the claim in a doc that is false, the limit that remains. |
-| **Fail fast, loudly** | Invalid config throws; it never silently degrades. Validate at the seam where the bad value enters. Errors name the value, the seam, and the fix. |
-| **Simplicity** | Minimum code that solves the stated problem. An interface when the SECOND implementation actually arrives. |
+| **Fail fast, loudly** | Invalid config throws; it never silently degrades. Validate at the seam where the bad value enters. Errors name the value, the seam, and the fix; one seam per invariant. |
+| **Simplicity** | Minimum code that solves the stated problem: no speculative abstraction, no config knob nobody asked for, no error handling for impossible cases. An interface when the SECOND implementation actually arrives. |
 | **Surgical** | Every changed line traces to the request. No drive-by reformatting. Match surrounding style. |
-| **TDD** | Write the failing test, then the code. Bug → reproducing test first. Refactor → green before AND after. |
+| **TDD, verifiable done** | Convert the task to a command that proves it. Write the failing test, then the code. Bug → reproducing test first. Refactor → green before AND after. |
 | **Ship the guard with the fix** | A test, an assertion at the seam, a `scripts/lint/` rule — in the SAME PR. |
 | **Never ship a fix you know is wrong** | Never silence a failing test, a warning, or a guard to get green. If the quick fix is chosen anyway, pin the known-bad behaviour with a test; never a bare `TODO`. |
 | **One path, replaced completely** | No shims, no dual paths, no feature flags, no `v2` beside `v1`. Public contracts (the LSP surface, MCP tool names, the graph-lite header, the persistence format) are one-way doors; name them and think before shipping. |
@@ -59,7 +59,7 @@ Two products, one repo, one direction of dependency: **Universal LSP** (Apache-2
 
 | Path | What | Notes |
 | --- | --- | --- |
-| `graph-lite/` | The library. Own LICENSE, own version, own presets. | Must build standalone: `cmake -S graph-lite -B build/x -G Ninja` |
+| `graph-lite/` | The library. Own LICENSE, own version, own presets. | Must build standalone. |
 | `engine/` | Daemon core: transport, sessions, scheduler, file-watch pipeline, Lua embedding, MCP front-end. | |
 | `analysis/` | Translation layer: tree-sitter + plugin rules → graph-lite's generic API. | **The only place both vocabularies may meet.** |
 | `plugins/` | One dir per official language, Lua rule files. | Community plugins live elsewhere. |
@@ -77,11 +77,11 @@ Run the tightest tier that answers your question.
 | --- | --- | --- | --- |
 | Tightest | `bin/check --files <paths>` | format + guards for those files | < 3s |
 | Scoped | `bin/check --changed` | the affected subsystems, dependents included | < 30s |
-| Full gate | the PR's CI; `bin/check` is its mirror | everything, sanitizers included | 17-47 min here |
+| Full gate | `bin/check` | everything, sanitizers included | 17-47 min |
 
-**Do NOT run the whole of `bin/check` to push.** `--changed` is what a push needs; the rest, a
-break elsewhere or under the sanitizers, CI finds on free machines while this one stays usable.
-Run it here, through `heavy`, to reproduce a red job or before a release.
+**Do NOT run the whole of `bin/check` to push**, `--changed` is enough. The PR's CI runs the
+affected lanes too, with sanitizers, clang-tidy, macOS and Windows, on free machines. A break
+outside the change's reach only the whole gate sees: `heavy bin/check`, before a release.
 
 **Before a release: `bin/check --deep`.** Hours, and no workflow runs it. Never Rust's ground
 truth here, it runs a corpus project's build scripts: `rust-truth.yml`, at the tag.
@@ -95,19 +95,18 @@ Never trust a piped exit code — `cmd | tail; echo $?` reports `tail`'s status.
 bin/setup                       # prerequisites → configure build/dev (.clangd reads its compile db)
 bin/dev build [preset]          # build (dev | asan | release)
 bin/dev test [regex]            # build + run the suite, just matching tests, or --rerun-failed
-bin/dev asan                    # configure + build + test under ASan/UBSan
 bin/stop                        # stop dev daemon, clear runtime sockets
 bin/dev doctor [--fix]          # one row per thing that can drift; --fix quarantines stale worktrees
 bin/check [--files … | --changed | --fast | --deep]
 bin/fmt                         # clang-format --write over tracked C/C++
-bin/pr threads <N>              # open review threads, counted; --template f writes a replies file to fill
+bin/pr threads <N>              # open review threads; --template f writes a replies file to fill
 bin/pr reply <N> <f>            # check every line of f, then reply to + resolve each thread (--dry-run)
-bin/pr wait <N>                 # until CI and the review spoke: what is red, open threads, merge state
-bin/pr ci <N>                   # each failed CI job's digest (tests, gate, compiler, perf rows); --rerun-failed
+bin/pr wait <N>                 # until CI and the review spoke
+bin/pr ci <N>                   # each failed CI job's digest; --rerun-failed
 bin/pr merge <N> [--wait]       # squash-merge at the head, only when CLEAN with 0 open threads
 bun run scripts/lint/index.ts   # repo guards only
 bun test scripts/               # the guards' own tests + the change detector's
-bun run scripts/help.ts         # the full catalog; `bin/dev help` adds tsan, bench, run, clean, deps, build-times
+bun run scripts/help.ts         # the full catalog; `bin/dev help` adds asan, tsan, bench, run, clean, deps, build-times
 ```
 
 ## Hard boundaries
@@ -126,7 +125,7 @@ bun run scripts/help.ts         # the full catalog; `bin/dev help` adds tsan, be
   transport as a first-class feature, cross-session priorities, a distributed graph-lite.
   Before you propose one: [why](docs/standards/working-here.md#what-not-to-build).
 
-## Preventive rules (these bite before any symptom appears)
+## Preventive rules
 
 Mechanism and cost of each: `docs/standards/working-here.md`.
 
@@ -162,5 +161,6 @@ Inherited conventions: `../gold-standards-in-ai/docs/` (a sibling checkout).
 - Commits: conventional (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`).
 - One concern per PR. Cap ~110 changed files: automated review skips past a limit.
 - `Closes #N` in the body. Plan slices group into PR batches (≤ 5 PRs/day, `docs/standards/pr-cadence.md`); one tracking issue per batch.
-- Never push red: `bin/check --changed` first. Never merge before CI has run the whole gate.
+- Never push red: `bin/check --changed` first. Never merge before CI is green.
+- Work review threads with bin/pr (threads → template → reply).
 - A PR with 0 checks registered is not a passing PR: wait for them.

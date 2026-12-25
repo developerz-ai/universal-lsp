@@ -70,7 +70,7 @@ truth runs a corpus project's build scripts, so never here: `rust-truth.yml`, at
 
 **What the scoped tiers do NOT see:** a break in an unaffected subsystem, and
 anything only the sanitizer build catches. That is an acceptable trade _because_
-the full gate runs before the merge.
+the pull request's CI runs the sanitizers, and the full gate runs before a release.
 
 ## Stack
 

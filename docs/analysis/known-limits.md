@@ -115,6 +115,10 @@ a rename of one neither takes the other along nor refuses for it:
 - **PHP's names in another case** (`function STEP()`), a Go interface among more than 256 that ask
   for the method, and Dart's `_name` across the files of one library.
 
+A base that is not indexed and may declare the method stops a rename that would be right, too: of
+390 methods of four Python packages, 11 were stopped by one and 6 of these wrongly, 4 for
+`Exception` (2026-12-25; Python alone, and 11 cases are few). `allow_heuristic` goes past it.
+
 ## What has no edge
 
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and

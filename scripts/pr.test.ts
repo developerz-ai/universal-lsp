@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { failure, fakeGh, graphqlWith } from './lib/gh-fake.ts';
 import { EXIT, merge, POLL_MS, wait } from './lib/pr-checks.ts';
 import { called, GREEN, github, HEAD, OTHER, REPO, run, type World } from './lib/pr-world.ts';
+import { scratchDir } from './lib/scratch.ts';
 import { HELD_ENV } from './lib/tree-lock.ts';
 import { main } from './pr.ts';
 
@@ -251,7 +251,7 @@ describe('bin/pr merge', () => {
 
 describe('bin/pr main', () => {
   const withFile = async (text: string, argv: (file: string) => string[], world: World) => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-'));
+    const dir = scratchDir('ulsp-pr-').dir;
     try {
       writeFileSync(join(dir, 'replies'), text);
       const fake = fakeGh(github(world));
@@ -287,7 +287,7 @@ describe('bin/pr main', () => {
         ? failure('GraphQL: something forbidden')
         : github({ threads: [{ id: 'T1' }, { id: 'T2' }] })(args),
     );
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-'));
+    const dir = scratchDir('ulsp-pr-').dir;
     try {
       writeFileSync(join(dir, 'r'), 'T1\tfixed\nT2\talso\n');
       expect(await main(['reply', '7', join(dir, 'r')], broken.deps)).toBe(EXIT.failed);
@@ -298,7 +298,7 @@ describe('bin/pr main', () => {
   });
 
   it('a second reply waits for the first, then reads the threads again and skips what it resolved', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-'));
+    const dir = scratchDir('ulsp-pr-').dir;
     const inherited = process.env[HELD_ENV];
     delete process.env[HELD_ENV]; // bin/check may run this holding locks of its own.
     const world: World = { threads: [{ id: 'T1' }] };
@@ -352,7 +352,7 @@ describe('bin/pr main', () => {
   });
 
   it('threads --template writes the replies skeleton and refuses to overwrite one', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-'));
+    const dir = scratchDir('ulsp-pr-').dir;
     try {
       const file = join(dir, 'replies');
       const fake = fakeGh(github({ threads: [{ id: 'T1' }, { id: 'T2', resolved: true }] }));

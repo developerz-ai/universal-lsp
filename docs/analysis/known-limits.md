@@ -173,11 +173,8 @@ and paths. What it cannot find, seen on tokio in 2026-12:
 - **A header right above the first definition is taken for its doc.** `-- Orders schema.` on
   the line above the first `CREATE TABLE`, `# CI pipeline.` above `name:`: only a blank line,
   a licence or Rust's `//!` tells a comment on the file from one on what follows.
-- **C#'s XML tags are part of a doc.** `<summary>` is shown by hover and indexed as a word.
 - **Of a doc comment, the first 160 characters are searched** (`doc_head_of`). All of it
   would make django's index 1.3 % larger, and no measured question found more by it.
-- **What a Rust macro wraps is not defined here.** Of `cfg_x! { fn f() {} }`, tokio's way to
-  write a feature, `f` has no row: no question and no name finds it.
 - **The definition one edge away is named, not shown.** When the best answer calls the one
   asked for, or is the interface it implements, `explore` prints the call or the name, not
   the signature.
@@ -360,10 +357,17 @@ Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
-- **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `lazy_static!`'s static,
-  `bitflags!`' type) is no definition, so a use of it has no answer. In a macro the engine does not
-  know, every use is a candidate: `select! { x = size() => x }` may call `size`. The macros it knows
-  to take expressions are listed in `extract/rust_macro_names.cpp`.
+- **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
+  definition, so a use of it has no answer. In a macro the engine does not know, every use is a
+  candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions
+  are listed in `extract/rust_macro_names.cpp`.
+- **An item a macro is given** (`cfg_net! { pub fn connect() {} }`) is a definition where all of the
+  call's text parses as items, which it does not in `cfg_if! { if #[cfg(unix)] { .. } }`, `mock!` or
+  `bitflags!`, nor in a call in a function's body, nor in the fifth of five calls one in another. It
+  and what it uses are candidates where the macro is another crate's (but for `thread_local!`,
+  `lazy_static!` and pin-project-lite's `pin_project!`), hands the items to another macro, or has a
+  rule that does anything but write them back in place. A macro that drops them, or makes others of
+  them, still leaves the definitions as written: `ulsp` expands nothing.
 - **A name inside a format string** is an unexplained use, no edge: `println!("{LIMIT}")` reads
   `LIMIT`, the string is one token here, and what a macro of its own does with one is not known.
   `rename` and `edit_symbol` stop at it.

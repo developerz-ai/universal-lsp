@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { fakeGh } from './gh-fake.ts';
 import { ciReport } from './pr-ci.ts';
 import { called, github, HEAD, OTHER, REPO, type World } from './pr-world.ts';
+import { scratchDir } from './scratch.ts';
 
 describe('bin/pr ci', () => {
   const world = (status = 'completed'): World => ({
@@ -30,7 +30,7 @@ describe('bin/pr ci', () => {
   });
 
   it("digests each failed job of the head's runs and saves the re-pin block", async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-ci-'));
+    const dir = scratchDir('ulsp-pr-ci-').dir;
     try {
       const fake = fakeGh(github(world()));
       expect(await ciReport(fake.deps, REPO, 7, { rerun: false, saveDir: dir })).toBe(1);
@@ -73,7 +73,7 @@ describe('bin/pr ci', () => {
   });
 
   it('names a re-pin target the log made up as data, never as a command', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-pr-ci-'));
+    const dir = scratchDir('ulsp-pr-ci-').dir;
     try {
       const hostile = world().log?.replace(
         'bench/baselines/micro.json',

@@ -185,8 +185,8 @@ comes after a list the pattern goes through: written as `source: (_)` behind the
 leaves a match open until the node ends, and tree-sitter compares all open matches at every node.
 `injections`
 are analysed, not only highlighted: inject a region only when it really is that
-language (Rust macro token trees are not Rust items, so plugins/rust injects
-nothing). `facts` speaks the capture vocabulary in
+language (what a Rust macro is given is mostly not Rust, so plugins/rust injects
+nothing; the engine finds the calls that are given plain items). `facts` speaks the capture vocabulary in
 `analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes `env_var`,
 `sql_table`, `topic`, `event` or `css_class`, anything else is
 refused when the language is first used. `@scope.file` marks a region whose

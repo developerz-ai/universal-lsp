@@ -56,6 +56,7 @@ add_library(ulsp_analysis
     src/extract/type_parameters.cpp
     src/extract/rules_from_plugin.cpp
     src/extract/rust_attributes.cpp
+    src/extract/rust_given_items.cpp
     src/extract/rust_macro_items.cpp
     src/extract/rust_macro_names.cpp
     src/extract/rust_path_refs.cpp
@@ -65,6 +66,7 @@ add_library(ulsp_analysis
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
     src/extract/vocabulary.cpp
+    src/extract/xml_doc.cpp
     src/grammars/official_languages.cpp
     src/grammars/registry.cpp
     src/graph/code_graph.cpp
@@ -169,6 +171,7 @@ add_library(ulsp_analysis
     src/resolve/ruby_constants.cpp
     src/resolve/routes.cpp
     src/resolve/ruby_methods.cpp
+    src/resolve/rust_given.cpp
     src/resolve/rust_kinds.cpp
     src/resolve/rust_names.cpp
     src/resolve/rust_macro_blocks.cpp

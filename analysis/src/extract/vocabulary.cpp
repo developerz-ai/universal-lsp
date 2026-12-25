@@ -38,6 +38,7 @@ constexpr std::array kModifiers{
     std::pair{modifier::inert, std::string_view{"inert"}},
     std::pair{modifier::handed, std::string_view{"handed"}},
     std::pair{modifier::typedef_, std::string_view{"typedef"}},
+    std::pair{modifier::given, std::string_view{"given"}},
 };
 
 } // namespace

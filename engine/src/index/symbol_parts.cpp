@@ -92,7 +92,7 @@ struct SymbolParts::Traits {
         role = indexer::role(t, row);
         kind_type = t.kind[row] == NodeKind::type;
         fixed = (modifiers & modifier::static_) != 0;
-        conditional = (modifiers & modifier::conditional) != 0;
+        conditional = (modifiers & (modifier::conditional | modifier::given)) != 0;
         internal = facts.defs.visibility[def] == analysis::extract::Visibility::file;
         owned = indexer::owned(t, row);
         part = (modifiers & modifier::partial) != 0;

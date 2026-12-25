@@ -348,6 +348,16 @@ const std::vector<Parts>& cases() {
                          "pub fn open() {}\n"}},
          {},
          {"src/lib.rs:4"}},
+        {"RustFunctionGivenToEachMacro",
+         "open",
+         {{"src/lib.rs", "cfg_unix! {\n"
+                         "    pub fn open() {}\n"
+                         "}\n"
+                         "cfg_windows! {\n"
+                         "    pub fn open() {}\n"
+                         "}\n"}},
+         {},
+         {"src/lib.rs:5"}},
         {"RustMethodOfTwoTraits",
          "Till::open",
          {{"src/lib.rs", "pub trait A { fn open(&self); }\n"

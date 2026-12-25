@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtemp, rm, utimes } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { fileChangedAt, standingAbove, startAfter } from './file-changed.ts';
+import { scratchDir } from './scratch.ts';
 import {
   compileDirectory,
   compileFlags,
@@ -14,7 +14,7 @@ import {
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'ulsp-file-changed-'));
+  root = scratchDir('ulsp-file-changed-').dir;
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });

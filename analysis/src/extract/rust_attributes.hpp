@@ -20,6 +20,13 @@ namespace ulsp::analysis::extract::detail {
 /// `cfg(test)` builds. An attribute macro is taken to keep its item.
 bool rust_conditional(TSNode item, std::string_view source);
 
+/// `attribute_item` is one of those.
+bool rust_removes(TSNode attribute_item, std::string_view source);
+
+/// The same of an attribute a macro writes, its brackets and what is in them as tokens. One
+/// that is not told, `#[$meta]`, may be.
+bool rust_token_removes(TSNode brackets, std::string_view source);
+
 /// `#[macro_export]` or `#[macro_use]` is on `item`, a macro or a module: its macros are
 /// shown outside of it.
 bool rust_exported(TSNode item, std::string_view source);

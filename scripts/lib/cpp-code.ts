@@ -89,7 +89,7 @@ export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'):
 }
 
 /** Where something other than plain code may start: a comment, a literal, a line end. */
-const SPECIAL = /[\/"'R\n]/g;
+const SPECIAL = /[/"'R\n]/g;
 
 /**
  * The delimiter of the raw string literal whose `R` is at `i` (`R"delim(`), or undefined when

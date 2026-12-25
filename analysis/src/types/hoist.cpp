@@ -15,8 +15,8 @@ std::string Generator::tag_name(TSNode name) const {
 
 TSNode Generator::class_name(TSNode n, const NodeRule& r) const {
     const auto name = field(n, r.name);
-    const auto* a = rules_.style == Style::rust && !ts_node_is_null(name) ? annotation_rule(name)
-                                                                         : nullptr;
+    const auto* a =
+        rules_.style == Style::rust && !ts_node_is_null(name) ? annotation_rule(name) : nullptr;
     return a != nullptr && a->form == AnnotationForm::generic ? field(name, a->name) : name;
 }
 
@@ -91,7 +91,7 @@ bool Generator::required_module(TSNode n, const NodeRule& r) {
         return several || !awaited; // `const api = await import(...)` has a type
     }
     // In a function, where no name of a scope around it is hidden by these.
-    const auto free = [&](TSNode name) {
+    const auto unbound = [&](TSNode name) {
         const std::string_view type = ts_node_type(name);
         const auto bound = type == "pair_pattern" ? field(name, "value") : name;
         const auto* br = ts_node_is_null(bound) ? nullptr : rule(bound);
@@ -99,7 +99,7 @@ bool Generator::required_module(TSNode n, const NodeRule& r) {
                 (br != nullptr && br->role == Role::identifier)) &&
                lookup(text(bound)) == nullptr;
     };
-    return several ? std::ranges::all_of(named(target), free) : free(target);
+    return several ? std::ranges::all_of(named(target), unbound) : unbound(target);
 }
 
 TermId Generator::loaded_module(TSNode n) {

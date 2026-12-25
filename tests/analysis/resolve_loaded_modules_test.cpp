@@ -1,6 +1,7 @@
 // A module loaded where the code runs, `await import("./cmd")`: what is taken from it is
 // imported as an `import` statement's names are, whichever way it is written.
 #include "edge_cases.hpp"
+#include "project.hpp"
 
 namespace {
 
@@ -63,5 +64,32 @@ INSTANTIATE_TEST_SUITE_P(
         loads("a promise is no module",
               "async function run() { const m = import('./boot'); m.boot(1); }\n", ":run", "boot",
               "candidate")));
+
+// A package's files name each other by the `imports` of its package.json; the nearest one above
+// the file counts, and a name that is another package stays outside.
+TEST(PackageImports, NameItsFiles) {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, {{"package.json", R"({"imports": {"#internal/*": "./wrong/*.ts"}})"},
+                   {"wrong/clock.ts", "export const now = () => 2;\n"},
+                   {"packages/core/package.json",
+                    R"({"name": "@acme/core", "imports": {"#internal/*": "./src/internal/*.ts",
+                        "#env": {"node": "./src/env.ts"}, "#dep": "lodash"}})"},
+                   {"packages/core/src/internal/clock.ts", "export const now = () => 1;\n"},
+                   {"packages/core/src/env.ts", "export const env = {};\n"},
+                   {"packages/core/src/use.ts", "import { now } from '#internal/clock';\n"
+                                                "import { env } from '#env';\n"
+                                                "import { pick } from '#dep';\n"
+                                                "export const run = () => pick(now(), env);\n"},
+                   {"packages/core/src/pick.ts", "export const pick = () => 1;\n"}});
+    const auto edges = test::reference_edges(g);
+    const auto has = [&](std::string_view edge) { return edges.find(edge) != std::string::npos; };
+    EXPECT_TRUE(has("packages/core/src/use.ts:run -calls[resolved]-> "
+                    "packages/core/src/internal/clock.ts:now\n"))
+        << edges;
+    EXPECT_TRUE(
+        has("packages/core/src/use.ts:run -reads[resolved]-> packages/core/src/env.ts:env\n"))
+        << edges;
+    EXPECT_FALSE(has("wrong/clock.ts") || has("pick.ts")) << edges;
+}
 
 } // namespace

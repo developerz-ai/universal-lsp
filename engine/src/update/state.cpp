@@ -2,6 +2,7 @@
 
 #include "engine/core/file_lock.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/move_file.hpp"
 #include "engine/core/owned_file.hpp"
 #include "engine/core/private_dir.hpp"
 
@@ -222,7 +223,7 @@ void publish(const fs::path& path, const std::string& json) {
     file.write(json);
     file.sync();
     file.close();
-    fs::rename(staging, path, error);
+    error = core::move_file(staging, path);
     if (error) {
         throw state_error(path, "cannot replace: " + error.message());
     }

@@ -12,7 +12,12 @@
 #include <thread>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <sys/stat.h>
 #endif
 
@@ -211,5 +216,28 @@ TEST(EngineUpdateState, TimesAreWrittenAndReadAsGitHubWritesThem) {
         EXPECT_FALSE(parse_utc(wrong)) << wrong;
     }
 }
+
+#if defined(_WIN32)
+// `ulsp doctor`, or a virus scanner, had the file open at the moment an update was done: the new
+// ulsp was in place, and nothing said so.
+TEST(EngineUpdateState, IsWrittenOnceWhoReadsItIsDone) {
+    const ulsp::test::TempDir dir;
+    ASSERT_TRUE(change_state(dir.path(), [](UpdateState& state) { state.last_result = "old"; }));
+    auto reader = ulsp::core::own_handle(::CreateFileW(state_file(dir.path()).c_str(), GENERIC_READ,
+                                                       FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                                       FILE_ATTRIBUTE_NORMAL, nullptr));
+    ASSERT_NE(reader, nullptr);
+    std::jthread done([&] {
+        fs::path staged = state_file(dir.path());
+        staged += ".next";
+        while (!fs::exists(staged)) { // the new text, which stays there until it can be moved
+            std::this_thread::yield();
+        }
+        reader.reset();
+    });
+    ASSERT_TRUE(change_state(dir.path(), [](UpdateState& state) { state.last_result = "new"; }));
+    EXPECT_EQ(load_state(dir.path()).value().last_result, "new");
+}
+#endif
 
 } // namespace

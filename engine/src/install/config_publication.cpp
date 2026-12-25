@@ -3,6 +3,7 @@
 #include "config_file.hpp"
 #include "config_lease.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/move_file.hpp"
 #include "engine/update/verify.hpp"
 
 #include <fstream>
@@ -90,7 +91,7 @@ std::optional<fs::path> relocate(const fs::path& captured, const fs::path& name,
     try {
         core::PrivateDir saved(retention, "config-");
         auto retained = saved.path() / name;
-        fs::rename(captured, retained, error);
+        error = core::move_file(captured, retained);
         if (error) {
             return std::nullopt;
         }
@@ -190,7 +191,7 @@ core::Result<std::monostate> ConfigPublication::capture(std::string_view expecte
         }
     }
     std::error_code error;
-    fs::rename(file_, backup_, error);
+    error = core::move_file(file_, backup_);
     if (error) {
         return core::fail(
             failed(file_, "could not capture the current configuration (" + error.message() + ")"));
@@ -283,7 +284,8 @@ core::Result<std::monostate> ConfigPublication::rollback(core::IoError failure) 
             if (!error && fs::exists(live)) {
                 // The live name belongs to the editor. Keep the previous bytes for
                 // manual reconciliation without letting a later retry restore them.
-                fs::rename(staging_.path() / "destination", staging_.path() / "conflict", error);
+                error =
+                    core::move_file(staging_.path() / "destination", staging_.path() / "conflict");
                 if (error) {
                     failure = failed(file_, failure.problem() +
                                                 "; could not retire the conflicted journal (" +

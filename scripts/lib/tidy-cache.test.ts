@@ -88,6 +88,18 @@ describe('the rules every verdict was made by', () => {
     expect(changed('.clang-tidy', 'Checks: b\n')).not.toBe(rulesOf(files));
   });
 
+  it('stay when a release bumps the version: it says nothing of how the code is built', () => {
+    // Read as a rule, every run after a release planned six shards and the wide split of every
+    // suite, for 22 files to lint (#458's run, after 1.2.0).
+    const at = (version: string, standard = '20') =>
+      changed(
+        'CMakeLists.txt',
+        `project(\n    x\n    VERSION ${version} # x-release-please-version\n)\nset(STD ${standard})\n`,
+      );
+    expect(at('1.2.0')).toBe(at('1.10.0'));
+    expect(at('1.2.0', '23')).not.toBe(at('1.2.0'));
+  });
+
   it('are read from the build files, never from a suite of tests', () => {
     const rules = (path: string) => RULE_FILES.test(path);
     for (const path of [

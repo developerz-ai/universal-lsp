@@ -5,9 +5,10 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_SIGNATURES_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_SIGNATURES_HPP
 
+#include "analysis/extract/rules.hpp"
+
 #include <tree_sitter/api.h>
 
-#include <cstdint>
 #include <string>
 #include <string_view>
 

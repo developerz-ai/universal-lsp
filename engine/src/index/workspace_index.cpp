@@ -314,6 +314,10 @@ void WorkspaceIndex::reconcile() {
         dirty_ = false; // the file table went with it: nothing left worth a checkpoint
         throw;
     }
+    publish(false);
+    if (!pending_.empty() || needs_body_) {
+        return; // what integrates files asks for a checkpoint, and not before it has them
+    }
     // Read again, for their stat was another or proved nothing, and proven now. Many of them
     // are worth a checkpoint though no file changed: every process after this one would read
     // them too. Few are read in less time than it takes to write one.
@@ -327,7 +331,6 @@ void WorkspaceIndex::reconcile() {
                 : 0U;
     }
     dirty_ = dirty_ || (learned > bulk_batch && learned > verified.size() / 4);
-    publish(false);
 }
 
 void WorkspaceIndex::absorb() {

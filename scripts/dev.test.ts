@@ -12,7 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LOG_HEAD } from './lib/check-log.ts';
 import { run } from './lib/cmd.ts';
@@ -21,9 +21,6 @@ import { suitesOf } from './lib/suites.ts';
 import { HELD_ENV, lockTree } from './lib/tree-lock.ts';
 
 setDefaultTimeout(60_000);
-
-/** Every build of bin/dev's yields to a machine that is already busy. */
-const YIELDS = `-- -l ${availableParallelism()}`;
 
 /**
  * bin/dev and bin/check themselves, in a copy of this checkout that has never been
@@ -98,12 +95,19 @@ describe('a fresh checkout', () => {
     return { ...result, calls: calls.map((call) => call.replace(/ \[.*/, '')), levels: calls };
   }
 
-  it('gives ninja its arguments once: a second `--` is a target to it', async () => {
-    for (const argv of [['tidy'], ['build'], ['test', 'Store']]) {
-      const builds = (await command(['bin/dev', ...argv])).calls.filter((c) => c.includes(' -- '));
-      const ninja = builds.map((call) => call.split(' -- ').slice(1));
-      const quiet = argv[0] === 'tidy' ? '--quiet ' : '';
-      expect({ argv, ninja }).toEqual({ argv, ninja: [[quiet + YIELDS.slice(3)]] });
+  it('gives ninja only what a command asks for: a load limit starves it on a busy machine', async () => {
+    for (const [argv, ninja] of [
+      [['tidy'], ' --target ulsp_generated -- --quiet'],
+      [['build'], ''],
+      [['test', 'Store'], ' --target a_test'],
+    ] as const) {
+      const builds = (await command(['bin/dev', ...argv])).calls.filter((c) =>
+        c.startsWith('cmake --build'),
+      );
+      expect({ argv, last: builds.at(-1) }).toEqual({
+        argv,
+        last: `cmake --build --preset dev${ninja}`,
+      });
     }
   });
 
@@ -113,13 +117,13 @@ describe('a fresh checkout', () => {
     expect(first.calls).toEqual([
       'cmake --preset dev',
       'cmake --build --preset dev --target build.ninja',
-      `cmake --build --preset dev --target a_test ${YIELDS}`,
+      'cmake --build --preset dev --target a_test',
       'ctest --preset dev -R Store --show-only=json-v1',
       'suite ',
     ]);
     const second = await command(['bin/dev', 'test']);
     expect(second.calls).toEqual([
-      `cmake --build --preset dev ${YIELDS}`,
+      'cmake --build --preset dev',
       'ctest --preset dev --show-only=json-v1',
       'suite ',
     ]);
@@ -146,7 +150,7 @@ describe('a fresh checkout', () => {
     const again = await command(['bin/dev', 'test', '--rerun-failed']);
     expect(again.calls).toEqual([
       'cmake --build --preset dev --target build.ninja',
-      `cmake --build --preset dev ${YIELDS}`,
+      'cmake --build --preset dev',
       'ctest --preset dev --show-only=json-v1',
       'suite ',
     ]);
@@ -167,7 +171,7 @@ describe('a fresh checkout', () => {
     const golden = await command(['bin/dev', 'golden']);
     expect(golden).toMatchObject({ code: 0, stderr: '' });
     expect(golden.calls.slice(-3)).toEqual([
-      `cmake --build --preset dev --target a_test ${YIELDS}`,
+      'cmake --build --preset dev --target a_test',
       'ctest --preset dev -R ^(a_test)\\. --show-only=json-v1',
       'suite ',
     ]);

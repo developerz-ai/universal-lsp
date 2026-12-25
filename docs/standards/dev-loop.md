@@ -45,10 +45,9 @@ pool from the memory this process may use: the tightest cgroup cap, else the
 machine's RAM less 1 GiB (`scripts/lib/mem-budget.ts`). The gate's other process
 pools (clang-format, clang-tidy and the query-cost callgrind run) use the same
 memory-derived `aux` count. `bin/check` prints the plan, including `aux`, first.
-`bin/dev` also hands ninja the core count as a load limit (`-l`): while other worktrees keep
-the machine busier than that, a build starts no second compiler. Memory it cannot see: for
-four worktrees on 32 GB, give each its share, or set one level by hand; what you set always
-wins:
+`bin/dev` gives ninja no load limit (`-l`): that counts the load of everything else on the
+machine, and starves the build. Memory other worktrees take it cannot see: for four of them on
+32 GB, give each its share, or set one level by hand; what you set always wins:
 
 ```bash
 ULSP_MEMORY_BUDGET_MIB=8192 bin/check

@@ -47,7 +47,9 @@ types typescript
 59:7-59:11 name only: Item  <- annotation@59:7
 59:7-59:11 def only: Item  <- annotation@59:7
 59:22-59:24 member id: number
+59:22-59:24 receiver id: Item  <- expected@59:20
 59:29-59:34 member label: string
+59:29-59:34 receiver label: Item  <- expected@59:20
 60:21-60:24 name Row: (unknown) => unknown  <- function@48:10
 60:31-60:35 name only: Item  <- annotation@59:7
 60:56-60:62 name Picker: typeof Picker

@@ -1030,11 +1030,11 @@ dear is a name that some dozens of definitions have and some hundred files ask f
 |            10 | 2.7 and 1.7 s                    | 387 MB | `ok`      |
 |           100 | 3.5 and 3.5 s                    | 460 MB | `ok`      |
 |           256 | 5.4 and 5.6 s                    | 521 MB | `ok`      |
-|           855 | 1.7 and 1.2 s                    | 349 MB | see below |
+|           855 | 1.7 and 1.2 s                    | 349 MB | `partial` |
 
 At 256 an answer is about as long in coming as an agent waits, and it is where the daemon draws the
-line too. Past it 48 files at most are taken in, by the words of the question: `ok` when the name is
-in one of them, else `partial` and `ulsp sync` as the next command.
+line too. Past it 48 files at most are taken in, by the words of the question, and the answer is
+`partial` with `ulsp settle` as the next command: one of the others may use what was found.
 
 **That it is the same index.** After the 60 edits with a sync after each, after 24 files more were
 deleted, renamed, added and put back, and after all of it was undone at once, every node and every

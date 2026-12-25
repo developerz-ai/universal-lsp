@@ -242,6 +242,11 @@ jobs:
             stage="$RUNNER_TEMP/${target}"
             mkdir -p "$stage"
             tar -xzf "in/ulsp-${target}.tar.gz" -C "$stage" --strip-components=2 "ulsp-${target}/bin/ulsp"
+            # The scripts are the same on every machine: x64's writes them, the one this runner runs.
+            mkdir "$stage/completions"
+            for shell in bash zsh fish; do
+              "$RUNNER_TEMP/linux-x64/ulsp" completions "$shell" > "$stage/completions/ulsp.$shell"
+            done
             for packager in deb rpm; do
               case "$packager" in
                 deb) file="ulsp_${ULSP_VERSION}_${deb_arch}.deb" ;;

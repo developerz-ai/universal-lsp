@@ -49,6 +49,19 @@ manage software; the channel decides how you update.
   that matches. Published by npm trusted publishing (OIDC, no stored token), with provenance; the one-time bootstrap is [releasing.md § npm bootstrap](releasing.md#npm-bootstrap). This is the zero-setup form for
   MCP client configs. Write `@latest`: by the bare name npx may run the copy it fetched long ago
   ([which npm does](../architecture/decisions/0033-ulsp-keeps-itself-up-to-date.md#decision)).
+- **deb and rpm** also put the bash, zsh and fish completions where each shell looks by itself.
+- **The container** serves MCP when it is given no arguments; what stands after the image is a
+  command line of ulsp's. The batch commands read an index, so keep the cache between two runs:
+
+  ```bash
+  ulsp_batch() {
+    docker run --rm --network none -v "$PWD:/work:ro" -w /work \
+      -v ulsp-cache:/cache -e XDG_CACHE_HOME=/cache ghcr.io/developerz-ai/ulsp "$@"
+  }
+  ulsp_batch init
+  ulsp_batch explore parseConfig
+  ```
+
 - **Scoop** and **winget** manifests are rendered per release over
   `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.
 - **Homebrew is not a channel yet**: on macOS use the install script. Each release renders

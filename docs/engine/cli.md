@@ -25,7 +25,7 @@ the daemon. Commands, flags, defaults and exit codes are stable
   files they know are read. Not under `--json`, nor in a pipe.
 - A wrong command line is exit 2 and two lines: what is wrong with the nearest right word, and the
   usage. `ulsp <command> --help` and `-h` are exit 0.
-- `source <(ulsp completions bash)`; `zsh` and `fish` too.
+- `source <(ulsp completions bash)`; `zsh` and `fish` too. The deb and the rpm install them.
 
 ## Which repository
 

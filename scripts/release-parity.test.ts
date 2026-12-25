@@ -452,7 +452,11 @@ describe('Dockerfiles', () => {
 
   it('the release image is scratch and starts the MCP server in runner mode', async () => {
     const lines = (await Bun.file(`${REPO_ROOT}/docker/release.Dockerfile`).text()).split('\n');
-    expect(lines).toContain('ENTRYPOINT ["/ulsp", "serve", "--mcp", "--no-daemon"]');
+    // A command line after the image is ulsp's own; without one it serves MCP.
+    expect(lines.filter(Boolean).slice(-2)).toEqual([
+      'ENTRYPOINT ["/ulsp"]',
+      'CMD ["serve", "--mcp", "--no-daemon"]',
+    ]);
     expect(lines.filter((line) => /^FROM\s/.test(line)).at(-1)).toBe('FROM scratch');
   });
 });

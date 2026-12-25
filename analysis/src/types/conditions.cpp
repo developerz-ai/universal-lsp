@@ -228,10 +228,11 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
     TSNode given{};
     if (!ts_node_is_null(note) && tr != nullptr && tr->role == Role::identifier) {
         // `for (Store each : all)`: the name has the type it is declared with.
-        // `for (var each : all)`: with what the list holds.
-        const auto said = annotation(note, depth + 1);
-        const bool told = element == kNoId || store_.term(said).kind != TermKind::unknown;
-        (void)bind_target(target, kNoId, told ? said : element, true, false, depth + 1);
+        // `for (var each : all)`: with what the list holds. A type that is written and not read
+        // is not that one: C#'s `foreach (Circle<T> each in shapes)` casts.
+        const bool opaque = std::ranges::find(rules_.opaque, text(note)) != rules_.opaque.end();
+        const auto type = opaque && element != kNoId ? element : annotation(note, depth + 1);
+        (void)bind_target(target, kNoId, type, true, false, depth + 1);
     } else if (index_.patterns() && !ts_node_is_null(target)) {
         const auto taken = element != kNoId ? element : matched;
         bind_pattern(target, taken == kNoId ? store_.unknown() : taken, depth + 1);

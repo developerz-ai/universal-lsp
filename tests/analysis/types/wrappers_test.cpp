@@ -267,6 +267,28 @@ TEST(Wrappers, AFunctionAtAnotherPlaceIsNotGivenTheElement) {
     EXPECT_NE(found.find("Use.cs:Use.C" + row), std::string::npos) << found;
 }
 
+// `foreach (Shapes.Circle c in shapes)` casts each one: `c` is what is written, or not known.
+TEST(Wrappers, ALoopsDeclaredTypeIsNotTheElements) {
+    const auto loop = [](const std::string& type) {
+        return edges(
+            {{"Shapes.cs", "namespace Shapes;\npublic class Shape { public void Draw() {} }\n"
+                           "public class Circle : Shape { public new void Draw() {} }\n"
+                           "public class Ring<T> : Shape { public new void Draw() {} }\n"},
+             {"Use.cs", "using System.Collections.Generic;\nclass Use {\n"
+                        "  void Run(List<Shapes.Shape> all) { foreach (" +
+                            type + " c in all) { c.Draw(); } }\n}\n"}});
+    };
+    const auto draws = [](const std::string& of) {
+        return "Use.cs:Use.Run -calls[resolved]-> Shapes.cs:Shapes." + of + ".Draw\n";
+    };
+    EXPECT_NE(loop("var").find(draws("Shape")), std::string::npos) << loop("var");
+    const auto cast = loop("Shapes.Circle");
+    EXPECT_NE(cast.find(draws("Circle")), std::string::npos) << cast;
+    EXPECT_EQ(cast.find(draws("Shape")), std::string::npos) << cast;
+    const auto applied = loop("Shapes.Ring<int>");
+    EXPECT_EQ(applied.find(draws("Shape")), std::string::npos) << applied;
+}
+
 // `Arc`'s own, whatever the type in it has.
 TEST(Wrappers, TheClonesOfAnArcAreNotOfWhatItHolds) {
     const auto found =

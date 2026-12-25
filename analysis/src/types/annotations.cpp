@@ -63,6 +63,9 @@ TermId Generator::annotation(TSNode n, int depth) {
             name.back() == name.front()) {
             name = name.substr(1, name.size() - 2); // Python's forward reference `'Repo'`
         }
+        if (name.find('<') != std::string_view::npos) {
+            return store_.unknown(); // C# `Shop.Box<Order>`: a path to a type that is applied
+        }
         return by_text(name);
     }
     case AnnotationForm::generic: {

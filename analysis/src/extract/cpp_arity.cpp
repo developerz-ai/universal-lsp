@@ -32,11 +32,8 @@ TSNode last_name(TSNode node) {
 }
 
 /// CppArity::parameters: never kUnknownParameters.
-std::uint32_t types_hash(std::string_view types, std::string_view bare) {
-    const auto half = [](std::string_view text) {
-        return static_cast<std::uint32_t>(core::hash64(text) & 0xffffU);
-    };
-    return std::max((half(bare) << 16U) | half(types), kUnknownParameters + 1);
+std::uint32_t types_hash(std::string_view types) {
+    return std::max(static_cast<std::uint32_t>(core::hash64(types)), kUnknownParameters + 1);
 }
 
 /// Where the name of the function `node` declares starts: the innermost
@@ -250,7 +247,7 @@ void CppArities::function(TSNode node, std::string_view source) {
     if (most < kAnyArity) {
         functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(least),
                               variadic ? kAnyArity : static_cast<std::uint8_t>(most),
-                              types_hash(types.text(), bare.text())});
+                              types_hash(types.text()), types_hash(bare.text())});
     }
 }
 
@@ -267,9 +264,9 @@ void CppArities::definition(TSNode node) {
 }
 
 void CppArities::variable(TSNode name, bool defined) {
-    static const auto parameters = types_hash("a variable", ""); // one name, one variable
+    static const auto parameters = types_hash("a variable"); // one name, one variable
     const auto at = ts_node_start_byte(name);
-    functions_.push_back({at, 0, kAnyArity, parameters});
+    functions_.push_back({at, 0, kAnyArity, parameters, parameters});
     if (defined) {
         defined_.push_back(at);
     }
@@ -353,13 +350,15 @@ void CppArities::finish(FileFacts& facts) {
             out.least.push_back(at->least);
             out.most.push_back(at->most);
             auto parameters = at->parameters;
+            auto bare = at->bare;
             const auto head = std::ranges::lower_bound(templated_, at->name, {}, &Template::name);
             if (parameters != kUnknownParameters && head != templated_.end() &&
                 head->name == at->name) {
-                parameters = types_hash(head->head + std::to_string(parameters),
-                                        head->bare + std::to_string(cpp_bare(parameters)));
+                parameters = types_hash(head->head + std::to_string(parameters));
+                bare = types_hash(head->bare + std::to_string(bare));
             }
             out.parameters.push_back(parameters);
+            out.bare.push_back(parameters == kUnknownParameters || bare == parameters ? 0 : bare);
             out.shape.push_back(static_cast<std::uint8_t>(
                 (std::ranges::binary_search(defined_, at->name) ? cpp_shape::body : 0) |
                 (std::ranges::binary_search(internal_, at->name) ? cpp_shape::internal : 0)));

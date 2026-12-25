@@ -104,7 +104,7 @@ FileFacts sample_facts() {
     cpp.inline_namespaces = {0};
     cpp.argument_call = {0};
     cpp.argument_type = {label};
-    cpp.arity = {{0}, {3}, {0}, {1}, {kAnyArity}, {34}, {cpp_shape::body}};
+    cpp.arity = {{0}, {3}, {0}, {1}, {kAnyArity}, {34}, {37}, {cpp_shape::body}};
     cpp.given = {{1}, {label}, {2}};
     cpp.angled = {0};
     cpp.include_once = true;

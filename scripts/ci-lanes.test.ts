@@ -56,6 +56,7 @@ describe('the lanes of a CI run', () => {
       portability: `${output('portability')} != '[]'`,
       tidy: `${output('tidy_shards')} != '[]'`,
       fill: `${output('fill')} != '[]'`,
+      'tidy-cache': "github.event_name == 'push' && github.ref == 'refs/heads/main'",
       ci: 'always()',
     });
     // The guards take half a minute and the lanes a hundred: none starts over a tree the
@@ -124,7 +125,7 @@ describe('the lanes of a CI run', () => {
     for (const cache of push.fill) saved.push(`ccache-${cache}`);
     for (const { suite, runner } of push.portability)
       if (suite === 'whole') saved.push(`${runner} ccache-dev-clang`);
-    if (push.tidy === '--all') saved.push('tidy');
+    if (push.tidy === '--all' && ciJobs['tidy-cache']) saved.push('tidy');
     expect(saved.sort()).toEqual([
       'ccache-asan',
       'ccache-dev-clang',

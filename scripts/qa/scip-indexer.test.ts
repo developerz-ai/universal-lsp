@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
+import { scratchDir } from '../lib/scratch.ts';
 import { loadManifest } from './corpus-manifest.ts';
 import { REPO_ROOT, Scratch } from './lib/paths.ts';
 import {
@@ -17,7 +17,7 @@ import {
 } from './scip-indexer.ts';
 
 it('initializes and commits a SCIP scratch repo with local Git settings isolated', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'ulsp-scip-git-'));
+  const root = scratchDir('ulsp-scip-git-').dir;
   try {
     const repo = join(root, 'repo');
     mkdirSync(repo);

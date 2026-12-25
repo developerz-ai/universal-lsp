@@ -170,6 +170,7 @@ jobs:
           name: dist-graph-lite
           path: dist/*.tar.gz
           if-no-files-found: error
+          retention-days: 30
 
   # Holds an OIDC token, so it checks out no code, runs no script from the tree
   # and restores no cache: its inputs are the artifacts the jobs above uploaded in
@@ -264,6 +265,7 @@ jobs:
             dist/SHA256SUMS.minisig
             dist/SHA256SUMS.sigstore.json
           if-no-files-found: error
+          retention-days: 30
 
   # Homebrew, Scoop and winget manifests, rendered from the signed SHA256SUMS
   # (scripts/release/manifests.ts over packaging/*/ templates) and attached to the
@@ -294,6 +296,7 @@ jobs:
           name: release-manifests
           path: manifests/
           if-no-files-found: error
+          retention-days: 30
 
   # The release body: this version's CHANGELOG section (the release PR wrote it),
   # install, upgrade and verify instructions from .github/release-notes/, and the
@@ -325,6 +328,7 @@ jobs:
           name: release-notes
           path: notes/release-notes.md
           if-no-files-found: error
+          retention-days: 30
 
   publish:
     name: Publish the release
@@ -459,6 +463,7 @@ jobs:
           name: npm-packages
           path: packed/*.tgz
           if-no-files-found: error
+          retention-days: 30
 
   # npm trusted publishing (OIDC): npm exchanges this job's id-token for a
   # short-lived publish token and checks it against the Trusted Publisher set on
@@ -612,21 +617,22 @@ jobs:
               commit -m "ulsp ${REF_NAME#v}"
           git push origin HEAD
 
-  # The image's vX.Y.Z and `latest` follow the published release. images.yml runs the same promotion
-  # once its image is pushed, under the same lock; whichever finishes last promotes
-  # (scripts/release/promote-latest.sh), and nothing waits for the other.
-  latest:
-    name: Promote the latest image
+  # The container image, of the tarballs that were signed: nothing is compiled for it. Once the
+  # release is published and not before, so that `vX.Y.Z`, which never moves, and `latest` name no
+  # release that failed. release-build.yml ran the same script on these very files, on both CPUs.
+  image:
+    name: Publish the image
     needs: publish
     if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-') }}
+    # Two releases at once: the one that asks last which is the newest places `latest` last. GitHub
+    # keeps one job waiting for the group and cancels the one before it: run that one again.
     concurrency:
-      group: promote-ulsp-latest
+      group: publish-ulsp-image
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -635,13 +641,34 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: dist-{linux-x64,linux-arm64,signed}
+          merge-multiple: true
+      - name: The tarballs are the signed ones
+        working-directory: dist
+        run: sha256sum --check --strict --ignore-missing SHA256SUMS
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Name the published release, and move latest to the newest
+      # `latest` is the newest stable release, never "the one of this run": a job of an old
+      # release that is run again gives it its version, and leaves `latest` alone. This release is
+      # added to the list, which may be behind; one that was pulled since is missing on purpose.
+      - name: Make, push, compare and name the image
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/release/promote-latest.sh
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          published="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName')"
+          newest="$(printf '%s\n' "$published" "$REF_NAME" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          pulled="$(gh release view "$REF_NAME" --repo "$REPO" --json isPrerelease --jq .isPrerelease)"
+          latest=()
+          if [ "$newest" = "$REF_NAME" ] && [ "$pulled" = false ]; then latest=(--latest); fi
+          owner="${REPO%%/*}"
+          bun run scripts/release/image.ts --dist dist --image "ghcr.io/${owner,,}/ulsp" --version "${REF_NAME#v}" "${latest[@]}"

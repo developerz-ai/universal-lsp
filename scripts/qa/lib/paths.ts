@@ -2,16 +2,7 @@
  * Where QA reads and writes. Nothing here touches a target repository: every run
  * works on a scratch copy, with the engine's cache redirected into the scratch dir.
  */
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
@@ -54,14 +45,10 @@ export function reportDir(now: Date, root = REPO_ROOT): string {
 
 /** Publish a complete JSON report from a private directory on the same filesystem. */
 export function writeReport(path: string, report: unknown): void {
-  const stage = mkdtempSync(join(dirname(path), '.report-'));
-  try {
-    const file = join(stage, 'report.json');
-    writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
-    renameSync(file, path);
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
-  }
+  using stage = scratchDir('.report-', dirname(path));
+  const file = join(stage.dir, 'report.json');
+  writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
+  renameSync(file, path);
 }
 
 /**

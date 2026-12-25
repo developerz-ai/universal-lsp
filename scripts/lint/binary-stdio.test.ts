@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
+import { scratchDir } from '../lib/scratch.ts';
 import { CALL, firstStatement, run } from './binary-stdio.ts';
 
 const MAIN_OK = `#include "x.hpp"\nint main(int argc, char** argv) {\n    ${CALL}\n    return 0;\n}\n`;
@@ -16,7 +15,7 @@ describe('binary-stdio guard', () => {
   });
 
   it('fires on an entrypoint that does not start with the call', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'binary-stdio-'));
+    const root = scratchDir('binary-stdio-').dir;
     try {
       mkdirSync(join(root, 'cli'));
       mkdirSync(join(root, 'daemon'));

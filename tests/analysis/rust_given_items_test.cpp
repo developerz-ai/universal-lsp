@@ -1,6 +1,11 @@
 // The items a Rust macro is given: which calls are read as if they were not there, what is
 // then defined, and that a text no plain list of items is left as tokens.
+#include "analysis/extract/facts_dump.hpp"
+#include "analysis/extract/file_facts.hpp"
 #include "analysis/extract/rust_macro_names.hpp"
+#include "analysis/parse/interactive_tree.hpp"
+#include "analysis/parse/parser_pool.hpp"
+#include "engine/core/arena.hpp"
 #include "engine/core/error.hpp"
 #include "support.hpp"
 
@@ -193,6 +198,54 @@ TEST(RustGivenItems, NestedDeeperThanAnyoneWritesItStaysTokens) {
         const auto found = defined(nested(depth));
         EXPECT_EQ(std::count(found.begin(), found.end(), '\n'), 4) << found;
     }
+}
+
+/// The facts of `text` read off `tree`, which an editor's edits left.
+std::string dumped(const TSTree* tree, std::string_view text) {
+    const ulsp::core::ArenaScope scope;
+    const auto facts = extract::extract_from_tree(test::language("rust"), tree, text,
+                                                  {.registry = &parse::LanguageRegistry::builtin(),
+                                                   .stop = {},
+                                                   .scratch = scope.resource(),
+                                                   .skip = {}});
+    return extract::dump(facts.value(), text);
+}
+
+// A method typed into a call, a key at a time: broken most of the time, and tokens then.
+TEST(RustGivenItems, AnEditInsideACallLeavesWhatAFreshParseDoes) {
+    const auto* const rust = test::language("rust").ts_language();
+    const std::string before = "struct S;\ncfg_net! {\n    impl S {\n";
+    const std::string after = "        fn kept(&self) {}\n    }\n}\nfn below() { S.added(); }\n";
+    const std::string typed = "        /// Doc.\n        pub fn added(&self) { self.kept() }\n";
+    auto doc = parse::InteractiveTree::open(rust, before + after, {}, 1000).value();
+    const auto check = [&] {
+        const auto fresh = parse::parse(
+            {.language = rust, .bytes = doc.text(), .old_tree = nullptr, .included_ranges = {}},
+            {});
+        ASSERT_EQ(dumped(doc.tree(), doc.text()), dumped(fresh.value().get(), doc.text()))
+            << doc.text();
+    };
+    std::uint32_t incremental = 0;
+    const auto apply = [&](std::size_t begin, std::size_t end, std::string_view text) {
+        const auto kind = doc.apply({.begin = static_cast<std::uint32_t>(begin),
+                                     .end = static_cast<std::uint32_t>(end),
+                                     .replacement = std::string(text)},
+                                    {});
+        incremental += kind.value() == parse::ReparseKind::incremental ? 1U : 0U;
+        check();
+    };
+    for (std::size_t i = 0; i < typed.size(); ++i) {
+        apply(before.size() + i, before.size() + i, std::string_view(typed).substr(i, 1));
+    }
+    EXPECT_NE(dumped(doc.tree(), doc.text()).find("method S::added @"), std::string::npos);
+    // The call's own bracket goes and comes back.
+    const auto close = doc.text().find("}\nfn below");
+    apply(close, close + 1, "");
+    EXPECT_EQ(dumped(doc.tree(), doc.text()).find("S::added @"), std::string::npos);
+    apply(close, close, "}");
+    apply(before.size(), before.size() + typed.size(), "");
+    EXPECT_EQ(doc.text(), before + after);
+    EXPECT_GT(incremental, 0U) << "every reparse was full";
 }
 
 } // namespace

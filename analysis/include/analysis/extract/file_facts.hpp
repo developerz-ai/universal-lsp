@@ -342,7 +342,7 @@ struct FileFacts {
     bool is_script() const {
         return imports.size() == 0 && namespace_aliases->size() == 0 &&
                std::ranges::none_of(defs.modifiers,
-                                    [](std::uint16_t m) { return (m & modifier::exported) != 0; });
+                                    [](Modifiers m) { return (m & modifier::exported) != 0; });
     }
 
     /// Defs::block of `def`: empty when the whole of its parent sees it.

@@ -95,7 +95,8 @@ result claims. The same table says which that is (`Claims`), for each method, an
 
 The message has the reason and the way out: `the index of file:///srv/repo is not complete: 3544 files
 not indexed yet`, `ask again shortly, or wait with ulsp/settle`. A local is its document's alone: its
-references and its rename are answered at any time, but for a parameter, which a call may name. A few
+references and its rename are answered at any time, but for a parameter, which a call may name. So is
+a position with no name at it: nothing is the whole answer there. A few
 changed files (up to 256) are no backlog: they are indexed for the answer.
 
 ## Workspace folders

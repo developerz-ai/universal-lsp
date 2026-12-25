@@ -96,7 +96,7 @@ describe('clang-tidy over a pull request that changes its driver', () => {
     const path = 'scripts/lib/affected.ts';
     const text = await Bun.file(`${REPO_ROOT}/${path}`).text();
     await commit({ [path]: `${text}// One.\n` });
-    expect(await lint()).toEqual({ shards: ['1/2', '2/2'], linted: SOURCES });
+    expect(await lint()).toEqual({ shards: ['1/1'], linted: SOURCES });
     // Nothing a verdict was made from has changed. One shard, planned for the replay, once
     // threw all 829 away and linted them again until its job was stopped after 25 minutes: the
     // compile database, which it had just written itself, had "changed during the run".
@@ -104,6 +104,6 @@ describe('clang-tidy over a pull request that changes its driver', () => {
     expect(await lint()).toEqual({ shards: ['1/1'], linted: [] });
     // How the code is built has: that is the whole lint again, and planned as one.
     await commit({ 'CMakePresets.json': '{ "version": 6 }\n' });
-    expect((await plan()).shards).toEqual(['1/2', '2/2']);
+    expect((await plan()).shards).toEqual(['1/1']);
   });
 });

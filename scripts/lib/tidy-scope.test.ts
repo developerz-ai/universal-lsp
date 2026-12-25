@@ -6,12 +6,14 @@ import { importClosure, relativeImports } from './script-imports.ts';
 import {
   enforcedChecks,
   lintSources,
+  MAX_TIDY_SHARDS,
   NARROW_SOURCES,
   parseTidyArgs,
   parseTidyCosts,
   planShards,
   reachOf,
   runCosts,
+  SHARD_BUDGET_SECONDS,
   shardFiles,
   TIDY_DRIVER,
   TidyUsageError,
@@ -277,31 +279,37 @@ describe('shards', () => {
       return shardFiles(files, shard as NonNullable<typeof shard>, costs);
     });
 
-  it('plans by measured cost: no job for nothing, one per budget, at most six', () => {
+  it('plans by measured cost: no job for nothing, one per budget, at most seven', () => {
     expect(planShards([], flat(1).costs)).toEqual([]);
     expect(planShards(flat(1).files, flat(1).costs)).toEqual(['1/1']);
-    // 130 x 10 s is exactly one budget; one more file needs a second shard.
-    expect(planShards(flat(130).files, flat(130).costs)).toHaveLength(1);
-    expect(planShards(flat(131).files, flat(131).costs)).toEqual(['1/2', '2/2']);
-    expect(planShards(flat(5000).files, flat(5000).costs)).toHaveLength(6);
+    // An exact budget fills one shard; one more file needs a second.
+    const budgetFiles = SHARD_BUDGET_SECONDS / 10;
+    expect(planShards(flat(budgetFiles).files, flat(budgetFiles).costs)).toHaveLength(1);
+    expect(planShards(flat(budgetFiles + 1).files, flat(budgetFiles + 1).costs)).toEqual([
+      '1/2',
+      '2/2',
+    ]);
+    expect(planShards(flat(5000).files, flat(5000).costs)).toHaveLength(MAX_TIDY_SHARDS);
     // Never more jobs than files, however slow each one is.
     expect(planShards(flat(3, 5000).files, flat(3, 5000).costs)).toEqual(['1/3', '2/3', '3/3']);
   });
 
   it('an unmeasured file costs the median measured one', () => {
     const { costs } = flat(5, 500);
-    const fresh = Array.from({ length: 4 }, (_, i) => `engine/src/new${i}.cpp`);
-    // Four unmeasured files at the 500 s median are two budgets, not four seconds.
+    const median = Math.ceil(SHARD_BUDGET_SECONDS / 500) + 1;
+    const fresh = Array.from({ length: median }, (_, i) => `engine/src/new${i}.cpp`);
+    // Unmeasured files cost the median, not zero seconds: past one budget, make a second shard.
     expect(planShards(fresh, costs)).toEqual(['1/2', '2/2']);
   });
 
   it('deals every file into exactly one shard, whatever order they arrive in', () => {
     const { files, costs } = flat(462);
     const shards = split(files, costs);
-    expect(shards).toHaveLength(4);
+    // 4620 s of work: two budgets at 2600 s, split by cost rather than by file count.
+    expect(shards).toHaveLength(2);
     expect(shards.flat().sort()).toEqual([...files].sort());
-    expect(shards.map((s) => s.length)).toEqual([116, 116, 115, 115]);
-    const spec = { index: 2, count: 4 };
+    expect(shards.map((s) => s.length)).toEqual([231, 231]);
+    const spec = { index: 2, count: shards.length };
     expect(shardFiles([...files].reverse(), spec, costs)).toEqual(shards[1] as string[]);
   });
 
@@ -410,9 +418,12 @@ describe('the run the cache shortens', () => {
   const costs = Object.fromEntries(files.map((file) => [file, 20]));
 
   it('plans for the files that will be linted, not for those that are replayed', () => {
-    expect(planShards(files, runCosts(files, costs, undefined))).toHaveLength(6);
+    // 400 files at 20 s each: 8000 s, four budgets of 2600 s.
+    expect(planShards(files, runCosts(files, costs, undefined))).toHaveLength(4);
     expect(planShards(files, runCosts(files, costs, []))).toEqual(['1/1']);
-    expect(planShards(files, runCosts(files, costs, files.slice(0, 80)))).toHaveLength(2);
+    // Replayed files cost 0.1 s: 128 stale files fit one budget, 129 need two.
+    expect(planShards(files, runCosts(files, costs, files.slice(0, 128)))).toHaveLength(1);
+    expect(planShards(files, runCosts(files, costs, files.slice(0, 129)))).toHaveLength(2);
     // Not measured and to be linted: the median of the table, whatever is replayed.
     const added = [...files, 'engine/src/new.cpp'];
     expect(runCosts(added, costs, ['engine/src/new.cpp'])['engine/src/new.cpp']).toBe(20);

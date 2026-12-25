@@ -121,10 +121,10 @@ describe('the job budget', () => {
     // and release. An ordinary change lints one or two shards and brings no portability cell.
     const engine = ['engine/src/lsp/hierarchy.cpp'];
     expect(prJobs(engine, 'narrow', 1).all).toBeLessThanOrEqual(10);
-    expect(prJobs(engine, 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(14);
+    expect(prJobs(engine, 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(15);
     // Everything to compile and lint again, on all three systems: a change of the build itself.
     // At 19 jobs of 10 minutes another pull request waited for the whole run.
-    expect(prJobs(['CMakePresets.json'], 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(18);
+    expect(prJobs(['CMakePresets.json'], 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(19);
   });
 });
 

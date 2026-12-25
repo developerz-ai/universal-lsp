@@ -235,7 +235,7 @@ jobs:
       CXX: ${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
-      CCACHE_MAXSIZE: 600M
+      CCACHE_MAXSIZE: 800M
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -273,8 +273,8 @@ jobs:
       #
       # CCACHE_MAXSIZE is 2x or more one full build of the job's tree (floors held by
       # scripts/ci-shards.test.ts). A restored archive plus a build's misses must fit:
-      # at 300M every cache evicted mid-build the very objects it had restored and was
-      # about to hit — ASan ran at 2-16% hits. What main saves is trimmed to the objects
+      # at 600M run 51680058999 evicted 74 objects in build 1/2 (objects-dev-0 was
+      # 314 MB); at 300M ASan ran at 2-16% hits. What main saves is trimmed to the objects
       # this build used: an archive that keeps every older build's fills the cap, costs
       # every job its download, and three of them filled the repository's 10 GB.
       #
@@ -385,7 +385,7 @@ jobs:
       SHARD: ${{ matrix.shard }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
-      CCACHE_MAXSIZE: 1G
+      CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -475,7 +475,7 @@ jobs:
       CXX: g++
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
-      CCACHE_MAXSIZE: 1G
+      CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -755,6 +755,11 @@ jobs:
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      # On a miss, fetch the pinned archives here rather than letting the configure
+      # below download them serially, one progress bar at a time (run 51680058999).
+      # A hit is a no-op: the sha256 pins decide what is fetched, never the cache.
+      - name: Fetch pinned dependencies
+        run: bin/dev deps
       # Clean results keyed on every byte clang-tidy read (scripts/lib/tidy-cache.ts):
       # a file whose inputs are unchanged since main's last run is replayed, not
       # linted. Restored from main's newest entry; the aggregate job saves it.
@@ -836,7 +841,7 @@ jobs:
       PRESET: ${{ matrix.cache == 'dev-clang' && 'dev' || matrix.cache }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
-      CCACHE_MAXSIZE: 1G
+      CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -213,14 +213,15 @@ export function parseTidyLog(log: string): TidyCosts {
 }
 
 /**
- * Summed per-file seconds one shard is planned to hold: ~5 minutes of a 4-core runner's wall
- * time with `--enforced` (~0.23 s of wall per second of cost), beside ~45 s of setup: as long
- * as the shortest ASan shard, so fewer of them would not end the run sooner. A full
- * run is ~9 000 s, so 6 shards — the most the CI job budget allows: every shard is a runner
- * slot the org's other runs queue for.
+ * Summed per-file seconds one shard is planned to hold. The costs were re-measured from the
+ * full logs of runs 51680058999 (#418) and 51793511720: a full tree is now 17 264 s, and a
+ * #418 shard holding 2 554 s of cost took 636 s of wall (~0.25 s of wall per second of cost)
+ * beside ~45 s of setup. At 6 shards the full tree would take ~12 min, over the 10-minute
+ * goal, so a full run gets 7 shards of 2 600 s (~10 min of wall). Seven still fit the org's
+ * 20-job cap: the widest build-system change is 12 lane jobs plus 7 tidy slots.
  */
-const SHARD_BUDGET_SECONDS = 1300;
-export const MAX_TIDY_SHARDS = 6;
+export const SHARD_BUDGET_SECONDS = 2600;
+export const MAX_TIDY_SHARDS = 7;
 
 /**
  * `seen`, and of `files` it does not have, what `known` has. No run lints everything: one

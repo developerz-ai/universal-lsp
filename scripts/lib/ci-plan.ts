@@ -74,11 +74,13 @@ export interface Plan {
 
 /**
  * How many jobs share a pull request's suites. `wide` is a push that has most of the engine to
- * compile again: every job it adds compiles part of that twice, and without them the longest
- * lane takes 16 minutes. A push that compiles little is bound by its tests, and spends no more
- * jobs than keep it under eight. Windows takes 1.7 times Linux's time for the same tests: in one
- * job it was that push's longest lane, 7.5 and 9.9 minutes. docs/standards/dev-loop.md has the
- * arithmetic.
+ * compile again: every job it adds compiles part of that twice. A push that compiles little is
+ * bound by its tests, and spends no more jobs than keep it under eight. Windows takes 1.7 times
+ * Linux's time for the same tests. The counts were re-checked against the full logs of #418
+ * (run 51680058999): its widest lanes were two of five ASan shards (12.1 and 10.7 min) and
+ * Windows 2/2 (11.5 min), with build 1/2 at 6.9 min after a ccache eviction. Raising the ccache
+ * caps in ci.yml removes that compile loss; ASan's suite costs are 2 778 s against dev's 861 s,
+ * so ASan keeps five shards and Windows two. docs/standards/dev-loop.md has the arithmetic.
  */
 export const SHARDS = {
   narrow: { dev: 1, asan: 4, 'macos-15': 1, 'windows-2025': 2 },

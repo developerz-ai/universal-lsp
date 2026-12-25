@@ -297,7 +297,17 @@ Where the shortcuts come from, and what holds them:
   it brought. macOS's objects are the exception: only a merge that ran macOS refreshes them.
 - **The archives hold one build.** `main` trims each ccache to the objects its build used
   before it saves it. Untrimmed, every archive sat at its cap and three generations of them
-  filled the repository's 10 GB.
+  filled the repository's 10 GB. The cap must still hold a restored archive AND the objects
+  this build adds: run 51680058999 evicted 74 objects during `build` 1/2 with a 600M cap
+  (`objects-dev-0` alone was 314 MB), and warned on the run page. That is why the build cap is
+  800M and the ASan, release and fill caps are 2G: the ASan handover archives were 75-158 MB
+  each and `objects-release` was 373 MB.
+- **Dependency fetches belong before the test step.** On the same run, the clang-tidy job
+  restored no CPM cache and downloaded every pinned archive inline during `cmake --preset dev`:
+  tree-sitter, xxhash, yyjson, unordered-dense, lua, asio, mimalloc and the grammars, one
+  progress bar at a time. The tidy job now runs `bin/dev deps` after the restore, as `guards`
+  and `build` already do; on a hit that is a no-op, and on a miss the sha256 pins decide what
+  is fetched.
 - **clang-tidy shards are planned from what is left to lint**, at most six, balanced by
   `scripts/lib/tidy-costs.json`. An all-cached run used to start six jobs of 30 s each. CI
   passes `--enforced`: only the checks that can fail the run. When the shards drift more than
@@ -330,6 +340,20 @@ Measured, from the logs of five runs of 2026-12-21 and 22, before the present la
 | first push, most objects to compile (3 runs) | 139 – 153 | 23.2 – 24.0 | Windows 14 – 23, macOS 17 – 20, ASan 14 – 22 |
 | later push, few objects to compile (1 run)   | 90        | 19.7        | Windows 18.7, macOS 16.4, ASan 7.3           |
 | merge to `main`, proven, no cell of its own  | 48        | 16.0        | gcc 14.8                                     |
+
+Broad-source PR #418 (654 files, run 51680058999, head `84c21813`), **measured**: push to last
+required check 25m 37s on the run page; the issue records seven runs of that PR at 8, 8, 13,
+16, 16, 16 and 25 minutes. Its long lanes were two of five ASan parts (10-12 min), four of six
+clang-tidy parts (10-12), Windows 2/2 (11), the release smoke (9) and macOS (9); one macOS job
+waited 14 minutes for a runner. The cost tables were regenerated from the full logs of that run
+and 51793511720 (a later broad PR): `scripts/lib/tidy-costs.json` now holds 1087 files and
+17 264 s, and `scripts/lib/suite-costs.json` holds 2778 s of ASan, 861 s of dev, 1052 s of macOS
+and 1758 s of Windows suites. Those replace the older cost basis below. Measured per-tidy-shard
+wall on #418 was 424-636 s, at 0.25 s of wall per second of planned cost, so a full tree needs
+7 tidy shards of 2600 s (~10 min of wall) rather than 6 (~12 min). Seven still fit the org's
+20-job cap: the widest change is 12 lane jobs plus 7 tidy slots. The 14-minute machine wait is
+GitHub queueing, not controlled by this repo, and the <=10-minute wall is only confirmable on a
+future broad PR's Actions timings.
 
 The present layout, as **arithmetic, not measured runs**: those logs' setup, seconds per object
 (5.0 ASan, 3.2 dev, 3.5 Windows, 2.0 macOS) and seconds per test, over the objects each shard

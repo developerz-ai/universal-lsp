@@ -239,7 +239,7 @@ struct WrapperRule {
     std::vector<std::string> gives;
     std::vector<std::string> keeps;
     std::vector<Makes> makes;
-    std::vector<std::string> passes;
+    std::vector<std::string> passes; // each an extract::PassedTo
     std::vector<std::string> wraps;
     bool through = false;
 

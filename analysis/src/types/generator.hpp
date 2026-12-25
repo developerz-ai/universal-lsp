@@ -197,8 +197,8 @@ private:
     /// The names of a pattern that a value of `type` matches, each with what it takes of it.
     void bind_pattern(TSNode pattern, TermId type, int depth);
     void declare_typed(TSNode name, TermId type);
-    /// What the function `argument`, given to `method` of `object`, is called with, or kNoId.
-    TermId passed_by(TermId object, std::string_view method, TSNode argument);
+    /// What the function `argument`, the `place`-th of `method` of `object`, is given, or kNoId.
+    TermId passed_by(TermId object, std::string_view method, std::size_t place, TSNode argument);
     /// `Arc::new(row)`: a library type made around `args`, or kNoId.
     TermId wrapped_in(TSNode maker, std::string_view method, std::span<const TermId> args);
     /// `db::repo` of `db::repo::load()`: a module or a type of another file, or kNoId.

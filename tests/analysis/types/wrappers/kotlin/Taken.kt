@@ -96,6 +96,8 @@ fun t91(x: List<Row>) { x.indexOfLast { r -> r.grade() > 1 } }
 fun t92(x: List<Row>) { x.onEach { r -> r.grade() } }
 fun t93(x: List<Row>) { x.associate { r -> r.grade() to 1 } }
 fun t94(x: MutableList<Row>) { x.removeAll { r -> r.grade() > 1 } }
+fun t107(x: List<Row>) { x.groupBy({ 1 }, { r -> r.grade() }) }
+fun t108(x: List<Row>) { x.associateBy({ 1 }) { r -> r.grade() } }
 // row: Map
 fun t95(x: Map<String, Row>) { x["k"]?.grade() }
 fun t96(x: MutableMap<String, Row>) { x["k"]?.grade() }

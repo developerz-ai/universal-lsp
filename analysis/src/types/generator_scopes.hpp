@@ -8,8 +8,10 @@
 
 #include <tree_sitter/api.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -19,6 +21,12 @@ namespace ulsp::analysis::types::detail {
 using extract::kAwaitStep;
 using extract::kIndexStep;
 inline constexpr std::string_view kLoopStep = "'for";
+
+/// What the function is called with that is argument `place` of `method`.
+inline std::string passed_step(std::string_view method, std::size_t place) {
+    const auto named = extract::kPassedTo + std::string(method);
+    return place == 1 ? named : named + ":" + std::to_string(place);
+}
 
 struct Binding {
     TermId type = 0;

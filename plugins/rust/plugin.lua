@@ -110,7 +110,7 @@ return {
           { type = "Result", by = { "ok_or()", "ok_or_else()", "context()", "with_context()" } },
           { type = "Iterator", by = { "iter()", "iter_mut()", "into_iter()" } },
         },
-        passes = { "map", "and_then", "is_some_and", "map_or", "map_or_else", "filter", "inspect", "is_none_or" },
+        passes = { "map", "and_then", "is_some_and", "map_or:2", "map_or_else:2", "filter", "inspect", "is_none_or" },
       },
       {
         types = { "Result" },
@@ -123,7 +123,7 @@ return {
           "map_err()", "or_else()", "inspect()", "inspect_err()", "context()", "with_context()",
         },
         makes = { { type = "Option", by = { "ok()" } } },
-        passes = { "map", "and_then", "is_ok_and", "map_or", "inspect" },
+        passes = { "map", "and_then", "is_ok_and", "map_or:2", "inspect" },
       },
       { types = { "Future", "BoxFuture", "LocalBoxFuture" }, gives = { "await" } },
       { types = { "JoinHandle" }, makes = { { type = "Result", by = { "await", "join()" } } } },

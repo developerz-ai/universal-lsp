@@ -252,6 +252,21 @@ TEST(Wrappers, AClassOfTheWorkspaceIsItself) {
     EXPECT_EQ(python.find("-calls[resolved]-> row.py:Row.grade"), std::string::npos) << python;
 }
 
+// A function is given what the method gives it at that place: C#'s second one of `GroupBy` a key.
+TEST(Wrappers, AFunctionAtAnotherPlaceIsNotGivenTheElement) {
+    const auto found = edges(
+        {{"Row.cs", "public class Owner { public int Grade() => 2; }\n"
+                    "public class Row { public Owner Of; public int Grade() => 1; }\n"},
+         {"Use.cs", "using System.Linq;\nusing System.Collections.Generic;\nclass Use {\n"
+                    "  void A(List<Row> x) { x.GroupBy(r => r.Of, (o, all) => o.Grade()); }\n"
+                    "  void B(List<Row> x) { x.GroupBy(r => r.Grade(), (o, all) => 1); }\n"
+                    "  void C(List<Row> x) { x.ToDictionary(r => 1, r => r.Grade()); }\n}\n"}});
+    const std::string row = " -calls[resolved]-> Row.cs:Row.Grade\n";
+    EXPECT_EQ(found.find("Use.cs:Use.A" + row), std::string::npos) << found;
+    EXPECT_NE(found.find("Use.cs:Use.B" + row), std::string::npos) << found;
+    EXPECT_NE(found.find("Use.cs:Use.C" + row), std::string::npos) << found;
+}
+
 // `Arc`'s own, whatever the type in it has.
 TEST(Wrappers, TheClonesOfAnArcAreNotOfWhatItHolds) {
     const auto found =

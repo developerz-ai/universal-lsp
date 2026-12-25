@@ -102,6 +102,8 @@ class Taken
     void t88(List<Row> x) { x.RemoveAll(r => r.Grade() > 1); }
     void t89(IOrderedEnumerable<Row> x) { x.ThenBy(r => r.Grade()); }
     void t90(IOrderedEnumerable<Row> x) { x.ThenByDescending(r => r.Grade()); }
+    void t103(List<Row> x) { x.SelectMany(r => new[] { 1 }, (r, i) => r.Grade()); }
+    void t104(List<Row> x) { x.ToDictionary(r => 1, r => r.Grade()); }
     // row: Dictionary
     void t91(Dictionary<string, Row> x) { x["k"].Grade(); }
     void t92(IDictionary<string, Row> x) { x["k"].Grade(); }

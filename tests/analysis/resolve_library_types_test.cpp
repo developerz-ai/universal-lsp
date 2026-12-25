@@ -49,6 +49,8 @@ INSTANTIATE_TEST_SUITE_P(
         ts("what is no promise", "const r = await p; r.grade();", "p: Row"),
         ts("what has a then of its own", "const r = await p; r.grade();", "p: Lazy", "candidate"),
         ts("then", "load().then((r) => r.grade());"),
+        ts("why a promise failed is no row", "load().then((r) => r.near, (e) => e.grade());", "",
+           "candidate"),
         ts("a list that is awaited", "for (const r of await late()) r.grade();"),
         ts("one of a list that is awaited", "(await late())[0].grade();"),
         ts("a member of what is awaited", "const { near } = await load(); near.grade();"),

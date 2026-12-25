@@ -216,6 +216,16 @@ TEST(ElixirStructs, AnAliasOfAModuleInThisOne) {
     }
 }
 
+// A macro's `quote` makes a struct of the module that uses it, and reads that one's.
+TEST(ElixirStructs, WhatAMacroQuotesIsOfAnotherModule) {
+    const std::string quoted =
+        "defmodule Base do\n  defstruct [:id]\n  defmacro __using__(_) do\n    quote do\n"
+        "      defstruct [:id, :own]\n      def new, do: %__MODULE__{id: 1}\n"
+        "      def old, do: %Base{id: 1, own: 2}\n    end\n  end\nend\n";
+    EXPECT_EQ(uses({{"base.ex", quoted}}),
+              Lines{"base.ex:Base.__using__.old -writes[resolved]-> base.ex:Base.id"});
+}
+
 // A module has a function, an attribute and a type of the key's name: none is the key.
 TEST(ElixirStructs, NothingElseOfTheNameIsTheKey) {
     const std::string other = "defmodule Item do\n  @name 1\n  @type name :: integer()\n"

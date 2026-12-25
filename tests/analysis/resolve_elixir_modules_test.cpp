@@ -45,7 +45,9 @@ TEST(ElixirModuleCalls, AModuleCallsItselfByItsName) {
     for (const std::string body :
          {"__MODULE__.f(1)", "&__MODULE__.f/1", "a(&__MODULE__.f/1, nil)", "1 |> __MODULE__.f()",
           "apply(__MODULE__, :f, [1])", "apply(__MODULE__, :f, args)", "&Tele.f/1",
-          "Task.start(__MODULE__, :f, [1])", "{__MODULE__, :f, [1]}", "apply(Tele, :f, [1])"}) {
+          "Task.start(__MODULE__, :f, [1])", "{__MODULE__, :f, [1]}", "apply(Tele, :f, [1])",
+          "spawn_link(__MODULE__, :f, [1])", "Task.Supervisor.async(s, __MODULE__, :f, [1])",
+          ":timer.apply_interval(9, __MODULE__, :f, [1])"}) {
         EXPECT_EQ(called(body), "Tele.go>Tele.f") << body;
     }
     EXPECT_EQ(called("__MODULE__.Sub.f(1)"), "Tele.go>Tele.Sub.f");
@@ -57,9 +59,22 @@ TEST(ElixirModuleCalls, AModuleCallsItselfByItsName) {
 TEST(ElixirModuleCalls, OnlyWhatTheModuleShows) {
     for (const std::string body :
          {"__MODULE__.hidden(1)", "&__MODULE__.hidden/1", "apply(__MODULE__, :none, [1])",
-          "{:f, :f, [1]}", "[Tele, :f]", "{Tele, :f}"}) {
+          "{:f, :f, [1]}", "[Tele, :f]", "{Tele, :f}", "GenServer.start_link(__MODULE__, :f, [])",
+          "start(__MODULE__, :f, [])"}) {
         EXPECT_EQ(called(body), "") << body;
     }
+}
+
+// What a macro quotes is of the module that uses it.
+TEST(ElixirModuleCalls, InAMacroTheModuleIsNotKnown) {
+    const auto quoted = [](const std::string& body) {
+        return calls({{"base.ex", "defmodule Base do\n  defmacro __using__(_) do\n    quote do\n"
+                                  "      def go, do: " +
+                                      body + "\n    end\n  end\n  def f(x), do: x\nend\n"}});
+    };
+    EXPECT_EQ(quoted("__MODULE__.f(1)"), "");
+    EXPECT_EQ(quoted("{__MODULE__, :f, [1]}"), "");
+    EXPECT_EQ(quoted("Base.f(1)"), "Base.__using__.go>Base.f");
 }
 
 TEST(ElixirOverrides, WhatABehaviourAsksFor) {

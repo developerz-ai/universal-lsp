@@ -253,16 +253,19 @@
     operator: "/"
     right: (integer))) @reference.call
 
-; `__MODULE__.load(1)` and `&__MODULE__.load/1` call this module's own; `Task.start(Shop,
-; :load, [1])` and `{Shop, :load, [1]}` name a module, its function and the arguments, as
-; `apply(Shop, :load, args)` does.
+; `__MODULE__.load(1)` and `&__MODULE__.load/1` call this module's own. `{Shop, :load, [1]}`
+; names a module, its function and the arguments, and so do they for what is known to take
+; the three: of `GenServer.start_link(Shop, :load, [])` the atom is an argument.
 (call
   target: (dot
     left: [(identifier) (dot left: (identifier) right: (alias))] @_m
       (#match? @_m "^__MODULE__(\\.|$)")
     right: (identifier) @name)) @reference.call
 (([
-  (arguments [(alias) (identifier)] @qualifier . (atom) @name . (list)) @reference.call
+  (call
+    target: [(identifier) (dot)] @_f
+      (#match? @_f "^(apply|spawn(_link|_monitor)?|(Task|Task\\.Supervisor|Agent|Node|Process)\\.[a-z_]+|:(timer|rpc|erpc|proc_lib)\\.[a-z_]+)$")
+    (arguments [(alias) (identifier)] @qualifier . (atom) @name . (list))) @reference.call
   (tuple . [(alias) (identifier)] @qualifier . (atom) @name . (list) .) @reference.call
   (call
     target: (identifier) @_k (#eq? @_k "apply")

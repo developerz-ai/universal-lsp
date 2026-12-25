@@ -45,8 +45,9 @@ std::string FileNames::module_named(std::string_view written, std::uint32_t encl
     const auto first = first_segment(written);
     const auto rest = std::string(written.substr(first.size()));
     if (first == own_module) {
+        // In a macro's `quote` it is the module the macro is used in.
         while (enclosing != kNone && defs.kind[enclosing] != DefKind::module) {
-            enclosing = defs.parent[enclosing];
+            enclosing = defs.kind[enclosing] == DefKind::macro ? kNone : defs.parent[enclosing];
         }
         return enclosing == kNone ? std::string{}
                                   : std::string(facts_->str(defs.qualified_name[enclosing])) + rest;

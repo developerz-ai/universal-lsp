@@ -45,4 +45,15 @@ TEST_F(EngineMcpElixirModules, ARenameFollowsAFunctionNamedByItsModule) {
     EXPECT_EQ(slurp(repo() / "tele.ex"), text("shoot"));
 }
 
+// The module that uses the macro calls its own `f`, or this one's: nothing says it.
+TEST_F(EngineMcpElixirModules, AMacrosModuleStopsTheRename) {
+    spit(repo() / "base.ex", "defmodule Base do\n  defmacro __using__(_) do\n    quote do\n"
+                             "      def go, do: __MODULE__.fire(1)\n    end\n  end\n"
+                             "  def fire(x), do: x\nend\n");
+    start();
+    const auto r = call("rename", R"({"handle":"Base.fire","new_name":"shoot","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("base.ex:4"), std::string::npos) << r.text;
+}
+
 } // namespace

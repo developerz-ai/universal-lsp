@@ -23,9 +23,15 @@ bool module_kind(DefKind kind) {
 
 constexpr std::string_view kOwnModule = "__MODULE__";
 
-/// What `__MODULE__` is in `enclosing`; empty in no module.
+/// What `__MODULE__` is in `enclosing`; empty in no module, and in a macro, whose `quote` has
+/// that of the module it is used in.
 std::string own_module(const extract::FileFacts& facts, std::uint32_t enclosing) {
     const auto& defs = facts.defs;
+    for (auto def = enclosing; def != extract::kNone; def = defs.parent[def]) {
+        if (defs.kind[def] == DefKind::macro) {
+            return {};
+        }
+    }
     auto def = enclosing;
     // Of what a module holds, its name says which: a `defimpl` is no definition.
     while (def != extract::kNone && !module_kind(defs.kind[def]) &&

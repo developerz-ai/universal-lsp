@@ -191,7 +191,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
         // A rest or destructuring parameter, a keyword-only marker: its names
         // have no known type, and the count is not certain.
         if (gets != kNoId && index_.patterns()) {
-            bind_pattern(c, p, depth + 1);
+            bind_pattern(c, p, depth + 1); // `|(i, r)| ..`
         } else {
             declare_unknown(c);
             equal(p, store_.unknown(), c, "parameter");

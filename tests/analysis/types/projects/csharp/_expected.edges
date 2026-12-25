@@ -74,6 +74,7 @@ Services/Report.cs:Shop.Services.Report.Shapes -calls_candidate[heuristic of 2]-
 Services/Report.cs:Shop.Services.Report.Shapes -calls_candidate[heuristic of 2]-> Data/Store.cs:Shop.Data.Store.Put
 Services/Report.cs:Shop.Services.Report.Shapes -references[resolved]-> Data/Cache.cs:Shop.Data.Cache
 Services/Report.cs:Shop.Services.Report.Shapes -references[resolved]-> Data/Store.cs:Shop.Data.Store
+Services/Report.cs:Shop.Services.Report.Unproven -calls[resolved]-> Data/Cache.cs:Shop.Data.Cache.Put
 Services/Report.cs:Shop.Services.Report.Unproven -calls[resolved]-> Data/Repo.cs:Shop.Data.Repo.Create
 Services/Report.cs:Shop.Services.Report.Unproven -calls_candidate[heuristic of 1]-> Data/Stats.cs:Shop.Data.Stats.Misses
 Services/Report.cs:Shop.Services.Report.Unproven -calls_candidate[heuristic of 2]-> Data/Cache.cs:Shop.Data.Cache.Put

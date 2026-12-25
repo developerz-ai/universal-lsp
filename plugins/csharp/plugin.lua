@@ -114,7 +114,7 @@ return {
         gives = { "[]", "GetValueOrDefault()", "GetOrAdd()" },
         makes = { { type = "ICollection", by = { "Values" } } },
       },
-      { types = { "Lazy", "Nullable", "AsyncLocal", "ThreadLocal" }, gives = { "Value" } },
+      { types = { "Lazy", "AsyncLocal", "ThreadLocal" }, gives = { "Value" } },
       { types = { "IEnumerator" }, gives = { "Current" } },
     },
     open_classes = true,

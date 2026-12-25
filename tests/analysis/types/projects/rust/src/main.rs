@@ -13,7 +13,7 @@ fn run(repo: &Repo, maybe: Option<Store>) {
     made.cached().put("k");
     // A field of a type from another file.
     made.store.put("k");
-    // Unknown stays unknown: candidates only.
+    // What an `Option` holds.
     let inner = maybe.unwrap();
     inner.get("k");
 }

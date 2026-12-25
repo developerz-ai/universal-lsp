@@ -794,6 +794,12 @@ becomes another type of the table (`makes`), or passes it to a function (`passes
   where the value is written, and follows an alias to the library's (`type Result<T> =
   std::result::Result<T, Error>;`). A method that the workspace adds to the library type answers
   for itself.
+- **`argument` is the value, not what gives it.** Rust's `Enumerate<I>` is about an iterator. A
+  stage that no code spells the type of is a row of its own behind a `#`: `enumerate()` makes
+  `#pairs`, a loop over those `#pair`, and that gives `.1`.
+- **Every entry stands in code that uses it**, `tests/analysis/types/wrappers/<language>`, behind
+  `row: <first type>`; `WrapperTables` fails for a row, a type or an entry that none does, and for
+  a use that is not certain. Compile that code where you can: it is what says the row is true.
 - `promise_type` and `array_type` need no row: `await` gives the first's argument, `[]` and a loop
   the second's.
 - A pattern names what it takes apart by a `pattern` row (`callee` = `Some`; without one, a tuple).

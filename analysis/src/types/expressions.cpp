@@ -327,10 +327,16 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     std::string_view called; // read where a lambda may follow the arguments
     bool lambda = false;
+    TermId lambda_of = kNoId; // the object it is given to a method of, read after it
     const bool member_callee = cr != nullptr && cr->role == Role::member;
     if (r.arguments.find('/') != std::string::npos) {
         called = text(member_callee ? field(callee, cr->property) : callee);
+        if (index_.passes(called) && (member_callee || one_node)) { // `rows.map { r -> .. }`
+            lambda_of = store_.fresh_var(solver_.level());
+            passed_ = unwrap(lambda_of, extract::kPassedTo + std::string(called), n);
+        }
         lambda = trailing(n, r, called, depth);
+        passed_ = kNoId;
     }
     if (bare) {
         for (const auto& m : rules_.metatables) {
@@ -381,7 +387,8 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         TermId obj = kNoId;
         const bool gives_object = // Kotlin `repo.apply { ... }`, Rust `row.clone()`
             (lambda || rules_.style != Style::kotlin) && arg_nodes.empty() &&
-            std::ranges::find(rules_.returns_receiver, called) != rules_.returns_receiver.end();
+            std::ranges::find(rules_.returns_receiver, text(field(callee, cr->property))) !=
+                rules_.returns_receiver.end();
         callee_type = member(callee, *cr, depth + 1, &obj, gives_object);
         through = callee_type;
         object = obj;
@@ -424,6 +431,9 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     if (callee_type == kNoId) {
         callee_type = expr(callee, depth + 1);
+    }
+    if (lambda_of != kNoId) {
+        equal(lambda_of, object == kNoId ? store_.unknown() : object, n, "passed");
     }
     const auto method = one_node ? text(callee)
                         : member_callee ? text(field(callee, cr->property))

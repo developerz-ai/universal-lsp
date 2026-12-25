@@ -80,15 +80,16 @@ return {
         types = { "Option" },
         gives = {
           "unwrap()", "expect()", "unwrap_or()", "unwrap_or_default()", "unwrap_or_else()",
-          "unwrap_unchecked()", "insert()", "get_or_insert()", "get_or_insert_with()", "?", "for",
+          "insert()", "get_or_insert()", "get_or_insert_with()", "?", "for",
           "Some",
         },
         keeps = {
           "as_ref()", "as_mut()", "as_deref()", "as_deref_mut()", "cloned()", "copied()", "clone()",
-          "take()", "replace()", "filter()", "or()", "or_else()", "xor()", "iter()", "inspect()",
+          "take()", "replace()", "filter()", "or()", "or_else()", "xor()", "inspect()",
         },
         makes = {
           { type = "Result", by = { "ok_or()", "ok_or_else()", "context()", "with_context()" } },
+          { type = "Iterator", by = { "iter()", "iter_mut()", "into_iter()" } },
         },
         passes = { "map", "and_then", "is_some_and", "map_or", "map_or_else", "filter", "inspect", "is_none_or" },
       },
@@ -103,9 +104,9 @@ return {
           "map_err()", "or_else()", "inspect()", "inspect_err()", "context()", "with_context()",
         },
         makes = { { type = "Option", by = { "ok()" } } },
-        passes = { "map", "and_then", "is_ok_and", "inspect" },
+        passes = { "map", "and_then", "is_ok_and", "map_or", "inspect" },
       },
-      { types = { "Future", "BoxFuture", "LocalBoxFuture" }, gives = { "await" }, keeps = { "boxed()" } },
+      { types = { "Future", "BoxFuture", "LocalBoxFuture" }, gives = { "await" } },
       { types = { "JoinHandle" }, makes = { { type = "Result", by = { "await", "join()" } } } },
       -- `Vec` and what a slice, a set and their iterators share.
       {
@@ -128,7 +129,7 @@ return {
         types = { "Vec", "[]" },
         gives = { "[]", "for", "swap_remove()", "remove()" },
         keeps = {
-          "clone()", "to_vec()", "as_slice()", "as_mut_slice()", "into_boxed_slice()", "split_off()",
+          "clone()", "to_vec()", "as_slice()", "as_mut_slice()", "split_off()",
         },
         makes = {
           {
@@ -142,10 +143,10 @@ return {
         passes = { "retain", "retain_mut", "sort_by_key", "sort_unstable_by_key", "sort_by_cached_key" },
       },
       {
-        types = { "Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "Peekable" },
+        types = { "Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator" },
         gives = { "for" },
         keeps = {
-          "iter()", "into_iter()", "by_ref()", "filter()", "rev()", "skip()", "take()", "step_by()",
+          "into_iter()", "by_ref()", "filter()", "rev()", "skip()", "take()", "step_by()",
           "skip_while()", "take_while()", "inspect()", "cloned()", "copied()", "fuse()", "cycle()",
           "peekable()", "chain()", "clone()",
         },
@@ -157,7 +158,7 @@ return {
               "min_by()", "max()", "min()", "next_back()", "peek()", "reduce()", "nth_back()",
             },
           },
-          { type = "Enumerate", by = { "enumerate()" } },
+          { type = "#pairs", by = { "enumerate()" } },
         },
         passes = {
           "map", "for_each", "filter", "filter_map", "flat_map", "find", "any", "all", "position",
@@ -165,22 +166,24 @@ return {
           "partition", "find_map", "try_for_each",
         },
       },
+      -- Behind a `#`: no type that code spells, but a stage of this table. What gives `(i, row)`
+      -- by turns, and one such pair: `Enumerate<I>` itself is about an iterator, not its items.
       {
-        types = { "Enumerate" },
+        types = { "#pairs" },
         keeps = { "rev()", "skip()", "take()", "filter()", "skip_while()", "take_while()", "step_by()" },
-        makes = { { type = "Indexed", by = { "for" } } },
+        makes = { { type = "#pair", by = { "for" } } },
       },
-      -- `(i, x)`: no type of the library's, what `Enumerate` gives by turns.
-      { types = { "Indexed" }, gives = { ".1", "1" } },
+      { types = { "#pair" }, gives = { ".1", "1" } },
       {
-        types = { "HashMap", "BTreeMap", "IndexMap", "DashMap" },
+        types = { "HashMap", "BTreeMap" },
         argument = 2,
         gives = { "[]" },
         keeps = { "clone()" },
         makes = {
           { type = "Option", by = { "get()", "get_mut()", "remove()", "insert()" } },
           { type = "Iterator", by = { "values()", "values_mut()", "into_values()" } },
-          { type = "Indexed", by = { "for" } },
+          { type = "#pairs", by = { "iter()", "iter_mut()", "into_iter()", "drain()" } },
+          { type = "#pair", by = { "for" } },
         },
       },
       -- What reads as what it points to.
@@ -191,23 +194,27 @@ return {
         keeps = { "clone()" },
         wraps = { "new", "clone" },
       },
-      { types = { "Weak" }, keeps = { "clone()" }, makes = { { type = "Option", by = { "upgrade()" } } } },
+      -- The `Option<Arc<Row>>` that `upgrade()` gives: a `clone()` of what is in it is the `Arc`'s.
+      { types = { "Weak" }, keeps = { "clone()" }, makes = { { type = "#upgraded", by = { "upgrade()" } } } },
+      { types = { "#upgraded" }, makes = { { type = "Arc", by = { "unwrap()", "expect()", "?", "Some" } } } },
       -- A lock hands on a guard, by `lock().unwrap()`, `lock().await` or `lock()`.
       {
-        types = { "Mutex", "RwLock", "FairMutex", "ReentrantMutex" },
+        types = { "Mutex", "RwLock" },
         makes = {
           {
             type = "MutexGuard",
-            by = { "lock()", "read()", "write()", "lock_owned()", "read_owned()", "write_owned()" },
+            by = {
+              "lock()", "try_lock()", "blocking_lock()", "read()", "write()", "lock_owned()",
+              "read_owned()", "write_owned()",
+            },
           },
         },
-        gives = { "blocking_lock()" },
         wraps = { "new" },
       },
       {
         types = { "MutexGuard", "RwLockReadGuard", "RwLockWriteGuard", "Ref", "RefMut" },
         through = true,
-        keeps = { "unwrap()", "expect()", "await", "?" },
+        keeps = { "unwrap()", "expect()", "await", "?", "Ok", "Some" },
       },
       {
         types = { "RefCell" },
@@ -219,15 +226,14 @@ return {
         gives = { "get_or_init()" },
         makes = { { type = "Option", by = { "get()", "get_mut()" } } },
       },
-      -- Extractors of Axum and Actix: `State(repo): State<Repo>`.
+      -- Extractors of Axum: `State(repo): State<Repo>`. Bevy has a `Query` too, with methods.
       {
-        types = { "State", "Json", "Path", "Extension", "Form", "Data" },
+        types = { "State", "Json", "Path", "Extension", "Form" },
         through = true,
-        gives = { "State", "Json", "Path", "Extension", "Form", "Data", "0", "into_inner()" },
+        gives = { "State", "Json", "Path", "Extension", "Form", "0" },
         keeps = { "clone()" },
-        wraps = { "new" },
       },
-      { types = { "Query" }, gives = { "Query", "0", "into_inner()" } },
+      { types = { "Query" }, gives = { "Query", "0" } },
     },
     nodes = {
       { node = "string_literal", role = "literal", type = "str" },

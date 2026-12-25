@@ -94,6 +94,7 @@ return {
         keeps = { "copy()" },
         makes = { { type = "Iterable", by = { "values()" } } },
       },
+      { types = { "Coroutine" }, argument = 3, gives = { "await" } },
       { types = { "Awaitable" }, gives = { "await" } },
       { types = { "Task", "Future" }, gives = { "await", "result()" } },
       -- `Annotated[Repo, Depends(repo)]`: a Repo.

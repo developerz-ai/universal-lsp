@@ -183,7 +183,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.mutating[].methods[]", string, false, "A method name.", {}},
     {"types.wrappers", list, false, "Library types that hand on a type argument: `Option<Row>` gives a `Row` by `unwrap()`. A type of the workspace called so is itself, never one of these. `promise_type` gives its argument to `await` and `array_type` to `[]` and `for` without a row here.", {}},
     {"types.wrappers[]", record, false, "Types that hand it on in the same ways.", {}},
-    {"types.wrappers[].types", list, true, "Their names, without a path (`Arc`, also for `std::sync::Arc`).", {}},
+    {"types.wrappers[].types", list, true, "Their names, without a path (`Arc`, also for `std::sync::Arc`). A name behind a `#` is a stage of the table that no code spells, for `makes` to lead to: `#pair`.", {}},
     {"types.wrappers[].types[]", string, false, "A type name.", {}},
     {"types.wrappers[].argument", integer, false, "Which type argument, from 1; default 1. `HashMap<K, V>`: 2.", {}},
     {"types.wrappers[].gives", list, false, "What gives the argument: a method `unwrap()`, a property `Value`, the syntax `await`, `?`, `[]` or `for` (a loop), a pattern by its name `Some`, the second of a pair `.1`.", {}},

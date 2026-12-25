@@ -102,11 +102,15 @@ TermId Generator::passed_by(TermId object, std::string_view method, TSNode argum
     }
     // The function itself, not one inside another call: `xs.map(f(|x| x))`.
     const auto* r = rule(argument);
-    for (int hops = 0; hops < 3 && r != nullptr && r->role == Role::transparent; ++hops) {
+    constexpr int kAround = 3; // C#'s `argument` has no row
+    for (int hops = 0; hops < kAround && (r == nullptr || r->role == Role::transparent); ++hops) {
         const auto inner = named(argument);
-        argument = !r->value.empty() ? field(argument, r->value)
-                   : inner.size() == 1 ? inner.front()
-                                       : TSNode{};
+        argument = r != nullptr && !r->value.empty() ? field(argument, r->value)
+                   : inner.size() == 1               ? inner.front()
+                                                     : TSNode{};
+        if (ts_node_is_null(argument)) {
+            return kNoId;
+        }
         r = rule(argument);
     }
     return r != nullptr && r->role == Role::function

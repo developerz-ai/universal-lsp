@@ -365,7 +365,9 @@ std::string FileTypes::hint(TermId type, int depth) const {
     // an alias in another file: such a one hands on its first argument.
     const auto name = store_.display_name(store_.term(t).name);
     const auto* wrapper = rules_.wrapper(name);
-    const auto at = wrapper == nullptr ? 1U : wrapper->argument;
+    // What an `async` function gives has the one: `Coroutine[Any, Any, Row]` spells three.
+    const bool own = args.size() == 1 && name == rules_.promise_type;
+    const auto at = wrapper == nullptr || own ? 1U : wrapper->argument;
     if (at > args.size() || (out.empty() && name != "[]")) {
         return out;
     }

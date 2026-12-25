@@ -28,6 +28,7 @@ app/Report.kt:Report.run -reads[resolved]-> data/Repo.kt:Repo.store
 app/Report.kt:Report.run -reads[resolved]-> data/Repo.kt:RepoBase.shared
 app/Report.kt:Report.run -references[resolved]-> data/Cache.kt:Cache
 app/Report.kt:Report.run -references[resolved]-> data/Store.kt:Store
+app/Report.kt:Report.unproven -calls[resolved]-> data/Cache.kt:Cache.put
 app/Report.kt:Report.unproven -calls_candidate[heuristic of 2]-> data/Cache.kt:Cache.put
 app/Report.kt:Report.unproven -calls_candidate[heuristic of 2]-> data/Repo.kt:Repo.pick
 app/Report.kt:Report.unproven -calls_candidate[heuristic of 2]-> data/Repo.kt:Repo.pick

@@ -129,7 +129,7 @@ return {
         gives = { "get()", "join()", "getNow()" },
         passes = { "thenApply", "thenAccept", "thenCompose", "thenApplyAsync", "thenAcceptAsync" },
       },
-      { types = { "Supplier", "Provider", "AtomicReference", "ThreadLocal", "WeakReference", "SoftReference" }, gives = { "get()" } },
+      { types = { "Supplier", "AtomicReference", "ThreadLocal", "WeakReference", "SoftReference" }, gives = { "get()" } },
       { types = { "Callable" }, gives = { "call()" } },
     },
     static_receivers = true,

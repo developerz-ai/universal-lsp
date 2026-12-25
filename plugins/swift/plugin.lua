@@ -87,7 +87,7 @@ return {
       {
         types = { "Array", "ArraySlice", "ContiguousArray", "Set" },
         gives = {
-          "[]", "for", "first", "last", "first()", "last()", "randomElement()", "popLast()", "popFirst()",
+          "for", "first", "last", "first()", "last()", "randomElement()", "popLast()", "popFirst()",
           "removeFirst()", "removeLast()", "min()", "max()",
         },
         keeps = { "filter()", "sorted()", "reversed()", "dropFirst()", "dropLast()", "prefix()", "suffix()", "shuffled()" },

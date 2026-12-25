@@ -13,7 +13,7 @@ allowed-tools: [Bash, Read, Edit]
 | ---------------------------------------------------------- | ------------------------------------ |
 | did my edit format + pass the guards?                      | `bin/check --files <paths>`          |
 | do the subsystems I touched still pass?                    | `bin/check --changed`                |
-| is the repo green? (once, before push)                     | `bin/check`                          |
+| is the repo green?                                         | the PR's CI; here `heavy bin/check`  |
 | build only                                                 | `bin/dev build [preset]`             |
 | one test                                                   | `bin/dev test <regex>`               |
 | memory bugs                                                | `bin/dev asan`                       |

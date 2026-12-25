@@ -212,11 +212,16 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `export default new Store()`: the facts hold no name for the default. A `let` holds what
   it was given last. An exported `const` with a proven type is certain, by `import` or by
   `const { shared } = require(...)`. Pinned: `ImportedValues`.
-- **A loop gives its name a type over arrays only.** `for _, it := range items` with
-  `items []Item`, `for (const it of items)`, Python's `for it in items`, Swift's: certain.
-  Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`), what a method
-  of another file returns (`range s.All()`), and in Java, C# and Kotlin a loop variable with
-  no type written. Pinned: `LoopElements`.
+- **A value taken out of a library type has a type where the plugin lists how it is taken**
+  (`types.wrappers`): `rows.first().unwrap()`, `for (var row : rows)`, `(await load()).grade()`.
+  Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`); a struct's fields in
+  a pattern (`Row { near, .. }`), an or-pattern, `Err(e)`; what a method returns whose own result
+  decides (`map()`, `collect()`, `zip()`); Kotlin's `it` and Swift's `$0`; in TypeScript
+  `find()` and `filter()`, which a type guard may make a list of another type.
+  Pinned: `LoopElements`, `HandedOn`, `NotHandedOn`.
+- **Rust: `rows[span]` is taken for one row where `span` is a variable.** Only a range written
+  there (`rows[1..]`) is seen to give a part of the list. It matters for a type that has a method
+  a slice has too.
 - **Elixir: the fields of `defstruct` and `defexception` are no definitions.** `search` finds no
   `age` of `defstruct name: "", age: 0`, and `user.age`, `%User{age: 1}` and `%{user | age: 1}`
   are no uses. The name in `age:` ends before the node that holds it does, which no capture can

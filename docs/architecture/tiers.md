@@ -91,6 +91,11 @@ plugin's `types` table (`plugins/<language>/plugin.lua`). The engine lives in
   name this file neither binds nor declares may be such a type:
   `Repo.create().find()` is the path `Repo create()`, unknown when the resolver
   finds no class `Repo`.
+- **Library types** the plugin lists (`types.wrappers`) hand on an argument. The receiver in
+  `maybe().unwrap().grade()` is the path `maybe() unwrap()`; `maybe` returns `Option<Row>`, and the
+  resolver takes the `Row` out of that once it finds no `Option` in the workspace. What syntax
+  takes out is a step too: `'?`, `'await`, `'for`, `'[]`, `'Some` for a pattern, `'|map` for the
+  parameter of a function given to `map` (`extract/type_hints.hpp`, `resolve/wrappers.cpp`).
 - **Python with annotations**: parameters, returns, assignments, `list[T]`,
   `Optional[T]`, `A | None`; a class called is an instance, `self` is the
   instance; a decorated member is unknown (a decorator may make it anything),

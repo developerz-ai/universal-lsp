@@ -141,6 +141,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.language = program_of(facts->surface().language);
     r.family = ws.strings.intern(family(r.language));
     const auto& rules = rules_of(ws, r.language);
+    const auto* language = ws.languages.find(r.language);
+    const auto* typed = language == nullptr ? nullptr : language->type_rules();
+    r.type_rules = typed == nullptr ? nullptr : &typed->rules();
     r.sep = rules.qualifier;
     r.module_sep = rules.joint(extract::DefKind::module);
     r.setter_suffix = rules.setter_suffix;

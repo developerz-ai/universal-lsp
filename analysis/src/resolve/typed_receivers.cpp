@@ -4,6 +4,7 @@
 #include "inherited_types.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
+#include "wrappers.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -246,32 +247,59 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
         return std::nullopt;
     }
     // A C unit is one file scope: what a header calls `struct S` is what this file does.
-    const auto in = self_.language == "c"
-                        ? TypeIn{.type = type, .file = file_, .at = c_place(target)}
-                        : TypeIn{.type = type, .file = target.file, .enclosing = target.def};
-    if (type.find(' ') == std::string_view::npos) {
+    const auto in = Wrappers::read(
+        type, self_.language == "c"
+                  ? TypeIn{.type = {}, .file = file_, .at = c_place(target)}
+                  : TypeIn{.type = {}, .file = target.file, .enclosing = target.def});
+    const auto first = extract::first_step(type);
+    if (first == type.size()) {
         return in;
     }
     // `Shop::Cache . new()~.`: what another file's members give, walked from
     // where the definition is.
-    if (walks_ >= kMaxWalks || type.substr(0, type.find(' ')).ends_with("()")) {
+    if (walks_ >= kMaxWalks || type.substr(0, first).ends_with("()")) {
         return std::nullopt; // a callee's result: looked up only where it is called
     }
     ++walks_;
-    auto at = walk(in, type.substr(type.find(' ') + 1));
+    auto at = walk(in, type.substr(first + 1));
     --walks_;
     return at;
 }
 
-std::optional<TypeIn> Lookup::walk(TypeIn at, std::string_view path) {
-    at.type = at.type.substr(0, at.type.find(' '));
+std::optional<TypeIn> Lookup::walk(const TypeIn& at, std::string_view path) {
     std::optional<TypeIn> here = at;
     while (here && !path.empty()) {
-        const auto next = path.find(' ');
+        const auto next = extract::first_step(path);
         here = step(*here, path.substr(0, next));
-        path = next == std::string_view::npos ? std::string_view{} : path.substr(next + 1);
+        path.remove_prefix(std::min(next + 1, path.size()));
     }
     return here;
+}
+
+std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, bool called) {
+    // `repo = makeRepo(); repo.find()`: the callee, proven, and its declared
+    // type. A path (`makeRepo() find()`, `Repo store`) then walks members of
+    // types from other files, each hop certain or the whole path unknown.
+    const auto end = extract::first_step(path);
+    auto base = path.substr(0, end);
+    path.remove_prefix(std::min(end + 1, path.size()));
+    std::optional<TypeIn> at;
+    if (called || base.ends_with("()")) {
+        if (base.ends_with("()")) {
+            base.remove_suffix(2);
+        }
+        const auto callee = by_name(base, RefContext::call, here.enclosing);
+        if (!callee.certain() || callee.provenance != Provenance::resolved) {
+            return std::nullopt;
+        }
+        at = type_of(callee.targets.front());
+    } else if (path.starts_with(extract::kClassItself) &&
+               variable_named(extract::untagged(base), here.enclosing)) {
+        return std::nullopt; // `Repo.create()` where a variable is called Repo: not the class
+    } else {
+        at = Wrappers::read(base, here);
+    }
+    return at ? walk(*at, path) : std::nullopt;
 }
 
 std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
@@ -279,6 +307,12 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         auto itself = in;
         itself.itself = true;
         return itself;
+    }
+    if (auto given = Wrappers(*this).step(in, member)) {
+        return *given;
+    }
+    if (member.starts_with(extract::kSyntaxStep)) {
+        return std::nullopt; // of a type of the workspace: what it does by it is not read
     }
     // `apply()~`, `store~IStore`: the member, or where the type has none the
     // object itself, or that type; `new()~.` an instance of the class it is
@@ -290,7 +324,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         if (const auto type = member.substr(mark + 1); type == extract::kClassItself) {
             otherwise->itself = false;
         } else if (!type.empty()) {
-            otherwise->type = type;
+            *otherwise = Wrappers::read(type, in);
         }
         member = member.substr(0, mark);
     }
@@ -304,8 +338,11 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (there.self_.language == "ruby") {
         there.ruby().ask_of(in.itself);
     }
-    const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
-                                        in.enclosing);
+    const auto context = called ? RefContext::call : RefContext::read;
+    // Rust's `db::load`: what stands before the name may be a module.
+    const bool path = in.itself && there.self_.language == "rust";
+    const auto o = path ? there.rust_path(in.type, name, context, in.enclosing)
+                        : there.member_of_type(in.type, name, context, in.enclosing);
     // Kotlin: its own, an extension of that name the value may take, or the
     // standard scope function: the arguments decide, unread.
     if (otherwise && called && rec(in.file).language == "kotlin" &&
@@ -349,7 +386,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     if (const auto& facts = rec(target.file).surface();
         facts.str(facts.defs.type[target.def]) == extract::kSelfType) {
-        return TypeIn{.type = in.type, .file = in.file, .enclosing = in.enclosing, .at = in.at};
+        auto same = in;
+        same.itself = false;
+        return same;
     }
     return type_of(target);
 }
@@ -386,37 +425,28 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         }
         return o;
     };
+    const TypeIn here{.type = {}, .file = file_, .enclosing = enclosing, .at = at_};
+    const auto on = [&](TypeIn at) { return Wrappers(*this).holder(at, name, context == RefContext::call); };
     if (hint.via == extract::TypeVia::type) {
         if (self_.language == "ruby") {
             ruby().ask_of(false);
         }
-        return or_extensions(*this, hint.text, enclosing);
-    }
-    // `repo = makeRepo(); repo.find()`: the callee, proven, and its declared
-    // type. A path (`makeRepo() find()`, `Repo store`) then walks members of
-    // types from other files, each hop certain or the whole path unknown.
-    auto path = hint.text;
-    const auto space = path.find(' ');
-    auto base = path.substr(0, space);
-    path = space == std::string_view::npos ? std::string_view{} : path.substr(space + 1);
-    std::optional<TypeIn> at;
-    if (hint.via == extract::TypeVia::call_result || base.ends_with("()")) {
-        if (base.ends_with("()")) {
-            base.remove_suffix(2);
-        }
-        const auto callee = by_name(base, RefContext::call, enclosing);
-        if (!callee.certain() || callee.provenance != Provenance::resolved) {
+        const auto type = Wrappers::read(hint.text, here);
+        const auto held = on(type);
+        if (!held) {
             return {};
         }
-        at = type_of(callee.targets.front());
-    } else if (path.starts_with(extract::kClassItself) &&
-               variable_named(extract::untagged(base), enclosing)) {
-        return {}; // `Repo.create()` where a variable is called Repo: not the class
-    } else {
-        at = TypeIn{.type = base, .file = file_, .enclosing = enclosing, .at = at_};
+        if (held->type.data() == type.type.data()) {
+            return or_extensions(*this, type.type, enclosing);
+        }
+        Lookup there(ws_, held->file, rec(held->file).surface(), consulted_, stems_);
+        there.at_ = held->at;
+        there.rust_value_ = rust_value_;
+        return or_extensions(there, held->type, held->enclosing);
     }
+    auto at = follow(hint.text, here, hint.via == extract::TypeVia::call_result);
     if (at) {
-        at = walk(*at, path);
+        at = on(*at);
     }
     if (!at) {
         return {};

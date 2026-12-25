@@ -90,6 +90,12 @@ public:
     /// Some row is a `declarator` (C's `*p`, `p[3]`, `p(int)`).
     bool wrapping_declarators() const noexcept { return wrapping_declarators_; }
 
+    /// Some row is a `pattern`: a loop's, a match's names take what they match apart.
+    bool patterns() const noexcept { return patterns_; }
+
+    /// Some library type hands its argument to the function given to `method`.
+    bool passes(std::string_view method) const { return passes_.contains(method); }
+
     /// How many indexes this process has built: one per loaded plugin, never
     /// one per file (rule_index_test holds it).
     static std::uint64_t built() noexcept;
@@ -108,6 +114,8 @@ private:
     bool property_parameters_ = false;
     bool declarator_rows_ = false;
     bool wrapping_declarators_ = false;
+    bool patterns_ = false;
+    StringMap<bool> passes_;
 };
 
 /// The indexed rules for `language_id`, or null: the language has no Tier 3.

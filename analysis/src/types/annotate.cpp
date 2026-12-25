@@ -139,7 +139,7 @@ void mutations(const FileTypes& types, extract::FileFacts& facts, Comments& comm
         }
     }
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        const auto type = facts.str(refs.receiver_type[r]);
+        const auto type = extract::wrapped(facts.str(refs.receiver_type[r])).type;
         if (refs.context[r] != extract::RefContext::call ||
             refs.receiver_via[r] != extract::TypeVia::type || shadowed.contains(type) ||
             !changes_in_place(types.rules(), type, facts.str(refs.name[r]))) {
@@ -256,15 +256,17 @@ public:
     /// `at`: the file's (kFileType) where one of these has the name. In a class that has a
     /// type of the name, and a file that has none, kUndecided: another file's, or this one.
     std::string seen_from(std::uint32_t at, std::string hint) const {
-        const auto name = std::string_view(hint).substr(0, hint.find(' '));
-        const auto hides = hides_.find(name);
-        bool hidden = false;
-        if (hides != hides_.end()) {
-            const auto after =
-                std::ranges::upper_bound(hides->second, at, {}, &extract::Span::begin);
-            hidden = after != hides->second.begin() && at < std::prev(after)->end;
+        const auto whole = std::string_view(hint).substr(0, hint.find(' '));
+        const auto name = extract::wrapped(whole).type;
+        // `Option<Row>`: what is around the argument is lost where `Row` is one of these.
+        for (auto given = extract::wrapped(whole).argument; !given.empty();
+             given = extract::wrapped(given).argument) {
+            given = given.substr(0, extract::first_step(given));
+            if (hidden(at, extract::wrapped(given).type)) {
+                return std::string(extract::kUndecided);
+            }
         }
-        if (!hidden) {
+        if (!hidden(at, name)) {
             return hint;
         }
         return in_classes_ && !top_.contains(name) ? std::string(extract::kUndecided)
@@ -273,6 +275,15 @@ public:
 
 private:
     static constexpr extract::Span kEverywhere{.begin = 0, .end = extract::kNone};
+
+    bool hidden(std::uint32_t at, std::string_view name) const {
+        const auto hides = hides_.find(name);
+        if (hides == hides_.end()) {
+            return false;
+        }
+        const auto after = std::ranges::upper_bound(hides->second, at, {}, &extract::Span::begin);
+        return after != hides->second.begin() && at < std::prev(after)->end;
+    }
 
     /// Definitions come in document order, one inside another or after it: the outermost stay.
     void hide(const std::string& name, extract::Span around) {
@@ -347,8 +358,8 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             refs.receiver_via[r] = via;
         };
         const auto type = it->second->type;
-        if (auto name = types.nominal_name(type); !name.empty()) {
-            say(locals.seen_from(at, std::move(name)), extract::TypeVia::type);
+        if (!types.nominal_name(type).empty()) {
+            say(locals.seen_from(at, types.hint(type)), extract::TypeVia::type);
         } else if (const auto local = locals.hint(types, type); !local.empty()) {
             say(local, extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
@@ -379,7 +390,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         };
         if (types.is_self(type) && !once) {
             d.type[i] = add(extract::kSelfType);
-        } else if (auto name = types.nominal_name(type); !name.empty()) {
+        } else if (auto name = types.hint(type); !name.empty()) {
             say(i, *it->second, seen(std::move(name)));
         } else if (const auto local = c ? std::string{} : locals.hint(types, type);
                    !local.empty()) {

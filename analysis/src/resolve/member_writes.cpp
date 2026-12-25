@@ -63,7 +63,7 @@ Sid written_on(StringPool& strings, const FileRecord& record, std::uint32_t r) {
         !extract::held(type).members.empty()) {
         return MemberWrite::any;
     }
-    const auto whole = extract::untagged(type);
+    const auto whole = extract::wrapped(extract::untagged(type)).type;
     const auto name = strings.intern(whole.substr(whole.find_last_of(".:") + 1)); // npos + 1 is 0
     const auto rows = record.by_name.find(name);
     const bool here = std::ranges::any_of(

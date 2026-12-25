@@ -116,14 +116,15 @@ struct ExtractionTable {
 
 /// Tier 3 roles, annotation forms and hover styles, as plugin.lua spells
 /// them; analysis/types/rules.hpp gives each its meaning, in this order.
-inline constexpr std::array<std::string_view, 27> type_role_names{
+inline constexpr std::array<std::string_view, 29> type_role_names{
     "literal",     "annotation", "binding",  "parameter", "function", "member",     "call",
     "construct",   "operator",   "record",   "table",     "class",    "field",      "return",
     "transparent", "cast",       "await",    "array",     "index",    "identifier", "self",
-    "scope",       "declares",   "sequence", "branch",    "switch",   "declarator"};
+    "scope",       "declares",   "sequence", "branch",    "switch",   "declarator", "pattern",
+    "unwrap"};
 
-inline constexpr std::array<std::string_view, 8> type_form_names{
-    "wrapper", "primitive", "named", "generic", "array", "union", "literal", "optional"};
+inline constexpr std::array<std::string_view, 9> type_form_names{
+    "wrapper", "primitive", "named", "generic", "array", "union", "literal", "optional", "none"};
 
 inline constexpr std::array<std::string_view, 12> type_style_names{
     "typescript", "lua",    "python", "ruby", "go",    "java",
@@ -187,6 +188,24 @@ struct TypeMutatingRule {
     std::vector<std::string> methods;
 };
 
+/// Library types that hand on a type argument (Rust's `Option` and `unwrap()`).
+struct TypeWrapperRule {
+    /// What makes another of these types, of the same argument.
+    struct Makes {
+        std::string type;
+        std::vector<std::string> by;
+    };
+
+    std::vector<std::string> types;
+    std::uint32_t argument = 1; // 1-based
+    std::vector<std::string> gives;
+    std::vector<std::string> keeps;
+    std::vector<Makes> makes;
+    std::vector<std::string> passes;
+    std::vector<std::string> wraps;
+    bool through = false;
+};
+
 struct TypeRuleTables {
     std::string style;
     std::vector<TypeNodeRule> nodes;
@@ -225,6 +244,9 @@ struct TypeRuleTables {
     bool properties_apart = false;
     bool doc_types = false;
     std::vector<TypeMutatingRule> mutating;
+    /// How a type is spelled in its own body (`Self`).
+    std::string self_type;
+    std::vector<TypeWrapperRule> wrappers;
 };
 
 struct Rules {

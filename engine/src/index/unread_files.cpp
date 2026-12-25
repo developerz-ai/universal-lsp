@@ -49,6 +49,7 @@ std::vector<UnreadKind> unread_kinds(const workspace::FileTable& files,
         ++counts[std::string(dot == std::string_view::npos || dot == 0 ? name : name.substr(dot))];
     }
     std::vector<UnreadKind> out;
+    out.reserve(counts.size());
     for (const auto& [name, count] : counts) {
         out.push_back({name, count});
     }

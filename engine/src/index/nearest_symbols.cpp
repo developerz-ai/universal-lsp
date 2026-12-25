@@ -67,6 +67,7 @@ public:
 
     std::vector<Row> first(std::size_t limit) const {
         std::vector<Rank> all;
+        all.reserve(best_.size());
         for (const auto& [name, rank] : best_) {
             all.push_back(rank);
         }

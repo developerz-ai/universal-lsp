@@ -30,6 +30,14 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./smoke.ts')).smokeMain(args),
   },
   {
+    usage: 'bin/qa big [project...] [--against <binary>]',
+    about:
+      "twelve large public projects: cold index, an agent's questions, places held to the code",
+    valued: ['--against'],
+    args: MANY,
+    run: async (args) => (await import('./big.ts')).bigMain(args),
+  },
+  {
     usage: 'bin/qa mcp [repo]',
     about: 'scripted MCP stdio session: shapes, bad args, cancellation, EOF exit',
     args: [0, 1],

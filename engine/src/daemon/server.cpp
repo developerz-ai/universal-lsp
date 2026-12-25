@@ -104,7 +104,7 @@ private:
             }
             await_signal(); // first: another one is what cuts the drain short
             info("signal " + std::to_string(signal) + ": draining");
-            drain(true);
+            drain(Parting::goes_on); // a restart, or an upgrade: agents work through it
         });
     }
 
@@ -149,19 +149,30 @@ private:
                                    });
             return;
         }
-        if (hello.value().version != version_string()) {
+        if (hello.value().version != version_string() && !hello.value().resumes) {
             auto stream = std::move(pending->stream); // finish() only closes pending streams
-            drain(false); // withdraw and release first, so the client can spawn its own
+            drain(Parting::stays); // withdraw and release first, so the client can spawn its own
             reply(stream, false);
             info("client of version " + hello.value().version + " connected: handed off");
+            if (config_.inherited_socket) {
+                // The manager starts a successor when this process is gone, not beside it, and
+                // kills it when its sessions take too long to end.
+                sessions_.leave_mcp_to_the_next();
+            }
             return;
         }
         if (draining_ || pending->buffer.size() != 0) {
             return; // draining, or bytes before our reply: closing tells the client
         }
         reply(pending->stream, true);
+        if (hello.value().resumes) {
+            info("a session of version " + hello.value().version + " goes on here");
+        }
         sessions_.open(std::move(pending->stream), hello.value().kind,
-                       session::FrontEndContext{&registry(), &process_, hello.value().cwd});
+                       session::FrontEndContext{.registry = &registry(),
+                                                .process = &process_,
+                                                .cwd = hello.value().cwd,
+                                                .resumed = hello.value().resumes});
         sweeper_.sweep_if_due();
         review();
     }
@@ -170,7 +181,7 @@ private:
         constexpr auto response_timeout = std::chrono::seconds(5);
         if (command == "stop") {
             write_all(pending->stream.native_handle(), "draining\n");
-            drain(true);
+            drain(Parting::ends);
             return;
         }
         detail::send_control_response(
@@ -207,9 +218,10 @@ private:
         review();
     }
 
-    /// Stops listening; with `close_sessions` ends every session too, and the second time
-    /// it is asked for that, the wait it is in.
-    void drain(bool close_sessions) {
+    /// Stops listening; unless the sessions stay, closes every one too, and the second time
+    /// it is asked for that, ends the wait it is in.
+    void drain(Parting sessions) {
+        const bool close_sessions = sessions != Parting::stays;
         if (!draining_) {
             draining_ = true;
             listener_.close();
@@ -223,7 +235,7 @@ private:
         if (close_sessions) {
             closing_ = true;
             await_drain();
-            sessions_.close_all();
+            sessions_.close_all(sessions);
         }
         if (sessions_.empty()) {
             unload();
@@ -356,7 +368,7 @@ private:
         idle_timer_.async_wait([this](const std::error_code& error) {
             if (!error && at_rest_) { // a session may have arrived after it fired
                 info("idle for " + std::to_string(config_.idle_exit.count()) + " ms: exiting");
-                drain(true);
+                drain(Parting::ends);
             }
         });
     }

@@ -19,9 +19,12 @@ struct Sessions::Connection {
     Connection(asio::io_context& io, ClientKind client, std::string key)
         : kind(client), queue(std::move(key)), alive(asio::make_work_guard(io)) {}
 
-    /// As runner mode exits (runner.cpp).
+    /// As runner mode exits (runner.cpp); "" when the session does not.
     std::string ending() const {
-        return encode_ending(stream->protocol_failed() ? 1 : dispatcher->lifecycle().exit_code());
+        if (stream->protocol_failed()) {
+            return encode_ending(1);
+        }
+        return goes_on ? std::string() : encode_ending(dispatcher->lifecycle().exit_code());
     }
 
     std::unique_ptr<transport::StreamConnection> stream;
@@ -36,6 +39,7 @@ struct Sessions::Connection {
     asio::executor_work_guard<asio::io_context::executor_type> alive;
     bool waiting = false; // for its dispatcher to be idle, and from then on once closed
     bool closed = false;  // its stream did
+    bool goes_on = false; // at the next daemon
 };
 
 Sessions::Sessions(asio::io_context& io, core::Logger& log, std::function<void()> gone)
@@ -67,9 +71,21 @@ void Sessions::open(transport::NativeStream stream, ClientKind client,
                        [this, id] { asio::post(io_, [this, id] { on_closed(id); }); });
 }
 
-void Sessions::close_all() {
+void Sessions::close_all(Parting parting) {
+    if (parting == Parting::goes_on) {
+        leave_mcp_to_the_next();
+    }
     for (const auto& [id, conn] : connections_) {
         close_when_idle(id);
+    }
+}
+
+void Sessions::leave_mcp_to_the_next() {
+    for (const auto& [id, conn] : connections_) {
+        if (conn->kind == ClientKind::mcp) {
+            conn->goes_on = true;
+            close_when_idle(id);
+        }
     }
 }
 

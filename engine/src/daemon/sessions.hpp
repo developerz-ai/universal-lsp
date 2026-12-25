@@ -3,7 +3,8 @@
 // them. A session ends in steps:
 //
 //   over    its client left or said so, or the daemon drains: what is in flight is
-//           answered, then the exit code said (`encode_ending`) and the stream closed
+//           answered, then the exit code said (`encode_ending`) and the stream closed. One
+//           that goes on at the next daemon is told no exit code (relay.hpp)
 //   closed  whatever still runs for it is told to stop
 //   idle    nothing does: its front-end goes, on a worker. It waits for the thread that
 //           publishes diagnostics, which may be in the middle of a large file, or of a
@@ -31,6 +32,13 @@
 
 namespace ulsp::daemon {
 
+/// What becomes of the sessions of a daemon that listens no more.
+enum class Parting : std::uint8_t {
+    stays,   // each is served here until it is over
+    goes_on, // an MCP session at the next daemon, where its shim takes it; an editor's ends
+    ends,    // somebody said `ulsp daemon stop`
+};
+
 class Sessions {
 public:
     /// `gone` is called after each session that went.
@@ -45,8 +53,11 @@ public:
     void open(transport::NativeStream stream, ClientKind client,
               const session::FrontEndContext& context);
 
-    /// Every session is over.
-    void close_all();
+    /// Every session is over, here (`goes_on`) or altogether (`ends`).
+    void close_all(Parting parting);
+
+    /// The MCP sessions go on at the next daemon; an editor's stays.
+    void leave_mcp_to_the_next();
 
     /// Closes every session now: what is in flight is cancelled, and a client that does
     /// not read misses what was still to be written to it, its exit code too.

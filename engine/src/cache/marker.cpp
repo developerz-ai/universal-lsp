@@ -3,6 +3,7 @@
 #include "cache/marker_files.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/owned_file.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/rpc/json.hpp"
 
 #include <random>
@@ -39,6 +40,15 @@ void detail::marker_io_error(std::string_view action, const fs::path& path, std:
                         "use a writable real .ulsp directory, or run with --no-marker");
 }
 
+std::string marker_refused(const fs::path& root) {
+    const fs::path own = marker_path(root).parent_path();
+    std::error_code ec;
+    const bool there = fs::is_directory(fs::symlink_status(own, ec));
+    const fs::path& at = there ? own : root;
+    const auto refused = core::writing_refused(at);
+    return refused ? "'" + at.string() + "' cannot be written to (" + refused.message() + ")" : "";
+}
+
 void write_marker(const fs::path& root, const Marker& marker) {
     rpc::MutDoc doc;
     const auto obj = doc.object();
@@ -56,7 +66,9 @@ MarkerRead read_marker(const fs::path& root) {
     // The repository's to write, too: nothing that is no plain file is opened to read.
     const auto text = core::read_regular_file(path, max_marker, core::Part::head);
     if (!text) {
-        return {std::nullopt, "no index marker at " + path.string() + " (run `ulsp init`)"};
+        const auto refused = marker_refused(root);
+        return {std::nullopt, "no index marker at " + path.string() +
+                                  (refused.empty() ? " (run `ulsp init`)" : ": " + refused)};
     }
     try {
         const auto doc = rpc::JsonDoc::parse(*text);

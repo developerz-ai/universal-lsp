@@ -28,6 +28,10 @@ struct Marker {
 
 std::filesystem::path marker_path(const std::filesystem::path& root);
 
+/// Why no marker can be written for `root`: the checkout is read-only, mounted or unpacked so.
+/// "" when one can. An index needs none.
+std::string marker_refused(const std::filesystem::path& root);
+
 /// Writes `.ulsp/.gitignore` and then `.ulsp/index.json`, each atomically.
 void write_marker(const std::filesystem::path& root, const Marker& marker);
 

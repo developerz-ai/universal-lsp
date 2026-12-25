@@ -201,6 +201,7 @@ Row cache_row(const Session& s) {
                 cache::ensure_private_dir(dir);
             }
         }
+        cache::require_writable(s.cache_dir());
     } catch (const core::Error& e) {
         return {"cache", Status::fail, e.problem(), e.fix()};
     }

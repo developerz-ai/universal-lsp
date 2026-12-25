@@ -32,6 +32,8 @@ OwnedHandle connect_or_spawn(const DaemonPaths& paths) {
     if (auto stream = connect_local(paths.socket)) {
         return std::move(*stream); // another shim spawned it while we waited for the lock
     }
+    const fs::path cache = cache::cache_base(cache::cache_env_from_environment());
+    cache::require_writable(cache); // the daemon would fail on it where nobody sees
     spawn_detached(self_executable(), run_daemon_errand);
     const auto until = std::chrono::steady_clock::now() + spawn_wait;
     while (std::chrono::steady_clock::now() < until) {
@@ -43,7 +45,8 @@ OwnedHandle connect_or_spawn(const DaemonPaths& paths) {
     throw core::IoError("daemon shim",
                         "the daemon did not listen at " + paths.socket.string() + " within " +
                             std::to_string(spawn_wait.count()) + "s",
-                        "see the daemon log in the cache directory; or run with --no-daemon");
+                        "its log says why: " + (cache / "daemon.log").string() +
+                            "; or run with --no-daemon");
 }
 
 /// A connected, handshaken daemon stream of the current version.

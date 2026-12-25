@@ -150,6 +150,7 @@ indexer::IndexOptions Session::options(bool load_cache) {
 }
 
 indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
+    cache::require_writable(cache_dir_); // before every file is read for nothing
     auto o = options(!rebuild);
     if (env_.err_is_terminal && !json()) {
         progress_ = std::make_unique<ProgressLine>(env_.err, env_.clock);

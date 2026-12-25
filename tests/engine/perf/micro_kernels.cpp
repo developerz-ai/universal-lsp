@@ -319,11 +319,14 @@ const analysis::OfficialLanguage& load_plugin(const analysis::OfficialRow& row) 
 class LoadKernel final : public Kernel {
 public:
     explicit LoadKernel(const analysis::OfficialRow& row) : row_(&row) {
-        (void)analysis::find_grammar(row.id); // the table of all grammars, made once a process
+        (void)load(); // what a process makes once, for all languages: the table of the grammars
     }
 
-    std::uint64_t run() override {
-        loaded_plugin.reset(); // each run is a process's first
+    std::uint64_t run() override { return load(); }
+
+private:
+    std::uint64_t load() const {
+        loaded_plugin.reset(); // nothing is left of a load before
         const analysis::parse::Language language(*row_, &load_plugin);
         const auto queries = language.queries();
         std::uint64_t sum = language.extractor_version() +
@@ -335,7 +338,6 @@ public:
         return sum;
     }
 
-private:
     const analysis::OfficialRow* row_;
 };
 

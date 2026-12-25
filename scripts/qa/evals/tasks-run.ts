@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { has, run as sh } from '../../lib/cmd.ts';
-import { ok, step, warn } from '../../lib/log.ts';
+import { ok, step } from '../../lib/log.ts';
 import { scratchDir } from '../../lib/scratch.ts';
 import { resolveTarget } from '../corpus.ts';
 import { loadManifest } from '../corpus-manifest.ts';
@@ -23,7 +23,7 @@ import { timed } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { markdownTable, ms } from '../lib/table.ts';
 import { ulsp } from '../lib/ulsp.ts';
-import { copyFiles, snapshotIdentity, snapshotTree } from '../lib/workspace.ts';
+import { changedFiles, copyFiles, fileDigests, snapshotTree } from '../lib/workspace.ts';
 import { type ArmSetup, armProblem, armSetup, sessionArgv, sessionEnv } from './session.ts';
 import { type Arm, parseTranscript } from './suite.ts';
 import {
@@ -98,6 +98,29 @@ export async function pool<T>(items: T[], jobs: number, fn: (item: T) => Promise
     }
   };
   await Promise.all(Array.from({ length: Math.min(jobs, items.length) }, worker));
+}
+
+/** The tree an arm works in, and what was in it before the first run. */
+interface Copy {
+  root: string;
+  cfg: string;
+  setup: ArmSetup;
+  digests: Map<string, string>;
+}
+
+/** Throws when an agent changed the copy it shares: neither this answer nor the next is of the set's tree. */
+export async function requireUntouched(
+  key: string,
+  copy: Pick<Copy, 'root' | 'digests'>,
+  files: string[],
+): Promise<void> {
+  const changed = changedFiles(copy.digests, await fileDigests(copy.root, files));
+  if (changed.length === 0) return;
+  const more = changed.length > 3 ? ` and ${changed.length - 3} more` : '';
+  throw new QaError(
+    `${key}: ${changed.slice(0, 3).join(', ')}${more} changed in the copy its runs share: not stored; ` +
+      'the same command makes a new copy, and goes on after the runs that are',
+  );
 }
 
 /** Means over the runs of a line. */
@@ -238,10 +261,9 @@ export async function tasksMain(args: string[]): Promise<number> {
     const base = realpathSync(scratch.dir);
     const target = await resolveTarget(set.repo.split('@')[0] as string);
     const source = await snapshotTree(target.root, join(base, 'source'), target.subdir);
-    const identity = await snapshotIdentity(source.root, source.files);
     const cacheHome = join(base, 'cache');
     // One copy for the arms that index it, one for the baseline.
-    const copies = new Map<Arm, { root: string; cfg: string; setup: ArmSetup }>();
+    const copies = new Map<Arm, Copy>();
     for (const [dir, arm] of [
       ['a', 'grep-baseline'],
       ['b', 'ulsp'],
@@ -251,15 +273,17 @@ export async function tasksMain(args: string[]): Promise<number> {
       const setup = armSetup(arm, bin, cacheHome);
       const cfg = join(base, `mcp-${dir}.json`);
       writeFileSync(cfg, JSON.stringify(setup.config));
-      copies.set(arm, { root, cfg, setup });
-      if (arm !== 'ulsp') continue;
-      const ctx = { bin, root, cacheHome, scratch: base, timeoutMs: INIT_TIMEOUT_MS };
-      const init = await ulsp(ctx, 'init');
-      if (init.problem) throw new QaError(`ulsp init of ${set.name}: ${init.problem}`);
+      if (arm === 'ulsp') {
+        const ctx = { bin, root, cacheHome, scratch: base, timeoutMs: INIT_TIMEOUT_MS };
+        const init = await ulsp(ctx, 'init');
+        if (init.problem) throw new QaError(`ulsp init of ${set.name}: ${init.problem}`);
+      }
+      copies.set(arm, { root, cfg, setup, digests: await fileDigests(root, source.files) });
     }
     await pool(jobs, JOBS, async (job) => {
       const tools = job.arm === 'ulsp-told' ? 'ulsp' : job.arm;
-      const { root, cfg, setup } = copies.get(tools) as NonNullable<ReturnType<typeof copies.get>>;
+      const copy = copies.get(tools) as Copy;
+      const { root, cfg, setup } = copy;
       const key = keyOf(set.name, job, job.task.id);
       const t = await timed(
         sessionArgv(setup, cfg, promptFor(job.task), {
@@ -270,6 +294,7 @@ export async function tasksMain(args: string[]): Promise<number> {
         { cwd: root, env: sessionEnv(process.env), scratch: base, timeoutMs: RUN_TIMEOUT_MS },
       );
       writeFileSync(join(transcripts, `${key}.jsonl`), t.stdout);
+      await requireUntouched(key, copy, source.files);
       const record = parseTranscript(t.stdout, t.ms, setup.mcpPrefix);
       const wrongArm = armProblem(tools, record);
       if (wrongArm) throw new QaError(`${key}: ${wrongArm}: ${t.stderr.trim().slice(0, 300)}`);
@@ -303,11 +328,6 @@ export async function tasksMain(args: string[]): Promise<number> {
       writeReport(path, report);
       step(`${key}: ${verdict.right ? 'right' : 'wrong'}, ${ms(record.wallMs)}`);
     });
-    for (const [arm, { root }] of copies)
-      if ((await snapshotIdentity(root, source.files)) !== identity)
-        warn(
-          `an agent changed files in the ${arm} copy of ${set.name}: its later runs saw another tree`,
-        );
   }
   printReport(report);
   ok(`runs in ${path}, transcripts in ${transcripts}`);

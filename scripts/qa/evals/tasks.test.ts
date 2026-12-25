@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { readdirSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { scratchDir } from '../../lib/scratch.ts';
 import { REPO_ROOT } from '../lib/paths.ts';
+import { fileDigests } from '../lib/workspace.ts';
 import { armProblem, armSetup, sessionArgv, sessionEnv } from './session.ts';
 import { parseTranscript } from './suite.ts';
 import {
@@ -16,7 +18,14 @@ import {
   type TaskSet,
   validateTaskSet,
 } from './tasks.ts';
-import { loadTaskSets, pool, setSha256, type TaskReport, tasksMain } from './tasks-run.ts';
+import {
+  loadTaskSets,
+  pool,
+  requireUntouched,
+  setSha256,
+  type TaskReport,
+  tasksMain,
+} from './tasks-run.ts';
 import { linesWithoutName, unlistedCallers, withFirstStatement } from './truth.ts';
 
 const callers: Task = {
@@ -220,6 +229,23 @@ it('runs a pool with no more jobs than it may, and stops at the first failure', 
   });
   await expect(failing).rejects.toThrow('no');
   expect(started).toEqual([1]);
+});
+
+it('takes no answer from a copy that an agent changed, and names the file', async () => {
+  using scratch = scratchDir('agent-eval-test-');
+  const root = scratch.dir;
+  await Bun.write(join(root, 'a.rb'), 'def f; end');
+  await Bun.write(join(root, 'build/b.rb'), 'f'); // no walk goes there: known by the list
+  const files = ['a.rb', 'build/b.rb'];
+  const copy = { root, digests: await fileDigests(root, files) };
+  await requireUntouched('k', copy, files);
+
+  await Bun.write(join(root, 'new.rb'), '');
+  await expect(requireUntouched('k', copy, files)).rejects.toThrow('k: new.rb changed');
+  rmSync(join(root, 'new.rb'));
+  await Bun.write(join(root, 'a.rb'), 'def g; end');
+  rmSync(join(root, 'build/b.rb'));
+  await expect(requireUntouched('k', copy, files)).rejects.toThrow('k: a.rb, build/b.rb changed');
 });
 
 it('calls no model in CI, for an unknown task, or without being told which', async () => {

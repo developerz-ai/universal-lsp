@@ -255,7 +255,7 @@ core::Result<std::string> install_project(const fs::path& root, const fs::path& 
     const FileEdit edit = entry_edit(root);
     const auto recovered = recover(edit.file, recoveries, dry_run);
     if (!recovered) {
-        return recovered;
+        return core::fail(recovered.error());
     }
     const auto found = read_entry(edit);
     if (!found) {
@@ -294,7 +294,7 @@ core::Result<std::string> uninstall_project(const fs::path& root, const fs::path
     const FileEdit edit = entry_edit(root);
     const auto recovered = recover(edit.file, recoveries, dry_run);
     if (!recovered) {
-        return recovered;
+        return core::fail(recovered.error());
     }
     const auto found = read_entry(edit);
     if (!found) {

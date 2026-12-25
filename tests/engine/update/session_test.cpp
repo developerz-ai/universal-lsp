@@ -1,6 +1,9 @@
 // Sessions that keep their ulsp up to date (ADR 0033), as processes: an installed ulsp of an
 // older version, an agent that connects to it, GitHub on loopback, and the ulsp just built as
 // the new release. What one update does inside is in auto_update_test.cpp.
+#if defined(__linux__)
+#include "../daemon/activation.hpp"
+#endif
 #include "../daemon/daemon_fixture.hpp"
 #include "engine/core/file_lock.hpp"
 #include "engine/update/replace.hpp"
@@ -9,6 +12,7 @@
 #include "fake_github.hpp"
 
 #include <algorithm>
+#include <future>
 #include <vector>
 
 namespace {
@@ -66,11 +70,21 @@ protected:
     }
 
     Session connect() const {
+        Session s = connecting();
+        s.client->initialize();
+        return s;
+    }
+
+    /// The same, before its first request.
+    Session connecting() const {
         Session s;
         s.process = start({"serve", "--mcp"});
         s.client = std::make_unique<test::McpClient>(*s.process);
-        s.client->initialize();
         return s;
+    }
+
+    bool updated() const {
+        return test::wait_until([&] { return state().last_update.has_value(); }, 60s);
     }
 
     static std::string output(test::Process& process) {
@@ -140,6 +154,69 @@ TEST_F(UpdatingSession, TheNextOneIsAnsweredByTheNewVersion) {
     })) << "the old daemon goes with its last session";
     EXPECT_EQ(github_.asked(), 1);
 }
+
+// Its daemon goes some time after the update, as at a restart, a crash or for want of memory.
+// The shim is the old binary still. In its place is the new one: that is what it starts, and
+// what takes the session.
+TEST_F(UpdatingSession, AnOpenSessionGoesOnAtTheNewVersion) {
+    github_.publish({version_string(), slurp(ULSP_BINARY)});
+    const auto session = connect();
+    const std::string before = session.client->tool("status");
+    EXPECT_EQ(field(before, "version"), old_version_);
+    ASSERT_TRUE(updated()) << state().last_result << "\n" << daemon_log();
+    const auto old_daemon = static_cast<ProcessId>(std::stoll(field(before, "pid")));
+    ASSERT_TRUE(terminate(old_daemon));
+    ASSERT_TRUE(test::wait_until([&] { return !alive(old_daemon); }));
+
+    const std::string after = session.client->tool("status");
+    EXPECT_EQ(field(after, "version"), version_string());
+    EXPECT_NE(session.client->tool("search", R"({"query":"alphaFn1"})").find("alpha_1.ts"),
+              std::string::npos);
+    const auto next = connect();
+    EXPECT_EQ(field(next.client->tool("status"), "pid"), field(after, "pid"))
+        << "one daemon for the old shim and the new";
+    session.process->close_input();
+    EXPECT_EQ(session.process->read_line(), std::nullopt) << "it heard of nothing";
+    EXPECT_EQ(session.process->wait(), 0);
+}
+
+#if defined(__linux__)
+// systemd starts the next daemon when the last is gone, not beside it, and kills one that takes
+// 30 s to go: the open sessions make way for the first client of the new version.
+TEST_F(UpdatingSession, UnderAServiceManagerItsDaemonMakesWay) {
+    github_.publish({version_string(), slurp(ULSP_BINARY)});
+    test::Manager manager(socket());
+    auto env = this->env();
+    env["PATH"] = "/usr/bin:/bin";
+    const auto first = connecting();
+    manager.start_on_connect(binary(), env);
+    first.client->initialize();
+    EXPECT_EQ(field(first.client->tool("status"), "version"), old_version_);
+    ASSERT_TRUE(updated()) << state().last_result << "\n" << daemon_log();
+
+    const auto next = connecting();
+    ASSERT_TRUE(manager.exits()) << "with a session still open";
+    const auto started = std::to_string(manager.start_on_connect(binary(), env));
+    next.client->initialize();
+    EXPECT_EQ(field(next.client->tool("status"), "pid"), started);
+    const std::string after = first.client->tool("status");
+    EXPECT_EQ(field(after, "pid"), started);
+    EXPECT_EQ(field(after, "version"), version_string());
+
+    // `systemctl --user restart ulsp.service`
+    ASSERT_EQ(::kill(manager.daemon(), SIGTERM), 0);
+    ASSERT_TRUE(manager.exits());
+    auto asks =
+        std::async(std::launch::async, [&] { return field(first.client->tool("status"), "pid"); });
+    const auto again = std::to_string(manager.start_on_connect(binary(), env));
+    EXPECT_EQ(asks.get(), again);
+    for (const Session* session : {&first, &next}) {
+        session->process->close_input();
+        EXPECT_EQ(session->process->read_line(), std::nullopt) << "it heard of nothing";
+        EXPECT_EQ(session->process->wait(), 0);
+    }
+}
+#endif
 
 TEST_F(UpdatingSession, IsAnsweredWhileGitHubIsNot) {
     test::Route silence;

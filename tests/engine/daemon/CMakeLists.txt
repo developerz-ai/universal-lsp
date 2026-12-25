@@ -6,6 +6,22 @@ ulsp_add_test(engine_daemon_local_stream_test
     ISOLATED "its tests set XDG_RUNTIME_DIR and the descriptor limit")
 target_include_directories(engine_daemon_local_stream_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
+# What the shim makes of what each side says.
+ulsp_add_test(engine_daemon_relay_test
+    SOURCES relay_test.cpp
+    LINK    ulsp::daemon vendor::asio)
+target_include_directories(engine_daemon_relay_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+# Its threads, over pipes and socket pairs, which Windows has none of.
+if(NOT WIN32)
+    ulsp_add_test(engine_daemon_pump_test
+        SOURCES pump_test.cpp
+        LINK    ulsp::daemon vendor::asio
+        LABELS  concurrency
+        ISOLATED "its tests ignore SIGPIPE and count on which descriptor is the next")
+    target_include_directories(engine_daemon_pump_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+endif()
+
 ulsp_add_test(engine_daemon_handler_failure_test
     SOURCES handler_failure_test.cpp
     LINK    ulsp::daemon vendor::asio)
@@ -114,7 +130,7 @@ ulsp_add_test(engine_daemon_damaged_cache_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
-foreach(suite daemon_process daemon_trouble runner_process)
+foreach(suite daemon_process daemon_trouble runner_process session_survival)
     ulsp_add_test(engine_${suite}_test
         SOURCES ${suite}_test.cpp
         LINK    ulsp::daemon vendor::asio

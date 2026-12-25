@@ -70,6 +70,14 @@ fs::path self_executable() {
                             "cannot read /proc/self/exe: " + ec.message(),
                             "mount /proc, or run with --no-daemon");
     }
+    // An update has put another file in its place: that is the ulsp to start by now.
+    constexpr std::string_view replaced = " (deleted)";
+    if (const std::string name = exe.string(); name.ends_with(replaced) && !fs::exists(exe, ec)) {
+        exe = name.substr(0, name.size() - replaced.size());
+        if (!fs::exists(exe, ec)) {
+            return "/proc/self/exe"; // none is there: what runs can still be started from here
+        }
+    }
     return exe;
 #elif defined(__APPLE__)
     std::uint32_t size = 0;

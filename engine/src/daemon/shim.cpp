@@ -1,11 +1,14 @@
 #include "daemon/shim.hpp"
 
+#include "daemon/pump.hpp"
+#include "daemon/relay.hpp"
 #include "daemon/socket.hpp"
 #include "daemon/spawn.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/core/file_lock.hpp"
 #include "engine/version.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <csignal>
@@ -21,45 +24,67 @@ using namespace std::chrono_literals;
 
 constexpr auto spawn_wait = 10s;
 constexpr auto connect_retry = 10ms;
+constexpr auto longest_retry = 1s;
 constexpr int max_attempts = 5;
+/// For the next daemon. Over the 30 s a service manager gives the last one to stop
+/// (packaging/systemd/ulsp.service), with the start of the next.
+constexpr auto resume_patience = 40s;
 
-/// The daemon's stream, spawning the daemon first when nothing listens.
-OwnedHandle connect_or_spawn(const DaemonPaths& paths) {
-    if (auto stream = connect_local(paths.socket)) {
-        return std::move(*stream);
-    }
-    const core::FileLock spawning = core::FileLock::lock(paths.spawn_lock);
-    if (auto stream = connect_local(paths.socket)) {
-        return std::move(*stream); // another shim spawned it while we waited for the lock
-    }
-    spawn_detached(self_executable(), run_daemon_errand);
-    const auto until = std::chrono::steady_clock::now() + spawn_wait;
-    while (std::chrono::steady_clock::now() < until) {
+using Time = std::chrono::steady_clock::time_point;
+
+Time now() {
+    return std::chrono::steady_clock::now();
+}
+
+/// The daemon's stream, spawning the daemon first when nothing listens. Nullopt when none
+/// listens by `until`, or `spawn_wait` after it was spawned.
+std::optional<OwnedHandle> connect_or_spawn(const DaemonPaths& paths, Time until) {
+    for (;;) {
         if (auto stream = connect_local(paths.socket)) {
-            return std::move(*stream);
+            return stream;
         }
-        std::this_thread::sleep_for(connect_retry); // the daemon is binding its stream
+        if (const auto spawning = core::FileLock::try_lock(paths.spawn_lock)) {
+            if (auto stream = connect_local(paths.socket)) {
+                return stream; // another shim spawned it since we looked
+            }
+            spawn_detached(self_executable(), run_daemon_errand);
+            until = std::min(until, now() + spawn_wait);
+            while (now() < until) {
+                if (auto stream = connect_local(paths.socket)) {
+                    return stream;
+                }
+                std::this_thread::sleep_for(connect_retry); // the daemon is binding its stream
+            }
+            return std::nullopt;
+        }
+        if (now() >= until) {
+            return std::nullopt;
+        }
+        std::this_thread::sleep_for(connect_retry); // another shim is at it
     }
-    throw core::IoError("daemon shim",
-                        "the daemon did not listen at " + paths.socket.string() + " within " +
-                            std::to_string(spawn_wait.count()) + "s",
-                        "see the daemon log in the cache directory; or run with --no-daemon");
 }
 
 /// A connected, handshaken daemon stream of the current version.
 OwnedHandle open_session(const DaemonPaths& paths, ClientKind kind, const fs::path& cwd) {
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
-        auto stream = connect_or_spawn(paths);
-        if (!write_all(stream.get(), encode(Hello{std::string(version_string()), kind, cwd}))) {
+        auto stream = connect_or_spawn(paths, Time::max());
+        if (!stream) {
+            throw core::IoError("daemon shim",
+                                "the daemon did not listen at " + paths.socket.string() +
+                                    " within " + std::to_string(spawn_wait.count()) + "s",
+                                "see the daemon log in the cache directory; or run with "
+                                "--no-daemon");
+        }
+        if (!write_all(stream->get(), encode(Hello{std::string(version_string()), kind, cwd}))) {
             continue; // it died between accept and hello: respawn
         }
-        const auto line = read_line(stream.get(), max_handshake_line);
+        const auto line = read_line(stream->get(), max_handshake_line);
         if (!line) {
             continue;
         }
         const Reply reply = parse_reply(*line).value();
         if (reply.ok) {
-            return stream;
+            return std::move(*stream);
         }
         // A daemon of another version stopped listening and drains; ours spawns next.
     }
@@ -79,16 +104,60 @@ int run_shim(rpc::Protocol protocol, const fs::path& cwd, const std::function<vo
 #endif
     const DaemonPaths paths = daemon_paths_from_environment();
     cache::ensure_private_dir(paths.dir);
-    const auto stream = open_session(
+    OwnedHandle stream = open_session(
         paths, protocol == rpc::Protocol::lsp ? ClientKind::lsp : ClientKind::mcp, cwd);
     opened();
-    const auto code = forward_stdio(stream.get());
+    Relay relay(protocol);
+    ClientEnds client;
+    const auto code = carry(relay, client, std::move(stream),
+                            [&] { return resume_session(paths, cwd, resume_patience); });
     if (!code) {
         throw core::IoError("daemon shim", "the daemon left in the middle of the session",
                             "restart the client: it starts another daemon; `ulsp report` "
                             "says why this one went");
     }
     return *code;
+}
+
+OwnedHandle resume_session(const DaemonPaths& paths, const fs::path& cwd,
+                           std::chrono::milliseconds patience) {
+    const Time until = now() + patience;
+    const std::string hello =
+        encode(Hello{std::string(version_string()), ClientKind::mcp, cwd, true});
+    std::chrono::milliseconds pause = connect_retry;
+    for (;;) {
+        auto stream = connect_or_spawn(paths, until);
+        const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - now());
+        if (left.count() <= 0) {
+            break;
+        }
+        if (stream) {
+            limit_waits(stream->get(), left); // a service manager listens before its daemon runs
+            const auto line = write_all(stream->get(), hello)
+                                  ? read_line(stream->get(), max_handshake_line)
+                                  : std::nullopt;
+            if (line) {
+                const Reply reply = parse_reply(*line).value();
+                if (!reply.ok) {
+                    throw core::IoError("daemon shim",
+                                        "the daemon (" + reply.version +
+                                            ") takes no session of ulsp " + version_string(),
+                                        "restart the client: it begins a new session");
+                }
+                limit_waits(stream->get(), std::nullopt);
+                return std::move(*stream);
+            }
+        }
+        // It died, or is about to leave, or is of a version (1.2 and before) that hangs up on
+        // `resume`: another may come.
+        std::this_thread::sleep_for(pause);
+        pause = std::min<std::chrono::milliseconds>(2 * pause, longest_retry);
+    }
+    throw core::IoError("daemon shim",
+                        "the daemon is gone, and no other took the session within " +
+                            std::to_string(patience.count()) + " ms",
+                        "restart the client: it begins a new session; `ulsp report` says why "
+                        "the daemon went");
 }
 
 std::optional<ControlReply> ask_control(std::string_view command,

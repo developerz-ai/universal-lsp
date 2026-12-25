@@ -479,6 +479,8 @@ add_library(ulsp_daemon
     src/daemon/entry.cpp
     src/daemon/footprint.cpp
     src/daemon/protocol.cpp
+    src/daemon/pump.cpp
+    src/daemon/relay.cpp
     src/daemon/server.cpp
     src/daemon/service.cpp
     src/daemon/sessions.cpp

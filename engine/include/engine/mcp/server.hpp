@@ -40,6 +40,9 @@ struct ToolResult {
 std::string error_text(const core::Error& error,
                        std::optional<std::chrono::seconds> retry = std::nullopt);
 
+/// The `result` of a `tools/call` that came to `outcome`.
+rpc::MutVal result_of(rpc::MutDoc& doc, const ToolResult& outcome);
+
 /// Runs on an interactive worker, `args` already checked against the tool's
 /// declaration. `context.stop()` fires on cancellation; `context.progress()` reports to
 /// a client that asked for it.

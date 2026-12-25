@@ -39,6 +39,18 @@ std::string error_text(const core::Error& error, std::optional<std::chrono::seco
     return out;
 }
 
+rpc::MutVal result_of(rpc::MutDoc& doc, const ToolResult& outcome) {
+    rpc::MutVal text = doc.object();
+    doc.set(text, "type", doc.string("text"));
+    doc.set(text, "text", doc.string(outcome.text));
+    rpc::MutVal content = doc.array();
+    doc.push(content, text);
+    rpc::MutVal result = doc.object();
+    doc.set(result, "content", content);
+    doc.set(result, "isError", doc.boolean(outcome.is_error));
+    return result;
+}
+
 std::string_view instructions() noexcept {
     return "ulsp is a code-intelligence engine for this workspace. It parses the code itself "
            "(no external language servers) and answers with repo-relative path:line references "
@@ -172,16 +184,7 @@ rpc::MutVal McpServer::call_tool(rpc::RequestContext& context) const {
     } catch (const core::Error& e) {
         outcome = ToolResult{error_text(e), true};
     }
-    rpc::MutDoc& out = context.out();
-    rpc::MutVal text = out.object();
-    out.set(text, "type", out.string("text"));
-    out.set(text, "text", out.string(outcome.text));
-    rpc::MutVal content = out.array();
-    out.push(content, text);
-    rpc::MutVal result = out.object();
-    out.set(result, "content", content);
-    out.set(result, "isError", out.boolean(outcome.is_error));
-    return result;
+    return result_of(context.out(), outcome);
 }
 
 } // namespace ulsp::mcp

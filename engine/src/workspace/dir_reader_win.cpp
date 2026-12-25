@@ -13,6 +13,8 @@
 #endif
 #include <windows.h>
 
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -38,14 +40,32 @@ std::int64_t unix_ns(FILETIME t) {
 } // namespace
 
 core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path) {
-    WIN32_FILE_ATTRIBUTE_DATA data{};
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
+    const std::wstring query = path.wstring();
+    // GetFileAttributesExW resolves a stale spelling on NTFS too. FindFirstFileExW
+    // gives back the leaf as it is spelled on disk; a case-only rename leaves the
+    // old name answering to an open or a stat until the volume is case-sensitive.
+    // Wildcards must be refused: they would match a different file altogether.
+    if (query.find_first_of(L"*?") != std::wstring::npos) {
+        return std::optional<PathInfo>();
+    }
+    WIN32_FIND_DATAW data{};
+    const core::WinHandle find = core::own_handle(
+        ::FindFirstFileExW(query.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
+                           FIND_FIRST_EX_LARGE_FETCH));
+    if (!find) {
         const DWORD err = GetLastError();
         if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
             return std::optional<PathInfo>();
         }
         return core::fail(io_error("cannot stat", path.string(), err));
     }
+    // Compare the leaf only: a parent spelled with the wrong case resolves the
+    // same way as any other path component on NTFS and is not a stale index key.
+    const std::wstring wanted = path.filename().wstring();
+    if (wanted != std::wstring_view(data.cFileName)) {
+        return std::optional<PathInfo>();
+    }
+
     PathInfo info;
     if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
         info.kind = EntryKind::symlink;

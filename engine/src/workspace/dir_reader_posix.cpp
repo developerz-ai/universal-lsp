@@ -9,6 +9,8 @@
 
 #include <cerrno>
 #include <cstring>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace ulsp::workspace::detail {
@@ -40,6 +42,83 @@ EntryKind kind_of_mode(mode_t mode) {
     return S_ISLNK(mode) ? EntryKind::symlink : EntryKind::other;
 }
 
+#if defined(__APPLE__)
+// A volume may be case-insensitive without folding the bytes of a name to ASCII
+// lowercase (HFS+ and APFS normalize Unicode differently). Match a stale spelling
+// against the directory entry exactly as far as the name's own bytes go, then
+// require that `wanted` and `listed` differ only in ASCII letter case.
+bool same_leaf_ignoring_ascii_case(std::string_view wanted, std::string_view listed) {
+    if (wanted.size() != listed.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < wanted.size(); ++i) {
+        const unsigned char a = static_cast<unsigned char>(wanted[i]);
+        const unsigned char b = static_cast<unsigned char>(listed[i]);
+        const unsigned char folded_a =
+            (a >= 'A' && a <= 'Z') ? static_cast<unsigned char>(a - 'A' + 'a') : a;
+        const unsigned char folded_b =
+            (b >= 'A' && b <= 'Z') ? static_cast<unsigned char>(b - 'A' + 'a') : b;
+        if (folded_a != folded_b) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// `fstatat` resolves the requested spelling even on a case-insensitive volume.
+// Readdir the parent so a stale leaf is reported as absent; intermediate
+// components are directory names that were already resolved on the way here.
+// If the parent cannot be opened or listed, fstatat's answer stands.
+// Only macOS needs this: Linux filesystems are case-sensitive, and scanning the
+// parent on every stat turns a fixed-cost query into one that grows per file.
+bool leaf_spelling_differs(int directory, const char* path) {
+    const std::string_view whole(path);
+    const std::size_t slash = whole.rfind('/');
+    const std::string_view leaf = whole.substr(slash == std::string_view::npos ? 0 : slash + 1);
+    if (leaf.empty() || leaf == "." || leaf == "..") {
+        return false;
+    }
+
+    core::UniqueFd parent;
+    if (slash == std::string_view::npos) {
+        parent = core::UniqueFd(::dup(directory));
+    } else {
+        const std::string dir(whole.substr(0, slash));
+        // stat_path also gets absolute paths (a workspace root joined to a
+        // relative one). open_beneath resolves names below a directory and
+        // cannot open an absolute one, so open that parent by its own name.
+        parent = dir.front() == '/'
+                     ? core::UniqueFd(::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC))
+                     : core::open_beneath(directory, dir, O_RDONLY | O_DIRECTORY);
+    }
+    if (!parent.valid()) {
+        return false; // fstatat reported the path; its parent may since have gone
+    }
+    DIR* stream = ::fdopendir(parent.get());
+    if (stream == nullptr) {
+        return false;
+    }
+    static_cast<void>(parent.release()); // the DIR owns it now
+    const DirHandle dir(stream);
+
+    bool mismatch = false;
+    for (;;) {
+        errno = 0;
+        const dirent* ent = ::readdir(dir.get());
+        if (ent == nullptr) {
+            return mismatch;
+        }
+        const std::string_view listed(ent->d_name);
+        if (leaf == listed) {
+            return false; // both spellings exist on a case-sensitive volume
+        }
+        if (same_leaf_ignoring_ascii_case(leaf, listed)) {
+            mismatch = true;
+        }
+    }
+}
+#endif // __APPLE__
+
 core::Result<std::optional<PathInfo>> stat_at(int directory, const char* path) {
     struct stat st {};
 
@@ -49,6 +128,11 @@ core::Result<std::optional<PathInfo>> stat_at(int directory, const char* path) {
         }
         return core::fail(io_error("cannot stat", path, errno));
     }
+#if defined(__APPLE__)
+    if (leaf_spelling_differs(directory, path)) {
+        return std::optional<PathInfo>();
+    }
+#endif
     return std::optional<PathInfo>(PathInfo{
         kind_of_mode(st.st_mode), FileStat{static_cast<std::uint64_t>(st.st_size), mtime_ns(st),
                                            static_cast<std::uint64_t>(st.st_ino)}});

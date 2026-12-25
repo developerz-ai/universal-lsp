@@ -28,6 +28,8 @@ struct PathInfo {
 };
 
 /// `lstat` of one path (symlinks not followed); nullopt when it does not exist.
+/// On a case-insensitive volume a stale spelling is an absent path: a leaf whose
+/// case differs from the name on disk also returns nullopt (a.c -> A.c).
 core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path);
 
 /// The open workspace root every listing is relative to.
@@ -41,6 +43,7 @@ struct RootHandle {
 };
 
 /// `stat_path` of the workspace-relative `rel`: what a walk that comes by there gets of it.
+/// It applies the same case check as `stat_path` to the final leaf of `rel`.
 core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel);
 
 class DirReader {

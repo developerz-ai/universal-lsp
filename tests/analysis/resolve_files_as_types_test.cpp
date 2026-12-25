@@ -42,7 +42,9 @@ TEST(FilesAsTypes, ACrateHasNoFields) {
         EXPECT_NE(found.find("app/src/lib.rs:sure -calls[resolved]-> tt/src/lib.rs:go"),
                   std::string::npos)
             << uses << found;
-        EXPECT_EQ(found.find("app/src/lib.rs:f -"), std::string::npos) << uses << found;
+        // `tt` alone may mean the crate, and nothing in it is meant by what follows.
+        EXPECT_EQ(found.find("-> tt/src/lib.rs:"), found.rfind("-> tt/src/lib.rs:"))
+            << uses << found;
     }
 }
 

@@ -151,9 +151,9 @@ TEST_F(CliLeftOut, WhatIsAnsweredFromAnIndexThatLacksFilesSaysSoInItsSummary) {
     for (const auto& question : questions) {
         EXPECT_EQ(summary(question).find("changed on disk"), std::string::npos);
     }
-    for (int i = 0; i < 300; ++i) { // more than a question reads itself
-        spit(repo() / ("src/more" + std::to_string(i) + ".ts"),
-             "import { helper } from \"./a\";\nhelper();\n");
+    // More than a question takes in at once; no word of it leads to one of them.
+    for (int i = 0; i < 300; ++i) {
+        spit(repo() / ("src/more" + std::to_string(i) + ".ts"), "export function other() {}\n");
     }
     for (const auto& question : questions) {
         EXPECT_NE(summary(question).find(note), std::string::npos)

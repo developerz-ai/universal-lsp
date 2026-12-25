@@ -143,7 +143,7 @@ TEST(ChangeSteps, OfAFileOfManyImportsAndManyNames) {
             return Change{{{"crowd.ts", crowd("run")}, {"hub.ts", hub}},
                           {{"hub.ts", hub + "export function run() {}\n"}}};
         },
-        120);
+        100); // 960 names are where the hash tables have just doubled, which is no growth
 }
 
 // A Python file that writes `x.held` is no writer of a JavaScript member.

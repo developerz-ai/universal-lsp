@@ -181,23 +181,36 @@ TEST_F(NameUses, ACandidatesPlaceIsNotToldTwice) {
 TEST_F(NameUses, AListTheLimitEndedIsNotEmptyForWantOfTheGuessInIt) {
     load({{"tool.py", "class Tool:\n    def spare(self):\n        return 1\n"},
           {"other.py", "class Other:\n    def spare(self):\n        return 1\n"},
-          {"late.py", "def late(plugin):\n    return plugin.spare()\n"},
-          {"zone.py", ""}});
-    spit(repo() / "zone.py", "HOOK = load().spare\n"); // the index has not seen it
-    const std::vector<std::uint32_t> nodes{node("tool.py:Tool.spare")};
-    const auto told = [&](std::size_t limit) {
-        auto found =
-            indexer::open_uses(*snap_, nodes, true, {.root = repo(), .limit = limit}, unbounded);
-        EXPECT_EQ(found.size(), 1U);
-        return found.at(0).uses;
-    };
-    EXPECT_EQ(told(20).unexplained.size(), 1U);
-    const auto cut = told(1);
-    ASSERT_TRUE(cut.unexplained.empty() && cut.more && cut.complete);
+          {"late.py", "def late(plugin):\n    return plugin.spare()\n"}});
+    const auto tool = node("tool.py:Tool.spare");
+    const auto sites = indexer::reference_sites(*snap_, tool);
+    ASSERT_EQ(sites.size(), 1U);
+    indexer::NameUses cut;
+    cut.unexplained.push_back({sites[0].file, sites[0].begin, sites[0].end, 1, "guess"});
+    cut.more = true;
+    indexer::drop_guessed(*snap_, tool, cut);
+    ASSERT_TRUE(cut.unexplained.empty() && cut.complete);
     EXPECT_FALSE(cut.unnamed());
     EXPECT_FALSE(cut.none());
     EXPECT_EQ(render::unexplained(*snap_, cut),
               "unknown, the search for the name ended at its limit, with files left");
+}
+
+// A guess takes none of the limit: the place that nothing explains is told, however few are asked.
+TEST_F(NameUses, AGuessLeavesTheLimitToWhatNothingExplains) {
+    load({{"tool.py", "class Tool:\n    def spare(self):\n        return 1\n"},
+          {"other.py", "class Other:\n    def spare(self):\n        return 1\n"},
+          {"late.py", "def late(plugin):\n    return plugin.spare()\n"},
+          {"zone.py", ""}});
+    spit(repo() / "zone.py", "HOOK = load().spare\n"); // the index has not seen it
+    const std::vector<std::uint32_t> nodes{node("tool.py:Tool.spare")};
+    const auto found =
+        indexer::open_uses(*snap_, nodes, true, {.root = repo(), .limit = 1}, unbounded);
+    ASSERT_EQ(found.size(), 1U);
+    EXPECT_EQ(found[0].guesses.size(), 1U);
+    ASSERT_EQ(found[0].uses.unexplained.size(), 1U);
+    EXPECT_EQ(at(found[0].uses.unexplained[0].file, found[0].uses.unexplained[0].line),
+              "zone.py:1");
 }
 
 // Counter-example: a guessed read is no caller. Where something else is proven no answer lists

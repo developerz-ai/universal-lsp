@@ -28,7 +28,10 @@ TEST_F(EngineMcpElixirModules, WhoAnswersForACallback) {
         const auto rename = call("rename", R"({"handle":")" + std::string(asked) +
                                                R"(","new_name":"other","apply":true})");
         EXPECT_TRUE(rename.text.starts_with("status: applied\n")) << rename.text;
-        call("settle", "{}"); // the next is of the same files
+        for (const std::string path : {"port.ex", "fake.ex"}) { // the next is of the same files
+            events_->add(repo(), path);
+        }
+        ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
     }
     // A callback and who answers for it are renamed as one.
     EXPECT_EQ(slurp(repo() / "port.ex"),

@@ -300,7 +300,9 @@ TEST_F(EngineMcpImpactCut, AListTheDeadlineCutHasNoNextPage) {
         EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
         EXPECT_TRUE(has(r, " more (the deadline cut the search: ask again, without a cursor)\n"))
             << r.text;
-        const auto next = r.next();
+        auto next = r.next();
+        // Where the disk was not looked at since the start, that comes first.
+        std::erase_if(next, [](const auto& call) { return call.tool == "settle"; });
         ASSERT_EQ(next.size(), 1U) << r.text;
         EXPECT_EQ(next.front().tool, "impact");
         EXPECT_EQ(next.front().arguments.find("cursor"), std::string::npos) << r.text;

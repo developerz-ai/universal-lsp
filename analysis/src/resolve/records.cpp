@@ -23,10 +23,10 @@ const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view l
 /// and whether a Rust module is a file.
 static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     namespace m = extract::modifier;
-    constexpr std::uint32_t read =
-        m::static_ | m::final_ | m::handed | m::inert | m::virtual_ | m::abstract_ | m::override_;
+    constexpr std::uint32_t read = m::static_ | m::final_ | m::handed | m::inert | m::virtual_ |
+                                   m::abstract_ | m::override_ | m::getter;
     constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported;
-    constexpr std::uint32_t out_of_line = 1U << 16U; // past every modifier
+    constexpr std::uint32_t out_of_line = 1U << 31U; // past every modifier
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
     if (r.language != "rust") {
         return modifiers & read;
@@ -158,7 +158,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.script = r.unseen_names == extract::UnseenNames::es_module &&
                facts->surface().imports.size() == 0 &&
                facts->surface().namespace_aliases->size() == 0 &&
-               std::ranges::none_of(facts->surface().defs.modifiers, [](std::uint16_t m) {
+               std::ranges::none_of(facts->surface().defs.modifiers, [](std::uint32_t m) {
                    return (m & extract::modifier::exported) != 0;
                });
     r.header = paths::c_header(path);

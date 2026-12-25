@@ -19,7 +19,7 @@ Span signature_span(TSNode def, TSNode name, std::string_view source);
 
 struct HeadAttributes {
     Visibility visibility = Visibility::unspecified;
-    std::uint16_t modifiers = 0;
+    std::uint32_t modifiers = 0;
 };
 
 /// A section definition's range: from its header to the next header of the

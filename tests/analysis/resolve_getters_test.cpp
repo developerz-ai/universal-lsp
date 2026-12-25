@@ -54,4 +54,24 @@ INSTANTIATE_TEST_SUITE_P(
                  "request.py:Request.header",
                  "certain"}));
 
+TEST(GetterSaves, OneThatIsMadeAMethodIsNoMemberElsewhere) {
+    const auto context = [](const std::string& word) {
+        return "import { Request } from './request';\nexport class Context {\n  " + word +
+               "req(): Request { return new Request(); }\n}\n";
+    };
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, {{"request.ts", "export class Request { header(name: string) {} }\n"},
+                   {"context.ts", context("get ")},
+                   {"use.ts", "import type { Context } from './context';\n"
+                              "export function run(c: Context) { c.req.header('a'); }\n"}});
+    const auto goes_through = [&g] {
+        return test::reference_edges(g).find("run -calls[resolved]-> request.ts:Request.header") !=
+               std::string::npos;
+    };
+    EXPECT_TRUE(goes_through()) << test::reference_edges(g);
+    test::feed(g, "context.ts", context(""));
+    g.settle();
+    EXPECT_FALSE(goes_through()) << test::reference_edges(g);
+}
+
 } // namespace

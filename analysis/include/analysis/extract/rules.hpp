@@ -190,47 +190,47 @@ enum class Visibility : std::uint8_t {
 
 /// Modifier bits on a definition.
 namespace modifier {
-inline constexpr std::uint16_t static_ = 1U << 0U;
-inline constexpr std::uint16_t async_ = 1U << 1U;
-inline constexpr std::uint16_t abstract_ = 1U << 2U;
-inline constexpr std::uint16_t const_ = 1U << 3U;
-inline constexpr std::uint16_t exported = 1U << 4U;
-inline constexpr std::uint16_t override_ = 1U << 5U;
-inline constexpr std::uint16_t virtual_ = 1U << 6U;
-inline constexpr std::uint16_t final_ = 1U << 7U;
-inline constexpr std::uint16_t readonly_ = 1U << 8U;
+inline constexpr std::uint32_t static_ = 1U << 0U;
+inline constexpr std::uint32_t async_ = 1U << 1U;
+inline constexpr std::uint32_t abstract_ = 1U << 2U;
+inline constexpr std::uint32_t const_ = 1U << 3U;
+inline constexpr std::uint32_t exported = 1U << 4U;
+inline constexpr std::uint32_t override_ = 1U << 5U;
+inline constexpr std::uint32_t virtual_ = 1U << 6U;
+inline constexpr std::uint32_t final_ = 1U << 7U;
+inline constexpr std::uint32_t readonly_ = 1U << 8U;
 /// A method that a read calls: `get size()`, Python's `@property`. The type is the member's.
-inline constexpr std::uint16_t getter = 1U << 9U;
+inline constexpr std::uint32_t getter = 1U << 9U;
 /// The ones a plugin keyword can name: the bits below this many.
-inline constexpr std::uint16_t count = 10;
+inline constexpr std::uint32_t count = 10;
 /// Built only under a condition the build decides (Rust `#[cfg(...)]`): extraction
 /// sets it from the item's attributes, no keyword does.
-inline constexpr std::uint16_t conditional = 1U << count;
+inline constexpr std::uint32_t conditional = 1U << count;
 /// A Rust module whose file a `#[path = ".."]` names (on it, or applied by a
 /// `cfg_attr`): not the file its name and place would make it. Defs::receiver has the
 /// path, where the attribute says it plainly.
-inline constexpr std::uint16_t relocated = 1U << (count + 1U);
+inline constexpr std::uint32_t relocated = 1U << (count + 1U);
 /// An extension, called on a value of another type: Kotlin `fun C.apply()`, `fun <T>
 /// Box<T>.size()`, C# `static void M(this C c)`, a Dart `extension on C` or Scala 3
 /// `extension (c: C)` member. Set by @receiver; Defs::receiver names the type.
-inline constexpr std::uint16_t receiver = 1U << (count + 2U);
+inline constexpr std::uint32_t receiver = 1U << (count + 2U);
 /// A Rust `macro_rules!` that writes no item into the block that calls it, as its rules
 /// say: what else is in the block stays certain (extract/rust_macro_items.hpp).
-inline constexpr std::uint16_t inert = 1U << (count + 3U);
+inline constexpr std::uint32_t inert = 1U << (count + 3U);
 /// A parameter of a C# record with a base class (`record Item(int Id) : Base(Id)`):
 /// the record's property unless a base has an accessible instance member of its
 /// name. The resolver decides, binding `Base` as C# does; extraction sets it.
-inline constexpr std::uint16_t handed = 1U << (count + 4U);
+inline constexpr std::uint32_t handed = 1U << (count + 4U);
 /// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
-inline constexpr std::uint16_t typedef_ = 1U << (count + 5U);
+inline constexpr std::uint32_t typedef_ = 1U << (count + 5U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.
 struct KeywordRule {
     std::string token;
     Visibility visibility = Visibility::unspecified;
-    std::uint16_t modifiers = 0;
+    std::uint32_t modifiers = 0;
 };
 
 /// Visibility implied by the spelling of the name itself.

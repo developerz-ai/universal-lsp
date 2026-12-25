@@ -113,7 +113,7 @@ std::string_view to_string(TestKind kind) noexcept {
     return "";
 }
 
-std::string_view modifier_name(std::uint16_t bit) noexcept {
+std::string_view modifier_name(std::uint32_t bit) noexcept {
     for (const auto& [b, name] : kModifiers) {
         if (b == bit) {
             return name;

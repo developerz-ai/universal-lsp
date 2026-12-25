@@ -390,8 +390,8 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
     return out.size() > kLongestList ? std::string{} : out;
 }
 
-std::uint16_t cpp_virtual(TSNode method, std::string_view source) {
-    std::uint16_t out = 0;
+std::uint32_t cpp_virtual(TSNode method, std::string_view source) {
+    std::uint32_t out = 0;
     auto holder = method;
     while (type_of(holder).ends_with("_declarator")) {
         holder = parse::parent_of(holder);

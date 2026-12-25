@@ -165,6 +165,12 @@ const std::vector<Save> kSaves{
       {"tests/conftest.py", "import pytest\n"},
       {"tests/test_a.py", "def test_one(): ...\n"}},
      {{"tests/conftest.py", "from shop.fixtures import clean\n"}}},
+    // A fixture that no import shows may be a plugin's, but for one that stands beside tests.
+    {"PythonATestComesBesideAFixture",
+     {{"plug.py", "import pytest\n\n@pytest.fixture\ndef store(): ...\n"},
+      {"test_a.py", "def test_total(store): ...\n"}},
+     {{"plug.py", "import pytest\n\n@pytest.fixture\ndef store(): ...\n\n"
+                  "def test_two(): ...\n"}}},
     // A macro that writes an item into the block may hide any name of it.
     {"RustAMacroWritesAnItem",
      {{"src/lib.rs", "#[macro_use]\nmod m;\nmod a;\n"},

@@ -42,9 +42,10 @@ public:
     AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const AffectedAsk& ask)
         : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), ask_(ask), uses_(snap),
-          starts_(snap), tests_(snap), seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex),
-          used_(g_.size(), false), proven_(g_.size(), false), touched_(snap.files().size(), false),
-          left_(snap.files().size(), false), paired_(snap.files().size(), false) {}
+          starts_(snap), tests_(snap), names_(snap), seen_(g_.size(), kNoIndex),
+          guessed_(g_.size(), kNoIndex), used_(g_.size(), false), proven_(g_.size(), false),
+          touched_(snap.files().size(), false), left_(snap.files().size(), false),
+          paired_(snap.files().size(), false) {}
 
     AffectedTests run(std::span<const std::uint32_t> changed) {
         AffectedTests out;
@@ -164,7 +165,7 @@ private:
             for (const auto twin : g_.entity(node)) {
                 held_by(twin, seen_[node], proven_[node]);
             }
-            for (const auto other : maybe_twins(snap_, node)) { // what uses it says so
+            for (const auto other : names_.maybe_twins(node)) { // what uses it says so
                 used_[node] = left_[g_.ref(node).file] = true;
                 proven_[node] = true;
                 hold(other, seen_[node], guessed_[node]);
@@ -196,7 +197,7 @@ private:
             }
             return;
         }
-        for (const auto part : of_the_name(snap_, owner)) {
+        for (const auto part : names_.of(owner)) {
             if (part != snap_.row_node(owner) && seen_[part] == kNoIndex) {
                 hold(part, depth, guessed_[node]);
                 proven_[part] = true; // who loads that file has nothing to do with `node`
@@ -367,7 +368,7 @@ private:
         const bool type = analysis::graph::names_type(kind);
         if (used_[node] || starts_.loaded(ref.file) || kind == NodeKind::module ||
             (owner != SymbolTable::kNoRow && t_.kind[owner] != NodeKind::module) ||
-            (type && std::ranges::any_of(of_the_name(snap_, ref.row),
+            (type && std::ranges::any_of(names_.of(ref.row),
                                          [&](std::uint32_t part) { return used_[part]; }))) {
             return false; // who uses it, loads it or holds it was reached
         }
@@ -442,6 +443,7 @@ private:
     UsesWalk uses_;
     ProgramStarts starts_;
     TestFiles tests_;
+    SameNames names_;
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it

@@ -48,6 +48,12 @@ TEST_F(IncrementalTest, AWarmEditThatOnlyAddsACommentReResolvesNothing) {
 }
 
 TEST_F(IncrementalTest, RenamingADefinitionReResolvesItsDependentsOnly) {
+    // One file of ten is garbage enough for a compaction, which reads them all.
+    for (int i = 0; i < 20; ++i) {
+        const auto name = "other" + std::to_string(i);
+        spit(repo() / ("src/" + name + ".ts"),
+             "export function " + name + "(): void {\n  " + name + "();\n}\n");
+    }
     checkpoint_cold();
     std::string config = slurp(repo() / "src/config.ts");
     for (std::size_t at = 0; (at = config.find("parseConfig", at)) != std::string::npos;) {
@@ -57,6 +63,7 @@ TEST_F(IncrementalTest, RenamingADefinitionReResolvesItsDependentsOnly) {
     auto warm = open();
     const auto report = warm->settle();
     EXPECT_TRUE(report.apply.restored);
+    EXPECT_FALSE(report.apply.compacted);
     // config.ts itself, and the files whose last resolution consulted
     // `parseConfig` or `readConfig`: main.ts and the config test. Not the
     // Python, Go or the other TypeScript files.

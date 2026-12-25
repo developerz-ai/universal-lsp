@@ -71,8 +71,8 @@ protected:
 // Its own test, that of who writes its name, and that of who has one through an association.
 TEST_F(CliAffectedRails, AModelThatNoRequestReachesSelectsItsTests) {
     const auto r = run({"affected", "app/models/invoice.rb"});
-    EXPECT_EQ(r.out, "test/models/invoice_test.rb\ntest/services/billing_test.rb\n"
-                     "test/models/customer_test.rb\n");
+    EXPECT_EQ(r.out, "test/models/invoice_test.rb\ntest/models/customer_test.rb\n"
+                     "test/services/billing_test.rb\n");
     EXPECT_EQ(r.err, "");
     EXPECT_EQ(r.exit, Exit::ok);
     EXPECT_EQ(run({"affected", "app/services/billing.rb"}).out, "test/services/billing_test.rb\n");
@@ -117,7 +117,7 @@ TEST_F(CliAffectedRails, WhoNamesAModelIsProvenWhateverElseIsCalledSo) {
         named += std::string(each.require("name").as_string()) + " " +
                  std::string(each.require("via").as_string()) + "\n";
     }
-    EXPECT_EQ(named, "Customer type_of\nBilling::run references\nInvoiceTest instantiates\n");
+    EXPECT_EQ(named, "Customer type_of\nBilling::run references\nInvoiceTest::it instantiates\n");
     const auto summary = impact.root().require("summary").as_string();
     EXPECT_EQ(summary.find("uncertain"), std::string_view::npos) << summary;
     const auto affected = run({"affected", "app/models/invoice.rb", "--json"}).json();

@@ -33,7 +33,7 @@ protected:
 // A changed line in no definition, or in one nothing proven calls, is still what
 // the file's importers run: the diff and the path name the same tests, and both reach the
 // `main` whose file loads this one, which a test may start. `sure` has the importer for a line
-// at the top, and for a field of an interface (line 11) nobody, for no proven use of it is there.
+// at the top, and for a field of an interface (line 11) who calls the function that writes it.
 TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
     for (const std::string line : {"1", "5", "11"}) {
         const std::string diff =
@@ -42,8 +42,7 @@ TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
         EXPECT_EQ(by_diff.exit, Exit::ok) << by_diff.err;
         EXPECT_EQ(by_diff.out, every_) << "line " << line;
         EXPECT_NE(by_diff.err.find("(src/main.ts"), std::string::npos) << by_diff.err;
-        EXPECT_EQ(sure({"affected", "--diff", "-"}, diff),
-                  line == "11" ? "" : "test/config.test.ts\n")
+        EXPECT_EQ(sure({"affected", "--diff", "-"}, diff), "test/config.test.ts\n")
             << "line " << line;
     }
     EXPECT_EQ(sure({"affected", "src/config.ts"}), "test/config.test.ts\n");

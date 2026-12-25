@@ -169,8 +169,9 @@ private:
                                    : starts_.at(ref.row) || !holds_value(t_.kind[ref.row]);
     }
 
-    /// What a framework calls by its name, or hands out by a mark on it (`@fixture`), goes to the
-    /// tests it is given to, whoever else uses it.
+    /// What a framework calls by its name, or finds by a mark on it (`@hookimpl`), goes to the
+    /// tests it is given to, whoever else uses it. A fixture is asked for by its name, and goes to
+    /// who does: to all of them where nobody here is seen to.
     void hand_out(std::size_t from) {
         for (const auto node : walk_.reached() | std::views::drop(from)) {
             const NodeRef ref = g_.ref(node);
@@ -180,7 +181,8 @@ private:
             for (const auto test : given_.of_function(ref.row)) {
                 handed_[test] = true;
             }
-            if (!given(ref.file).empty() && starts_.decorated(ref.row)) {
+            if (!given(ref.file).empty() && starts_.decorated(ref.row) &&
+                !(walk_.used(node) && tests_.provides(ref.row))) {
                 hand(ref.file);
             }
         }

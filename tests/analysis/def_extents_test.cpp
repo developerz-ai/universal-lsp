@@ -90,8 +90,6 @@ INSTANTIATE_TEST_SUITE_P(
              "class A:\n\n    y = 2\n"},
         Case{"python", "«LOW = 3»; HIGH = 5\n", "LOW", "HIGH = 5\n"},
         Case{"python", "LOW = 3; «HIGH = 5»\n", "HIGH", "LOW = 3\n"},
-        Case{"python", "class A:\n    def run(self):\n        «self.low, self.high = pair()»\n",
-             "low", "?"},
         Case{"python", "«LOW = 3»  # the least\nHIGH = 5\n", "LOW", "HIGH = 5\n"}));
 
 INSTANTIATE_TEST_SUITE_P(

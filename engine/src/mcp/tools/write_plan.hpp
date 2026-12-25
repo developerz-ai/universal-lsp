@@ -21,7 +21,7 @@ struct FilePlan {
     std::string before;     // the file's current (fresh) text
     std::vector<edit::TextEdit> edits;
     /// The definition of the file the edits are about; every other one has to stay as it is.
-    edit::Aim aim;
+    edit::Aim aim{};
 };
 
 /// The uses a caller has read and wants left as they are (`keep`): `path:line`,

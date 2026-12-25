@@ -224,7 +224,8 @@ These captures say what a shape alone does not:
   and commented-out code make it none (`analysis/src/extract/doc_comments.hpp`). Its marks are
   read off the comment, so a plugin does not say how its language writes one.
 - `@doc.attribute`: a statement before a definition that is its doc, with `@doc` on the text
-  (Elixir's `@doc "Opens it."`), or that may stand between the two (`@spec`), without.
+  (Elixir's `@doc "Opens it."`), or that may stand between the two (`@spec`), without. An edit
+  takes it as a part of the definition, as it does an attribute, an annotation and a decorator.
 - `@import.prefix`: the part every entry of a grouped import shares. `alias Shop.{Item, Price}`
   with `@import.prefix` on `Shop` and `@import.source` on each entry gives `Shop.Item` and
   `Shop.Price`. With no brace between them the source follows the prefix directly: PHP's

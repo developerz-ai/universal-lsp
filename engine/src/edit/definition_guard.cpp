@@ -203,10 +203,18 @@ private:
             }
         }
         for (const DefHead& head : has) {
+            const auto is_kept = [&](const DefHead& h) { return kept(h, head); };
             const bool asked =
                 aim_.beside && row == aim_.row && inside(head.at.begin, moved_.written());
-            if (!asked &&
-                std::ranges::none_of(had, [&](const DefHead& h) { return kept(h, head); })) {
+            if (asked || std::ranges::any_of(had, is_kept)) {
+                continue;
+            }
+            // A comment means nothing to a compiler: one that was no doc may turn into one. The
+            // doc of another definition may not.
+            if (head.type != "comment" ||
+                std::ranges::any_of(before_.extents.heads, [&](const auto& heads) {
+                    return std::ranges::any_of(heads, is_kept);
+                })) {
                 return "would get " + quoted(after_, head.at);
             }
         }

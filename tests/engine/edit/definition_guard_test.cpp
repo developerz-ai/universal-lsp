@@ -75,15 +75,24 @@ TEST(EngineDefinitionGuard, WhatStoodBeforeOneIsNotToComeBeforeAnother) {
     EXPECT_EQ(rust.harm("fn a() {}\n#[cfg(test)]\n", ""), Harms{"b: would lose `#[cfg(test)]`"});
 }
 
+// A comment that was nobody's doc may turn into one; the doc of another definition may not.
+TEST(EngineDefinitionGuard, ADocDoesNotPassToTheNextDefinition) {
+    const Told rust{"rust", "/* Notes. */\n/// Of a.\nfn a() {}\nfn b() {}\n", "a"};
+    EXPECT_EQ(rust.harm("/// Of a.\nfn a() {}\n", ""), Harms{});
+    EXPECT_EQ(rust.harm("fn a() {}\n", ""), Harms{"b: would get `/// Of a.`"});
+    EXPECT_EQ(rust.harm("fn b", "// New.\nfn b"), Harms{});
+}
+
 TEST(EngineDefinitionGuard, ATextPutBetweenADefinitionAndItsAttributeTakesIt) {
     const Told rust{"rust", "#[cfg(test)]\nfn a() {}\n", "a"};
-    EXPECT_EQ(rust.harm("fn a", "fn n() {}\nfn a", true), Harms{"a: would lose `#[cfg(test)]`"});
-    EXPECT_EQ(rust.harm("#[cfg", "#[inline]\n#[cfg", true), Harms{}) << "that is asked for";
+    EXPECT_EQ(rust.harm("fn ", "fn n() {}\nfn ", true), Harms{"a: would lose `#[cfg(test)]`"});
+    EXPECT_EQ(rust.harm("", "#[inline]\n", true), Harms{}) << "that is asked for";
+    EXPECT_EQ(rust.harm("", "#[inline]\n"), Harms{});
 }
 
 TEST(EngineDefinitionGuard, ADefinitionThatEndsUpInAnotherIsNamed) {
     const Told py{"python", "def a():\n    pass\n\ndef b():\n    pass\n", "a"};
-    EXPECT_EQ(py.harm("\ndef b", "\n    def b"), Harms{"b: would be in `a`"});
+    EXPECT_EQ(py.harm("\nde", "\n    de"), Harms{"b: would be in `a`"});
 }
 
 // A rename has no definition of its own to spend: every one has to be there afterwards.

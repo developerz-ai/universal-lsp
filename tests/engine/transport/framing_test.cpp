@@ -138,6 +138,24 @@ TEST(EngineFraming, NewlineHoldsAnUnfinishedLine) {
     EXPECT_EQ(decoder.next(), std::optional<std::string>{"{\"a\":1}"});
 }
 
+// 60 MB in reads of 64 KiB would be 30 GB to search, on the thread that serves every session.
+TEST(EngineFraming, ALongLineIsSearchedOnce) {
+    FrameDecoder decoder(Framing::newline);
+    const std::string read(1000, 'x');
+    std::size_t size = 0;
+    for (int i = 0; i < 100; ++i) {
+        decoder.feed(read);
+        size += read.size();
+        EXPECT_FALSE(decoder.next().has_value());
+        EXPECT_FALSE(decoder.next().has_value()) << "asked again, with nothing new";
+    }
+    decoder.feed("\nnext\n");
+    EXPECT_EQ(decoder.next().value_or("").size(), size);
+    EXPECT_EQ(decoder.next(), std::optional<std::string>{"next"});
+    EXPECT_FALSE(decoder.next().has_value());
+    EXPECT_LE(decoder.looked_at(), size + 6);
+}
+
 TEST(EngineFraming, OversizeLineNamesTheCap) {
     FrameDecoder decoder(Framing::newline, 8);
     decoder.feed("123456789");

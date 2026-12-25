@@ -189,8 +189,10 @@ std::optional<std::string> FrameDecoder::next_content_length() {
 std::optional<std::string> FrameDecoder::next_line() {
     for (;;) {
         const std::string_view rest = pending();
-        const std::size_t eol = rest.find('\n');
+        const std::size_t eol = rest.find('\n', searched_);
         const std::size_t line_size = eol == std::string_view::npos ? rest.size() : eol;
+        looked_at_ += line_size - searched_;
+        searched_ = line_size;
         if (line_size > max_frame_bytes_) {
             throw cap_error("message line", line_size, max_frame_bytes_);
         }
@@ -203,6 +205,7 @@ std::optional<std::string> FrameDecoder::next_line() {
         }
         std::string body = trim(line).empty() ? std::string{} : std::string(line);
         consume(eol + 1); // invalidates `line`; `body` is a copy
+        searched_ = 0;
         if (!body.empty()) {
             return body;
         }

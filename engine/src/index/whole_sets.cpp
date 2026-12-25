@@ -114,9 +114,19 @@ void settle_together(const IndexSnapshot& snap, std::span<const std::uint32_t> n
 
 std::vector<std::uint32_t> unproven_together(const IndexSnapshot& snap,
                                              std::span<const std::uint32_t> nodes) {
+    // With those of its name alone: of a function that calls `x.open()` and `y.shut()` a proof for
+    // `shut` says nothing of `open`.
+    const auto name = [&](std::uint32_t node) -> std::string_view {
+        const auto row = snap.graph().ref(node).row;
+        return row == kNoIndex ? std::string_view{} : snap.symbols().name(row);
+    };
     const auto unproven = [&](std::uint32_t node) {
+        std::vector<std::uint32_t> namesakes;
+        std::ranges::copy_if(nodes, std::back_inserter(namesakes), [&](std::uint32_t other) {
+            return other == node || name(other) == name(node);
+        });
         auto uses = uses_of(snap, node);
-        settle_together(snap, nodes, uses);
+        settle_together(snap, namesakes, uses);
         return std::ranges::none_of(uses, [&](const QueryEdge& e) {
             return e.candidates != 0 && is_dependency(e.kind) && certain(e) && e.node != node;
         });

@@ -111,6 +111,42 @@ TEST_F(WholeSets, AClassInTwoFilesIsUsedAsOne) {
     EXPECT_EQ(told.uncertain_incoming, 0U);
 }
 
+// A function that uses two of them: the proof for `shut`, both of which are asked about, says
+// nothing of the one `open`.
+TEST_F(WholeSets, AProofForOneNameIsNoneForAnother) {
+    spit(repo() / "row/row.cpp",
+         "struct Row {\n  int& open(int i);\n  const int& open(int i) const;\n"
+         "  int& shut(int i);\n  const int& shut(int i) const;\n};\n"
+         "int both(Row& r) { return r.open(1) + r.shut(1); }\n");
+    settle();
+    const auto opens = nodes("Row::open");
+    auto asked = nodes("Row::shut");
+    ASSERT_EQ(opens.size(), 2U);
+    ASSERT_EQ(asked.size(), 2U);
+    asked.push_back(opens.front());
+    EXPECT_EQ(indexer::unproven_together(*snap_, asked), std::vector{opens.front()});
+}
+
+// Of a class with several places all or none: a use of one is a use of the class. No language makes
+// a use that can mean one of its places and another symbol, for whatever finds one by the name
+// finds each; so the two are asked about beside a symbol that nothing uses, and one alone.
+TEST_F(WholeSets, TheClaimIsOfTheClassAndNotOfItsPlace) {
+    spit(repo() / "shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
+    spit(repo() / "shop/Till.cs", "namespace Shop;\npublic partial class Till { }\n");
+    spit(repo() / "shop/Cash.cs", "namespace Shop;\npublic partial class Till { }\n");
+    spit(repo() / "shop/Desk.cs", "namespace Shop;\npublic class Desk {\n"
+                                  "  public object Make() { return new Till(); }\n}\n");
+    settle();
+    const auto till = nodes("Till");
+    const auto desk = nodes("Desk");
+    ASSERT_EQ(till.size(), 2U);
+    ASSERT_EQ(desk.size(), 1U);
+    auto all = till;
+    all.push_back(desk.front());
+    EXPECT_EQ(indexer::unproven_together(*snap_, all), desk);
+    EXPECT_EQ(indexer::unproven_together(*snap_, std::span(till).first(1)).size(), 1U);
+}
+
 TEST_F(WholeSets, ASetFillsUpAlongTheWalk) {
     // `both` can mean either overload of `up`, and only the walk from `low` reaches them, one a
     // hop later than the other.

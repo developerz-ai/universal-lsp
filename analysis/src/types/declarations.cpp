@@ -239,7 +239,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const bool adopt_promise =
         wrap_async && rules_.promise_type == "Promise"; // `return p` waits for it
     const bool spelled_promise = adopt_promise || (wrap_async && rules_.style == Style::csharp);
-    auto given = ret; // what a framework hands on of it, if it does
+    auto handed = ret; // what a framework hands on of it, if it does
     if (annotated) {
         auto declared = said != kNoId ? said : annotation(note, depth + 1);
         if (index_.wrapping_declarators()) { // C `int (*f(void))(int)`: what `f` gives
@@ -254,7 +254,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
             wrap_async = false; // C# `async ValueTask<T>`: what it says
         }
         equal(ret, declared, said != kNoId ? n : note, "result");
-        given = declared;
+        handed = declared;
     }
     const bool provides = provided_.provider(field(n, r.name));
     const auto yielded = provides && yielding ? store_.fresh_var(solver_.level()) : kNoId;
@@ -292,7 +292,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         out = promise == kNoId ? store_.unknown() : store_.nominal(promise, value);
     }
     if (result != nullptr) {
-        *result = provides ? provided_.handed_on(given, yielded, annotated) : out;
+        *result = provides ? provided_.handed_on(handed, yielded, annotated) : out;
     }
     last_arity_ = counted;
     return method ? solver_.method(params, out, type_params) : store_.function(params, out);

@@ -220,7 +220,7 @@ std::uint32_t Lookup::c_place(SymRef def) const {
 }
 
 /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
-static Outcome called(Lookup& from, std::string_view name, std::uint32_t enclosing) {
+static Outcome callee_of(Lookup& from, std::string_view name, std::uint32_t enclosing) {
     return name.starts_with(extract::kProvidedType)
                ? Providers(from).handed(name.substr(extract::kProvidedType.size()), enclosing)
                : from.by_name(name, RefContext::call, enclosing);
@@ -264,7 +264,7 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
         // What a provider gives is what it called: `return Store()`.
         Lookup there(ws_, target.file, facts, consulted_, stems_);
         there.walks_ = walks_ + 1;
-        const auto callee = called(there, type.substr(0, type.size() - 2), target.def);
+        const auto callee = callee_of(there, type.substr(0, type.size() - 2), target.def);
         const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
         return certain && walks_ < kMaxWalks ? there.type_of(callee.targets.front()) : std::nullopt;
     }
@@ -420,7 +420,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         if (base.ends_with("()")) {
             base.remove_suffix(2);
         }
-        const auto callee = called(*this, base, enclosing);
+        const auto callee = callee_of(*this, base, enclosing);
         if (!callee.certain() || callee.provenance != Provenance::resolved) {
             return {};
         }

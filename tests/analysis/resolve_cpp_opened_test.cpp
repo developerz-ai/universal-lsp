@@ -233,7 +233,7 @@ TEST(CppOpened, WhatStandsAroundTheMacrosDoesNotHideThem) {
                      "TEST(a, b) { lib::print(1); }\n"
                      "struct facet : lib::facet<int> {\n  int put(); };\n"}};
     EXPECT_EQ(targets(files, "main.cpp:facet"), Targets{"lib.hpp:14"});
-    EXPECT_EQ(targets(files, "main.cpp:a.b"), Targets{"lib.hpp:15"});
+    EXPECT_EQ(targets(files, "main.cpp:a.b"), (Targets{"lib.hpp:15", "main.cpp:2"}));
 }
 
 } // namespace

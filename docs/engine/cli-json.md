@@ -244,15 +244,16 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | `dependents[].heuristic`   | boolean                     | a guessed edge is on the way                                                                                           |
 | `files`                    | array                       | every file with one of either                                                                                          |
 | `files[]`                  | string                      | a path                                                                                                                 |
-| `tests`                    | array                       | every test file among them. Empty is "none found", never "none": see `tests_known`                                     |
+| `tests`                    | array                       | every test file among them, and the proven ones past the depth. Empty is "none found", never "none": see `tests_known` |
 | `tests[]`                  | string                      | a path                                                                                                                 |
 | `tests_known`              | string                      | what `tests` is worth: `proven`, `possible`, `unknown` or `none_indexed` ([mcp.md](mcp.md#what-is-known-of-the-tests)) |
 | `possible_tests`           | array                       | test files that may run the change and that no proven edge reaches                                                     |
 | `possible_tests[].path`    | string                      | a path                                                                                                                 |
 | `possible_tests[].lines`   | array                       | where it writes the name, 1-based; empty for a guess over several hops, and for one of very many                       |
 | `possible_tests[].lines[]` | integer                     | a line                                                                                                                 |
-| `possible_tests[].why`     | string                      | `unexplained_use`, `guessed_edge` or `string`                                                                          |
+| `possible_tests[].why`     | string                      | `unexplained_use`, `guessed_edge`, `instance` or `string`                                                              |
 | `test_files_unread`        | integer                     | test files that may write a changed name and were not read: with some, `possible_tests` may be short                   |
+| `test_walk_cut`            | boolean                     | the deadline, or how many edges the walk to the tests looks at, ended it: `tests` may be short                         |
 | `test_names_not_checked`   | integer                     | changed symbols whose names were not looked for in tests: those past the first 50                                      |
 | `total`                    | integer                     | how many dependents there are                                                                                          |
 | `truncated`                | boolean                     | `--limit` cut `dependents`; `files` and `tests` are whole                                                              |

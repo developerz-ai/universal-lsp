@@ -91,7 +91,7 @@ TEST_F(EngineMcpZero, AClassThatIsOnlyDeclaredWhereItIsUsedHasItsUsers) {
             << calls.text;
         const auto uses =
             call("relations", R"({"handle":")" + handle + R"(","direction":"references"})");
-        EXPECT_FALSE(has(uses, unused)) << uses.text;
+        EXPECT_TRUE(has(uses, unused)) << "that the list is whole is said: " << uses.text;
         EXPECT_TRUE(has(uses, "keep (ui/keep.cpp:2)")) << uses.text;
         EXPECT_TRUE(has(uses, "draw (ui/ahead.hpp:4)")) << uses.text;
     }
@@ -164,11 +164,12 @@ TEST_F(EngineMcpZero, OneCallerProvenHidesNoOtherUse) {
         has(impact, "unexplained: looked for in tests alone, for 1 changed name: `relations` "))
         << impact.text;
 
-    // Counter-example: nothing to tell, and no line that says so.
-    for (const auto& tool : {"relations", "symbol"}) {
-        const auto drain = call(tool, R"({"handle":"Store.drain"})");
-        EXPECT_FALSE(has(drain, "unexplained")) << drain.text;
-    }
+    // Counter-example: nothing is left open. The tool that lists the callers says so, for a list
+    // that does not is checked with a text search; the others have no line for it.
+    const auto whole = call("relations", R"({"handle":"Store.drain"})");
+    EXPECT_TRUE(has(whole, unused)) << whole.text;
+    const auto card = call("symbol", R"({"handle":"Store.drain"})");
+    EXPECT_FALSE(has(card, "unexplained")) << card.text;
     const auto drain = call("explore", R"({"query":"Store.drain"})");
     EXPECT_TRUE(has(drain, " — 1 caller in `pkg/pools.py`; tests unknown: ")) << drain.text;
 }
@@ -192,7 +193,7 @@ TEST_F(EngineMcpZero, ASaveTheWatcherHasNotToldOfIsNoZeroInAnyAnswer) {
 // `explore` is about more than the zero: it parses a few files for it and says what it left,
 // where `relations`, asked about nothing else, reads them all.
 TEST_F(EngineMcpZero, ExploreSaysWhichFilesItLeftToRelations) {
-    const std::string padding = comments(40);
+    const std::string padding = comments(600);
     for (const std::string n : {"1", "2", "3"}) {
         write_file("shelf/late" + n + ".py",
                    "def late" + n + "(plugin):\n    return plugin._shelf()\n" + padding);
@@ -214,10 +215,14 @@ TEST_F(EngineMcpZero, AUseNotLookedAtIsNotCalledUncertain) {
     const std::string both = "import json\nfrom pkg.io import load\n\n\n"
                              "def read(f):\n    return json.load(f), load(f)\n";
     write_file("pkg/io.py", "def load(f):\n    return f\n");
-    write_file("pkg/reader.py", both + comments(80));
+    for (int i = 0; i < 12; ++i) {        // more than all scans of one answer read
+        const auto n = std::to_string(i); // files of one text are read once
+        write_file("pkg/reader" + n + ".py", both + "# " + n + "\n" + comments(600));
+    }
     const auto left = call("explore", R"({"query":"pkg/io.py:load"})");
-    EXPECT_TRUE(has(left, "1 unchecked: their files are past what `explore` reads")) << left.text;
-    EXPECT_TRUE(has(left, "pkg/reader.py:6 in `read` (unchecked)")) << left.text;
+    EXPECT_TRUE(has(left, " unchecked: their files are past what `explore` reads")) << left.text;
+    EXPECT_TRUE(has(left, "pkg/reader11.py:6 in `read` (unchecked)")) << left.text;
+    EXPECT_TRUE(has(left, "pkg/reader0.py:6 in `read`: ")) << left.text;
     EXPECT_FALSE(has(left, "uncertain")) << left.text;
     write_file("pkg/reader.py", both);
     const auto looked = call("explore", R"({"query":"pkg/io.py:load"})");

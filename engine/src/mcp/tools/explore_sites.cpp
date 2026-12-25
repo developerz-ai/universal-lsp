@@ -1,12 +1,16 @@
 #include "mcp/tools/explore_sites.hpp"
 
+#include "analysis/index/beside_code.hpp"
+#include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/render/uses.hpp"
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -17,9 +21,18 @@ namespace {
 using indexer::IndexSnapshot;
 using indexer::Row;
 
-constexpr std::size_t sites_shown = 12;
-constexpr std::size_t test_files_shown = 4;
-constexpr std::size_t test_lines_shown = 4;
+/// The places of an answer have their line of code while that is no longer than this: about what
+/// the text search costs that it saves. Longer ones are a line for each file, all of it: a list
+/// that ends in "+8 more" sends whoever reads it to that search, for all of it again.
+constexpr std::size_t code_total = 5000;
+/// Of a section, about what its first and last line take.
+constexpr std::size_t frame = 200;
+/// A hub is used in thousands of files.
+constexpr std::size_t files_shown = 40;
+constexpr std::size_t lines_shown = 40;
+/// Unexplained uses named, and looked for.
+constexpr std::size_t unexplained_shown = 6;
+constexpr std::size_t unexplained_wanted = 50;
 constexpr std::size_t callees_shown = 8;
 constexpr std::size_t code_chars = 160;
 
@@ -31,7 +44,21 @@ struct Site {
     std::uint32_t source = 0;
     bool certain = true;
     bool unread = false;
+    std::uint32_t fits = 0; // how many definitions a guess may mean; 0: not known
 };
+
+/// ` (uncertain, 1 of 3 fits)`: why the site is no proven use; "" of one that is.
+std::string doubt(const Site& site) {
+    if (site.unread) {
+        return " (unchecked)";
+    }
+    if (site.certain) {
+        return {};
+    }
+    return site.fits == 0   ? " (uncertain)"
+           : site.fits == 1 ? " (uncertain, the only fit)"
+                            : " (uncertain, 1 of " + std::to_string(site.fits) + " fits)";
+}
 
 /// The site's line as a grep shows it: indentation dropped, long lines cut.
 std::string code_at(SourceCache& sources, std::uint32_t file, std::uint32_t line) {
@@ -59,42 +86,72 @@ std::string site_line(const IndexSnapshot& snap, SourceCache& sources, const Sit
     const indexer::NodeView caller = indexer::view(snap, site.source);
     const std::string code = code_at(sources, site.file, site.line);
     return "- " + snap.files()[site.file]->path + ":" + std::to_string(site.line) + " in `" +
-           (caller.kind == "file" ? "top level" : caller.name) + "`" +
-           (site.unread    ? " (unchecked)"
-            : site.certain ? ""
-                           : " (uncertain)") +
+           (caller.kind == "file" ? "top level" : caller.name) + "`" + doubt(site) +
            (code.empty() ? "" : ": " + quoted_code(code)) + "\n";
 }
 
-std::string test_summary(const IndexSnapshot& snap, const std::vector<Site>& tests) {
-    std::map<std::uint32_t, std::vector<std::uint32_t>> by_file; // by index: by path
-    for (const auto& s : tests) {
-        by_file[s.file].push_back(s.line);
+/// A line with its code for each of `sites`; nullopt where that is longer than `most`.
+std::optional<std::string> code_lines(const IndexSnapshot& snap, SourceCache& sources,
+                                      const std::vector<Site>& sites, std::size_t most) {
+    constexpr std::size_t shortest = 20; // no line is shorter: a hub's are not made to be counted
+    if (sites.size() * shortest > most) {
+        return std::nullopt;
     }
     std::string out;
-    std::size_t shown = 0;
-    for (const auto& [file, lines] : by_file) {
-        if (shown++ == test_files_shown) {
-            out +=
-                "- tests: +" + std::to_string(by_file.size() - test_files_shown) + " more files\n";
-            break;
+    for (const Site& site : sites) {
+        out += site_line(snap, sources, site);
+        if (out.size() > most) {
+            return std::nullopt;
         }
-        out += "- tests: " + snap.files()[file]->path + " (line" + (lines.size() == 1 ? " " : "s ");
-        for (std::size_t i = 0; i < lines.size() && i < test_lines_shown; ++i) {
-            out += (i == 0 ? "" : ", ") + std::to_string(lines[i]);
-        }
-        if (lines.size() > test_lines_shown) {
-            out += " +" + std::to_string(lines.size() - test_lines_shown);
-        }
-        out += ")\n";
     }
     return out;
+}
+
+/// `- lib/a.rb:3,17,40`: a line for each file, and for each doubt in it. What it has no room for
+/// is taken off `listed`.
+std::string file_lines(const IndexSnapshot& snap, const std::vector<Site>& sites,
+                       std::string_view label, std::size_t& listed) {
+    std::map<std::pair<std::uint32_t, std::string>, std::vector<std::uint32_t>> files;
+    for (const Site& site : sites) { // files are in the order of their paths
+        files[{site.file, doubt(site)}].push_back(site.line);
+    }
+    std::string out;
+    std::size_t lines = 0;
+    for (const auto& [file, at] : files) {
+        if (lines++ >= files_shown) {
+            listed -= at.size();
+            continue;
+        }
+        out.append("- ").append(label) += snap.files()[file.first]->path;
+        for (std::size_t i = 0; i < at.size() && i < lines_shown; ++i) {
+            out += (i == 0 ? ":" : ",") + std::to_string(at[i]);
+        }
+        if (at.size() > lines_shown) {
+            out += " +" + std::to_string(at.size() - lines_shown);
+            listed -= at.size() - lines_shown;
+        }
+        out += file.second + "\n";
+    }
+    return out;
+}
+
+/// The last line of a list: whether it is all of them, and what else may be one.
+std::string how_whole(const IndexSnapshot& snap, std::size_t listed, std::size_t total,
+                      const indexer::NameUses& uses) {
+    const std::string all = std::to_string(total);
+    // "All" beside uses nobody explains would be read as all there are.
+    const std::string known = uses.none() && uses.complete ? "" : " known";
+    return (listed < total ? "- " + std::to_string(listed) + " of " + all +
+                                 " listed: `relations` with direction references has the rest"
+            : total == 1 ? "- that is the only one" + known
+                         : "- that is all " + all + known) +
+           "; unexplained: " + render::unexplained(snap, uses, unexplained_shown) + "\n";
 }
 
 } // namespace
 
 std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vector<Row>& rows,
-                       bool& cut) {
+                       std::size_t room, bool& cut) {
     const IndexSnapshot& snap = *env.snap;
     std::string out;
     std::set<std::uint32_t> canonical; // a C/C++ function once
@@ -107,9 +164,15 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
             nodes.push_back(node);
         }
     }
+    // Whole and short beats cut: past this the lines are without their code.
+    const std::size_t frames = frame * shown.size();
+    const std::size_t code_room = std::min(code_total, room - std::min(room, frames)) /
+                                  std::max(shown.size(), std::size_t{1});
     auto scan = name_scan(env, 0);
-    scan.most_parsed = indexer::beside_parses;
+    scan.limit = unexplained_wanted;
+    scan.most_parsed = indexer::named_parses;
     auto settled = indexer::settled_sites(snap, nodes, scan, false);
+    const auto unexplained = indexer::unexplained_uses(snap, nodes, scan);
     for (std::size_t n = 0; n < shown.size(); ++n) {
         const Row row = shown[n];
         const auto node = nodes[n];
@@ -123,6 +186,10 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
                 return snap.symbols().qualified_name(other) == shown_as &&
                        snap.graph().canonical(snap.row_node(other)) != snap.graph().canonical(node);
             }) == 0;
+        std::map<std::uint32_t, std::uint32_t> fits; // by who guesses
+        for (const auto& e : snap.graph().entity_in(node)) {
+            fits.try_emplace(e.node, e.candidates);
+        }
         std::set<std::pair<std::uint32_t, std::uint32_t>> seen; // (file, line)
         std::map<std::uint32_t, bool> is_test;
         std::vector<Site> sites;
@@ -144,7 +211,8 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
                 test->second = is_test_path(snap.files()[s.file]->path);
             }
             (test->second ? tests : sites)
-                .push_back({s.file, s.line + 1, s.source, s.certain, s.unread});
+                .push_back({s.file, s.line + 1, s.source, s.certain, s.unread,
+                            fits.contains(s.source) ? fits.at(s.source) : 0});
         }
         if (sites.empty() && tests.empty()) {
             continue;
@@ -168,15 +236,56 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
                             : "; " + std::to_string(unread) +
                                   " unchecked: their files are past what `explore` reads") +
                ")\n\n";
-        for (std::size_t i = 0; i < sites.size() && i < sites_shown; ++i) {
-            out += site_line(snap, sources, sites[i]);
-        }
-        if (sites.size() > sites_shown) {
-            out += "- +" + std::to_string(sites.size() - sites_shown) + " more\n";
-        }
-        out += test_summary(snap, tests) + "\n";
+        const std::size_t total = sites.size() + tests.size();
+        std::size_t listed = total;
+        const auto code = code_lines(snap, sources, sites, code_room);
+        out += code ? *code : file_lines(snap, sites, "", listed);
+        out += file_lines(snap, tests, "tests: ", listed) +
+               how_whole(snap, listed, total, unexplained[n]) + "\n";
     }
     return out;
+}
+
+std::string namesakes(const IndexSnapshot& snap, const std::vector<Row>& rows) {
+    constexpr std::size_t places_shown = 3;
+    const auto& t = snap.symbols();
+    std::set<std::uint32_t> told;
+    std::set<std::string_view> whole; // a module opened in five files is one, not five
+    for (const Row row : rows) {
+        told.insert(snap.graph().canonical(snap.row_node(row)));
+        whole.insert(t.qualified_name(row));
+    }
+    std::string out;
+    std::set<std::string_view> names;
+    for (const Row row : rows) {
+        const auto name = t.name(row);
+        if (!names.insert(name).second) {
+            continue;
+        }
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> others; // (file, line): by path
+        for (const Row other : snap.exact(name)) {
+            if (t.name(other) == name && t.language(other) == t.language(row) &&
+                !analysis::index::beside_code(t, other) &&
+                !whole.contains(t.qualified_name(other)) &&
+                told.insert(snap.graph().canonical(snap.row_node(other))).second) {
+                others.emplace_back(snap.row_file(other), t.start_line[other] + 1);
+            }
+        }
+        if (others.empty()) {
+            continue;
+        }
+        std::ranges::sort(others);
+        out += core::counted(others.size(), "other definition") + " of `" + std::string(name) +
+               "`, whose uses are not above: ";
+        for (std::size_t i = 0; i < others.size() && i < places_shown; ++i) {
+            out += (i == 0 ? "" : ", ") + snap.files()[others[i].first]->path + ":" +
+                   std::to_string(others[i].second);
+        }
+        out += others.size() > places_shown
+                   ? " +" + std::to_string(others.size() - places_shown) + " more\n"
+                   : "\n";
+    }
+    return out.empty() ? out : out + "\n";
 }
 
 std::string callees(const IndexSnapshot& snap, const std::vector<Row>& rows) {

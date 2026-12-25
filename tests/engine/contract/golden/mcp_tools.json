@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "explore",
-      "description": "Answers a question about this code in one call. Takes a question, symbol names, paths or #handles; returns the source that matters with line numbers, its callers and what a change to it breaks: what a grep and several file reads would find.",
+      "description": "Who calls X, is X used, what breaks if X changes, how does Y work: one call answers it. Takes `Class.method`, names, paths, #handles or a question; returns every use as path:line, the tests and the source. A text search finds a name; this says which definition each use means, or that it is uncertain.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -161,7 +161,7 @@
     },
     {
       "name": "relations",
-      "description": "One symbol's callers, references (every use: calls, reads, writes, types), callees, implementations, overrides, tests, imports or importers, up to 5 hops away, by file. Guessed edges are counted, and listed where nothing is proven; allow_heuristic follows them. A zero lists the uses of the name no edge explains.",
+      "description": "Who uses one symbol and what it uses: callers, references (every use: calls, reads, writes, types), callees, implementations, overrides, tests, imports or importers, up to 5 hops away. Guessed edges are counted; allow_heuristic follows them. Ends with the uses no edge explains.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -221,7 +221,7 @@
     },
     {
       "name": "impact",
-      "description": "What a change affects, before it is made. Takes #handles, a unified diff or file ranges; returns everything that depends on them, their tests and a risk class. Guessed edges are counted, and listed where nothing is proven.",
+      "description": "What breaks if this changes, and which tests run it, through other files too. Takes #handles or names, a unified diff or file ranges; returns what depends on them, the tests and a risk class. Guessed edges are counted; allow_heuristic follows them.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -251,7 +251,7 @@
             "minimum": 1,
             "maximum": 8,
             "default": 3,
-            "description": "Hops"
+            "description": "Hops; tests have no limit"
           },
           "limit": {
             "type": "integer",
@@ -268,13 +268,6 @@
             "default": false,
             "description": "Also follow guessed edges"
           },
-          "list": {
-            "type": "string",
-            "enum": [
-              "tests"
-            ],
-            "description": "The test files to run instead"
-          },
           "projectPath": {
             "type": "string"
           }
@@ -289,7 +282,7 @@
     },
     {
       "name": "path",
-      "description": "How one symbol reaches another: the shortest route over calls, references and imports, with the source line of every hop. k > 1 adds the next-best routes through other symbols. Guessed edges are left out unless allow_heuristic.",
+      "description": "How does A reach B: the shortest route over calls, references and imports, with each hop's source line. k > 1 adds the next-best routes through other symbols. Guessed edges are left out unless allow_heuristic.",
       "inputSchema": {
         "type": "object",
         "properties": {

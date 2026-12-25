@@ -365,7 +365,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im,
     out.doc.set(out.data, "changed", seeds);
     out.doc.set(out.data, "dependents", items);
     out.doc.set(out.data, "files", strings(im.files));
-    out.doc.set(out.data, "tests", strings(im.tests));
+    out.doc.set(out.data, "tests", strings(indexer::tests_told(im, tests)));
     add_tests(snap, tests, out);
     set_total(out, im.items.size(), limit);
     out.doc.set(out.data, "deeper", out.doc.boolean(im.deeper));

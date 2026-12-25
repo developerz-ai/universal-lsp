@@ -261,6 +261,9 @@ std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32
 /// this the answer says what is not known, and `relations` reads that.
 inline constexpr std::size_t beside_parses = std::size_t{64} << 10;
 
+/// The same of the symbols a query names, whose uses `explore` lists and calls whole.
+inline constexpr std::size_t named_parses = std::size_t{1} << 20;
+
 /// Those zeroes, and each other symbol of `nodes` that the code may use where no edge says so,
 /// or whose files were not all read: that one caller is proven says nothing of the others. For
 /// these at most `proven_parses` are parsed. In the order of `nodes`.

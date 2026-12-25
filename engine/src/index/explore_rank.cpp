@@ -6,6 +6,7 @@
 #include "analysis/index/beside_code.hpp"
 #include "analysis/rank/score.hpp"
 #include "analysis/search/symbol_search.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/path_scope.hpp"
 #include "index/explore_terms.hpp"
 
@@ -64,6 +65,39 @@ struct Named {
     /// Its place among what is named as well as it, best 1; unset: the walk says.
     std::optional<double> place;
 };
+
+/// Whether the definition `row` is a member of one of `types`: in a part of it, or outside it
+/// (`int Gate::run() {}`).
+bool member_of_any(const IndexSnapshot& snap, Row row, const std::set<std::string_view>& types) {
+    const auto& t = snap.symbols();
+    const auto is_one = [&](Row type) {
+        return type != analysis::index::SymbolTable::kNoRow &&
+               types.contains(t.qualified_name(type));
+    };
+    return is_one(t.parent[row]) || is_one(member_of(snap, row));
+}
+
+/// `text`, with the mark after it in `query` where a definition's name has that too: `cold?`,
+/// `save!`. The splitting into words left it off. In a sentence `?` is the question's when there is
+/// a `cold` as well.
+std::string with_mark(const IndexSnapshot& snap, const std::string& text, std::string_view query) {
+    const auto named = [&](const std::string& spec, std::string_view end) {
+        const auto rows = resolve_symbol(snap, spec);
+        return std::ranges::any_of(rows, [&](Row r) {
+            return snap.symbols().name(r).ends_with(end) && spec.ends_with(snap.symbols().name(r));
+        });
+    };
+    const bool sentence = query.find(' ') != std::string_view::npos;
+    for (const char mark : {'?', '!'}) {
+        const std::string marked = text + mark;
+        if (query.find(marked) != std::string_view::npos &&
+            named(marked, marked.substr(text.size())) &&
+            (mark == '!' || !sentence || !named(text, ""))) {
+            return marked;
+        }
+    }
+    return text;
+}
 
 bool dependency_or_structure(EdgeKind kind) noexcept {
     return kind != EdgeKind::co_changes;
@@ -154,6 +188,19 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
                       [&](const auto& hit) { return twins.leaves_out(snap.row_file(hit.row)); });
     }
     bool code_named = !out.question && !joined.empty();
+    // `Till open`: of all that is called `open` the one in Till is meant.
+    std::set<std::string_view> types;
+    for (const QueryTerm& term : out.terms) {
+        if (out.terms.size() > 1 && term.kind != QueryTerm::Kind::path &&
+            (!out.question || term.kind != QueryTerm::Kind::name || written_as_code(term.text))) {
+            for (const Row r : resolve_symbol(snap, term.text)) {
+                if (t.kind[r] == analysis::graph::NodeKind::module ||
+                    analysis::graph::names_type(t.kind[r])) {
+                    types.insert(t.qualified_name(r));
+                }
+            }
+        }
+    }
 
     struct Resolved {
         std::vector<Row> rows;
@@ -173,9 +220,14 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
         if (out.question && !as_code) {
             continue; // the search weighs it with the rest of the question
         }
-        auto rows = resolve_symbol(snap, term.text);
+        const std::string called = with_mark(snap, term.text, query);
+        auto rows = resolve_symbol(snap, called);
+        const auto meant = [&](Row r) { return member_of_any(snap, r, types); };
+        if (term.kind == QueryTerm::Kind::name && std::ranges::any_of(rows, meant)) {
+            std::erase_if(rows, [&](Row r) { return !meant(r); });
+        }
         if (out.question && term.kind == QueryTerm::Kind::name && !rows.empty() &&
-            std::ranges::none_of(rows, [&](Row r) { return t.name(r) == term.text; })) {
+            std::ranges::none_of(rows, [&](Row r) { return t.name(r) == called; })) {
             continue; // `PayBridge`, of `paybridge`: perhaps, says the search
         }
         if (rows.empty()) {

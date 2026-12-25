@@ -229,26 +229,28 @@ TEST_F(EngineMcpExploreOrder, ASmallBudgetStillHasTheSourceAskedFor) {
     }
 }
 
-// What the budget left out of the uses is said.
+// What the budget left out of the uses is said. Places without their code go first in there: a
+// list is cut when even those are too many.
 TEST_F(EngineMcpExploreOrder, UsesLeftOutForTheBudgetAreSaid) {
-    std::string uses = "from lib.pump import prime, drain\n";
-    for (int i = 0; i < 12; ++i) {
-        uses += "\n\ndef a_rather_long_name_for_the_caller_number_" + std::to_string(i) +
-                "(ledger):\n    return prime() + drain()  # one of very many callers of the two\n";
+    for (int i = 10; i < 40; ++i) {
+        spit(repo() / ("app/a_rather_long_name_for_the_caller_number_" + std::to_string(i) + ".py"),
+             "from lib.pump import prime, drain\n\n\ndef caller(ledger):\n"
+             "    return prime() + drain()  # one of very many callers of the two\n");
     }
     spit(repo() / "lib/pump.py", "def prime():\n    return 1\n\n\ndef drain():\n    return 2\n");
-    spit(repo() / "app/uses.py", uses);
     start();
     const auto whole = explore("prime drain");
-    EXPECT_TRUE(has(whole, "**Uses of `prime`** (12)")) << whole.text;
-    EXPECT_TRUE(has(whole, "**Uses of `drain`** (12)")) << whole.text;
+    EXPECT_TRUE(has(whole, "**Uses of `prime`** (30)")) << whole.text;
+    EXPECT_TRUE(has(whole, "**Uses of `drain`** (30)")) << whole.text;
+    EXPECT_TRUE(has(whole, "\n- that is all 30; ")) << whole.text;
     EXPECT_FALSE(has(whole, "budget")) << whole.text;
     const auto cut = explore("prime drain", R"(,"budget_chars":3500)");
     EXPECT_TRUE(has(cut, "1\tdef prime():")) << cut.text;
     EXPECT_TRUE(has(cut, "5\tdef drain():")) << cut.text;
-    EXPECT_TRUE(has(cut, "**Uses of `prime`** (12)")) << cut.text;
-    EXPECT_TRUE(has(cut, "\n- cut to the budget: `relations` with direction references has all 12"))
+    EXPECT_TRUE(has(cut, "**Uses of `prime`** (30)")) << cut.text;
+    EXPECT_TRUE(has(cut, "\n- cut to the budget: `relations` with direction references has all 30"))
         << cut.text;
+    EXPECT_FALSE(has(cut, "that is all")) << cut.text;
 }
 
 // A route is asked for as a client writes it: with its method or without, with a value where

@@ -279,7 +279,8 @@ Several symbols that fit alike, and a tool whose question is about one:
 
 - **One is the program's, the others are not** (`indexer::meant_symbol`): `symbol`, `relations`
   and `path` answer about that one. The answer opens with `"find" names 3 symbols; this is about
-  the only one outside tests, and not about:` and the others with their handles. Passed over is
+  the only one outside tests, and not about:` and the others with their handles; that of
+  `relations` has it after the list. Passed over is
   what is in a test's file or in a module that has a test (Rust's `mod tests`), a heading, and a key
   of a data file. Where the one left is vendored or generated it is not taken: the helper is then
   what this repository wrote.
@@ -347,18 +348,21 @@ that no edge reaches in one reading of the files. Until the last file is read no
 proven unused, so a cut answer lists none and says `unfinished: 2765 of 3515 definitions no edge
 reaches are not decided yet`, never "0 definitions", with the same call as its `next:`.
 
-One caller proven says as little of a second. Beside proven users the line is there when the code
-has uses that no edge explains, or files that were not read, and is left out when it has none:
+One caller proven says as little of a second. So the line stands beside proven users too, and a
+list that is whole says that it is, or it is read as a part of one and searched for again:
 
 - `relations` reads every file, for one hop. Deeper it says `unexplained: not looked for past one
   hop`.
-- `symbol`, `trace_to_symbols` and `explore` parse 64 KiB of files for it, as told below.
+- `explore` ends the uses of each symbol a query names with it, and parses 1 MiB of files for
+  them all: [below](#explore-layout-a-public-contract-adr-0012).
+- `symbol` and `trace_to_symbols` parse 64 KiB. They leave the line out when there is nothing to
+  say.
 - `impact` looks in test files alone ([below](#what-is-known-of-the-tests)), for it answers in the
   time of a few reads of the index: ``unexplained: looked for in tests alone, for 3 changed names:
   `relations` lists the other uses no edge explains``.
 
-`explore` is about more than a zero. It stops at four uses (`at least 4 uses`), and parses
-64 KiB of files to tell what a place means. What is past that it names, and calls no zero:
+`explore` is about more than a zero. Its blast-radius line stops at four uses (`at least 4 uses`).
+What is past what it parses it names, and calls no zero:
 
 ```text
 unexplained: unknown, 12 files that may use the name were not read: `relations` reads all
@@ -366,7 +370,7 @@ unexplained: at least 1 use of the name: app/a.py:3; 12 files that may use the n
 ```
 
 What was read of a file is known until the file changes, and costs the next question nothing of
-the 64 KiB: `explore` asked again gets to the files it left, and after `relations` of a symbol it leaves none for that one.
+that: `explore` asked again gets to the files it left, and after `relations` of a symbol it leaves none for that one.
 
 What only may use it stands under the zero, marked, twenty in an answer
 ([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md#amendment-2026-12-24)):
@@ -489,14 +493,30 @@ one of these, in the headline, in the risk and over the list
 | `unknown`                          | none was found. A test may still run the change: this is no "nothing tests it" |
 | `none in the index`                | no file the index has is a test                                                |
 
-A test is **possible** when a guessed edge leads there, or when it writes the name of a changed
-symbol where no edge says what that means. Its places are listed with it:
+Proven edges are followed to the end, whatever `depth` says: it bounds the dependents that are
+listed, and a test six calls away breaks as one beside the change does.
+
+A test is **possible** when a guessed edge leads there within the depth (three hops in `explore`),
+when it writes the name of a changed symbol where no edge says what that means, or when it makes an
+instance of a class one of whose methods leads to the change. Its places are listed with it:
 
 ```text
-tests (none proven, 2 possible):
+tests (none proven, 3 possible):
 - possible: test/line_test.rb:22, 58, 96
 - possible: test/desk_test.rb:14 (a guessed edge)
+- possible: test/till_test.rb (makes an instance of a class that leads there)
 ```
+
+The last kind is for calls no edge can record. A server calls `app.call(env)`; that `app` is a
+`Logger`, whose `call` makes the `Cover` whose `close` changed, only the test that makes the
+`Logger` says. It is followed from a method whose name another definition has too, or that overrides
+one: who calls any other the edges say. And twice, no more: over a third the walk finds nothing
+new in rack and most of the program in django (`engine/src/index/far_tests.hpp`).
+
+Both ways together look at 200,000 edges for an answer, the proven ones first. Where that is not
+enough, or the deadline comes first, the answer says so in the counts (`at least 40 possible`,
+`maybe more`) and in a line: ``more depends on this than the walk to its tests looks at: `ulsp
+affected` does``. `--json` has it as `test_walk_cut`, `ulsp/impact` as `testWalkCut`.
 
 `(a string)` is a string that spells the name, told where nothing better was found. A possible test
 is never counted as proven, `allow_heuristic` or not, and the risk stays that of a change without a
@@ -537,7 +557,10 @@ Found N symbols across M files.
 **Uses of `Name`** (N; M in tests)
 
 - path/caller.ext:LINE in `caller`: `<the site's line>`
-- tests: path/x_test.ext (lines 14, 15 +2)
+- tests: path/x_test.ext:14,15,31,40
+- that is all N; unexplained: <the uses no edge explains>
+
+2 other definitions of `Name`, whose uses are not above: path/z.ext:LINE, path/w.ext:LINE
 
 `Name` calls `B` path/b.ext:LINE, `C` path/c.ext:LINE
 
@@ -563,13 +586,30 @@ makes the answer `partial` and is named where it is missing: in the tests segmen
 
 A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` has a
 certain edge, from a scope that writes the name in more than one way, and stands in a file
-past the 64 KiB: nothing speaks against it, and `explore` did not look. The heading counts
+past the 1 MiB: nothing speaks against it, and `explore` did not look. The heading counts
 both.
 
 **Uses of** is one section per symbol, never per name: two methods `drain` are two, and
-two symbols of one qualified name have their file beside them. A use the resolver only
-guessed ends its place with `(uncertain)`. A use by the name an import gives
-(`from till import open_till as unlock`, then `unlock()`) is one of them.
+two symbols of one qualified name have their file beside them. A use by the name an import gives
+(`from till import open_till as unlock`, then `unlock()`) is one of them. Every use is listed. Those
+outside tests have their line of code while that is at most 5,000 characters, about what the text
+search it saves would print, and has room in the budget; more are one line for each file, as test
+files always are: `- lib/a.rb:3,17,40`. A whole list without code says more than a cut one with it. A hub's list ends after 40 files, and after 40 lines of one. The last
+line says whether that is all, for an agent that reads "+8 more" searches the text for all of them
+again:
+
+```text
+- that is all 20; unexplained: none found in the indexed files
+- that is all 6 known; unexplained: 2 uses of the name: lib/b.rb:7, lib/c.rb:12
+- 1204 of 3310 listed: `relations` with direction references has the rest; unexplained: ...
+```
+
+A use the resolver only guessed says how much of a guess it is: `(uncertain, 1 of 3 fits)`, or
+`(uncertain, the only fit)` where no type proves the one definition it can mean.
+
+`Till#open`, `Till::open`, `Till.open` and `Till open` all mean the `open` of `Till`. What else is
+called `open` is one line after the uses: how many, and where the first three are. A bare `open`
+means each of them, and the best three are answered for.
 
 `src/till.py:open_till` is the one in that file; when it has none, the file is shown and the
 summary counts the name among those not found.

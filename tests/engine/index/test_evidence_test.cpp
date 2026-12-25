@@ -2,6 +2,8 @@
 // proven, which only may, and that nothing found is no "none". "0 tests" was printed for a method
 // that three places of a test file call, for no edge led there, and was taken for a fact.
 #include "engine/index/test_evidence.hpp"
+#include "engine/render/tests.hpp"
+#include "index/far_tests.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
@@ -57,6 +59,7 @@ protected:
                 line += (at == test.lines.front() ? ":" : ",") + std::to_string(at + 1);
             }
             out.push_back(line + (test.clue == indexer::TestClue::guessed_edge ? " guess" : "") +
+                          (test.clue == indexer::TestClue::instance ? " instance" : "") +
                           (test.clue == indexer::TestClue::string ? " string" : ""));
         }
         return out;
@@ -244,6 +247,105 @@ TEST_F(TestEvidence, SymbolsAskedTogetherAreToldApart) {
     EXPECT_EQ(each[1].proven, Lines{"tests/test_near.py"});
     EXPECT_EQ(possible(each[1]), Lines{});
     EXPECT_EQ(each[2].describe(), "none proven, 1 possible");
+}
+
+// The depth is how far an answer lists what depends on a change. A test six calls away breaks as
+// one that stands beside it does, and was not told.
+TEST_F(TestEvidence, AProvenTestIsFoundHoweverFar) {
+    std::string chain = "def c0():\n    return 1\n";
+    for (int i = 1; i < 7; ++i) {
+        const auto n = std::to_string(i);
+        chain += "\n\ndef c" + n + "():\n    return c" + std::to_string(i - 1) + "()\n";
+    }
+    load({{"pkg/chain.py", chain},
+          {"tests/test_far.py", "from pkg.chain import c6\n\n\ndef test_far():\n    assert c6()\n"},
+          {"tests/test_near.py",
+           "from pkg.chain import c0\n\n\ndef test_near():\n    assert c0()\n"},
+          {"tests/test_other.py", "def test_other():\n    assert 1\n"}});
+    const Lines both{"tests/test_near.py", "tests/test_far.py"};
+    EXPECT_EQ(of({"c0"}).proven, both);
+    const auto node = snap_->row_node(indexer::resolve_symbol(*snap_, "c0").front());
+    EXPECT_EQ(
+        indexer::test_evidence(*snap_, std::span(&node, 1), 3, {.root = repo()}).front().proven,
+        both);
+    // What the answer lists of the dependents ends where it was asked to.
+    const auto im = indexer::impact(*snap_, {node}, 3, false);
+    EXPECT_TRUE(im.deeper);
+    EXPECT_LE(im.items.back().depth, 3U);
+}
+
+/// Middleware as a web framework runs it: nothing but the server's `app.call` calls any, and
+/// `call` is every one's. `Cover.close` is reached from the test that makes a Logger.
+Files middleware() {
+    return {
+        {"web/cover.py", "class Cover:\n    def __init__(self, body):\n"
+                         "        self.body = body\n\n"
+                         "    def close(self):\n        return self.body.close()\n"},
+        {"web/logger.py", "from web.cover import Cover\n\n\nclass Logger:\n"
+                          "    def __init__(self, app):\n        self.app = app\n\n"
+                          "    def call(self, env):\n        return Cover(self.app.call(env))\n"},
+        {"web/plain.py", "class Plain:\n    def call(self, env):\n        return env\n\n"
+                         "    def close(self):\n        return 0\n"},
+        {"tests/test_logger.py", "from web.logger import Logger\nfrom tests.server import get\n\n\n"
+                                 "def test_logs():\n    assert get(Logger(None))\n"},
+        {"tests/test_plain.py", "from web.plain import Plain\nfrom tests.server import get\n\n\n"
+                                "def test_plain():\n    assert get(Plain())\n"}};
+}
+
+// No edge leads from the test to `Cover.close`: the server gets an app, and calls its `call`.
+TEST_F(TestEvidence, ATestThatMakesWhatRunsItIsPossible) {
+    load(middleware());
+    const auto tests = of({"Cover.close"});
+    EXPECT_TRUE(tests.proven.empty());
+    EXPECT_EQ(possible(tests), Lines{"tests/test_logger.py instance"});
+    const auto node = snap_->row_node(indexer::resolve_symbol(*snap_, "Cover.close").front());
+    const auto each = indexer::test_evidence(*snap_, std::span(&node, 1), 3, {.root = repo()});
+    EXPECT_EQ(possible(each.front()), Lines{"tests/test_logger.py instance"});
+}
+
+// Who calls a method that alone has its name the edges say: what makes an instance adds nothing.
+TEST_F(TestEvidence, AnInstanceIsNoClueToAMethodWhoseCallsAreAllKnown) {
+    auto files = middleware();
+    files[0].second += "\n    def only_here(self):\n        return 2\n";
+    load(files);
+    EXPECT_EQ(possible(of({"Cover.only_here"})), Lines{});
+}
+
+// Of what most of a program stands on, the walk ends after so many edges, and the answer says it: a
+// list that is short and does not say so is read as whole.
+TEST_F(TestEvidence, AWalkThatRanOutOfStepsSaysSo) {
+    std::string chain = "def c0():\n    return 1\n";
+    for (int i = 1; i < 40; ++i) {
+        const auto n = std::to_string(i);
+        chain += "\n\ndef c" + n + "():\n    return c" + std::to_string(i - 1) + "()\n";
+    }
+    load({{"pkg/chain.py", chain},
+          {"tests/test_far.py",
+           "from pkg.chain import c39\n\n\ndef test_far():\n    assert c39()\n"}});
+    const auto node = snap_->row_node(indexer::resolve_symbol(*snap_, "c0").front());
+    const indexer::TestFiles files(*snap_);
+    const auto whole = indexer::tests_to_the_end(*snap_, files, std::span(&node, 1), 1000, {});
+    EXPECT_EQ(whole.proven.size(), 1U);
+    EXPECT_FALSE(whole.bounded);
+    const auto part = indexer::tests_to_the_end(*snap_, files, std::span(&node, 1), 20, {});
+    EXPECT_TRUE(part.proven.empty());
+    EXPECT_TRUE(part.bounded);
+    EXPECT_FALSE(part.cut) << "no deadline had a part in it";
+
+    indexer::TestEvidence told;
+    told.bounded = true;
+    EXPECT_FALSE(told.complete());
+    EXPECT_NE(render::tests_open(told).find("more depends on this than the walk to its tests"),
+              std::string::npos);
+    told.proven = {"tests/test_near.py"};
+    EXPECT_EQ(told.describe(), "1 proven, maybe more");
+}
+
+TEST_F(TestEvidence, AWalkThatWasStoppedSaysSo) {
+    load(middleware());
+    const auto tests = of({"Cover.close"}, false, [] { return true; });
+    EXPECT_TRUE(tests.cut);
+    EXPECT_FALSE(tests.complete());
 }
 
 } // namespace

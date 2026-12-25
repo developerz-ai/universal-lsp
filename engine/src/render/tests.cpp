@@ -16,6 +16,8 @@ std::string_view because(indexer::TestClue clue) {
         return "";
     case indexer::TestClue::guessed_edge:
         return " (a guessed edge)";
+    case indexer::TestClue::instance:
+        return " (makes an instance of a class that leads there)";
     case indexer::TestClue::string:
         return " (a string)";
     }
@@ -43,6 +45,9 @@ std::string tests_open(const indexer::TestEvidence& tests) {
     const auto add = [&](const std::string& text) { out += (out.empty() ? "" : "; ") + text; };
     if (tests.cut) {
         add("the deadline stopped the walk to them");
+    }
+    if (tests.bounded) {
+        add("more depends on this than the walk to its tests looks at: `ulsp affected` does");
     }
     if (tests.unread != 0) {
         add("not read: " + core::counted(tests.unread, "test file") + " that may write the name");
@@ -96,6 +101,7 @@ void add_tests(const indexer::IndexSnapshot& snap, const indexer::TestEvidence& 
     doc.set(out.data, "tests_known", doc.string(indexer::to_string(tests.known())));
     doc.set(out.data, "possible_tests", possible);
     doc.set(out.data, "test_files_unread", doc.integer(static_cast<std::int64_t>(tests.unread)));
+    doc.set(out.data, "test_walk_cut", doc.boolean(tests.cut || tests.bounded));
     doc.set(out.data, "test_names_not_checked",
             doc.integer(static_cast<std::int64_t>(tests.names_left)));
 }

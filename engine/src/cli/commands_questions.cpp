@@ -22,7 +22,7 @@ Flag diff_flag() {
 
 Flag depth_flag(std::string_view fallback) {
     return {.name = "--depth",
-            .help = "at most this many hops away",
+            .help = "dependents at most this many hops away; tests have no limit",
             .type = Value::count,
             .value = "<n>",
             .fallback = fallback,

@@ -320,7 +320,7 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
 
 Risk risk(const IndexSnapshot& snap, const Impact& impact, const TestEvidence& tests) {
     Risk out;
-    out.tests = impact.tests.size();
+    out.tests = tests_told(impact, tests).size();
     out.known = tests.describe();
     out.fan_in = static_cast<std::size_t>(std::ranges::count(impact.items, 1U, &ImpactItem::depth));
     out.exported = std::ranges::any_of(impact.seeds, [&](std::uint32_t seed) {

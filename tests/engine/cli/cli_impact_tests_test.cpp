@@ -72,6 +72,12 @@ TEST_F(CliImpactTests, TheFieldsOfJsonTellPossibleFromProven) {
     EXPECT_EQ(lines[0].as_int(), 2);
     EXPECT_EQ(data.require("test_files_unread").as_int(), 0);
     EXPECT_EQ(data.require("test_names_not_checked").as_int(), 0);
+    EXPECT_FALSE(data.require("test_walk_cut").as_bool());
+    // The depth bounds `dependents`, not the tests: this one is two hops away.
+    const auto near = run({"impact", "Crew._aid", "--depth", "1", "--json"}).json();
+    EXPECT_EQ(near.root().require("data").require("dependents").elements().size(), 1U);
+    ASSERT_EQ(near.root().require("data").require("tests").elements().size(), 1U);
+    EXPECT_EQ(near.root().require("data").require("risk").require("tests").as_int(), 1);
 }
 
 // `tests` empty and `risk.tests` 0 are "none found": `tests_known` says what that is worth.

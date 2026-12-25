@@ -165,8 +165,9 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     if (focused) {
         const auto rest = [&] { return about > head.size() ? about - head.size() : 0; };
         detail::SourceCache site_sources(snap, env.root);
-        head +=
-            detail::fit_uses(detail::call_sites(env, site_sources, focus_rows, partial), rest());
+        const auto uses = detail::call_sites(env, site_sources, focus_rows, rest(), partial);
+        head += detail::fit_uses(uses, rest());
+        head += detail::fit_lines(detail::namesakes(snap, focus_rows), rest());
         head += detail::fit_lines(detail::callees(snap, focus_rows), rest());
     } else {
         head += relationships(snap, ranking.symbols);
@@ -313,9 +314,10 @@ ToolSpec explore_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "explore",
         .description =
-            "Answers a question about this code in one call. Takes a question, symbol names, paths "
-            "or #handles; returns the source that matters with line numbers, its callers and what "
-            "a change to it breaks: what a grep and several file reads would find.",
+            "Who calls X, is X used, what breaks if X changes, how does Y work: one call answers "
+            "it. Takes `Class.method`, names, paths, #handles or a question; returns every "
+            "use as path:line, the tests and the source. A text search finds a name; this says "
+            "which definition each use means, or that it is uncertain.",
         .arguments = {arg::required(
                           arg::text("query", "A question, or names, paths, #handles", 2000)),
                       arg::integer("max_files", 1, 20, std::nullopt,

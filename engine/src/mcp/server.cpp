@@ -52,18 +52,19 @@ rpc::MutVal result_of(rpc::MutDoc& doc, const ToolResult& outcome) {
 }
 
 std::string_view instructions() noexcept {
-    return "ulsp is a code-intelligence engine for this workspace. It parses the code itself "
-           "(no external language servers) and answers with repo-relative path:line references "
-           "and line-numbered verbatim source. `explore` takes a question or symbol names and "
-           "returns blast radius, relationships and source in one call: the general entry "
-           "point. `search` finds symbols; `symbol`, `relations`, `impact` (also from a diff), "
-           "`path` and `map` go deeper; `structural_search` matches code shapes ($X, $$$); "
-           "`trace_to_symbols` maps a stack trace to definitions. Before an edit, `impact` shows "
-           "who else is affected: fix the cause they share, not one caller. Symbol lines carry a "
-           "#handle any tool accepts. `settle` waits until edits on disk are indexed; "
-           "`changes_since` lists definitions changed after an epoch. `edit_symbol` and "
-           "`rename` write only with apply:true and refuse edits that add parse errors. "
-           "Answers open with status, summary and index freshness and close with next: calls.";
+    return "ulsp has parsed this repository and knows which definition a call means. It answers:\n"
+           "- who calls or uses X, above all where other classes have a method of that name: "
+           "`explore` with `Class.method`\n"
+           "- how does Y work, where is it: `explore` with the question\n"
+           "- what breaks if X changes, which tests run it: `impact` with names or a diff\n"
+           "- how does A reach B: `path`; every use of X, in pages: `relations`\n"
+           "- a stack trace: `trace_to_symbols`; code of a shape ($X, $$$): `structural_search`; "
+           "an unknown repository: `map`\n"
+           "A text search is right for strings, comments, config and files that are not code.\n"
+           "Answers say what is proven, what is uncertain and what was not read, and close with "
+           "next: calls. Symbol lines carry a #handle any tool accepts. After files were written, "
+           "`settle` waits until they are indexed; `changes_since` lists what changed. "
+           "`edit_symbol` and `rename` write only with apply:true.";
 }
 
 void ToolRegistry::add(ToolSpec spec) {

@@ -15,6 +15,9 @@ using indexer::Row;
 
 constexpr std::size_t caller_files_shown = 3;
 constexpr std::size_t tests_shown = 3;
+/// Of the one symbol an answer is about.
+constexpr std::size_t tests_shown_alone = 20;
+/// Over guesses; over proven edges they are looked for to the end.
 constexpr std::uint32_t test_hops = 3;
 /// Unexplained uses looked for of each symbol.
 constexpr std::size_t unexplained_wanted = 4;
@@ -72,22 +75,23 @@ Callers callers_of(const IndexSnapshot& snap, std::uint32_t node) {
 ///
 ///   tests: `test/desk_test.rb`, +1 possible: `test/line_test.rb:22, 58, 96`
 ///   tests: none proven, 1 possible: `test/line_test.rb:22, 58, 96`
-///   tests unknown: none within 3 caller hops, and none writes the name
-///   tests unknown: none within 3 caller hops; not read: 12 test files that may write the name
-std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& tests) {
+///   tests unknown: no proven call leads to one, and none writes the name
+///   tests unknown: no proven call leads to one; not read: 12 test files that may write the name
+std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& tests,
+                       std::size_t shown) {
     const auto known = tests.known();
     if (known == indexer::TestsKnown::none_indexed) {
         return "no test file in the index";
     }
     const std::string cut = tests.complete() ? "" : render::tests_open(tests);
     if (known == indexer::TestsKnown::unknown) {
-        const std::string near = "none within " + std::to_string(test_hops) + " caller hops";
+        const std::string near = "no proven call leads to one";
         return "tests unknown: " + (tests.cut     ? cut
                                     : cut.empty() ? near + ", and none writes the name"
                                                   : near + "; " + cut);
     }
     std::string out =
-        "tests: " + (tests.proven.empty() ? "none proven" : backticked(tests.proven, tests_shown));
+        "tests: " + (tests.proven.empty() ? "none proven" : backticked(tests.proven, shown));
     if (!tests.possible.empty()) {
         std::vector<std::string> places;
         places.reserve(tests.possible.size());
@@ -95,14 +99,15 @@ std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& t
             places.push_back(render::possible_test(snap, test));
         }
         out += (tests.proven.empty() ? ", " : ", +") + std::to_string(places.size()) +
-               " possible: " + backticked(places, tests_shown);
+               " possible: " + backticked(places, shown);
     }
     return out + (cut.empty() ? "" : " (" + cut + ")");
 }
 
 /// `uses`: what was found of the name where no edge says why.
 std::string blast_line(const IndexSnapshot& snap, Row row, const Callers& callers,
-                       const indexer::NameUses& uses, const indexer::TestEvidence& tests) {
+                       const indexer::NameUses& uses, const indexer::TestEvidence& tests,
+                       std::size_t tests_listed) {
     const auto node = snap.row_node(row);
     const indexer::NodeView v = indexer::view(snap, node);
     std::string out = "- `" + v.name + "` (" + v.path + ":" + std::to_string(v.line) + ") — ";
@@ -123,7 +128,8 @@ std::string blast_line(const IndexSnapshot& snap, Row row, const Callers& caller
             out += "; unexplained: " + render::unexplained(snap, uses, caller_files_shown);
         }
     }
-    return out + "; " + tests_part(snap, tests) + "  " + indexer::symbol_handle(snap, row) + "\n";
+    return out + "; " + tests_part(snap, tests, tests_listed) + "  " +
+           indexer::symbol_handle(snap, row) + "\n";
 }
 
 } // namespace
@@ -137,7 +143,7 @@ std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool&
         callers.push_back(callers_of(snap, snap.row_node(r)));
     }
     auto scan = name_scan(env, unexplained_wanted);
-    scan.most_parsed = indexer::beside_parses;
+    scan.most_parsed = indexer::named_parses;
     // One pass, and one budget, for all of them.
     auto uses = indexer::unexplained_uses(snap, nodes, scan);
     const auto tests = indexer::test_evidence(snap, nodes, test_hops, scan);
@@ -147,7 +153,8 @@ std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool&
         if (!callers[i].nodes.empty()) {
             indexer::drop_explained(snap, nodes[i], uses[i].aliases);
         }
-        out += blast_line(snap, rows[i], callers[i], uses[i], tests[i]);
+        out += blast_line(snap, rows[i], callers[i], uses[i], tests[i],
+                          rows.size() == 1 ? tests_shown_alone : tests_shown);
         cut = cut || tests[i].cut;
     }
     return out;

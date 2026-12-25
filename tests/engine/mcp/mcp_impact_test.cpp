@@ -71,7 +71,8 @@ TEST_F(EngineMcpImpact, WhatTheLimitCutIsOnTheNextPage) {
 TEST_F(EngineMcpImpact, TheDepthSaysThatMoreIsPastIt) {
     const auto near = call("impact", R"({"handles":["target"],"depth":1})");
     EXPECT_TRUE(has(near, "; more past depth 1")) << near.text;
-    EXPECT_TRUE(has(near, "tests (unknown):")) << near.text;
+    // It bounds what is listed. The test is two calls further, and breaks all the same.
+    EXPECT_TRUE(has(near, "\ntests (1 proven):\n- tests/test_target.py\n")) << near.text;
 }
 
 /// `Crew._aid` and its one proven caller, `users` that call it on a value nothing types, and 40
@@ -140,7 +141,7 @@ TEST_F(EngineMcpImpactTests, NoTestFoundIsUnknownInEveryAnswer) {
     expect_no_zero(impact);
     const auto open = call("explore", R"({"query":"Crew._aid"})");
     EXPECT_TRUE(
-        has(open, "; tests unknown: none within 3 caller hops, and none writes the name  #"))
+        has(open, "; tests unknown: no proven call leads to one, and none writes the name  #"))
         << open.text;
     expect_no_zero(open);
 }
@@ -156,17 +157,23 @@ TEST_F(EngineMcpImpactTests, AnIndexWithoutATestSaysSo) {
 // More than may be parsed for it: how many files were left is said, never that there are none.
 TEST_F(EngineMcpImpactTests, TestFilesThatWereNotReadAreCounted) {
     std::string padding;
-    while (padding.size() < std::size_t{300} << 10) {
+    while (padding.size() < std::size_t{600} << 10) {
         padding += "# nothing is said here\n";
     }
-    index({{"tests/test_big.py", "def test_big(crew):\n    assert crew._aid()\n" + padding}});
+    std::vector<std::pair<std::string, std::string>> tests;
+    for (int i = 0; i < 8; ++i) { // files of one text are read once
+        const auto n = std::to_string(i);
+        tests.emplace_back("tests/test_big" + n + ".py",
+                           "def test_big" + n + "(crew):\n    assert crew._aid()\n" + padding);
+    }
+    index(tests);
     const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
-    EXPECT_TRUE(has(impact, "tests (unknown):\n- not read: 1 test file that may write the name\n"))
+    EXPECT_TRUE(has(impact, "tests (unknown):\n- not read: 8 test files that may write the name\n"))
         << impact.text;
+    // Of the symbol it is asked about `explore` reads more, and says how much it did not.
     const auto open = call("explore", R"({"query":"Crew._aid"})");
-    EXPECT_TRUE(has(open,
-                    "; tests unknown: none within 3 caller hops; not read: 1 test file that may "
-                    "write the name  #"))
+    EXPECT_TRUE(has(open, "; tests: none proven, 1 possible: `tests/test_big0.py:2` (not read: 7 "
+                          "test files that may write the name)  #"))
         << open.text;
 }
 

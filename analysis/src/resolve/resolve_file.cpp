@@ -7,6 +7,7 @@
 #include "keyword_args.hpp"
 #include "lookup.hpp"
 #include "overrides.hpp"
+#include "providers.hpp"
 #include "records.hpp"
 #include "shared_packages.hpp"
 #include "synthesize.hpp"
@@ -166,8 +167,10 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                 take(from, EdgeKind::calls, runs);
             }
         }
+        for (const auto& [from, given] : Providers(lookup).to_all()) {
+            take(from, EdgeKind::calls, given);
+        }
         synthesize_tests(ws, file, lookup, edges);
-        synthesize_provided(facts, lookup, edges);
         synthesize_routes(file, facts, lookup, edges);
         Overrides(ws, file, lookup, edges).add();
     } catch (const core::Cancelled&) { // parse::TimeLimit, in a lookup or between two

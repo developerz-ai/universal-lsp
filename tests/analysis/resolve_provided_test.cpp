@@ -199,6 +199,42 @@ TEST(PytestFixtures, OneForEveryTestIsRunByEachFileOfThem) {
               (Found{"tests/test_a.py", "apart/test_b.py"}));
 }
 
+// How a directory, a file or a class switches one off: by another of its name, which need not say
+// that it is for every test.
+TEST(PytestFixtures, TheNearestOfThoseForEveryTestIsRun) {
+    const std::string all = "import pytest\n\n\n@pytest.fixture(autouse=True)\n"
+                            "def clean(): ...\n";
+    const std::string plain = "import pytest\n\n\n@pytest.fixture\ndef clean(): ...\n";
+    const std::string test = "\n\ndef test_one(): ...\n";
+    for (const auto& nearer : {all, plain}) {
+        const Files files{{"tests/conftest.py", all},
+                          {"tests/unit/conftest.py", nearer},
+                          {"tests/unit/test_a.py", test},
+                          {"tests/test_b.py", test},
+                          {"tests/test_c.py", nearer + test}};
+        EXPECT_EQ(users(files, "tests/conftest.py:clean"), Found{"tests/test_b.py"}) << nearer;
+        EXPECT_EQ(users(files, "tests/unit/conftest.py:clean"), Found{"tests/unit/test_a.py"});
+        EXPECT_EQ(users(files, "tests/test_c.py:clean"), Found{"tests/test_c.py"});
+    }
+    const Files files{{"tests/conftest.py", all},
+                      {"tests/test_a.py", "import pytest\n\n\nclass TestOne:\n    @pytest.fixture\n"
+                                          "    def clean(self): ...\n\n"
+                                          "    def test_one(self): ...\n" +
+                                              test}};
+    EXPECT_EQ(users(files, "tests/conftest.py:clean"), Found{"tests/test_a.py"});
+    EXPECT_EQ(users(files, "tests/test_a.py:TestOne.clean"), Found{"tests/test_a.py:TestOne"});
+}
+
+TEST(PytestFixtures, TwoForEveryTestInOneFileAreBothCandidates) {
+    const std::string one = "    @pytest.fixture(autouse=True)\n    def clean(): ...\n";
+    EXPECT_EQ(
+        users({{"conftest.py", "import sys\nimport pytest\n\nif sys.platform == \"win32\":\n" +
+                                   one + "else:\n" + one},
+               {"test_a.py", "def test_one(): ...\n"}},
+              "conftest.py:clean"),
+        Found{"test_a.py?"});
+}
+
 TEST(PytestFixtures, AParameterHasTheTypeOfWhatItsFixtureGives) {
     const auto with = [](const std::string& fixture, const std::string& body) {
         return users({{"shop.py", kShop},

@@ -7,7 +7,6 @@
 #include "closed_sets.hpp"
 #include "paths.hpp"
 #include "records.hpp"
-#include "synthesize.hpp"
 
 #include <algorithm>
 #include <set>
@@ -19,7 +18,6 @@
 namespace ulsp::analysis::resolve {
 
 using extract::RefContext;
-using graph::EdgeKind;
 using graph::Provenance;
 
 std::vector<FileId> Providers::shared_files() const {
@@ -132,27 +130,44 @@ bool Providers::of_module(SymRef provider) const {
     return at_.rec(provider.file).surface().defs.parent[provider.def] == extract::kNone;
 }
 
-std::vector<std::pair<std::uint32_t, SymRef>> Providers::to_all() {
-    std::vector<std::pair<std::uint32_t, SymRef>> out;
-    if (rules_of(at_.ws_, at_.self_.language).provider_files.empty()) {
-        return out; // no framework of the language hands anything
+std::string_view Providers::handed_as(SymRef provider) const {
+    const auto& there = at_.rec(provider.file).surface();
+    const auto& tests = there.tests;
+    for (std::size_t t = 0; t < tests.size(); ++t) {
+        if (tests.def[t] == provider.def && extract::provides(tests.kind[t])) {
+            return there.str(tests.name[t]);
+        }
     }
-    const auto all = at_.ws_.names.providers(at_.self_.family, at_.consult(kEverywhere));
+    return {};
+}
+
+std::vector<std::pair<std::uint32_t, Outcome>> Providers::to_all() {
+    std::vector<std::pair<std::uint32_t, Outcome>> out;
+    if (rules_of(at_.ws_, at_.self_.language).provider_files.empty() ||
+        std::ranges::none_of(at_.facts_.tests.kind, extract::runs)) {
+        return out; // no framework of the language hands anything, or nobody takes it
+    }
+    const auto& defs = at_.facts_.defs;
+    const auto in_class = [&](SymRef p) {
+        return p.file == at_.file_ && !of_module(p) &&
+               extract::names_type(defs.kind[defs.parent[p.def]]);
+    };
     auto files = shared_files();
     files.push_back(at_.file_);
-    std::vector<SymRef> away; // what one of the files may import
-    for (const auto p : all) {
+    std::set<std::string_view> names;                           // each is handed to every test here
+    std::set<std::pair<std::uint32_t, std::string_view>> asked; // by a class, kNone for the file
+    std::vector<SymRef> away;                                   // what one of the files may import
+    for (const auto p : at_.ws_.names.providers(at_.self_.family, at_.consult(kEverywhere))) {
         at_.ws_.candidates_examined.step();
-        const bool here = std::ranges::find(files, p.file) != files.end();
-        if (p.file == at_.file_) {
-            out.emplace_back(at_.facts_.defs.parent[p.def], p);
-        } else if (of_module(p) && here) {
-            out.emplace_back(extract::kNone, p);
+        if (in_class(p)) {
+            asked.emplace(defs.parent[p.def], handed_as(p));
+        } else if (of_module(p) && std::ranges::find(files, p.file) != files.end()) {
+            names.insert(handed_as(p));
         } else if (of_module(p)) {
             away.push_back(p);
         }
     }
-    const auto names = own_names(away);
+    const auto functions = own_names(away);
     for (const auto file : files) {
         const auto& facts = at_.rec(file).surface();
         const bool star = !at_.rec(file).wildcard_imports.empty();
@@ -160,29 +175,31 @@ std::vector<std::pair<std::uint32_t, SymRef>> Providers::to_all() {
         for (const auto name : facts.imports.bound_names) {
             bound.insert(facts.str(name));
         }
-        for (const auto name : names) {
+        for (const auto name : functions) {
             if (star || bound.contains(name)) {
                 for (const auto p : imported(file, away, name)) {
-                    out.emplace_back(extract::kNone, p);
+                    names.insert(handed_as(p));
                 }
             }
         }
     }
+    // The nearest one of a name is the one that runs, whether or not it says so itself: that is
+    // how a directory switches one off. And of a class, its own.
+    for (const auto name : names) {
+        asked.emplace(extract::kNone, name);
+        for (const auto p : at_.ws_.names.providers(at_.self_.family, at_.consult(name))) {
+            at_.ws_.candidates_examined.step();
+            if (in_class(p)) {
+                asked.emplace(defs.parent[p.def], name);
+            }
+        }
+    }
+    for (const auto& [from, name] : asked) {
+        if (auto o = handed(name, from); o.found()) {
+            out.emplace_back(from, std::move(o));
+        }
+    }
     return out;
-}
-
-void synthesize_provided(const extract::FileFacts& facts, Lookup& lookup,
-                         std::vector<ResolvedEdge>& out) {
-    if (std::ranges::none_of(facts.tests.kind, extract::runs)) {
-        return;
-    }
-    for (const auto& [from, to] : Providers(lookup).to_all()) {
-        out.push_back({.from_def = from,
-                       .to = to,
-                       .kind = EdgeKind::calls,
-                       .provenance = Provenance::resolved,
-                       .candidates = 0});
-    }
 }
 
 } // namespace ulsp::analysis::resolve

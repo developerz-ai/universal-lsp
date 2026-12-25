@@ -134,6 +134,17 @@ TEST(ClosedSets, OverloadSignaturesOfTypeScriptAre) {
     EXPECT_EQ(sets(files, "b.ts:use", "on"), (Sets{.closed = 3, .open = 0}));
 }
 
+// What becomes of the code a macro is given, the macro says; this one nobody here has.
+TEST(ClosedSets, WhatAnUnknownMacroIsGivenMayMeanAnother) {
+    const Files rust{{"Cargo.toml", "[package]\nname = \"app\"\nedition = \"2021\"\n"},
+                     {"src/lib.rs", "pub struct Store<T>(T);\nimpl Store<u8> { pub fn make() {} }\n"
+                                    "impl Store<u16> { pub fn make() {} }\n"
+                                    "fn plain() { Store::make() }\n"
+                                    "other! {\n fn given() { Store::make() }\n}\n"}};
+    EXPECT_EQ(sets(rust, "src/lib.rs:plain", "make"), (Sets{.closed = 2, .open = 0}));
+    EXPECT_EQ(sets(rust, "src/lib.rs:given", "make"), (Sets{.closed = 0, .open = 2}));
+}
+
 TEST(ClosedSets, ABaseThatIsNotHereLeavesThemOpen) {
     const Files java{{"A.java", "import org.other.Source;\n\nclass Box extends Source {\n"
                                 "  int size(int n) { return n; }\n"

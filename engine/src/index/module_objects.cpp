@@ -87,7 +87,7 @@ bool is_handed_out(TSNode root, std::string_view name, std::string_view text, bo
             value = ts_node_named_child(statement, 0);
         } else if (type == "export_statement" &&
                    (has_token(statement, "default") || has_token(statement, "="))) {
-            value = ts_node_named_child(statement, ts_node_named_child_count(statement) - 1);
+            value = analysis::parse::last_named_child(statement);
         } else if (type == "export_statement") {
             const TSNode clause = ts_node_named_child(statement, 0);
             if (ts_node_is_null(clause)) {

@@ -36,8 +36,8 @@ and nothing to restart. The same holds for `.gitattributes`.
 
 - **A mistake made then takes no answer away.** The settings from before stay in force,
   `settle` fails naming the line and the fix, and every other MCP answer and `status` say so on
-  a `problem:` line. To open a workspace, or to load one that was unloaded, the file has to be
-  right.
+  a `problem:` line; an editor shows it ([lsp.md](lsp.md#workspace-folders)). To open a
+  workspace, or to load one that was unloaded, the file has to be right.
 - **A document an editor has open** keeps the language it was opened with until it is saved
   or opened again.
 - **`.ulsp/config.toml`** is in a directory nobody watches: without a request it waits for a

@@ -20,6 +20,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -66,6 +67,15 @@ public:
     bool has(const std::function<bool(const rpc::JsonValue&)>& match) {
         const std::scoped_lock lock(mutex_);
         return find(match, 0).has_value();
+    }
+
+    /// How many such messages were sent already.
+    std::size_t count(const std::function<bool(const rpc::JsonValue&)>& match) {
+        const std::scoped_lock lock(mutex_);
+        return static_cast<std::size_t>(
+            std::ranges::count_if(messages_, [&](const std::string& body) {
+                return match(rpc::JsonDoc::parse(body).root());
+            }));
     }
 
     std::size_t size() {

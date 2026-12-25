@@ -108,6 +108,12 @@ an `ulsp.toml` that is wrong or cannot be read) is that folder's `problem` in `u
 not load (an `ulsp.lock` that is wrong). Each request tries again, one load at a time, and
 the first one after the fix starts what the first load would have been.
 
+Such a problem is also shown to the user, who reads no `ulsp/status`: `window/showMessage`, an error
+when the folder answers nothing and a warning when it goes on as before (a settings file broken while
+it was in use, whose earlier settings hold). It comes with the first request after it and once: again
+only for another problem, or for one that had gone. Editing `ulsp.toml` from one mistake to the next
+shows each of them.
+
 Every folder is a workspace leased from the process's registry until it is removed and no
 request uses it any more
 ([ADR 0015](../architecture/decisions/0015-lazy-workspaces-and-cross-process-sharing.md)):

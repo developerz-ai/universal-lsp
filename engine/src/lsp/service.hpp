@@ -83,6 +83,10 @@ public:
     /// too); the official ones outside every folder.
     Languages languages_of(const std::optional<std::filesystem::path>& path) const;
 
+    /// Tells the user of each folder's problem (`window/showMessage`): an editor asks for no
+    /// `ulsp/status`. Once, and again when it is another one or comes back.
+    void show_problems();
+
     /// The client's URI for an indexed file: the open document's spelling
     /// when it is open, else built from the path.
     std::string uri_for(const Folder& folder, std::string_view relative) const;
@@ -129,6 +133,8 @@ private:
     TokenCache tokens_;
     ClientFeatures client_;
     LspServer* server_ = nullptr;
+    std::mutex shown_mutex_;
+    std::map<std::string, std::string> shown_; // folder URI -> the problem last shown
 };
 
 /// The `position` param of a document request, as a byte offset of `view`.

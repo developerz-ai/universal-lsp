@@ -53,6 +53,9 @@ struct Folder {
     /// The newest published snapshot as it is: no use, no reload, no wait.
     indexer::SnapshotPtr peek() const;
 
+    /// What is wrong with the workspace or its `ulsp.toml` now; "" when nothing is.
+    std::string trouble() const;
+
     /// What the index is short of, for the answer that was just given from it; "" when it has
     /// every file, or was not asked because it is evicted.
     std::string lacks() const;

@@ -59,11 +59,20 @@ public:
     /// VerbFailure with Exit::usage: without it every file would be parsed.
     indexer::WorkspaceIndex& open_for_update(bool rebuild);
 
-    /// Opens the index for query verbs and reconciles with the disk. No
-    /// usable checkpoint is a VerbFailure with Exit::unusable.
+    /// Opens the index for query verbs and reconciles with the disk, after
+    /// `build_after_an_update`. No usable checkpoint is a VerbFailure with Exit::unusable.
     indexer::WorkspaceIndex& open_for_query();
 
-    /// `open_for_query` without the answers: what the workspace says of itself
+    /// Builds this version's index where an update left one of another version alone
+    /// (cache::index_before_update), and says so on stderr: updates come by themselves, and
+    /// must not send anybody to `ulsp init`. The other index stays: the sweep takes it
+    /// (docs/engine/cache.md, "Hygiene"). While another process builds, waits for that.
+    void build_after_an_update();
+
+    /// `open_for_query` for what is about the index, not the code: it builds none.
+    indexer::WorkspaceIndex& open_as_it_is();
+
+    /// `open_as_it_is` without the answers: what the workspace says of itself
     /// (its status, what it leaves out), without decoding the index.
     indexer::WorkspaceIndex& open_for_status();
 
@@ -101,6 +110,8 @@ public:
 
 private:
     indexer::IndexOptions options(bool load_cache);
+    /// `options`, showing on a terminal how far the index is.
+    indexer::IndexOptions options_to_build(bool load_cache);
     /// Opens the cached checkpoint, answers not decoded yet. No usable one
     /// is a VerbFailure with Exit::unusable.
     void open_checkpoint();

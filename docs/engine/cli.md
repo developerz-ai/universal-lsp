@@ -149,6 +149,11 @@ reported (`data.index.pending_files`, a `note:` line in text), not taken in: tha
 and keeps a question read-only. The gates (`check-layers`, `check-docs`, `sg --rules`,
 `sg --rewrite`) answer about the code as it is now, so for them a changed file is exit 3.
 
+So a "0 callers", or a name that is not found, is about the files as they were at the last `sync`. While
+others have changed, the note says so in every form: under the text, at the end of `summary` with
+`--json`, on stderr where stdout is data, and as `status: partial` in the commands that print an MCP
+tool's answer (`explore`, `map`, `sg`, `trace`, `changes`). The exit code is that of the answer.
+
 A list a `--limit` cuts says out of how many, in text and as `total` and `truncated`.
 
 Certain edges answer by default. An edge that is only a guess is counted, listed as `uncertain`
@@ -166,6 +171,23 @@ read. `affected` reads them all, however long it takes: a test left out is a red
 `map --mode unreferenced` lists definitions nothing in the indexed files uses, by edge or by name,
 and never says "dead": exported definitions, plugin entry points,
 tests, overrides and dunders are left out, and reflection is invisible.
+
+## After an update
+
+Each version of ulsp keeps an index of its own ([cache.md](cache.md#after-an-update)), and updates
+come by themselves. The first question about a repository that only an earlier version has indexed
+builds the new index, as long as `ulsp init` takes, and is then answered. One line on stderr says so:
+
+```text
+ulsp: indexing /srv/repo for ulsp 1.3.0: its index is of 1.2.0, and each version keeps its own
+```
+
+Stdout and the exit code are the answer's, so a script, or a CI job that restores an older cache,
+needs no change. A second command meanwhile waits for the first one's index, 2 minutes at most, then it
+is exit 3 (`a running ulsp is building it`). `status` and `doctor` are about the index and build none:
+`status` is exit 3 until there is one. A repository nobody has indexed is exit 3 for every question, as
+ever: `ulsp init` is how its owner asks for it. No `.ulsp/` marker is written either way: that is
+`init`'s and `sync`'s.
 
 ## `sg`: search, rewrite, gate
 

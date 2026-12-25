@@ -59,6 +59,12 @@ private:
 std::optional<std::filesystem::path> default_base_dir(const std::filesystem::path& root,
                                                       const CacheEnv& env);
 
+/// What an update leaves: the index that another version of ulsp keeps of the tree now at
+/// `root`, the last used one, when this version has none and no checkout's to start from.
+/// Whoever owns the repository had it indexed, so this version may do it unasked.
+std::optional<std::filesystem::path> index_before_update(const std::filesystem::path& root,
+                                                         const CacheEnv& env);
+
 } // namespace ulsp::cache
 
 #endif // ULSP_ENGINE_CACHE_OVERLAY_HPP

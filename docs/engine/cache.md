@@ -215,6 +215,21 @@ Pinned by `engine_facts_parts_test`, with a kill at each step of a part (`part`,
 
 Until a change is integrated, every answer carries the pending files.
 
+## After an update
+
+Nothing in a cache outlives its version, so an update leaves each repository without an index, and
+since 1.1.0 [updates come by themselves](distribution.md#automatic-updates). A repository with an
+index of another version was indexed because its owner wanted that, so the new version builds its
+own without being asked again (`cache::index_before_update`): a session from `initialized` on
+([mcp.md](mcp.md#the-index-behind-the-tools)), a question on the command line before it answers
+([cli.md](cli.md#after-an-update)). An index of another tree at the same path, by the
+[stamp](#hygiene), is no consent.
+
+The other version's cache is not read, for each of its files would have to be proven the same
+([ADR 0014](../architecture/decisions/0014-engine-cache-location-and-index-marker.md)), and not
+deleted: a rollback within the day finds it as it was, then the sweep takes it as `superseded`.
+Only piped-in history is copied. Tests: `engine_cli_update_test`, `engine_mcp_update_test`.
+
 ## The read model
 
 `engine/index/read_model.hpp`: records, symbol table, row/node maps and the query

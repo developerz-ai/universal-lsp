@@ -9,10 +9,13 @@
 #include "engine/render/stats.hpp"
 #include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_languages.hpp"
+#include "engine/version.h"
 
+#include <chrono>
 #include <ostream>
 #include <ranges>
 #include <system_error>
+#include <thread>
 
 namespace ulsp::cli {
 namespace {
@@ -20,6 +23,9 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t max_listed_pending = 20;
+/// For an index that another process builds.
+constexpr std::chrono::minutes longest_wait{2};
+constexpr std::chrono::milliseconds between_looks{50};
 
 bool inside_root(const fs::path& relative) {
     return !relative.empty() && *relative.begin() != "..";
@@ -149,15 +155,19 @@ indexer::IndexOptions Session::options(bool load_cache) {
     return o;
 }
 
-indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
-    auto o = options(!rebuild);
+indexer::IndexOptions Session::options_to_build(bool load_cache) {
+    auto o = options(load_cache);
     if (env_.err_is_terminal && !json()) {
         progress_ = std::make_unique<ProgressLine>(env_.err, env_.clock);
         o.progress = [line = progress_.get()](std::size_t done, std::size_t known) {
             line->files(done, known);
         };
     }
-    index_ = std::make_unique<indexer::WorkspaceIndex>(root_, std::move(o));
+    return o;
+}
+
+indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
+    index_ = std::make_unique<indexer::WorkspaceIndex>(root_, options_to_build(!rebuild));
     if (const auto& refused = index_->load_report().base_refused; !refused.empty()) {
         throw VerbFailure(Exit::usage, "--base cannot be used: " + refused,
                           "pass a directory made by `ulsp index snapshot <dir>`, or leave --base "
@@ -167,6 +177,41 @@ indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
         env_.err << "ulsp: discarded the cached index (" << discarded << "); rebuilding\n";
     }
     return *index_;
+}
+
+void Session::build_after_an_update() {
+    const auto left = [this] { return cache::index_before_update(root_, env_.cache); };
+    const auto theirs = left();
+    if (!theirs) {
+        return;
+    }
+    cache::ensure_private_dir(cache_dir_);
+    session::CacheWriterLock lock(cache_dir_);
+    if (!lock.try_acquire()) {
+        env_.err << "ulsp: waiting for the index of " << root_.string()
+                 << ", which another ulsp is building after an update\n";
+        for (const auto until = env_.clock.now() + longest_wait; !lock.try_acquire();) {
+            if (!left() || env_.clock.now() >= until) {
+                return; // open_checkpoint finds it, or says that it is being built
+            }
+            std::this_thread::sleep_for(between_looks);
+        }
+        if (!left()) {
+            return;
+        }
+    }
+    const auto name = cache::parse_cache_name(theirs->filename().string());
+    env_.err << "ulsp: indexing " << root_.string() << " for ulsp " << version_string()
+             << ": its index is of " << (name ? name->engine_version : "another version")
+             << ", and each version keeps its own\n";
+    {
+        indexer::WorkspaceIndex index(root_, options_to_build(true));
+        index.settle();
+        index.checkpoint();
+    }
+    if (progress_) {
+        progress_->clear();
+    }
 }
 
 void Session::open_checkpoint() {
@@ -179,14 +224,15 @@ void Session::open_checkpoint() {
                                   " yet: a running ulsp is building it",
                               "try again in a moment");
         }
-        // After an upgrade: the index is there, and it is the old version's.
-        const auto others = cache::caches_of_other_versions(cache_dir_);
-        throw VerbFailure(Exit::unusable,
-                          "no index for " + root_.string() +
-                              (others.empty()
-                                   ? std::string()
-                                   : " by this version (each ulsp version keeps its own; " +
-                                         others.back().filename().string() + " is another's)"),
+        if (const auto theirs = cache::index_before_update(root_, env_.cache)) {
+            throw VerbFailure(Exit::unusable,
+                              "no index for " + root_.string() +
+                                  " by this version (each ulsp version keeps its own; " +
+                                  theirs->filename().string() + " is another's)",
+                              "run `ulsp sync " + root_.string() +
+                                  "`, or ask: the next question builds it");
+        }
+        throw VerbFailure(Exit::unusable, "no index for " + root_.string(),
                           "run `ulsp init " + root_.string() + "`");
     }
     index_ = std::make_unique<indexer::WorkspaceIndex>(root_, options(true));
@@ -264,6 +310,11 @@ indexer::WorkspaceIndex& Session::open_for_status() {
 }
 
 indexer::WorkspaceIndex& Session::open_for_query() {
+    build_after_an_update();
+    return open_as_it_is();
+}
+
+indexer::WorkspaceIndex& Session::open_as_it_is() {
     open_checkpoint();
     const auto& load = index_->load_report();
     index_->prefetch_answers(); // decodes while reconcile walks the disk
@@ -335,7 +386,13 @@ Exit Session::emit(const Answer& answer) {
         progress_->clear();
     }
     if (json()) {
-        env_.out << envelope(doc_, answer, data_);
+        // Beside `data.index`: who reads the summary alone must not take "0 callers" of an
+        // index that lacks files for a fact.
+        Answer whole = answer;
+        for (const std::string& note : unseen(false)) {
+            whole.summary += "; " + note;
+        }
+        env_.out << envelope(doc_, whole, data_);
         return answer.exit;
     }
     env_.out << (answer.text.empty() && !answer.raw ? answer.summary + "\n" : answer.text);

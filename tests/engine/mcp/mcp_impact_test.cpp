@@ -270,4 +270,34 @@ TEST_F(EngineMcpImpactRoom, OfAChangeThatNothingBoundsTheListSaysWhy) {
     EXPECT_TRUE(has(r, "- test/some_longer_test_file_name_number_1000.test.ts\n")) << r.text;
 }
 
+/// 200 functions with names so long that they alone fill an answer, and 60 tests of them.
+class EngineMcpImpactFull : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/base.ts", "export function base(): number {\n  return 1;\n}\n");
+        std::string users = "import { base } from './base';\n";
+        for (int i = 0; i < 200; ++i) {
+            users += "export function user" + std::to_string(100 + i) + std::string(90, 'x') +
+                     "() {\n  return base();\n}\n";
+        }
+        spit(repo() / "src/users.ts", users);
+        for (int i = 0; i < 60; ++i) {
+            spit(repo() / ("test/number_" + std::to_string(100 + i) + ".test.ts"),
+                 "import { base } from '../src/base';\nit('works', () => {\n  base();\n});\n");
+        }
+        ulsp::test::age(repo());
+        start();
+    }
+};
+
+// The other way round: the dependents end early enough for the tests, the files and the cursor.
+TEST_F(EngineMcpImpactFull, ManyDependentsLeaveTheirRoomToTheTests) {
+    const auto r = call("impact", R"({"limit":200,"files_ranges":["src/base.ts:2"]})");
+    EXPECT_FALSE(has(r, "[truncated")) << r.text;
+    EXPECT_TRUE(has(r, "\ntests (60 proven):\n- test/number_100.test.ts\n")) << r.text;
+    EXPECT_TRUE(has(r, "\nfiles (62):\n")) << r.text;
+    ASSERT_FALSE(r.next().empty()) << r.text;
+    EXPECT_NE(r.next().front().arguments.find("cursor"), std::string::npos) << r.text;
+}
+
 } // namespace

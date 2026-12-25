@@ -17,7 +17,7 @@ Read [`CLAUDE.md`](CLAUDE.md) before your first change. It is the contract.
 | git                        | what changed, for every scoped check                  |
 | CMake ≥ 3.24               | presets                                               |
 | Ninja                      | the generator every preset uses                       |
-| g++ 13+                    | the C++20 compiler of the dev build                   |
+| g++                        | the C++20 compiler: GCC 13+; Clang 18+ builds it too  |
 | clang and clang++          | the `asan` and `fuzz` presets                         |
 | clang-format-18            | the format gate; no other major is accepted           |
 | valgrind _(Linux)_         | the query-cost step of `bin/check`; `bin/dev profile` |

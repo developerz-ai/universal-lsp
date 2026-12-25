@@ -498,7 +498,7 @@ entry point, and a command needs `--entrypoint /ulsp`, which works with every ve
 
 ```bash
 docker run --rm ghcr.io/developerz-ai/ulsp:vX.Y.Z --version
-docker run --rm --entrypoint /ulsp ghcr.io/developerz-ai/ulsp:v1.2.0 --version
+docker run --rm --entrypoint /ulsp ghcr.io/developerz-ai/ulsp:vX.Y.Z --version
 ```
 
 | Tag            | Means                                                   | Moves        |

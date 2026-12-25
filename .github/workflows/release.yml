@@ -33,6 +33,8 @@ env:
   # archives are fetched at configure time, pinned by sha256 in
   # third_party/manifest.json (cmake/ThirdParty.cmake).
   CPM_SOURCE_CACHE: ~/.cache/CPM
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000 # as in ci.yml
+  GIT_HTTP_LOW_SPEED_TIME: 30
 
 # RUNNERS: ubuntu-latest for everything except what needs the target's own OS or CPU: the
 # engine's suite on macOS, and release-build.yml's jobs. The label sets are pinned by

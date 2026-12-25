@@ -426,7 +426,9 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         return o;
     };
     const TypeIn here{.type = {}, .file = file_, .enclosing = enclosing, .at = at_};
-    const auto on = [&](TypeIn at) { return Wrappers(*this).holder(at, name, context == RefContext::call); };
+    const auto on = [&](TypeIn at) {
+        return Wrappers(*this).holder(at, name, context == RefContext::call);
+    };
     if (hint.via == extract::TypeVia::type) {
         if (self_.language == "ruby") {
             ruby().ask_of(false);

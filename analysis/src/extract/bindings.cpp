@@ -59,8 +59,7 @@ std::string_view type_around(const FileFacts& f, std::uint32_t d) {
         auto owner = f.str(f.defs.qualified_name[d]);
         owner.remove_suffix(std::min(name.size(), owner.size()));
         owner = owner.substr(0, owner.find_last_not_of(":.") + 1); // npos + 1 is 0
-        if (!owner.empty() &&
-            (around == kNone || owner != f.str(f.defs.qualified_name[around]))) {
+        if (!owner.empty() && (around == kNone || owner != f.str(f.defs.qualified_name[around]))) {
             return owner.substr(owner.find_last_of(":.") + 1);
         }
     }

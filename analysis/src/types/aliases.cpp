@@ -127,9 +127,9 @@ void Generator::alias_type(TSNode n, const NodeRule& r, int depth) {
     std::erase_if(parameters, [this](TSNode p) { return no_type(p); });
     for (std::size_t i = 0; i < parameters.size(); ++i) {
         const auto name = field(parameters[i], "name");
-        scopes_.back().type_params.insert_or_assign(
-            std::string(text(name)),
-            i == 0 ? store_.prim(extract::kGivenArgument) : store_.unknown());
+        scopes_.back().type_params.insert_or_assign(std::string(text(name)),
+                                                    i == 0 ? store_.prim(extract::kGivenArgument)
+                                                           : store_.unknown());
     }
     const auto type = annotation(body, depth + 1);
     pop_scope();
@@ -162,9 +162,8 @@ std::vector<TermId> Generator::impl_parameters(TSNode n, const NodeRule& r, Sym 
         const auto at = std::ranges::find_if(args, [&](TSNode arg) { return text(arg) == name; });
         const auto place = static_cast<std::size_t>(at - args.begin());
         const bool bounded = !ts_node_is_null(field(p, "bounds"));
-        out.push_back(at == args.end() || args.size() != params.size() || bounded
-                          ? store_.unknown()
-                          : params[place]);
+        out.push_back(at == args.end() || args.size() != params.size() || bounded ? store_.unknown()
+                                                                                  : params[place]);
     }
     return out;
 }

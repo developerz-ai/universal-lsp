@@ -149,8 +149,7 @@ constexpr bool classes_scope_types(Style style) noexcept {
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
 static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::unwrap) + 1);
-static_assert(plugin::type_form_names.size() ==
-              static_cast<std::size_t>(AnnotationForm::none) + 1);
+static_assert(plugin::type_form_names.size() == static_cast<std::size_t>(AnnotationForm::none) + 1);
 static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::c) + 1);
 
 struct NodeRule {

@@ -68,9 +68,8 @@ std::optional<Wrappers::Opened> Wrappers::open(TypeIn in) {
         }
         const auto name = extract::untagged(in.type);
         const auto sid = lookup_.consult(name.substr(name.find_last_of(":.") + 1)); // npos + 1: 0
-        const bool renamed = std::ranges::any_of(ws.names.by_name(sid), [](const NameEntry& e) {
-            return e.kind == DefKind::type;
-        });
+        const bool renamed = std::ranges::any_of(
+            ws.names.by_name(sid), [](const NameEntry& e) { return e.kind == DefKind::type; });
         if (rule == nullptr && !renamed) {
             return std::nullopt; // most types: a class of the workspace
         }
@@ -111,9 +110,8 @@ bool Wrappers::extended(const TypeIn& in, std::string_view name) {
     if (lookup_.ws_.names.extensions(lookup_.consult(name)) != nullptr) {
         return true;
     }
-    return whole && std::ranges::any_of(lookup_.ws_.names.by_qname(*whole), [&](const auto& e) {
-               return e.family == record.family;
-           });
+    return whole && std::ranges::any_of(lookup_.ws_.names.by_qname(*whole),
+                                        [&](const auto& e) { return e.family == record.family; });
 }
 
 std::optional<std::optional<TypeIn>> Wrappers::step(const TypeIn& in, std::string_view step) {
@@ -129,7 +127,7 @@ std::optional<std::optional<TypeIn>> Wrappers::step(const TypeIn& in, std::strin
     const bool syntax = step.starts_with(kSyntaxStep);
     const auto plain = syntax ? step.substr(1) : step;
     const auto passed = syntax && plain.starts_with(extract::kPassedTo) ? plain.substr(1) : "";
-    const auto name = !passed.empty()           ? passed
+    const auto name = !passed.empty()         ? passed
                       : plain.ends_with("()") ? plain.substr(0, plain.size() - 2)
                                               : plain;
     if ((!syntax || !passed.empty()) && extended(type, name)) {
@@ -166,10 +164,10 @@ std::optional<TypeIn> Wrappers::holder(TypeIn in, std::string_view name, bool ca
         }
         const auto& [rule, type] = *opened;
         const auto step = std::string(name) + (called ? "()" : "");
-        const bool own = lists(rule->gives, step) || lists(rule->keeps, step) ||
-                         std::ranges::any_of(rule->makes,
-                                             [&](const auto& m) { return lists(m.by, step); }) ||
-                         (called && lists(rule->passes, name));
+        const bool own =
+            lists(rule->gives, step) || lists(rule->keeps, step) ||
+            std::ranges::any_of(rule->makes, [&](const auto& m) { return lists(m.by, step); }) ||
+            (called && lists(rule->passes, name));
         if (own || extended(type, name) || !rule->through) {
             return std::nullopt;
         }

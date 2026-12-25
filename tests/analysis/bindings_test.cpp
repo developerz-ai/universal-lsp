@@ -145,8 +145,7 @@ TEST(Bindings, SelfIsTheTypeAroundIt) {
     EXPECT_EQ(binds("swift", "class Row {\n    func c(o: Self) {}\n}\n"
                              "extension Tab {\n    func c(o: Self) {}\n}\n"),
               (Lines{"o: Row", "o: Tab"}));
-    EXPECT_EQ(binds("python", "class Row:\n    def a(self, o: Self): pass\n"),
-              (Lines{"o: Row"}));
+    EXPECT_EQ(binds("python", "class Row:\n    def a(self, o: Self): pass\n"), (Lines{"o: Row"}));
     EXPECT_EQ(binds("python", "def a(o: Self): pass\n"), Lines{}) << "of no type";
 }
 

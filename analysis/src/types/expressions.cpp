@@ -435,7 +435,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     if (lambda_of != kNoId) {
         equal(lambda_of, object == kNoId ? store_.unknown() : object, n, "passed");
     }
-    const auto method = one_node ? text(callee)
+    const auto method = one_node        ? text(callee)
                         : member_callee ? text(field(callee, cr->property))
                                         : std::string_view{};
     const auto first = args.size();
@@ -444,7 +444,9 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         args.push_back(expr(a, depth + 1));
         passed_ = kNoId;
     }
-    if (const auto held = wrapped_in(one_node ? receiver : member_callee ? field(callee, cr->object) : TSNode{},
+    if (const auto held = wrapped_in(one_node        ? receiver
+                                     : member_callee ? field(callee, cr->object)
+                                                     : TSNode{},
                                      method, std::span(args).subspan(first));
         held != kNoId) {
         return held;

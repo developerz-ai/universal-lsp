@@ -33,6 +33,7 @@ struct TypeIn {
     bool itself = false;
     /// What it hands on (extract::wrapped), as `argument_in` spells it; empty: not told.
     std::string_view argument{};
+
     /// Where that is read, when not where `type` is: `Result<Row>` of a file whose `Result` is
     /// an alias in another one.
     struct Place {

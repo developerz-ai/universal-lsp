@@ -13,8 +13,8 @@ std::string Generator::tag_name(TSNode name) const {
 
 TSNode Generator::class_name(TSNode n, const NodeRule& r) const {
     const auto name = field(n, r.name);
-    const auto* a = rules_.style == Style::rust && !ts_node_is_null(name) ? annotation_rule(name)
-                                                                         : nullptr;
+    const auto* a =
+        rules_.style == Style::rust && !ts_node_is_null(name) ? annotation_rule(name) : nullptr;
     return a != nullptr && a->form == AnnotationForm::generic ? field(name, a->name) : name;
 }
 

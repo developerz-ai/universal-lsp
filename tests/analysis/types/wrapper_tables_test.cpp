@@ -122,8 +122,8 @@ TEST_P(WrapperTables, EveryEntryIsUsed) {
         const auto& first = row.types.front();
         const auto section = code.find(first);
         if (section == code.end()) {
-            ADD_FAILURE() << "no code uses the row of " << first << ": write some behind `row: "
-                          << first << "`, or drop the row";
+            ADD_FAILURE() << "no code uses the row of " << first
+                          << ": write some behind `row: " << first << "`, or drop the row";
             continue;
         }
         for (const auto& type : row.types) {
@@ -136,9 +136,8 @@ TEST_P(WrapperTables, EveryEntryIsUsed) {
         for (const auto& makes : row.makes) {
             entries.insert(entries.end(), makes.by.begin(), makes.by.end());
         }
-        const bool indexes = std::ranges::any_of(index->rules().nodes, [](const auto& node) {
-            return node.role == types::Role::index;
-        });
+        const bool indexes = std::ranges::any_of(
+            index->rules().nodes, [](const auto& node) { return node.role == types::Role::index; });
         for (const auto& entry : entries) {
             // `array_type` alone says `[]`, in a language that may read no such node (Swift).
             EXPECT_TRUE(uses(section->second, entry) || (entry == "[]" && !indexes))

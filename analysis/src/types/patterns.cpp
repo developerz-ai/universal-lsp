@@ -88,10 +88,10 @@ void Generator::bind_pattern(TSNode pattern, TermId type, int depth) {
         if (rest || (!tuple && place != 0)) {
             declare_unknown(part);
         } else {
-            bind_pattern(part,
-                         unwrap(type, tuple ? "." + std::to_string(at) : last_name(text(callee)),
-                                part),
-                         depth + 1);
+            bind_pattern(
+                part,
+                unwrap(type, tuple ? "." + std::to_string(at) : last_name(text(callee)), part),
+                depth + 1);
         }
     }
 }

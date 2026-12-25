@@ -115,8 +115,8 @@ bool Wrappers::extended(const TypeIn& in, std::string_view name) {
 }
 
 /// What `step` gives of the library type `type` itself; nullopt: `rule` says nothing of it.
-std::optional<std::optional<TypeIn>>
-Wrappers::gives(const types::WrapperRule& rule, const TypeIn& type, std::string_view step) {
+std::optional<std::optional<TypeIn>> Wrappers::gives(const types::WrapperRule& rule,
+                                                     const TypeIn& type, std::string_view step) {
     // `clone()~`: what every value has, a wrapper of its own.
     if (step.ends_with('~')) {
         return type;

@@ -74,8 +74,10 @@ static std::string_view constant_path(std::string_view text, std::size_t begin, 
     const bool ends = next == std::string_view::npos || text[next] == '\n' || text[next] == '\r' ||
                       text[next] == '#' || text[next] == ',' || text[next] == ']' ||
                       text[next] == '}';
-    const bool starts =
-        first == 0 || std::string_view(" \t\n[,{").find(text[first - 1]) != std::string_view::npos;
+    // The words before it on the line would be of the same scalar: `title: Runs the Sweep`.
+    const auto before = text.substr(0, first).find_last_not_of(" \t");
+    const bool starts = before == std::string_view::npos ||
+                        std::string_view("\n:-[,{").find(text[before]) != std::string_view::npos;
     return starts && ends && (first == begin) == (last == rest) ? text.substr(begin, end - begin)
                                                                 : std::string_view{};
 }
@@ -83,7 +85,7 @@ static std::string_view constant_path(std::string_view text, std::size_t begin, 
 NameVerdict FileNames::by_setting(const NameSubject& subject, std::uint32_t begin,
                                   std::uint32_t end) {
     auto path = constant_path(text_, begin, end);
-    if (!subject.type || path.empty() || !is_prose(syntax().node(begin, end).type)) {
+    if (subject.member || path.empty() || !is_prose(syntax().node(begin, end).type)) {
         return NameVerdict::explained;
     }
     path.remove_prefix(path.starts_with("::") ? 2 : 0);

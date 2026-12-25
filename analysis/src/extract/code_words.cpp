@@ -176,9 +176,10 @@ private:
 } // namespace
 
 bool is_prose(std::string_view type) {
-    constexpr std::array<std::string_view, 10> parts{"comment",   "string",  "str_text", "heredoc",
-                                                     "nowdoc",    "quoted",  "regex",    "char_",
-                                                     "character", "jsx_text"};
+    constexpr std::array<std::string_view, 11> parts{"comment", "string", "str_text",  "heredoc",
+                                                     "nowdoc",  "quoted",
+                                                     "_quote_", // YAML's `double_quote_scalar`
+                                                     "regex",   "char_",  "character", "jsx_text"};
     return type == "text" || type == "inline" || type == "content" || type == "attribute_value" ||
            std::ranges::any_of(parts, [&](std::string_view part) {
                return type.find(part) != std::string_view::npos;

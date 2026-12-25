@@ -358,7 +358,7 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         if (self_.language == "php" && context == RefContext::read && in_class(facts_, d)) {
             continue; // `TOP` is a constant of the namespace; a class's is `self::TOP`
         }
-        if (!visible_from(seen_in(facts_, d), enclosing) ||
+        if (!visible_from(scope_in(facts_, seen_in(facts_, d), program), enclosing) ||
             (self_.language == "csharp" &&
              detail::csharp_outside_namespace(facts_, d, enclosing)) ||
             (self_.language == "python" &&

@@ -113,7 +113,7 @@ TEST_F(SpelledUses, AMethodOfAnExampleGroupIsUsedInIt) {
           {"spec/support/shared.rb",
            "shared_examples \"a sum\" do\n  it { total }\nend\n\nputs total\n"},
           {"app/bill.rb", "class Bill\n  def go(x)\n    x.total\n  end\nend\n"}});
-    EXPECT_EQ(told("total"), (Places{"spec/a_spec.rb:3"}));
+    EXPECT_EQ(listed("total"), (Places{"spec/a_spec.rb:3"}));
     EXPECT_EQ(unexplained("total"), (Places{"spec/a_spec.rb:4", "spec/support/shared.rb:2"}));
 }
 

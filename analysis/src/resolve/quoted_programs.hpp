@@ -12,6 +12,10 @@ namespace ulsp::analysis::resolve {
 
 class Lookup;
 
+/// `def`, the scope of something in `program` (FileFacts::quoted_at): none, where it is around
+/// the string that quotes the program, whose own names are at its top then.
+std::uint32_t scope_in(const extract::FileFacts& facts, std::uint32_t def, std::uint32_t program);
+
 /// The definition around reference `ref` whose names it sees: none, where that one is around
 /// the string it is written in. `helper` in a `<<~RUBY` is no call of the method beside it.
 std::uint32_t scope_of(const extract::FileFacts& facts, std::uint32_t ref);

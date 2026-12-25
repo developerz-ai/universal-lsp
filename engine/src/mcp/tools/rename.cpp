@@ -406,6 +406,14 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         f.body = "fix: edit the path where the route is registered\n";
         return f;
     }
+    if (old_name.ends_with('=') && identifier(old_name.substr(0, old_name.size() - 1))) {
+        f.status = "refused";
+        f.summary = old_name + " is what an assignment calls (`x." +
+                    old_name.substr(0, old_name.size() - 1) +
+                    " = 1`), which never writes that name; nothing was written";
+        f.body = "fix: edit the definition and what `relations` lists as its callers\n";
+        return f;
+    }
     return Renaming(env, p, *row).run();
 }
 

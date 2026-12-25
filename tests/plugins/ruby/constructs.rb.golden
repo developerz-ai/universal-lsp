@@ -60,8 +60,12 @@ def variable $verbose @11:1-11:17 name@11:1-11:9 sig="$verbose = false"
 def module Shop @13:1-153:4 name@13:8-13:12 sig="module Shop"
   def constant Shop::VERSION @14:3-14:18 name@14:3-14:10 sig="VERSION = \"1.0\""
   def class Shop::Point @15:3-19:6 name@15:3-15:8 sig="Point = Struct.new(:x, :y) do"
+    def method Shop::Point::x @15:22-15:24 name@15:23-15:24 sig=":x"
+    def method Shop::Point::y @15:26-15:28 name@15:27-15:28 sig=":y"
     def method Shop::Point::distance @16:5-18:8 name@16:9-16:17 sig="def distance"
   def class Shop::Money @20:3-20:41 name@20:3-20:8 sig="Money = Data.define(:cents, :currency)"
+    def method Shop::Money::cents @20:23-20:29 name@20:24-20:29 sig=":cents"
+    def method Shop::Money::currency @20:31-20:40 name@20:32-20:40 sig=":currency"
   def class Shop::Error @22:3-22:35 name@22:9-22:14 sig="class Error < StandardError; end"
   def class Shop::NotFound @23:3-27:6 name@23:9-23:17 sig="class NotFound < Error"
     def method Shop::NotFound::initialize @24:5-26:8 name@24:9-24:19 sig="def initialize(id)"
@@ -86,7 +90,7 @@ def module Shop @13:1-153:4 name@13:8-13:12 sig="module Shop"
     def method Shop::Shape::instances @65:21-65:31 name@65:22-65:31 sig=":instances"
     def method Shop::Shape::instances= @65:21-65:31 name@65:22-65:31 sig=":instances"
     def method Shop::Shape::build @67:7-69:10 name@67:11-67:16 mods=static type=::Shop::Shape . new()~. tap() sig="def build(*args, **options, &block)"
-    def method Shop::Shape::reset! @73:7-75:10 name@73:11-73:17 mods=static sig="def reset!"
+    def method Shop::Shape::reset! @73:7-75:10 name@73:11-73:17 vis=private mods=static sig="def reset!"
     def method Shop::Shape::parse @78:5-80:8 name@78:14-78:19 mods=static type=::Shop::Shape . new()~. sig="def self.parse(text)"
     def method Shop::Shape::initialize @82:5-86:8 name@82:9-82:19 sig="def initialize(side, name: \"shape\")"
     def field Shop::Shape::@side @83:7-83:19 name@83:7-83:12 sig="@side = side"
@@ -99,7 +103,7 @@ def module Shop @13:1-153:4 name@13:8-13:12 sig="module Shop"
     def method Shop::Shape::square? @103:5-105:8 name@103:9-103:16 sig="def square?"
     def method Shop::Shape::secret @109:5-111:8 name@109:9-109:15 sig="def secret"
     def method Shop::Shape::helper @115:5-120:8 name@115:9-115:15 sig="def helper(value)"
-    def method Shop::Shape::inline_private @122:13-122:36 name@122:17-122:31 sig="def inline_private; end"
+    def method Shop::Shape::inline_private @122:13-122:36 name@122:17-122:31 vis=private sig="def inline_private; end"
     def method Shop::Shape::dynamic @124:5-124:42 name@124:20-124:27 sig="define_method(:dynamic) { |arg| arg }"
   def class Shop::Square @127:3-133:6 name@127:9-127:15 sig="class Square < Shape"
     def method Shop::Square::area @130:5-132:8 name@130:9-130:13 sig="def area"
@@ -107,7 +111,7 @@ def module Shop @13:1-153:4 name@13:8-13:12 sig="module Shop"
   def method Shop::total @137:3-146:6 name@137:12-137:17 mods=static sig="def self.total(shapes)"
   def method Shop::helper_fn @150:3-152:6 name@150:7-150:16 mods=static type=JSON . parse() sig="def helper_fn(text)"
 def method top_level @155:1-158:4 name@155:5-155:14 type=::Shop::Shape . new()~. then() sig="def top_level(first, second = 2, *rest, key:, opt: nil, **ot..."
-def method patched @161:3-161:19 name@161:7-161:14 sig="def patched; end"
+def method patched @161:3-161:19 name@161:7-161:14 mods=receiver sig="def patched; end"
 def class A::B::C::D @164:1-164:22 name@164:16-164:17 sig="class A::B::C::D; end"
 def module A::B::C::E @165:1-165:23 name@165:17-165:18 sig="module A::B::C::E; end"
 def class Rooted::Thing @166:1-166:27 name@166:17-166:22 sig="class ::Rooted::Thing; end"
@@ -245,6 +249,8 @@ constructs.rb -references[resolved]-> constructs.rb:Shop
 constructs.rb -references[resolved]-> constructs.rb:Shop::Square
 constructs.rb:Shop::Area::ClassMethods::sides -reads[resolved]-> constructs.rb:Shop::Area::ClassMethods::@sides
 constructs.rb:Shop::NotFound -extends[resolved]-> constructs.rb:Shop::Error
+constructs.rb:Shop::Point::distance -calls[resolved]-> constructs.rb:Shop::Point::x
+constructs.rb:Shop::Point::distance -calls[resolved]-> constructs.rb:Shop::Point::y
 constructs.rb:Shop::Shape -extends[resolved]-> constructs.rb:Shop::Area
 constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::area
 constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:Shop::Area::area

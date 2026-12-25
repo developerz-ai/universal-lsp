@@ -30,6 +30,7 @@ Edges edges(const Files& files) {
                           (e.find("_candidate[") == std::string::npos ? "" : " ?"));
         }
     }
+    std::ranges::sort(out); // not by the kind of the edge
     return out;
 }
 
@@ -40,8 +41,8 @@ TEST(QuotedPrograms, AScriptInAStringIsNoneOfTheProgram) {
                                             "    resize();\n  JS\nend\n"},
                      {"app/print.rb", "class Print\n  def go(report)\n    report.size\n"
                                       "    resize\n  end\nend\n"}}),
-              (Edges{"spec/chart_spec.rb:draw -> spec/chart_spec.rb:draw::resize",
-                     "spec/chart_spec.rb:draw::resize -> spec/chart_spec.rb:draw::report"}));
+              (Edges{"spec/chart_spec.rb:draw -> spec/chart_spec.rb:draw.resize",
+                     "spec/chart_spec.rb:draw.resize -> spec/chart_spec.rb:draw.report"}));
 }
 
 // What a test writes to a file stands for a gem, or hides the class of that name.
@@ -55,7 +56,8 @@ TEST(QuotedPrograms, AStubOfAClassIsNoBaseOfAnother) {
                      {"app/page.rb", page},
                      {"lib/records.rb",
                       "module Records\n  class Base\n    def save\n    end\n  end\nend\n"}}),
-              (Edges{"app/page.rb:Page -> lib/records.rb:Records::Base",
+              (Edges{"app/page.rb:Page -> lib/records.rb:Records",
+                     "app/page.rb:Page -> lib/records.rb:Records::Base",
                      "app/page.rb:Page::go -> lib/records.rb:Records::Base::save"}));
 }
 
@@ -74,12 +76,12 @@ TEST(QuotedPrograms, EachStringHasItsOwnNames) {
               (Edges{"app/use.rb:Use::go -> app/order.rb:Order",
                      "app/use.rb:Use::go -> app/order.rb:Order::total",
                      "spec/run_spec.rb:first -> spec/run_spec.rb:first::Order",
-                     "spec/run_spec.rb:first -> spec/run_spec.rb:first::Order::total",
                      "spec/run_spec.rb:first::Order::total -> spec/run_spec.rb:first::Order::tax",
                      "spec/run_spec.rb:second -> app/till.rb:Till",
-                     "spec/run_spec.rb:second -> app/till.rb:Till::close",
+                     "spec/run_spec.rb:second -> app/till.rb:Till::close ?",
                      "spec/run_spec.rb:second -> spec/run_spec.rb:second::Order"}))
-        << "a name of the string's own is never the program's, and one it has not may be";
+        << "a name of the string's own is never the program's, and one it has not may be; what "
+           "an expression in a string gives is not inferred";
 }
 
 // `Shop::Order` of a string that defines a `Shop` is no class of the program's.
@@ -136,8 +138,9 @@ TEST(QuotedPrograms, ATemplatesTypeIsNoTypeOfTheScript) {
                               {"src/team.ts", "interface Team { name: string }\n"
                                               "const q = gql`type A { t: Team }`;\n"}});
     EXPECT_EQ(found,
-              (Edges{"src/schema.ts:lead -> src/schema.ts:User", "src/user.ts -> src/schema.ts",
-                     "src/user.ts -> src/schema.ts:schema"}));
+              (Edges{"src/schema.ts:schema.Team.lead -> src/schema.ts:schema.User",
+                     "src/user.ts -> src/schema.ts", "src/user.ts:Row.t -> src/team.ts:Team ?"}))
+        << "an interface of a script may be meant, a type of a template never";
 }
 
 // All templates of one tag in a file are one document (#set! injection.combined).
@@ -145,7 +148,7 @@ TEST(QuotedPrograms, AFragmentIsSharedByTheTemplatesOfItsFile) {
     const std::string parts = "const part = gql`fragment Lead on User { id }`;\n"
                               "const all = gql`query All { user { ...Lead } } ${part}`;\n";
     const auto found = edges({{"src/a.ts", parts}});
-    EXPECT_NE(std::ranges::find(found, "src/a.ts:All -> src/a.ts:Lead"), found.end())
+    EXPECT_NE(std::ranges::find(found, "src/a.ts:all.All -> src/a.ts:part.Lead"), found.end())
         << testing::PrintToString(found);
 }
 

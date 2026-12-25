@@ -10,13 +10,16 @@ namespace ulsp::analysis::resolve {
 
 using extract::kNone;
 
-std::uint32_t scope_of(const extract::FileFacts& facts, std::uint32_t ref) {
-    const auto around = facts.refs.enclosing[ref];
-    const auto program = facts.quoted_at(facts.refs.range[ref].bytes.begin);
-    return program == kNone || around == kNone ||
-                   facts.quoted_at(facts.defs.name_range[around].bytes.begin) == program
-               ? around
+std::uint32_t scope_in(const extract::FileFacts& facts, std::uint32_t def, std::uint32_t program) {
+    return program == kNone || def == kNone ||
+                   facts.quoted_at(facts.defs.name_range[def].bytes.begin) == program
+               ? def
                : kNone;
+}
+
+std::uint32_t scope_of(const extract::FileFacts& facts, std::uint32_t ref) {
+    return scope_in(facts, facts.refs.enclosing[ref],
+                    facts.quoted_at(facts.refs.range[ref].bytes.begin));
 }
 
 bool QuotedPrograms::closed(std::uint32_t ref) const {

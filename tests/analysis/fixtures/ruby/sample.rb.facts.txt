@@ -10,6 +10,7 @@ def class CircleTest @30:1-34:4 name@30:7-30:17 sig="class CircleTest < Minitest
 def class Gauge @36:1-50:4 name@36:7-36:12 sig="class Gauge"
   def constant Gauge::MAX @37:3-37:11 name@37:3-37:6 sig="MAX = 10"
   def class Gauge::Reading @38:3-42:6 name@38:3-38:10 sig="Reading = Struct.new(:value) do"
+    def method Gauge::Reading::value @38:24-38:30 name@38:25-38:30 sig=":value"
     def method Gauge::Reading::rounded @39:5-41:8 name@39:9-39:16 sig="def rounded"
   def method Gauge::level= @44:3-49:6 name@44:7-44:13 sig="def level=(v)"
   def field Gauge::@level @45:5-45:15 name@45:5-45:11 sig="@level = v"

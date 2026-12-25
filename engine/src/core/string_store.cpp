@@ -48,13 +48,17 @@ std::shared_ptr<StringStore> StringStore::adopt(std::string_view blob,
     return store;
 }
 
+std::optional<StringStore::Id> StringStore::find_adopted(std::string_view s) const {
+    const auto text = [this](Id id) { return str(id); };
+    if (!adopted_ids_) {
+        adopted_ids_.emplace(static_cast<Id>(adopted_), text);
+    }
+    return adopted_ids_->find(s, text);
+}
+
 std::optional<StringStore::Id> StringStore::find(std::string_view s) const {
     if (adopted_ != 0) {
-        const auto text = [this](Id id) { return str(id); };
-        if (!adopted_ids_) {
-            adopted_ids_.emplace(static_cast<Id>(adopted_), text);
-        }
-        if (const auto id = adopted_ids_->find(s, text)) {
+        if (const auto id = find_adopted(s)) {
             return id;
         }
     }
@@ -86,8 +90,13 @@ std::string_view StringStore::copy_in(std::string_view s) {
 }
 
 StringStore::Id StringStore::intern(std::string_view s) {
-    if (const auto known = find(s)) {
-        return *known;
+    if (adopted_ != 0) {
+        if (const auto id = find_adopted(s)) {
+            return *id;
+        }
+    }
+    if (const auto it = ids_.find(s); it != ids_.end()) {
+        return it->second;
     }
     if (size_ == max_blocks * block_size) {
         throw InvariantError("core::StringStore::intern",

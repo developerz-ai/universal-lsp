@@ -49,6 +49,7 @@ std::string freshness(const indexer::IndexStatus& status) {
 
 std::string render(const Frame& frame) {
     std::vector<std::string> next;
+    next.reserve(frame.next.size());
     for (const auto& call : frame.next) {
         next.push_back(to_string(call));
     }

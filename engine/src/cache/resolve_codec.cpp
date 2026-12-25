@@ -51,6 +51,19 @@ public:
         return it->second;
     }
 
+    /// What write() takes, at most.
+    std::size_t bytes() const {
+        std::size_t out =
+            sizeof(std::uint32_t) + (kept_.size() + added_.size()) * ByteWriter::longest_length;
+        for (const auto s : kept_) {
+            out += s.size();
+        }
+        for (const auto& s : added_) {
+            out += s.size();
+        }
+        return out;
+    }
+
     void write(ByteWriter& w) const {
         w.u32(static_cast<std::uint32_t>(kept_.size() + added_.size()));
         for (const auto s : kept_) {
@@ -131,6 +144,7 @@ public:
             string_now_.assign(stored_->strings().size(), unnumbered);
             set_now_.assign(stored_->sets().size(), unnumbered);
         }
+        body_.reserve(stored_->body_bytes() + stored_->body_bytes() / 8); // and what is new
     }
 
     void add(const analysis::resolve::FileResolution& r);
@@ -146,6 +160,7 @@ public:
 
     std::string finish() {
         ByteWriter out;
+        out.reserve(strings_.bytes() + sets_.bytes() + sizeof(files_) + body_.size());
         strings_.write(out);
         sets_.write(out);
         out.u32(files_);
@@ -231,11 +246,13 @@ void ResolutionEncoder::State::add(const analysis::resolve::FileResolution& r) {
     columns::put_column(body_, tag);
     add_candidates(std::move(candidates));
     std::vector<std::uint64_t> consulted;
+    consulted.reserve(r.consulted.size());
     for (const auto& name : r.consulted) {
         consulted.push_back(strings_.id(name));
     }
     write_id_set(body_, std::move(consulted));
     std::vector<std::uint32_t> stems;
+    stems.reserve(r.import_stems.size());
     for (const auto& stem : r.import_stems) {
         stems.push_back(strings_.id(stem));
     }

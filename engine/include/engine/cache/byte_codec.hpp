@@ -33,6 +33,9 @@ public:
 
 class ByteWriter {
 public:
+    /// What str() writes beside the text, at most: the varint of a length under 4 GiB.
+    static constexpr std::size_t longest_length = 5;
+
     template <class T>
         requires std::is_trivially_copyable_v<T>
     void pod(const T& value) {
@@ -75,6 +78,9 @@ public:
         }
         out_.push_back(static_cast<char>(v));
     }
+
+    /// Room for `bytes` in all: a section of megabytes that grows is copied again and again.
+    void reserve(std::size_t bytes) { out_.reserve(bytes); }
 
     std::string take() { return std::move(out_); }
 

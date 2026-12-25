@@ -49,6 +49,7 @@ std::vector<std::string> next_commands(const Session& s, render::Frame& frame,
         }
     }
     std::vector<std::string> out;
+    out.reserve(frame.next.size());
     for (const auto& call : frame.next) {
         out.push_back(shell_command(call, s.args().value("--root")));
     }

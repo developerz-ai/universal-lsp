@@ -63,7 +63,13 @@ CheckpointMeta decode_meta(std::string_view bytes) {
 }
 
 std::string encode_files(const std::vector<workspace::StoredFile>& files) {
+    std::size_t bytes = sizeof(std::uint32_t);
+    for (const auto& f : files) {
+        bytes += 2 * ByteWriter::longest_length + f.path.size() + f.language.size() +
+                 sizeof(f.stat) + sizeof(f.hash) + sizeof(f.verified_ns) + sizeof(f.flags);
+    }
     ByteWriter w;
+    w.reserve(bytes);
     w.u32(static_cast<std::uint32_t>(files.size()));
     for (const auto& f : files) {
         w.str(f.path);
@@ -92,7 +98,14 @@ std::vector<workspace::StoredFile> decode_files(std::string_view bytes) {
 }
 
 std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
+    std::size_t bytes = sizeof(std::uint8_t) + sizeof(std::uint32_t);
+    for (const auto& rec : records) {
+        constexpr std::size_t numbers = 2 * sizeof(core::Hash128) + 2 * sizeof(std::uint64_t) + 1;
+        bytes += 5 * ByteWriter::longest_length + rec->path.size() + rec->language().size() +
+                 numbers + rec->config.size() + rec->def_nodes.size();
+    }
     ByteWriter w;
+    w.reserve(bytes); // a node's id takes more than its byte now and then
     w.u8(records_format);
     w.u32(static_cast<std::uint32_t>(records.size()));
     for (const auto& rec : records) {

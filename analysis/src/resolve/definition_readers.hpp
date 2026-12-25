@@ -70,7 +70,9 @@ private:
     Others& others(Sid name);
     const FlatSet<FileId>& asked(Sid name);
     void add_asked_both(Sid name, Sid owner, FlatSet<FileId>& dirty);
-    void find_importers();
+    /// The files with an import of this one; found on the first call, with what they pass on.
+    const FlatSet<FileId>& importers();
+    FlatSet<FileId> find_importers();
     void pass_on(FileId importer, bool edited);
 
     Workspace& ws_;

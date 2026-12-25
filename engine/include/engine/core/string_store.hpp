@@ -67,6 +67,9 @@ public:
     std::size_t memory_bytes() const noexcept;
 
 private:
+    /// In the adopted table, which there is. Its own function: a store that adopted nothing
+    /// interns every name of a new index, and pays one comparison for this.
+    std::optional<Id> find_adopted(std::string_view s) const;
     std::string_view copy_in(std::string_view s);
 
     std::unique_ptr<std::unique_ptr<std::string_view[]>[]> blocks_;

@@ -417,7 +417,9 @@ bool LiveIndex::replace(const std::shared_ptr<const ReadModel>& held,
     return true;
 }
 
-LiveIndex::Resolutions::Resolutions(const LiveIndex& live) {
+LiveIndex::Resolutions::Resolutions(const LiveIndex& live) : encoder_(begin(live)) {}
+
+cache::ResolutionEncoder LiveIndex::Resolutions::begin(const LiveIndex& live) {
     std::vector<FileId> moved;
     auto stored = live.stored_;
     if (live.code_graph_) {
@@ -439,11 +441,10 @@ LiveIndex::Resolutions::Resolutions(const LiveIndex& live) {
         std::iota(ids_.begin(), ids_.end(), 0);
         moved = ids_;
     }
-    if (stored) {
-        encoder_.emplace(std::move(stored), std::move(moved));
-    } else {
-        encoder_.emplace();
+    if (!stored) {
+        return {};
     }
+    return {std::move(stored), std::move(moved)};
 }
 
 bool LiveIndex::Resolutions::encode(const LiveIndex& live, std::size_t files) {
@@ -452,14 +453,14 @@ bool LiveIndex::Resolutions::encode(const LiveIndex& live, std::size_t files) {
     for (std::size_t left = files * kept_for_one; next_ < ids_.size() && left != 0; ++next_) {
         const auto id = ids_[next_];
         if (!live.code_graph_ || live.code_graph_->resolver().as_saved(id)) {
-            encoder_->keep(id);
+            encoder_.keep(id);
             --left;
             continue;
         }
         const auto& resolver = live.code_graph_->resolver();
         auto resolution = resolver.resolution(id);
         renumber(resolution, ordinal_, std::string(resolver.path(id)));
-        encoder_->add(resolution);
+        encoder_.add(resolution);
         left -= std::min(left, kept_for_one);
     }
     return next_ < ids_.size();

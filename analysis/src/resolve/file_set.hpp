@@ -8,6 +8,7 @@
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,6 +19,9 @@ namespace ulsp::analysis::resolve {
 
 class FileSet {
 public:
+    /// Room for `files` that are about to be added.
+    void expect(std::size_t files);
+
     /// The id of `path`, adding it when absent.
     FileId add(std::string_view path);
     void remove(FileId id);

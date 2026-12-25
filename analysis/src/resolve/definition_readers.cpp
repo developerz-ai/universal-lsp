@@ -157,8 +157,14 @@ void DefinitionReaders::pass_on(FileId importer, bool edited) {
     }
 }
 
-void DefinitionReaders::find_importers() {
-    importers_.emplace();
+const FlatSet<FileId>& DefinitionReaders::importers() {
+    if (!importers_) {
+        importers_ = find_importers();
+    }
+    return *importers_;
+}
+
+FlatSet<FileId> DefinitionReaders::find_importers() {
     std::vector<FileId> files;
     if (ws_.saved != nullptr && file_ < ws_.saved->files()) {
         ws_.saved->add_importers(file_, files);
@@ -175,12 +181,12 @@ void DefinitionReaders::find_importers() {
             files.push_back(file);
         }
     }
-    importers_->insert(files.begin(), files.end());
-    if (importers_->size() + edited_.size() > kMostImporters) {
+    FlatSet<FileId> out(files.begin(), files.end());
+    if (out.size() + edited_.size() > kMostImporters) {
         passed_.all = true;
-        return;
+        return out;
     }
-    for (const auto file : *importers_) {
+    for (const auto file : out) {
         if (ws_.files.live(file)) {
             pass_on(file, false);
         }
@@ -188,20 +194,19 @@ void DefinitionReaders::find_importers() {
     for (const auto file : edited_) {
         if (file != file_ && ws_.files.live(file)) {
             pass_on(file, true);
-            importers_->insert(file);
+            out.insert(file);
         }
     }
+    return out;
 }
 
 bool DefinitionReaders::add_importing(Sid name, FlatSet<FileId>& dirty) {
-    if (!importers_) {
-        find_importers();
-    }
+    const auto& through = importers(); // fills passed_
     if (passed_.all || passed_.names.contains(ws_.strings.str(name))) {
         return false;
     }
     for (const auto file : asked(name)) {
-        if (importers_->contains(file)) {
+        if (through.contains(file)) {
             dirty.insert(file);
         }
     }

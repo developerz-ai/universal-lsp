@@ -14,6 +14,15 @@ using analysis::extract::kNone;
 using analysis::index::Row;
 using analysis::resolve::kNoFile;
 
+analysis::extract::DefKind kind_of(const analysis::index::SymbolTable& table, Row row) {
+    if (const auto kind = analysis::graph::def_kind(table.kind[row])) {
+        return *kind;
+    }
+    throw core::InvariantError("indexer::SavedIndex",
+                               "row " + std::to_string(row) + " has no definition's kind",
+                               "rebuild the index (ulsp index --rebuild)");
+}
+
 } // namespace
 
 SavedIndex::Rows SavedIndex::rows_by(const analysis::index::SymbolTable& table,
@@ -84,19 +93,13 @@ void SavedIndex::add_rows(const Rows& by, std::string_view name, std::vector<Def
     const auto begin = static_cast<std::ptrdiff_t>(out.size());
     for (auto at = by.first[*sid]; at < by.first[*sid + 1]; ++at) {
         const Row row = by.rows[at];
-        const auto kind = analysis::graph::def_kind(table.kind[row]);
-        if (!kind) {
-            throw core::InvariantError("indexer::SavedIndex",
-                                       "row " + std::to_string(row) + " has no definition's kind",
-                                       "rebuild the index (ulsp index --rebuild)");
-        }
         bool global = true;
         for (Row p = table.parent[row]; p != analysis::index::SymbolTable::kNoRow;
              p = table.parent[p]) {
             global = global && !analysis::graph::callable(table.kind[p]);
         }
         out.push_back({.ref = {files_[model_->row_file(row)], model_->row_def(row)},
-                       .kind = *kind,
+                       .kind = kind_of(table, row),
                        .global = global});
     }
     std::ranges::sort(out.begin() + begin, out.end(), {},

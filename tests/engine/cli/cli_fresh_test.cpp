@@ -4,6 +4,7 @@
 #include "cli/shell_commands.hpp"
 #include "cli_fixture.hpp"
 #include "engine/cache/ulix.hpp"
+#include "engine/core/shell_word.hpp"
 
 #include <gtest/gtest.h>
 
@@ -112,6 +113,8 @@ TEST_F(CliFreshTest, WhatItDidNotTakeInMakesTheAnswerPartialNotOk) {
 TEST_F(CliFreshTest, WhatComesNextIsACommandOfTheShell) {
     std::size_t offered = 0;
     const std::string root = repo().string();
+    // For a POSIX shell (docs/engine/cli-json.md): quoted where a path has a `\`, as on Windows.
+    const std::string named = " --root=" + core::shell_word(root);
     for (const auto& args : std::vector<std::vector<std::string_view>>{
              {"explore", "parseConfig"},
              {"explore", "how is the config parsed"},
@@ -126,7 +129,7 @@ TEST_F(CliFreshTest, WhatComesNextIsACommandOfTheShell) {
             EXPECT_TRUE(line.starts_with("ulsp ")) << line;
             expect_runnable(line);
             if (std::ranges::count(args, "--root") != 0) {
-                EXPECT_NE(line.find(" --root=" + root), std::string::npos) << line;
+                EXPECT_NE(line.find(named), std::string::npos) << line;
             }
         }
         if (r.out.starts_with("status: not_found")) { // everything is in it: no sync helps

@@ -54,6 +54,9 @@ public:
         return bytes_.substr(body_at_.at(file), body_at_.at(file + 1) - body_at_[file]);
     }
 
+    /// Of all files together.
+    std::size_t body_bytes() const noexcept { return body_at_.back() - body_at_.front(); }
+
     /// The share of the strings and of the sets, whichever is larger, that no file names.
     double garbage() const noexcept { return garbage_; }
 

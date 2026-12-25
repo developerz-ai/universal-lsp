@@ -94,7 +94,12 @@ TEST(EngineStringStore, InternsOnceAndAdoptsAZeroCopyTable) {
     EXPECT_EQ(adopted->str(1), "two");
     EXPECT_EQ(adopted->memory_bytes(), StringStore().memory_bytes()) << "read where it is";
     EXPECT_EQ(adopted->find("one"), std::optional<StringStore::Id>(0));
+    EXPECT_EQ(adopted->intern("two"), 1U) << "a string of the table has its id there";
+    EXPECT_EQ(adopted->find("three"), std::nullopt);
     EXPECT_EQ(adopted->intern("three"), 2U);
+    EXPECT_EQ(adopted->intern("three"), 2U);
+    EXPECT_EQ(adopted->find("three"), std::optional<StringStore::Id>(2));
+    EXPECT_EQ(adopted->find("two"), std::optional<StringStore::Id>(1));
     const std::vector<std::uint32_t> bad{0, 4, 3};
     EXPECT_THROW(static_cast<void>(StringStore::adopt(*blob, bad, blob)), InvariantError);
 }

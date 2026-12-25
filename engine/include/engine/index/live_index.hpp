@@ -117,13 +117,16 @@ public:
         bool encode(const LiveIndex& live, std::size_t files);
 
         /// The section, once all are encoded. Any thread.
-        std::string finish() { return encoder_->finish(); }
+        std::string finish() { return encoder_.finish(); }
 
     private:
+        /// Fills the ids, and has an encoder that begins with what the cache holds of them.
+        cache::ResolutionEncoder begin(const LiveIndex& live);
+
         /// The graph's file ids in path order, and each id's place in that.
         std::vector<analysis::resolve::FileId> ids_;
         std::vector<analysis::resolve::FileId> ordinal_;
-        std::optional<cache::ResolutionEncoder> encoder_;
+        cache::ResolutionEncoder encoder_;
         std::size_t next_ = 0;
     };
 

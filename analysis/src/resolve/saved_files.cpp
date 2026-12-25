@@ -109,6 +109,7 @@ void Workspace::attach(std::shared_ptr<const Saved> workspace) {
     const auto count = saved->files();
     records.resize(count);
     joined.assign(count, false);
+    files.expect(count);
     for (FileId file = 0; file < count; ++file) {
         if (files.add(saved->path(file)) != file) {
             throw core::InvariantError("resolve::Workspace::attach",

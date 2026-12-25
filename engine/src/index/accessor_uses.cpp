@@ -15,8 +15,10 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::indexer {
 
@@ -114,65 +116,157 @@ std::vector<std::string> given_names(const IndexSnapshot& snap, Row row) {
     return out;
 }
 
-void uses_elsewhere(const IndexSnapshot& snap, std::uint32_t node, const NameScan& scan,
-                    NameUses& out) {
-    const auto row = snap.graph().ref(node).row;
-    if (row == kNoIndex) {
-        return;
-    }
-    const auto names = names_elsewhere(snap, row);
-    const auto given = given_names(snap, row);
-    if (names.empty()) {
-        return; // of nearly every symbol
-    }
-    const auto& languages = snap.languages();
-    const auto language = snap.symbols().language(row);
-    const auto family = languages.family(language);
-    KnownWords known(snap, scan, {names.begin(), names.end()});
-    for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
-        const auto& record = *snap.files()[file];
-        if (record.is_config() || record.language() == language ||
-            languages.family(record.language()) != family ||
-            (scan.only && !std::ranges::binary_search(*scan.only, file)) ||
-            !known.may_have_one(file)) {
+namespace {
+
+/// A symbol that another language of its family has a name of its own for.
+struct NamedElsewhere {
+    std::size_t at = 0; // in the nodes asked about
+    std::string_view language;
+    std::string_view family;
+    std::vector<std::string> names;
+    std::vector<std::string> given; // of those
+};
+
+/// Those of `nodes` that are, which nearly no symbol is.
+std::vector<NamedElsewhere> named_elsewhere(const IndexSnapshot& snap,
+                                            std::span<const std::uint32_t> nodes) {
+    std::vector<NamedElsewhere> out;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const auto row = snap.graph().ref(nodes[i]).row;
+        if (row == kNoIndex) {
             continue;
         }
-        if (scan.expired && scan.expired()) {
-            out.complete = false;
-            ++out.unread;
-            continue;
+        if (auto names = names_elsewhere(snap, row); !names.empty()) {
+            const auto language = snap.symbols().language(row);
+            out.push_back({i, language, snap.languages().family(language), std::move(names),
+                           given_names(snap, row)});
         }
+    }
+    return out;
+}
+
+/// The uses of all of them, from one pass over the files.
+class UsesElsewhere {
+public:
+    UsesElsewhere(const IndexSnapshot& snap, const NameScan& scan,
+                  const std::vector<NamedElsewhere>& asked, std::span<NameUses> out)
+        : snap_(snap), scan_(scan), asked_(asked), out_(out) {
+        for (std::size_t k = 0; k < asked.size(); ++k) {
+            for (const auto& name : asked[k].names) {
+                if (auto& who = by_name_[name]; who.empty() || who.back() != k) {
+                    who.push_back(k);
+                }
+            }
+        }
+    }
+
+    void run() {
+        std::vector<std::string_view> names;
+        for (const auto& [name, who] : by_name_) {
+            names.push_back(name);
+        }
+        KnownWords known(snap_, scan_, std::move(names));
+        std::map<std::string_view, std::size_t> unread; // files, by language
+        bool stopped = false;
+        for (std::uint32_t file = 0; file < snap_.files().size(); ++file) {
+            const auto& record = *snap_.files()[file];
+            if (record.is_config() || !wanted_in(record.language()) ||
+                (scan_.only && !std::ranges::binary_search(*scan_.only, file))) {
+                continue;
+            }
+            stopped = stopped || (scan_.expired && scan_.expired());
+            if (stopped) {
+                ++unread[record.language()];
+            } else if (known.may_have_one(file)) {
+                read(file);
+            }
+        }
+        for (const NamedElsewhere& each : asked_) {
+            NameUses& uses = out_[each.at];
+            for (const auto& [language, files] : unread) {
+                if (!uses.more && speaks_of(each, language)) {
+                    uses.complete = false;
+                    uses.left = false; // the deadline's, not most_parsed's
+                    uses.unread += files;
+                }
+            }
+        }
+    }
+
+private:
+    bool speaks_of(const NamedElsewhere& each, std::string_view language) const {
+        return language != each.language && snap_.languages().family(language) == each.family;
+    }
+
+    /// Of any that is asked about; every file of a language asks the same.
+    bool wanted_in(std::string_view language) {
+        const auto [at, fresh] = wanted_.try_emplace(language, false);
+        if (fresh) {
+            at->second = std::ranges::any_of(
+                asked_, [&](const NamedElsewhere& each) { return speaks_of(each, language); });
+        }
+        return at->second;
+    }
+
+    void read(std::uint32_t file) {
+        const auto& record = *snap_.files()[file];
         const auto& facts = record.extracted->facts();
         std::map<std::uint32_t, std::uint32_t> nodes{
-            {analysis::extract::kNone, snap.file_node(file)}}; // by definition
-        for (const auto each : snap.rows_of_file(file)) {
-            nodes.emplace(snap.row_def(each), snap.row_node(each));
+            {analysis::extract::kNone, snap_.file_node(file)}}; // by definition
+        for (const auto each : snap_.rows_of_file(file)) {
+            nodes.emplace(snap_.row_def(each), snap_.row_node(each));
         }
         std::optional<FileText> text;
         for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
             const auto name = facts.str(facts.refs.name[i]);
+            const auto named = by_name_.find(name);
             const auto scope = nodes.find(facts.refs.enclosing[i]);
-            if (std::ranges::find(names, name) == names.end() ||
-                facts.refs.keyword_owner(i) != nullptr || scope == nodes.end() ||
-                explained(snap, facts, scope->second, i)) {
+            if (named == by_name_.end() || facts.refs.keyword_owner(i) != nullptr ||
+                scope == nodes.end() || explained(snap_, facts, scope->second, i)) {
                 continue;
             }
             if (!text) {
-                text.emplace(scan, record.path);
+                text.emplace(scan_, record.path);
             }
             const auto range = facts.refs.range[i];
             if (range.bytes.end > text->view().size()) {
                 break; // another text by now, or none
             }
-            if (out.elsewhere.size() == scan.limit) {
-                out.more = true;
-                return;
-            }
-            out.accessors = out.accessors || std::ranges::find(given, name) == given.end();
             const auto at = identifier_in(text->view(), range.bytes, name);
-            out.elsewhere.push_back(
-                {file, at.begin, at.end, range.start_line, line_at(text->view(), at.begin)});
+            const NameUse use{file, at.begin, at.end, range.start_line,
+                              line_at(text->view(), at.begin)};
+            for (const auto k : named->second) {
+                if (speaks_of(asked_[k], record.language())) {
+                    add(asked_[k], name, use);
+                }
+            }
         }
+    }
+
+    void add(const NamedElsewhere& each, std::string_view name, const NameUse& use) {
+        NameUses& uses = out_[each.at];
+        if (uses.elsewhere.size() == scan_.limit) {
+            uses.more = true;
+            return;
+        }
+        uses.accessors = uses.accessors || std::ranges::find(each.given, name) == each.given.end();
+        uses.elsewhere.push_back(use);
+    }
+
+    const IndexSnapshot& snap_;
+    const NameScan& scan_;
+    const std::vector<NamedElsewhere>& asked_;
+    std::span<NameUses> out_;
+    std::map<std::string_view, std::vector<std::size_t>> by_name_; // positions in asked_
+    std::map<std::string_view, bool> wanted_;                      // by language
+};
+
+} // namespace
+
+void uses_elsewhere(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                    const NameScan& scan, std::span<NameUses> out) {
+    if (const auto asked = named_elsewhere(snap, nodes); !asked.empty()) {
+        UsesElsewhere(snap, scan, asked, out).run();
     }
 }
 

@@ -7,6 +7,7 @@
 #include "engine/index/name_uses.hpp"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -16,10 +17,11 @@ namespace ulsp::indexer {
 /// what they are when it is renamed; an accessor's does not.
 std::vector<std::string> given_names(const IndexSnapshot& snap, analysis::index::Row row);
 
-/// Fills in NameUses::elsewhere of `node`: the uses of a given name, which the resolver does
-/// not follow, and of an accessor's where too much is called so for it to guess.
-void uses_elsewhere(const IndexSnapshot& snap, std::uint32_t node, const NameScan& scan,
-                    NameUses& out);
+/// Fills in NameUses::elsewhere of each of `nodes`: the uses of a given name, which the resolver
+/// does not follow, and of an accessor's where too much is called so for it to guess. One pass over
+/// the files for all of them.
+void uses_elsewhere(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                    const NameScan& scan, std::span<NameUses> out);
 
 } // namespace ulsp::indexer
 

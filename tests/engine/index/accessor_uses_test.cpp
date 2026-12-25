@@ -3,6 +3,8 @@
 #include "engine/index/callers.hpp"
 #include "name_uses_fixture.hpp"
 
+#include <cstdint>
+#include <limits>
 #include <set>
 #include <string>
 #include <vector>
@@ -98,6 +100,54 @@ TEST_F(AccessorUses, AUseByTheNameAnAnnotationGivesIsTold) {
     EXPECT_EQ(elsewhere("p/util.kt:Kay.width"),
               (std::set<std::string>{"p/U.java:5 int c(Kay k) { return k.wide(); }"}));
     EXPECT_EQ(elsewhere("p/util.kt:unused"), std::set<std::string>{});
+}
+
+/// `affected` asks for every symbol of a file at once. Each had a pass of its own over the files,
+/// and past the deadline asked the disk of every one of them all the same.
+TEST_F(AccessorUses, OnePassOverTheFilesIsForAllTheNames) {
+    constexpr int many = 40;
+    std::string util = "package p\n";
+    Files files;
+    for (int i = 0; i < many; ++i) {
+        const auto n = std::to_string(i);
+        util += "@JvmName(\"other" + n + "\")\nfun top" + n + "(): Int { return 1 }\n";
+        files.emplace_back("p/U" + n + ".java", "package p;\nclass U" + n +
+                                                    " {\n  int a() { return UtilKt.other" + n +
+                                                    "(); }\n}\n");
+    }
+    files.emplace_back("p/util.kt", util);
+    load(files);
+    std::vector<std::uint32_t> nodes;
+    for (int i = 0; i < many; ++i) {
+        nodes.push_back(node("p/util.kt:top" + std::to_string(i)));
+    }
+    int polls = 0;
+    int left = std::numeric_limits<int>::max();
+    const auto ask = [&] {
+        polls = 0;
+        return indexer::unexplained_uses(
+            *snap_, nodes, {.root = repo(), .expired = [&] { return ++polls > left; }});
+    };
+    const auto all = ask();
+    EXPECT_LT(polls, many * many / 2) << "one for each symbol and file is " << many * many;
+    for (int i = 0; i < many; ++i) {
+        const auto& uses = all[static_cast<std::size_t>(i)];
+        ASSERT_EQ(uses.elsewhere.size(), 1U) << i;
+        EXPECT_EQ(at(uses.elsewhere[0].file, uses.elsewhere[0].line),
+                  "p/U" + std::to_string(i) + ".java:3");
+        EXPECT_EQ(uses.elsewhere, scan("p/util.kt:top" + std::to_string(i)).elsewhere);
+        EXPECT_TRUE(uses.complete);
+    }
+    (void)ask();      // with every place known, as it is for the next one
+    left = polls - 5; // five files before the end
+    std::size_t cut = 0;
+    for (const auto& uses : ask()) {
+        EXPECT_FALSE(uses.complete);
+        EXPECT_GT(uses.unread, 0U);
+        cut += uses.elsewhere.empty() ? 1U : 0U;
+    }
+    EXPECT_GT(cut, 0U);
+    EXPECT_EQ(polls, left + 1) << "nothing is asked for after the deadline";
 }
 
 /// Past the cap the resolver guesses no more, for an accessor as for any name.

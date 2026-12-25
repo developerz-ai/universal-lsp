@@ -1,6 +1,7 @@
 # 0015 — Lazy, on-demand workspaces and cross-process sharing
 
-**Status:** Accepted, amended below (idle offload under attached sessions)
+**Status:** Accepted, amended below (idle offload under attached sessions; sessions that outlive
+their daemon)
 **Date:** 2026-12-07
 
 ## Context
@@ -86,8 +87,8 @@ evicted workspace costs wake-ups and memory forever for nothing.
 **Consequences.** Idle exit and activation compose: the daemon exits when idle, the
 manager keeps the socket, the next connect starts it again. A version hand-off under
 activation cannot start the successor early — the manager starts it only after the old
-daemon exits, so a new-version client waits for the old daemon's sessions to end
-(`systemctl --user restart ulsp.service` after an upgrade avoids the wait).
+daemon exits, so there the old daemon leaves its MCP sessions to the successor
+([below](#amendment-2026-12-25-an-mcp-session-outlives-its-daemon)).
 
 **Rejected.** A watchdog or keep-alive ping (a wake-up by design); libsystemd (a
 dependency for two datagrams and one environment check); `PrivateTmp=` in the unit
@@ -112,3 +113,39 @@ answer from the open documents alone for the rest of the session.
 **Rejected.** Keeping a workspace loaded while a document is open in it (an editor left
 open is the case this is for, and buffers never lived in the index); counting watcher
 events as use (a build writing files would keep an abandoned project in memory).
+
+## Amendment (2026-12-25): an MCP session outlives its daemon
+
+**Context.** Agents keep sessions for days, and since [0033](0033-ulsp-keeps-itself-up-to-date.md)
+the binary changes under them by itself. A daemon that was restarted, killed or out of memory ended
+every open session with it, and somebody had to reconnect each agent by hand (issue #434).
+
+**Decision.** The shim owns the session, and the daemon serves it for as long as it lives. The shim
+remembers the client's handshake and each request until its answer has come. When the daemon goes, it
+takes both to the next one, once the client asks for something. Rules and limits:
+[daemon.md](../../engine/daemon.md#a-session-outlives-its-daemon).
+
+- **A daemon of any version takes a session that says `resume`.** Exact match stays the rule for a
+  new session. This makes a part of the handshake, and the ending, a contract between versions, which
+  [0024](0024-what-one-point-zero-promises.md) had left open: a test has their bytes.
+- **At most once for a call that may have written**, at most twice for one that reads.
+- **LSP is left as it was.** An editor's unsaved text lives in the daemon.
+
+**Consequences.** The shim reads the messages it used to pass on as bytes: it parses each request, and
+of an answer as much as it takes to find the id (ours have it first). It holds an answer until it has
+the whole line. It has three threads, all blocked while nothing is said. A session begun with 1.2 or
+before ends with its daemon a last time.
+
+**Rejected.**
+
+- **Execute the new binary in the shim's place** (`execve`, the session handed over in a file). There is
+  no such call on Windows, and what is handed over would be a format between versions as well, and a
+  larger one than one line and the protocol the client already speaks.
+- **The shim starts a daemon of its own version.** Its binary is gone from the disk after an update, and
+  two versions would hand off to each other for as long as sessions of both ask.
+- **Reconnect at once.** Ten idle sessions would start a daemon nobody asked, and one that crashes as it
+  loads a workspace would be started for ever.
+- **Answer every open call with an error and let the agent repeat it.** Simpler, and most calls only
+  read: an agent that is told of a failure may as well give the tool up.
+- **Replay `didOpen` for editors.** It takes the text as it is now, so a document store in the shim, for
+  clients that start their server again by themselves.

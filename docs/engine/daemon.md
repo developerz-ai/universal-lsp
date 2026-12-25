@@ -15,7 +15,7 @@ harnesses spawn `ulsp serve --lsp|--mcp`, which is a **shim**:
 ```
 shim
  └─ connect $XDG_RUNTIME_DIR/ulsp/<uid>.sock           (0600, dir 0700; NEVER a port)
-      ├─ present → hello, then forward bytes both ways
+      ├─ present → hello, then forward what each side says
       └─ absent  → flock <uid>.spawn, connect again, else spawn `<self> daemon run`
                    (setsid, double fork, stdio on /dev/null), wait for the socket
 ```
@@ -52,15 +52,70 @@ ordinary server start.
 The daemon ends a session with a NUL byte and the exit code runner mode would have ended with
 (`encode_ending`), which the shim takes for its own: 1 for an LSP client that left without
 `shutdown`. JSON has no NUL in it, so the shim holds back nothing to look for one. A stream that
-ends without it is a daemon that died, or [left](#how-it-stops), under the session: the shim says
-so on stderr and exits 4. Only equal versions get past the first line, so this part of the
-protocol may change with any release.
+ends without it is a daemon that died, or [left](#how-it-stops), under the session.
+
+### A session outlives its daemon
+
+An agent keeps a session for days, and the daemon under it goes more often: an update, a
+`systemctl --user restart`, a crash, the kernel out of memory. The shim then takes an MCP session to
+the next daemon, and its client sees one server that answered one call a little later. It says
+`ulsp/1 resume` in the place of `hello`, repeats the client's `initialize` (and keeps the second
+answer to itself) and `notifications/initialized`, and sends again what was not answered.
+
+| What the client had asked                   | What it gets                                                                                                                                                                                  |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A call that only reads                      | Its answer, from the next daemon. A call is sent again **once**: when that daemon stops under it too, the call may be what stops them, and is answered with an error.                         |
+| `edit_symbol` or `rename` with `apply:true` | `status: error`: the change may be on disk, in part or as a whole, or not, and to look with `git diff`. It is not made twice. One the daemon cannot have had whole goes to the next like any. |
+| Something it cancelled                      | Nothing, as before.                                                                                                                                                                           |
+| Nothing                                     | Nothing: no daemon is started until the client asks. One that crashes on a workspace is therefore not started again and again by sessions nobody uses.                                        |
+
+- **Whole messages only.** The shim passes on a line when it has all of it, in both directions, so
+  a daemon that dies in the middle of an answer leaves no half line before the next one's bytes, and
+  half a request never reaches a daemon. What the client gets no sooner for that is a line it could
+  not have read.
+- **Any version.** After an update the shim is the old binary and the daemon the new one. `hello`
+  from another version makes a daemon hand off; `resume` from one is served. The client keeps the tool
+  list of the version it began with, which a 1.x daemon answers ([stability.md](stability.md)). To
+  start a daemon, the shim runs what is at its own path by now, the new binary. A daemon that would
+  speak another MCP revision than the client was told of cannot go on with the session, and it ends.
+- **It has an end.** The shim looks for a daemon for 40 s, over the 30 s a service manager gives the
+  last one to stop. Then every open call is answered with the reason, and the shim exits 4. A call that
+  five daemons in a row did not live to take is answered with an error.
+- **`ulsp daemon stop` ends the sessions**, with exit code 0: somebody wanted the daemon gone. (Where a
+  call takes longer than [the first wait](#how-it-stops), it is cut off, and that session goes on.)
+- **Version 1.2 and before** cannot do this, neither as a shim nor as a daemon. A session begun with
+  one ends with its daemon a last time, and so does a newer one after a rollback to them.
+
+What else a daemon knows of an MCP session, and what it means to lose it:
+
+| State                                            | At the next daemon                                                                                                                                                                                                                                                             |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Working directory, `initialize`, `initialized`   | Repeated.                                                                                                                                                                                                                                                                      |
+| Requests in flight, cancelled ones               | As above.                                                                                                                                                                                                                                                                      |
+| What `dedup: true` has seen sent                 | Forgotten: the source comes once more in full. The other way round, "sent earlier" for something that never arrived, cannot happen.                                                                                                                                            |
+| What `map` leans on, where a long search stopped | Forgotten: the map is that of a new session, the search begins again.                                                                                                                                                                                                          |
+| Workspaces                                       | Loaded from the cache by the next request that names them.                                                                                                                                                                                                                     |
+| `#handles`                                       | The same: a hash of the symbol's key.                                                                                                                                                                                                                                          |
+| Epochs                                           | `changes_since` one that the last daemon gave out answers `no change history`: `settle`, and go on from there. A daemon that is killed takes the epochs since its last checkpoint with it (up to five minutes of them), and the next one gives their numbers to other changes. |
+| Progress tokens                                  | In the repeated request. No tool reports progress today.                                                                                                                                                                                                                       |
+| Roots, log level, subscriptions, list changes    | There are none: the server asks for no roots and offers `tools` alone.                                                                                                                                                                                                         |
+
+**An editor's session ends with its daemon**, and the shim exits 4 (1 when the daemon was told to
+stop). Its unsaved text is in the daemon. To carry that over, the shim would have to keep every open
+document and apply each edit to it, a document store of its own in every editor's shim; one without
+the text would answer from the disk while the editor shows something else. An editor starts a server that
+ended again, by itself (VS Code) or by its restart command, and sends the documents then.
+
+Code: `relay.cpp` (what is said to whom; no I/O), `pump.cpp` (three threads that block in the
+kernel, one path on every platform), `shim.cpp` (finding a daemon). Because two versions meet here,
+`resume`, its reply, one message a line and the ending stay as they are: `units_test.cpp` has their bytes.
 
 | Lifecycle        | Behaviour                                                                                                                                                                                                                 |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SIGTERM, `stop`  | Stop listening, answer what is in flight, close every session, checkpoint, exit 0: [within 18 s](#how-it-stops), whatever hangs.                                                                                          |
+| SIGTERM          | Stop listening, answer what is in flight, leave the MCP sessions [to the next daemon](#a-session-outlives-its-daemon) and end the LSP ones, checkpoint, exit 0: [within 18 s](#how-it-stops), whatever hangs.             |
+| `stop`           | The same, and ends the MCP sessions too.                                                                                                                                                                                  |
 | idle             | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT` (default 30 min, `0` never): exit 0.                                                                                                                   |
-| kill -9          | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                                                                                                                                |
+| kill -9          | Nothing to clean: the next shim respawns, or one with an open session; the cache's atomic checkpoint is the only state.                                                                                                   |
 | cache sweep      | At start, then on a session arriving once a day has passed: unused caches go ([cache.md](cache.md#hygiene)).                                                                                                              |
 | logs             | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`), and [never in the way](#a-full-disk). An automatic update, another process, adds a line and never rotates it. No file outside cache and runtime dir. |
 | a failed request | Is that request's: it is logged, the client is told or its connection closed, the other sessions go on (`engine/src/daemon/event_loop.hpp`). `daemon status` answers `could not answer`, exit 4.                          |
@@ -335,7 +390,10 @@ reads any repository and writes only its cache and runtime directory —
 `NoNewPrivileges`, `MemoryDenyWriteExecute`, `RestrictNamespaces`. No `PrivateTmp=`: a
 repository under `/tmp` must stay visible.
 
-**Upgrades under activation.** A client of a new version makes the old daemon hand off,
-but the manager starts the successor only once the old daemon exits, so that client
-waits for the old sessions to end. After installing a new binary, run
-`systemctl --user restart ulsp.service`.
+**Upgrades under activation.** A client of a new version makes the old daemon hand off, but the
+manager starts the successor only once the old daemon exits, and kills one that takes 30 s
+(`TimeoutStopSec`). So there the old daemon does not serve its MCP sessions to their end: it answers
+what is in flight and leaves them [to the successor](#a-session-outlives-its-daemon), and the client
+waits for no more than that. An editor's session keeps the old daemon until it ends, or the 30 s
+are over. `systemctl --user restart ulsp.service` after installing a binary does the same without
+waiting for a client.

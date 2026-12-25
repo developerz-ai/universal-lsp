@@ -32,7 +32,8 @@ the client spawned (the shim, or the runner with `--no-daemon`) exits on stdin E
 answering what is still in flight, on SIGTERM / SIGINT / SIGHUP, and on parent death
 (Linux `PR_SET_PDEATHSIG`; macOS kqueue `NOTE_EXIT`). The shared daemon behind a shim
 does not: it ends that session and exits by its own idle rule
-([daemon.md](daemon.md)).
+([daemon.md](daemon.md)). The other way round, a daemon that goes does not end the session:
+the shim [takes it to the next](daemon.md#a-session-outlives-its-daemon).
 
 ## Lifecycle
 

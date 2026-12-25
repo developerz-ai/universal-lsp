@@ -25,7 +25,9 @@ where it is.
    `--json` fields; LSP capabilities and the `ulsp/*` methods; config keys and environment
    variables; the `.ulsp/index.json` marker; the plugin manifest and the Tier 1 and 2 schema
    keys. Not stable: the wording of a summary, the order of results, plain CLI text (except
-   `--version`, `sync` and `affected`, which scripts read), the cache, the daemon handshake.
+   `--version`, `sync` and `affected`, which scripts read), the cache, the daemon handshake
+   (since [0015's amendment](0015-lazy-workspaces-and-cross-process-sharing.md#amendment-2026-12-25-an-mcp-session-outlives-its-daemon),
+   all but what carries an open session over an update).
 2. **`--json` is the script contract of the CLI.** Its plain text is for people and need not
    equal MCP's text. This amends ADR 0012's "same text" rule.
 3. **Symbol kinds are fixed before 1.0**, because a kind is part of the symbol key and so of

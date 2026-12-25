@@ -167,3 +167,15 @@ not. No other STL has the two, so Linux and macOS link it.
 `ulsp_test_objects()` makes what every suite links once for each ABI, and
 `scripts/lint/stl-abi.ts` bans the macros anywhere else.
 _(2026-12)_
+
+---
+
+### After an upgrade, or `systemctl --user restart ulsp.service`, an agent has lost its ulsp tools
+
+**Cause:** the session was begun by ulsp 1.2 or before, whose shim ends with its daemon. The shim is a
+process of the version it was started with, whatever is installed since.
+**Fix:** reconnect it once (`/mcp` in Claude Code). A session begun by a later version
+[outlives its daemon](engine/daemon.md#a-session-outlives-its-daemon). When one of those ends too, its
+stderr says why: `ulsp daemon stop` ends sessions on purpose; else no daemon took it within 40 s, and
+`ulsp report` has what became of the last.
+_(2026-12)_

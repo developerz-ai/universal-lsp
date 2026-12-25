@@ -23,7 +23,10 @@ Without a backend the server is lifecycle plus text sync (the fuzz target uses t
 `positionEncoding` (utf-8, then utf-32, else utf-16), captures `workspaceFolders`
 (or the deprecated `rootUri`) and answers the capabilities below, before the folders are
 open: opening one reads the disk, so a worker does it. `shutdown` then
-`exit` is exit code 0; `exit` without `shutdown` is 1, through the daemon too. `$/cancelRequest` fires the
+`exit` is exit code 0; `exit` without `shutdown` is 1, through the daemon too. When the shared daemon
+goes, so does the server, with 4, or 1 when the daemon was told to stop: the editor starts another and
+sends its documents, whose unsaved text no other daemon has
+([daemon.md](daemon.md#a-session-outlives-its-daemon)). `$/cancelRequest` fires the
 request's stop token: a running handler stops at its next check and answers
 `RequestCancelled` (-32800); a queued one never starts.
 

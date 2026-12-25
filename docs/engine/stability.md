@@ -42,7 +42,8 @@ May change in any release, a patch included:
 - plain CLI text, but for the three verbs above: use `--json`;
 - the answers themselves. A better release finds more edges and drops wrong ones;
 - the cache: its place, layout and format. Never read it, and delete it when you like;
-- the handshake between `ulsp` and its daemon, which are always one binary's two halves;
+- the handshake between `ulsp` and its daemon, but for the part by which an open session goes on at
+  a daemon of another version ([daemon.md](daemon.md#a-session-outlives-its-daemon));
 - what the schema marks `provisional`.
 
 ## Plugins

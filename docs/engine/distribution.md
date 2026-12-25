@@ -243,7 +243,8 @@ package under `/usr`) refuses to replace itself and prints the command that upda
 winget and a distro package, which no repository carries yet, it looks up the release first and
 names its files: the `.deb` and the `.rpm` for this CPU, or the page with the three manifests.
 A running daemon is not signalled: the next client to connect runs the new
-binary, and the version handshake (ADR 0013) drains the old daemon and respawns.
+binary, and the version handshake (ADR 0013) drains the old daemon and respawns. An agent's open
+session [goes on](daemon.md#a-session-outlives-its-daemon) at the new version when its daemon goes.
 
 While one ulsp updates, another that is asked to refuses: the lock on it goes with its holder,
 however that ends.
@@ -260,7 +261,8 @@ newest that is
 - public for 24 hours: one that turns out bad is [pulled](releasing.md#a-bad-release) before it spreads.
 
 It is verified, run once and put in place as [above](#ulsp-update), and is what the next session
-starts. The daemon that runs serves its sessions to their end.
+starts. The daemon that runs serves its sessions, and an agent's goes on when it stops
+([daemon.md](daemon.md#a-session-outlives-its-daemon)).
 
 It never happens
 

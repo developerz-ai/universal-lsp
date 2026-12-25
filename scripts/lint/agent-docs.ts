@@ -16,6 +16,8 @@
  *   A trailing `:123` / `:12-30` line reference is stripped first. A path also
  *   resolves as an include path (`engine/cache/x.hpp` → `engine/include/engine/
  *   cache/x.hpp`) or relative to the doc that names it.
+ * And CLAUDE.md stays under ROOT_CHARS: every session and most subagents load it whole.
+ * biome.json leaves it unformatted: a quarter of it was spaces that line up table columns.
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { Glob } from 'bun';
@@ -24,7 +26,8 @@ import { REPO_ROOT } from '../lib/git.ts';
 import { type Finding, lines } from '../lib/guard.ts';
 
 export const name = 'agent-docs';
-export const describe = 'agent docs name real bin/dev subcommands, bin/check flags, presets, paths';
+export const describe =
+  'agent docs name real bin/dev subcommands, bin/check flags, presets, paths; CLAUDE.md is short';
 
 // .claude/ by its own subdirectories, never `.claude/**`: that would descend into
 // every agent checkout under .claude/worktrees/ (another branch's docs, and one
@@ -40,6 +43,9 @@ const SKIP = /^docs\/plans\/|(^|\/)CHANGELOG\.md$|(^|\/)third_party\//;
 const EXTERNAL_PATHS = new Set(['docs/engine/dz-cutover.md']);
 /** Generated or machine-local top-level dirs: a path under one is not a repo claim. */
 const NOT_REPO = new Set(['build', 'tmp', 'node_modules', '.git']);
+
+/** What the smallest loader takes of CLAUDE.md before it cuts it off mid-sentence. */
+export const ROOT_CHARS = 12_000;
 
 interface Reality {
   devSubs: Set<string>;
@@ -116,6 +122,16 @@ function checkCommands(span: string, r: Reality, report: (msg: string) => void):
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const findings: Finding[] = [];
   const r = await readReality(root);
+
+  const main = Bun.file(`${root}/CLAUDE.md`);
+  const chars = (await main.exists()) ? (await main.text()).length : 0;
+  if (chars > ROOT_CHARS) {
+    findings.push({
+      file: 'CLAUDE.md',
+      line: 1,
+      message: `${chars} characters, over the ${ROOT_CHARS} every session pays for. Keep the rule, move its detail to docs/standards/working-here.md. Guard: scripts/lint/agent-docs.ts`,
+    });
+  }
 
   for (const pattern of SCAN) {
     for await (const rel of new Glob(pattern).scan({ cwd: root, dot: true })) {

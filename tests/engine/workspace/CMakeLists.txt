@@ -69,6 +69,8 @@ ulsp_add_test(engine_file_table_test
     SOURCES file_table_test.cpp racy_clean_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
+# engine-private: engine/src/workspace/
+target_include_directories(engine_file_table_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_settle_test
     SOURCES settle_test.cpp

@@ -15,10 +15,8 @@
 #endif
 #include <windows.h>
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
-#include <limits>
 #include <system_error>
 #include <utility>
 
@@ -27,19 +25,11 @@ namespace {
 
 constexpr DWORD share_all = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
-// 100 ns ticks between 1601-01-01 (FILETIME) and 1970-01-01 (Unix).
-constexpr std::int64_t epoch_delta_ticks = 116'444'736'000'000'000;
-
 core::IoError io_error(const std::string& what, const std::string& path, DWORD err) {
     return core::IoError("workspace::walk",
                          what + " '" + path +
                              "': " + std::system_category().message(static_cast<int>(err)),
                          "check permissions; the entry is skipped and reported, never fatal");
-}
-
-std::int64_t unix_ns(LARGE_INTEGER ticks) {
-    constexpr std::int64_t last = std::numeric_limits<std::int64_t>::max() / 100; // in 2262
-    return std::min(ticks.QuadPart - epoch_delta_ticks, last) * 100;
 }
 
 EntryKind kind_of(DWORD attributes) {
@@ -55,8 +45,8 @@ EntryKind kind_of(DWORD attributes) {
 /// Of what has them under these names: FILE_BASIC_INFO, FILE_FULL_DIR_INFO.
 template <class Times>
 FileStat file_stat(LARGE_INTEGER size, const Times& times) {
-    return {static_cast<std::uint64_t>(size.QuadPart), unix_ns(times.LastWriteTime), 0,
-            unix_ns(times.ChangeTime)};
+    return {static_cast<std::uint64_t>(size.QuadPart), unix_ns(times.LastWriteTime.QuadPart), 0,
+            unix_ns(times.ChangeTime.QuadPart)};
 }
 
 } // namespace

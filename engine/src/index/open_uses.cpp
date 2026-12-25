@@ -188,32 +188,6 @@ std::vector<SymbolNodes> singly(std::span<const std::uint32_t> nodes) {
     return out;
 }
 
-/// The symbols among `nodes`: the places of a container that several files open are one.
-std::vector<std::vector<std::uint32_t>> symbols_of(const IndexSnapshot& snap,
-                                                   std::span<const std::uint32_t> nodes) {
-    std::vector<std::uint32_t> named;
-    std::vector<Row> rows;
-    for (const auto node : nodes) {
-        if (const auto row = snap.graph().ref(node).row; row != kNoIndex) {
-            named.push_back(node);
-            rows.push_back(row);
-        }
-    }
-    std::vector<std::size_t> first(rows.size()); // of its symbol
-    std::iota(first.begin(), first.end(), std::size_t{0});
-    for (const auto& places : reopened(snap, rows)) {
-        for (const std::size_t place : places) {
-            first[place] = std::ranges::min(places);
-        }
-    }
-    std::vector<std::vector<std::uint32_t>> all(rows.size());
-    for (std::size_t i = 0; i < named.size(); ++i) {
-        all[first[i]].push_back(named[i]);
-    }
-    std::erase_if(all, [](const auto& symbol) { return symbol.empty(); });
-    return all;
-}
-
 /// unexplained_uses() of each. A scan knows the other places of a symbol by itself
 /// (symbol_parts.hpp), so the first is asked for them all.
 std::vector<NameUses> scanned(const IndexSnapshot& snap, const std::vector<SymbolNodes>& symbols,
@@ -266,15 +240,43 @@ std::vector<Unproven> open_of(const IndexSnapshot& snap, const std::vector<Symbo
 
 } // namespace
 
+std::vector<std::vector<std::uint32_t>> by_symbol(const IndexSnapshot& snap,
+                                                  std::span<const std::uint32_t> nodes) {
+    std::vector<Row> rows;
+    std::vector<std::size_t> at; // in `nodes`, of each row
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        if (const auto row = snap.graph().ref(nodes[i]).row; row != kNoIndex) {
+            rows.push_back(row);
+            at.push_back(i);
+        }
+    }
+    std::vector<std::size_t> first(nodes.size()); // of its symbol
+    std::iota(first.begin(), first.end(), std::size_t{0});
+    for (const auto& places : reopened(snap, rows)) {
+        for (const std::size_t place : places) {
+            first[at[place]] = at[std::ranges::min(places)];
+        }
+    }
+    std::vector<std::vector<std::uint32_t>> out(nodes.size());
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        out[first[i]].push_back(nodes[i]);
+    }
+    std::erase_if(out, [](const auto& symbol) { return symbol.empty(); });
+    return out;
+}
+
 std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
                                       std::span<const std::uint32_t> nodes, bool calls_only,
                                       const NameScan& scan) {
-    const auto symbols = symbols_of(snap, nodes);
+    const auto symbols = by_symbol(snap, nodes);
     return zeroes_of(snap, {symbols.begin(), symbols.end()}, calls_only, scan);
 }
 
 std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes) {
-    return symbols_of(snap, nodes).size();
+    return static_cast<std::size_t>(
+        std::ranges::count_if(by_symbol(snap, nodes), [&](const auto& symbol) {
+            return snap.graph().ref(symbol.front()).row != kNoIndex;
+        }));
 }
 
 std::vector<Unproven> open_uses(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,

@@ -192,8 +192,9 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | `candidates`                               | array?                      | when several may be meant, with `usage`: each of them                                                                        |
 | `candidates[]`                             | [symbol](#symbol)           | -                                                                                                                            |
 | `read_as`                                  | string?                     | the method answered for, `Publish.latest`, where the name asked for says the other kind (`Publish#latest`) and there is none |
-| `places`                                   | array                       | the places of a container that several files open, those of `symbols` first; empty for any other                             |
+| `places`                                   | array                       | the first 20 places of a container that several files open, those of `symbols` first; empty for any other                    |
 | `places[]`                                 | [symbol](#symbol)           | -                                                                                                                            |
+| `total_places`                             | integer                     | how many there are; 0 for any other symbol                                                                                   |
 | `total`                                    | integer                     | how many it names                                                                                                            |
 | `truncated`                                | boolean                     | `--limit` cut the list                                                                                                       |
 | `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                                                                |
@@ -202,32 +203,33 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 
 ## `relations`
 
-| Field                                      | Type                        | Meaning                                                                                                                    |
-| ------------------------------------------ | --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `subject`                                  | [symbol](#symbol)           | the symbol asked about                                                                                                     |
-| `places`                                   | array                       | the places of a container that several files open, `subject` the first: this answer is about them all; empty for any other |
-| `places[]`                                 | [symbol](#symbol)           | -                                                                                                                          |
-| `read_as`                                  | string?                     | as in [`symbol`](#symbol-1)                                                                                                |
-| `overloads`                                | array                       | the other overloads of its name in that file: this answer is not about them                                                |
-| `overloads[]`                              | [symbol](#symbol)           | -                                                                                                                          |
-| `passed_over`                              | array                       | the other symbols of the name, all in tests or data files: the answer is not about them                                    |
-| `passed_over[]`                            | [symbol](#symbol)           | -                                                                                                                          |
-| `candidates`                               | array?                      | when several may be meant, with `usage`: each of them                                                                      |
-| `candidates[]`                             | [symbol](#symbol)           | -                                                                                                                          |
-| `incoming`                                 | array                       | edges to it, at most `--limit`                                                                                             |
-| `incoming[]`                               | [related](#related)         | where from                                                                                                                 |
-| `outgoing`                                 | array                       | edges from it, at most `--limit`                                                                                           |
-| `outgoing[]`                               | [related](#related)         | where to                                                                                                                   |
-| `callers`                                  | array                       | the `incoming` that are calls                                                                                              |
-| `callers[]`                                | [related](#related)         | -                                                                                                                          |
-| `callees`                                  | array                       | the `outgoing` that are calls                                                                                              |
-| `callees[]`                                | [related](#related)         | -                                                                                                                          |
-| `total_incoming`, `total_outgoing`         | integer                     | how many there are                                                                                                         |
-| `truncated`                                | boolean                     | `--limit` cut one of the lists                                                                                             |
-| `uncertain_incoming`, `uncertain_outgoing` | integer                     | edges that are only guesses, left out without `--allow-heuristic`                                                          |
-| `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                                                              |
-| `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                                                                                          |
-| `index`                                    | [index](#index)             | the index the answer is from                                                                                               |
+| Field                                      | Type                        | Meaning                                                                                                                                  |
+| ------------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `subject`                                  | [symbol](#symbol)           | the symbol asked about                                                                                                                   |
+| `places`                                   | array                       | the first 20 places of a container that several files open, `subject` the first: this answer is about all there are; empty for any other |
+| `places[]`                                 | [symbol](#symbol)           | -                                                                                                                                        |
+| `total_places`                             | integer                     | how many there are; 0 for any other symbol                                                                                               |
+| `read_as`                                  | string?                     | as in [`symbol`](#symbol-1)                                                                                                              |
+| `overloads`                                | array                       | the other overloads of its name in that file: this answer is not about them                                                              |
+| `overloads[]`                              | [symbol](#symbol)           | -                                                                                                                                        |
+| `passed_over`                              | array                       | the other symbols of the name, all in tests or data files: the answer is not about them                                                  |
+| `passed_over[]`                            | [symbol](#symbol)           | -                                                                                                                                        |
+| `candidates`                               | array?                      | when several may be meant, with `usage`: each of them                                                                                    |
+| `candidates[]`                             | [symbol](#symbol)           | -                                                                                                                                        |
+| `incoming`                                 | array                       | edges to it, at most `--limit`                                                                                                           |
+| `incoming[]`                               | [related](#related)         | where from                                                                                                                               |
+| `outgoing`                                 | array                       | edges from it, at most `--limit`                                                                                                         |
+| `outgoing[]`                               | [related](#related)         | where to                                                                                                                                 |
+| `callers`                                  | array                       | the `incoming` that are calls                                                                                                            |
+| `callers[]`                                | [related](#related)         | -                                                                                                                                        |
+| `callees`                                  | array                       | the `outgoing` that are calls                                                                                                            |
+| `callees[]`                                | [related](#related)         | -                                                                                                                                        |
+| `total_incoming`, `total_outgoing`         | integer                     | how many there are                                                                                                                       |
+| `truncated`                                | boolean                     | `--limit` cut one of the lists                                                                                                           |
+| `uncertain_incoming`, `uncertain_outgoing` | integer                     | edges that are only guesses, left out without `--allow-heuristic`                                                                        |
+| `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                                                                            |
+| `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                                                                                                        |
+| `index`                                    | [index](#index)             | the index the answer is from                                                                                                             |
 
 ## `impact`
 
@@ -236,7 +238,7 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | Field                      | Type                        | Meaning                                                                                                                |
 | -------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `depth`                    | integer                     | how many hops were followed                                                                                            |
-| `changed`                  | array                       | the symbols that change; every one a name given has                                                                    |
+| `changed`                  | array                       | the symbols that change; every one a name given has, and every place of a container                                    |
 | `changed[]`                | [symbol](#symbol)           | -                                                                                                                      |
 | `dependents`               | array                       | what depends on them, nearest first, at most `--limit`                                                                 |
 | `dependents[]`             | [symbol](#symbol)           | -                                                                                                                      |
@@ -304,26 +306,27 @@ or `all` is true and `total` 0.
 
 ## `path`
 
-| Field                                                | Type              | Meaning                                                                                                        |
-| ---------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------- |
-| `found`                                              | boolean           | there is a route; false is exit 1                                                                              |
-| `uncertain_exists`                                   | boolean           | there is one over guessed edges (`--allow-heuristic`)                                                          |
-| `passed_over`                                        | array             | the other symbols of either name, all in tests or data files: the answer is not about them                     |
-| `passed_over[]`                                      | [symbol](#symbol) | -                                                                                                              |
-| `from_places`, `to_places`                           | array             | the places of a container that several files open: a route may start or end at any; empty for any other symbol |
-| `from_places[]`, `to_places[]`                       | [symbol](#symbol) | -                                                                                                              |
-| `from_read_as`, `to_read_as`                         | string?           | `read_as` of [`symbol`](#symbol-1), for either name                                                            |
-| `candidates`                                         | array?            | when several may be meant by a name, with `usage`: each of them                                                |
-| `candidates[]`                                       | [symbol](#symbol) | -                                                                                                              |
-| `paths`                                              | array             | the routes, best first: one, or up to `--k`                                                                    |
-| `paths[].hops`                                       | integer           | edges on it                                                                                                    |
-| `paths[].uncertain`                                  | integer           | how many of them are guesses                                                                                   |
-| `paths[].nodes`                                      | array             | from the first symbol to the last                                                                              |
-| `paths[].nodes[]`                                    | [symbol](#symbol) | -                                                                                                              |
-| `paths[].nodes[].edge`, `paths[].nodes[].provenance` | string?           | the edge that led here, as in [related](#related); not on the first                                            |
-| `paths[].nodes[].candidates`                         | integer?          | as in [related](#related)                                                                                      |
-| `paths[].nodes[].certain`                            | boolean?          | that edge is proven                                                                                            |
-| `index`                                              | [index](#index)   | the index the answer is from                                                                                   |
+| Field                                                | Type              | Meaning                                                                                                                          |
+| ---------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `found`                                              | boolean           | there is a route; false is exit 1                                                                                                |
+| `uncertain_exists`                                   | boolean           | there is one over guessed edges (`--allow-heuristic`)                                                                            |
+| `passed_over`                                        | array             | the other symbols of either name, all in tests or data files: the answer is not about them                                       |
+| `passed_over[]`                                      | [symbol](#symbol) | -                                                                                                                                |
+| `from_places`, `to_places`                           | array             | the first 20 places of a container that several files open: a route may start or end at any there is; empty for any other symbol |
+| `from_places[]`, `to_places[]`                       | [symbol](#symbol) | -                                                                                                                                |
+| `total_from_places`, `total_to_places`               | integer           | how many there are; 0 for any other symbol                                                                                       |
+| `from_read_as`, `to_read_as`                         | string?           | `read_as` of [`symbol`](#symbol-1), for either name                                                                              |
+| `candidates`                                         | array?            | when several may be meant by a name, with `usage`: each of them                                                                  |
+| `candidates[]`                                       | [symbol](#symbol) | -                                                                                                                                |
+| `paths`                                              | array             | the routes, best first: one, or up to `--k`                                                                                      |
+| `paths[].hops`                                       | integer           | edges on it                                                                                                                      |
+| `paths[].uncertain`                                  | integer           | how many of them are guesses                                                                                                     |
+| `paths[].nodes`                                      | array             | from the first symbol to the last                                                                                                |
+| `paths[].nodes[]`                                    | [symbol](#symbol) | -                                                                                                                                |
+| `paths[].nodes[].edge`, `paths[].nodes[].provenance` | string?           | the edge that led here, as in [related](#related); not on the first                                                              |
+| `paths[].nodes[].candidates`                         | integer?          | as in [related](#related)                                                                                                        |
+| `paths[].nodes[].certain`                            | boolean?          | that edge is proven                                                                                                              |
+| `index`                                              | [index](#index)   | the index the answer is from                                                                                                     |
 
 ## `cycles`
 

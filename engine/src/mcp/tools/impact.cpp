@@ -59,11 +59,14 @@ void parse_range(const ToolArgs& args, std::string_view spec, indexer::LineRange
 /// `unexplained <name>: …` per changed symbol no certain edge leads to, after what may lead to
 /// it, unless the dependents have that; and that the others were not looked at. How many of the
 /// first the code still names.
-std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::size_t cap,
-                            std::string& body) {
+std::size_t add_unexplained(const ToolEnv& env, std::span<const std::vector<std::uint32_t>> changed,
+                            const indexer::Impact& im, std::size_t cap, std::string& body) {
     constexpr std::size_t symbols = 50; // a change larger than that is read by its tests
     constexpr std::size_t wanted = 20;
-    const auto seeds = std::span(im.seeds).first(std::min(im.seeds.size(), symbols));
+    std::vector<std::uint32_t> seeds; // a symbol of many places with all of them
+    for (const auto& symbol : changed.first(std::min(changed.size(), symbols))) {
+        seeds.insert(seeds.end(), symbol.begin(), symbol.end());
+    }
     std::size_t named = 0;
     std::string out;
     auto zeroes = indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted));
@@ -115,16 +118,16 @@ std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& 
     return call.with(name, std::move(json));
 }
 
-/// What the change comes to, before what depends on it: the changed symbols, the risk,
+/// What the change comes to, before what depends on it: the `changed` symbols, the risk,
 /// `unproven` of them still named by code no edge explains, the tests and the files.
-std::string verdict(const ToolEnv& env, const indexer::Impact& im,
-                    const indexer::TestEvidence& tests, const std::string& several,
-                    const std::vector<std::string>& unknown, std::size_t cap,
-                    std::size_t& unproven) {
-    std::string out = "changed (" + std::to_string(im.seeds.size()) + "):\n";
-    for (const auto s : im.seeds) {
-        out += "- " + detail::node_line(*env.snap, s) + "\n" + render::overrides(*env.snap, s);
-    }
+std::string verdict(const ToolEnv& env, std::span<const std::vector<std::uint32_t>> changed,
+                    const indexer::Impact& im, const indexer::TestEvidence& tests,
+                    const std::string& several, const std::vector<std::string>& unknown,
+                    std::size_t cap, std::size_t& unproven) {
+    std::string out = "changed (" + std::to_string(changed.size()) + "):\n" +
+                      render::changed_lines(*env.snap, changed, "- ", [&](std::uint32_t node) {
+                          return detail::node_line(*env.snap, node);
+                      });
     out += several;
     out += "\nrisk: " + indexer::risk(*env.snap, im, tests).describe() + "\n";
     out += "\ntests (" + tests.describe() + "):\n";
@@ -132,7 +135,7 @@ std::string verdict(const ToolEnv& env, const indexer::Impact& im,
         out += "- " + t + "\n";
     }
     out += render::test_lines(*env.snap, tests, "- ", possible_shown);
-    unproven = add_unexplained(env, im, cap, out);
+    unproven = add_unexplained(env, changed, im, cap, out);
     out += "\nfiles (" + std::to_string(im.files.size()) + "):\n";
     for (const auto& file : im.files) {
         out += "- " + file + "\n";
@@ -199,6 +202,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     const auto im = indexer::impact(snap, std::move(seeds), p.depth, p.allow_heuristic,
                                     [&] { return env.deadline.passed(); });
+    const auto changed = indexer::by_symbol(snap, im.seeds);
     if (im.cut) {
         f.status = "partial";
         f.retry_after_s = 1;
@@ -211,7 +215,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::size_t unproven = 0;
     if (!p.offset) {
         // Dependents last: a long list is what the size cap cuts, never the verdict.
-        f.body = verdict(env, im, tests, several, unknown, f.cap, unproven);
+        f.body = verdict(env, changed, im, tests, several, unknown, f.cap, unproven);
     }
     // A verdict that fills the answer leaves the dependents to the next page.
     const bool crowded = f.body.size() > f.cap / 2;
@@ -243,7 +247,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
                   "\n";
     }
     f.summary =
-        std::to_string(im.seeds.size()) + " changed → " + std::to_string(items.size()) +
+        std::to_string(changed.size()) + " changed → " + std::to_string(items.size()) +
         " dependents in " + std::to_string(im.files.size()) + " files; tests: " + tests.describe() +
         (listed == items.size() ? ""
          : pg.begin == 0        ? " (" + std::to_string(listed) + " listed)"

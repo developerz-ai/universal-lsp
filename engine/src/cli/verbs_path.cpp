@@ -120,8 +120,8 @@ Answer verb_path(Session& s) {
     d.set(s.data(), "passed_over", render::symbols_json(d, *snap, others));
     set_read_as(s, *snap, asked.from, from.rows, "from_read_as");
     set_read_as(s, *snap, asked.to, to.rows, "to_read_as");
-    d.set(s.data(), "from_places", render::places_json(d, *snap, from_places));
-    d.set(s.data(), "to_places", render::places_json(d, *snap, to_places));
+    render::set_places(d, s.data(), *snap, from_places, "from_");
+    render::set_places(d, s.data(), *snap, to_places, "to_");
 
     Answer a;
     if (found.paths.empty()) {

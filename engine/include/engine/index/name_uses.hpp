@@ -257,8 +257,12 @@ void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses)
 void drop_explained(const IndexSnapshot& snap, SymbolNodes symbol, std::vector<NameUse>& aliases);
 void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases);
 
-/// How many symbols `nodes` are, as unproven_zeroes() takes them; a file is none, and has no
-/// name to look for.
+/// `nodes`, those of one symbol together, in the order of the first of each: the places of a
+/// container that several files open are one symbol. A file is by itself.
+std::vector<std::vector<std::uint32_t>> by_symbol(const IndexSnapshot& snap,
+                                                  std::span<const std::uint32_t> nodes);
+
+/// How many symbols `nodes` are (by_symbol); a file is none, and has no name to look for.
 std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
 
 /// NameScan::most_parsed of an answer that is about more than who uses a name. A word used

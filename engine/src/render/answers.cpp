@@ -2,6 +2,7 @@
 
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
+#include "engine/index/name_uses.hpp"
 #include "engine/render/choices.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/render/tests.hpp"
@@ -194,7 +195,7 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
     set_total(out, rows.size(), limit);
     rows.resize(shown);
     r.text = places.empty() ? r.summary + "\n" : place_lines(snap, places);
-    out.doc.set(out.data, "places", places_json(out.doc, snap, places));
+    set_places(out.doc, out.data, snap, places);
     const auto arr = out.doc.array();
     const auto docs = indexer::doc_mentions(snap, rows, 5); // once for every overload
     analysis::index::DocReader doc_heads(snap.symbols());
@@ -294,7 +295,7 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
                   more(uncertain, *list) + ")\n" + body;
     }
     out.doc.set(out.data, "subject", node_json(out.doc, snap, rel.subject));
-    out.doc.set(out.data, "places", places_json(out.doc, snap, places));
+    set_places(out.doc, out.data, snap, places);
     out.doc.set(out.data, "incoming", edges_json(out.doc, snap, rel.incoming, limit));
     out.doc.set(out.data, "outgoing", edges_json(out.doc, snap, rel.outgoing, limit));
     out.doc.set(out.data, "total_incoming",
@@ -325,8 +326,9 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im,
                 const indexer::TestEvidence& tests, std::uint32_t depth, std::size_t limit,
                 JsonOut out) {
     Rendered r;
+    const auto changed = indexer::by_symbol(snap, im.seeds);
     r.summary =
-        "impact of " + core::counted(im.seeds.size(), "changed symbol") + " (depth " +
+        "impact of " + core::counted(changed.size(), "changed symbol") + " (depth " +
         std::to_string(depth) + "): " + core::counted(im.items.size(), "dependent") + " in " +
         core::counted(im.files.size(), "file") + "; tests: " + tests.describe() +
         (im.deeper ? "; deeper ones exist (--depth)" : "") +
@@ -334,10 +336,11 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im,
         (im.uncertain == 0 ? ""
                            : ", +" + core::counted(im.uncertain, "uncertain dependent") +
                                  " (--allow-heuristic follows them)");
-    r.text = r.summary + "\n";
+    r.text = r.summary + "\n" +
+             changed_lines(snap, changed, "  changed  ",
+                           [&](std::uint32_t node) { return node_line(snap, node); });
     const auto seeds = out.doc.array();
     for (const auto s : im.seeds) {
-        r.text += "  changed  " + node_line(snap, s) + "\n" + overrides(snap, s);
         out.doc.push(seeds, node_json(out.doc, snap, s));
     }
     const auto items = out.doc.array();

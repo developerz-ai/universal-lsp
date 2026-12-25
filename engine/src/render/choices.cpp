@@ -2,8 +2,10 @@
 
 #include "analysis/index/beside_code.hpp"
 #include "engine/render/answers.hpp"
+#include "engine/render/uses.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <ranges>
 #include <tuple>
@@ -98,26 +100,48 @@ std::string opened_in(const IndexSnapshot& snap, std::span<const indexer::Row> p
 }
 
 std::string place_lines(const IndexSnapshot& snap, std::span<const indexer::Row> places,
-                        std::size_t limit) {
+                        std::string_view indent) {
     if (places.empty()) {
         return {};
     }
     std::string out = opened_in(snap, places) + ":\n";
-    for (const auto row : places.first(std::min(places.size(), limit))) {
+    for (const auto row : places.first(std::min(places.size(), places_listed))) {
         const auto v = indexer::view(snap, snap.row_node(row));
-        out += "- " + v.path + ":" + std::to_string(v.line) + "-" + std::to_string(v.end_line) +
-               " " + indexer::symbol_handle(snap, row) + "\n";
+        out += std::string(indent) + "- " + v.path + ":" + std::to_string(v.line) + "-" +
+               std::to_string(v.end_line) + " " + indexer::symbol_handle(snap, row) + "\n";
     }
-    return out + left_over(places.size(), limit, "");
+    const auto more = left_over(places.size(), places_listed, "");
+    return more.empty() ? out : out + std::string(indent) + more;
 }
 
-rpc::MutVal places_json(rpc::MutDoc& doc, const IndexSnapshot& snap,
-                        std::span<const indexer::Row> places) {
+void set_places(rpc::MutDoc& doc, rpc::MutVal data, const IndexSnapshot& snap,
+                std::span<const indexer::Row> places, std::string_view name) {
     const auto list = doc.array();
-    for (const auto row : places) {
+    for (const auto row : places.first(std::min(places.size(), places_listed))) {
         doc.push(list, node_json(doc, snap, snap.row_node(row)));
     }
-    return list;
+    doc.set(data, std::string(name) + "places", list);
+    doc.set(data, "total_" + std::string(name) + "places",
+            doc.integer(static_cast<std::int64_t>(places.size())));
+}
+
+std::string changed_lines(const IndexSnapshot& snap,
+                          std::span<const std::vector<std::uint32_t>> changed,
+                          std::string_view lead,
+                          const std::function<std::string(std::uint32_t)>& line) {
+    std::string out;
+    for (const auto& symbol : changed) {
+        out += lead;
+        if (symbol.size() == 1) {
+            out += line(symbol.front()) + "\n" + overrides(snap, symbol.front());
+            continue;
+        }
+        std::vector<indexer::Row> places;
+        std::ranges::transform(symbol, std::back_inserter(places),
+                               [&](std::uint32_t node) { return snap.graph().ref(node).row; });
+        out += place_lines(snap, places, "  ");
+    }
+    return out;
 }
 
 std::vector<Choice> choices(const IndexSnapshot& snap, const Symbols& symbols) {

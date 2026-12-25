@@ -123,6 +123,7 @@ TEST_F(CliNames, AClassThatSeveralFilesOpenIsAnsweredForAllItsPlaces) {
     const auto relations = data({"relations", "Till", "--allow-heuristic"});
     const auto told = relations.root().require("data");
     EXPECT_EQ(told.require("places").elements().size(), 2U);
+    EXPECT_EQ(told.require("total_places").as_int(), 2);
     EXPECT_EQ(told.require("incoming").elements().size(), 1U) << "one user, whichever place";
     EXPECT_TRUE(told.require("overloads").elements().empty());
     EXPECT_EQ(data({"symbol", "Till"}).root().require("data").require("total").as_int(), 2);
@@ -131,6 +132,15 @@ TEST_F(CliNames, AClassThatSeveralFilesOpenIsAnsweredForAllItsPlaces) {
     EXPECT_TRUE(path.root().require("data").require("from_places").elements().empty());
     const auto other = data({"relations", "open_store"});
     EXPECT_TRUE(other.root().require("data").require("places").elements().empty());
+    EXPECT_EQ(other.root().require("data").require("total_places").as_int(), 0);
+
+    for (int i = 10; i < 35; ++i) {
+        spit(repo() / "shop" / ("wide" + std::to_string(i) + ".rb"), "module Wide\nend\n");
+    }
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto wide = data({"relations", "Wide"});
+    EXPECT_EQ(wide.root().require("data").require("places").elements().size(), 20U);
+    EXPECT_EQ(wide.root().require("data").require("total_places").as_int(), 25);
 
     spit(repo() / "bank/Gemfile", "");
     spit(repo() / "bank/till.rb", "class Till\n  def shut; end\nend\n");

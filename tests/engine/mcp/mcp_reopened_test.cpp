@@ -78,9 +78,12 @@ TEST_F(EngineMcpReopened, AUserOfItIsListedOnce) {
     EXPECT_EQ(symbol.text.find("\ncallers: ", counts + 1), std::string::npos) << symbol.text;
 }
 
-TEST_F(EngineMcpReopened, ImpactTakesEachPlaceAsChangedAndNoSecondSymbol) {
+TEST_F(EngineMcpReopened, ImpactTakesTheClassAsOneChange) {
     const auto answer = call("impact", R"({"handles":["Till"]})");
-    EXPECT_TRUE(has(answer, "changed (3):")) << answer.text;
+    EXPECT_TRUE(has(answer, "summary: 1 changed → ")) << answer.text;
+    EXPECT_TRUE(has(answer, "changed (1):\n- class Till, opened in 3 places:\n"
+                            "  - shop/app/till.rb:1-5 #"))
+        << answer.text;
     EXPECT_FALSE(has(answer, "names 3 symbols")) << answer.text;
     // Whether anything is proven to use it is one question.
     const auto zero = answer.text.find("unexplained (changed symbols with no proven dependents):");
@@ -88,6 +91,39 @@ TEST_F(EngineMcpReopened, ImpactTakesEachPlaceAsChangedAndNoSecondSymbol) {
     const auto listed = answer.text.find("\n- class Till (", zero);
     ASSERT_NE(listed, std::string::npos) << answer.text;
     EXPECT_EQ(answer.text.find("\n- class Till (", listed + 1), std::string::npos) << answer.text;
+}
+
+/// How many lines of `answer` say `what`.
+std::size_t lines_with(const ToolCall& answer, std::string_view what) {
+    std::size_t lines = 0;
+    for (auto at = answer.text.find(what); at != std::string::npos;
+         at = answer.text.find(what, at + 1)) {
+        ++lines;
+    }
+    return lines;
+}
+
+// The module around a whole program is opened in every file of it.
+TEST_F(EngineMcpReopened, OfManyPlacesTheFirstAreListedAndTheRestCounted) {
+    for (int i = 100; i < 160; ++i) {
+        const auto n = std::to_string(i);
+        // The last place alone has a use that is proven to be of it.
+        spit(repo() / "shop/wide" / ("part" + n + ".rb"),
+             "module Wide\n  def self.part" + n + (i == 159 ? " = Wide" : " = 1") + "\nend\n");
+    }
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"symbol", R"({"handle":"Wide"})"},
+             {"relations", R"({"handle":"Wide"})"},
+             {"path", R"({"from":"Wide","to":"Desk"})"},
+             {"impact", R"({"handles":["Wide"]})"}}) {
+        const auto answer = call(tool, arguments);
+        EXPECT_TRUE(has(answer, "module Wide, opened in 60 places:\n")) << answer.text;
+        EXPECT_EQ(lines_with(answer, ".rb:1-3 #"), 20U) << answer.text;
+        EXPECT_TRUE(has(answer, "- +40 more\n")) << answer.text;
+    }
+    const auto impact = call("impact", R"({"handles":["Wide"]})");
+    EXPECT_FALSE(has(impact, "no proven dependents")) << impact.text;
 }
 
 // The place that is not the first: its own source, and never "nothing uses it".

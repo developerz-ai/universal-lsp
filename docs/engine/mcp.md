@@ -276,8 +276,9 @@ shows them all, and `path` looks for a route from any of them to any of the othe
 **A container that several files open** is one symbol too: a Ruby class or module, a C++, C#, PHP
 or Scala namespace, a protobuf package, a C# `partial` type, Kotlin's `expect` and `actual`, an
 Objective-C class and its categories, what TypeScript merges. The answer opens with `class
-Shop::Till, opened in 3 places:` and each place with its handle, and is about them all:
-`relations` lists a user once, whichever place its edge leads to, and `impact` starts from each.
+Shop::Till, opened in 3 places:` and the places with their handles, the first 20 and how many more
+there are, and is about them all: `relations` lists a user once, whichever place its edge leads to,
+and to `impact` it is one changed symbol that starts from each.
 A handle, or `path:Shop::Till`, is of one place: `symbol` shows the source of that one, a write
 changes that one, and who uses the class is told of all of it. Two definitions are one container
 (`engine/src/index/reopened.hpp`) when all of this holds, and else the asker is asked:

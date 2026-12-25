@@ -488,14 +488,17 @@ docker pull ghcr.io/developerz-ai/ulsp:vX.Y.Z
 docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:vX.Y.Z
 ```
 
-`scratch` plus the static binary, for `linux/amd64` and `linux/arm64`. The
-entrypoint is `ulsp serve --mcp --no-daemon`: MCP over stdio, the workspace is
+`scratch` plus the static binary, for `linux/amd64` and `linux/arm64`. Without
+arguments it is `ulsp serve --mcp --no-daemon`: MCP over stdio, the workspace is
 the working directory, the process exits on stdin EOF. It needs no network, so
-run it with `--network none`. There is no shell in the image; for anything other
-than serving, override the entrypoint:
+run it with `--network none`. There is no shell in the image; what stands after it
+is a command line of ulsp's
+([with a cache to keep](distribution.md#channels)). Up to 1.2.0 the whole of `serve` was the
+entry point, and a command needs `--entrypoint /ulsp`, which works with every version:
 
 ```bash
-docker run --rm --entrypoint /ulsp ghcr.io/developerz-ai/ulsp:vX.Y.Z --version
+docker run --rm ghcr.io/developerz-ai/ulsp:vX.Y.Z --version
+docker run --rm --entrypoint /ulsp ghcr.io/developerz-ai/ulsp:v1.2.0 --version
 ```
 
 | Tag            | Means                                                   | Moves        |

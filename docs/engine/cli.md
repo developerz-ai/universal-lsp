@@ -24,7 +24,14 @@ the daemon. Commands, flags, defaults and exit codes are stable
 - On a terminal, `init`, `sync`, `settle` and `index --rebuild` show on stderr how many of the
   files they know are read. Not under `--json`, nor in a pipe.
 - A wrong command line is exit 2 and two lines: what is wrong with the nearest right word, and the
-  usage. `ulsp <command> --help` and `-h` are exit 0.
+  usage. `ulsp <command> --help` and `-h` are exit 0. A word other tools have for a command
+  (`callers`, `refs`, `find`, `version`) is refused too, with the command that does it, your
+  arguments in it.
+- In a checkout that cannot be written to, `init` and `sync` index as anywhere, write no marker and
+  say so on stderr; the exit code is the index's. A cache that cannot be written to ends `init`,
+  `sync` and `serve` at once, with the directory and the fix; `doctor` has it as a failed row.
+- Where no file is in a programming language ulsp reads, `init` and `doctor` say so, with the three
+  commonest kinds of file they saw.
 - `source <(ulsp completions bash)`; `zsh` and `fish` too. The deb and the rpm install them.
 
 ## Which repository
@@ -51,9 +58,10 @@ So `ulsp init` in `services/api` indexes the whole repository. For an index of t
 What the MCP tools take ([mcp.md](mcp.md#naming-a-symbol)): a handle (`#a1b2c3`,
 [ADR 0009](../architecture/decisions/0009-symbol-key-and-wire-identity.md)), a name, a qualified
 name or the end of one (`Repo.find`, `A::b`, `A#b`), one led by its module or package
-(`store.New`), each also as `path:name`. Lookups never guess: an unknown name is exit 1 with a
-`ulsp search` to run. Of a name that several symbols have, `symbol`, `relations` and `path` take the
-only one that is outside tests and data files, and name the others first
+(`store.New`), each also as `path:name`. Lookups never guess: an unknown name is exit 1, with the
+names that are a slip or two away and, in `next`, the same question about each. Of a name that
+several symbols have, `symbol`, `relations` and `path` take the only one that is outside tests and
+data files, and name the others first
 ([when they do not](mcp.md#naming-a-symbol)). Else it is exit 2, with the handle of each, how often it
 is used and, in `next`, the same question about each. `impact` starts from them all and says so. The overloads of a name in one file, a declaration and its definition, and a type
 and its constructor are one symbol: `path` takes a route between any of them, `relations` is about

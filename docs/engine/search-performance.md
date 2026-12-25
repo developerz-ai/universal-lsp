@@ -117,3 +117,20 @@ figure. Peak RSS of the whole bench, which counts everything, fell 173 MB.
 - Property tests against brute-force scans: trigram AND and some-of, prefix and exact
   lookup, fuzzy = subsequence, typo distance against the full matrix, BM25 best-k, a
   smaller limit is a prefix of a larger one, ties in row order.
+
+## Later: names in the order they match
+
+As of 2026-12-25 names typed are ordered by how a definition's name holds them before anything
+else ([mcp.md](mcp.md#explore-layout-a-public-contract-adr-0012)), so five of the six hashes, all
+but the one of the questions, and one row of `golden_top10.tsv` are other ones than above.
+Where each name holds the pattern is looked up as well. Old and new sources, both gcc `-O3`, run in
+turns, seven times each, on a host shared with other builds:
+
+| 500 queries per row, 1M symbols, median of 7 runs  | before (p50 / p99) | after (p50 / p99) |
+| -------------------------------------------------- | ------------------ | ----------------- |
+| exact name, ranked                                 | 0.134 / 0.40 ms    | 0.124 / 0.38 ms   |
+| fuzzy fragment                                     | 2.08 / 5.5 ms      | 2.11 / 5.5 ms     |
+| fuzzy typo                                         | 1.38 / 3.0 ms      | 1.29 / 2.7 ms     |
+| short prefix                                       | 1.94 / 6.0 ms      | 1.98 / 3.3 ms     |
+| question                                           | 15.3 / 26.6 ms     | 15.1 / 25.9 ms    |
+| instructions in `search`, 100k symbols (callgrind) | 41.6 G             | 42.0 G            |

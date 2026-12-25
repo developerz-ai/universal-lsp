@@ -54,6 +54,7 @@ bool ClosedSets::bases_known(SymRef cls, Asked<bool>& asked) const {
     return once(asked, cls, true, [&] {
         auto& ws = lookup_.ws_;
         const auto& record = lookup_.rec(cls.file);
+        lookup_.consulted_.insert(record.def_name[cls.def]); // another of it may come or go
         const OpenClass open(ws.classes_open);
         const auto places = ws.names.by_qname(record.def_qname[cls.def]);
         if (open.too_deep() || std::ranges::count_if(places, [&](const NameEntry& e) {

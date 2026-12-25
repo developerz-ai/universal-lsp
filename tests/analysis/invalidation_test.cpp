@@ -56,6 +56,7 @@ std::vector<std::string> says(const graph::CodeGraph& g, const test::Project& fi
         for (const auto& e : resolver.edges(*file)) {
             out.push_back(named({*file, e.from_def}) + " -" +
                           std::string(graph::to_string(e.kind)) + "/" +
+                          std::string(graph::to_string(e.provenance)) + "/" +
                           std::to_string(e.candidates) + "-> " + named(e.to));
         }
         const auto kept = resolver.resolution(*file);
@@ -142,6 +143,17 @@ const std::vector<Save> kSaves{
       {"app/Use.cs", "using Lib;\nclass Use {\n    int Go(Box b) { return b.Size(); }\n}\n"}},
      {{"lib/Ext.cs", "namespace Lib;\ninternal static class Ext {\n    public static int Size(this "
                      "Box b) { return 1; }\n}\npublic class Box { }\n"}}},
+    // Another class of the name is another part of it, whose base nobody here asked for.
+    {"JavaASecondClassOfTheNameOpensItsOverloads",
+     {{"a/Till.java", "package p;\nclass Till {\n  void tick(int n) {}\n  void tick(String s) {}\n"
+                      "  void run() { tick(1); }\n}\n"},
+      {"b/Row.java", "package p;\nclass Row {}\n"}},
+     {{"b/Row.java", "package p;\nclass Till extends org.far.Base {}\n"}}},
+    {"JavaASecondClassOfTheNameGoes",
+     {{"a/Till.java", "package p;\nclass Till {\n  void tick(int n) {}\n  void tick(String s) {}\n"
+                      "  void run() { tick(1); }\n}\n"},
+      {"b/Till.java", "package p;\nclass Till extends org.far.Base {}\n"}},
+     {{"b/Till.java", ""}}},
     // What a new file means to one saved with it is asked before that one resolves again.
     {"CSharpAFileComesWithASaveOfItsUser",
      {{"Edited.cs", "using Shop.Lib;\nclass A {\n    int Go(Box b) { return 1; }\n}\n"},

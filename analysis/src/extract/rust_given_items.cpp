@@ -286,6 +286,7 @@ core::Result<RustGivenItems> RustGivenItems::read(const TSLanguage* language, TS
 
 std::vector<TSNode> RustGivenItems::names() const {
     std::vector<TSNode> out;
+    out.reserve(calls_.size());
     for (const auto& call : calls_) {
         out.push_back(type_of(call.macro) == "scoped_identifier"
                           ? ts_node_child_by_field_name(call.macro, "name", 4)

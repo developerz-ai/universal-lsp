@@ -3,6 +3,7 @@
 // impact.cpp.
 #include "engine/index/queries.hpp"
 
+#include "analysis/index/symbol_table.hpp"
 #include "engine/index/callers.hpp"
 
 #include <algorithm>
@@ -52,6 +53,13 @@ NodeView view(const IndexSnapshot& snap, std::uint32_t node) {
     return v;
 }
 
+bool app_uses_test(const IndexSnapshot& snap, std::uint32_t user, std::uint32_t used) {
+    const auto in_test = [&](std::uint32_t node) {
+        return analysis::index::test_path(snap.files()[snap.graph().ref(node).file]->path);
+    };
+    return in_test(used) && !in_test(user);
+}
+
 Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic) {
     Relations out;
     out.subject = node;
@@ -67,11 +75,17 @@ Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_he
             }
             into.push_back({e.node, e});
         }
+        const auto unlikely = [&](const Related& r) {
+            return !certain(r.edge) && (&into == &out.incoming ? app_uses_test(snap, r.node, node)
+                                                               : app_uses_test(snap, node, r.node));
+        };
         std::sort(into.begin(), into.end(), [&](const Related& a, const Related& b) {
             const NodeView va = view(snap, a.node);
             const NodeView vb = view(snap, b.node);
-            return std::make_tuple(static_cast<int>(a.edge.kind), va.path, va.line, va.name) <
-                   std::make_tuple(static_cast<int>(b.edge.kind), vb.path, vb.line, vb.name);
+            return std::make_tuple(static_cast<int>(a.edge.kind), unlikely(a), va.path, va.line,
+                                   va.name) < std::make_tuple(static_cast<int>(b.edge.kind),
+                                                              unlikely(b), vb.path, vb.line,
+                                                              vb.name);
         });
     };
     collect(uses_of(snap, node), out.incoming, out.uncertain_incoming);

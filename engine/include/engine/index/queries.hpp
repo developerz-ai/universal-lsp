@@ -96,8 +96,12 @@ struct Relations {
     std::size_t uncertain_outgoing = 0;
 };
 
-/// Every non-`contains` edge of `node`, both directions, sorted by kind then
-/// the other end's path and line. Edges that are not `certain` are counted,
+/// Whether `user`, in no test file, would be using what a test file defines. A guess that says so
+/// is the last to list: a name is all it rests on, and code seldom depends on its tests.
+bool app_uses_test(const IndexSnapshot& snap, std::uint32_t user, std::uint32_t used);
+
+/// Every non-`contains` edge of `node`, both directions, sorted by kind, then what is likely
+/// (app_uses_test), then the other end's path and line. Edges that are not `certain` are counted,
 /// not listed, unless `allow_heuristic` (ADR 0010).
 Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic);
 

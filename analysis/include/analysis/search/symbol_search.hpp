@@ -31,7 +31,7 @@
 namespace ulsp::analysis::search {
 
 class Question;
-struct Named;
+class Named;
 
 struct SearchOptions {
     std::size_t limit = 10;
@@ -132,8 +132,10 @@ private:
     /// Calls `fn(part)` for each part there is.
     template <class Fn>
     void each_part(Fn&& fn) const;
-    /// `whole`: every one of them, not the first some thousand rows.
-    void name_candidates(std::string_view token, bool whole, FlatMap<index::Row, Named>& out) const;
+    /// The rows whose name matches `token`. `whole`: every one of them, not the first some
+    /// thousand. `asked`: for a question, where how a name holds it is no matter.
+    void name_candidates(std::string_view token, bool whole, bool asked,
+                         FlatMap<index::Row, Named>& out) const;
     /// A live type or function named exactly `name`.
     bool names_code(std::string_view name) const;
     /// What unknown() asks of one token: whether it is a name, a part of one, or close

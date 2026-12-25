@@ -69,9 +69,8 @@ void load_names(PrefixIndex& names, BytesIn& in, const SavedHeader& header) {
 
 void keep_best(FlatMap<index::Row, Named>& m, index::Row r, const Named& named) {
     auto [it, inserted] = m.try_emplace(r, named);
-    if (!inserted) {
-        it->second.score = std::max(it->second.score, named.score);
-        it->second.how = std::max(it->second.how, named.how);
+    if (!inserted && it->second < named) {
+        it->second = named;
     }
 }
 
@@ -219,7 +218,7 @@ std::vector<index::Row> SymbolSearch::exact(std::string_view name) const {
     return out;
 }
 
-void SymbolSearch::name_candidates(std::string_view token, bool whole,
+void SymbolSearch::name_candidates(std::string_view token, bool whole, bool asked,
                                    FlatMap<index::Row, Named>& out) const {
     const FuzzyPattern pattern(token);
     const auto at_most = [&](std::size_t cap) { return whole ? table_.size() : cap; };
@@ -227,7 +226,7 @@ void SymbolSearch::name_candidates(std::string_view token, bool whole,
     auto consider = [&](index::Row r, float s, Match how) {
         if (table_.live(r)) {
             strong += s >= 0.5F ? 1 : 0;
-            keep_best(out, r, {s, how});
+            keep_best(out, r, {s, asked ? Match::letters : how});
         }
     };
     const auto norm = normalize(token);
@@ -300,10 +299,10 @@ void SymbolSearch::question_candidates(const ParsedQuery& q, Question& question,
             continue;
         }
         FlatMap<index::Row, Named> close;
-        name_candidates(word, only != nullptr, close);
+        name_candidates(word, only != nullptr, true, close);
         const float share = question.share(root(stem(parts.front())));
         for (const auto& [row, named] : close) {
-            found.try_emplace(row, 0.0F).first->second += share * named.score;
+            found.try_emplace(row, 0.0F).first->second += share * named.score();
         }
     }
     for (const auto& [row, close] : found) {
@@ -335,7 +334,7 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     for (const auto& token : q.names) {
         // In a question a plain word is one of the things asked for, below.
         if (!question || std::ranges::find(q.words, token) == q.words.end()) {
-            name_candidates(token, only != nullptr, names);
+            name_candidates(token, only != nullptr, question.has_value(), names);
         }
     }
     if (question) {
@@ -349,7 +348,7 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     // code-shaped query that already hit code by name does not pay for it (a heading
     // called `Authentication` is no reason to miss the class that does it).
     const bool strong = std::ranges::any_of(names, [&](const auto& e) {
-        return e.second.score >= 0.5F && !index::beside_code(table_, e.first);
+        return e.second.score() >= 0.5F && !index::beside_code(table_, e.first);
     });
     std::vector<index::Row> named_rows;
     named_rows.reserve(names.size());
@@ -381,11 +380,15 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     const float most_boost = (qualified.empty() ? 1.0F : 2.0F) * (q.path.empty() ? 1.0F : 2.0F);
     // `named` and `bm25` are the row's raw scores, 0 for the one it does not have.
     auto score_row = [&](Best& list, index::Row r, const Named& named, float bm25) {
+        // The next tier is above all of this one: most rows need no more to be turned away.
+        if (!question && list.turns_away(static_cast<float>(tier(named.how()) + 1))) {
+            return;
+        }
         if (only && !only(r)) {
             return;
         }
         rank::Features f;
-        f.name = bm25 > 0 && !question ? std::max(named.score, rank::kNameFloor) : named.score;
+        f.name = bm25 > 0 && !question ? std::max(named.score(), rank::kNameFloor) : named.score();
         if (bm25 > 0 && bm.max > 0) {
             f.bm25 = bm25 / bm.max;
         }
@@ -393,7 +396,7 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
         f.symbol_count = static_cast<std::uint32_t>(table_.size());
         // A question's answers are of one kind: how much of it each has is its score.
         const auto placed = [&](float score, bool elsewhere) {
-            return question ? score : rank::in_tier(tier(named.how, elsewhere), score);
+            return question ? score : rank::in_tier(tier(named.how(), elsewhere), score);
         };
         const float ceiling = placed(rank::score_ceiling(f.name, f.bm25, f.pagerank, f.symbol_count,
                                                          !options.focus_path.empty()) *

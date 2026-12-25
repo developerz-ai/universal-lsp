@@ -127,7 +127,7 @@ bool SymbolSearch::known(std::string_view token) const {
         return false;
     }
     FlatMap<index::Row, Named> close;
-    name_candidates(token, false, close);
+    name_candidates(token, false, true, close);
     return !close.empty();
 }
 

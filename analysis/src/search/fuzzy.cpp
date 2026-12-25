@@ -83,22 +83,12 @@ void shape(std::string_view name, Word& w, bool positions) {
     }
 }
 
-/// `pattern`, normalized, in the name `w`: the best of the places it stands at.
-Match held(std::string_view pattern, const Word& w) {
-    const std::string_view name(w.chars.data(), w.size);
-    auto at = name.find(pattern);
-    if (at == std::string_view::npos) {
-        return Match::letters;
-    }
-    if (at == 0) {
-        return Match::start;
-    }
-    for (; at != std::string_view::npos; at = name.find(pattern, at + 1)) {
-        if (((w.heads >> at) & 1U) != 0) {
-            return Match::word;
-        }
-    }
-    return Match::inside;
+/// The best of the places the pattern stands at in the name `w`, one bit of `whole` for each.
+Match held(std::uint64_t whole, const Word& w) {
+    return whole == 0               ? Match::letters
+           : (whole & 1U) != 0      ? Match::start
+           : (whole & w.heads) != 0 ? Match::word
+                                    : Match::inside;
 }
 
 // Optimal-string-alignment distance (Damerau-Levenshtein with adjacent
@@ -184,7 +174,8 @@ std::optional<FuzzyPattern::Found> FuzzyPattern::match(std::string_view name) co
     // Pattern char i can only sit in name[i, i + n - m]: before it there is
     // no room for the chars matched so far, after it none for the rest.
     const auto window = ~std::uint64_t{0} >> (63 - (n - m));
-    for (auto bits = w.at[slot(p[0])] & window; bits != 0; bits &= bits - 1) {
+    auto whole = w.at[slot(p[0])] & window; // where the letters so far stand side by side
+    for (auto bits = whole; bits != 0; bits &= bits - 1) {
         const auto j = static_cast<unsigned>(std::countr_zero(bits));
         const bool head = ((w.heads >> j) & 1U) != 0;
         (*prev)[prev_size++] = {static_cast<std::uint8_t>(j),
@@ -194,7 +185,9 @@ std::optional<FuzzyPattern::Found> FuzzyPattern::match(std::string_view name) co
         std::size_t size = 0;
         std::size_t k = 0;
         float best_before = kNegative; // max of the previous row before j - 1
-        for (auto bits = (w.at[slot(p[i])] >> i) & window; bits != 0; bits &= bits - 1) {
+        const auto places = (w.at[slot(p[i])] >> i) & window;
+        whole &= places;
+        for (auto bits = places; bits != 0; bits &= bits - 1) {
             const auto j = static_cast<unsigned>(i) + static_cast<unsigned>(std::countr_zero(bits));
             for (; k < prev_size && (*prev)[k].at + 2U <= j; ++k) {
                 best_before = std::max(best_before, (*prev)[k].score);
@@ -226,7 +219,7 @@ std::optional<FuzzyPattern::Found> FuzzyPattern::match(std::string_view name) co
     const float ideal = mf * (kBase + kConsecutiveBonus) + kHeadBonus + kStartBonus;
     const float quality = std::clamp(raw / ideal, 0.0F, 1.0F);
     const float coverage = 0.6F + 0.4F * mf / static_cast<float>(n);
-    return Found{std::min(0.99F, quality * coverage), held(norm_, w)};
+    return Found{std::min(0.99F, quality * coverage), held(whole, w)};
 }
 
 std::optional<float> FuzzyPattern::typo(std::string_view name) const {

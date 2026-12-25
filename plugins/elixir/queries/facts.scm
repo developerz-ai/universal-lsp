@@ -189,11 +189,12 @@
   (arguments . (string) @literal.env_var))
 
 ; defimpl Proto, for: Type do def f ... end defines f in module Proto.Type,
-; wherever the defimpl sits (absolute, not under an enclosing defmodule).
+; wherever the defimpl sits (absolute, not under an enclosing defmodule). It answers for
+; the protocol's f.
 (call
   target: (identifier) @_k (#eq? @_k "defimpl")
   (arguments
-    . (alias) @qualifier.absolute
+    . (alias) @qualifier.absolute @receiver.interface
     (keywords
       (pair key: (keyword) @_f (#eq? @_f "for: ") value: (alias) @qualifier.absolute)))
   (do_block
@@ -209,7 +210,7 @@
 (call
   target: (identifier) @_k (#eq? @_k "defimpl")
   (arguments
-    . (alias) @qualifier.absolute
+    . (alias) @qualifier.absolute @receiver.interface
     (keywords
       (pair key: (keyword) @_f (#eq? @_f "for: ") value: (list) @qualifier.targets)))
   (do_block
@@ -226,7 +227,7 @@
 ; name (Outer.Inner when nested).
 (call
   target: (identifier) @_k (#eq? @_k "defimpl")
-  (arguments . (alias) @qualifier.prefix .)
+  (arguments . (alias) @qualifier.prefix @receiver.interface .)
   (do_block
     (call
       target: (identifier) @_d (#any-of? @_d "def" "defp")
@@ -251,6 +252,24 @@
     left: (identifier) @name
     operator: "/"
     right: (integer))) @reference.call
+
+; `__MODULE__.load(1)` and `&__MODULE__.load/1` call this module's own; `Task.start(Shop,
+; :load, [1])` and `{Shop, :load, [1]}` name a module, its function and the arguments, as
+; `apply(Shop, :load, args)` does.
+(call
+  target: (dot
+    left: [(identifier) (dot left: (identifier) right: (alias))] @_m
+      (#match? @_m "^__MODULE__(\\.|$)")
+    right: (identifier) @name)) @reference.call
+(([
+  (arguments [(alias) (identifier)] @qualifier . (atom) @name . (list)) @reference.call
+  (tuple . [(alias) (identifier)] @qualifier . (atom) @name . (list) .) @reference.call
+  (call
+    target: (identifier) @_k (#eq? @_k "apply")
+    (arguments . [(alias) (identifier)] @qualifier . (atom) @name . (_) .)) @reference.call
+  ])
+  (#match? @qualifier "^(__MODULE__$|[A-Z])")
+  (#strip! @name "^:"))
 
 ; Modules named as values: the struct `%User{}`, an argument (`plug Auth`,
 ; `Repo.get(User, id)`) and `@behaviour Pricer`. The directives and definitions

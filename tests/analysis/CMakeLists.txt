@@ -146,6 +146,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_own_initializer_test.cpp
             resolve_ruby_mixins_test.cpp locals_test.cpp
             resolve_implicit_self_test.cpp resolve_elixir_structs_test.cpp
+            resolve_elixir_modules_test.cpp
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
             scoped_rows_test.cpp import_bindings_test.cpp
             resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp
@@ -380,7 +381,8 @@ if(ULSP_COUNT_STEPS)
         src/resolve/cpp_lookup.cpp src/resolve/cpp_macros.cpp src/resolve/cpp_names.cpp
         src/resolve/cpp_overloads.cpp src/resolve/cpp_receivers.cpp src/resolve/imports.cpp
         src/resolve/invalidation.cpp src/resolve/lookup.cpp
-        src/resolve/go_interfaces.cpp src/resolve/override_rules.cpp src/resolve/overrides.cpp
+        src/resolve/elixir_callbacks.cpp src/resolve/go_interfaces.cpp
+        src/resolve/override_rules.cpp src/resolve/overrides.cpp
         src/resolve/proven_bases.cpp src/resolve/python_super.cpp src/resolve/qualified_names.cpp
         src/resolve/receiver_members.cpp src/resolve/receivers.cpp
         src/resolve/resolve_file.cpp src/resolve/resolver.cpp

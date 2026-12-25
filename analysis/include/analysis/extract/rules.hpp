@@ -100,6 +100,10 @@
 //                                         (Defs::receiver); @receiver.unnamed on
 //                                         any node: one no single name spells
 //                                         (generic, a path)
+//   @definition.<kind> + @receiver.interface
+//                                         what the block around it implements, `Size` of
+//                                         `defimpl Size, for: List`: it answers for that
+//                                         one's of its name (Defs::receiver), no extension
 //   @reference.inherit + @qualifier       the base belongs to the named type of
 //                                         this file (a Swift extension's)
 //   @reference.<context> + @qualifier     any other context: the receiver no

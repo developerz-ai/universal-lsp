@@ -271,6 +271,9 @@ These captures say what a shape alone does not:
   The name is read in the extension's own file, so a class of the same name elsewhere never takes
   it. `@receiver.unnamed` (on any node of the match) marks one no single name spells: a generic
   `this T t`, a path. A value takes those as candidates.
+- `@receiver.interface` on the name of what the block around a definition implements, `Size` of
+  Elixir's `defimpl Size, for: List`: the definition is no extension, and overrides that one's of its
+  name. **Provisional**: it may change in a minor release.
 - `@import.project` beside `@import`: the statement holds in every file of the project, not only
   its own: C#'s `global using Shop;`, and Rust's `extern crate`, which at the root names a crate
   in all of it.

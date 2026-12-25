@@ -138,8 +138,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             targets = targets || role.label == ".targets";
             break;
         case RoleKind::receiver:
-            extension = true;
-            receiver = role.label.empty() ? c.node : receiver;
+            extension = extension || role.label != ".interface";
+            receiver = role.label != ".unnamed" ? c.node : receiver;
             break;
         case RoleKind::doc:
             if (is_comment(c.node)) {

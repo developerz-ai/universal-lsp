@@ -123,6 +123,7 @@ add_library(ulsp_analysis
     src/resolve/cpp_standard.cpp
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
+    src/resolve/elixir_callbacks.cpp
     src/resolve/go_interfaces.cpp
     src/resolve/imported_names.cpp
     src/resolve/imports.cpp

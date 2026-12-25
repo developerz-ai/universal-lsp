@@ -224,7 +224,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   returns has no type, so of any other `user` it is a candidate. The key of a map
   (`%{age: a}`, which a struct matches too), `Map.put(user, :age, 1)` and `raise Shop.Error,
   code: 1` (`exception/1` may read it another way) are no uses: `rename` lists them and
-  writes nothing. Pinned: `ElixirStructs`, `resolve_elixir_structs_test.cpp`.
+  writes nothing. So it does for a key whose module the file names in more than one way
+  (a nested `defmodule Till` beside `alias Shop.Till`). Pinned: `ElixirStructs`,
+  `EngineMcpStructKeyDoubt`.
+- **Elixir: a behaviour that only `use` brings is a guess.** `Fake.step/1` overrides
+  `@callback step(x)` for certain where its module says `@behaviour Port`. With `use Port`
+  alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or
+  `require Port` too, which the facts do not tell from it. A `defmacro` has no edge to the
+  `@macrocallback` it answers. Pinned: `ElixirOverrides`.
 - **Lua: a module's table under another name is a guess.** After `local data =
 require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
   `return d`, which would say that the table is `d`. Under its own name it is

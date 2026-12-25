@@ -20,8 +20,8 @@ L39 def init
 language elixir
 def module Shop.Pricer @1:1-5:4 name@1:11-1:22 sig="defmodule Shop.Pricer do"
   def type Shop.Pricer.money @2:3-2:25 name@2:9-2:14 sig="@type money :: integer"
-  def function Shop.Pricer.price @3:3-3:41 name@3:13-3:18 sig="@callback price(item :: term) :: money"
-  def function Shop.Pricer.label @4:3-4:56 name@4:13-4:18 sig="@callback label(value) :: String.t() when value: term"
+  def function Shop.Pricer.price @3:3-3:41 name@3:13-3:18 mods=abstract sig="@callback price(item :: term) :: money"
+  def function Shop.Pricer.label @4:3-4:56 name@4:13-4:18 mods=abstract sig="@callback label(value) :: String.t() when value: term"
 def module Shop.Item @7:1-9:4 name@7:11-7:20 sig="defmodule Shop.Item do"
   def field Shop.Item.sku @8:14-8:18 name@8:15-8:18 sig=":sku"
   def field Shop.Item.price @8:20-8:26 name@8:21-8:26 sig=":price"
@@ -57,10 +57,12 @@ ref write sku @35:32-35:35 in=Shop.Store.get recv=Shop.Item
 catalog.ex:Shop.Catalog -extends[resolved]-> catalog.ex:Shop.Pricer
 catalog.ex:Shop.Catalog -references[resolved]-> catalog.ex:Shop.Auth
 catalog.ex:Shop.Catalog.child_spec -references[resolved]-> catalog.ex:Shop.Store
+catalog.ex:Shop.Catalog.label -overrides[resolved]-> catalog.ex:Shop.Pricer.label
 catalog.ex:Shop.Catalog.list -calls[resolved]-> catalog.ex:Shop.Catalog.label
 catalog.ex:Shop.Catalog.list -calls[resolved]-> catalog.ex:Shop.Store.get
 catalog.ex:Shop.Catalog.list -reads_candidate[heuristic of 1]-> catalog.ex:Shop.Item.price
 catalog.ex:Shop.Catalog.lookup -reads[resolved]-> catalog.ex:Shop.Store
+catalog.ex:Shop.Catalog.price -overrides[resolved]-> catalog.ex:Shop.Pricer.price
 catalog.ex:Shop.Catalog.price -reads[resolved]-> catalog.ex:Shop.Item.price
 catalog.ex:Shop.Catalog.price -references[resolved]-> catalog.ex:Shop.Item
 catalog.ex:Shop.Store.get -references[resolved]-> catalog.ex:Shop.Item

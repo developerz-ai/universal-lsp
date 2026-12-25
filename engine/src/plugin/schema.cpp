@@ -327,9 +327,10 @@ std::string render_schema_markdown() {
     }
     out += "- the route captures (`@definition.route`, `@route.*`) in `queries.facts`: "
            "frameworks still add shapes ([authoring.md](authoring.md#routes))\n"
-           "- what says the type of a variable and of a key (`@binding`, `@scope.pattern`, "
-           "`@reference.skip.unowned`, `reference.receiver`) in `queries.facts`: one language uses "
-           "it so far ([authoring.md](authoring.md#tier-1-queries))\n";
+           "- what says the type of a variable and of a key, and what a block implements "
+           "(`@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver`, "
+           "`@receiver.interface`) in `queries.facts`: one language uses it so far "
+           "([authoring.md](authoring.md#tier-1-queries))\n";
     out += "\n## Top level\n\n" + markdown_table(children(""));
     for (const FieldSpec* top : children("")) {
         if (top->type != list && top->type != record) {

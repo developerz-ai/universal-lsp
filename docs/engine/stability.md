@@ -50,11 +50,11 @@ May change in any release, a patch included:
 `engine = ">=M.N"` in `plugin.lua` means minor N **or later of major M**. ulsp 2.0 refuses a
 plugin written for 1.x and says so; it never runs one on a guess.
 
-| Part                                                                                                                                                                           | Promise                        |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
-| identity, `languages`, `grammar`, `queries` (`tags`, `facts`, `locals`, `highlights`, `injections`), `extraction`, `imports`, `entrypoints`, `completion`                      | stable                         |
-| the capture vocabulary of those queries ([authoring.md](../plugins/authoring.md#tier-1-queries))                                                                               | stable, but for the next row   |
-| `types`, `receivers`, `queries.folds`, `queries.outline`, `@definition.route` and `@route.*`, `@binding`, `@scope.pattern`, `@reference.skip.unowned` and `reference.receiver` | provisional: any minor release |
+| Part                                                                                                                                                                                                  | Promise                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| identity, `languages`, `grammar`, `queries` (`tags`, `facts`, `locals`, `highlights`, `injections`), `extraction`, `imports`, `entrypoints`, `completion`                                             | stable                         |
+| the capture vocabulary of those queries ([authoring.md](../plugins/authoring.md#tier-1-queries))                                                                                                      | stable, but for the next row   |
+| `types`, `receivers`, `queries.folds`, `queries.outline`, `@definition.route` and `@route.*`, `@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver` and `@receiver.interface` | provisional: any minor release |
 
 [schema.md](../plugins/schema.md) marks each key. `ulsp plugin check <dir>` lists what a plugin
 uses that is provisional: run it after each minor release.

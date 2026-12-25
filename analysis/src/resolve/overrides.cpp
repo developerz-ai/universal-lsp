@@ -28,13 +28,16 @@ constexpr std::size_t kMostOverridden = 64;
 void Overrides::add() {
     const auto& defs = facts_.defs;
     lookup_.at_ = kNone; // of no reference
-    const bool by_type = self_.language == "rust" || self_.language == "go";
+    const bool by_type =
+        self_.language == "rust" || self_.language == "go" || self_.language == "elixir";
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         parse::TimeLimit::check();
         if (self_.language == "rust") {
             rust(d);
         } else if (self_.language == "go") {
             go(d);
+        } else if (self_.language == "elixir") {
+            elixir(d);
         }
         if (by_type || !may_override(d)) {
             continue;

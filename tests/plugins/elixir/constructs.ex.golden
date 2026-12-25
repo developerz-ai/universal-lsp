@@ -41,8 +41,8 @@ L137 macrocallback expand
 ## facts
 language elixir
 def module Shop.Shape @2:1-12:4 name@2:11-2:21 sig="defmodule Shop.Shape do" doc="\"A shape.\""
-  def function Shop.Shape.area @4:3-4:33 name@4:13-4:17 sig="@callback area(t()) :: float()"
-  def function Shop.Shape.name @5:3-5:33 name@5:13-5:17 sig="@callback name() :: String.t()"
+  def function Shop.Shape.area @4:3-4:33 name@4:13-4:17 mods=abstract sig="@callback area(t()) :: float()"
+  def function Shop.Shape.name @5:3-5:33 name@5:13-5:17 mods=abstract sig="@callback name() :: String.t()"
   def type Shop.Shape.t @7:3-7:58 name@7:9-7:10 sig="@type t :: %__MODULE__{side: float(), name: String.t()}"
   def type Shop.Shape.internal @8:3-8:32 name@8:10-8:18 sig="@typep internal :: {:ok, t()}"
   def type Shop.Shape.token @9:3-9:31 name@9:11-9:16 sig="@opaque token :: reference()"
@@ -51,8 +51,8 @@ def module Shop.Shape @2:1-12:4 name@2:11-2:21 sig="defmodule Shop.Shape do" doc
 def interface Shop.Area @14:1-19:4 name@14:13-14:22 sig="defprotocol Shop.Area do"
   def function Shop.Area.area @17:3-17:18 name@17:7-17:11 sig="def area(shape)" doc="\"The area of a shape.\""
   def function Shop.Area.scale @18:3-18:27 name@18:7-18:12 sig="def scale(shape, factor)"
-def function Shop.Area.Shop.Shape.area @22:3-22:43 name@22:7-22:11 sig="def area(%{side: side}), do: side * side"
-def function Shop.Area.Shop.Shape.scale @23:3-23:69 name@23:7-23:12 sig="def scale(shape, factor), do: %{shape | side: shape.side * f..."
+def function Shop.Area.Shop.Shape.area @22:3-22:43 name@22:7-22:11 on=Shop.Area sig="def area(%{side: side}), do: side * side"
+def function Shop.Area.Shop.Shape.scale @23:3-23:69 name@23:7-23:12 on=Shop.Area sig="def scale(shape, factor), do: %{shape | side: shape.side * f..."
 def module Shop.Error @26:1-31:4 name@26:11-26:21 sig="defmodule Shop.Error do"
   def field Shop.Error.message @27:17-27:25 name@27:18-27:25 sig=":message"
   def field Shop.Error.code @27:27-27:36 name@27:27-27:31 sig="code: 500"
@@ -85,7 +85,7 @@ def module Shop.Store @54:1-133:4 name@54:11-54:21 sig="defmodule Shop.Store do"
   def function Shop.Store.names @126:3-126:65 name@126:8-126:13 vis=private sig="defp names, do: for(name <- @names, name != :circle, do: nam..."
   def function Shop.Store.kind? @131:5-131:39 name@131:9-131:14 sig="def kind?(unquote(kind)), do: true"
 def module Shop.Lookup @135:1-138:4 name@135:11-135:22 sig="defmodule Shop.Lookup do"
-  def function Shop.Lookup.fetch @136:3-136:47 name@136:13-136:18 sig="@callback fetch(key) :: key when key: term()"
+  def function Shop.Lookup.fetch @136:3-136:47 name@136:13-136:18 mods=abstract sig="@callback fetch(key) :: key when key: term()"
   def function Shop.Lookup.expand @137:3-137:56 name@137:18-137:24 sig="@macrocallback expand(ast) :: ast when ast: Macro.t()"
 ref read side @7:26-7:30 in=Shop.Shape.t recv=__MODULE__
 ref read name @7:41-7:45 in=Shop.Shape.t recv=__MODULE__
@@ -136,6 +136,8 @@ import "__MODULE__.Entry" @61:3-61:25 names=Entry in @1491-3206
 import "Logger" @62:3-62:17 in @1516-3206
 
 ## edges
+constructs.ex:Shop.Area.Shop.Shape.area -overrides[resolved]-> constructs.ex:Shop.Area.area
+constructs.ex:Shop.Area.Shop.Shape.scale -overrides[resolved]-> constructs.ex:Shop.Area.scale
 constructs.ex:Shop.Area.Shop.Shape.scale -reads_candidate[heuristic of 1]-> constructs.ex:Shop.Shape.side
 constructs.ex:Shop.Area.Shop.Shape.scale -writes_candidate[heuristic of 1]-> constructs.ex:Shop.Shape.side
 constructs.ex:Shop.Error.exception -writes[resolved]-> constructs.ex:Shop.Error.message

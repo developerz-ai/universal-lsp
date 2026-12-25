@@ -463,7 +463,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             auto called = kind == DefKind::method ? parameters_of(f.language, d.node, source_)
                                                   : std::string{};
             if (called.empty()) {
-                called = arguments_told(f.language, d.node);
+                called = arguments_told(f.language, kind, d.node);
             }
             defs.parameters.push_back(intern(called));
         };

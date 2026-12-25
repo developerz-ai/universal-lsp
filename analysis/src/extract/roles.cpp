@@ -26,9 +26,10 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                    name == "qualifier.prefix" || name == "qualifier.targets") {
             r.kind = RoleKind::qualifier;
             r.label = name.substr(9); // ".absolute", ".prefix" or empty
-        } else if (name == "receiver" || name == "receiver.unnamed") {
+        } else if (name == "receiver" || name == "receiver.unnamed" ||
+                   name == "receiver.interface") {
             r.kind = RoleKind::receiver;
-            r.label = name.substr(8); // ".unnamed" or empty
+            r.label = name.substr(8); // ".unnamed", ".interface" or empty
         } else if (name == "definition.module.section") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::module, .label = ".section"};
         } else if (name == "definition.method.setter") {

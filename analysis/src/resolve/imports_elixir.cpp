@@ -62,8 +62,9 @@ ImportResolution detail::resolve_elixir(const ImportRequest& r, Workspace& ws) {
 }
 
 bool Lookup::elixir_module_name(std::string_view text) const {
-    return self_.language == "elixir" && !text.empty() && text.front() >= 'A' &&
-           text.front() <= 'Z';
+    return self_.language == "elixir" && !text.empty() &&
+           ((text.front() >= 'A' && text.front() <= 'Z') ||
+            text.substr(0, text.find('.')) == kOwnModule);
 }
 
 std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing, int depth) {
@@ -120,7 +121,7 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
 
 Outcome Lookup::elixir_field(std::string_view of, std::string_view name, std::uint32_t enclosing) {
     // As a write, which lands on no function: `u.name` is not `def name(u)`.
-    if (!elixir_module_name(of) && of.substr(0, of.find('.')) != kOwnModule) {
+    if (!elixir_module_name(of)) {
         return global(consult(name), RefContext::write, true, false, enclosing);
     }
     auto o =

@@ -457,7 +457,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   every base is known and one method can be meant. A C++ method that says nothing is `virtual` where
   one that it overrides is; below a base that is not here, that is a guess. A Rust
   method overrides the item of the trait its `impl` is of. A Go type overrides an interface's methods where it has all of them, embedded ones
-  too, with the same types by package (`resolve/go_interfaces.cpp`). Private, `final` and static
+  too, with the same types by package (`resolve/go_interfaces.cpp`). An Elixir function answers for the
+  `@callback` of a behaviour its module names, and one of a `defimpl` for its protocol's, where both
+  take as many arguments (`resolve/elixir_callbacks.cpp`); with `use Port` alone, whose macro may
+  say `@behaviour Port`, that is a guess. Private, `final` and static
   methods and constructors override nothing where the language says so. Of any other language the
   edge is `heuristic`, but where the word `override` proves it.
 - **Python's `super().f()`** (`resolve/python_super.cpp`) is the first class behind the one it is

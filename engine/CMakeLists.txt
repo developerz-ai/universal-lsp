@@ -254,6 +254,7 @@ add_library(ulsp_install
     src/install/plugin_tree.cpp
     src/install/project_entry.cpp
     src/install/text_block.cpp
+    src/install/toml_scan.cpp
     src/install/uninstall.cpp)
 add_library(ulsp::install ALIAS ulsp_install)
 target_include_directories(ulsp_install

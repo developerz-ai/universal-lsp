@@ -127,14 +127,26 @@ cli::ClientSetup setup_of(const ClientPlan& plan, bool recorded) {
     if (!entry) {
         return unreadable(entry.error().problem());
     }
+    if (const auto* block = std::get_if<BlockEdit>(&server.edit)) {
+        const auto rest = remove_block(*text, block->markers);
+        const auto found = rest ? detail::place_for_table(rest.value(), block->table)
+                                : core::Result<detail::TomlPlace>(core::fail(rest.error()));
+        if (!found) {
+            return unreadable(found.error().problem());
+        }
+        using Place = detail::TomlPlace::State;
+        const auto& [state, line] = found.value();
+        if (entry.value() && state != Place::open) { // up to 1.2.0 the block went in all the same
+            return unreadable("line " + std::to_string(line) +
+                              " is in the way of its ulsp block, so the file cannot be read");
+        }
+        if (state == Place::defined) {
+            setup.state = State::by_hand; // the same table, outside a block of ours
+            return setup;
+        }
+    }
     if (entry.value()) {
         setup.state = recorded ? State::current : State::by_hand;
-        return setup;
-    }
-    const auto* block = std::get_if<BlockEdit>(&server.edit);
-    if (block != nullptr && !block->conflict.empty() &&
-        text->find(block->conflict) != std::string::npos) {
-        setup.state = State::by_hand; // the same table, outside a block of ours
     }
     return setup;
 }

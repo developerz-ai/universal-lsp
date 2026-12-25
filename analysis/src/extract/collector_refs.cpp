@@ -297,9 +297,14 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                 ? jvm_receiver_before(source_, r.name, syntax, kotlin)
                 : receiver_before(source_, r.name,
                                   r.context == RefContext::type ? type_syntax : syntax);
-        // `N` of Rust's `fn f<const N: usize>()` is read as a value is.
-        if ((r.context == RefContext::type || (rust && r.context == RefContext::read)) &&
-            receiver.text.empty() && type_parameter(parse::node_text(r.name, source_), r.name)) {
+        // `N` of Rust's `fn f<const N: usize>()` is read as a value is. So is what a class of
+        // ECMAScript extends: in `class Row<Base> extends Base {}` it is no parameter.
+        const bool value = script && std::string_view(ts_node_type(r.name)) == "identifier";
+        const bool names_a_type = r.context == RefContext::type ||
+                                  (r.context == RefContext::inherit && !value) ||
+                                  (rust && r.context == RefContext::read);
+        if (names_a_type && receiver.text.empty() &&
+            type_parameter(parse::node_text(r.name, source_), r.name)) {
             continue;
         }
         while (next_def < rows.kept.size() && ts_node_start_byte(rows.kept[next_def]->node) <= at) {
@@ -383,7 +388,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                              : matched                               ? RefContext::read
                                                                      : r.context;
         auto owner = owned ? owning.first : kNone;
-        if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
+        // Every type has what `impl<T> Shop for T` gives, and a `struct T` no more than another.
+        if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner) &&
+            !type_parameter(parse::node_text(r.owner, source_), r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);
         }
         const auto into = ruby && r.unnamed && context == RefContext::inherit

@@ -1,10 +1,10 @@
 status: ok
-summary: 13 symbols across 6 files; source for 2, ≈384 tokens
+summary: 14 symbols across 7 files; source for 2, ≈385 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: parseConfig open_store**
 
-Found 13 symbols across 6 files.
+Found 14 symbols across 7 files.
 
 **Blast radius — what depends on these (update/verify before editing)**
 
@@ -48,8 +48,8 @@ Found 13 symbols across 6 files.
 - pkg/store.py: Store:1, Store.get:2
 - src/config.ts: Config:10, defaults:6, Config.verbose:12, Config.path:11
 - src/main.ts: main:4
-- tests/test_service.py: test_serve:4
-- ... and 1 more files
+- test/config.test.ts: reads the path:4
+- ... and 2 more files
 
 next: explore {"query":"serve Store Config main defaults Config.verbose"}
 next: impact {"handles":["#ca17fc"]}

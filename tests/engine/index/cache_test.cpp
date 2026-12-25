@@ -363,11 +363,11 @@ TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
                 static_cast<unsigned long long>(w.facts_bytes),
                 static_cast<unsigned long long>(w.pack_bytes),
                 static_cast<unsigned long long>(w.index_bytes));
-    // 2472 B in batch 2: member reads became references (#386) beside its new columns.
     // 2592 B since format 30: a byte for each word of a file's code (code_words.hpp).
-    EXPECT_LT(w.facts_bytes, 2'640U);
-    // 3062 B since format 31: a column that follows from another is not stored.
-    EXPECT_LT(w.pack_bytes, 3'100U);
+    // 2648 B since a test is a symbol by its title: the fixture has one more.
+    EXPECT_LT(w.facts_bytes, 2'690U);
+    // 3341 B with that symbol (3062 B before; any function more costs about 260 B).
+    EXPECT_LT(w.pack_bytes, 3'380U);
     // 3'725 to 3'742 B beside the repository's directory, whose length is the machine's.
     EXPECT_LT(w.index_bytes, 3'760U + repo().string().size());
 }

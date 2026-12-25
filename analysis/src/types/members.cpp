@@ -142,7 +142,8 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
             return true;
         }
         if (found == kNoId) {
-            if (!final_ || !(builtins_.open_classes || alternative)) {
+            const bool base_elsewhere = builtins_.open_bases && !searched_whole();
+            if (!final_ || !(builtins_.open_classes || alternative || base_elsewhere)) {
                 return false; // a class of this file may still gain the member
             }
             if (!searched_whole()) { // a base's of another file comes first

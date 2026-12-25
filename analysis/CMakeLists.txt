@@ -203,6 +203,7 @@ add_library(ulsp_analysis
     src/types/declarations.cpp
     src/types/decorators.cpp
     src/types/declarators.cpp
+    src/types/destructuring.cpp
     src/types/diagnostics.cpp
     src/types/doc_types.cpp
     src/types/doubts.cpp
@@ -213,6 +214,7 @@ add_library(ulsp_analysis
     src/types/generator.cpp
     src/types/hoist.cpp
     src/types/infer.cpp
+    src/types/intersections.cpp
     src/types/literals.cpp
     src/types/members.cpp
     src/types/members_gen.cpp

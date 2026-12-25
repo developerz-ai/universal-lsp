@@ -118,6 +118,7 @@ return {
 
       { node = "type_annotation", role = "annotation", form = "wrapper" },
       { node = "parenthesized_type", role = "annotation", form = "wrapper" },
+      { node = "readonly_type", role = "annotation", form = "wrapper" }, -- `readonly Row[]`
       { node = "predefined_type", role = "annotation", form = "primitive" },
       { node = "type_identifier", role = "annotation", form = "named" },
       { node = "nested_type_identifier", role = "annotation", form = "named" },

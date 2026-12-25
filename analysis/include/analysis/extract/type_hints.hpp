@@ -55,6 +55,10 @@ inline constexpr std::string_view kClassItself = ".";
 /// a member of some enum, or a constant in view.
 inline constexpr std::string_view kCaseLabel = "?case";
 
+/// The receiver of a key in `const { load } = deps`: the value taken apart, whose type Tier 3
+/// says; without it the key is no reference to anything.
+inline constexpr std::string_view kTakenApart = "?{}";
+
 /// The receiver of a Python `self.side` in a class that assigns it and has a base: the
 /// `side` a base here declares, or the instance's own, and no other class's.
 inline constexpr std::string_view kOwnAttribute = "?own";

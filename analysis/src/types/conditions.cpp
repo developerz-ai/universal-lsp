@@ -234,6 +234,8 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
                      .scheme = std::nullopt,
                      .arity = kNoId});
             site(given, SiteKind::name, element);
+        } else if (element != kNoId && script()) { // `for (const { id } of rows)`
+            take_apart(target, element, depth + 1);
         }
     }
     for (const auto c : named(n)) {

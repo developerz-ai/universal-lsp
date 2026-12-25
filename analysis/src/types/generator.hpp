@@ -183,6 +183,9 @@ private:
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
+    /// What stands in a class body; of an intersection, whose named parts become the bases of
+    /// `sym`, what its object types hold (intersections.cpp).
+    std::vector<TSNode> own_members_of(TSNode body, Sym sym, int depth);
     /// `class App(val repo: Repo)`: the members its header declares.
     void header_members(TSNode n, const NodeRule& r, Sym sym, TermId self, int depth);
     /// Runs `body` where the header's parameters that are no members are names:
@@ -232,6 +235,8 @@ private:
     /// given: Python, JavaScript, Lua.
     bool holds_anything() const { return holds_anything_; }
 
+    bool script() const { return rules_.style == Style::typescript; } // and JavaScript
+
     /// A value that may be anything there, and so may whatever is said to hold it.
     TermId untyped();
     /// Others may have the object: nobody says what a list of it holds from then on.
@@ -241,6 +246,10 @@ private:
     void new_variable(TSNode target, TermId x, bool declares, bool global);
     /// The names of a pattern, each a new one.
     void declare_unknown(TSNode pattern);
+    /// The names of one, by the value of `type` that it takes apart (destructuring.cpp).
+    void take_apart(TSNode pattern, TermId type, int depth);
+    void take_member(TSNode part, TermId type, int depth);
+    void declare_part(TSNode name, TermId type);
     /// JavaScript's `var api`: whether it writes to a variable that its function has, which
     /// one in a block is made to be.
     bool writes_var(TSNode target);

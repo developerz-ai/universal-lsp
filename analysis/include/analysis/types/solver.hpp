@@ -93,8 +93,9 @@ struct Builtins {
     /// it so. Elsewhere only where `a` may be null (TypeScript, PHP).
     bool safe_calls_nullable = false;
     Sym then = kNoId;
-    /// A member the file does not show is looked for in other files.
-    bool open_classes = false;
+    /// A member the file does not show is looked for in other files: always, or (TypeScript)
+    /// where a class has a base that is not here.
+    bool open_classes = false, open_bases = false;
     /// The arguments pick between a member and the standard scope function
     /// of that name (Kotlin `a.apply { }`), and a read does not compare them.
     bool overloads = false;

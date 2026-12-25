@@ -157,7 +157,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
                                          .arity = kNoId});
                     site(each, SiteKind::name, type);
                 } else if (!ts_node_is_null(each)) {
-                    declare_unknown(each);
+                    script() ? take_apart(each, p, depth + 1) : declare_unknown(each);
                     arity.known = false; // `...rest`, `*args`, `this`: not one positional
                 }
                 ++arity.max;
@@ -183,7 +183,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
         }
         // A rest or destructuring parameter, a keyword-only marker: its names
         // have no known type, and the count is not certain.
-        declare_unknown(c);
+        script() ? take_apart(c, p, depth + 1) : declare_unknown(c);
         equal(p, store_.unknown(), c, "parameter");
         arity.known = false;
     }

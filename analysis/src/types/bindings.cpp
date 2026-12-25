@@ -307,7 +307,10 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         (void)expr(target, depth + 1);
         return kNoId;
     }
-    if (declare_it || !holds_anything()) { // a pattern (destructuring, `a, b = ...`)
+    if (declare_it && script()) {
+        const auto type = annotated != kNoId ? annotated : value;
+        take_apart(target, type == kNoId ? store_.unknown() : type, depth + 1);
+    } else if (declare_it || !holds_anything()) { // a pattern (destructuring, `a, b = ...`)
         declare_unknown(target);
     } else {
         overwrite_unknown(target, depth);

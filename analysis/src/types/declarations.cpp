@@ -409,7 +409,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     }
     const auto outer = std::exchange(header_, {});
     solver_.enter_class(sym);
-    const auto members = named(body);
+    const auto members = own_members_of(body, sym, depth);
     hoist_types(members);
     header_members(n, r, sym, self, depth);
     declare_fields(members, sym);

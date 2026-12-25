@@ -49,6 +49,9 @@ std::uint32_t spelled_at(std::string_view text, std::string_view source, std::ui
 /// `$class::$count`) is an expression's. In Rust a type's whole path: of `Vec::<u8>::new()`
 /// it is a path to go on from, of a field in `a::Config { limit: 1 }` it is not.
 Receiver stated_receiver(TSNode qualifier, std::string_view source, bool rust, bool call) {
+    if (std::string_view(ts_node_type(qualifier)) == "object_pattern") {
+        return {.text = kTakenApart};
+    }
     const auto text = parse::node_text(qualifier, source);
     const bool name = !text.empty() && std::ranges::all_of(text, [rust](char c) {
         const auto byte = static_cast<unsigned char>(c);

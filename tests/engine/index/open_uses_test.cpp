@@ -177,6 +177,19 @@ TEST_F(NameUses, ACandidatesPlaceIsNotToldTwice) {
     EXPECT_TRUE(told[0].uses.none());
 }
 
+// A list of guesses may be cut, and its first ones are read.
+TEST_F(NameUses, TheLikeliestGuessComesFirst) {
+    load({{"tool.py", "class Tool:\n    def spare(self):\n        return 1\n"},
+          {"other.py", "class Other:\n    def spare(self):\n        return 1\n"},
+          {"tests/test_late.py", "def test_late(plugin):\n    plugin.spare()\n"},
+          {"zone.py", "def late(plugin):\n    return plugin.spare()\n"}});
+    std::vector<std::string> users;
+    for (const auto& e : indexer::guessed_uses(*snap_, node("tool.py:Tool.spare"))) {
+        users.push_back(snap_->files()[snap_->graph().ref(e.node).file]->path);
+    }
+    EXPECT_EQ(users, (std::vector<std::string>{"zone.py", "tests/test_late.py"}));
+}
+
 // The guess took the limit, and is told as one: that leaves an empty list, and a file unread.
 TEST_F(NameUses, AListTheLimitEndedIsNotEmptyForWantOfTheGuessInIt) {
     load({{"tool.py", "class Tool:\n    def spare(self):\n        return 1\n"},

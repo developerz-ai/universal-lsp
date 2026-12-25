@@ -12,6 +12,7 @@
 #include <numeric>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -64,10 +65,14 @@ std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, SymbolNodes symbo
     std::erase_if(out, [&](const QueryEdge& e) {
         return !told_as_guess(proven, e) || itself(symbol, e.node);
     });
+    // The likeliest first, for a list may be cut: one of two before one of thirty, and the code
+    // before its tests. Files are in the order of their paths.
+    const auto& t = snap.symbols();
     std::ranges::stable_sort(out, {}, [&](const QueryEdge& e) {
-        const NodeRef& ref = snap.graph().ref(e.node); // files are in the order of their paths
-        return std::pair(ref.file,
-                         ref.row == kNoIndex ? 0U : snap.symbols().start_line[ref.row] + 1U);
+        const NodeRef& ref = snap.graph().ref(e.node);
+        const bool row = ref.row != kNoIndex;
+        const bool test = row && (t.flags[ref.row] & analysis::index::symbol_flags::test) != 0;
+        return std::tuple(e.candidates, test, ref.file, row ? t.start_line[ref.row] + 1U : 0U);
     });
     return out;
 }

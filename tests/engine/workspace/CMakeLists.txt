@@ -79,6 +79,14 @@ ulsp_add_test(engine_workspace_test
     LINK    ulsp::engine
     LABELS  concurrency)
 
+# On every system: a case-only rename goes wrong where the volume ignores case (macOS, Windows).
+ulsp_add_test(engine_stored_names_test
+    SOURCES stored_names_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+# engine-private: engine/src/workspace/
+target_include_directories(engine_stored_names_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
 # When a second look proves that a file is what was indexed, and when it must not.
 ulsp_add_test(engine_look_again_test
     SOURCES look_again_test.cpp

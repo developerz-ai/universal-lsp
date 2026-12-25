@@ -7,6 +7,7 @@
 #include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
 #include "workspace/read_text.hpp"
+#include "workspace/stored_names.hpp"
 
 #include <algorithm>
 #include <array>
@@ -58,14 +59,19 @@ std::string mebibytes(std::uint64_t bytes) {
 
 /// What the path is now; nullopt when it is gone, also when a directory on the
 /// way became a link: an event can still name what was below it, and its layer of
-/// ignore rules is still there, but the path leads to somebody else's file.
-core::Result<std::optional<detail::PathInfo>> stat_beneath(const fs::path& root,
-                                                           const std::string& path) {
+/// ignore rules is still there, but the path leads to somebody else's file. Gone too when only
+/// the case of a letter is another now (`names`).
+core::Result<std::optional<detail::PathInfo>>
+stat_beneath(const fs::path& root, const std::string& path, detail::StoredNames& names) {
     const fs::path relative = core::path_from_utf8(path);
     if (!core::stays_beneath(root, relative)) {
         return std::optional<detail::PathInfo>();
     }
-    return detail::stat_path(root / relative);
+    auto info = detail::stat_path(root / relative);
+    if (detail::volumes_ignore_case && info && info.value() && !names.spell(root, path)) {
+        return std::optional<detail::PathInfo>();
+    }
+    return info;
 }
 
 /// Of directories with their trailing '/', those that are below no other; sorted.
@@ -105,6 +111,7 @@ struct Workspace::Scan {
     /// A file below one of these is a candidate, or gone. Sorted, none below another,
     /// once the walk begins.
     std::vector<std::string> subtrees;
+    detail::StoredNames names;
 };
 
 Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const core::Clock& clock,
@@ -232,7 +239,7 @@ void Workspace::commit(const watch::Batch& batch) {
         std::vector<WalkStart> starts;
         for (const std::string& dir : scan.subtrees) {
             const IgnoreLayer* parent = ignores_->layer_for_dir(prefix_ + parent_dir(dir));
-            const auto info = stat_beneath(root_, dir.substr(0, dir.size() - 1));
+            const auto info = stat_beneath(root_, dir.substr(0, dir.size() - 1), scan.names);
             const bool present = parent != nullptr && info && info.value() &&
                                  info.value()->kind == detail::EntryKind::directory;
             const std::string path = dir.substr(0, dir.size() - 1);
@@ -294,7 +301,7 @@ void Workspace::commit(const watch::Batch& batch) {
     for (std::size_t i = 0; i < paths.size(); ++i) {
         const std::string& path = paths[i];
         if (!reads[i].content) {
-            const auto info = stat_beneath(root_, path);
+            const auto info = stat_beneath(root_, path, scan.names);
             if (info && !info.value()) {
                 scan.gone.insert(path); // vanished between stat and read
             } else {
@@ -344,7 +351,7 @@ void Workspace::commit(const watch::Batch& batch) {
 }
 
 void Workspace::check_path(const std::string& path, Scan& scan) {
-    const auto info = stat_beneath(root_, path);
+    const auto info = stat_beneath(root_, path, scan.names);
     if (!info) {
         report({{path, info.error().problem()}});
         return;

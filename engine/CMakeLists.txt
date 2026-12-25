@@ -104,6 +104,7 @@ add_library(ulsp_engine
     src/workspace/settle.cpp
     src/workspace/toml_lite.cpp
     src/workspace/verdict.cpp
+    src/workspace/stored_names.cpp
     src/workspace/walker.cpp
     src/workspace/workspace.cpp
     src/workspace/workspace_rules.cpp

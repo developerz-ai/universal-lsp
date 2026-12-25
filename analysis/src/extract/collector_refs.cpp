@@ -47,14 +47,17 @@ std::uint32_t spelled_at(std::string_view text, std::string_view source, std::ui
 /// is identifier bytes, any non-ASCII one included (`Café`: C# and PHP names
 /// are Unicode), joined by `.` or PHP's `\`; anything else (`new() { Id = 1 }`,
 /// `$class::$count`) is an expression's. In Rust a type's whole path: of `Vec::<u8>::new()`
-/// it is a path to go on from, of a field in `a::Config { limit: 1 }` it is not.
+/// it is a path to go on from, of a field in `a::Config { limit: 1 }` it is not. Each use in a
+/// chain has all before it as its receiver: one that goes on for longer than names do is `?`.
 Receiver stated_receiver(TSNode qualifier, std::string_view source, bool rust, bool call) {
+    constexpr std::size_t longest = 256;
     const auto text = parse::node_text(qualifier, source);
-    const bool name = !text.empty() && std::ranges::all_of(text, [rust](char c) {
-        const auto byte = static_cast<unsigned char>(c);
-        return c == '.' || c == '\\' || c == '_' || byte >= 0x80 || std::isalnum(byte) != 0 ||
-               (rust && c == ':');
-    });
+    const bool name =
+        !text.empty() && text.size() <= longest && std::ranges::all_of(text, [rust](char c) {
+            const auto byte = static_cast<unsigned char>(c);
+            return c == '.' || c == '\\' || c == '_' || byte >= 0x80 || std::isalnum(byte) != 0 ||
+                   (rust && c == ':');
+        });
     if (!name) {
         return {.text = "?"};
     }

@@ -8,7 +8,9 @@ A **stable** key keeps its name and meaning until the next major version of the 
 
 - `queries.folds`: compiled and checked; no answer reads it (folding ranges come from the syntax tree)
 - `queries.outline`: compiled and checked; no answer reads it (the outline comes from the definitions)
+- `entrypoints.named`: new in 1.3: which programs are started by their file's name alone is still being learned
 - `receivers`: how a receiver's type is read from its spelling still changes with each language it learns
+- `tests`: new in 1.3: what `affected` has to be told still grows with each framework it learns
 - `types`: the type rules still grow with every language that gets them
 - the route captures (`@definition.route`, `@route.*`) in `queries.facts`: frameworks still add shapes ([authoring.md](authoring.md#routes))
 
@@ -27,6 +29,7 @@ A **stable** key keeps its name and meaning until the next major version of the 
 | `imports`     | table         | no       | stable      | Tier 2: how an import's spec resolves to a file. What is an import, an `@import` capture in `facts` says.                                                                                                                                      |
 | `receivers`   | table         | no       | provisional | Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.` access, `new Foo(`, `x: Foo`.                                                                                                                                |
 | `entrypoints` | table         | no       | stable      | Where execution starts: roots for dead-code and reachability answers.                                                                                                                                                                          |
+| `tests`       | table         | no       | provisional | Which files are tests, and what a test framework hands to tests that do not name it. What stands in a file is a test by an `@test` capture in `facts`.                                                                                         |
 | `completion`  | table         | no       | stable      | Static completion sources.                                                                                                                                                                                                                     |
 | `types`       | table         | no       | provisional | Tier 3: type rules, one row per node type (docs/plugins/authoring.md, Tier 3). A construct no row describes is unknown, never guessed.                                                                                                         |
 
@@ -118,10 +121,26 @@ Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.
 
 Where execution starts: roots for dead-code and reachability answers.
 
-| Key                     | Type           | Required | Stability | Meaning                                            |
-| ----------------------- | -------------- | -------- | --------- | -------------------------------------------------- |
-| `entrypoints.files`     | list of string | no       | stable    | Globs over workspace-relative paths, e.g. `bin/*`. |
-| `entrypoints.functions` | list of string | no       | stable    | Function names that are entry points, e.g. `main`. |
+| Key                       | Type           | Required | Stability   | Meaning                                                                                                                                                                         |
+| ------------------------- | -------------- | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entrypoints.files`       | list of string | no       | stable      | Globs over workspace-relative paths, e.g. `bin/*`.                                                                                                                              |
+| `entrypoints.functions`   | list of string | no       | stable      | Function names that are entry points, e.g. `main`.                                                                                                                              |
+| `entrypoints.named`       | table          | no       | provisional | Programs that nothing starts without writing the name of their file: `python tools/show.py`, `cargo run --example show`. One whose first line is `#!` is one in every language. |
+| `entrypoints.named.files` | list of string | no       | provisional | Patterns of such files, as in `.gitignore`, e.g. `examples/*.rs`.                                                                                                               |
+| `entrypoints.named.marks` | list of string | no       | provisional | Words that say so in the code of one, e.g. Python's `__main__`.                                                                                                                 |
+
+## `tests`
+
+Which files are tests, and what a test framework hands to tests that do not name it. What stands in a file is a test by an `@test` capture in `facts`.
+
+| Key                       | Type                                   | Required | Stability   | Meaning                                                                                                                                                                                                                     |
+| ------------------------- | -------------------------------------- | -------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests.files`             | list of string                         | no       | provisional | Patterns of the files a test runner is given, as in `.gitignore`, e.g. `*_test.go`. A file with a test in it is one besides. Absent: every file whose path says so (`tests/`, `x_test.*`). `{}`: none.                      |
+| `tests.given`             | list of table                          | no       | provisional | What a framework loads for tests that do not name it: a change that reaches it reaches those.                                                                                                                               |
+| `tests.given[]`           | table                                  | no       | provisional | One rule.                                                                                                                                                                                                                   |
+| `tests.given[].files`     | list of string                         | no       | provisional | Patterns of the files it loads, e.g. `conftest.py`, of any language.                                                                                                                                                        |
+| `tests.given[].functions` | list of string                         | no       | provisional | Names of functions it calls, e.g. Go's `TestMain`.                                                                                                                                                                          |
+| `tests.given[].to`        | string: one of `below`, `suite`, `all` | yes      | provisional | The tests of this language that get it. `below`: in its directory and below. `suite`: in the nearest `test/`, `tests/` or `spec/` it is in. `all`: wherever they are, for what a setting names or a runner finds by itself. |
 
 ## `completion`
 

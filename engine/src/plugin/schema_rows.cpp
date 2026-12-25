@@ -91,6 +91,22 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"entrypoints.files[]", string, false, "A glob.", {}},
     {"entrypoints.functions", list, false, "Function names that are entry points, e.g. `main`.", {}},
     {"entrypoints.functions[]", string, false, "A function name.", {}},
+    {"entrypoints.named", record, false, "Programs that nothing starts without writing the name of their file: `python tools/show.py`, `cargo run --example show`. One whose first line is `#!` is one in every language.", {}},
+    {"entrypoints.named.files", list, false, "Patterns of such files, as in `.gitignore`, e.g. `examples/*.rs`.", {}},
+    {"entrypoints.named.files[]", string, false, "A pattern.", {}},
+    {"entrypoints.named.marks", list, false, "Words that say so in the code of one, e.g. Python's `__main__`.", {}},
+    {"entrypoints.named.marks[]", string, false, "A word.", {}},
+
+    {"tests", record, false, "Which files are tests, and what a test framework hands to tests that do not name it. What stands in a file is a test by an `@test` capture in `facts`.", {}},
+    {"tests.files", list, false, "Patterns of the files a test runner is given, as in `.gitignore`, e.g. `*_test.go`. A file with a test in it is one besides. Absent: every file whose path says so (`tests/`, `x_test.*`). `{}`: none.", {}},
+    {"tests.files[]", string, false, "A pattern.", {}},
+    {"tests.given", list, false, "What a framework loads for tests that do not name it: a change that reaches it reaches those.", {}},
+    {"tests.given[]", record, false, "One rule.", {}},
+    {"tests.given[].files", list, false, "Patterns of the files it loads, e.g. `conftest.py`, of any language.", {}},
+    {"tests.given[].files[]", string, false, "A pattern.", {}},
+    {"tests.given[].functions", list, false, "Names of functions it calls, e.g. Go's `TestMain`.", {}},
+    {"tests.given[].functions[]", string, false, "A function name.", {}},
+    {"tests.given[].to", string, true, "The tests of this language that get it. `below`: in its directory and below. `suite`: in the nearest `test/`, `tests/` or `spec/` it is in. `all`: wherever they are, for what a setting names or a runner finds by itself.", given_to_names},
 
     {"completion", record, false, "Static completion sources.", {}},
     {"completion.keywords", list, false, "Language keywords.", {}},
@@ -221,7 +237,9 @@ constexpr std::array rows = std::to_array<FieldSpec>({
 constexpr std::array provisional_rows = std::to_array<ProvisionalKey>({
     {"queries.folds", "compiled and checked; no answer reads it (folding ranges come from the syntax tree)"},
     {"queries.outline", "compiled and checked; no answer reads it (the outline comes from the definitions)"},
+    {"entrypoints.named", "new in 1.3: which programs are started by their file's name alone is still being learned"},
     {"receivers", "how a receiver's type is read from its spelling still changes with each language it learns"},
+    {"tests", "new in 1.3: what `affected` has to be told still grows with each framework it learns"},
     {"types", "the type rules still grow with every language that gets them"},
 });
 

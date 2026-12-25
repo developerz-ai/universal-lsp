@@ -129,7 +129,8 @@ struct Impact {
     /// Impacted files that are tests, sorted: by their path, or with a test in them that is an
     /// item (Rust's `mod tests`). None is no proof that there is none (test_evidence.hpp).
     std::vector<std::string> tests;
-    /// Of those, the ones that proven edges alone reach: all, but for allow_heuristic.
+    /// Of those, the ones that proven edges alone reach: all, but for allow_heuristic. The nearest
+    /// first, then by path: who lists a few lists the ones to run first.
     std::vector<std::string> proven_tests;
     /// The dependents that only an uncertain edge reaches: with allow_heuristic the items marked
     /// so, else those that `uncertain` counts, which were not followed.

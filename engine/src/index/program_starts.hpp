@@ -26,6 +26,11 @@ public:
     /// which nothing imports. The code in a README is a sample.
     bool at_file(std::uint32_t file);
 
+    /// Whether what starts it is somebody that runs the program: there is a route or a `main` in
+    /// it, or the plugin of its language says that a program is there (`bin/`). Any other file that
+    /// calls something may be one that a tool loads: `vite.config.ts`, `config/initializers/`.
+    bool is_program(std::uint32_t file);
+
     /// Whether another file imports it.
     bool loaded(std::uint32_t file) const;
 

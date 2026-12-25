@@ -34,6 +34,11 @@ protected:
     }
 };
 
+/// How the line on stderr ends where no test is proven, and what it says of a start that the
+/// configuration can bound.
+const std::string kNone = "; no proven edge ties one of them to the change\n";
+const std::string kOutside = "; [affected] outside in ulsp.toml says which tests do";
+
 /// `leaf()`, a test of it, and one that has nothing to do with it.
 Files leaf() {
     return {{"pkg/leaf.py", "def leaf():\n    return 1\n"},
@@ -58,8 +63,9 @@ TEST_F(CliAffectedEvery, OnlyWhatMayBeATestIsListed) {
     index(files);
     const auto r = run({"affected", "bun.lock"});
     EXPECT_EQ(r.exit, Exit::ok) << r.err;
-    EXPECT_EQ(r.out, "src/lib.rs\ntests/helpers.py\ntests/run.sh\ntests/test_leaf.py\n"
-                     "tests/test_other.py\n");
+    EXPECT_EQ(r.out, "src/lib.rs\ntests/test_leaf.py\ntests/test_other.py\n");
+    // It may be how some tests are run, and a list that lacks it says so.
+    EXPECT_EQ(field("unlisted", {"bun.lock"}), "tests/run.sh\n");
     // Bash has no rule that says what a test is: `check.sh` outside of `tests/` would be missed.
     EXPECT_EQ(field("no_test_rule", {"bun.lock"}), "bash\n");
 }
@@ -84,12 +90,12 @@ TEST_F(CliAffectedEvery, WhatOnlyLooksLikeATestIsNot) {
            {"checks/anonymous.rb", "Class.new(Minitest::Test) do\n  def test_it\n  end\nend\n"},
            {"polls/tests.py", "class PollTests(TestCase):\n    def test_it(self):\n        pass\n"},
            {"polls/plain.py", "def test_it():\n    assert 1\n"},
-           // A module of tests that others include, and a helper: their path says so.
+           // A module of tests that others include, and a helper, which has none.
            {"test/shared.rb", "module Shared\n  def test_shared\n  end\nend\n"},
            {"test/helper.rb", "def help = 1\n"}});
     EXPECT_EQ(run({"affected", "bun.lock"}).out,
               "checks/anonymous.rb\nchecks/till.rb\npolls/plain.py\npolls/tests.py\n"
-              "test/helper.rb\ntest/shared.rb\n");
+              "test/shared.rb\n");
 }
 
 // The index knows every test but this one, and it is what was changed.
@@ -147,14 +153,20 @@ TEST_F(CliAffectedEvery, TheReasonThatSaysMostStandsAlone) {
         return run(args).err;
     };
     const std::string every = "ulsp: every test file is listed: ";
+    const std::string few = "; --sure lists the 1 of 2 that proven edges tie to the change\n";
     EXPECT_EQ(line({"pkg/leaf.py", "uv.lock"}),
-              every + "uv.lock is not indexed, so what depends on it is unknown\n");
-    EXPECT_EQ(line({"config/app.yml"}),
-              every + "nothing indexed uses the changed file (config/app.yml)\n");
+              every +
+                  "uv.lock is not indexed, so what depends on it is unknown (and 2 more reasons)" +
+                  few);
+    EXPECT_EQ(line({"config/app.yml"}), every +
+                                            "nothing indexed uses the changed file "
+                                            "(config/app.yml)" +
+                                            kNone);
     EXPECT_EQ(line({"pkg/leaf.py"}),
               every +
                   "the change reaches function main (pkg/cli.py:4), which a request, a process or "
-                  "a framework may start (and 1 more reason)\n");
+                  "a framework may start (and 1 more reason)" +
+                  kOutside + few);
 }
 
 // `x.empty?` in a Rakefile may be the one of any class. That it is started is no reason to name
@@ -170,7 +182,7 @@ TEST_F(CliAffectedEvery, AGuessIsNoReasonBeforeAProvenOne) {
     const std::string starts = ", which a request, a process or a framework may start";
     EXPECT_EQ(run({"affected", "lib/crew.rb"}).err,
               every + "may reach file (Rakefile) by a guessed use of `Crew::empty?`" + starts +
-                  "\n");
+                  kNone);
     const auto guess = run({"affected", "lib/crew.rb", "--json"}).json();
     std::string guessed;
     for (const auto& doubt : guess.root().require("data").require("doubts").elements()) {
@@ -183,8 +195,8 @@ TEST_F(CliAffectedEvery, AGuessIsNoReasonBeforeAProvenOne) {
 
     files.emplace_back("bin/crew", "#!/usr/bin/env ruby\nCrew.new.go\n");
     index(files);
-    EXPECT_EQ(run({"affected", "lib/crew.rb"}).err,
-              every + "reaches file (bin/crew)" + starts + " (and 1 more reason)\n");
+    EXPECT_EQ(run({"affected", "lib/crew.rb"}).err, every + "reaches file (bin/crew)" + starts +
+                                                        " (and 1 more reason)" + kOutside + kNone);
     const auto both = run({"affected", "lib/crew.rb", "--json"}).json();
     for (const auto& doubt : both.root().require("data").require("doubts").elements()) {
         const bool proven = doubt.require("path").as_string() == "bin/crew";
@@ -202,7 +214,8 @@ TEST_F(CliAffectedEvery, TheNearestProvenPlaceIsTheReason) {
     index(files);
     EXPECT_EQ(run({"affected", "pkg/leaf.py"}).err,
               "ulsp: every test file is listed: the change reaches function main (bin/near.py:4), "
-              "which a request, a process or a framework may start (and 1 more reason)\n");
+              "which a request, a process or a framework may start (and 1 more reason)" +
+                  kOutside + "; --sure lists the 1 of 2 that proven edges tie to the change\n");
 }
 
 // Proven comes before guessed, whatever starts there: a program says more than what a test
@@ -215,11 +228,13 @@ TEST_F(CliAffectedEvery, WhatTheTestsLoadComesBeforeAGuessedStart) {
     files.emplace_back("bin/run.py", "import sys\n\n\ndef main():\n    sys.argv[0].is_open()\n");
     files.emplace_back("tests/serve.py",
                        "from pkg.gate import gate\n\n\ndef main():\n    gate()\n");
+    files.emplace_back("compose.yml", "command: python tests/serve.py\n");
     index(files);
     EXPECT_EQ(run({"affected", "pkg/gate.py"}).err,
               "ulsp: every test file is listed: the change reaches function main "
               "(tests/serve.py:4), which a test framework loads and no test names "
-              "(and 1 more reason)\n");
+              "(and 1 more reason)" +
+                  kNone + "ulsp: no test runner is given tests/serve.py: not listed\n");
 }
 
 // Of two guesses on the way it is the first that whoever reads the line can check: the one of
@@ -233,7 +248,8 @@ TEST_F(CliAffectedEvery, OfSeveralGuessesTheFirstIsNamed) {
                                   "    assert 1\n  end\nend\n"}});
     EXPECT_EQ(run({"affected", "lib/crew.rb"}).err,
               "ulsp: every test file is listed: the change may reach file (Rakefile) by a guessed "
-              "use of `Crew::spare?`, which a request, a process or a framework may start\n");
+              "use of `Crew::spare?`, which a request, a process or a framework may start" +
+                  kNone);
 }
 
 // `test_kinds.rb` may be the test of `kinds.rb`: its name alone says so. A file has no name of its
@@ -287,7 +303,7 @@ TEST_F(CliAffectedEvery, SureIsProvenAndTheNearestFirst) {
     EXPECT_EQ(field("sure", {"pkg/leaf.py", "--depth", "1"}), "tests/test_near.py\n");
     EXPECT_EQ(field("sure", {"bun.lock"}), "");
     const auto bounded = field("paths", {"pkg/leaf.py"});
-    EXPECT_EQ(bounded, "tests/test_a_far.py\ntests/test_guess.py\ntests/test_near.py\n");
+    EXPECT_EQ(bounded, sure + "tests/test_guess.py\n") << "the proven ones first";
     EXPECT_NE(run({"affected", "pkg/leaf.py", "--json"}).out.find("\"all\":false"),
               std::string::npos);
 }

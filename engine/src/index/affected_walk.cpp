@@ -1,0 +1,263 @@
+#include "index/affected_walk.hpp"
+
+#include "index/name_subject.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace ulsp::indexer {
+namespace {
+
+using analysis::graph::EdgeKind;
+using analysis::graph::NodeKind;
+using analysis::index::SymbolTable;
+
+/// Places of one name that are followed. A name with more is a doubt.
+constexpr std::size_t most_uses = 200;
+
+} // namespace
+
+AffectedWalk::AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
+                           const TestFiles& tests, std::uint32_t depth,
+                           std::function<bool()> expired)
+    : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests), depth_(depth),
+      expired_(std::move(expired)), uses_(snap), names_(snap), seen_(g_.size(), kNoIndex),
+      guessed_(g_.size(), kNoIndex), used_(g_.size(), false), proven_(g_.size(), false),
+      touched_(snap.files().size(), false), left_(snap.files().size(), false),
+      paired_(snap.files().size(), false) {}
+
+void AffectedWalk::start(std::uint32_t node) {
+    reach(node, 0);
+    for (const QueryEdge& e : overriders_of(snap_, node)) {
+        reach(e.node, 0);
+    }
+}
+
+/// `node` runs, or may, what was changed.
+void AffectedWalk::reach(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed) {
+    if (seen_[node] == kNoIndex) {
+        mark(node, depth, guessed);
+        queue_.push_back(node);
+    }
+}
+
+/// The same for what is no hop away: who holds `node` is as near as it is.
+void AffectedWalk::hold(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed) {
+    if (node != kNoIndex && seen_[node] == kNoIndex) {
+        mark(node, depth, guessed);
+        queue_.push_front(node);
+    }
+}
+
+void AffectedWalk::mark(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed) {
+    for (const auto twin : g_.entity(node)) { // a C/C++ function's are one
+        seen_[twin] = depth;
+        guessed_[twin] = guessed;
+        touched_[g_.ref(twin).file] = true;
+    }
+}
+
+/// From `node`, which is `depth` hops away, to one that uses it, `proven` or by its name.
+void AffectedWalk::used_by(std::uint32_t node, std::uint32_t user, std::uint32_t depth,
+                           bool proven) {
+    if (inside(user, node)) {
+        return; // recursion, and a job that starts itself again
+    }
+    if (!proven && of_a_test(node) &&
+        (is_member(g_.ref(node).row) || !tests_.either(g_.ref(user).file))) {
+        return; // read_names() says why
+    }
+    used_[node] = true;
+    if (g_.ref(user).file != g_.ref(node).file) {
+        left_[g_.ref(node).file] = true;
+    }
+    if (seen_[user] != kNoIndex) {
+        return;
+    }
+    if (depth >= depth_) {
+        deeper_ = true;
+        return;
+    }
+    reach(user, depth + 1, proven || guessed_[node] != kNoIndex ? guessed_[node] : node);
+}
+
+bool AffectedWalk::used_by_name(Row type) {
+    return std::ranges::any_of(names_.of(type), [&](std::uint32_t part) { return used_[part]; });
+}
+
+bool AffectedWalk::inside(std::uint32_t node, std::uint32_t around) const {
+    if (node == around) {
+        return true;
+    }
+    const Row outer = g_.ref(around).row;
+    for (Row row = g_.ref(node).row; row != kNoIndex; row = t_.parent[row]) {
+        if (row == outer) {
+            return outer != kNoIndex;
+        }
+    }
+    return false;
+}
+
+void AffectedWalk::follow() {
+    while (!queue_.empty()) {
+        const auto node = queue_.front();
+        queue_.pop_front();
+        reached_.push_back(node);
+        for (const QueryEdge& e : uses_.uses_of(node)) {
+            if (is_dependency(e.kind)) {
+                proven_[node] = proven_[node] || (certain(e) && !inside(e.node, node));
+                used_by(node, e.node, seen_[node], certain(e));
+            }
+        }
+        for (const auto twin : g_.entity(node)) {
+            held_by(twin, seen_[node], proven_[node]);
+        }
+        for (const auto other : names_.maybe_twins(node)) { // what uses it says so
+            used_[node] = left_[g_.ref(node).file] = true;
+            proven_[node] = true;
+            hold(other, seen_[node], guessed_[node]);
+        }
+    }
+}
+
+/// Who can run `node` without writing its name.
+void AffectedWalk::held_by(std::uint32_t node, std::uint32_t depth, bool proven) {
+    const NodeRef ref = g_.ref(node);
+    const auto file = snap_.file_node(ref.file);
+    if (!paired_[ref.file]) {
+        paired_[ref.file] = true;
+        for (const QueryEdge& e : g_.in(file)) { // the test file called after it
+            if (e.kind == EdgeKind::tests) {
+                used_by(file, e.node, depth);
+            }
+        }
+    }
+    if (ref.row == kNoIndex) {
+        return;
+    }
+    const Row owner = owner_of(ref.row);
+    if (!is_member(ref.row)) {
+        if (!proven) { // of a function in a function, that one runs it
+            const bool in_scope =
+                owner != SymbolTable::kNoRow && t_.kind[owner] != NodeKind::module;
+            hold(in_scope ? snap_.row_node(owner) : file, depth, guessed_[node]);
+        }
+        return;
+    }
+    for (const auto part : names_.of(owner)) {
+        if (part != snap_.row_node(owner) && seen_[part] == kNoIndex) {
+            hold(part, depth, guessed_[node]);
+            proven_[part] = true; // who loads that file has nothing to do with `node`
+        }
+    }
+    hold(snap_.row_node(owner), depth, guessed_[node]);
+}
+
+bool AffectedWalk::is_member(Row row) const {
+    if (row == kNoIndex) {
+        return false;
+    }
+    const Row owner = owner_of(row);
+    return owner != SymbolTable::kNoRow &&
+           (analysis::graph::names_type(t_.kind[owner]) || t_.kind[row] == NodeKind::method);
+}
+
+AffectedWalk::Row AffectedWalk::owner_of(Row row) const {
+    const Row type = member_of(snap_, row);
+    return type != SymbolTable::kNoRow ? type : t_.parent[row];
+}
+
+bool AffectedWalk::read_names() {
+    std::vector<std::uint32_t> members;
+    std::vector<std::uint32_t> others;
+    std::vector<std::uint32_t> of_tests;
+    for (; read_ < reached_.size(); ++read_) {
+        const auto node = reached_[read_];
+        const Row row = g_.ref(node).row;
+        if (row == kNoIndex) {
+            continue;
+        }
+        if (!of_a_test(node)) {
+            (is_member(row) ? members : others).push_back(node);
+        } else if (!is_member(row)) {
+            of_tests.push_back(node);
+        }
+    }
+    look(others, [](std::uint32_t, std::uint32_t) { return false; });
+    look(of_tests, [&](std::uint32_t file, std::uint32_t) { return !tests_.either(file); });
+    // Hundreds of classes have a `setup`: of a member all that counts is where its name
+    // leads, and a place in what was reached leads nowhere new.
+    look(members, [&](std::uint32_t file, std::uint32_t begin) {
+        const auto node = around(file, begin);
+        return node != kNoIndex && seen_[node] != kNoIndex;
+    });
+    return !queue_.empty();
+}
+
+void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
+                        const std::function<bool(std::uint32_t, std::uint32_t)>& settled) {
+    const NameScan scan{.root = root_,
+                        .limit = most_uses,
+                        .expired = expired_,
+                        .indexed_words = true,
+                        .settled = settled};
+    const auto uses = unexplained_uses(snap_, asked, scan);
+    for (std::size_t i = 0; i < asked.size(); ++i) {
+        const auto file = g_.ref(asked[i]).file;
+        if (uses[i].more || !uses[i].complete) {
+            if (unread_.insert(file).second) {
+                unread_names_.push_back({asked[i], DoubtKind::unread_uses}); // one says it
+            }
+            hold(snap_.file_node(file), seen_[asked[i]], guessed_[asked[i]]);
+        }
+        for (const auto* places : {&uses[i].unexplained, &uses[i].along, &uses[i].aliases}) {
+            used_at(asked[i], *places);
+        }
+        // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it.
+        if (!proven_[asked[i]] && !holds_value(t_.kind[g_.ref(asked[i]).row])) {
+            used_at(asked[i], uses[i].quoted);
+        }
+    }
+}
+
+void AffectedWalk::used_at(std::uint32_t node, const std::vector<NameUse>& places) {
+    for (const auto& use : places) {
+        used_at(node, use.file, use.begin);
+    }
+}
+
+void AffectedWalk::used_at(std::uint32_t node, std::uint32_t file, std::uint32_t begin) {
+    if (const auto user = around(file, begin); user != kNoIndex) {
+        used_by(node, user, seen_[node]);
+    }
+}
+
+/// What the code at `begin` is in.
+std::uint32_t AffectedWalk::around(std::uint32_t file, std::uint32_t begin) {
+    const auto row = rows_in_.try_emplace(file, snap_, file).first->second.at(begin);
+    return row ? snap_.row_node(*row) : snap_.file_node(file);
+}
+
+bool AffectedWalk::leaves(std::uint32_t file) const {
+    std::vector<std::uint32_t> members;
+    for (const auto node : reached_) {
+        const NodeRef& ref = g_.ref(node);
+        if (ref.file == file && ref.row != kNoIndex && is_member(ref.row)) {
+            members.push_back(node);
+        }
+    }
+    const auto uses = unexplained_uses(
+        snap_, members,
+        {.root = root_, .limit = most_uses, .expired = expired_, .indexed_words = true});
+    return std::ranges::any_of(uses, [&](const NameUses& each) {
+        return std::ranges::any_of(each.unexplained,
+                                   [&](const NameUse& use) { return use.file != file; });
+    });
+}
+
+bool AffectedWalk::of_a_test(std::uint32_t node) const {
+    const auto file = g_.ref(node).file;
+    return tests_.by_path(file) && tests_.has(file);
+}
+
+} // namespace ulsp::indexer

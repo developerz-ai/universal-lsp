@@ -107,6 +107,8 @@ struct LanguageSpec {
     /// The plugin's `entrypoints` table: where execution starts, so code only
     /// they reach is not reported as unreferenced.
     plugin::EntrypointRules entrypoints;
+    /// The plugin's `tests` table: the files a runner is given, and what a framework hands them.
+    plugin::TestRules tests{};
     /// The plugin's `types` table indexed against the grammar; null: no Tier 3.
     std::shared_ptr<const types::RuleIndex> types{};
     plugin::CompletionRules completion{};

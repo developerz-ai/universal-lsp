@@ -131,7 +131,7 @@ and mean something else.**
 | Astro, Dart, Erlang, Luau, Nix, Objective-C, R, Scala, Solidity, Svelte, Terraform, Vue | `syntax` tier: references by name, as candidates. `relations` and `impact` need `allow_heuristic` to follow them |
 | Routes for more than 20 frameworks and routers                                          | fewer; no file-based routes such as Next.js ([what is not read](../plugins/authoring.md#routes))                 |
 | Swift/Objective-C, React Native, Expo and Tauri bridges; `--cross-tier`                 | none                                                                                                             |
-| `affected --filter <glob>`                                                              | none: what counts as a test is not configurable                                                                  |
+| `affected --filter <glob>`                                                              | `affected.outside` alone: which tests start the program. What a test is, plugins say                             |
 | 19 agent targets, per-project install                                                   | `claude`, `codex`, `cursor`, `opencode`, `zed`, `vscode`, user-level; for a project, `.mcp.json`                 |
 | A TypeScript library API                                                                | none: CLI `--json`, MCP, LSP                                                                                     |
 

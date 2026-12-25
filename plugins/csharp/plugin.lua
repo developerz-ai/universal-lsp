@@ -51,6 +51,8 @@ return {
 
   entrypoints = { files = { "Program.cs" }, functions = { "Main" } },
 
+  tests = { files = { "*Test.cs", "*Tests.cs" } },
+
   completion = {
     keywords = {
       "abstract", "as", "async", "await", "base", "bool", "break", "byte", "case", "catch",

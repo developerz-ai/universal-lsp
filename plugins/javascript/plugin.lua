@@ -54,6 +54,28 @@ return {
       "app/**/layout.js", "app/**/layout.jsx", "middleware.js",
     },
     functions = { "main", "handler" },
+    named = { files = { "**/examples/*.js" } },
+  },
+
+  tests = {
+    files = {
+      "*.test.js", "*.spec.js", "*.cy.js", "*-test.js", "*_test.js", "**/test/**/test-*.js",
+      "**/__tests__/**/*.js", "*.test.jsx", "*.spec.jsx", "*.cy.jsx", "*-test.jsx", "*_test.jsx",
+      "**/test/**/test-*.jsx", "**/__tests__/**/*.jsx", "*.test.mjs", "*.spec.mjs", "*.cy.mjs",
+      "*-test.mjs", "*_test.mjs", "**/test/**/test-*.mjs", "**/__tests__/**/*.mjs", "*.test.cjs",
+      "*.spec.cjs", "*.cy.cjs", "*-test.cjs", "*_test.cjs", "**/test/**/test-*.cjs",
+      "**/__tests__/**/*.cjs",
+    },
+    given = {
+      {
+        files = {
+          -- Mocha loads each file of `test/` into one process, with the hooks at its top.
+          "**/test/*.js", "**/test/*.mjs", "**/test/*.cjs",
+          "**/__mocks__/**", "jest.setup.js", "vitest.setup.js", "setupTests.js",
+        },
+        to = "all",
+      },
+    },
   },
 
   completion = {

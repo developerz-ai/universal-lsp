@@ -221,7 +221,7 @@
     },
     {
       "name": "impact",
-      "description": "What a change affects, before it is made. Takes #handles, a unified diff or file ranges; returns the changed symbols, everything that depends on them, the tests they reach and a risk class. Guessed edges are counted, and listed where nothing is proven; allow_heuristic follows them.",
+      "description": "What a change affects, before it is made. Takes #handles, a unified diff or file ranges; returns everything that depends on them, their tests and a risk class. Guessed edges are counted, and listed where nothing is proven.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -267,6 +267,13 @@
             "type": "boolean",
             "default": false,
             "description": "Also follow guessed edges"
+          },
+          "list": {
+            "type": "string",
+            "enum": [
+              "tests"
+            ],
+            "description": "The test files to run instead"
           },
           "projectPath": {
             "type": "string"

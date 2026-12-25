@@ -70,6 +70,14 @@ return {
 
   entrypoints = { functions = { "main", "wmain", "WinMain" } },
 
+  tests = {
+    files = {
+      "*_test.*", "*_tests.*", "*-test.*", "*-tests.*", "*_unittest.*", "test_*.*", "*Test.*",
+      "*Tests.*", "*.test.*",
+      "!*.h", "!*.hh", "!*.hpp", "!*.hxx", "!*.inl", "!*.ipp",
+    },
+  },
+
   completion = {
     keywords = {
       "alignas", "alignof", "auto", "bool", "break", "case", "catch", "char", "class", "co_await",

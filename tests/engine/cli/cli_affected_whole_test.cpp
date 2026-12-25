@@ -104,7 +104,8 @@ TEST_F(CliAffectedWhole, AnOverriddenMethodAndWhatOverridesItAreReachedFromEachO
                                 "func TestCount(t *testing.T) {\n\tCount()\n}\n"}};
     const std::string both = "move/drive_test.go\nmove/robot_test.go\n";
     EXPECT_EQ(affected(files, "move/mover.go").out, both);
-    EXPECT_EQ(affected(files, "move/robot.go").out, both);
+    EXPECT_EQ(affected(files, "move/robot.go").out, "move/robot_test.go\nmove/drive_test.go\n")
+        << "the proven one first";
 }
 
 // A call past the candidates one reference may have is no edge, however far from the change.
@@ -137,7 +138,7 @@ TEST_F(CliAffectedWhole, AMethodInATestLeadsToWhoNamesItsClass) {
          "class GivenTest" + test_it + "go(1)\n  end\n\n  def go(x) = x.run_one\nend\n"},
         {"test/support/jobs.rb", "class FakeJob\n  def run_one\n    2\n  end\nend\n"},
         {"test/fake_test.rb", "class FakeTest" + test_it + "FakeJob.new\n  end\nend\n"}};
-    expect_whole(affected(files, "test/setup_test.rb"), "test/more_test.rb\ntest/setup_test.rb\n");
+    expect_whole(affected(files, "test/setup_test.rb"), "test/setup_test.rb\ntest/more_test.rb\n");
     const auto support = run({"affected", "test/support/jobs.rb"});
     for (const std::string test :
          {"test/fake_test.rb\n", "test/given_test.rb\n", "test/pool_test.rb\n"}) {
@@ -175,7 +176,7 @@ TEST_F(CliAffectedWhole, AFunctionOfATestFileLeadsToTheTestsThatWriteItsName) {
                       {"tests/test_shop.py", "from pkg.shop import open_it\n\n\n"
                                              "def test_shop():\n    open_it(1)\n"}};
     expect_whole(affected(files, "tests/test_make.py"),
-                 "tests/test_given.py\ntests/test_make.py\n");
+                 "tests/test_make.py\ntests/test_given.py\n");
 }
 
 // Rust's tests stand in the file they test, and GoogleTest's where the project puts them.
@@ -266,8 +267,7 @@ TEST_F(CliAffectedWhole, TheReasonsOfTheJsonAreThoseThePlainListStopsAt) {
 
 // A test may start the program, though another calls its `main` too.
 TEST_F(CliAffectedWhole, WhereTheProgramStartsBoundsNothing) {
-    Files files = python("pkg/cli.py", "def main():\n    return leaf()\n\n\n"
-                                       "if __name__ == \"__main__\":\n    main()\n");
+    Files files = python("pkg/cli.py", "def main():\n    return leaf()\n");
     files.emplace_back("tests/test_cli.py",
                        "from pkg.cli import main\n\n\ndef test_cli():\n    assert main()\n");
     const auto r = affected(files, "pkg/leaf.py");
@@ -285,15 +285,14 @@ TEST_F(CliAffectedWhole, AClassNothingNamesBoundsNothing) {
                  "class AdminPolicy (app/admin_policy.rb:1)");
 }
 
-// pytest hands `one` to every test with a parameter called so.
-TEST_F(CliAffectedWhole, AFixtureBoundsNothing) {
-    Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
-    files.emplace_back("tests/test_one.py", "def test_one(one):\n    assert one\n");
-    for (const std::string changed : {"pkg/leaf.py", "tests/conftest.py"}) {
+// A framework may find the class by its place, and no plugin says for which tests.
+TEST_F(CliAffectedWhole, AClassBesideTheTestsThatNothingNamesBoundsNothing) {
+    Files files = python("tests/plugins/gate.py",
+                         "class Gate:\n    def shut(self):\n        return leaf()\n");
+    for (const std::string changed : {"pkg/leaf.py", "tests/plugins/gate.py"}) {
         SCOPED_TRACE(changed);
-        expect_every(affected(files, changed),
-                     "tests/conftest.py\ntests/test_one.py\ntests/test_other.py\n",
-                     "function one (tests/conftest.py:5), which a test framework loads");
+        expect_every(affected(files, changed), "tests/test_other.py\n",
+                     "class Gate (tests/plugins/gate.py:4), which a test framework loads");
     }
 }
 

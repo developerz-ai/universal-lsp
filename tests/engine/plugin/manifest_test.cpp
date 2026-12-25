@@ -106,6 +106,38 @@ TEST(EnginePluginManifest, ExtractionTableCompilesToIndexesAndBits) {
     EXPECT_TRUE(p.rules.imports.wildcard);
 }
 
+TEST(EnginePluginManifest, TestsSayWhichFilesTheyAreAndWhatTheyAreGiven) {
+    const Plugin p = test::from_source(test::manifest(
+        "x", "  entrypoints = { named = { files = { 'examples/*.x' }, marks = { '__main__' } } },\n"
+             "  tests = { files = { '*_test.x' },\n"
+             "    given = { { files = { 'setup.x' }, to = 'below' },\n"
+             "              { functions = { 'TestMain' }, to = 'suite' } } },\n"));
+    EXPECT_EQ(p.rules.entrypoints.named_files, (std::vector<std::string>{"examples/*.x"}));
+    EXPECT_EQ(p.rules.entrypoints.named_marks, (std::vector<std::string>{"__main__"}));
+    EXPECT_EQ(p.rules.tests.files, (std::vector<std::string>{"*_test.x"}));
+    ASSERT_EQ(p.rules.tests.given.size(), 2U);
+    EXPECT_EQ(p.rules.tests.given[0].to, GivenTo::below);
+    EXPECT_EQ(p.rules.tests.given[1].functions, (std::vector<std::string>{"TestMain"}));
+    EXPECT_EQ(p.rules.tests.given[1].to, GivenTo::suite);
+    const auto files = [](const std::string& body) {
+        return test::from_source(test::manifest("x", body)).rules.tests.files;
+    };
+    EXPECT_FALSE(files("").has_value()) << "the plugin says nothing";
+    EXPECT_TRUE(files("  tests = { files = {} },\n")->empty()) << "it says that none is";
+}
+
+TEST(EnginePluginManifest, AGivenRuleThatNamesNothingIsRefused) {
+    try {
+        (void)test::from_source(
+            test::manifest("x", "  tests = { given = { { to = 'below' } } },\n"));
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        EXPECT_NE(std::string(e.what()).find("tests.given[1]' names neither files nor functions"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
 TEST(EnginePluginManifest, AKeywordThatSetsNothingIsRefused) {
     try {
         (void)test::from_source(

@@ -49,6 +49,12 @@ return {
   entrypoints = {
     files = { "__main__.py", "**/__main__.py", "manage.py", "main.py", "app.py", "wsgi.py", "asgi.py" },
     functions = { "main" },
+    named = { files = { "**/examples/*.py" }, marks = { "__main__" } },
+  },
+
+  tests = {
+    files = { "test_*.py", "*_test.py", "tests.py", "*_tests.py" },
+    given = { { files = { "conftest.py" }, to = "below" } },
   },
 
   completion = {

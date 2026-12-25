@@ -505,7 +505,34 @@ entrypoints = { files = { "main.lua", "bin/*.lua" }, functions = { "main" } },
 ```
 
 `map` reads `entrypoints` to say where a program starts and to leave those definitions out of
-`unreferenced` (`engine/src/index/architecture.cpp`).
+`unreferenced` (`engine/src/index/architecture.cpp`). `ulsp affected` lists every test for a change
+that reaches one, but for a program that nothing starts without the name of its file:
+
+```lua
+entrypoints = { named = { files = { "**/examples/*.rs" }, marks = { "__main__" } } },
+```
+
+A file with a `#!` line is one in every language, unless `entrypoints.files` gives it a place.
+
+`tests` says which files a runner is given, and what a framework loads for tests that do not name
+it. `affected` lists those files and the ones with a `@test` in them, and no others:
+
+```lua
+tests = {
+  files = { "*_test.rb", "*_spec.rb", "**/test/**/test_*.rb", "!test_helper.rb" },
+  given = {
+    { files = { "conftest.py" }, to = "below" },       -- the tests in its directory and below
+    { files = { "**/spec/support/**" }, to = "suite" }, -- those of the test/, tests/ or spec/ it is in
+    { files = { "jest.setup.js" }, to = "all" },       -- those of the language, wherever they are
+    { functions = { "TestMain" }, to = "below" },
+  },
+},
+```
+
+**With `files`, name in `given` all that a framework loads by its place.** Any other program beside
+the tests is then one that a test starts by its name, and a change that reaches it reaches no other.
+Without `files`, every file under `tests/`, `spec/` and the like is listed, and what helps the tests
+is a reason for every test file.
 
 Tests and the strings that name something outside the code are captures in `facts`:
 
@@ -941,7 +968,8 @@ As of 2026-12. Every key is validated at load; this is which ones change an answ
 | `queries.highlights`                            | semantic tokens (`engine/src/lsp/highlight.cpp`)                                        |
 | `extraction`, `receivers`                       | extraction and resolution (`rules_from_plugin.cpp`, `analysis/src/resolve/records.cpp`) |
 | `imports.resolvers`, `imports.wildcard`         | import resolution (`analysis/src/resolve/imports.cpp`)                                  |
-| `entrypoints`                                   | `engine/src/index/architecture.cpp`                                                     |
+| `entrypoints`                                   | `engine/src/index/architecture.cpp`, `program_starts.cpp`, `named_programs.cpp`         |
+| `tests`                                         | `engine/src/index/test_files.cpp`, `given_tests.cpp`                                    |
 | `completion`                                    | LSP completion (`engine/src/lsp/assist.cpp`)                                            |
 | `types`                                         | Tier 3 (`analysis/src/types/rules.cpp`)                                                 |
 | `queries.folds`, `outline`                      | nothing yet: checked against the grammar by `plugins_official_test`                     |

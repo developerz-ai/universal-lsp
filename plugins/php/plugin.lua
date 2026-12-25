@@ -59,6 +59,11 @@ return {
 
   entrypoints = { files = { "index.php", "public/index.php", "artisan", "bin/*" } },
 
+  tests = {
+    files = { "*Test.php" },
+    given = { { files = { "**/tests/bootstrap.php", "**/tests/Pest.php" }, to = "suite" } },
+  },
+
   completion = {
     keywords = {
       "abstract", "and", "array", "as", "break", "callable", "case", "catch", "class", "clone",

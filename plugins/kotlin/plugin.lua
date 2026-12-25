@@ -46,6 +46,8 @@ return {
 
   entrypoints = { functions = { "main" } },
 
+  tests = { files = { "*Test.kt", "*Tests.kt", "*Spec.kt" } },
+
   completion = {
     keywords = {
       "abstract", "actual", "annotation", "as", "break", "by", "catch", "class", "companion",

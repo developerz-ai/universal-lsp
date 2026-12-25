@@ -19,7 +19,7 @@ return {
     {
       id = "elixir",
       extensions = { ".ex", ".exs" },
-      filenames = { "mix.lock" },
+      filenames = { "mix.lock", "mix.exs" },
       shebangs = { "elixir" },
       aliases = { "ex", "exs" },
     },
@@ -49,6 +49,11 @@ return {
   },
 
   entrypoints = { files = { "mix.exs", "lib/**/application.ex" } },
+
+  tests = {
+    files = { "*_test.exs" },
+    given = { { files = { "test_helper.exs", "**/test/support/**" }, to = "suite" } },
+  },
 
   completion = {
     keywords = {

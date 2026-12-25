@@ -7,6 +7,10 @@ changed (1):
 
 risk: high (fan-in 1, public API yes, tests unknown)
 
+dependents (2 certain; depth ≤ 3):
+  1 calls  function main (src/main.ts:4) #3fd5ab
+  2 calls  function restart (src/log.ts:7) #8707a4
+
 tests (unknown):
 - no edge leads to a test, and no code of a test file writes a changed name. A test of what depends on it may still run it
 
@@ -15,7 +19,3 @@ unexplained: looked for in tests alone, for 1 changed name: `relations` lists th
 files (2):
 - src/log.ts
 - src/main.ts
-
-dependents (2 certain; depth ≤ 3):
-  1 calls  function main (src/main.ts:4) #3fd5ab
-  2 calls  function restart (src/log.ts:7) #8707a4

@@ -96,6 +96,11 @@ break, it is those tests, and no other test here can reach the change; one that 
 Where nothing bounds it, it is every test file, with one line on stderr that says why. Nothing
 printed, on stderr either, and exit 0: no test here can break.
 
+**The tests that proven edges tie to the change come first**, the nearest before those further
+away; then the others, by path. `--sure` prints the first part alone (`sure` in `--json`). Those are
+few, and right to run while you work; a test may break that is not among them, so no pipeline should
+run them alone. Where the list is every test file, the line on stderr has both numbers.
+
 One kind of test no code ties to a change: one that reads a document. When a Markdown file is among
 what changed, a line on stderr says that such a test was not looked for (`documents` in `--json`).
 
@@ -114,13 +119,23 @@ From the change, and from everything that depends on it, `affected` follows
 What a test file defines leads to other tests alone, and the method of a class in it to whoever names
 that class: a `run` of its own is no `x.run` of the program.
 
-**"Every test file" is every one that ulsp recognises**: a file with a test in it, by the rule of
-its language's plugin (Rust's `mod tests`, `it "adds" do`), and a file of code with the path of a
-test (`tests/`, `spec/`, `test_x.py`, `x.test.ts`), its helpers too. A test of a language whose
-plugin has no such rule is known by its path alone: `no_test_rule` of `--json` names those that have
-files here (Bash, C). Never listed are fixtures in YAML, JSON or HTML, a page that shows how to write
-a test, a tool's file (`test/dummy/Gemfile`, `Rakefile`), and a method that is only called like a
-test: a `def test_connection` outside of `test/`, in a class that is none of tests.
+Two things that are started without an edge are followed too:
+
+- what a test framework loads, to the tests that get it, by the plugin of the language
+  ([`tests.given`](../plugins/authoring.md#agent-facts-tests-entry-points-string-literals)): a
+  `conftest.py` to those in its directory and below, RSpec's `spec/support/` to those of that `spec/`;
+- a program that nothing starts without its name (`tools/show.py` with a `#!` line or a `__main__`,
+  one in `examples/`, a sample beside the tests), to the code that writes that name or goes through
+  its directory. One that a build, a container or a package's list of programs names stays a reason
+  for every test file: nobody can say who starts it then.
+
+**A file is listed when its language's plugin calls it a test**: there is a test in it (Rust's
+`mod tests`, `it "adds" do`), or its path is one that a runner is given (`*_test.go`, `test_x.py`,
+`x.test.ts`). A helper, a fixture and a `run.sh` beside them are not; a line on stderr, and `unlisted` of
+`--json`, name a program beside the tests that is left out, for it may be how some of them are run.
+In a language whose plugin does not say which files are tests (C, Objective-C), every file of code
+with the path of a test is (`tests/`, `spec/`). `no_test_rule` of `--json` names the languages that
+have files here and no rule for what a test in one looks like.
 
 It is listed, and `all` of `--json` is true, when
 
@@ -129,15 +144,14 @@ It is listed, and `all` of `--json` is true, when
 | a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin | `not_indexed`                  |
 | nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
 | the change reaches what is started from outside the code: a route, `main`, a class nothing names                                 | `doubts[].why`: `entry_point`  |
-| it reaches a fixture or a factory, which a test framework hands to tests that do not name it                                     | `doubts[].why`: `test_support` |
+| it reaches what helps the tests, no test names it, and no plugin says which tests get it                                         | `doubts[].why`: `test_support` |
 | over 200 places spell a name and may mean it, or a file took too long to read                                                    | `doubts[].why`: `unread_uses`  |
 
 The line on stderr has the first of these that holds, in this order, and how many others were met by
 then: the search ends with the first place where the program starts. A place that proven edges lead
 to comes before one of a guess: `x.empty?` may be the `empty?` of any class, and the line then says
 "may reach" and names what was guessed. `--json` stops at the same place, with the reasons found by
-then, and adds `sure`: the tests that proven edges alone tie to the change, the nearest first.
-Run those first, or alone where a quick answer is worth more than a whole one.
+then.
 
 **Exit 1 says that the list may miss a test all the same**, and stderr which:
 
@@ -148,7 +162,28 @@ Run those first, or alone where a quick answer is worth more than a whole one.
 | a changed file that may be a test is not in the index: no plugin reads its language, it is excluded | `tests_not_indexed`   |
 | it should be every test file, and the index knows none                                              | `all`, `total` 0      |
 
-A program reaches its `main` from most of its code, so for one the list is often every test file.
+### Which tests start the program
+
+A program reaches its `main` or a route from most of its code, so for one the list is often every
+test file. No code says which tests start it, and you do:
+
+```toml
+[affected]
+outside = ["tests/e2e/", "tests/api/test_*.py"]
+```
+
+A change that reaches a route, a `main` or a class that a framework finds by its name then has those
+tests on its list, beside the ones that reach it in the code, and `all` is false. The places stay in
+`doubts`. `outside = []` says that no test starts the program. An entry that covers no test file is
+a configuration error (exit 3): a typo there would take tests off every list.
+
+It does not bound what every test runs with: a changed `CMakeLists.txt`, `Rakefile` or `build.rs`, a
+file of settings, a `vite.config.ts` that loads the change.
+
+Nor does it bound a file that code loads by its name, a template, an initializer, a `.rake` file:
+the test of what loads it would be missed. A commit in a large application often reaches one, or
+changes a file that is not indexed (a lockfile), and its list is every test file with the key too.
+`--sure` is the short list then.
 
 `impact --diff` has exit 1 for a path that is not indexed alone. Input that is no diff is exit 2. No
 change at all is exit 0 with nothing printed.
@@ -425,18 +460,21 @@ examples:
 #### `affected`
 
 ```text
-usage: ulsp affected [file...] [--stdin] [--diff <file>] [--depth <n>] [--limit <n>] [--root <dir>] [--json]
+usage: ulsp affected [file...] [--stdin] [--diff <file>] [--sure] [--depth <n>] [--limit <n>] [--root <dir>] [--json]
 
 the test files to run for a change, one per line (CI test selection)
 
-The list is safe to run as it is. A test that only may depend on the change is on it; where
-nothing bounds what the change can break (a lockfile, a route, `main`), it is every test file,
-and one line on stderr says why.
+The list is safe to run as it is, those that proven edges tie to the change first. A test that
+only may depend on it is on it too; where nothing bounds what the change can break (a lockfile,
+a route, `main`), it is every test file, and one line on stderr says why. `[affected] outside` in
+ulsp.toml bounds a route and a `main`.
 
   file...        a changed file
 
   --stdin        read changed files, one per line, relative to the repository's root
   --diff <file>  the change: `git diff` output in a file, or - for stdin
+  --sure         only the tests that proven edges tie to the change, the nearest first; others
+                 may break
   --depth <n>    at most this many hops away (default: all of them)
   --limit <n>    at most this many test files; the total is always said (default: 10000)
   --root <dir>   the repository (default: the one this directory is in)
@@ -447,6 +485,7 @@ exit 1: a test may be missing from the list, stderr says which: files changed si
 examples:
   git diff main... | ulsp affected --diff -
   git diff --name-only main... | ulsp affected --stdin
+  git diff | ulsp affected --diff - --sure
 ```
 
 #### `path`

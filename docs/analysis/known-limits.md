@@ -127,10 +127,15 @@ a rename of one does not refuse for it:
 ## `affected`
 
 - **A test that starts the program or sends a request is not tied to what runs.** For a change that
-  reaches a route or `main` (`entry_point`) every test file is listed, not that test: nothing says
-  yet which they are.
-- **A fixture that a test framework hands to tests is not tied to them** (`conftest.py`, a factory):
-  every test file is listed, not those below its directory.
+  reaches a route or `main` (`entry_point`) every test file is listed, until `[affected] outside` of
+  `ulsp.toml` says which tests those are ([config.md](../engine/config.md#keys)).
+- **A `main` is not followed to who starts it.** The build names the program as it likes
+  (`add_executable`, `[[bin]]`, a macro of the project's), so no test's `run("shop")` is tied to it.
+  A script is, by the name of its file; one started by a name that is put together
+  (`run(f"{kind}_sizes.py")`), from a language or a file no plugin reads (`Procfile`), is missed.
+- **What a framework hands to tests is tied to a directory or a suite, not to the tests that use
+  it**, and only where the plugin says so (`tests.given`): pytest, RSpec, minitest, ExUnit, Go's
+  `TestMain`, Pest. In any other language every test file is listed.
 - **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.
 - **A Ruby or Python test that nothing but its name calls one is not listed** outside of the paths of
   tests: a `def test_it` in `checks/till.rb` whose class is `TillCheck < Base`. A class with `Test`,

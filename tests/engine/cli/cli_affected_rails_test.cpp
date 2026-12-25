@@ -71,8 +71,8 @@ protected:
 // Its own test, that of who writes its name, and that of who has one through an association.
 TEST_F(CliAffectedRails, AModelThatNoRequestReachesSelectsItsTests) {
     const auto r = run({"affected", "app/models/invoice.rb"});
-    EXPECT_EQ(r.out, "test/models/customer_test.rb\ntest/models/invoice_test.rb\n"
-                     "test/services/billing_test.rb\n");
+    EXPECT_EQ(r.out, "test/models/invoice_test.rb\ntest/services/billing_test.rb\n"
+                     "test/models/customer_test.rb\n");
     EXPECT_EQ(r.err, "");
     EXPECT_EQ(r.exit, Exit::ok);
     EXPECT_EQ(run({"affected", "app/services/billing.rb"}).out, "test/services/billing_test.rb\n");
@@ -81,7 +81,7 @@ TEST_F(CliAffectedRails, AModelThatNoRequestReachesSelectsItsTests) {
 TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
     const std::string every = "test/integration/orders_test.rb\ntest/models/customer_test.rb\n"
                               "test/models/invoice_test.rb\ntest/models/order_test.rb\n"
-                              "test/services/billing_test.rb\ntest/test_helper.rb\n";
+                              "test/services/billing_test.rb\n";
     const std::string starts = ", which a request, a process or a framework may start";
     const std::vector<std::pair<std::string, std::string>> cases{
         {"app/models/order.rb",
@@ -94,7 +94,11 @@ TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
     };
     for (const auto& [changed, reason] : cases) {
         const auto r = run({"affected", changed});
-        EXPECT_EQ(r.out, every) << changed;
+        const std::string proven =
+            changed == "app/models/order.rb" ? "test/models/order_test.rb\n" : "";
+        std::string others = every;
+        others.erase(others.find(proven), proven.size());
+        EXPECT_EQ(r.out, proven + others) << changed;
         EXPECT_TRUE(r.err.starts_with("ulsp: every test file is listed: " + reason))
             << changed << ": " << r.err;
         EXPECT_EQ(r.exit, Exit::ok) << changed;

@@ -2,12 +2,17 @@
 // unified diff, or file ranges; all seeds walk together (one multi-source
 // reverse BFS) over certain edges, the others counted (`+K`), listed under a symbol that
 // nothing certain leads to, and followed only with allow_heuristic (ADR 0010), then the tests,
-// those that only may run the change too (index/test_evidence.hpp), and a risk class. The
-// dependents are paged; what they come to is on the first page.
+// the nearest first, those that only may run the change too (index/test_evidence.hpp), and a risk
+// class. The dependents are paged; what they come to is on the first page. Each list of that page
+// has a share of the answer, and says how many more there are: a hundred tests must not take the
+// room of what the question was about.
+//
+// `list: "tests"` answers with the test files to run instead (mcp/tools/impact_tests.hpp).
 #include "engine/index/test_evidence.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/tests.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/impact_tests.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -31,6 +36,8 @@ struct ImpactParams {
     /// The first dependent of a page that goes on with the list; none: the whole answer.
     std::optional<std::size_t> offset;
     bool allow_heuristic = false;
+    /// The tests to run are asked for, and not the dependents.
+    bool tests = false;
 };
 
 /// `path`, `path:12`, or `path:12-40`.
@@ -72,15 +79,23 @@ std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::
         }
     }
     const std::size_t shown = render::guesses_shown(zeroes);
+    std::size_t left = 0;
     for (const auto& zero : zeroes) {
         named += zero.uses.unnamed() ? 0U : 1U;
+        if (out.size() > cap) {
+            ++left;
+            continue;
+        }
         const std::string symbol = "- " + detail::node_line(*env.snap, zero.node);
-        const bool room = out.size() < cap / 4; // the tests and the files come after
+        const bool room = out.size() < cap / 2;
         out += zero.guesses.empty()
                    ? symbol + ": " + render::unexplained(*env.snap, zero.uses) + "\n"
                    : symbol + "\n" +
                          render::open_lines(*env.snap, zero,
                                             {.indent = "  ", .guesses = room ? shown : 0});
+    }
+    if (left != 0) {
+        out += "- ... " + std::to_string(left) + " more\n";
     }
     if (!out.empty()) {
         body += "\nunexplained (changed symbols with no proven dependents):\n" + out;
@@ -114,30 +129,70 @@ std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& 
     return call.with(name, std::move(json));
 }
 
-/// What the change comes to, before what depends on it: the changed symbols, the risk,
-/// `unproven` of them still named by code no edge explains, the tests and the files.
-std::string verdict(const ToolEnv& env, const indexer::Impact& im,
-                    const indexer::TestEvidence& tests, const std::string& several,
-                    const std::vector<std::string>& unknown, std::size_t cap,
-                    std::size_t& unproven) {
-    std::string out = "changed (" + std::to_string(im.seeds.size()) + "):\n";
-    for (const auto s : im.seeds) {
-        out += "- " + detail::node_line(*env.snap, s) + "\n" + render::overrides(*env.snap, s);
+/// The same for the tests to run. A changed path that is not indexed decides what they are, and no
+/// symbol names it: with one in a diff only the diff itself asks the same.
+std::optional<render::Call> tests_asked_again(const ToolEnv& env, const ImpactParams& p,
+                                              const std::vector<std::uint32_t>& seeds,
+                                              const std::vector<std::string>& unknown,
+                                              std::string_view name, std::string json) {
+    if (!p.diff.empty() && !unknown.empty()) {
+        return std::nullopt;
     }
-    out += several;
-    out += "\nrisk: " + indexer::risk(*env.snap, im, tests).describe() + "\n";
-    out += "\ntests (" + tests.describe() + "):\n";
-    for (const auto& t : tests.proven) {
-        out += "- " + t + "\n";
+    return asked_again(env, p, seeds, name, std::move(json));
+}
+
+/// A line for each of `items` while they take at most `room` bytes, and then how many more there
+/// are, with `rest`: how to get them.
+template <class Items, class Line>
+std::string some_of(const Items& items, std::size_t room, const std::string& rest, Line&& line) {
+    std::string out;
+    std::size_t listed = 0;
+    for (const auto& item : items) {
+        const std::string next = "- " + line(item) + "\n";
+        if (out.size() + next.size() > room) {
+            return out + "- ... " + std::to_string(items.size() - listed) + " more" + rest + "\n";
+        }
+        out += next;
+        ++listed;
     }
-    out += render::test_lines(*env.snap, tests, "- ", possible_shown);
-    unproven = add_unexplained(env, im, cap, out);
-    out += "\nfiles (" + std::to_string(im.files.size()) + "):\n";
-    for (const auto& file : im.files) {
-        out += "- " + file + "\n";
-    }
-    for (const auto& u : unknown) {
-        out += "not indexed: " + u + "\n";
+    return out;
+}
+
+/// What stands before the dependents: the changed symbols, and the risk.
+std::string change(const ToolEnv& env, const indexer::Impact& im,
+                   const indexer::TestEvidence& tests, const std::string& several,
+                   std::size_t cap) {
+    return "changed (" + std::to_string(im.seeds.size()) + "):\n" +
+           some_of(im.seeds, cap / 6, "",
+                   [&](std::uint32_t seed) {
+                       std::string line = detail::node_line(*env.snap, seed);
+                       if (std::string over = render::overrides(*env.snap, seed); !over.empty()) {
+                           over.pop_back(); // the line ends once
+                           line += "\n" + over;
+                       }
+                       return line;
+                   }) +
+           several + "\nrisk: " + indexer::risk(*env.snap, im, tests).describe() + "\n";
+}
+
+/// How to get the tests that have no room.
+constexpr std::string_view all_tests = R"( (the same call with "list":"tests" has every one))";
+
+/// What stands after them: the tests, `unproven` of the changed symbols that code no edge
+/// explains still names, and the files.
+std::string reached(const ToolEnv& env, const indexer::Impact& im,
+                    const indexer::TestEvidence& tests, const std::vector<std::string>& unknown,
+                    std::size_t cap, std::size_t& unproven) {
+    const auto as_it_is = [](const std::string& text) { return text; };
+    std::string out = "\ntests (" + tests.describe() + "):\n" +
+                      some_of(tests.proven, cap / 6, std::string(all_tests), as_it_is) +
+                      render::test_lines(*env.snap, tests, "- ", possible_shown);
+    unproven = add_unexplained(env, im, cap / 8, out);
+    out += "\nfiles (" + std::to_string(im.files.size()) + "):\n" +
+           some_of(im.files, cap / 12, "", as_it_is);
+    if (!unknown.empty()) {
+        out += "not indexed (" + std::to_string(unknown.size()) + "):\n" +
+               some_of(unknown, cap / 12, "", as_it_is);
     }
     return out;
 }
@@ -187,6 +242,17 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         auto more = indexer::seeds_for_changes(snap, p.ranges, unknown);
         seeds.insert(seeds.end(), more.begin(), more.end());
     }
+    // Of a lockfile alone the tests are known, and nothing else.
+    if (p.tests && !(seeds.empty() && p.diff.empty() && p.ranges.empty())) {
+        auto run = tests_to_run(env, seeds, unknown, p.offset.value_or(0), p.limit);
+        if (run.next_cursor) {
+            if (auto call = tests_asked_again(env, p, seeds, unknown, "cursor",
+                                              render::quote(*run.next_cursor))) {
+                run.frame.next.push_back(std::move(*call));
+            }
+        }
+        return std::move(run.frame);
+    }
     if (seeds.empty()) {
         f.status = "not_found";
         f.summary = "the change names nothing indexed";
@@ -213,13 +279,13 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     const auto guesses = std::ranges::stable_partition(
         items, [](const indexer::ImpactItem& item) { return !item.heuristic; });
     std::size_t unproven = 0;
+    std::string after;
     if (!p.offset) {
-        // Dependents last: a long list is what the size cap cuts, never the verdict.
-        f.body = verdict(env, im, tests, several, unknown, f.cap, unproven);
+        f.body = change(env, im, tests, several, f.cap);
+        after = reached(env, im, tests, unknown, f.cap, unproven);
     }
-    // A verdict that fills the answer leaves the dependents to the next page.
-    const bool crowded = f.body.size() > f.cap / 2;
-    auto pg = detail::page(items.size(), p.offset.value_or(0), crowded ? 0 : p.limit);
+    auto pg = detail::page(items.size(), p.offset.value_or(0), p.limit);
+    pg.after = after.size(); // the list ends where the rest still has its room
     f.body +=
         std::string(p.offset ? "" : "\n") + "dependents (" +
         std::to_string(items.size() - guesses.size()) + " certain" +
@@ -246,6 +312,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
                   (rest ? "" : " (the same call with cursor " + render::quote(*cursor) + ")") +
                   "\n";
     }
+    f.body += after;
     f.summary =
         std::to_string(im.seeds.size()) + " changed → " + std::to_string(items.size()) +
         " dependents in " + std::to_string(im.files.size()) + " files; tests: " + tests.describe() +
@@ -274,6 +341,12 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     if (rest) {
         f.next.push_back(std::move(*rest));
     }
+    if (after.find(all_tests) != std::string::npos) {
+        if (auto call =
+                tests_asked_again(env, p, im.seeds, unknown, "list", render::quote("tests"))) {
+            f.next.push_back(std::move(*call));
+        }
+    }
     return f;
 }
 
@@ -284,14 +357,14 @@ ToolSpec impact_tool(const ToolContext& ctx) {
         .name = "impact",
         .description =
             "What a change affects, before it is made. Takes #handles, a unified diff or file "
-            "ranges; returns the changed symbols, everything that depends on them, the tests they "
-            "reach and a risk class. Guessed edges are counted, and listed where nothing is "
-            "proven; allow_heuristic follows them.",
+            "ranges; returns everything that depends on them, their tests and a risk class. "
+            "Guessed edges are counted, and listed where nothing is proven.",
         .arguments = {arg::list("handles", max_handles, "#handles or names"),
                       arg::text("diff", "Output of git diff", max_diff),
                       arg::list("files_ranges", 500, "path, path:12 or path:12-40"),
                       arg::integer("depth", 1, 8, 3, "Hops"), detail::limit_argument(200, 200),
-                      detail::cursor_argument(), detail::heuristic_argument()},
+                      detail::cursor_argument(), detail::heuristic_argument(),
+                      arg::choice("list", {"tests"}, "", "The test files to run instead")},
         .read_only = true,
         .destructive = false,
         .handler =
@@ -312,6 +385,7 @@ ToolSpec impact_tool(const ToolContext& ctx) {
                         p.offset = args.cursor();
                     }
                     p.allow_heuristic = args.flag("allow_heuristic");
+                    p.tests = args.text("list") == "tests";
                     return impact(env, p);
                 });
             },

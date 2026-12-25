@@ -30,7 +30,7 @@ std::string_view vendored_directory(std::string_view path) {
     return {};
 }
 
-bool test_path(std::string_view path) {
+bool in_test_directory(std::string_view path) {
     using namespace std::string_view_literals;
     for (auto slash = path.find('/'); slash != std::string_view::npos; slash = path.find('/')) {
         const auto directory = path.substr(0, slash);
@@ -41,7 +41,16 @@ bool test_path(std::string_view path) {
         }
         path.remove_prefix(slash + 1);
     }
-    // What is left is the file's name, and each of the marks ends in a dot.
+    return false;
+}
+
+bool test_path(std::string_view path) {
+    using namespace std::string_view_literals;
+    if (in_test_directory(path)) {
+        return true;
+    }
+    path = path.substr(path.rfind('/') + 1); // npos + 1 is 0
+    // Each of the marks ends in a dot.
     for (auto dot = path.find('.'); dot != std::string_view::npos; dot = path.find('.', dot + 1)) {
         const auto before = path.substr(0, dot);
         for (const auto mark : {".test"sv, ".spec"sv, "_test"sv, "_spec"sv, "Test"sv, "Tests"sv}) {

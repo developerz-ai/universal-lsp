@@ -95,7 +95,7 @@ TEST(RulesFromPlugin, AnEmptyPluginGivesTheDefaults) {
 // The bridge maps by index; these pin that both sides spell each value alike.
 TEST(RulesFromPlugin, PluginSpellingsMatchTheExtractionVocabulary) {
     for (std::size_t i = 0; i < ulsp::plugin::modifier_names.size(); ++i) {
-        EXPECT_EQ(extract::modifier_name(static_cast<std::uint16_t>(1U << i)),
+        EXPECT_EQ(extract::modifier_name(extract::Modifiers{1} << i),
                   ulsp::plugin::modifier_names[i]);
     }
     for (std::size_t i = 0; i < ulsp::plugin::visibility_names.size(); ++i) {
@@ -113,6 +113,7 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     member_access = { "arrow", "colon" },
     constructions = { "type_call", "literal", "any_case_literal", "new_method" },
     constructors = { "initialize" },
+    instance_separator = "#",
     declarations = "type_name",
     implicit_self = true,
     directory_package = true,
@@ -123,6 +124,7 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_TRUE(r.arrow && r.colon);
     EXPECT_TRUE(r.type_call && r.literal && r.any_case_literal && r.new_method);
     EXPECT_EQ(r.constructors, std::vector<std::string>{"initialize"});
+    EXPECT_EQ(r.instance_separator, "#");
     EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
     EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only);
 
@@ -139,6 +141,34 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_TRUE(g.new_method);
     EXPECT_EQ(g.declarations, extract::DeclarationOrder::name_type);
     EXPECT_FALSE(g.implicit_self || g.directory_package);
+}
+
+TEST(RulesFromPlugin, MapsTheReopenedTable) {
+    const Plugin p = plugin_from({{"plugin.lua", R"lua(return {
+  name = "x", version = "0.1.0", engine = ">=1.0",
+  languages = { { id = "x", extensions = { ".x" } } },
+  grammar = { official = "json" },
+  extraction = { keywords = { { token = "part", modifiers = { "partial" } } } },
+  reopened = {
+    kinds = { "module", "enum" },
+    apart_by = { "base" },
+    package_files = { "Pack", "*.pack" },
+    nested_packages = false,
+  },
+})lua"}});
+    const auto rules = extract::rules_from_plugin(p);
+    ASSERT_EQ(rules.keywords.size(), 1U);
+    EXPECT_EQ(rules.keywords.front().modifiers, extract::modifier::partial);
+    EXPECT_EQ(rules.reopened.kinds,
+              (std::vector{extract::DefKind::module, extract::DefKind::enum_}));
+    EXPECT_FALSE(rules.reopened.apart_by_method);
+    EXPECT_TRUE(rules.reopened.apart_by_base);
+    EXPECT_EQ(rules.reopened.package_files, (std::vector<std::string>{"Pack", "*.pack"}));
+    EXPECT_FALSE(rules.reopened.nested_packages);
+
+    const extract::ExtractionRules none;
+    EXPECT_TRUE(none.reopened.kinds.empty());
+    EXPECT_TRUE(none.reopened.nested_packages);
 }
 
 void change(bool& field) {
@@ -161,6 +191,10 @@ void change(std::vector<extract::KeywordRule>& field) {
     field.push_back({.token = "x", .visibility = {}, .modifiers = 0});
 }
 
+void change(std::vector<plugin::SingularEnding>& field) {
+    field.push_back({.many = "xs", .one = "x"});
+}
+
 template <class Enum>
     requires std::is_enum_v<Enum>
 void change(Enum& field) {
@@ -176,15 +210,16 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         // The bindings name every field: a new one stops this compiling. The queries are
         // hashed as texts, beside the rules.
         auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, keywords,
-               wrappers, provider_files, names, receivers, limit] = rules;
+               wrappers, provider_files, names, receivers, singular, reopened, limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
         static_cast<void>(provider_files); // the resolver's
-        auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, order, self,
-               package, members, unseen, agreeing, family, elsewhere] = receivers;
-        static_cast<void>(std::tie(constructors, family, elsewhere)); // no extraction reads them
+        auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
+               order, self, package, members, unseen, agreeing, family, elsewhere] = receivers;
+        // No extraction reads them.
+        static_cast<void>(std::tie(constructors, separator, reopened, family, elsewhere));
         const auto all = std::tie(qualifier, module_qualifier, setter, keywords, wrappers, names,
                                   limit, arrow, colon, type_call, literal, any_case, new_method,
-                                  order, self, package, members, unseen, agreeing);
+                                  order, self, package, members, unseen, agreeing, singular);
         static_assert(std::tuple_size_v<decltype(all)> == sizeof...(I));
         change(std::get<N>(all));
         out.insert(extract::rules_fingerprint(rules, {}));
@@ -195,7 +230,7 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
 
 // A rule left out of the key serves the facts another rule extracted.
 TEST(RulesFromPlugin, EveryRuleIsPartOfTheFingerprint) {
-    constexpr std::size_t rules = 19;
+    constexpr std::size_t rules = 20;
     auto all = fingerprints(std::make_index_sequence<rules>{});
     all.insert(extract::rules_fingerprint({}, {}));
     EXPECT_EQ(all.size(), rules + 1) << "two different rule sets have one fingerprint";

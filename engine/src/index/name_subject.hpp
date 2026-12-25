@@ -82,11 +82,11 @@ private:
     /// Whether `row` is a definition of the symbol asked about last, and like the one that
     /// was: what is a part for that one is for it.
     bool as_last(analysis::index::Row row);
-    /// Whether the text lets both be parts of one symbol, where the language has a word for
-    /// it or a declaration without a body.
+    /// Whether both may be parts of one symbol, where the language has a word that each says
+    /// or a declaration without a body.
     bool written_so(analysis::index::Row a, analysis::index::Row b, const Traits& of_a);
-    /// Whether definition `row` has that word, or no body. True when it cannot be read.
-    bool says_part(analysis::index::Row row);
+    /// Whether definition `row` has no body. True when it cannot be read.
+    bool bodiless(analysis::index::Row row);
     /// Whether one scope of their file has both; nothing when it cannot be read.
     std::optional<bool> one_scope(analysis::index::Row a, analysis::index::Row b);
 
@@ -94,8 +94,8 @@ private:
     const NameScan& scan_;
     std::unique_ptr<File> file_;
     std::pair<std::uint32_t, std::shared_ptr<const analysis::extract::FileFacts>> facts_{};
-    /// says_part of every definition of a file; empty for one that cannot be read.
-    std::map<std::uint32_t, std::vector<bool>> said_;
+    /// bodiless of every definition of a file; empty for one that cannot be read.
+    std::map<std::uint32_t, std::vector<bool>> bodiless_;
     analysis::FlatMap<analysis::index::Row, std::unique_ptr<const Traits>> traits_;
     analysis::index::Row last_ = analysis::index::SymbolTable::kNoRow;
     Family family_; // of `last_`

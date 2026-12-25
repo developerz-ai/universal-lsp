@@ -27,6 +27,11 @@ auto named_input(F&& read) {
     }
 }
 
+/// Sets data.`field` to the method answered for, as its language writes it, where `spec` says
+/// the other kind and there is none (indexer::other_side).
+void set_read_as(Session& s, const indexer::IndexSnapshot& snap, std::string_view spec,
+                 const std::vector<indexer::Row>& rows, std::string_view field);
+
 /// The one symbol operand `at` names, and what was passed over for it (indexer::meant_symbol).
 /// None is exit 1. Several are exit 2, each listed and this command line for each in `next`:
 /// an answer about one of them would be about a symbol nobody chose.

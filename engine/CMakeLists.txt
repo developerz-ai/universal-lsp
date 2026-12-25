@@ -327,6 +327,7 @@ add_library(ulsp_index
     src/index/asked_name.cpp
     src/index/candidate_sets.cpp
     src/index/changed_seeds.cpp
+    src/index/container_uses.cpp
     src/index/def_shape.cpp
     src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
@@ -349,6 +350,7 @@ add_library(ulsp_index
     src/index/held_files.cpp
     src/index/live_index.cpp
     src/index/meant_symbol.cpp
+    src/index/method_side.cpp
     src/index/name_answers.cpp
     src/index/name_bodies.cpp
     src/index/name_exports.cpp
@@ -380,6 +382,7 @@ add_library(ulsp_index
     src/index/query_graph.cpp
     src/index/repo_map.cpp
     src/index/program_starts.cpp
+    src/index/reopened.cpp
     src/index/same_name.cpp
     src/index/scan_misses.cpp
     src/index/scan_progress.cpp

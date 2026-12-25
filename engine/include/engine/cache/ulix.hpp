@@ -29,6 +29,8 @@
 
 namespace ulsp::cache {
 
+/// 35: modifier::partial, which moves every bit behind it by one: 17 bits, in a column that
+///     holds 32. A number is stored in as many bytes as it needs, so the width costs none.
 /// 34: FACTS entries have the calls of a Rust macro that are given items (FileFacts::given),
 ///     modifier::given, and one more bit of imports.conditional; FILES has the change time of
 ///     each file (workspace::FileStat::change_ns).
@@ -80,7 +82,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 34;
+inline constexpr std::uint32_t ulix_format = 35;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

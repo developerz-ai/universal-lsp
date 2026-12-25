@@ -63,10 +63,14 @@ NodeView view(const IndexSnapshot& snap, std::uint32_t node) {
     return v;
 }
 
-Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic,
-                    std::span<const std::uint32_t> group) {
+Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic) {
+    return relations(snap, std::span(&node, 1), allow_heuristic);
+}
+
+Relations relations(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                    bool allow_heuristic, std::span<const std::uint32_t> group) {
     Relations out;
-    out.subject = node;
+    out.subject = nodes.front();
     const auto collect = [&](const std::vector<QueryEdge>& edges, std::vector<Related>& into,
                              std::size_t& left_out) {
         for (const QueryEdge& e : edges) {
@@ -86,10 +90,10 @@ Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_he
                    std::make_tuple(static_cast<int>(b.edge.kind), vb.path, vb.line, vb.name);
         });
     };
-    auto uses = uses_of(snap, node);
+    auto uses = uses_of(snap, nodes);
     settle_together(snap, group, uses);
     collect(uses, out.incoming, out.uncertain_incoming);
-    collect(snap.graph().entity_out(node), out.outgoing, out.uncertain_outgoing);
+    collect(used_by(snap, nodes), out.outgoing, out.uncertain_outgoing);
     return out;
 }
 

@@ -32,6 +32,7 @@ constexpr std::array kModifiers{
     std::pair{modifier::virtual_, std::string_view{"virtual"}},
     std::pair{modifier::final_, std::string_view{"final"}},
     std::pair{modifier::readonly_, std::string_view{"readonly"}},
+    std::pair{modifier::partial, std::string_view{"partial"}},
     std::pair{modifier::conditional, std::string_view{"cfg"}},
     std::pair{modifier::relocated, std::string_view{"path"}},
     std::pair{modifier::receiver, std::string_view{"receiver"}},
@@ -40,6 +41,16 @@ constexpr std::array kModifiers{
     std::pair{modifier::typedef_, std::string_view{"typedef"}},
     std::pair{modifier::given, std::string_view{"given"}},
 };
+/// Each bit once and none left out: two branches that both add "the next one" meet here.
+static_assert(kModifiers.size() == modifier::last + 1U);
+static_assert([] {
+    for (std::size_t bit = 0; bit < kModifiers.size(); ++bit) {
+        if (kModifiers[bit].first != Modifiers{1} << bit) {
+            return false;
+        }
+    }
+    return true;
+}());
 
 } // namespace
 
@@ -120,7 +131,7 @@ std::string_view to_string(TestKind kind) noexcept {
     return "";
 }
 
-std::string_view modifier_name(std::uint16_t bit) noexcept {
+std::string_view modifier_name(Modifiers bit) noexcept {
     for (const auto& [b, name] : kModifiers) {
         if (b == bit) {
             return name;

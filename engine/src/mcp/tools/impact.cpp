@@ -12,6 +12,7 @@
 #include "engine/index/test_evidence.hpp"
 #include "engine/index/whole_sets.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/render/choices.hpp"
 #include "engine/render/tests.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/impact_tests.hpp"
@@ -74,11 +75,14 @@ void parse_range(const ToolArgs& args, std::string_view spec, indexer::LineRange
 /// `unexplained <name>: …` per changed symbol no certain edge leads to, after what may lead to
 /// it, unless the dependents have that; and that the others were not looked at. How many of the
 /// first the code still names.
-std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::size_t cap,
-                            std::string& body) {
+std::size_t add_unexplained(const ToolEnv& env, std::span<const std::vector<std::uint32_t>> changed,
+                            const indexer::Impact& im, std::size_t cap, std::string& body) {
     constexpr std::size_t symbols = 50; // a change larger than that is read by its tests
     constexpr std::size_t wanted = 20;
-    const auto seeds = std::span(im.seeds).first(std::min(im.seeds.size(), symbols));
+    std::vector<std::uint32_t> seeds; // a symbol of many places with all of them
+    for (const auto& symbol : changed.first(std::min(changed.size(), symbols))) {
+        seeds.insert(seeds.end(), symbol.begin(), symbol.end());
+    }
     std::size_t named = 0;
     std::string out;
     auto zeroes = indexer::unproven_zeroes(*env.snap, indexer::unproven_together(*env.snap, seeds),
@@ -246,19 +250,18 @@ private:
     std::map<std::pair<bool, std::uint32_t>, std::size_t> count_;
 };
 
-/// What stands before the dependents: the changed symbols, and the risk.
-std::string change(const ToolEnv& env, const indexer::Impact& im,
-                   const indexer::TestEvidence& tests, const std::string& several,
-                   std::size_t cap) {
-    return "changed (" + std::to_string(im.seeds.size()) + "):\n" +
-           some_of(im.seeds, cap / 6, "",
-                   [&](std::uint32_t seed) {
-                       std::string line = detail::node_line(*env.snap, seed);
-                       if (std::string over = render::overrides(*env.snap, seed); !over.empty()) {
-                           over.pop_back(); // the line ends once
-                           line += "\n" + over;
-                       }
-                       return line;
+/// What stands before the dependents: the `changed` symbols, and the risk.
+std::string change(const ToolEnv& env, std::span<const std::vector<std::uint32_t>> changed,
+                   const indexer::Impact& im, const indexer::TestEvidence& tests,
+                   const std::string& several, std::size_t cap) {
+    return "changed (" + std::to_string(changed.size()) + "):\n" +
+           some_of(changed, cap / 6, "",
+                   [&](const std::vector<std::uint32_t>& symbol) {
+                       std::string lines = render::changed_lines(
+                           *env.snap, std::span(&symbol, 1), "",
+                           [&](std::uint32_t node) { return detail::node_line(*env.snap, node); });
+                       lines.pop_back(); // the last one ends once
+                       return lines;
                    }) +
            several + "\nrisk: " + indexer::risk(*env.snap, im, tests).describe() + "\n";
 }
@@ -268,14 +271,15 @@ constexpr std::string_view all_tests = R"( (the same call with "list":"tests" ha
 
 /// What stands after them: the tests, `unproven` of the changed symbols that code no edge
 /// explains still names, and the files.
-std::string reached(const ToolEnv& env, const indexer::Impact& im,
-                    const indexer::TestEvidence& tests, const std::vector<std::string>& unknown,
-                    std::size_t cap, std::size_t& unproven) {
+std::string reached(const ToolEnv& env, std::span<const std::vector<std::uint32_t>> changed,
+                    const indexer::Impact& im, const indexer::TestEvidence& tests,
+                    const std::vector<std::string>& unknown, std::size_t cap,
+                    std::size_t& unproven) {
     const auto as_it_is = [](const std::string& text) { return text; };
     std::string out = "\ntests (" + tests.describe() + "):\n" +
                       some_of(tests.proven, cap / 6, std::string(all_tests), as_it_is) +
                       render::test_lines(*env.snap, tests, "- ", possible_shown);
-    unproven = add_unexplained(env, im, cap / 8, out);
+    unproven = add_unexplained(env, changed, im, cap / 8, out);
     out += file_lines(*env.snap, im, cap / 12);
     if (!unknown.empty()) {
         out += "not indexed (" + std::to_string(unknown.size()) + "):\n" +
@@ -292,7 +296,10 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::string several;
     std::vector<std::string> meant; // the handles, the nearest for one that names nothing
     for (const auto& h : p.handles) {
-        const auto symbols = detail::named(snap, h);
+        auto symbols = detail::named(snap, h);
+        for (auto& symbol : symbols) {
+            symbol = indexer::whole_symbol(snap, std::move(symbol));
+        }
         meant.push_back(h);
         if (symbols.empty()) {
             unknown.push_back(h);
@@ -302,6 +309,9 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
                            detail::nearest_lines(snap, nearest);
                 meant.back() = indexer::symbol_handle(snap, nearest.front());
             }
+        }
+        for (const auto& rows : symbols) {
+            several += render::other_side(snap, h, rows);
         }
         std::set<std::uint32_t> declared; // a C++ declaration and its definition are one
         for (const auto& rows : symbols) {
@@ -356,6 +366,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     const auto im = indexer::impact(snap, std::move(seeds), p.depth, p.allow_heuristic,
                                     [&] { return env.deadline.passed(); });
+    const auto changed = indexer::by_symbol(snap, im.seeds);
     if (im.cut) {
         f.status = "partial";
         f.retry_after_s = 1;
@@ -365,8 +376,8 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::size_t unproven = 0;
     std::string after;
     if (!p.offset) {
-        f.body = change(env, im, tests, several, f.cap);
-        after = reached(env, im, tests, unknown, f.cap, unproven);
+        f.body = change(env, changed, im, tests, several, f.cap);
+        after = reached(env, changed, im, tests, unknown, f.cap, unproven);
     }
     auto pg = detail::page(items.size(), p.offset.value_or(0), p.limit);
     pg.after = after.size(); // the list ends where the rest still has its room
@@ -395,7 +406,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     f.body += after;
     f.summary =
-        std::to_string(im.seeds.size()) + " changed → " + std::to_string(items.size()) +
+        std::to_string(changed.size()) + " changed → " + std::to_string(items.size()) +
         " dependents in " + std::to_string(im.files.size()) + " files; tests: " + tests.describe() +
         (listed == items.size() ? ""
          : pg.begin == 0        ? " (" + std::to_string(listed) + " listed)"

@@ -27,7 +27,9 @@ static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     constexpr std::uint32_t read =
         m::static_ | m::final_ | m::handed | m::inert | m::virtual_ | m::abstract_ | m::override_;
     constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported | m::given;
-    constexpr std::uint32_t out_of_line = 1U << 16U; // past every modifier
+    // Past every modifier, and in the 32 bits returned.
+    static_assert(m::last + 1U < 32U);
+    constexpr std::uint32_t out_of_line = 1U << (m::last + 1U);
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
     if (r.language != "rust") {
         return modifiers & read;
@@ -181,12 +183,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     if (r.language == "ruby") {
         ws.autoload.set_rules(ws.languages.find(r.language)->spec().autoload);
     }
-    r.script = r.unseen_names == extract::UnseenNames::es_module &&
-               facts->surface().imports.size() == 0 &&
-               facts->surface().namespace_aliases->size() == 0 &&
-               std::ranges::none_of(facts->surface().defs.modifiers, [](std::uint16_t m) {
-                   return (m & extract::modifier::exported) != 0;
-               });
+    r.script = r.unseen_names == extract::UnseenNames::es_module && facts->surface().is_script();
     r.header = paths::c_header(path);
     r.source = std::move(facts);
     r.package = ws.strings.intern(r.surface().package);

@@ -280,6 +280,12 @@ Wherever a tool takes a `handle` it also takes a name, best fit first
 | `store.New`, `app.Repo`, `crate::store::New` | the one in that module, or in a file of that package or directory       |
 | `app/repo.py:Repo`, `repo.py:Repo`           | any of these, in the file or files whose path ends so                   |
 
+In Ruby the separator before the last name says whose method is meant, as its documentation does:
+`Publish.call` and `Publish::call` the class's own, `Publish#call` an instance's. Where a class has
+only the other one, that one is answered for, and the answer says so first: `"Publish#latest" names
+no method of an instance; this is the class's own, Publish.latest`. A write asks instead. Every other
+language's names are found whichever separator is typed ([`receivers.instance_separator`](../plugins/authoring.md#receivers)).
+
 Several symbols that fit alike, and a tool whose question is about one:
 
 - **One is the program's, the others are not** (`indexer::meant_symbol`): `symbol`, `relations`
@@ -293,7 +299,8 @@ Several symbols that fit alike, and a tool whose question is about one:
   is about one: ask again with its handle`, a line for each with its handle and how often it is
   used, the program's first, and the same call for the first three as `next:`. The answer about the
   best ranked one would read as the answer about the one that was meant.
-- `edit_symbol` and `rename` write: they always ask, for a test's helper too.
+- `edit_symbol` and `rename` write: they always ask, for a test's helper too, and `edit_symbol`
+  for the place in a container that several files open.
 - `impact` is about a set of changes: it starts from every one and says `every one is taken as
   changed`. One too many is seen in the answer, a missed one is not.
 - A handle that a later symbol came to share is refused: whoever gave it had chosen.
@@ -303,6 +310,26 @@ in one file, a C or C++ declaration and its definition, a type and its construct
 shows them all, and `path` looks for a route from any of them to any of the others;
 `relations` answers for the first and ends with
 `"find" also names 1 other symbol, not answered for here:`; the write tools ask which.
+
+**A container that several files open** is one symbol too: a Ruby class or module, a C++, C#, PHP
+or Scala namespace, a protobuf package, a C# `partial` type, Kotlin's `expect` and `actual`, an
+Objective-C class and its categories, what TypeScript merges. The answer opens with `class
+Shop::Till, opened in 3 places:` and the places with their handles, the first 20 and how many more
+there are, and is about them all: `relations` lists a user once, whichever place its edge leads to,
+and to `impact` it is one changed symbol that starts from each.
+A handle, or `path:Shop::Till`, is of one place: `symbol` shows the source of that one, a write
+changes that one, and who uses the class is told of all of it. Two definitions are one container
+(`engine/src/index/reopened.hpp`) when all of this holds, and else the asker is asked:
+
+- They have one full name and one kind, and the plugin of the language says that such a kind may
+  be opened again, or each part says that it is one ([`reopened`](../plugins/authoring.md#reopened)).
+- Files share that name. A TypeScript `interface Props` of two modules is two; of two scripts, or
+  in `declare global`, one. Kotlin's have one `package`.
+- One package has both: the nearest `Gemfile`, `package.json`, `*.csproj` ... above each is the
+  same file. Two apps of a monorepo that each have a `Shop::Till` are two symbols, and so are the
+  code of this repository and what it vendors.
+- In Ruby, no two of them define a method of one name or name two bases: those are two scripts'
+  classes. A test's fake that replaces what the class defines is passed over like any helper.
 
 ### Who a caller is
 

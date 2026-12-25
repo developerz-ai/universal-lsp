@@ -67,7 +67,7 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
             k.visibility = index_of(visibility_names, *v);
         }
         for (const std::string& m : strings_at(*keywords[i], "modifiers")) {
-            k.modifiers |= static_cast<std::uint16_t>(1U << index_of(modifier_names, m));
+            k.modifiers |= Modifiers{1} << index_of(modifier_names, m);
         }
         if (!k.visibility.has_value() && k.modifiers == 0) {
             fail_at(source, item_key("extraction.keywords", i),
@@ -171,6 +171,9 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
                 "add \"literal\": any_case_literal only widens which names a literal accepts");
     }
     out.constructors = strings_at(*table, "constructors");
+    if (const std::string* separator = string_at(*table, "instance_separator")) {
+        out.instance_separator = *separator;
+    }
     if (const std::string* d = string_at(*table, "declarations")) {
         out.declarations = index_of(declaration_order_names, *d);
     }
@@ -190,6 +193,32 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
         out.family = *f;
     }
     out.elsewhere = elsewhere(*table, source);
+    return out;
+}
+
+ReopenedTable reopened(const Table& root, std::string_view source) {
+    ReopenedTable out;
+    const Table* table = table_at(root, "reopened");
+    if (table == nullptr) {
+        return out;
+    }
+    for (const std::string& kind : strings_at(*table, "kinds")) {
+        out.kinds.push_back(enum_of<DefinitionKind>(definition_kind_names, kind));
+    }
+    out.apart_by = mask_of(apart_by_names, strings_at(*table, "apart_by"));
+    out.package_files = strings_at(*table, "package_files");
+    for (std::size_t i = 0; i < out.package_files.size(); ++i) {
+        const std::string& name = out.package_files[i];
+        if (name.empty() || name == "*" || name.find('/') != std::string::npos ||
+            name.find('*', 1) != std::string::npos) {
+            fail_at(source, item_key("reopened.package_files", i),
+                    "is \"" + name + "\", not the name of a file",
+                    R"(write a name, "Gemfile", or how one ends, "*.gemspec")");
+        }
+    }
+    if (const Tree* b = table->find("nested_packages")) {
+        out.nested_packages = std::get<bool>(b->value);
+    }
     return out;
 }
 
@@ -486,6 +515,7 @@ Rules compile_rules(const Table& root, std::string_view source) {
     rules.autoload = autoload(root);
     rules.associations = associations(root, source);
     rules.receivers = receivers(root, source);
+    rules.reopened = reopened(root, source);
     if (const Table* t = table_at(root, "entrypoints")) {
         rules.entrypoints = entrypoints(*t);
     }

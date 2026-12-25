@@ -150,6 +150,27 @@ A base that is not indexed and may declare the method stops a rename that would 
 390 methods of four Python packages, 11 were stopped by one and 6 of these wrongly, 4 for
 `Exception` (2026-12-25; Python alone, and 11 cases are few). `allow_heuristic` goes past it.
 
+## What several files open
+
+A container that several files open is one symbol to a question by its name
+([what is one](../engine/mcp.md#naming-a-symbol)). Left refused, though a reader may see one:
+
+- **A type or a namespace of two packages**, also where one depends on the other: a Rails engine
+  that opens the app's module, a C# namespace of two projects. Only the files that mark a package
+  are read, not what it depends on.
+- **A TypeScript module's augmentation** (`declare module "express" { interface Request {} }`):
+  no fact says which module the block is of.
+- **A Perl `package`**: every script's is `main`. **A CSS class**: a page has all its sheets, but
+  a CSS module's class is its file's alone.
+- **Kotlin's `expect class` with an `actual typealias`**: two kinds.
+
+Answered as one, and may be two: Ruby classes of one name in two scripts of one package that share
+no method and name no two bases; a C++ project whose build files are not indexed. The answer lists
+every place, so that is seen.
+
+A use of such a container is often a guess, for the resolver takes its places for candidates
+of one another.
+
 ## What has no edge
 
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and

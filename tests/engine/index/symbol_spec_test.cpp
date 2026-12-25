@@ -141,6 +141,45 @@ TEST_F(SymbolSpec, OneNameHoweverItsSeparatorsAreWritten) {
 }
 
 // A route and a heading are names as a whole, whatever separators they hold.
+// A service object has both, one of which makes the other's object.
+TEST_F(SymbolSpec, RubysNotationSaysWhoseMethodItIs) {
+    spit(repo() / "app/publish.rb", "class Publish\n"
+                                    "  def self.call = new.call\n"
+                                    "  def call = 1\n"
+                                    "  def self.latest = 2\n"
+                                    "  def title = 3\n"
+                                    "end\n");
+    spit(repo() / "app/tidy.rb", "module Tidy\n  module_function\n\n  def call = 1\nend\n");
+    spit(repo() / "app/store.ts", "export class Store {\n  open() {}\n  static make() {}\n}\n");
+    reopen();
+    for (const auto* spec :
+         {"Publish.call", "Publish::call", "::Publish.call", "app/publish.rb:Publish.call"}) {
+        EXPECT_EQ(named(spec), Places{"app/publish.rb:2"}) << spec;
+    }
+    EXPECT_EQ(named("Publish#call"), Places{"app/publish.rb:3"});
+    EXPECT_EQ(named("call").size(), 3U) << "a name alone says nothing of it";
+    const auto other = [&](const std::string& spec) {
+        return indexer::other_side(*snap_, spec, indexer::resolve_symbol(*snap_, spec).at(0));
+    };
+    const auto notation = [&](const std::string& spec) {
+        return indexer::method_notation(*snap_, indexer::resolve_symbol(*snap_, spec).at(0));
+    };
+    // The one there is, and that it is the other.
+    EXPECT_EQ(named("Publish#latest"), Places{"app/publish.rb:4"});
+    EXPECT_TRUE(other("Publish#latest"));
+    EXPECT_EQ(notation("Publish#latest"), "Publish.latest");
+    EXPECT_EQ(named("Publish.title"), Places{"app/publish.rb:5"});
+    EXPECT_TRUE(other("Publish.title"));
+    EXPECT_EQ(notation("Publish.title"), "Publish#title");
+    for (const auto* spec : {"Publish.call", "Publish#call", "Publish#title", "Tidy.call",
+                             "app/publish.rb:title", "Shop::Cart", "Store.open", "Store#open",
+                             "Store.make", "Store#make", "Repo.find", "Order#ship"}) {
+        EXPECT_FALSE(other(spec)) << spec;
+    }
+    EXPECT_EQ(named("Store.open"), Places{"app/store.ts:2"});
+    EXPECT_EQ(named("Store#make"), Places{"app/store.ts:3"});
+}
+
 TEST_F(SymbolSpec, ANameThatHoldsASeparatorIsAskedForAsItIs) {
     spit(repo() / "app.js", "const app = express();\napp.get('/feed.xml/:id', (req) => req);\n");
     spit(repo() / "notes.md", "# Step 1: build.it\n\ntext\n\n# Repo.find\n\ntext\n");

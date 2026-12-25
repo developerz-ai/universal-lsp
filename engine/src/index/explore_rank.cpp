@@ -187,6 +187,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
         std::erase_if(hits,
                       [&](const auto& hit) { return twins.leaves_out(snap.row_file(hit.row)); });
     }
+    out.terms = methods_or_words(snap, std::move(out.terms));
     bool code_named = !out.question && !joined.empty();
     // `Till open`: of all that is called `open` the one in Till is meant.
     std::set<std::string_view> types;

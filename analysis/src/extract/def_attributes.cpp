@@ -45,7 +45,7 @@ void apply_keyword(std::string_view token, const ExtractionRules& rules, HeadAtt
             if (k.visibility != Visibility::unspecified) {
                 out.visibility = k.visibility;
             }
-            out.modifiers = static_cast<std::uint16_t>(out.modifiers | k.modifiers);
+            out.modifiers |= k.modifiers;
         }
     }
 }
@@ -189,7 +189,7 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
         }
     }
     if (ruby_singleton(def)) {
-        out.modifiers = static_cast<std::uint16_t>(out.modifiers | modifier::static_);
+        out.modifiers |= modifier::static_;
     }
     if (out.visibility == Visibility::unspecified) {
         const auto text = parse::node_text(name, source);

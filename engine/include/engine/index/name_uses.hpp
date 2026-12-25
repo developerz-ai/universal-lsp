@@ -225,6 +225,10 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
                                            std::span<const SitePlace> places,
                                            const std::string& new_name, const NameScan& scan);
 
+/// From here on a symbol is the dense nodes of its definitions: one, or each place of a
+/// container that several files open (places_of, queries.hpp).
+using SymbolNodes = std::span<const std::uint32_t>;
+
 /// The certain edges into a symbol, but its own (recursion).
 struct ProvenUses {
     std::size_t calls = 0;
@@ -234,6 +238,7 @@ struct ProvenUses {
     bool none() const noexcept { return calls + others == 0; }
 };
 
+ProvenUses proven_uses(const IndexSnapshot& snap, SymbolNodes symbol);
 ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node);
 
 /// Whether `e` guesses that something uses a symbol and does not call it: `on(x.fetch)`. A test
@@ -242,12 +247,14 @@ bool guesses_other_use(const QueryEdge& e) noexcept;
 
 /// What may use a symbol that no certain call reaches: its uncertain edges, by place. The
 /// calls alone where something else is certain. Empty where a certain call reaches it.
+std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, SymbolNodes symbol);
 std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, std::uint32_t node);
 
 /// The unexplained uses of each symbol of `nodes` that a zero would be claimed
-/// of: no certain call reaches it (`calls_only`), or no certain dependency.
+/// of: no certain call reaches it (`calls_only`), or no certain dependency. A container of which
+/// several places are among them is one symbol, and used where any of these is.
 struct Unproven {
-    std::uint32_t node = 0;
+    std::uint32_t node = 0; // the first of its symbol
     NameUses uses;
     /// guessed_uses(): a zero beside them is shown with them, never with their number
     /// alone (ADR 0010).
@@ -258,19 +265,26 @@ std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
                                       std::span<const std::uint32_t> nodes, bool calls_only,
                                       const NameScan& scan);
 
-/// Leaves out of `node`'s `uses` each place of a guess that the answer lists or counts, so that
+/// Leaves out of a symbol's `uses` each place of a guess that the answer lists or counts, so that
 /// none is told twice, and says so (NameUses::guessed, through_guessed). Of a guess it does not
 /// tell the place stays. And the definition of what it overrides, where that is told with who
 /// uses it. For an answer alone: who writes on the strength of it asks
 /// unexplained_uses.
+void drop_guessed(const IndexSnapshot& snap, SymbolNodes symbol, NameUses& uses);
 void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses);
 
-/// Leaves out of `node`'s NameUses::aliases what is no other name: `import createStore from
+/// Leaves out of a symbol's NameUses::aliases what is no other name: `import createStore from
 /// './store'` gives what is exported as `default` the name it has, and where an edge comes from
 /// that file the import is what it goes by. One beside it, by another name, stays.
+void drop_explained(const IndexSnapshot& snap, SymbolNodes symbol, std::vector<NameUse>& aliases);
 void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases);
 
-/// How many of `nodes` are symbols, and so have a name to look for: a file has none.
+/// `nodes`, those of one symbol together, in the order of the first of each: the places of a
+/// container that several files open are one symbol. A file is by itself.
+std::vector<std::vector<std::uint32_t>> by_symbol(const IndexSnapshot& snap,
+                                                  std::span<const std::uint32_t> nodes);
+
+/// How many symbols `nodes` are (by_symbol); a file is none, and has no name to look for.
 std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
 
 /// NameScan::most_parsed of an answer that is about more than who uses a name. A word used
@@ -286,6 +300,11 @@ inline constexpr std::size_t named_parses = std::size_t{1} << 20;
 /// these at most `proven_parses` are parsed. In the order of `nodes`.
 std::vector<Unproven> open_uses(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                                 bool calls_only, const NameScan& scan, std::size_t proven_parses);
+
+/// The same of one container and all its places: a single entry, or none.
+std::vector<Unproven> open_uses_of_one(const IndexSnapshot& snap, SymbolNodes symbol,
+                                       bool calls_only, const NameScan& scan,
+                                       std::size_t proven_parses);
 
 } // namespace ulsp::indexer
 

@@ -31,6 +31,7 @@ static_assert(plugin::construction_names[0] == "type_call" &&
               plugin::construction_names[1] == "literal" &&
               plugin::construction_names[2] == "any_case_literal" &&
               plugin::construction_names[3] == "new_method");
+static_assert(plugin::apart_by_names[0] == "method" && plugin::apart_by_names[1] == "base");
 
 Visibility visibility(std::uint8_t index) {
     return static_cast<Visibility>(index + 1);
@@ -74,6 +75,7 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                    .any_case_literal = has(rt.constructions, 2),
                    .new_method = has(rt.constructions, 3),
                    .constructors = rt.constructors,
+                   .instance_separator = rt.instance_separator,
                    .declarations = rt.declarations
                                        ? static_cast<DeclarationOrder>(*rt.declarations + 1)
                                        : DeclarationOrder::none,
@@ -85,6 +87,12 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                    .family = rt.family,
                    .elsewhere = rt.elsewhere};
     r.singular = plugin.rules.associations.singular;
+    const auto& opened = plugin.rules.reopened;
+    r.reopened.kinds = opened.kinds;
+    r.reopened.apart_by_method = has(opened.apart_by, 0);
+    r.reopened.apart_by_base = has(opened.apart_by, 1);
+    r.reopened.package_files = opened.package_files;
+    r.reopened.nested_packages = opened.nested_packages;
     return r;
 }
 
@@ -135,19 +143,21 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     // The bindings name every field: one added to the rules stops this compiling until
     // it is said where it goes.
     const auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter_suffix,
-                 keywords, wrappers, provider_files, name_visibility, receivers, singular,
+                 keywords, wrappers, provider_files, name_visibility, receivers, singular, reopened,
                  match_limit] = rules;
     static_cast<void>(provider_files); // no fact of a file depends on them
     static_cast<void>(tags);           // the queries are hashed as texts (parse::extractor_version)
     static_cast<void>(facts);
     static_cast<void>(locals);
     static_cast<void>(injections);
+    static_cast<void>(reopened); // no fact of a file depends on it
     const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, constructors,
-                 declarations, implicit_self, directory_package, members_only, unseen_names,
-                 agreeing_writes, family, elsewhere] = receivers;
+                 instance_separator, declarations, implicit_self, directory_package, members_only,
+                 unseen_names, agreeing_writes, family, elsewhere] = receivers;
     static_cast<void>(constructors); // no fact of a file depends on them
     static_cast<void>(family);
     static_cast<void>(elsewhere);
+    static_cast<void>(instance_separator);
     Fingerprint out;
     out.add(qualifier);
     out.add(module_qualifier);

@@ -120,7 +120,7 @@ std::string_view to_string(RefContext context) noexcept;
 std::string_view to_string(Visibility visibility) noexcept;
 std::string_view to_string(TestKind kind) noexcept;
 /// Name of one modifier bit (`modifier::async_` -> "async"); empty for a non-bit.
-std::string_view modifier_name(std::uint16_t bit) noexcept;
+std::string_view modifier_name(Modifiers bit) noexcept;
 
 /// The kind spelled `name`; nullopt for a word that is none.
 std::optional<DefKind> def_kind_named(std::string_view name) noexcept;

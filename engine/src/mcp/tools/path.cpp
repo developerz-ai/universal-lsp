@@ -61,11 +61,11 @@ render::Call within_reach(const ToolEnv& env, const indexer::DependencyPath& rou
 render::Frame path(const ToolEnv& env, const PathParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
-    const auto from = detail::rows_of_one(env, p.from, f, "from");
+    const auto from = detail::one_symbol(env, p.from, f, "from").rows;
     if (from.empty()) {
         return f;
     }
-    const auto to = detail::rows_of_one(env, p.to, f, "to");
+    const auto to = detail::one_symbol(env, p.to, f, "to").rows;
     if (to.empty()) {
         return f;
     }

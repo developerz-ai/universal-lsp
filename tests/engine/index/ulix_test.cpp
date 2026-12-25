@@ -76,20 +76,17 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
     using analysis::extract::Range;
     using analysis::extract::StrRef;
     const std::vector<std::uint32_t> ids{0, kNone, 7, 0xfffffffeU};
-    const std::vector<std::uint16_t> mods{0, 0xffff, 3};
     const std::vector<StrRef> refs{{100, 3}, {4, 0}, {0xffffffffU, 0xffffffffU}, {0, 1}};
     const std::vector<Range> ranges{{{50, 40}, 9, 2, 3, 1}, // a span that ends before it begins
                                     {{0, 0xffffffffU}, 0, 0, 0xffffffffU, 0xffffffffU},
                                     {{10, 20}, 1, 0, 1, 10}};
     cache::ByteWriter w;
     cache::columns::put_column(w, ids);
-    cache::columns::put_column(w, mods);
     cache::columns::put_column(w, refs);
     cache::columns::put_column(w, ranges);
     const std::string bytes = w.take();
     cache::ByteReader r(bytes, "C");
     EXPECT_EQ(cache::columns::get_column<std::uint32_t>(r), ids);
-    EXPECT_EQ(cache::columns::get_column<std::uint16_t>(r), mods);
     const auto refs_back = cache::columns::get_column<StrRef>(r);
     ASSERT_EQ(refs_back.size(), refs.size());
     for (std::size_t i = 0; i < refs.size(); ++i) {
@@ -110,10 +107,10 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
 
     cache::ByteWriter bad;
     bad.varint(1);
-    bad.varint(0x10001); // a u16 column value of 0x10000
+    bad.varint(0x100000000ULL); // no 32 bits hold it
     const std::string b = bad.take();
     cache::ByteReader too_wide(b, "C");
-    EXPECT_THROW(static_cast<void>(cache::columns::get_column<std::uint16_t>(too_wide)),
+    EXPECT_THROW(static_cast<void>(cache::columns::get_column<std::uint32_t>(too_wide)),
                  cache::CacheRejected);
     cache::ByteWriter negative;
     negative.varint(1);

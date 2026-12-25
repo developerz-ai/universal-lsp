@@ -35,6 +35,9 @@ return {
 
   receivers = { constructors = { "this" }, implicit_self = true, unseen_names = "candidates" },
 
+  -- A package clause.
+  reopened = { kinds = { "module" }, package_files = { "build.sbt", "build.sc" } },
+
   entrypoints = { functions = { "main" } },
 
   tests = { files = { "*Test.scala", "*Tests.scala", "*Spec.scala", "*Suite.scala" } },

@@ -47,7 +47,9 @@ FileFacts sample_facts() {
     f.defs.signature = {span, span};
     f.defs.doc = {{1, 9}, {}};
     f.defs.visibility = {Visibility::file, Visibility::unspecified};
-    f.defs.modifiers = {5, 0};
+    // The last bit: one put in front of it changes these bytes, and what every cache says.
+    f.defs.modifiers = {5, modifier::given};
+    static_assert(modifier::given == Modifiers{1} << modifier::last);
     f.defs.parent = {kNone, 0};
     f.defs.ordinal = {2, 0};
     f.defs.type = {label, {}};

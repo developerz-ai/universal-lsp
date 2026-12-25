@@ -307,6 +307,12 @@ const std::vector<Parts>& cases() {
                             "actual fun open(): Int = 1\n"}},
          {},
          {"jvm/Till.kt:2"}},
+        {"KotlinClassOfEachFlavour",
+         "free/Till.kt:Till",
+         {{"free/Till.kt", "package shop\nclass Till {\n}\n"},
+          {"paid/Till.kt", "package shop\nclass Till {\n}\n"}},
+         {},
+         {"paid/Till.kt:2"}},
         {"GoFileOfEachPlatform",
          "till/a_linux.go:Drawer.Shut",
          {{"till/a_linux.go", "package till\n"

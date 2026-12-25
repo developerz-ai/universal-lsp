@@ -7,6 +7,8 @@
 #include "engine/rpc/json.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,12 +23,55 @@ using Symbols = std::vector<std::vector<indexer::Row>>;
 std::string passed_over(const indexer::IndexSnapshot& snap, std::string_view spec,
                         const Symbols& others);
 
-/// What to choose from, a line each: kind, name, place, handle, and how much it is used, which
-/// tells the one that matters from a namesake. At most `limit` of them, and how many are left.
+/// The line of an answer about a method that `spec`, as it is written, does not say
+/// (indexer::other_side): `"Publish#call" names no method of an instance; this is the class's
+/// own, Publish.call`. Empty where it says what `rows` are.
+std::string other_side(const indexer::IndexSnapshot& snap, std::string_view spec,
+                       const std::vector<indexer::Row>& rows);
+
+/// What to choose from, a line each: kind, name, place, handle, how many places more it has, and
+/// how much it is used, which tells the one that matters from a namesake. At most `limit` of them,
+/// and how many are left.
 std::string candidates(const indexer::IndexSnapshot& snap, const Symbols& symbols,
                        std::size_t limit);
 
-/// The first definition of each symbol, as JSON (render::node_json).
+/// `class Shop::Till, opened in 3 places`: what an answer about a container is about, where
+/// several files open it (indexer::places_of).
+std::string opened_in(const indexer::IndexSnapshot& snap, std::span<const indexer::Row> places);
+
+/// How many places of one container an answer lists: `module Shop` may be opened in every file
+/// there is. The rest it counts.
+inline constexpr std::size_t places_listed = 20;
+
+/// opened_in(), then a line for each place, with its handle, after `indent`, and how many are
+/// left. Empty for no places.
+std::string place_lines(const indexer::IndexSnapshot& snap, std::span<const indexer::Row> places,
+                        std::string_view indent = {});
+
+/// The same as JSON: `<name>places` (render::node_json) and `total_<name>places` of `data`.
+void set_places(rpc::MutDoc& doc, rpc::MutVal data, const indexer::IndexSnapshot& snap,
+                std::span<const indexer::Row> places, std::string_view name = {});
+
+/// What a change is about, each of indexer::by_symbol: `lead` and `line` of a definition or a
+/// file, with what it overrides; of a container place_lines().
+std::string changed_lines(const indexer::IndexSnapshot& snap,
+                          std::span<const std::vector<std::uint32_t>> changed,
+                          std::string_view lead,
+                          const std::function<std::string(std::uint32_t)>& line);
+
+/// A symbol to choose, whose snapshot may be gone.
+struct Choice {
+    indexer::NodeView view; // of its first definition
+    std::string handle;
+    std::size_t places = 0; // of a container that several files open
+};
+
+std::vector<Choice> choices(const indexer::IndexSnapshot& snap, const Symbols& symbols);
+
+/// Each as JSON (render::node_json), and `place_count` of one that several files open.
+rpc::MutVal choices_json(rpc::MutDoc& doc, std::span<const Choice> choices);
+
+/// choices_json() of choices().
 rpc::MutVal symbols_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap,
                          const Symbols& symbols);
 

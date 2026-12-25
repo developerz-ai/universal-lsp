@@ -210,6 +210,7 @@
 #include "engine/plugin/elsewhere.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -233,51 +234,58 @@ enum class Visibility : std::uint8_t {
     global
 };
 
+using plugin::Modifiers;
+
 /// Modifier bits on a definition.
 namespace modifier {
-inline constexpr std::uint16_t static_ = 1U << 0U;
-inline constexpr std::uint16_t async_ = 1U << 1U;
-inline constexpr std::uint16_t abstract_ = 1U << 2U;
-inline constexpr std::uint16_t const_ = 1U << 3U;
-inline constexpr std::uint16_t exported = 1U << 4U;
-inline constexpr std::uint16_t override_ = 1U << 5U;
-inline constexpr std::uint16_t virtual_ = 1U << 6U;
-inline constexpr std::uint16_t final_ = 1U << 7U;
-inline constexpr std::uint16_t readonly_ = 1U << 8U;
+inline constexpr Modifiers static_ = Modifiers{1} << 0U;
+inline constexpr Modifiers async_ = Modifiers{1} << 1U;
+inline constexpr Modifiers abstract_ = Modifiers{1} << 2U;
+inline constexpr Modifiers const_ = Modifiers{1} << 3U;
+inline constexpr Modifiers exported = Modifiers{1} << 4U;
+inline constexpr Modifiers override_ = Modifiers{1} << 5U;
+inline constexpr Modifiers virtual_ = Modifiers{1} << 6U;
+inline constexpr Modifiers final_ = Modifiers{1} << 7U;
+inline constexpr Modifiers readonly_ = Modifiers{1} << 8U;
+/// One part of several, each of which says so: C# `partial`, Kotlin `expect` and `actual`.
+inline constexpr Modifiers partial = Modifiers{1} << 9U;
 /// The ones a plugin keyword can name: the bits below this many.
-inline constexpr std::uint16_t count = 9;
+inline constexpr unsigned count = 10;
 /// Built only under a condition the build decides (Rust `#[cfg(...)]`): extraction
 /// sets it from the item's attributes, no keyword does.
-inline constexpr std::uint16_t conditional = 1U << count;
+inline constexpr Modifiers conditional = Modifiers{1} << count;
 /// A Rust module whose file a `#[path = ".."]` names (on it, or applied by a
 /// `cfg_attr`): not the file its name and place would make it. Defs::receiver has the
 /// path, where the attribute says it plainly.
-inline constexpr std::uint16_t relocated = 1U << (count + 1U);
+inline constexpr Modifiers relocated = Modifiers{1} << (count + 1U);
 /// An extension, called on a value of another type: Kotlin `fun C.apply()`, `fun <T>
 /// Box<T>.size()`, C# `static void M(this C c)`, a Dart `extension on C` or Scala 3
 /// `extension (c: C)` member. Set by @receiver; Defs::receiver names the type.
-inline constexpr std::uint16_t receiver = 1U << (count + 2U);
+inline constexpr Modifiers receiver = Modifiers{1} << (count + 2U);
 /// A Rust `macro_rules!` that writes no item into the block that calls it, as its rules
 /// say: what else is in the block stays certain (extract/rust_macro_items.hpp).
-inline constexpr std::uint16_t inert = 1U << (count + 3U);
+inline constexpr Modifiers inert = Modifiers{1} << (count + 3U);
 /// A parameter of a C# record with a base class (`record Item(int Id) : Base(Id)`):
 /// the record's property unless a base has an accessible instance member of its
 /// name. The resolver decides, binding `Base` as C# does; extraction sets it.
-inline constexpr std::uint16_t handed = 1U << (count + 4U);
+inline constexpr Modifiers handed = Modifiers{1} << (count + 4U);
 /// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
-inline constexpr std::uint16_t typedef_ = 1U << (count + 5U);
+inline constexpr Modifiers typedef_ = Modifiers{1} << (count + 5U);
 /// A Rust item a macro is given (FileFacts::given): whether it is built, and where, is the
-/// macro's to say. The resolver asks its rules. The last bit of the 16 (Defs::modifiers):
-/// one more needs a wider column, or a fact of its own.
-inline constexpr std::uint16_t given = 1U << (count + 6U);
+/// macro's to say. The resolver asks its rules.
+inline constexpr Modifiers given = Modifiers{1} << (count + 6U);
+/// The place of the last of them: the next one goes behind it, and into the names
+/// (vocabulary.cpp), which are checked against this.
+inline constexpr unsigned last = count + 6U;
+static_assert(last < std::numeric_limits<Modifiers>::digits, "widen plugin::Modifiers");
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.
 struct KeywordRule {
     std::string token;
     Visibility visibility = Visibility::unspecified;
-    std::uint16_t modifiers = 0;
+    Modifiers modifiers = 0;
 };
 
 /// Visibility implied by the spelling of the name itself.
@@ -326,6 +334,9 @@ struct ReceiverRules {
     /// The methods of a type that run when an instance is made; "@type": the one
     /// named as its type. No extraction reads them: questions do.
     std::vector<std::string> constructors;
+    /// `#` of `Publish#call`, where `Publish.call` is another method; empty: no such notation.
+    /// No extraction reads it: questions do.
+    std::string instance_separator;
     DeclarationOrder declarations = DeclarationOrder::none;
     /// A bare `m()` inside a class may call the class's own `m`.
     bool implicit_self = false;
@@ -341,6 +352,19 @@ struct ReceiverRules {
     /// empty: this one alone. Neither says anything of what a file's facts are.
     std::string family;
     plugin::Elsewhere elsewhere;
+};
+
+/// Which definitions another file opens again (plugin.lua `reopened`). No extraction reads
+/// them: questions do (engine/src/index/reopened.hpp).
+struct ReopenedRules {
+    std::vector<DefKind> kinds;
+    /// Two that define a method of one name, or name two bases, are not one.
+    bool apart_by_method = false;
+    bool apart_by_base = false;
+    /// Names of the files that mark a package, or how they end (`*.gemspec`).
+    std::vector<std::string> package_files;
+    /// A package below another is one of its own, not a part of the outer one.
+    bool nested_packages = true;
 };
 
 struct ExtractionRules {
@@ -377,6 +401,7 @@ struct ExtractionRules {
     ReceiverRules receivers;
     /// The `associations` table's: what `@reference.association.many` names, for one.
     std::vector<plugin::SingularEnding> singular;
+    ReopenedRules reopened;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;
 };
 

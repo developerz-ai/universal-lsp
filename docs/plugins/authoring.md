@@ -416,6 +416,29 @@ extraction = {
 },
 ```
 
+### `reopened`
+
+A question by a name that has two definitions is refused, for they may be two things. Where they
+are one that several files open, this says so, and the answer is about all of its places:
+
+```lua
+reopened = {
+  kinds = { "class", "module" },                      -- any class or module, under its full name
+  apart_by = { "method", "base" },                    -- both define `run`, or have two bases: two classes
+  package_files = { "Gemfile", "*.gemspec" },         -- a package's root: nothing is one across two
+  nested_packages = true,                             -- false: the outermost root counts (CMake)
+},
+```
+
+- Where each part has to say that it is one, name no kind, and give the word the modifier:
+  `{ token = "partial", modifiers = { "partial" } }` (C#, Kotlin's `expect` and `actual`).
+- Which files share a name at all is `receivers.unseen_names` and `directory_package`: with
+  `es_module` only scripts and what is declared global do.
+- When in doubt leave it out. The refusal costs a second question; two classes in one answer are
+  wrong, and nothing in it shows that.
+- Only a file that is indexed marks a package: one of a language ulsp has, or a manifest it reads.
+  `tests/engine/index/reopened_test.cpp` has a case for each language that declares any of this.
+
 ## Tier 2: scopes and imports
 
 Scopes are the [`locals` query](#locals-captures) and nothing else.
@@ -520,6 +543,8 @@ receivers = {
                                    -- "new_method" `Foo.new`
   constructors = { "__init__" },   -- what `Foo(...)` runs: `initialize`, `constructor`, ...;
                                    -- "@type": the method named as its type (Java, C#, C++)
+  instance_separator = "#",        -- how people write an instance's method where `.` is the
+                                   -- type's own: Ruby's `Publish#call` and `Publish.call`
   declarations = "type_name",      -- `Foo x` (Java, C#); "name_type": `x Foo` (Go)
   implicit_self = true,            -- a bare `m()` in a class may be `this.m()`; without it
                                    -- no bare name reaches a member (TS, Python, Go)
@@ -1075,6 +1100,7 @@ As of 2026-12. Every key is validated at load; this is which ones change an answ
 | `imports.resolvers`, `imports.wildcard`         | import resolution (`analysis/src/resolve/imports.cpp`)                                  |
 | `entrypoints`                                   | `engine/src/index/architecture.cpp`, `program_starts.cpp`, `named_programs.cpp`         |
 | `tests`                                         | `engine/src/index/test_files.cpp`, `given_tests.cpp`                                    |
+| `reopened`                                      | questions by a name (`engine/src/index/reopened.cpp`)                                   |
 | `completion`                                    | LSP completion (`engine/src/lsp/assist.cpp`)                                            |
 | `types`                                         | Tier 3 (`analysis/src/types/rules.cpp`)                                                 |
 | `queries.folds`, `outline`                      | nothing yet: checked against the grammar by `plugins_official_test`                     |

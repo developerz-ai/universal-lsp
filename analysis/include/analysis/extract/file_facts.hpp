@@ -20,6 +20,7 @@
 #include "analysis/support/on_demand.hpp"
 #include "engine/core/error.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory_resource>
 #include <optional>
@@ -40,7 +41,7 @@ struct Defs {
     std::vector<Span> signature;
     std::vector<Span> doc;
     std::vector<Visibility> visibility;
-    std::vector<std::uint16_t> modifiers;
+    std::vector<Modifiers> modifiers;
     /// Enclosing definition, or kNone at top level.
     std::vector<std::uint32_t> parent;
     /// Declaration order among definitions sharing qualified name and kind (ADR 0009).
@@ -334,6 +335,14 @@ struct FileFacts {
 
     std::string_view str(StrRef ref) const {
         return std::string_view(strings).substr(ref.offset, ref.length);
+    }
+
+    /// Imports and exports nothing. In TypeScript and JavaScript such a file is a script, and
+    /// what it declares every file sees; any other is a module.
+    bool is_script() const {
+        return imports.size() == 0 && namespace_aliases->size() == 0 &&
+               std::ranges::none_of(defs.modifiers,
+                                    [](std::uint16_t m) { return (m & modifier::exported) != 0; });
     }
 
     /// Defs::block of `def`: empty when the whole of its parent sees it.

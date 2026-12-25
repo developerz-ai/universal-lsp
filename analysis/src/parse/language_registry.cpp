@@ -141,6 +141,7 @@ Language::Language(LanguageSpec given)
                 .highlights = spec_->highlights};
     constructors_ = rules.receivers.constructors;
     family_ = rules.receivers.family.empty() ? id_ : rules.receivers.family;
+    instance_separator_ = rules.receivers.instance_separator;
     const auto& types = spec_->types;
     std::string fingerprint = extract::rules_fingerprint(
         rules, types == nullptr ? "" : types::fingerprint(types->rules()));
@@ -162,6 +163,7 @@ Language::Language(const OfficialRow& row, OfficialLoader load)
     sources_ = official_sources(row, *grammar_);
     constructors_.assign(row.constructors.begin(), row.constructors.end());
     family_ = row.family.empty() ? row.id : row.family;
+    instance_separator_ = row.instance_separator;
     extractor_version_ = parse::extractor_version(id_, *grammar_, sources_, row.rules);
 }
 

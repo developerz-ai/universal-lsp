@@ -74,7 +74,9 @@ data files, and name the others first
 ([when they do not](mcp.md#naming-a-symbol)). Else it is exit 2, with the handle of each, how often it
 is used and, in `next`, the same question about each. `impact` starts from them all and says so. The overloads of a name in one file, a declaration and its definition, and a type
 and its constructor are one symbol: `path` takes a route between any of them, `relations` is about
-the first and names the others.
+the first and names the others. A class, a module or a namespace that several files of one package
+open is one as well, and every answer is about all of its places, which it lists
+([what is one](mcp.md#naming-a-symbol)).
 
 `--diff` reads `git diff` output from a file or stdin. ulsp runs no git
 ([ADR 0003](../architecture/decisions/0003-no-external-language-servers.md)):

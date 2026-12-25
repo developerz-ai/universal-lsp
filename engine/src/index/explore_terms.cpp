@@ -64,6 +64,15 @@ std::string_view strip_line(std::string_view t) {
     return t;
 }
 
+/// `Till#run`, as Ruby and Java write a method; `#12` and `todo#12` are none.
+bool names_a_method(std::string_view t) {
+    const auto hash = t.find('#');
+    return hash != std::string_view::npos && hash != 0 && hash + 1 < t.size() &&
+           t.find_first_of("#-", hash + 1) == std::string_view::npos &&
+           t.substr(0, hash).find('-') == std::string_view::npos &&
+           std::isdigit(static_cast<unsigned char>(t[hash + 1])) == 0;
+}
+
 void classify(std::string_view raw, std::vector<QueryTerm>& out) {
     if (raw.size() > 1 && raw.front() == '#' && raw.size() <= 33 && is_hex(raw.substr(1))) {
         out.push_back({QueryTerm::Kind::handle, std::string(raw)});
@@ -84,16 +93,11 @@ void classify(std::string_view raw, std::vector<QueryTerm>& out) {
                             : QueryTerm{QueryTerm::Kind::path, std::string(path)});
         return;
     }
-    // `Till#run`, as Ruby and Java write a method; `#12` and `todo#12` are none.
-    const auto hash = t.find('#');
-    if (hash != std::string_view::npos && hash != 0 && hash + 1 < t.size() &&
-        t.find_first_of("#-", hash + 1) == std::string_view::npos &&
-        t.substr(0, hash).find('-') == std::string_view::npos &&
-        std::isdigit(static_cast<unsigned char>(t[hash + 1])) == 0) {
+    if (names_a_method(t)) {
         out.push_back({QueryTerm::Kind::qualified, std::string(t)});
         return;
     }
-    if (t.find('-') != std::string_view::npos || hash != std::string_view::npos) {
+    if (t.find_first_of("-#") != std::string_view::npos) {
         std::size_t start = 0;
         for (std::size_t i = 0; i <= t.size(); ++i) {
             if (i == t.size() || t[i] == '-' || t[i] == '#') {
@@ -166,6 +170,21 @@ std::vector<QueryTerm> query_terms(std::string_view query) {
         if (seen.insert(t.text).second) {
             out.push_back(std::move(t));
         }
+    }
+    return out;
+}
+
+std::vector<QueryTerm> methods_or_words(const IndexSnapshot& snap, std::vector<QueryTerm> terms) {
+    std::vector<QueryTerm> out;
+    for (auto& term : terms) {
+        if (term.kind != QueryTerm::Kind::qualified || !names_a_method(term.text) ||
+            !resolve_symbol(snap, term.text).empty()) {
+            out.push_back(std::move(term));
+            continue;
+        }
+        const auto mark = term.text.find('#');
+        classify(std::string_view(term.text).substr(0, mark), out);
+        classify(std::string_view(term.text).substr(mark + 1), out);
     }
     return out;
 }

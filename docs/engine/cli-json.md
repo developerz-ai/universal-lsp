@@ -33,14 +33,15 @@ runs every command and fails on a field without a row, a row without a field, or
 
 ### symbol
 
-| Field      | Type     | Meaning                                                              |
-| ---------- | -------- | -------------------------------------------------------------------- |
-| `path`     | string   | the file                                                             |
-| `kind`     | string   | `function`, `class`, ...: [the list](../plugins/kinds.md); or `file` |
-| `name`     | string?  | qualified: `Store.fetch`; none on a file, nor the next three         |
-| `line`     | integer? | where its definition starts                                          |
-| `end_line` | integer? | where it ends                                                        |
-| `handle`   | string?  | `#a1b2c3`: names this symbol in any command or MCP call              |
+| Field         | Type     | Meaning                                                                                                     |
+| ------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `path`        | string   | the file                                                                                                    |
+| `kind`        | string   | `function`, `class`, ...: [the list](../plugins/kinds.md); or `file`                                        |
+| `name`        | string?  | qualified: `Store.fetch`; none on a file, nor the next three                                                |
+| `line`        | integer? | where its definition starts                                                                                 |
+| `end_line`    | integer? | where it ends                                                                                               |
+| `handle`      | string?  | `#a1b2c3`: names this symbol in any command or MCP call                                                     |
+| `place_count` | integer? | in `candidates[]` and `passed_over[]`: how many places a container has that several files open; this is one |
 
 ### related
 
@@ -185,7 +186,7 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | Field                                      | Type                        | Meaning                                                                                 |
 | ------------------------------------------ | --------------------------- | --------------------------------------------------------------------------------------- |
 | `query`                                    | string                      | the spec asked for                                                                      |
-| `symbols`                                  | array                       | each symbol it names                                                                    |
+| `symbols`                                  | array                       | each definition it names: of a container, every place, or the one of a handle                                                |
 | `symbols[]`                                | [symbol](#symbol)           | -                                                                                       |
 | `symbols[].signature`                      | string?                     | its declaration on one line; none when the file changed since                           |
 | `symbols[].doc`                            | string?                     | the first line of its comment                                                           |
@@ -197,6 +198,10 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | `passed_over[]`                            | [symbol](#symbol)           | -                                                                                       |
 | `candidates`                               | array?                      | when several may be meant, with `usage`: each of them                                   |
 | `candidates[]`                             | [symbol](#symbol)           | -                                                                                       |
+| `read_as`                                  | string?                     | the method answered for, `Publish.latest`, where the name asked for says the other kind (`Publish#latest`) and there is none |
+| `places`                                   | array                       | the first 20 places of a container that several files open, those of `symbols` first; empty for any other                    |
+| `places[]`                                 | [symbol](#symbol)           | -                                                                                                                            |
+| `total_places`                             | integer                     | how many there are; 0 for any other symbol                                                                                   |
 | `total`                                    | integer                     | how many it names                                                                       |
 | `truncated`                                | boolean                     | `--limit` cut the list                                                                  |
 | `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                           |
@@ -210,6 +215,10 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | Field                                      | Type                        | Meaning                                                                                 |
 | ------------------------------------------ | --------------------------- | --------------------------------------------------------------------------------------- |
 | `subject`                                  | [symbol](#symbol)           | the symbol asked about                                                                  |
+| `places`                                   | array                       | the first 20 places of a container that several files open, `subject` the first: this answer is about all there are; empty for any other |
+| `places[]`                                 | [symbol](#symbol)           | -                                                                                                                                        |
+| `total_places`                             | integer                     | how many there are; 0 for any other symbol                                                                                               |
+| `read_as`                                  | string?                     | as in [`symbol`](#symbol-1)                                                                                                              |
 | `overloads`                                | array                       | the other overloads of its name in that file: this answer is not about them             |
 | `overloads[]`                              | [symbol](#symbol)           | -                                                                                       |
 | `passed_over`                              | array                       | the other symbols of the name, all in tests or data files: the answer is not about them |
@@ -240,7 +249,7 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | Field                      | Type                        | Meaning                                                                                                                |
 | -------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `depth`                    | integer                     | how many hops were followed                                                                                            |
-| `changed`                  | array                       | the symbols that change; every one a name given has                                                                    |
+| `changed`                  | array                       | the symbols that change; every one a name given has, and every place of a container                                    |
 | `changed[]`                | [symbol](#symbol)           | -                                                                                                                      |
 | `dependents`               | array                       | what depends on them, nearest first, at most `--limit`                                                                 |
 | `dependents[]`             | [symbol](#symbol)           | -                                                                                                                      |
@@ -321,6 +330,10 @@ or `all` is true and `total` 0.
 | `uncertain_exists`                                   | boolean           | there is one over guessed edges (`--allow-heuristic`)                                      |
 | `passed_over`                                        | array             | the other symbols of either name, all in tests or data files: the answer is not about them |
 | `passed_over[]`                                      | [symbol](#symbol) | -                                                                                          |
+| `from_places`, `to_places`                           | array             | the first 20 places of a container that several files open: a route may start or end at any there is; empty for any other symbol |
+| `from_places[]`, `to_places[]`                       | [symbol](#symbol) | -                                                                                                                                |
+| `total_from_places`, `total_to_places`               | integer           | how many there are; 0 for any other symbol                                                                                       |
+| `from_read_as`, `to_read_as`                         | string?           | `read_as` of [`symbol`](#symbol-1), for either name                                                                              |
 | `candidates`                                         | array?            | when several may be meant by a name, with `usage`: each of them                            |
 | `candidates[]`                                       | [symbol](#symbol) | -                                                                                          |
 | `paths`                                              | array             | the routes, best first: one, or up to `--k`                                                |

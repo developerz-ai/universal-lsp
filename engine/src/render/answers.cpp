@@ -262,7 +262,8 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
          {std::tuple{"incoming", &rel.incoming, rel.uncertain_incoming},
           std::tuple{"outgoing", &rel.outgoing, rel.uncertain_outgoing}}) {
         // Each edge in is a user of its own; one guess out is an edge to all it may mean.
-        const auto lines = list == &rel.outgoing ? by_guess(snap, *list) : singly(list->size());
+        const auto lines =
+            list == &rel.outgoing ? by_guess(snap, *list) : singly(std::min(limit, list->size()));
         std::string body;
         std::size_t told = 0;
         for (const auto& line : lines | std::views::take(as_count(limit))) {

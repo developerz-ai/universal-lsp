@@ -51,12 +51,10 @@ struct Site {
 };
 
 /// A method in an object literal, `tick` of `{ tick() {} }`, and what the code around the literal
-/// says its type is (expected.cpp): the member `path` of `type`, which is kNoId where the path
-/// begins with a function of the scope (extract::Taken).
+/// says its type is (expected.cpp).
 struct Implemented {
     extract::Span name;
     TermId type = 0;
-    std::string path;
 };
 
 struct InferOptions {
@@ -109,12 +107,6 @@ public:
     std::span<const Site> sites() const noexcept { return sites_; }
 
     std::span<const Implemented> implemented() const noexcept { return implemented_; }
-
-    /// `type` after what TypeScript wraps around one whose members its values have:
-    /// `Partial<Deps>` is `Deps`.
-    TermId unwrapped(TermId type) const;
-    /// What an array type holds, or kNoId.
-    TermId element(TermId type) const;
 
     /// Nothing is known: unknown, or a variable nothing constrained.
     bool known(TermId type) const;

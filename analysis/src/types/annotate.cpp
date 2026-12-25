@@ -322,21 +322,10 @@ void implemented(const FileTypes& types, const LocalTypes& locals, extract::File
         if (method == methods.end()) {
             continue;
         }
-        std::string_view path = each.path;
-        auto type = each.type;
-        for (; type != kNoId && path.starts_with(extract::kElement); type = types.element(type)) {
-            path.remove_prefix(std::min(path.size(), extract::kElement.size() + 1));
+        const auto hint = hint_of(types, locals, each.type, each.name.begin);
+        if (hint.empty() || hint == extract::kUndecided) {
+            continue;
         }
-        std::string hint;
-        if (each.type != kNoId) {
-            hint = type == kNoId ? std::string{}
-                                 : hint_of(types, locals, types.unwrapped(type), each.name.begin);
-            if (hint.empty() || hint == extract::kUndecided) {
-                continue;
-            }
-        }
-        hint += hint.empty() || path.empty() ? "" : " ";
-        hint += path;
         facts.defs.receiver.resize(facts.defs.size());
         facts.defs.receiver[method->second] = add(hint);
     }

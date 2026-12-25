@@ -2,6 +2,7 @@
 // indexing: calls.cpp). Each is decided once its subject has a shape, and never
 // before: a read of a field no write has produced yet waits, so the result
 // does not depend on whether the read or the write was generated first.
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
@@ -127,7 +128,13 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         return true;
     }
     case TermKind::nominal: {
-        if (store_.name(c.member).ends_with(')')) { // `run(0)`: what its `run` takes
+        const auto step = store_.name(c.member);
+        const bool element = step == extract::kElement;
+        if (element && term.name == builtins_.array && term.count == 1) {
+            unify(c.b, store_.args(obj)[0], index);
+            return true;
+        }
+        if (element || step.ends_with(')')) { // `run(0)`: what its `run` takes
             read_elsewhere(obj, c, index);
             return true;
         }

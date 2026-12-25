@@ -300,10 +300,11 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         }
     }
     if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
+        const bool key = ref_role.label == ".key";
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
                          qualifier_more, ref_role.label == ".unnamed",
-                         ref_role.label.starts_with(".singleton"), ref_role.label == ".also",
-                         ref_role.label.ends_with(".guarded"), bare_read});
+                         ref_role.label.starts_with(".singleton"), ref_role.label == ".also" || key,
+                         ref_role.label.ends_with(".guarded"), bare_read, key});
     }
     if (!ts_node_is_null(test)) {
         const auto kind = test_role.kind == RoleKind::test_suite   ? TestKind::suite

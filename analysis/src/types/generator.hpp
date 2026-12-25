@@ -65,12 +65,6 @@ private:
     /// declarations unknown.
     bool preprocessed(TSNode n, const NodeRule& r, int depth);
 
-    /// assigned_names() of a block, read when a name of it is first asked for.
-    struct Assigned {
-        TSNode block{};
-        std::optional<StringMap<std::uint32_t>> names = std::nullopt;
-    };
-
     void hoist(TSNode block, int depth, Assigned* assigned = nullptr);
     /// The types that stand among a class's `members`: names of its whole body, wherever in it
     /// they are written.
@@ -126,14 +120,6 @@ private:
     /// The children of `n` of type `names` that a `binding` row reads: the
     /// declarators of a declaration, or none.
     std::vector<TSNode> declarators(TSNode n, const NodeRule& r);
-
-    /// One name of a declaration that holds several side by side.
-    struct Declarator {
-        TSNode whole{}; // the child in the `name` field
-        TSNode name{};  // what the rest of the `name` path selects in it
-        TSNode note{};
-        TSNode value{};
-    };
 
     /// `let a = x, b: T = y` (Swift): `name` is a path through a field `n`
     /// holds more than once; each starts a declarator, the annotation and
@@ -315,12 +301,17 @@ private:
     TermId record(TSNode n, const NodeRule& r, int depth);
     TermId table(TSNode n, const NodeRule& r, int depth);
     // expected.cpp
-    /// Keeps the methods of the object literal `n`, with the type it is written for.
-    void implement(TSNode n, const NodeRule& r, int depth);
-    /// That type, `name` left out; nothing where the code around `n` does not say.
-    std::optional<Implemented> expected(TSNode n, int depth);
-    /// The parameter of a call that `n`, in the list `arguments`, is given to.
-    std::optional<Implemented> taken_by(TSNode arguments, TSNode n);
+    /// The keys of the object literal `n` are members of the type it is written for.
+    void written_as(TSNode n, const NodeRule& r, int depth);
+    /// That type, or kNoId where the code around the literal, `around` others deep, says none.
+    TermId written_for(TSNode literal, int depth, int around = 0);
+    TermId expected(TSNode n, int depth, int around);
+    /// `Deps` of `Partial<Deps>`.
+    TermId same_members(TermId type);
+    /// What `of` has at `step` of a member path, without null.
+    TermId read_step(TermId of, std::string_view step, TSNode at);
+    /// What the call takes that `n`, in the list `arguments`, is given to.
+    TermId taken_by(TSNode arguments, TSNode n);
     /// What the type of the object literal around `function` hands to its parameter `at`.
     TermId handed_to(TSNode function, std::size_t at, int depth);
     TermId operation(TSNode n, int depth);
@@ -364,12 +355,6 @@ private:
     /// `d` makes no array or function of the type: `*p`, `(p)`.
     bool only_pointers(TSNode d) const;
     std::vector<TSNode> named(TSNode n);
-
-    /// A child, with the field it is in (nullptr: none).
-    struct Child {
-        TSNode node{};
-        const char* field = nullptr;
-    };
 
     /// Every child of `n`, tokens included. ts_node_child(n, i) counts from the
     /// first one each time: a loop over it reads a wide node once per pair.
@@ -489,6 +474,8 @@ private:
     std::size_t annotation_cutoffs_ = 0;
     std::vector<Fn> fns_;
     std::vector<Implemented> implemented_;
+    /// written_for(), and what an array literal holds: by the id of the node.
+    FlatMap<const void*, TermId> written_for_, held_by_;
     /// The calls whose arguments are being read, and what each is a method of, or kNoId.
     std::vector<std::pair<TSNode, TermId>> calling_;
     /// The `this` of the innermost class member being generated, or kNoId.

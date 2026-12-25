@@ -159,8 +159,11 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
     if (suffix == "parameter_read") {
         return RefContext::read;
     }
-    if (suffix == "write.also") {
+    if (suffix == "write.also" || suffix == "write.key") {
         return RefContext::write;
+    }
+    if (suffix == "read.key") {
+        return RefContext::read;
     }
     for (const auto& [c, name] : kRefContexts) {
         if (name == suffix) {

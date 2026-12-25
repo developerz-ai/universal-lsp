@@ -235,6 +235,9 @@ These captures say what a shape alone does not:
   `class ::A::B::C::D` captures `::A::B::C` as `@qualifier.absolute` and strips `^::`.
 - `@reference.write.also`: a write beside another use of the same name: Ruby's `x.level += 1` calls
   `level`, then `level=`.
+- `@reference.read.key`, `@reference.write.key`: a key of an object that is taken apart
+  (`const { load } = deps`) or made (`{ load: x }`), beside any other use of the name there. It is
+  a member of the type that `types` finds for the object; where it finds none, the key is dropped.
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
   promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
   declaration refers to still belongs to the function.

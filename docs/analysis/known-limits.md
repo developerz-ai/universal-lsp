@@ -123,10 +123,6 @@ a rename of one does not refuse for it:
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
 `affected` follows them. `impact` looks for them in test files alone, and says so.
 
-- **TypeScript and JavaScript: `const { load } = deps` outside every function is no use of
-  `Deps.load`**, for the name is a definition of the file there. In a function, in a parameter and
-  in a loop it is one, where the type of `deps` is known; `{ load: put }` is one everywhere. Pinned:
-  `Destructured`.
 - **TypeScript: a callback without written types takes nothing from the function it is given to**:
   `app.get("/", (c) => c.req.header("x"))`. In an object literal it does: `ctx` of
   `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. Pinned: `Handed`.

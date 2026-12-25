@@ -59,7 +59,10 @@
 (object_pattern [
   (shorthand_property_identifier_pattern) @name
   (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)
-  (pair_pattern key: (property_identifier) @name)]) @qualifier @reference.read
+  (pair_pattern key: (property_identifier) @name)]) @reference.read.key
+; `const real: Deps = { load, size: 1 }`: and of what the object is written for.
+(pair key: (property_identifier) @name) @reference.write.key
+(shorthand_property_identifier) @name @reference.write.key
 ((variable_declarator
   name: (object_pattern [
     (shorthand_property_identifier_pattern) @reference.skip

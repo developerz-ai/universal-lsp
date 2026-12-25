@@ -66,7 +66,7 @@ std::vector<TSNode> Generator::fields(TSNode n, const std::string& name) {
     return out;
 }
 
-std::vector<Generator::Declarator> Generator::side_by_side(TSNode n, const NodeRule& r) {
+std::vector<Declarator> Generator::side_by_side(TSNode n, const NodeRule& r) {
     std::vector<Declarator> out;
     const auto cut = r.name.find('/');
     if (cut == std::string::npos || index_.field_id(r.name.substr(0, cut)) == 0) {
@@ -127,7 +127,7 @@ parse::TreeCursor& Generator::cursor() {
     return *cursor_;
 }
 
-std::vector<Generator::Child> Generator::all(TSNode n) {
+std::vector<Child> Generator::all(TSNode n) {
     std::vector<Child> out;
     if (ts_node_is_null(n)) {
         return out;

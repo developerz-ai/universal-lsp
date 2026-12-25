@@ -39,6 +39,31 @@ void keep_refs(Refs& refs, Kept&& kept) {
     });
 }
 
+/// The same where keyword labels are told already: they and their calls, which must be kept,
+/// move with the rows.
+template <class Kept>
+void keep_labelled_refs(Refs& refs, Kept&& kept) {
+    std::vector<std::uint32_t> moved(refs.size(), kNone);
+    std::uint32_t out = 0;
+    for (std::uint32_t r = 0; r < moved.size(); ++r) {
+        if (kept(r)) {
+            moved[r] = out++;
+        }
+    }
+    if (out == moved.size()) {
+        return;
+    }
+    keep_refs(refs, [&](std::size_t r) { return moved[r] != kNone; });
+    for (auto& label : refs.keyword_labels) {
+        label = moved[label];
+    }
+    for (auto& call : refs.keyword_calls) {
+        if (call != kNone) {
+            call = moved[call];
+        }
+    }
+}
+
 } // namespace ulsp::analysis::extract::detail
 
 #endif // ULSP_ANALYSIS_SRC_EXTRACT_REFS_ROWS_HPP

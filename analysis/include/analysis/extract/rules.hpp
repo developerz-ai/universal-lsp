@@ -67,6 +67,12 @@
 //                                         another pattern reports (Ruby's
 //                                         `x.level += 1` calls `level`, then
 //                                         `level=`)
+//   @reference.read.key, @reference.write.key   a key of an object that is taken
+//                                         apart (`const { load } = deps`) or made
+//                                         (`{ load: x }`), beside any other use of
+//                                         the name there: a member of what Tier 3
+//                                         says the object is, or no reference
+//                                         (kObjectOfKey)
 //   @reference.call on `super`, `this` or `base`   the keyword that runs a constructor
 //                                         of the base, or of the class (`super(1)`); on
 //                                         the arguments of a class's head (`class Sub :

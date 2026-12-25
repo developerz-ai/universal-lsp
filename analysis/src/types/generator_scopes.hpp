@@ -85,6 +85,20 @@ struct Body {
     TermId self = 0;
 };
 
+/// assigned_names() of a block, read when a name of it is first asked for.
+struct Assigned {
+    TSNode block{};
+    std::optional<StringMap<std::uint32_t>> names = std::nullopt;
+};
+
+/// One name of a declaration that holds several side by side.
+struct Declarator {
+    TSNode whole{}; // the child in the `name` field
+    TSNode name{};  // what the rest of the `name` path selects in it
+    TSNode note{};
+    TSNode value{};
+};
+
 /// When code may run, as bytes of the file: a statement outside any
 /// function as it is read; a function's body at any point from its
 /// definition on, maybe while the file still loads.
@@ -103,6 +117,12 @@ struct Declared {
     TSNode parameters{};
     TermId result = kNoId;
     bool function = false; // not a variable holding one, `(*cb)(void)`
+};
+
+/// A child, with the field it is in (nullptr: none).
+struct Child {
+    TSNode node{};
+    const char* field = nullptr;
 };
 
 } // namespace ulsp::analysis::types::detail

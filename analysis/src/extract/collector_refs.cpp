@@ -49,9 +49,6 @@ std::uint32_t spelled_at(std::string_view text, std::string_view source, std::ui
 /// `$class::$count`) is an expression's. In Rust a type's whole path: of `Vec::<u8>::new()`
 /// it is a path to go on from, of a field in `a::Config { limit: 1 }` it is not.
 Receiver stated_receiver(TSNode qualifier, std::string_view source, bool rust, bool call) {
-    if (std::string_view(ts_node_type(qualifier)) == "object_pattern") {
-        return {.text = kTakenApart};
-    }
     const auto text = parse::node_text(qualifier, source);
     const bool name = !text.empty() && std::ranges::all_of(text, [rust](char c) {
         const auto byte = static_cast<unsigned char>(c);
@@ -291,8 +288,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // A write of a local stays until the bindings are read (drop_local_writes).
         const bool local = !r.also && hidden_.contains(key);
         const bool local_write = local && r.context == RefContext::write;
-        if (std::pair{key, r.also} == previous || rows.by_name_span.contains(key) ||
-            (local && !local_write)) {
+        // `const { load } = deps` at the top of a file: `load` is a definition, and a member read.
+        const bool defined =
+            rows.by_name_span.contains(key) && !(r.key && r.context == RefContext::read);
+        if (std::pair{key, r.also} == previous || defined || (local && !local_write)) {
             continue;
         }
         // `side` is the local, `len` a builtin, `fmt` a package; the one of `self.side` is a
@@ -323,6 +322,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             swift && r.context == RefContext::read && implicit_member(r.name, source_);
         const auto receiver =
             selector ? *selector
+            : r.key  ? Receiver{.text = kObjectOfKey}
             : wanted ? Receiver{.text = kCaseLabel, .path = false}
             : kotlin && r.context == RefContext::read && bare_reference(r.name) ? Receiver{}
             : stated ? stated_receiver(r.owner, source_, rust, r.context == RefContext::call)
@@ -458,28 +458,13 @@ void Collector::drop_local_writes(FileFacts& f, const Rows& rows) {
     if (rows.local_writes.empty()) {
         return;
     }
-    auto& refs = f.refs;
-    // Where each row lands; a dropped one lands nowhere.
-    std::vector<std::uint32_t> moved(refs.size(), kNone);
-    std::uint32_t out = 0;
+    // A keyword label is a read and its call a call: neither is dropped.
     auto drop = rows.local_writes.begin();
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (drop != rows.local_writes.end() && *drop == r) {
-            ++drop;
-            continue;
-        }
-        moved[r] = out++;
-    }
-    keep_refs(refs, [&](std::size_t r) { return moved[r] != kNone; });
-    // A keyword label is a read and its call a call: neither is dropped, both move.
-    for (auto& label : refs.keyword_labels) {
-        label = moved[label];
-    }
-    for (auto& call : refs.keyword_calls) {
-        if (call != kNone) {
-            call = moved[call];
-        }
-    }
+    keep_labelled_refs(f.refs, [&](std::uint32_t r) {
+        const bool dropped = drop != rows.local_writes.end() && *drop == r;
+        drop += dropped ? 1 : 0;
+        return !dropped;
+    });
 }
 
 } // namespace ulsp::analysis::extract::detail

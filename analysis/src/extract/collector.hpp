@@ -242,6 +242,7 @@ private:
         bool also = false;    // @reference.<context>.also: beside another use of the name
         bool guarded = false; // @reference.inherit.guarded: the body may not run it
         bool bare = false;    // a read that @reference.local asks about
+        bool key = false;     // @reference.<context>.key: `also`, of an object nothing spells
     };
 
     struct RawImportPiece {

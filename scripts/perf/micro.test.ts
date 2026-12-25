@@ -64,6 +64,7 @@ describe('micro gate: which kernels a change reaches', () => {
       'search_build',
       'search_query',
     ]);
+    expect(affectedKernels(['plugins/swift/queries/tags.scm'], kernels)).toEqual(['load_swift']);
     expect(
       affectedKernels(['docs/engine/performance.md', 'engine/src/lsp/wire.cpp'], kernels),
     ).toEqual([]);
@@ -76,8 +77,16 @@ describe('micro gate: which kernels a change reaches', () => {
     const names = [...table.matchAll(/KernelSpec\{"(\w+)"|\{\.name = "(\w+)"|^\s*\{"(\w+)",/gm)];
     const listed = names.map((m) => m[1] ?? m[2] ?? m[3]);
     expect(listed.length).toBeGreaterThan(0);
-    expect(kernels.sort()).toEqual(listed.sort() as string[]);
-    expect(affectedKernels(['plugins/python/plugin.lua'], kernels)).toEqual(['types_python']);
+    // The rest are made of official_rows(), which has one for each plugins/<dir>.
+    const manifest = new Bun.Glob('plugins/*/plugin.lua');
+    const plugins = [...manifest.scanSync(REPO_ROOT)].map((f) => `load_${f.split('/')[1]}`);
+    expect(source).toContain('"load_" + std::string(row.dir)');
+    expect(plugins.length).toBeGreaterThan(0);
+    expect([...kernels].sort()).toEqual([...listed, ...plugins].sort() as string[]);
+    expect(affectedKernels(['plugins/python/plugin.lua'], kernels)).toEqual([
+      'types_python',
+      'load_python',
+    ]);
   });
 
   it('runs every kernel for the bench itself, the toolchain, or an unknown base', () => {
@@ -245,5 +254,13 @@ describe('micro gate: verdicts', () => {
     expect(r.metrics['position.instructions']?.tolerance).toBe(0.03);
     expect(r.metrics['position.allocs']?.tolerance).toBe(0.02);
     expect(r.corpus).toBe('micro');
+  });
+
+  it('gives what loading a language costs room for one more pattern, not for a slow one', () => {
+    const load = { toolchain: 'gcc', metrics: { 'load_swift.instructions': 100 } };
+    const pins = record(load, 'box');
+    const failed = (count: number) =>
+      microFailed(verdicts({ ...load, metrics: { 'load_swift.instructions': count } }, pins));
+    expect([failed(120), failed(80), failed(130), failed(70)]).toEqual([false, false, true, true]);
   });
 });

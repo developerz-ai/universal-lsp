@@ -22,8 +22,12 @@ on:
       - analysis/include/analysis/extract/**
       - analysis/src/types/**
       - analysis/include/analysis/types/**
-      - analysis/include/analysis/parse/ts_handles.hpp
-      - plugins/python/**
+      - analysis/src/grammars/**
+      - analysis/src/parse/**
+      - analysis/include/analysis/parse/**
+      - engine/src/plugin/**
+      - engine/include/engine/plugin/**
+      - plugins/**
       - tests/engine/perf/**
       - tests/engine/CMakeLists.txt
       - tests/CMakeLists.txt

@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <tuple>
 
 namespace {
 
@@ -65,6 +66,30 @@ TEST_F(EngineMcpCallSites, EveryCallIsListedHoweverTheMethodIsNamed) {
             EXPECT_TRUE(has(r, site)) << site << " in\n" << r.text;
         }
         EXPECT_TRUE(has(r, "- that is all 24; unexplained: none")) << r.text;
+    }
+}
+
+// `cold?` and `chill!` stand beside a `cold` and a `chill`: the mark says which is meant, but for
+// the one that ends a question.
+TEST_F(EngineMcpCallSites, AMarkAtTheEndOfANameIsHeeded) {
+    write_file("lib/kettle/lid.rb",
+               "module Kettle\n  class Lid\n"
+               "    def cold?\n      true\n    end\n\n    def cold\n      1\n    end\n\n"
+               "    def chill!\n      self\n    end\n\n    def chill\n      2\n    end\n\n"
+               "    def lift\n      cold?\n      cold\n      chill!\n      chill\n    end\n"
+               "  end\nend\n");
+    for (const auto& [query, name, line] : {std::tuple{"Kettle::Lid#cold?", "cold?", 20},
+                                            {"Kettle::Lid#cold", "cold", 21},
+                                            {"who calls Kettle::Lid#cold?", "cold", 21},
+                                            {"Kettle::Lid#chill!", "chill!", 22},
+                                            {"Kettle::Lid chill!", "chill!", 22},
+                                            {"Kettle::Lid#chill", "chill", 23}}) {
+        SCOPED_TRACE(query);
+        const auto r = call("explore", R"({"query":")" + std::string(query) + R"("})");
+        EXPECT_TRUE(has(r, "**Uses of `Kettle::Lid::" + std::string(name) + "`** (1")) << r.text;
+        EXPECT_TRUE(
+            has(r, "- lib/kettle/lid.rb:" + std::to_string(line) + " in `Kettle::Lid::lift`"))
+            << r.text;
     }
 }
 

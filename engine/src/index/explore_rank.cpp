@@ -77,13 +77,23 @@ bool member_of_any(const IndexSnapshot& snap, Row row, const std::set<std::strin
     return is_one(t.parent[row]) || is_one(member_of(snap, row));
 }
 
-/// `text`, with the mark at its end that the splitting of `query` into words left off, where only
-/// that names something: `empty?`, `save!`.
+/// `text`, with the mark after it in `query` where a definition's name has that too: `cold?`,
+/// `save!`. The splitting into words left it off. In a sentence `?` is the question's when there is
+/// a `cold` as well.
 std::string with_mark(const IndexSnapshot& snap, const std::string& text, std::string_view query) {
+    const auto named = [&](const std::string& spec, std::string_view end) {
+        const auto rows = resolve_symbol(snap, spec);
+        return std::ranges::any_of(rows, [&](Row r) {
+            return snap.symbols().name(r).ends_with(end) && spec.ends_with(snap.symbols().name(r));
+        });
+    };
+    const bool sentence = query.find(' ') != std::string_view::npos;
     for (const char mark : {'?', '!'}) {
-        if (query.find(text + mark) != std::string_view::npos &&
-            resolve_symbol(snap, text).empty() && !resolve_symbol(snap, text + mark).empty()) {
-            return text + mark;
+        const std::string marked = text + mark;
+        if (query.find(marked) != std::string_view::npos &&
+            named(marked, marked.substr(text.size())) &&
+            (mark == '!' || !sentence || !named(text, ""))) {
+            return marked;
         }
     }
     return text;

@@ -163,6 +163,11 @@ a configuration error (exit 3): a typo there would take tests off every list.
 It does not bound what every test runs with: a changed `CMakeLists.txt`, `Rakefile` or `build.rs`, a
 file of settings, a `vite.config.ts` that loads the change.
 
+Nor does it bound a file that code loads by its name, a template, an initializer, a `.rake` file:
+the test of what loads it would be missed. A commit in a large application often reaches one, or
+changes a file that is not indexed (a lockfile), and its list is every test file with the key too.
+`--sure` is the short list then.
+
 `impact --diff` has exit 1 for a path that is not indexed alone. Input that is no diff is exit 2. No
 change at all is exit 0 with nothing printed.
 

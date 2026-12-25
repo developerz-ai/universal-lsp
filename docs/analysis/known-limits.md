@@ -138,10 +138,6 @@ a rename of one does not refuse for it:
   built on something).
 - **A test that reads a Markdown file is not found when that file changes.** A line on stderr says
   that it was not looked for.
-- **`--json` can take a quarter of a minute** where the text form takes less than a second: it goes
-  on after the first reason to list every test file, for all the reasons and for `sure`. On a Ruby
-  repository with 572 test files, a commit of 9 files took 0.1 s and 14 s, one of 78 files 0.3 s
-  and 14 s.
 - **`impact` and `explore` do not look for the names of what depends on a change**: a test that
   writes the name of a caller, where no edge says what it means, is none of their possible tests.
   `affected` follows it.
@@ -156,7 +152,6 @@ and paths. What it cannot find, seen on tokio in 2026-12:
 - **A header right above the first definition is taken for its doc.** `-- Orders schema.` on
   the line above the first `CREATE TABLE`, `# CI pipeline.` above `name:`: only a blank line,
   a licence or Rust's `//!` tells a comment on the file from one on what follows.
-- **C#'s XML tags are part of a doc.** `<summary>` is shown by hover and indexed as a word.
 - **Of a doc comment, the first 160 characters are searched** (`doc_head_of`). All of it
   would make django's index 1.3 % larger, and no measured question found more by it.
 - **What a Rust macro wraps is not defined here.** Of `cfg_x! { fn f() {} }`, tokio's way to

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { scratchDir } from '../../lib/scratch.ts';
@@ -163,7 +162,7 @@ describe('sampling', () => {
 
 describe('workspace', () => {
   it('keeps independently copied eval arms on the same captured source bytes', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'qa-arm-snapshot-'));
+    const root = scratchDir('qa-arm-snapshot-').dir;
     try {
       const live = join(root, 'live');
       mkdirSync(live);
@@ -197,7 +196,7 @@ describe('workspace', () => {
     expect(shouldSkipDir('src')).toBe(false);
   });
   it('walks a non-git tree without dependency dirs and takes a census', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'qa-ws-'));
+    const root = scratchDir('qa-ws-').dir;
     try {
       mkdirSync(join(root, 'src'));
       mkdirSync(join(root, 'node_modules/x'), { recursive: true });

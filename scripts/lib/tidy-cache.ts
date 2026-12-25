@@ -225,13 +225,19 @@ export const RULE_FILES =
 
 /**
  * Digest of what RULE_FILES say, `files` being path -> text: how the code is built and checked,
- * with the lists of what is built left out (buildRules), so that adding a source changes none.
+ * with the lists of what is built left out (buildRules), so that adding a source changes none,
+ * and the version, so that a release changes none.
  * And of the `machine`, a runner's image: its packages decide which clang-tidy and which C++
  * library there are, and the plan runs where no clang-tidy is installed to ask.
  */
 export function treeRules(files: Record<string, string>, machine: string): string {
+  const unversioned = (text: string) =>
+    text.replace(/^.*x-release-please-.*$/gm, (line) => line.replace(/\b\d+(?:\.\d+)*\b/g, ''));
   const rules = Object.entries(files)
-    .map(([path, text]) => [path, path.endsWith('CMakeLists.txt') ? buildRules(text) : text])
+    .map(([path, text]) => [
+      path,
+      path.endsWith('CMakeLists.txt') ? buildRules(unversioned(text)) : text,
+    ])
     .sort(([a = ''], [b = '']) => (a < b ? -1 : a > b ? 1 : 0));
   return sha256(JSON.stringify([CACHE_FORMAT, PINNED_CLANG_TIDY, machine, rules]));
 }

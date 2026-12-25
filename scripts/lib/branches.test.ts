@@ -1,10 +1,9 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { realpathSync, rmSync } from 'node:fs';
 
 import { inspectBranches, judgeBranch } from './branches.ts';
 import { run } from './cmd.ts';
+import { scratchDir } from './scratch.ts';
 
 // A hang guard, not a speed check: these start real processes, and 5 s is not enough
 // for them on a machine with a build in every core.
@@ -43,7 +42,7 @@ describe('judgeBranch', () => {
 
 describe('merge proof comes from the remote-tracking ref only', () => {
   async function repo() {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-branch-proof-')));
+    const root = realpathSync(scratchDir('ulsp-branch-proof-').dir);
     const git = async (...args: string[]) => {
       const res = await run(
         ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
@@ -122,7 +121,7 @@ describe('merge proof comes from the remote-tracking ref only', () => {
 
 describe('inspectBranches against a real repository', () => {
   it('reports eligible branches and leaves their refs and reflogs intact', async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-branches-')));
+    const root = realpathSync(scratchDir('ulsp-branches-').dir);
     const git = async (...args: string[]) => {
       const res = await run(
         ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],

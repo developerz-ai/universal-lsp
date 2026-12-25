@@ -3,4 +3,6 @@
 # The commands are in scripts/pr.ts; `bin/pr --help` lists them and the exit codes.
 # No `cd`: a replies file argument (`bin/pr reply 12 replies.tsv`) is relative to where you are.
 set -euo pipefail
-exec bun run "$(dirname "${BASH_SOURCE[0]}")/../scripts/pr.ts" "$@"
+scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" && pwd)"
+# As bunfig.toml says for a script started at the repo root.
+exec bun run --preload "$scripts/lib/bun-version.ts" "$scripts/pr.ts" "$@"

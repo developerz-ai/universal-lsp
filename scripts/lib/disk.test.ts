@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { chmodSync, mkdirSync, realpathSync, rmSync, utimesSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import { runOrThrow } from './cmd.ts';
 import {
@@ -16,12 +15,13 @@ import {
   TREES_LIMIT,
   table,
 } from './disk.ts';
+import { scratchDir } from './scratch.ts';
 
 setDefaultTimeout(60_000);
 
 let base: string;
 beforeEach(() => {
-  base = realpathSync(mkdtempSync(join(tmpdir(), 'disk-test-')));
+  base = realpathSync(scratchDir('disk-test-').dir);
 });
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 

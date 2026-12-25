@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 
 const VERSION = '4.14.3';
 
@@ -13,7 +13,7 @@ const VERSION = '4.14.3';
  * unless `trusted` makes the checksum tools believe it.
  */
 async function install(system: string | undefined, trusted: boolean) {
-  const temp = mkdtempSync(join(tmpdir(), 'ulsp-ccache-'));
+  const temp = scratchDir('ulsp-ccache-').dir;
   try {
     const stub = async (name: string, body: string) => {
       await Bun.write(join(temp, 'bin', name), `#!/bin/sh\n${body}\n`);

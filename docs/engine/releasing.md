@@ -9,9 +9,9 @@ deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 | Workflow                                                           | Runs on                                                        | Does                                                                              |
 | ------------------------------------------------------------------ | -------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                                 | keeps one release PR per product; tags a merged one, opens a draft                |
-| [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag                     | fills the draft (tarballs, checksums, SBOM, signature), publishes                 |
+| [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag                     | fills the draft (tarballs, checksums, SBOM, signature), publishes; then the image |
 | [`release-build.yml`](../../.github/workflows/release-build.yml)   | called by `release.yml`; a PR that changes its recipe; by hand | every file of an engine release, unsigned; alone, [the rehearsal](#the-rehearsal) |
-| [`images.yml`](../../.github/workflows/images.yml)                 | dispatched at a `v*` tag; `ulsp-ci` when its file changes      | `ghcr.io/developerz-ai/ulsp` and `ulsp-ci`                                        |
+| [`images.yml`](../../.github/workflows/images.yml)                 | `docker/ci.Dockerfile` changes on `main`; by hand              | `ghcr.io/developerz-ai/ulsp-ci`, the toolchain                                    |
 | [`rust-truth.yml`](../../.github/workflows/rust-truth.yml)         | dispatched at a `v*` tag                                       | the Rust ground truth, on a throwaway machine; `release.yml` waits                |
 | [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited                                | refuses a title that is not a conventional commit                                 |
 
@@ -90,7 +90,7 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    (`always-update` in `release-please-config.json` is what makes that happen).
 6. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
    commit, opens the tag's GitHub release as a **draft**, and dispatches
-   `release.yml` (and, for the engine, `rust-truth.yml`, which `release.yml` waits for, `images.yml`, `micro.yml` and `perf.yml`) at the tag. `release.yml`
+   `release.yml` (and, for the engine, `rust-truth.yml`, which `release.yml` waits for, `micro.yml` and `perf.yml`) at the tag. `release.yml`
    builds, signs, attaches every asset to the draft, writes its body and
    publishes it as the last step.
 
@@ -106,8 +106,7 @@ releases with nobody noticing until a release is due; nothing here can.
 
 A draft is invisible to `releases/latest/download/…`, to `install.sh` and to
 `ulsp update`, so nobody sees a release without its binaries and signature.
-If `release.yml` fails, the draft stays a draft and nothing is public but the image under its
-commit (`sha-<commit>`), without a version. A
+If `release.yml` fails, the draft stays a draft and nothing is public. A
 transient failure (a runner, a registry): re-run the failed jobs; the tag and the
 draft are still there. A release run that never started (the dispatch failed):
 `gh workflow run release.yml --ref <tag> -f tag=<tag>`. A failure in the tree: delete the draft, leave the tag,
@@ -151,6 +150,8 @@ published. Until then a bad one can be pulled, and nobody gets it unasked:
 gh release edit vX.Y.Z --prerelease                    # no `ulsp update` takes it any more
 gh release view --json tagName                         # `latest` is the one before: install.sh and .ps1
 npm dist-tag add @developerz.ai/ulsp@A.B.C latest      # the one before, for npx and npm i
+image=ghcr.io/developerz-ai/ulsp                       # and for docker
+docker buildx imagetools create -t $image:latest $image:vA.B.C
 ```
 
 Then fix it and cut the next patch. Do not move the tag: the signature names it, and somebody has it.
@@ -202,7 +203,7 @@ until the library is proven outside the engine ([spec.md](../spec.md) non-goals)
    | ---------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------- |
    | GitHub release   | five binaries, their symbols, deb, rpm, zip, install scripts, manifests, SBOM, signatures | `release.yml`, after `rust-truth.yml`     |
    | npm              | `@developerz.ai/ulsp` and its five platform packages                                      | `release.yml`, by trusted publishing      |
-   | GHCR             | `ulsp:v1.0.0` and `latest`, once the release is published                                 | `images.yml`, `release.yml`               |
+   | GHCR             | `ulsp:v1.0.0` and `latest`, once the release is published                                 | `release.yml`                             |
    | Scoop, winget    | the manifests, as release assets                                                          | `release.yml`                             |
    | Homebrew         | the formula, once the tap exists                                                          | `release.yml`, else skipped with a notice |
    | the MCP registry | `server.json` is a release asset; publishing it is a person's                             | [the owner](#what-only-the-owner-can-do)  |
@@ -247,7 +248,7 @@ bun run scripts/release/manifests.ts --version 1.0.0 --sums tmp/dry/dist/SHA256S
 grep -h '"version"' tmp/dry/npm/*/package.json tmp/dry/manifests/mcp/server.json   # 1.0.0 only
 
 # 4. The binary itself, as release-build.yml's linux job builds and checks it.
-heavy docker buildx build -f docker/release.Dockerfile --target artifact --output type=local,dest=tmp/dry/out .
+heavy docker buildx build -f docker/release.Dockerfile --output type=local,dest=tmp/dry/out .
 bun run scripts/release/version-check.ts --tag v1.0.0 --binary tmp/dry/out/ulsp
 bun run scripts/grammar-smoke.ts tmp/dry/out/ulsp          # every plugin sample
 bun run scripts/binary-smoke.ts tmp/dry/out/ulsp           # index, question, MCP
@@ -303,13 +304,14 @@ done.
 | Job                   | Does                                                                                                                                                                     | Token                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
 | `verify`              | tag == version in the tree, then waits for CI's required `Aggregate CI` on the tagged commit (`scripts/release/ci-passed.ts`); a red or absent verdict stops the release | read, `checks: read`       |
-| `build`               | `release-build.yml`, the seven jobs indented here                                                                                                                        | read                       |
-| · `linux`             | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU                                                                     | read                       |
+| `build`               | `release-build.yml`, the eight jobs indented here                                                                                                                        | read                       |
+| · `linux`             | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                                                             | read                       |
 | · `native`            | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                               | read                       |
 | · `sbom`              | CycloneDX from `third_party/manifest.json`                                                                                                                               | read                       |
 | · `windows-zip`       | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                                                         | read                       |
 | · `linux-packages`    | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                                                  | read                       |
 | · `installers`        | `install.sh`, `install.ps1` as release assets                                                                                                                            | read                       |
+| · `image`             | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                                                          | read                       |
 | · `install`           | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                                                      | read                       |
 | `macos`               | the engine's whole suite on macOS ([off Linux](#off-linux))                                                                                                              | read                       |
 | `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                                                | `id-token`, `attestations` |
@@ -318,6 +320,7 @@ done.
 | `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                                              | `contents: write`          |
 | `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))                                          | `id-token` (`npm` only)    |
 | `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                                                  | read                       |
+| `image`               | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                                                       | `packages: write`          |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
 with the tree's version, which `verify` compared with the tag, byte for byte, then parses every plugin sample with it and puts a few
@@ -334,12 +337,17 @@ the recipe runs the very same jobs. Its `paths` are the files its steps name, th
 two CMake files that are the release's (`scripts/release-build.test.ts` holds that list). Not a
 required check, since a path filter leaves it absent elsewhere: read it before you merge.
 
+A pull request rehearses each recipe once. A green run leaves a cache entry named after the content
+of those files, and the next push that has the same ones builds none of it, whatever it changed in
+the engine: a pull request that touches the engine alone rehearses nothing either. To run it again:
+`gh workflow run release-build.yml --ref <branch>`, which never skips, nor does a release.
+
 ```bash
 gh workflow run release-build.yml --ref main     # before the release PR, after a big change
 ```
 
-It needs no secret and publishes nothing. It costs about 110 machine minutes, 25 to 30 on the
-clock: at 0.7.0 the five builds took 80, with four fifths of today's source. No compiler cache, as
+It needs no secret and publishes nothing. It costs about 70 machine minutes, 20 to 25 on the
+clock: the five builds took 66 on 2026-12-25, where those of 1.1.0 took 105. No compiler cache, as
 at the tag.
 
 `install` runs on all five systems: `install.sh` or `install.ps1` from a local server over the
@@ -347,10 +355,11 @@ built files, then `ulsp update` out of what that installed to a published releas
 the `.deb` and `.rpm` in Debian 12 and AlmaLinux 8 with no network. GitHub's API answers a shared
 address 60 times an hour; an update refused for that is a warning, not a failure.
 
-**Not rehearsed:** the update _to_ the new build from an older release. An installed `ulsp` reads
+**Not rehearsed:** the login to GHCR and what it may push; the rest of the image is
+([below](#the-image)). Nor the update _to_ the new build from an older release. An installed `ulsp` reads
 releases from GitHub alone and accepts nothing the release key has not signed, both compiled in, and
 the key is not in a build. That path is `tests/engine/update/`, and
-[step 7](#cutting-100) once the release is out. Neither are `sign`, `publish`, npm and the promotion.
+[step 7](#cutting-100) once the release is out. Neither are `sign`, `publish` and npm.
 
 ### Off Linux
 
@@ -417,8 +426,8 @@ The oldest system each runs on is a promise ([stability.md](stability.md#platfor
 Build the Linux binary locally exactly as the release does:
 
 ```bash
-docker build -f docker/release.Dockerfile --target artifact -o out .   # out/ulsp, out/ulsp.debug
-docker build -f docker/release.Dockerfile -t ulsp . && docker/smoke.sh ulsp
+docker build -f docker/release.Dockerfile -o out/amd64 .   # out/amd64/ulsp, ulsp.debug (arm64 on ARM)
+docker build -f docker/image.Dockerfile -t ulsp out && docker/smoke.sh ulsp
 ```
 
 > **Verified:** every cell built and published for `v0.2.1` (2026-12-08); its
@@ -498,37 +507,43 @@ than serving, override the entrypoint:
 docker run --rm --entrypoint /ulsp ghcr.io/developerz-ai/ulsp:vX.Y.Z --version
 ```
 
-| Tag            | Means                                                   | Moves        |
-| -------------- | ------------------------------------------------------- | ------------ |
-| `vX.Y.Z`       | a published release                                     | never        |
-| `sha-<commit>` | the image of a release's commit, published or not       | never        |
-| `src-<hash>`   | identity: a hash of everything the Dockerfile copies in | never        |
-| `latest`       | the newest stable release                               | at a release |
+| Tag      | Means                     | Moves        |
+| -------- | ------------------------- | ------------ |
+| `vX.Y.Z` | a published release       | never        |
+| `latest` | the newest stable release | at a release |
 
-Pin `vX.Y.Z` or a digest. `latest` is a channel, not a version.
+Pin `vX.Y.Z` or a digest. `latest` is a channel, not a version. Up to 1.2.0 an image also had the
+tags `sha-<commit>` and `src-<hash>`; they stay where they are, and no new ones are made.
 
-### How images are built and promoted
+### How the image is made
 
-- **Built at a release**, not at every merge: an engine merge always changes the inputs, so
-  each one was two cold static builds.
-- **Build only when the inputs changed.** `scripts/release/build-hash.ts` hashes
-  what `docker/release.Dockerfile` copies in, reading the list from the
-  Dockerfile's own `COPY` lines. If `src-<hash>` already exists the build is
-  skipped and the release's tags are a manifest copy. The question is "does
-  an image with this hash exist", so a failed build is retried by the next run.
-- **Smoke test before push.** Each architecture runs `docker/smoke.sh` on the
-  image it built, on its own CPU, before pushing: `--version`, then an MCP
-  `initialize` and a `status` call on a fixture workspace with the network
-  removed.
-- **`vX.Y.Z` and `latest` follow the published release.** images.yml pushes `src-<hash>` and
-  `sha-<commit>`, and no version. `scripts/release/promote-latest.sh` creates `vX.Y.Z` and moves
-  `latest` to the newest published stable release whose release.yml `publish` job succeeded, so a
-  release whose CI or Rust ground truth failed, and stays a draft, has neither. It runs
-  at both ends, under one lock (`promote-ulsp-latest`): images.yml's `promote` once the image
-  is pushed, and release.yml's `latest` once the release is published. Whichever finishes
-  last promotes; the other skips, and nothing waits. `latest` never goes to "this run's tag", so
-  re-running an old release neither takes it back nor skips a newer one; it names the old one if
-  that has no `vX.Y.Z` yet.
+- **Of the release's own binaries.** `docker/image.Dockerfile` copies `ulsp` out of the two Linux
+  tarballs into `scratch`: nothing is compiled for it. Until 1.2.0 it was compiled a second time,
+  16 to 30 minutes on two machines, to the same bytes.
+- **By one script, `scripts/release/image.ts`.** It pushes the image under its digest alone, reads it
+  back from the registry, compares the binary of each platform with the tarball's by SHA-256 and
+  starts it (`docker/smoke.sh`: `--version`, then an MCP `initialize` and a `status` call with the
+  network removed). Only then does it get a name.
+- **`vX.Y.Z` and `latest` follow the published release.** `release.yml`'s `image` job needs
+  `publish`, so a release that stays a draft has neither. `latest` is the newest published stable
+  release, never "this run's": run an old release's job again and it gets its version, and `latest`
+  stays. A version that is there is compared and never made again. Of three `image` jobs at once
+  GitHub cancels the one that waits: run it again (`gh run rerun <run> --failed`), or its release
+  has no image.
+- **Rehearsed on a pull request.** `release-build.yml` runs the script on both CPUs against a
+  registry that lives as long as the job. The same on your machine, from any release:
+
+  ```bash
+  gh release download vX.Y.Z --dir tmp/dist --pattern 'ulsp-linux-*.tar.gz'
+  docker run -d --rm --name registry -p 127.0.0.1:5000:5000 registry:3
+  docker buildx create --name rehearsal --driver docker-container --driver-opt network=host
+  BUILDX_BUILDER=rehearsal bun run scripts/release/image.ts --dist tmp/dist \
+    --image localhost:5000/ulsp --version X.Y.Z --latest
+  docker buildx rm rehearsal && docker rm -f registry
+  ```
+
+- **If it fails after the release is published**: `gh run rerun <id> --failed`. The release is out
+  and complete without it.
 - **`ulsp-ci:<hash>`** is the toolchain image (`docker/ci.Dockerfile`: clang-18,
   gcc-13, clang-format-18, clang-tidy-18, cmake, ninja, ccache, mold, valgrind,
   the pinned bun). It is rebuilt only when that file changes.

@@ -1,16 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
+import { scratchDir } from './scratch.ts';
 import { HELD_ENV, lockCheckout, lockTree } from './tree-lock.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
@@ -41,7 +32,7 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
   let root: string;
   const inherited = process.env[HELD_ENV];
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'ulsp-lock-'));
+    root = scratchDir('ulsp-lock-').dir;
     delete process.env[HELD_ENV]; // bin/check runs these tests and may hold a tree itself.
   });
   afterEach(() => {
@@ -98,7 +89,7 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
   });
 
   it("counts only its own checkout: another one's build/dev is another tree", async () => {
-    const other = mkdtempSync(join(tmpdir(), 'ulsp-lock-'));
+    const other = scratchDir('ulsp-lock-').dir;
     try {
       using mine = await lockTree('dev', 'x', root);
       using theirs = await lockTree('dev', 'x', other);

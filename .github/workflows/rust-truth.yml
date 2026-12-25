@@ -34,7 +34,7 @@ jobs:
       CC: gcc
       CXX: g++
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-      CCACHE_MAXSIZE: 1G
+      CCACHE_MAXSIZE: 0
       # What rust-analyzer reads: its std is in the index the baseline was made from.
       RUSTUP_TOOLCHAIN: 1.100.1
     steps:
@@ -72,3 +72,4 @@ jobs:
           name: scip-ripgrep
           path: tmp/qa/
           if-no-files-found: warn
+          retention-days: 30

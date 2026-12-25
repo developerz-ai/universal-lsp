@@ -352,6 +352,24 @@ TEST_F(CliAffectedSelect, AFileARunnerIsGivenIsATestWhateverIsRecognizedInIt) {
     EXPECT_EQ(found.find("src/other.rs\n"), std::string::npos) << found;
 }
 
+// `#[serial]` stood between the mark and the function, and no test was seen: two hundred files of
+// one repository were on no list. What stands below `tests/` is on it by its path besides.
+TEST_F(CliAffectedSelect, ATestWithASecondAttributeIsATest) {
+    const auto test = [](const std::string& marks) {
+        return marks + "async fn adds() {\n    till::sum(1);\n}\n";
+    };
+    index({{"Cargo.toml", "[package]\nname = \"till\"\nversion = \"0.1.0\"\n"},
+           {"src/lib.rs", "pub fn sum(a: u32) -> u32 {\n    a\n}\n"},
+           {"src/a.rs", test("#[tokio::test]\n#[serial_test::serial(world)]\n")},
+           {"src/b.rs", test("#[test]\n#[ignore]\n#[should_panic]\n")},
+           {"src/c.rs", test("#[inline]\n#[cfg(unix)]\n")},
+           {"tests/world/main.rs", "mod sums;\n"},
+           {"tests/world/sums.rs", "checks! {\n    adds => till::sum(1),\n}\n"},
+           {"tests/common/mod.rs", "pub fn start() {}\n"}});
+    EXPECT_EQ(run({"affected", "bun.lock"}).out,
+              "src/a.rs\nsrc/b.rs\ntests/world/main.rs\ntests/world/sums.rs\n");
+}
+
 // `test_send.rb` is a file of the program, and `run.sh` one that no runner is given.
 TEST_F(CliAffectedSelect, NoFileOutsideThePatternsIsListed) {
     index({{"app/services/test_send.rb", "class TestSend\n  def call = 1\nend\n"},

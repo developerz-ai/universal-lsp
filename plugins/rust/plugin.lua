@@ -51,8 +51,11 @@ return {
   },
 
   tests = {
-    -- Cargo builds each file of `tests/` as a program of tests.
-    files = { "**/tests/*.rs", "**/tests/*/main.rs", "*_test.rs", "*_tests.rs", "tests.rs" },
+    -- Cargo builds each file of `tests/` as a program of tests, with the modules below it.
+    files = {
+      "**/tests/**/*.rs", "*_test.rs", "*_tests.rs", "tests.rs",
+      "!**/tests/common/**", "!**/tests/support/**", "!**/tests/**/mod.rs",
+    },
   },
 
   completion = {

@@ -120,6 +120,9 @@ std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> fou
 [[nodiscard]] bool package_only(const FileRecord& r, std::uint32_t def);
 /// Where a member reached on a class's name says it is the class's (typed_receivers.cpp).
 [[nodiscard]] bool marks_statics(std::string_view language) noexcept;
+/// The import statement that loads the module `type` is (extract::kModuleType; type_names.cpp).
+[[nodiscard]] std::optional<std::size_t> loads(const extract::FileFacts& facts,
+                                               std::string_view type);
 
 /// C and C++, which share headers, scopes and the preprocessor.
 inline bool c_family(std::string_view language) noexcept {

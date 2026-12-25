@@ -278,8 +278,7 @@ private:
     std::optional<TypeIn> taken(SymRef target, std::uint32_t parameter);
     /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
     Outcome callee_of(std::string_view name, std::uint32_t enclosing);
-    /// One hop, and every hop, of a member path (types::FileTypes::foreign_path); what one
-    /// ends at, read where `here` is, its base a function's name where `called`.
+    /// One hop, every hop, and the end of a member path (types::FileTypes::foreign_path).
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     std::optional<TypeIn> walk(const TypeIn& at, std::string_view path);
     std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);

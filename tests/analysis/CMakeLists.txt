@@ -368,7 +368,7 @@ if(ULSP_COUNT_STEPS)
                 xml_doc_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis
-        src/extract/collector.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp
+        src/extract/collector.cpp src/extract/collector_finish.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp src/extract/bound_imports.cpp
         src/extract/doc_text.cpp src/extract/file_facts.cpp src/extract/xml_doc.cpp
         src/parse/local_captures.cpp src/parse/locals.cpp src/parse/parser_pool.cpp
         src/parse/query_runner.cpp src/parse/route_patterns.cpp)
@@ -382,16 +382,16 @@ if(ULSP_COUNT_STEPS)
     ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis
         src/graph/code_graph.cpp src/resolve/csharp_projects.cpp src/resolve/extensions.cpp
         src/resolve/imported_names.cpp src/resolve/invalidation.cpp
-        src/resolve/kotlin_members.cpp src/resolve/lookup.cpp src/resolve/module_names.cpp
-        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/receivers.cpp
-        src/resolve/records.cpp src/resolve/reexports.cpp src/resolve/resolve_file.cpp
-        src/resolve/resolver.cpp src/resolve/typed_receivers.cpp)
+        src/resolve/kotlin_members.cpp src/resolve/lookup.cpp src/resolve/lookup_global.cpp src/resolve/module_names.cpp
+        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/receivers.cpp src/resolve/qualified_receivers.cpp
+        src/resolve/records.cpp src/resolve/record_entries.cpp src/resolve/reexports.cpp src/resolve/resolve_file.cpp
+        src/resolve/resolver.cpp src/resolve/typed_receivers.cpp src/resolve/type_names.cpp)
 
     ulsp_add_test(analysis_cpp_steps_test
         SOURCES cpp_steps_test.cpp resolve_cut_steps_test.cpp resolve_ways_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_cpp_steps_test ulsp_analysis
-        src/extract/collector.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp
+        src/extract/collector.cpp src/extract/collector_finish.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp src/extract/bound_imports.cpp
         src/extract/cpp_access.cpp src/extract/cpp_arguments.cpp src/extract/cpp_arity.cpp
         src/extract/cpp_given.cpp src/extract/cpp_locals.cpp src/extract/cpp_macro_bodies.cpp
         src/extract/cpp_preprocessor.cpp src/extract/cpp_receivers.cpp
@@ -403,16 +403,16 @@ if(ULSP_COUNT_STEPS)
         src/resolve/cpp_directives.cpp src/resolve/cpp_entities.cpp src/resolve/cpp_given.cpp
         src/resolve/cpp_lookup.cpp src/resolve/cpp_macros.cpp src/resolve/cpp_names.cpp
         src/resolve/cpp_overloads.cpp src/resolve/cpp_receivers.cpp src/resolve/imports.cpp
-        src/resolve/invalidation.cpp src/resolve/lookup.cpp
+        src/resolve/invalidation.cpp src/resolve/lookup.cpp src/resolve/lookup_global.cpp
         src/resolve/elixir_callbacks.cpp src/resolve/go_interfaces.cpp
         src/resolve/override_rules.cpp src/resolve/overrides.cpp
         src/resolve/proven_bases.cpp src/resolve/python_super.cpp src/resolve/qualified_names.cpp
-        src/resolve/receiver_members.cpp src/resolve/receivers.cpp
+        src/resolve/receiver_members.cpp src/resolve/receivers.cpp src/resolve/qualified_receivers.cpp
         src/resolve/resolve_file.cpp src/resolve/resolver.cpp
         src/resolve/rust_layout.cpp src/resolve/rust_modules.cpp src/resolve/rust_moved.cpp
         src/resolve/rust_names.cpp src/resolve/rust_paths.cpp src/resolve/rust_places.cpp
         src/resolve/translation_unit.cpp
-        src/resolve/typed_receivers.cpp)
+        src/resolve/typed_receivers.cpp src/resolve/type_names.cpp)
 endif()
 
 # Throughput of tags-only extraction, MB/s per core. Not a ctest: timing in a

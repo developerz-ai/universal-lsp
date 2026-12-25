@@ -140,13 +140,13 @@ void RubyMethods::read(DefKind kind, TSNode node, bool on_class, bool alone, Hea
     }
     const auto start = ts_node_start_byte(node);
     if (alone && other_self_.innermost(start, ts_node_end_byte(node))) {
-        head.modifiers = static_cast<std::uint16_t>(head.modifiers | modifier::receiver);
+        head.modifiers |= modifier::receiver;
     }
     if (kind == DefKind::method && private_.contains(start)) {
         head.visibility = Visibility::private_;
     }
     if (on_class || (kind == DefKind::method && exposed_.contains(start))) {
-        head.modifiers = static_cast<std::uint16_t>(head.modifiers | modifier::static_);
+        head.modifiers |= modifier::static_;
     }
 }
 

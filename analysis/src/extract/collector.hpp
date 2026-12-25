@@ -154,6 +154,7 @@ public:
     /// `receivers`: the host language's, for receivers and bindings.
     /// `macros`: C, C++: those the tree has not (parse/prefix_macros.hpp).
     /// `extents`: ExtractContext's; may be null.
+    /// (collector_finish.cpp)
     FileFacts finalize(std::string language, const ReceiverRules& receivers,
                        std::span<const parse::MacroSpan> macros, DefExtents* extents) &&;
 
@@ -237,6 +238,7 @@ private:
     static void own_attributes(FileFacts& f, Interner& intern, Rows& rows);
     /// `name` at `at` is a type parameter of a declaration around it.
     bool type_parameter(std::string_view name, TSNode at) const;
+    // bound_imports.cpp
     /// The names imports bind, when a local of the file may hide one.
     std::pmr::unordered_set<std::string_view> shadowed_imports(std::string_view language) const;
     /// Every name a bare read can mean where a file sees what it defines and imports
@@ -244,6 +246,7 @@ private:
     /// `import m` binds is a module's: a member of it is meant, never `m`.
     std::optional<std::pmr::unordered_set<std::string_view>> nameable(std::string_view language,
                                                                       const Rows& rows) const;
+    // collector_refs.cpp
     std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more) const;
     // collector_imports.cpp
     std::string import_spec(TSNode prefix, TSNode source) const;

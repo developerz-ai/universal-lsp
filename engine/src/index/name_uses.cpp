@@ -15,6 +15,7 @@
 #include "index/name_pages.hpp"
 #include "index/name_verdict.hpp"
 #include "index/scan_misses.hpp"
+#include "index/scanned_files.hpp"
 
 #include <algorithm>
 #include <array>
@@ -140,57 +141,6 @@ bool may_hand_out_otherwise(std::string_view text, std::string_view group) {
 /// one of a page's own `<style>`.
 std::string_view group_of(const NameSubject& subject) {
     return speech(subject.page_name == PageName::none ? std::string_view(subject.language) : "css");
-}
-
-/// The files that a scan goes through.
-class ScannedFiles {
-public:
-    ScannedFiles(const IndexSnapshot& snap, const NameScan& scan) : snap_(snap), only_(scan.only) {}
-
-    std::uint32_t size() const noexcept {
-        return static_cast<std::uint32_t>(only_ ? only_->size() : snap_.files().size());
-    }
-
-    std::uint32_t operator[](std::uint32_t at) const { return only_ ? (*only_)[at] : at; }
-
-    bool has(std::uint32_t file) const {
-        return !only_ || std::ranges::binary_search(*only_, file);
-    }
-
-private:
-    const IndexSnapshot& snap_;
-    std::optional<std::span<const std::uint32_t>> only_;
-};
-
-/// Whether `file` can spell a name of the languages `group`.
-bool can_spell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
-    const auto& record = *snap.files()[file];
-    return !record.is_config() &&
-           (speech(record.language()) == group || uses_names_of(record.language(), group));
-}
-
-/// Whether the code words of `file` say that it has no name of `group`: what stands in a
-/// string of a program is not among them.
-bool words_tell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
-    const auto language = snap.files()[file]->language();
-    return speech(language) == group || words_are_whole(language, group);
-}
-
-/// The languages of the files in which a name of `group` was looked for; none where the workspace
-/// has files of no other.
-std::vector<std::string> languages_read(const IndexSnapshot& snap, const ScannedFiles& files,
-                                        std::string_view group) {
-    std::set<std::string_view> read;
-    std::set<std::string_view> other;
-    for (std::uint32_t at = 0; at < files.size(); ++at) {
-        const auto language = snap.files()[files[at]]->language();
-        if (language.empty() || read.contains(language) || other.contains(language)) {
-            continue;
-        }
-        (can_spell(snap, files[at], group) ? read : other).insert(language);
-    }
-    return other.empty() ? std::vector<std::string>{}
-                         : std::vector<std::string>(read.begin(), read.end());
 }
 
 /// A symbol, its place among those asked about, and what is told of it.

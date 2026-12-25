@@ -15,6 +15,7 @@ add_library(ulsp_plugin
     src/core/thread_time.cpp
     src/plugin/budget.cpp
     src/plugin/compile_rules.cpp
+    src/plugin/compile_type_rules.cpp
     src/plugin/content_markers.cpp
     src/plugin/lua_state.cpp
     src/plugin/manifest.cpp
@@ -368,7 +369,9 @@ add_library(ulsp_index
     src/index/name_types.cpp
     src/index/name_elixir.cpp
     src/index/name_uses.cpp
+    src/index/scanned_files.cpp
     src/index/name_verdict.cpp
+    src/index/name_imported.cpp
     src/index/nearest_symbols.cpp
     src/index/open_uses.cpp
     src/index/override_uses.cpp

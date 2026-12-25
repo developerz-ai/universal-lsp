@@ -1,0 +1,113 @@
+// The names that every file can see: which of the workspace's definitions one of them may mean.
+#include "constructors.hpp"
+#include "cpp_lookup.hpp"
+#include "cpp_paths.hpp"
+#include "lookup.hpp"
+#include "paths.hpp"
+#include "ruby_lookup.hpp"
+#include "shared_packages.hpp"
+
+#include <utility>
+
+namespace ulsp::analysis::resolve {
+
+using extract::DefKind;
+using extract::RefContext;
+using graph::Provenance;
+
+Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_only,
+                       std::uint32_t enclosing) {
+    const auto entries = ws_.names.by_name(name);
+    Outcome o;
+    std::vector<SymRef> found;
+    if (member) {
+        SharedPackages(*this).guess(ws_.strings.str(name), context, found);
+    }
+    if (entries.empty() && found.empty()) {
+        o.kind = Outcome::Kind::parked;
+        return o;
+    }
+    const bool ruby_top = self_.language == "ruby" && !member && context != RefContext::call &&
+                          ruby_constant(ws_.strings.str(name));
+    if (ruby_top) {
+        if (auto home = ruby().autoloaded(name, context, enclosing); home.found()) {
+            return home;
+        }
+    }
+    // Bounded work per reference whatever the bucket size: a name defined
+    // hundreds of times is over the cap before any entry is inspected.
+    if (entries.size() > std::size_t{4} * kCandidateCap) {
+        o.kind = Outcome::Kind::over_cap;
+        o.count = static_cast<std::uint32_t>(entries.size());
+        return o;
+    }
+    // C has no methods: `s->get(s)` calls what the field `get` points to.
+    const bool pointer = member && context == RefContext::call && self_.language == "c";
+    bool certain = true;
+    for (const auto& e : entries) {
+        ++ws_.candidates_examined;
+        // What a function declares is seen in it alone: a field of a table test's struct.
+        const bool here = !e.global && member && e.ref.file == file_ &&
+                          visible_from(facts_.defs.parent[e.ref.def], enclosing);
+        if (e.family != self_.family || !(e.global || here) || !reachable(e) ||
+            !(pointer ? e.kind == DefKind::field : accepts(context, e.kind)) || !same_language(e)) {
+            continue;
+        }
+        if (constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
+            (member && !SharedPackages(*this).may_reach(e))) {
+            continue;
+        }
+        if (is_member(rec(e.ref.file).surface(), e.ref.def) != member &&
+            !(member && e.kind == DefKind::function)) {
+            continue; // bare names never land on members; `x.m` lands on members or functions
+        }
+        if ((rust_value_ && !rust_reaches(e, context)) ||
+            (member && self_.language == "ruby" && ruby().refuses(e.ref))) {
+            continue;
+        }
+        if (!member && e.kind == DefKind::enum_member && names_constants_whole(self_.language) &&
+            in_class(rec(e.ref.file).surface(), e.ref.def)) {
+            continue; // `red` is no `Color.red`: local() has those of the types around
+        }
+        if (member && self_.members_only &&
+            ((e.kind == DefKind::function && !in_class(rec(e.ref.file).surface(), e.ref.def)) ||
+             namespace_function(e.ref))) {
+            continue; // C++ `x.f()` / `x->f()` is a member: never a free function
+        }
+        if (!member && context == RefContext::call && self_.language == "cpp" &&
+            cpp().unit().complete() && in_namespace(rec(e.ref.file).surface(), e.ref.def)) {
+            continue; // the whole unit was searched: no scope of the call shows it
+        }
+        // A C# extension method is static, and called on an instance.
+        if (instance_only && rec(e.ref.file).is_static(e.ref.def) &&
+            (rec(e.ref.file).surface().defs.modifiers[e.ref.def] & extract::modifier::receiver) ==
+                0) {
+            continue;
+        }
+        const auto reach = member ? Reach::yes : unseen(e, enclosing);
+        if (reach == Reach::no) {
+            continue;
+        }
+        certain = certain && reach == Reach::yes;
+        found.push_back(e.ref);
+    }
+    if (ruby_top) {
+        ruby().prefer_home(ws_.strings.str(name), found);
+        certain = certain && !ruby().library_may_have(ws_.strings.str(name), enclosing);
+    }
+    certain = cpp_entities(found) || certain;
+    o = Outcome::of(std::move(found), Provenance::name_unique);
+    if (!certain && o.certain()) {
+        o.demote();
+    }
+    if (o.kind == Outcome::Kind::none) {
+        o.kind = Outcome::Kind::parked;
+    } else if (member && o.kind == Outcome::Kind::resolved) {
+        // A unique name behind an untyped receiver is still a guess.
+        o.kind = Outcome::Kind::candidates;
+        o.provenance = Provenance::heuristic;
+    }
+    return o;
+}
+
+} // namespace ulsp::analysis::resolve

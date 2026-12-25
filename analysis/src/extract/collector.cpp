@@ -24,25 +24,6 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-/// The named leaves under `node`, in document order: the segments of a path.
-std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* scratch) {
-    std::pmr::vector<TSNode> out(scratch);
-    std::pmr::vector<TSNode> stack({node}, scratch);
-    while (!stack.empty()) {
-        const TSNode n = stack.back();
-        stack.pop_back();
-        if (ts_node_named_child_count(n) == 0) {
-            out.push_back(n);
-        }
-        const auto first = stack.size();
-        for (const TSNode child : parse::named_children(n)) {
-            stack.push_back(child);
-        }
-        std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(first), stack.end());
-    }
-    return out;
-}
-
 // `reference.class` names a class at a use site; which use is in the node type.
 RefContext class_ref_context(TSNode node) {
     const std::string_view type = ts_node_type(node);
@@ -61,6 +42,24 @@ RefContext class_ref_context(TSNode node) {
 }
 
 } // namespace
+
+std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* scratch) {
+    std::pmr::vector<TSNode> out(scratch);
+    std::pmr::vector<TSNode> stack({node}, scratch);
+    while (!stack.empty()) {
+        const TSNode n = stack.back();
+        stack.pop_back();
+        if (ts_node_named_child_count(n) == 0) {
+            out.push_back(n);
+        }
+        const auto first = stack.size();
+        for (const TSNode child : parse::named_children(n)) {
+            stack.push_back(child);
+        }
+        std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(first), stack.end());
+    }
+    return out;
+}
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
@@ -400,123 +399,6 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             }
         }
     }
-}
-
-void Collector::join_import_parts() {
-    for (const auto& n : part_names_) {
-        if (const auto of = import_parts_.find(n.part); of != import_parts_.end()) {
-            imports_.push_back({of->second, TSNode{}, n.name, TSNode{}, false, false, n.name_cut});
-            refs_.push_back({RefContext::import, n.name, {}, {}});
-        }
-    }
-    part_names_.clear();
-    import_parts_.clear();
-}
-
-DocContext Collector::doc_context(const Rows& rows) const {
-    return {.first_text = first_text(source_),
-            .other = [&](TSNode node) { return rows.by_node_span.contains(span_key(node)); },
-            .attribute = [this](TSNode node) -> std::optional<Span> {
-                const auto at = doc_attributes_.find(span_key(node));
-                return at == doc_attributes_.end() ? std::nullopt : std::optional(at->second);
-            }};
-}
-
-void Collector::add_extents(const FileFacts& f, const Rows& rows, DefExtents& out) const {
-    std::vector<std::string_view> wrappers; // of every language in the file
-    std::set<const ExtractionRules*> seen;
-    for (const RawDef* d : rows.kept) {
-        if (d->rules != nullptr && seen.insert(d->rules).second) {
-            wrappers.insert(wrappers.end(), d->rules->wrappers.begin(), d->rules->wrappers.end());
-        }
-    }
-    const DocContext context = doc_context(rows);
-    def_extents({f.defs, rows.def_nodes, source_, std::move(wrappers), context}, out);
-}
-
-FileFacts Collector::finalize(std::string language, const ReceiverRules& receivers,
-                              std::span<const parse::MacroSpan> macros, DefExtents* extents) && {
-    FileFacts f;
-    f.language = std::move(language);
-    add_snippets(f);
-    Interner intern(f.strings, scratch_);
-    if (!ts_node_is_null(package_)) {
-        for (const auto part : named_leaves(package_, scratch_)) {
-            if (ts_node_is_extra(part) || zero_width(part)) {
-                continue;
-            }
-            if (!f.package.empty()) {
-                f.package += '.';
-            }
-            f.package += parse::node_text(part, source_);
-        }
-    }
-
-    if (!ts_node_is_null(file_class_)) {
-        elsewhere_.emplace_back(file_class_, TSNode{}); // the file itself
-    }
-    for (const auto& [name, here] : elsewhere_) {
-        auto& given = f.namespace_aliases.edit();
-        const bool of_file = ts_node_is_null(here);
-        const auto at = range_of(of_file ? name : here).bytes;
-        given.name.push_back(intern(parse::node_text(name, source_)));
-        given.target.push_back(of_file ? StrRef{} : intern(parse::node_text(here, source_)));
-        given.statement.push_back(at);
-        given.scope.push_back(at);
-        given.scope_kind.push_back(CppScope::file);
-    }
-
-    keep_attributes();
-    Rows rows(scratch_);
-    rows.macros = macros;
-    find_routes();
-    f.partial = routes_partial_; // a bound cut the file's routes
-    if (f.language == "cpp") {
-        std::erase_if(defs_, [&](const RawDef& d) { // facts.scm has the macro's use
-            return callable(d.kind) && (cpp_macro_use(d.name, source_) || cpp_befriended(d.name));
-        });
-    }
-    title_tests();
-    keep_provided();
-    keep_defs(rows, f.language == "c" || f.language == "cpp");
-    add_defs(f, intern, rows);
-    if (std::ranges::all_of(f.defs.block, [](Span s) { return s.empty(); })) {
-        f.defs.block.clear(); // absent: no item is in a block
-    }
-    for (auto* names : {&f.defs.receiver, &f.defs.parameters}) {
-        if (std::ranges::all_of(*names, [](StrRef s) { return s.length == 0; })) {
-            names->clear(); // absent: no definition has one
-        }
-    }
-    if (extents != nullptr) {
-        add_extents(f, rows, *extents);
-    }
-    link_routes(f, rows);
-    mark_scopes(file_scopes_, Visibility::file, f.defs);
-    mark_scopes(global_scopes_, Visibility::global, f.defs);
-
-    add_parameters(f, params_, intern, source_, scratch_);
-
-    type_parameters_.index();
-    add_refs(f, intern, receivers, rows);
-    if (f.language == "ruby") {
-        name_described(f, described());
-    }
-    limit_bindings(f, rows.def_nodes, rows.ref_nodes,
-                   bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes,
-                                 rows.receivers_at, intern));
-    own_attributes(f, intern, rows);
-    drop_local_writes(f, rows);
-    add_imports(f, intern);
-
-    add_tests(f, intern, rows);
-    std::ranges::sort(literals_, {}, [](const RawLiteral& l) { return span_key(l.node); });
-    for (const auto& l : literals_) {
-        f.literals.label.push_back(intern(l.label));
-        f.literals.value.push_back(intern(unquote(l.text)));
-        f.literals.range.push_back(range_of(l.node));
-    }
-    return f;
 }
 
 } // namespace ulsp::analysis::extract::detail

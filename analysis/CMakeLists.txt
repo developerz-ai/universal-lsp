@@ -13,11 +13,13 @@ add_library(ulsp_analysis
     src/extract/code_spans.cpp
     src/extract/code_words.cpp
     src/extract/collector.cpp
+    src/extract/collector_finish.cpp
     src/extract/collector_defs.cpp
     src/extract/collector_imports.cpp
     src/extract/collector_attributes.cpp
     src/extract/collector_locals.cpp
     src/extract/collector_refs.cpp
+    src/extract/bound_imports.cpp
     src/extract/cpp_access.cpp
     src/extract/cpp_arguments.cpp
     src/extract/cpp_arity.cpp
@@ -158,6 +160,7 @@ add_library(ulsp_analysis
     src/resolve/kotlin_members.cpp
     src/resolve/extensions.cpp
     src/resolve/lookup.cpp
+    src/resolve/lookup_global.cpp
     src/resolve/lookup_nested.cpp
     src/resolve/outcome.cpp
     src/resolve/package_paths.cpp
@@ -172,6 +175,7 @@ add_library(ulsp_analysis
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp
+    src/resolve/qualified_receivers.cpp
     src/resolve/member_paths.cpp
     src/resolve/member_writes.cpp
     src/resolve/module_names.cpp
@@ -184,6 +188,7 @@ add_library(ulsp_analysis
     src/resolve/quoted_programs.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
+    src/resolve/record_entries.cpp
     src/resolve/reexports.cpp
     src/resolve/packed_edges.cpp
     src/resolve/resolve_file.cpp
@@ -212,6 +217,7 @@ add_library(ulsp_analysis
     src/resolve/synthesize.cpp
     src/resolve/translation_unit.cpp
     src/resolve/typed_receivers.cpp
+    src/resolve/type_names.cpp
     src/resolve/unseen_names.cpp
     src/search/bm25.cpp
     src/search/fuzzy.cpp

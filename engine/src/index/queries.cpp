@@ -92,8 +92,9 @@ Relations relations(const IndexSnapshot& snap, std::span<const std::uint32_t> no
             into.push_back({e.node, e});
         }
         const auto unlikely = [&](const Related& r) {
-            return !certain(r.edge) && (&into == &out.incoming ? app_uses_test(snap, r.node, node)
-                                                               : app_uses_test(snap, node, r.node));
+            return !certain(r.edge) &&
+                   (&into == &out.incoming ? app_uses_test(snap, r.node, out.subject)
+                                           : app_uses_test(snap, out.subject, r.node));
         };
         std::sort(into.begin(), into.end(), [&](const Related& a, const Related& b) {
             const NodeView va = view(snap, a.node);

@@ -6,7 +6,9 @@
 // Assumption: an ancestor outside the workspace (a gem's `Minitest::Test`,
 // `ActiveRecord::Base`) holds no constant the reference means, so the top
 // level answers past it. One of the workspace that the lookup cannot pin
-// down (two classes of its name) may: no certain answer.
+// down (two classes of its name) may, where one of them, or what that is
+// built on, has a constant of the name: no certain answer then.
+#include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
@@ -73,6 +75,74 @@ Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext c
     auto o = Outcome::of(std::move(found), Provenance::resolved);
     o.demote();
     return o;
+}
+
+bool RubyLookup::may_be_base(SymRef value, const BaseRef& base, FileId file) const {
+    const auto& there = rec(value.file);
+    const auto& defs = there.surface().defs;
+    const auto parent = defs.parent[value.def];
+    if (const auto in = cpp_last(base.receiver); !in.empty()) {
+        return parent != extract::kNone && there.surface().str(defs.name[parent]) == in;
+    }
+    if (parent == extract::kNone) {
+        return true;
+    }
+    const auto& record = rec(file);
+    auto at = base.enclosing;
+    while (at != extract::kNone && record.def_qname[at] != there.def_qname[parent]) {
+        at = record.surface().defs.parent[at];
+    }
+    return at != extract::kNone;
+}
+
+bool RubyLookup::any_may_hold(SymRef owner, std::string_view name) {
+    constexpr std::size_t most_classes = 256; // of a base called `Base`: too many to look at
+    const std::pair key{owner.def, lookup_.consult(name)};
+    const auto [known, fresh] = may_hold_.try_emplace(key, true);
+    if (!fresh) {
+        return known->second;
+    }
+    std::vector<SymRef> classes{owner};
+    std::set<Sid> qnames;                                  // theirs
+    std::set<std::pair<Sid, std::string_view>> bases_seen; // by name, and what it is written in
+    std::vector<Sid> holders;                              // of a constant a bare base may be
+    for (std::size_t i = 0; i < classes.size(); ++i) {     // grows on the way
+        const auto cls = classes[i];
+        if (classes.size() > most_classes ||
+            !lookup_.direct_members(cls, name, RefContext::constant, false).empty()) {
+            return true;
+        }
+        qnames.insert(rec(cls.file).def_qname[cls.def]);
+        for (const auto& mixins : mixed_into(cls, false)) {
+            for (const auto row : mixins.rows) {
+                const auto base = rec(mixins.file).base(row);
+                const auto sid = lookup_.consult(base.name);
+                const bool again = !bases_seen.emplace(sid, base.receiver).second;
+                for (const auto& e : ws_.names.by_name(sid)) {
+                    ++ws_.candidates_examined;
+                    if (e.family != self_.family) {
+                        continue;
+                    }
+                    if (class_like(e.kind) && !again) {
+                        classes.push_back(e.ref);
+                    }
+                    if (e.kind != DefKind::constant) {
+                        continue;
+                    }
+                    if (may_be_base(e.ref, base, mixins.file)) {
+                        return true;
+                    }
+                    if (base.receiver.empty()) { // or one of them hands it on
+                        const auto& record = rec(e.ref.file);
+                        holders.push_back(
+                            record.def_qname[record.surface().defs.parent[e.ref.def]]);
+                    }
+                }
+            }
+        }
+    }
+    return may_hold_[key] =
+               std::ranges::any_of(holders, [&](Sid holder) { return qnames.contains(holder); });
 }
 
 Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view name,
@@ -146,7 +216,7 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
     };
     const auto held = lookup_.find_member(*owner, first, RefContext::type, 0, false);
     if (!held || held->empty()) {
-        return unpinned() ? none : Outcome{};
+        return unpinned() && any_may_hold(*owner, first) ? none : Outcome{};
     }
     std::vector<SymRef> found;
     for (const auto a : *held) {

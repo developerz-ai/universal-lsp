@@ -88,6 +88,14 @@ public:
                            extract::RefContext context, std::uint32_t enclosing);
 
 private:
+    // ruby_constants.cpp
+    /// Whether `owner`, a class of this file, may have a constant `name` from any class or module
+    /// called like one it is built on, however far up.
+    bool any_may_hold(SymRef owner, std::string_view name);
+    /// Whether `base`, written in `file`, may be the constant `value` (`Base = Other::Base`):
+    /// which class that is, nothing here has read. One that a class inherits is not asked here.
+    bool may_be_base(SymRef value, const BaseRef& base, FileId file) const;
+
     /// What asking ancestors for a method gives.
     struct Answer {
         std::vector<SymRef> found; // the first to have it, and what may stand before that
@@ -183,6 +191,7 @@ private:
     std::set<Question> open_;               // a guarded base's only: may be none
     StringMap<std::vector<SymRef>> top_;    // past a guarded base: what a name finds
     FlatMap<std::uint32_t, bool> unpinned_; // a class of this file -> a base may hold any name
+    std::map<std::pair<std::uint32_t, Sid>, bool> may_hold_; // any_may_hold(), by class and name
 };
 
 } // namespace ulsp::analysis::resolve

@@ -250,10 +250,78 @@ TEST(RubyConstants, AnAncestorOutsideTheWorkspaceIsAssumedToHoldNoConstant) {
 TEST(RubyConstants, AnAncestorTheWorkspaceCannotPinDownMayHoldIt) {
     const auto found =
         edges({{"shop.rb", kShop},
-               {"a.rb", "module A\n  class Base\n  end\nend\n"},
+               {"a.rb", "module A\n  class Base\n" + kShopIn + "end\n"},
                {"b.rb", "module B\n  class Base\n  end\nend\n"},
                {"c.rb", "class C < Base\n  def f\n    Shop::Repo.new.find\n  end\nend\n"}});
     expect_none(found, "c.rb:C::f -calls[resolved]");
+}
+
+// Where neither holds it, nor what they are built on, it does not matter which of them the
+// base is: the top level's. `Minitest::Test` is one of these in a repository that opens the
+// class in two places, and no unit test of it led to what it tests.
+TEST(RubyConstants, OfTwoAncestorsWithoutTheNameItIsTheTopLevels) {
+    Files files{
+        {"shop.rb", kShop},
+        {"a.rb", "module Kit\n  class Test < Runnable\n  end\nend\n"},
+        {"b.rb", "module Kit\n  class Test < Later\n  end\nend\n"},
+        {"run.rb",
+         "module Kit\n  class Runnable\n    include Asserts\n    include Loose\n  end\nend\n"},
+        {"asserts.rb", "module Kit\n  module Asserts\n  end\nend\n"},
+        {"deep.rb", "module Kit\n  class Deep\n" + kShopIn + "end\n"},
+        {"own.rb", "module Own\n  Test = Other::Base\n  Asserts = Other\n  Loose = Other\n"
+                   "  class Later\n  end\nend\n"}, // not Kit's
+        {"t.rb", "class T < Kit::Test\n  def f\n    Shop::Repo.new.find\n  end\nend\n"}};
+    auto found = edges(files);
+    expect(found, "t.rb:T::f -instantiates[resolved]-> shop.rb:Shop::Repo");
+    expect(found, "t.rb:T::f -calls[resolved]-> shop.rb:Shop::Repo::find");
+
+    // Any of these may hold it for all that the workspace shows.
+    const std::map<std::string, Files> holders{
+        {"what one is built on",
+         {{"run.rb", "module Kit\n  class Runnable\n" + kShopIn + "end\n"}}},
+        {"what one is built on, by a class nothing had",
+         {{"late.rb", "class Kit::Later < Kit::Deep\nend\n"}}},
+        {"what is mixed into one from outside",
+         {{"mine.rb", "module Mine\n" + kShopIn + "end\nKit::Test.include Mine\n"}}},
+        {"a constant of that name", {{"kit.rb", "module Kit\n  Test = Other::Base\nend\n"}}},
+        {"a constant of a bare base's name, around it",
+         {{"kit.rb", "module Kit\n  Loose = Other\nend\n"}}},
+        {"a constant of a bare base's name, at the top", {{"kit.rb", "Loose = Other\n"}}},
+        {"a constant of a bare base's name, inherited",
+         {{"up.rb", "module Kit\n  module Asserts\n    Loose = Other\n  end\nend\n"}}},
+    };
+    for (const auto& [what, more] : holders) {
+        SCOPED_TRACE(what);
+        auto all = files;
+        // Written after the test was resolved, it is seen as if it had always been there.
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+        test::load(g, files);
+        for (const auto& [path, text] : more) {
+            all[path] = text;
+            test::feed(g, path, text);
+        }
+        g.settle();
+        found = edges(all);
+        expect_none(found, "t.rb:T::f -instantiates[resolved]");
+        expect_none(found, "t.rb:T::f -calls[resolved]");
+        EXPECT_EQ(test::reference_edges(g), found);
+    }
+}
+
+// A base called as hundreds of classes are: too many to look at, so nothing is certain.
+TEST(RubyConstants, OfVeryManyAncestorsNothingIsCertain) {
+    for (const int bases : {100, 300}) {
+        SCOPED_TRACE(bases);
+        Files files{{"shop.rb", kShop},
+                    {"c.rb", "class C < Base\n  def f\n    Shop::Repo.new\n  end\nend\n"}};
+        for (int i = 0; i < bases; ++i) {
+            const auto n = std::to_string(i);
+            files["b" + n + ".rb"] = "module M" + n + "\n  class Base\n  end\nend\n";
+        }
+        const auto found = edges(files);
+        const std::string line = "c.rb:C::f -instantiates[resolved]-> shop.rb:Shop::Repo";
+        bases == 100 ? expect(found, line) : expect_none(found, line);
+    }
 }
 
 // Ruby's ancestors are in order: a module the class includes stands before

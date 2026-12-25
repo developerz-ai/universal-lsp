@@ -250,6 +250,29 @@ TEST_F(LspFamilyRename, ACallOfAnyOverloadIsProven) {
     EXPECT_EQ(edited(reply, uri("gate/pick.ts"), pick_), with(pick_, "pick(", "Fresh("));
 }
 
+// The key is what an importer calls it by: `{ price: Fresh }` beside `m.Fresh()` was the edit.
+TEST_F(LspFamilyRename, WhatAFileHandsItOutByGoesAlong) {
+    const std::string price = "function price(n) { return n; }\n";
+    const std::string use = "const m = require('./till');\nfunction two() { return m.price(1); }\n";
+    const std::vector<std::string> hands{"module.exports = { price };\n",
+                                         "exports.price = price;\n",
+                                         "const api = { price };\nmodule.exports = api;\n"};
+    const auto directory = [](std::size_t i) { return "hand" + std::to_string(i); };
+    for (std::size_t i = 0; i < hands.size(); ++i) {
+        spit(repo() / directory(i) / "till.js", price + hands[i]);
+        spit(repo() / directory(i) / "use.js", use);
+    }
+    settle_index();
+    for (std::size_t i = 0; i < hands.size(); ++i) {
+        const std::string text = price + hands[i];
+        const auto till = directory(i) + "/till.js";
+        const auto reply = rename(till, text, "javascript", "price");
+        ASSERT_EQ(reply.error(), 0) << hands[i] << reply.message();
+        EXPECT_EQ(edited(reply, uri(till), text), with(text, "price", "Fresh"));
+        EXPECT_EQ(edited(reply, uri(directory(i) + "/use.js"), use), with(use, "price", "Fresh"));
+    }
+}
+
 // A base that only may declare the method stops the MCP tool, which can be told to go on.
 TEST_F(LspFamilyRename, ABaseThatIsNotIndexedStopsWhatSaysItOverrides) {
     const auto said = rename("gate/Heard.java", heard_, "java", "told");

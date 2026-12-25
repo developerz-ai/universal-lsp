@@ -356,6 +356,8 @@ add_library(ulsp_index
     src/index/name_bodies.cpp
     src/index/name_exports.cpp
     src/index/name_pages.cpp
+    src/index/handed_out.cpp
+    src/index/module_objects.cpp
     src/index/name_family.cpp
     src/index/name_handed_on.cpp
     src/index/name_attributes.cpp
@@ -462,6 +464,7 @@ add_library(ulsp_index
     src/mcp/tools/rename.cpp
     src/mcp/tools/rename_accessors.cpp
     src/mcp/tools/rename_family.cpp
+    src/mcp/tools/rename_hand_outs.cpp
     src/mcp/tools/rename_sites.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp

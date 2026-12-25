@@ -144,6 +144,10 @@ public:
     /// (NameSyntax::exported_as).
     std::vector<std::string> exported_as(const NameSubject& subject);
 
+    /// The places of the file that write the subject's name as what something is handed out by, by
+    /// where they begin.
+    std::map<std::uint32_t, HandOut> hand_outs(const NameSubject& subject);
+
     /// Where the statements begin that import `file` whole or take one of `names` from it.
     std::vector<std::uint32_t> imports_of(std::uint32_t file,
                                           const std::vector<std::string>& names);

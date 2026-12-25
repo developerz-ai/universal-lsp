@@ -235,6 +235,49 @@ void add_along(Places& places, const Symbol& symbol, const indexer::NameUses& us
     unique_sites(sites);
 }
 
+/// Where files hand it out by its name (indexer::handed_out): the key goes along, and is written as
+/// `new_texts` would not, or it stays, and who takes it in no way known is not proven to. Those
+/// that go along, by document and offset.
+std::set<std::pair<std::string, std::uint32_t>>
+hand_out(Service& service, Places& places, const Symbol& symbol, std::vector<Site>& sites,
+         indexer::NameUses& uses, const std::stop_token& stop) {
+    std::set<std::pair<std::string, std::uint32_t>> along;
+    const auto written = indexed_places(service, symbol, sites).places;
+    if (written.empty()) {
+        return along;
+    }
+    const auto& snap = *symbol.snap;
+    const auto uri = [&](std::uint32_t file) {
+        return service.uri_for(*symbol.folder, snap.files()[file]->path);
+    };
+    const auto handed = indexer::handed_out(snap, snap.row_node(symbol.row), written, false,
+                                            name_scan(service, symbol, 0, stop));
+    // What the edges and the search say of those places is answered by it.
+    const auto settle = [&](const indexer::NameUse& use) {
+        std::erase_if(sites, [&, of = uri(use.file)](const Site& site) {
+            return site.text.uri == of && site.span.begin == use.begin;
+        });
+        std::erase_if(uses.unexplained, [&](const indexer::NameUse& open) {
+            return open.file == use.file && open.begin == use.begin;
+        });
+    };
+    for (const auto& use : handed.follows) {
+        settle(use);
+        if (const auto text = places.file(*symbol.folder, snap.files()[use.file]->path)) {
+            sites.push_back({*text, {use.begin, use.end}, true, false, true});
+            along.emplace(uri(use.file), use.begin);
+        }
+    }
+    std::ranges::for_each(handed.stays, settle);
+    unique_sites(sites);
+    for (const auto file : handed.doubtful) {
+        for (Site& site : sites) {
+            site.certain = site.certain && site.text.uri != uri(file);
+        }
+    }
+    return along;
+}
+
 /// A constructor or a destructor that is called what its type is stands for the type.
 void name_types(Service& service, std::vector<Symbol>& symbols, Cursor& cursor,
                 const std::stop_token& stop) {
@@ -389,8 +432,9 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const auto family = family_of(service, t.symbol, context.stop());
     std::vector<Site> sites =
         family_references(service, places, t.symbol, own, family, context.stop());
-    const auto uses = text_uses(service, t.symbol, own, family, context.stop());
+    auto uses = text_uses(service, t.symbol, own, family, context.stop());
     add_along(places, t.symbol, uses, sites);
+    const auto along = hand_out(service, places, t.symbol, sites, uses, context.stop());
     std::vector<const Site*> unproven;
     for (const Site& site : sites) {
         if (!site.certain || !spelled(site, t.cursor.name)) {
@@ -415,9 +459,10 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     edits.reserve(sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) {
         const auto* use = own_use(own, sites[i].text.uri, sites[i].span.begin);
-        edits.push_back(
-            {sites[i].text, sites[i].span,
-             use == nullptr ? texts[i] : written(use->rename, t.cursor.name, new_name).text});
+        edits.push_back({sites[i].text, sites[i].span,
+                         along.contains({sites[i].text.uri, sites[i].span.begin}) ? new_name
+                         : use == nullptr                                         ? texts[i]
+                                          : written(use->rename, t.cursor.name, new_name).text});
     }
     if (own) {
         check_scopes(*own, places.doc(own->view), new_name, context.stop());

@@ -26,6 +26,7 @@ set(_suites
     federation
     framework_rename
     guesses
+    handed_out_rename
     hostile
     impact
     known_places

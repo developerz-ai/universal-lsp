@@ -40,6 +40,23 @@ std::optional<std::string_view> labelled_call(std::string_view text, TSNode name
 /// `replace(till, run=3)`, `till.copy(run = 3)`, `rows.filter(run=3)`.
 bool sets_fields(std::string_view called);
 
+/// A place that writes the name something is handed out by: the key of an object, `exports.open`.
+struct HandOut {
+    /// Something is given there; else it is only read again (`exports.open()`).
+    bool given = false;
+    /// By the module itself, for who imports the file; else by some other object (`run({ open })`).
+    bool module = false;
+    /// The bytes of what is given: the shorthand itself, `make` of `{ open: make }`.
+    std::pair<std::uint32_t, std::uint32_t> value{};
+    /// The name of a definition there (`exports.open = () => {}`, `{ open() {} }`): the subject's,
+    /// or another's. FileNames::hand_outs() says it.
+    bool defines = false;
+    bool another = false;
+    /// The variable that holds the object, or that it is reached through: `api` of
+    /// `const api = { open }` and of `api.open()`. "" for none.
+    std::string_view holder{};
+};
+
 /// What the syntax of one file's text says of places in it: known from `places`, or read from
 /// its tree, which is parsed for the first question that is not. Borrows all it is given.
 class NameSyntax {
@@ -76,6 +93,10 @@ public:
     /// `default` for the module's own value, nothing where it is not or by its own name.
     std::optional<std::string> exported_as(std::uint32_t begin, std::uint32_t end);
 
+    /// What JavaScript, TypeScript or Lua hands out by the name spelled at bytes [begin, end).
+    /// Nothing where it is no such name. Read from the tree each time: only a rename asks.
+    std::optional<HandOut> hand_out(std::uint32_t begin, std::uint32_t end);
+
 private:
     using Tree = SyntaxText::Tree;
     using Question = SyntaxAnswers::Question;
@@ -99,6 +120,9 @@ private:
     std::optional<NamePlace> read_by_a_string(const Tree& tree, TSNode node, std::uint32_t begin,
                                               std::string_view name);
     bool beside_import(const Tree& tree, std::uint32_t begin, std::uint32_t end) const;
+    /// `m` of `const { run } = m` and `({ run: go } = m)`, for the name at bytes [begin, end); ""
+    /// for any other place.
+    std::string_view taken_out_of(const Tree& tree, std::uint32_t begin, std::uint32_t end) const;
     const Tree* covering(std::uint32_t offset);
     const analysis::parse::LocalsIndex* locals(const Tree& tree);
     /// Where the variable `node` names is declared, nullopt when it names none.

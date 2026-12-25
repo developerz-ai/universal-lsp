@@ -426,6 +426,12 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
     if (out_of_reach(subject, place, begin)) {
         return NameVerdict::explained;
     }
+    // `const { run } = m` of `import * as m from './run'` reads `m.run`, and no edge says so.
+    const bool pattern = place.kind == Place::Kind::key || place.shorthand;
+    if (!subject.member && !subject.nested && pattern && !place.receiver.empty() &&
+        proves(subject, {.kind = Place::Kind::member, .receiver = place.receiver}, begin)) {
+        return NameVerdict::taken;
+    }
     const auto verdict = by_place(subject, place, begin, end);
     if (verdict == NameVerdict::open && takes(subject, place, begin, end)) {
         return NameVerdict::taken;

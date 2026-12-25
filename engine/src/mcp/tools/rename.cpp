@@ -20,6 +20,7 @@
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/rename_accessors.hpp"
 #include "mcp/tools/rename_family.hpp"
+#include "mcp/tools/rename_hand_outs.hpp"
 #include "mcp/tools/rename_sites.hpp"
 #include "mcp/tools/write_plan.hpp"
 
@@ -69,7 +70,7 @@ public:
 
     render::Frame run() {
         render::Frame f;
-        if (!collect(f)) {
+        if (!collect(f) || !hand_out(f)) {
             return f;
         }
         if (!uses_.complete && env_.deadline.passed()) {
@@ -132,6 +133,7 @@ public:
                      std::to_string(uses_.aliases.size()) + "):\n" +
                      render::use_lines(snap_, uses_.aliases, strings_listed);
         }
+        notes += detail::stays_lines(snap_, keys_.stays);
         if (blocked && p_.apply) {
             f.status = "refused";
             f.summary = target_ + ": " + reason(open, pending) + "; nothing was written";
@@ -237,9 +239,25 @@ private:
             if (site.kind == Site::Kind::candidate) {
                 site.code = detail::line_at(*text, site.begin);
             }
-            proven_ += site.kind == Site::Kind::proven ? 1 : 0;
             sites_.push_back(std::move(site));
         }
+        return true;
+    }
+
+    /// Moves the names that files hand it out by along with who takes it from them.
+    bool hand_out(render::Frame& f) {
+        auto keys = detail::follow_hand_outs(
+            snap_, node_, p_.allow_heuristic, p_.keep, detail::name_scan(env_, scan_limit),
+            [&](std::uint32_t file) { return text_of(file, f); }, sites_);
+        if (!keys) {
+            return false;
+        }
+        keys_ = std::move(*keys);
+        std::erase_if(uses_.quoted, [&](const indexer::NameUse& use) { // `exports['open']`
+            return keys_.along.contains({use.file, use.begin});
+        });
+        proven_ =
+            static_cast<std::size_t>(std::ranges::count(sites_, Site::Kind::proven, &Site::kind));
         return true;
     }
 
@@ -277,8 +295,9 @@ private:
             auto& plan = out[s.file];
             plan.file = s.file;
             plan.before = texts_.at(s.file);
-            plan.edits.push_back(detail::name_edit(snap_.files()[s.file]->path, plan.before,
-                                                   s.begin, old_name_, spelled[i]));
+            plan.edits.push_back(detail::name_edit(
+                snap_.files()[s.file]->path, plan.before, s.begin, old_name_,
+                keys_.along.contains({s.file, s.begin}) ? p_.new_name : spelled[i]));
         }
         return out;
     }
@@ -376,6 +395,7 @@ private:
     indexer::NameUses uses_;
     std::vector<Site> sites_; // by file, then offset
     std::vector<indexer::NameUse> accessors_;
+    detail::RenamedKeys keys_;
     std::size_t proven_ = 0;
 };
 

@@ -500,6 +500,15 @@ renames the type: none is renamed alone. An import statement that is proven to t
 written too, also where its file only hands the name on: `export { open as start } from './a'`
 keeps `start`.
 
+In JavaScript, TypeScript and Lua who imports a file calls a function by the key of what the file
+hands out (`module.exports = { run }`, `exports.run = run`, `export default { run }`, `const api =
+{ run }; module.exports = api`, Lua's `M.run = run; return M`), which is a name of its own. It goes
+along, `{ start }`, exactly when a use through that file is written with it (`m.run()`). When nothing
+here takes it, it stays, `{ run: start }`, for a framework or a library's user may: the answer lists
+such an `exports.run`. A file that hands the function out in no way known (`expose(module, { run })`)
+does not prove the uses of its importers: they are listed, and `apply` is refused without
+`allow_heuristic` (`engine/src/index/handed_out.cpp`).
+
 A method is renamed with what it overrides and what overrides it (`overrides` edges), which the
 answer lists as `renamed with it`. A base that is not indexed and may declare the method stops the
 rename and is named: a library calls it by the name it has there. That is any such base of a class

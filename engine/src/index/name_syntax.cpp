@@ -189,6 +189,9 @@ NamePlace NameSyntax::read_place(std::uint32_t begin, std::uint32_t end) {
     place.loaded = (place.shorthand || place.kind == NamePlace::Kind::key ||
                     place.kind == NamePlace::Kind::member) &&
                    beside_import(*tree, begin, end);
+    if (place.receiver.empty() && (place.shorthand || place.kind == NamePlace::Kind::key)) {
+        place.receiver = taken_out_of(*tree, begin, end);
+    }
     return place;
 }
 

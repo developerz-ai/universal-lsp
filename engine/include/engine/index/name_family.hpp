@@ -50,6 +50,27 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
 /// a place: each is wrong once they have another name.
 std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family);
 
+/// The places that hand a function, class or value of the top of a JavaScript, TypeScript or Lua
+/// file out by the name it has: `module.exports = { open }`, `exports.open = open`, `return M`
+/// after `M.open = open`. The key is a name of its own, and who imports the file has that one.
+struct HandedOut {
+    /// Each is renamed too: a use in another file that imports this one is, and would name nothing.
+    /// A shorthand is written `{ start }` then, not `{ open: start }`.
+    std::vector<NameUse> follows;
+    /// Nobody who is written takes it from there: these stay, for who else reads the name (a
+    /// framework its `render`, a library's user) has no other. A shorthand is not among them.
+    std::vector<NameUse> stays;
+    /// Files whose uses are not proven after all: they take the name from a file that hands it out
+    /// in no way known here (`expose({ open })`). Ascending.
+    std::vector<std::uint32_t> doubtful;
+};
+
+/// Those of `node`, where the names at `written` are about to be changed. `allowed`: whoever asks
+/// says that every one of these means it, so none is doubtful. Throws BudgetExceeded for a file
+/// that cannot be read in time.
+HandedOut handed_out(const IndexSnapshot& snap, std::uint32_t node,
+                     std::span<const SitePlace> written, bool allowed, const NameScan& scan);
+
 } // namespace ulsp::indexer
 
 #endif // ULSP_ENGINE_INDEX_NAME_FAMILY_HPP

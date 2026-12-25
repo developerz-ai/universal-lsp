@@ -449,7 +449,9 @@ TEST_F(EngineDaemonServerWithoutPatience, StoppedItLeavesWithoutTheWorkThatDoesN
 #if defined(__linux__)
 class EngineDaemonServerOfAManager : public EngineDaemonServer {
 protected:
-    EngineDaemonServerOfAManager() : EngineDaemonServer(1h, true) {}
+    EngineDaemonServerOfAManager() : EngineDaemonServer(1h, true) {
+        expect_others_are_served(); // the socket listened before it did
+    }
 
     bool refuses_another_version() const {
         const auto stream = daemon::connect_local(socket_);

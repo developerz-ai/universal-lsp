@@ -10,6 +10,20 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0](https://github.com/developerz-ai/universal-lsp/compare/v1.1.0...v1.2.0) (2026-12-25)
+
+
+### Features
+
+* ulsp works for everyone who opens a project, and says what it does not know ([#444](https://github.com/developerz-ai/universal-lsp/issues/444)) ([2ce8dec](https://github.com/developerz-ai/universal-lsp/commit/2ce8dece6fb47271f6a2fb5ab5c5a03293a0d19f))
+
+
+### Bug Fixes
+
+* `affected` lists only tests, names a proven reason first, and answers --json in half a second ([#450](https://github.com/developerz-ai/universal-lsp/issues/450)) ([880bace](https://github.com/developerz-ai/universal-lsp/commit/880bacef9841b93fa982b9f634164bbebcc6a207))
+* on Windows a file that somebody reads is replaced a moment later, not never ([#454](https://github.com/developerz-ai/universal-lsp/issues/454)) ([8b4b11d](https://github.com/developerz-ai/universal-lsp/commit/8b4b11dfdfd3dba2655a120495c4f779c5599fe9))
+* **plugins:** build the community plugins test under GCC 13 ([#455](https://github.com/developerz-ai/universal-lsp/issues/455)) ([6af38aa](https://github.com/developerz-ai/universal-lsp/commit/6af38aa75af7aba67da4f04cc5a7c9eb38892d21))
+
 ## [1.1.0](https://github.com/developerz-ai/universal-lsp/compare/v1.0.0...v1.1.0) (2026-12-25)
 
 

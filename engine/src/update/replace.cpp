@@ -2,7 +2,9 @@
 
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <vector>
 
 #if defined(_WIN32)
 #include <process.h>
@@ -89,10 +91,34 @@ std::string pid_suffix() {
 }
 #endif
 
+/// Staged by an update that was killed, 30 MB each, or an older binary that still ran when it
+/// was to go. Whoever replaces a binary holds the lock on updates: nobody else stages here.
+constexpr std::string_view kStaged = ".ulsp.new-";
+constexpr std::string_view kStillRan = ".ulsp.old-";
+
+void remove_leftovers(const fs::path& dir) {
+    std::error_code error;
+    std::vector<fs::path> leftovers;
+    for (fs::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
+        const std::string name = it->path().filename().string();
+        if (name.starts_with(kStaged) || name.starts_with(kStillRan)) {
+            leftovers.push_back(it->path());
+        }
+    }
+    for (const fs::path& file : leftovers) {
+        fs::remove(file, error); // one that runs on Windows stays, until the next time
+    }
+}
+
 /// `to` becomes a second name (or, failing that, a copy) of `from`; `from` stays.
 core::Result<std::monostate> keep_copy(const fs::path& from, const fs::path& to) {
     std::error_code error;
     fs::remove(to, error);
+#if defined(_WIN32)
+    if (error) { // a session of the version before is still open: it can be renamed, not removed
+        fs::rename(to, sibling(to, std::string(kStillRan) + pid_suffix() + ".exe"), error);
+    }
+#endif
     if (error) {
         return core::fail(replace_error(to, "cannot remove: " + error.message()));
     }
@@ -134,13 +160,13 @@ std::string put_back_by_hand(const fs::path& target) {
 
 core::Result<std::monostate> replace_binary(const fs::path& target, std::string_view bytes,
                                             const Accept& accept) {
+    std::string name = std::string(kStaged) + pid_suffix();
 #if defined(_WIN32)
-    const fs::path staging = sibling(target, ".ulsp.new-" + pid_suffix() + ".exe"); // it is run
-#else
-    const fs::path staging = sibling(target, ".ulsp.new-" + pid_suffix());
+    name += ".exe"; // it is run
 #endif
+    const fs::path staging = sibling(target, name);
     std::error_code error;
-    fs::remove(staging, error);
+    remove_leftovers(target.parent_path());
     if (core::Result<std::monostate> written = write_new(staging, bytes); !written) {
         fs::remove(staging, error);
         return written;

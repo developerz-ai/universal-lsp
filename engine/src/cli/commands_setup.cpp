@@ -186,8 +186,10 @@ std::vector<Command> setup_commands() {
          .summary = "replace this binary with a newer release, verified",
          .details =
              "Downloads from GitHub, checks the signature and the sha256, and keeps the old\n"
-             "binary for --rollback. Only `update`, `plugin install` and `plugin update` use\n"
-             "the network.",
+             "binary for --rollback. A ulsp that no package manager owns does this by itself:\n"
+             "at most once a day, when a session starts, to the newest release of its major\n"
+             "version that is a day old. --version holds it at that one. Only `update`,\n"
+             "`plugin install` and `plugin update` use the network.",
          .flags = {{.name = "--check", .help = "say whether there is a newer release, no more"},
                    dry_run_flag("download and verify, replace nothing"),
                    {.name = "--channel",
@@ -201,17 +203,23 @@ std::vector<Command> setup_commands() {
                     .type = Value::text,
                     .value = "<X.Y.Z>"},
                    {.name = "--rollback", .help = "back to the binary the last update replaced"},
+                   {.name = "--auto",
+                    .help = "updates by itself (on until you turn it off); run: what a session "
+                            "starts",
+                    .type = Value::text,
+                    .value = "<on|off|run>",
+                    .choices = {"on", "off", "run"}},
                    {.name = "--notice",
                     .help = "a line about a newer release after a command you typed, once a day "
-                            "(off until you turn it on)",
+                            "(off until you turn it on; for an install something else updates)",
                     .type = Value::text,
                     .value = "<on|off>",
                     .choices = {"on", "off"}},
                    json_flag()},
          .usage =
              "update [--check | --dry-run] [--channel <name> | --version <X.Y.Z>] | --rollback "
-             "| --notice <on|off>",
-         .examples = {"ulsp update --check", "ulsp update"}},
+             "| --auto <on|off|run> | --notice <on|off>",
+         .examples = {"ulsp update --check", "ulsp update", "ulsp update --auto off"}},
         {.verb = "completions",
          .group = setup_group,
          .summary = "print a shell's completion script",

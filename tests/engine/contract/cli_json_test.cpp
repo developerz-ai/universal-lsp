@@ -10,6 +10,7 @@
 #include "engine/install/command.hpp"
 #include "engine/install/plugin_command.hpp"
 #include "engine/session/session.hpp"
+#include "engine/update/auto_update.hpp"
 #include "engine/update/command.hpp"
 #include "engine/watch/null_watcher.hpp"
 #include "json_page.hpp"
@@ -253,6 +254,20 @@ void CliJson::daemon_commands() {
         out.doc.set(out.data, "running", out.doc.boolean(true));
         out.doc.set(out.data, "socket", out.doc.string("/run/ulsp.sock"));
         daemon::detail::set_status(registry, process, log, out.doc, out.data);
+        // `updates`, of a ulsp that updated itself, was then held, and saw a new major version.
+        const auto updates = out.doc.object();
+        out.doc.set(out.data, "updates", updates);
+        const update::Version version{1, 0, 0, {}};
+        update::Installed here;
+        here.request.current = version;
+        here.state = scratch_.path() / "state";
+        static_cast<void>(update::change_state(*here.state, [&](update::UpdateState& s) {
+                              s.last_check = update::WallTime{};
+                              s.last_result = "nothing newer to install";
+                              s.next_major = update::Version{2, 0, 0, {}};
+                              s.last_update = {version, version, update::WallTime{}};
+                          }).value());
+        update::update_standing(here).fill(out.doc, updates);
         return 0;
     });
 }

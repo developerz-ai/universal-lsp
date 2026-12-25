@@ -13,9 +13,13 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
 
 namespace ulsp::update {
 
@@ -39,6 +43,8 @@ struct UpdateRequest {
     /// How long the new binary may take to print its version. Generous: a system that scans
     /// a new program first does it here.
     std::chrono::milliseconds start_limit{30'000};
+    /// Asked last, with the new binary verified and ready: false leaves the old one.
+    std::function<bool()> still_wanted = {};
 };
 
 struct UpdateOutcome {
@@ -54,9 +60,15 @@ struct UpdateOutcome {
 /// `target` untouched.
 core::Result<UpdateOutcome> self_update(const UpdateRequest& request, std::ostream& log);
 
-/// The newest release on `channel`, for the update notice. Short timeout.
-core::Result<Release> latest_release(const std::string& api, Channel channel,
-                                     const HttpOptions& http);
+/// Downloads and verifies `release` and puts it in the place of `request.target`, or
+/// replaces nothing with `dry_run`. Fails as `self_update` does, and as `Cancelled` when it
+/// is not `still_wanted`.
+core::Result<std::monostate> install_release(const UpdateRequest& request, const Release& release,
+                                             std::ostream& log);
+
+/// The newest few releases, newest first, of either channel and any version: for what asks
+/// every day, where the whole list grows by 60 KB with each release.
+core::Result<std::vector<Release>> recent_releases(const std::string& api, const HttpOptions& http);
 
 } // namespace ulsp::update
 

@@ -5,6 +5,7 @@
 #include "daemon/shim.hpp"
 #include "daemon/spawn.hpp"
 #include "engine/cache/location.hpp"
+#include "engine/core/file_lock.hpp"
 #include "engine/crash/crash.hpp"
 #include "engine/crash/files.hpp"
 #include "engine/daemon/service.hpp"
@@ -14,7 +15,10 @@
 #include "engine/session/serve_settings.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
+#include <functional>
+#include <limits>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -41,6 +45,10 @@ session::RegistryOptions registry_options(const session::ServeSettings& settings
     options.grace = settings.grace;
     options.idle = settings.idle;
     return options;
+}
+
+fs::path daemon_log(const fs::path& cache_base) {
+    return cache_base / "daemon.log";
 }
 
 int run_runner(rpc::Protocol protocol) {
@@ -72,10 +80,10 @@ int run_daemon() {
     const fs::path log_dir = cache::cache_base(cache::cache_env_from_environment());
     cache::ensure_private_dir(log_dir);
     core::LogConfig log_config;
-    log_config.file = log_dir / "daemon.log"; // size-capped and rotated (core/log.hpp)
+    log_config.file = daemon_log(log_dir); // size-capped and rotated (core/log.hpp)
     core::Logger log(log_config, clock);
     config.cache_base = log_dir;
-    auto instance = FileLock::try_lock(config.paths.instance_lock);
+    auto instance = core::FileLock::try_lock(config.paths.instance_lock);
     if (!instance) {
         log.log(core::LogLevel::info, "another daemon holds the instance lock; exiting");
         return 0;
@@ -87,7 +95,20 @@ int run_daemon() {
     return serve_daemon(std::move(config), std::move(*instance), log, clock);
 }
 
-cli::Answer serve(const cli::Parsed& parsed, cli::Output& /*out*/) {
+/// Starts the update this session is due, if any, as a process of its own: this one makes no
+/// connection. The client hears of nothing that goes wrong.
+void start_update(const std::function<bool()>& due) {
+    try {
+        if (due && due()) {
+            spawn_detached(self_executable(), run_update_errand);
+        }
+    } catch (const std::exception& e) {
+        log_beside_daemon(core::LogLevel::warn,
+                          std::string("no automatic update could start: ") + e.what());
+    }
+}
+
+cli::Answer serve(const cli::Parsed& parsed, const std::function<bool()>& update_due) {
     const auto protocol = parsed.has("--lsp") ? rpc::Protocol::lsp : rpc::Protocol::mcp;
     cli::Answer done;
     done.raw = true; // stdout was the protocol's
@@ -100,7 +121,8 @@ cli::Answer serve(const cli::Parsed& parsed, cli::Output& /*out*/) {
     static_cast<void>(session::serve_settings_from_environment());
     std::error_code ec;
     const fs::path cwd = fs::current_path(ec);
-    done.exit = static_cast<cli::Exit>(run_shim(protocol, ec ? fs::path("/") : cwd));
+    done.exit = static_cast<cli::Exit>(
+        run_shim(protocol, ec ? fs::path("/") : cwd, [&] { start_update(update_due); }));
     return done;
 }
 
@@ -183,10 +205,32 @@ void tell_of_a_crash(cli::Answer& answer, cli::Output& out) {
     out.doc.set(out.data, "crash", out.doc.string(*crash));
 }
 
-cli::Answer daemon_command(const cli::Parsed& parsed, cli::Output& out) {
+/// Adds to `answer` whether this ulsp keeps itself up to date. The file knows, not the daemon.
+void tell_of_updates(const std::function<cli::UpdateStanding()>& updates, cli::Answer& answer,
+                     cli::Output& out) {
+    if (!updates) {
+        return;
+    }
+    if (answer.text.empty()) {
+        answer.text = answer.summary + "\n";
+    }
+    try {
+        const cli::UpdateStanding standing = updates();
+        answer.text += "updates: " + standing.line + "\n";
+        const auto data = out.doc.object();
+        standing.fill(out.doc, data);
+        out.doc.set(out.data, "updates", data);
+    } catch (const core::Error& e) { // which is no reason not to tell of the daemon
+        answer.text += "updates: not automatic: " + e.problem() + "\n";
+    }
+}
+
+cli::Answer daemon_command(const cli::Parsed& parsed, cli::Output& out,
+                           const std::function<cli::UpdateStanding()>& updates) {
     if (parsed.command->sub != "run") {
         cli::Answer answer = control(parsed, out);
         if (parsed.command->sub == "status") {
+            tell_of_updates(updates, answer, out);
             tell_of_a_crash(answer, out);
         }
         return answer;
@@ -220,10 +264,26 @@ void record_crashes() noexcept {
     }
 }
 
+void log_beside_daemon(core::LogLevel level, std::string_view message) noexcept {
+    try {
+        core::LogConfig config;
+        config.file = daemon_log(cache::cache_base(cache::cache_env_from_environment()));
+        config.max_file_bytes = std::numeric_limits<std::uint64_t>::max(); // only its owner rotates
+        const core::SystemClock clock;
+        core::Logger(config, clock).log(level, message);
+    } catch (const std::exception&) {
+        return; // no daemon ever ran here: there is no log to add to
+    }
+}
+
 int run_main(std::span<const std::string_view> args, cli::Outside outside) {
     outside.ask_daemon = ask_daemon;
-    outside.handlers.emplace("serve", serve);
-    outside.handlers.emplace("daemon", daemon_command);
+    outside.handlers.emplace("serve", [due = outside.update_due](const auto& parsed, auto&) {
+        return serve(parsed, due);
+    });
+    outside.handlers.emplace("daemon", [updates = outside.updates](const auto& parsed, auto& out) {
+        return daemon_command(parsed, out, updates);
+    });
     outside.handlers.emplace("service", run_service);
     return cli::run_main(args, std::move(outside));
 }

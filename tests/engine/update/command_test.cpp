@@ -45,6 +45,9 @@ TEST(EngineUpdateCommand, EveryFlagReachesTheCommand) {
     EXPECT_EQ(command({"--rollback", "--json"}).action, UpdateCommand::Action::rollback);
     EXPECT_EQ(command({"--notice=on"}).action, UpdateCommand::Action::notice_on);
     EXPECT_EQ(command({"--notice", "off"}).action, UpdateCommand::Action::notice_off);
+    EXPECT_EQ(command({"--auto", "on"}).action, UpdateCommand::Action::auto_on);
+    EXPECT_EQ(command({"--auto", "off", "--json"}).action, UpdateCommand::Action::auto_off);
+    EXPECT_EQ(command({"--auto=run"}).action, UpdateCommand::Action::auto_run);
 }
 
 TEST(EngineUpdateCommand, OptionsThatExcludeEachOtherAreRefusedByName) {
@@ -54,6 +57,8 @@ TEST(EngineUpdateCommand, OptionsThatExcludeEachOtherAreRefusedByName) {
     EXPECT_EQ(refusal({"--version", "latest"}), "--version is 'latest'");
     EXPECT_EQ(refusal({"--channel", "nightly"}), "--channel is 'nightly'");
     EXPECT_EQ(refusal({"--notice", "maybe"}), "--notice is 'maybe'");
+    EXPECT_EQ(refusal({"--auto", "on", "--version", "1.0.0"}), "--auto takes no other option");
+    EXPECT_EQ(refusal({"--auto", "daily"}), "--auto is 'daily'");
 }
 
 // One path, no alias: the old spelling is refused before any flag is read, so

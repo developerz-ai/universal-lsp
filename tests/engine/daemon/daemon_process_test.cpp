@@ -7,6 +7,7 @@
 #include "engine/cache/location.hpp"
 #include "engine/cache/sweep.hpp"
 #include "engine/cache/usage.hpp"
+#include "engine/core/file_lock.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/crash/files.hpp"
 #include "engine/daemon/protocol.hpp"
@@ -137,7 +138,7 @@ TEST_F(DaemonProcessTest, AClientOfAnotherVersionMakesTheDaemonHandOffAndDrain) 
 TEST_F(DaemonProcessTest, AShimMeetingAnOldDaemonReplacesItTransparently) {
     // An "old daemon": holds the instance lock and the socket, answers mismatch.
     cache::ensure_private_dir(paths().dir);
-    auto lock = daemon::FileLock::try_lock(paths().instance_lock);
+    auto lock = core::FileLock::try_lock(paths().instance_lock);
     ASSERT_TRUE(lock);
     asio::io_context io;
     daemon::Listener listener(io, socket());

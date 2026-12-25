@@ -43,7 +43,8 @@ using transport::NativeStream;
 
 class Server {
 public:
-    Server(DaemonConfig config, FileLock instance, core::Logger& log, const core::Clock& clock)
+    Server(DaemonConfig config, core::FileLock instance, core::Logger& log,
+           const core::Clock& clock)
         : config_(std::move(config)), log_(log), instance_(std::move(instance)),
           process_{"daemon", process_id(), clock.now(), &clock}, registry_(config_.registry),
           listener_(io_, config_.paths.socket, config_.inherited_socket), maintenance_(io_),
@@ -413,7 +414,7 @@ private:
 
     DaemonConfig config_;
     core::Logger& log_;
-    std::optional<FileLock> instance_;
+    std::optional<core::FileLock> instance_;
     session::ProcessInfo process_;
     /// Until the last session is gone and `unload_workspaces` took it down.
     std::optional<session::WorkspaceRegistry> registry_;
@@ -438,7 +439,7 @@ private:
 
 } // namespace
 
-int serve_daemon(DaemonConfig config, FileLock instance, core::Logger& log,
+int serve_daemon(DaemonConfig config, core::FileLock instance, core::Logger& log,
                  const core::Clock& clock) {
 #if !defined(_WIN32)
     if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR || std::signal(SIGHUP, SIG_IGN) == SIG_ERR) {

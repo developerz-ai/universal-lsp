@@ -1163,26 +1163,31 @@ examples:
 #### `update`
 
 ```text
-usage: ulsp update [--check | --dry-run] [--channel <name> | --version <X.Y.Z>] | --rollback | --notice <on|off> [options]
+usage: ulsp update [--check | --dry-run] [--channel <name> | --version <X.Y.Z>] | --rollback | --auto <on|off|run> | --notice <on|off> [options]
 
 replace this binary with a newer release, verified
 
 Downloads from GitHub, checks the signature and the sha256, and keeps the old
-binary for --rollback. Only `update`, `plugin install` and `plugin update` use
-the network.
+binary for --rollback. A ulsp that no package manager owns does this by itself:
+at most once a day, when a session starts, to the newest release of its major
+version that is a day old. --version holds it at that one. Only `update`,
+`plugin install` and `plugin update` use the network.
 
-  --check            say whether there is a newer release, no more
-  --dry-run          download and verify, replace nothing
-  --channel <name>   where to look; beta has prereleases too: stable, beta (default: stable)
-  --version <X.Y.Z>  exactly that release, older ones too
-  --rollback         back to the binary the last update replaced
-  --notice <on|off>  a line about a newer release after a command you typed, once a day (off
-                     until you turn it on): on, off
-  --json             print the {status, summary, data, next} envelope
+  --check              say whether there is a newer release, no more
+  --dry-run            download and verify, replace nothing
+  --channel <name>     where to look; beta has prereleases too: stable, beta (default: stable)
+  --version <X.Y.Z>    exactly that release, older ones too
+  --rollback           back to the binary the last update replaced
+  --auto <on|off|run>  updates by itself (on until you turn it off); run: what a session starts:
+                       on, off, run
+  --notice <on|off>    a line about a newer release after a command you typed, once a day (off
+                       until you turn it on; for an install something else updates): on, off
+  --json               print the {status, summary, data, next} envelope
 
 examples:
   ulsp update --check
   ulsp update
+  ulsp update --auto off
 ```
 
 #### `completions`

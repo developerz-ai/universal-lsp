@@ -215,13 +215,13 @@ Read when a process starts: a running daemon keeps what it started with (`ulsp d
 | `ULSP_DAEMON_IDLE_EXIT` | duration | 30m                                  | a daemon with no session and nothing loaded exits after this long; 0: never |
 | `ULSP_MAX_THREADS`      | count    | the cores, or the cgroup's CPU limit | at most this many worker threads                                            |
 | `ULSP_MEMORY_BUDGET`    | size     | a quarter of the RAM, at most 4G     | loaded workspaces over this unload, the longest unused first                |
-| `ULSP_NO_UPDATE_CHECK`  | switch   | unset                                | never look for a newer release after a command                              |
+| `ULSP_NO_UPDATE_CHECK`  | switch   | unset                                | never look for a newer release: no automatic update, no notice              |
 | `ULSP_WORKSPACE_GRACE`  | duration | 10m                                  | a workspace no session is attached to stays loaded this long                |
 | `ULSP_WORKSPACE_IDLE`   | duration | 1h                                   | a workspace no request used for this long unloads, sessions attached or not |
 | `APPDATA`               | path     | ~/AppData/Roaming                    | Windows: where clients keep their settings                                  |
-| `CI`                    | switch   | unset                                | never look for a newer release after a command                              |
+| `CI`                    | switch   | unset                                | never look for a newer release: no automatic update, no notice              |
 | `CODEX_HOME`            | path     | ~/.codex                             | where `ulsp install --client codex` writes                                  |
-| `DO_NOT_TRACK`          | switch   | unset                                | never look for a newer release after a command                              |
+| `DO_NOT_TRACK`          | switch   | unset                                | never look for a newer release: no automatic update, no notice              |
 | `HOME`                  | path     | -                                    | the base of the defaults below; Windows: USERPROFILE                        |
 | `LOCALAPPDATA`          | path     | -                                    | Windows: the cache and the state directory                                  |
 | `SSL_CERT_FILE`         | path     | the system's certificates            | certificate authorities for `ulsp update` and `ulsp plugin install`         |
@@ -229,7 +229,7 @@ Read when a process starts: a running daemon keeps what it started with (`ulsp d
 | `XDG_CACHE_HOME`        | path     | ~/.cache                             | the caches: <this>/ulsp                                                     |
 | `XDG_CONFIG_HOME`       | path     | ~/.config                            | git's global ignore file, the client configurations and the systemd units   |
 | `XDG_RUNTIME_DIR`       | path     | the temporary directory              | the daemon's socket: <this>/ulsp                                            |
-| `XDG_STATE_HOME`        | path     | ~/.local/state                       | what `ulsp install` wrote and the update setting: <this>/ulsp               |
+| `XDG_STATE_HOME`        | path     | ~/.local/state                       | what `ulsp install` wrote and the update settings: <this>/ulsp              |
 | `LISTEN_FDS`            | count    | unset                                | systemd socket activation, with LISTEN_PID and NOTIFY_SOCKET                |
 
 A `switch` is on when it has any value. A malformed value is exit 2, never a silent default.

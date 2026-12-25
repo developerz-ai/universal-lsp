@@ -43,6 +43,10 @@ public:
     /// All of `text`; throws IoError naming the file when it cannot.
     void write(std::string_view text);
 
+    /// Waits until the disk has it: before a rename over a file that must not turn empty when
+    /// the power goes. Throws IoError.
+    void sync();
+
     /// Closes it now, so a lost write (a full quota) is an IoError and not silence.
     void close();
 

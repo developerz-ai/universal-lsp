@@ -85,7 +85,7 @@ jobs:
         run: bun run scripts/grammar-smoke.ts out/ulsp
       - name: Index, question and serve with it
         timeout-minutes: 5
-        run: bun run scripts/binary-smoke.ts out/ulsp
+        run: bun run scripts/binary-smoke.ts --release out/ulsp
       - name: Binary within the ADR 0011 size cap
         run: bun run scripts/lint/binary-size.ts --binary out/ulsp
       - name: Package
@@ -140,7 +140,7 @@ jobs:
       - name: Index, question and serve with it
         shell: bash
         timeout-minutes: 5
-        run: bun run scripts/binary-smoke.ts "$BINARY"
+        run: bun run scripts/binary-smoke.ts --release "$BINARY"
       - name: Package
         shell: bash
         env:

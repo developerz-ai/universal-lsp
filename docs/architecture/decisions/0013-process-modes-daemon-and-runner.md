@@ -1,6 +1,7 @@
 # 0013 — Two process modes: a shared per-user daemon, and `--no-daemon` runner mode
 
-**Status:** Accepted, amended by [0016](0016-distribution-and-explicit-self-update.md) (networking)
+**Status:** Accepted, amended by [0016](0016-distribution-and-explicit-self-update.md) (networking) and
+[0033](0033-ulsp-keeps-itself-up-to-date.md) (a second spawn)
 **Date:** 2026-12-07
 
 ## Context
@@ -23,7 +24,8 @@
 | **Runner**        | `ulsp serve --mcp --no-daemon`, batch CLI verbs | In-process engine, one workspace. Exits on stdin EOF or parent death (`PR_SET_PDEATHSIG`, kqueue `NOTE_EXIT`, Windows job object). Creates no file outside the cache dir ([0014](0014-engine-cache-location-and-index-marker.md)).                              |
 
 - **The shim's daemon spawn is the only process spawn of anything that serves**, and pinned
-  in the no-subprocess guard. It spawns this same binary, never another tool
+  in the no-subprocess guard; since [0033](0033-ulsp-keeps-itself-up-to-date.md) the same seam also
+  starts `ulsp update --auto=run`, once a day. It spawns this same binary, never another tool
   ([0003](0003-no-external-language-servers.md)). The other pinned one is `ulsp update`'s, of the
   ulsp it installs ([0016](0016-distribution-and-explicit-self-update.md#amendment-2026-12-22--the-new-binary-is-run-before-it-replaces-the-old)).
 - **No networking code in the binary** — amended by 0016: none outside the explicit

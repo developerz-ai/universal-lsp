@@ -2,7 +2,7 @@
 
 ## Install
 
-One static binary per platform (`linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, `windows-x64`). Nothing else to install; `ulsp serve` never touches the network.
+One static binary per platform (`linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, `windows-x64`). Nothing else to install; `ulsp serve` never touches the network. An install by script keeps itself up to date from 1.1.0 on, once a day and in a process of its own: `ulsp update --auto off` turns that off.
 
 | Channel        | Command                                                                                                                                  |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,7 +24,10 @@ ulsp update --check                  # is there a newer release? changes nothing
 ulsp update                          # newest stable release
 ulsp update --version {{version}}    # exactly this one
 ulsp update --rollback               # swap back to the binary it replaced
+ulsp update --auto off               # no updates but the ones you ask for
 ```
+
+An install by script does this by itself from 1.1.0 on: a day after a release, when an agent or an editor connects. `ulsp update --version` keeps it at that one; `install.sh --version` does not.
 
 Upgrading from 0.2.1 or earlier: that binary spells the verb `ulsp self-update` and does not know `ulsp update`, so run `ulsp self-update` once; from then on it is `ulsp update`. The same holds after `ulsp update --rollback` puts a 0.2.1-or-earlier binary back: update it again with `ulsp self-update`.
 

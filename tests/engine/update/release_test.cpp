@@ -53,6 +53,22 @@ TEST(EngineUpdateRelease, DropsDraftsAndNonEngineTags) {
     EXPECT_EQ(releases.value()[1].assets.at("SHA256SUMS"), "https://x/s");
 }
 
+TEST(EngineUpdateRelease, SaysWhenItWasPublishedOrThatItIsNotKnown) {
+    const auto releases = parse_releases(R"([
+      {"tag_name": "v1.3.0", "published_at": "2026-12-25T06:30:00Z", "assets": []},
+      {"tag_name": "v1.2.0", "published_at": null, "assets": []},
+      {"tag_name": "v1.1.0", "published_at": "yesterday", "assets": []},
+      {"tag_name": "v1.0.0", "assets": []}
+    ])");
+    ASSERT_TRUE(releases);
+    ASSERT_EQ(releases.value().size(), 4U);
+    EXPECT_EQ(releases.value()[0].published, ulsp::update::parse_utc("2026-12-25T06:30:00Z"));
+    EXPECT_TRUE(releases.value()[0].published);
+    for (std::size_t i = 1; i < 4; ++i) {
+        EXPECT_FALSE(releases.value()[i].published) << i;
+    }
+}
+
 TEST(EngineUpdateRelease, ChannelsPickTheNewestAllowedRelease) {
     const auto releases = parse_releases(kList).value();
     EXPECT_EQ(select_release(releases, Channel::stable, {}).value().tag, "v0.2.0");

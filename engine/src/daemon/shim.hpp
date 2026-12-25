@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,7 +19,9 @@
 namespace ulsp::daemon {
 
 /// Serves stdin/stdout through the daemon until it ends the session; the exit code.
-int run_shim(rpc::Protocol protocol, const std::filesystem::path& cwd);
+/// `opened`: called once, when the daemon has taken the session.
+int run_shim(rpc::Protocol protocol, const std::filesystem::path& cwd,
+             const std::function<void()>& opened);
 
 struct ControlReply {
     std::string text;

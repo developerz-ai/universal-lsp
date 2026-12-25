@@ -10,9 +10,17 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "engine/core/handles.hpp"
+
 #include <windows.h>
-#elif defined(__APPLE__)
+#else
+#include <unistd.h>
+#endif
+#if defined(__APPLE__)
 #include <mach-o/dyld.h>
+#elif defined(__linux__)
+#include <linux/magic.h>
+#include <sys/vfs.h>
 #endif
 
 namespace ulsp::update {
@@ -111,6 +119,49 @@ Manager detect_manager(const std::filesystem::path& executable) {
     return Manager::none;
 }
 
+bool replaceable(const std::filesystem::path& executable) {
+    const std::filesystem::path dir = executable.parent_path();
+#if defined(_WIN32)
+    // Opened for what a replacement does to them, and closed again: a rename needs DELETE.
+    const auto grants = [](const std::filesystem::path& path, DWORD access) {
+        return core::own_handle(::CreateFileW(
+                   path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                   nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr)) != nullptr;
+    };
+    return grants(executable, DELETE) && grants(dir, FILE_ADD_FILE);
+#else
+    return ::access(executable.c_str(), W_OK) == 0 && ::access(dir.c_str(), W_OK | X_OK) == 0;
+#endif
+}
+
+bool in_container([[maybe_unused]] const std::filesystem::path& executable,
+                  [[maybe_unused]] const std::filesystem::path& root) {
+#if defined(__linux__)
+    std::error_code error;
+    if (std::filesystem::exists(root / ".dockerenv", error) ||
+        std::filesystem::exists(root / "run" / ".containerenv", error)) {
+        return true;
+    }
+
+    struct statfs filesystem {};
+
+    return ::statfs(executable.c_str(), &filesystem) == 0 &&
+           static_cast<unsigned long>(filesystem.f_type) == OVERLAYFS_SUPER_MAGIC;
+#else
+    return false;
+#endif
+}
+
+std::filesystem::path version_directory(const std::filesystem::path& executable) {
+    for (std::filesystem::path dir = executable.parent_path(); dir.has_relative_path();
+         dir = dir.parent_path()) {
+        if (parse_version(dir.filename().string())) {
+            return dir;
+        }
+    }
+    return {};
+}
+
 bool updates_from_a_file(Manager manager) noexcept {
     return manager == Manager::winget || manager == Manager::system_package;
 }
@@ -136,7 +187,7 @@ std::string manager_update_advice(Manager manager, const Version& release,
                                   std::string_view target) {
     switch (manager) {
     case Manager::npm:
-        return manager_update_command(manager) + " (or use npx -y @developerz.ai/ulsp)";
+        return manager_update_command(manager) + " (or use npx -y " + std::string(kNpmLatest) + ")";
     case Manager::winget:
         return "winget upgrade --manifest <a directory with the three DeveloperzAI.ulsp*.yaml of " +
                std::string(kReleasesPage) + "/tag/v" + release.to_string() + ">";

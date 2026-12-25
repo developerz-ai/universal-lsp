@@ -7,10 +7,12 @@
 #include <asio/connect.hpp>
 #include <asio/io_context.hpp>
 #include <asio/ip/tcp.hpp>
+#include <asio/post.hpp>
 #include <asio/read_until.hpp>
 #include <asio/write.hpp>
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -25,11 +27,15 @@ namespace ulsp::test {
 struct Route {
     int status = 200;
     std::string body;
-    std::vector<std::pair<std::string, std::string>> headers;
+    std::vector<std::pair<std::string, std::string>> headers = {};
     /// Send the body with Transfer-Encoding: chunked, in chunks of this size.
-    std::optional<std::size_t> chunk_size;
+    std::optional<std::size_t> chunk_size = {};
     /// Declare the full length but close after this many body bytes.
-    std::optional<std::size_t> truncate_at;
+    std::optional<std::size_t> truncate_at = {};
+    /// Accept the request and never answer it, the connection open.
+    bool stall = false;
+    /// Run on the server's thread before the answer goes out: what happens meanwhile.
+    std::function<void()> meanwhile = {};
 };
 
 class FixtureServer {
@@ -56,6 +62,18 @@ public:
 
     std::string url(const std::string& path) const {
         return "http://127.0.0.1:" + std::to_string(acceptor_.local_endpoint().port()) + path;
+    }
+
+    /// Ends the connections of every `stall`ed route: whoever waits there goes on.
+    void hang_up() {
+        asio::post(io_, [this] {
+            for (asio::ip::tcp::socket& socket : stalled_) {
+                // Not closed alone: a process the test started meanwhile holds it as well.
+                std::error_code ignored;
+                socket.shutdown(asio::ip::tcp::socket::shutdown_both, ignored);
+            }
+            stalled_.clear();
+        });
     }
 
     int hits(const std::string& path) const {
@@ -85,13 +103,20 @@ private:
         const std::size_t space = request.find(' ');
         const std::string path =
             request.substr(space + 1, request.find(' ', space + 1) - space - 1);
-        Route route{404, "not found", {}, {}, {}};
+        Route route{404, "not found"};
         {
             const std::scoped_lock lock(mutex_);
             ++hits_[path];
             if (const auto it = routes_.find(path); it != routes_.end()) {
                 route = it->second;
             }
+        }
+        if (route.stall) {
+            stalled_.push_back(std::move(socket));
+            return;
+        }
+        if (route.meanwhile) {
+            route.meanwhile();
         }
         std::string out = "HTTP/1.1 " + std::to_string(route.status) + " X\r\n";
         for (const auto& [name, value] : route.headers) {
@@ -116,6 +141,7 @@ private:
 
     asio::io_context io_;
     asio::ip::tcp::acceptor acceptor_;
+    std::vector<asio::ip::tcp::socket> stalled_;
     mutable std::mutex mutex_;
     std::map<std::string, Route> routes_;
     std::map<std::string, int> hits_;

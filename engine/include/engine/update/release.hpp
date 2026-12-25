@@ -7,6 +7,7 @@
 
 #include "engine/core/error.hpp"
 
+#include <chrono>
 #include <compare>
 #include <cstdint>
 #include <map>
@@ -41,7 +42,12 @@ struct Release {
     bool prerelease = false;
     /// Asset name → download URL.
     std::map<std::string, std::string, std::less<>> assets;
+    /// When it was made public; nothing where the metadata does not say it as GitHub does.
+    std::optional<std::chrono::system_clock::time_point> published;
 };
+
+/// `2026-12-25T06:30:00Z`, a time as GitHub writes it, and nothing else.
+std::optional<std::chrono::system_clock::time_point> parse_utc(std::string_view text);
 
 /// Parses `GET /repos/{owner}/{repo}/releases` (an array) or `/releases/tags/<tag>`
 /// (one object). Drafts and

@@ -1,0 +1,240 @@
+// Sessions that keep their ulsp up to date (ADR 0033), as processes: an installed ulsp of an
+// older version, an agent that connects to it, GitHub on loopback, and the ulsp just built as
+// the new release. What one update does inside is in auto_update_test.cpp.
+#include "../daemon/daemon_fixture.hpp"
+#include "engine/core/file_lock.hpp"
+#include "engine/update/replace.hpp"
+#include "engine/update/state.hpp"
+#include "engine/version.h"
+#include "fake_github.hpp"
+
+#include <algorithm>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+using namespace ulsp;
+using test::field;
+
+std::string slurp(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+class UpdatingSession : public test::DaemonWorld {
+protected:
+    UpdatingSession() {
+        // A person's machine, wherever this runs.
+        for (const char* name : {"CI", "DO_NOT_TRACK", "ULSP_NO_UPDATE_CHECK"}) {
+            extra_env_[name] = "";
+        }
+        extra_env_["XDG_STATE_HOME"] = (home() / "state").string();
+        extra_env_["TEST_RELEASES"] = github_.api();
+        fs::create_directories(binary().parent_path());
+        fs::copy_file(ULSP_OLD, binary());
+        test::make_chain_repo(repo("a"), "alpha", 3);
+    }
+
+    fs::path binary() const {
+        const fs::path name = fs::path(ULSP_OLD).extension();
+        return home() / "bin" / ("ulsp" + name.string());
+    }
+
+    fs::path state_dir() const {
+#if defined(_WIN32)
+        return cache() / "ulsp"; // LOCALAPPDATA
+#else
+        return home() / "state" / "ulsp";
+#endif
+    }
+
+    update::UpdateState state() const {
+        const auto state = update::load_state(state_dir());
+        EXPECT_TRUE(state) << state.error().what();
+        return state ? state.value() : update::UpdateState{};
+    }
+
+    /// The installed ulsp, whichever it is by now.
+    std::unique_ptr<test::Process> start(const std::vector<std::string>& args) const {
+        std::vector<std::string> argv = {binary().string()};
+        argv.insert(argv.end(), args.begin(), args.end());
+        return std::make_unique<test::Process>(argv, repo("a"), env());
+    }
+
+    Session connect() const {
+        Session s;
+        s.process = start({"serve", "--mcp"});
+        s.client = std::make_unique<test::McpClient>(*s.process);
+        s.client->initialize();
+        return s;
+    }
+
+    static std::string output(test::Process& process) {
+        std::string text;
+        while (const auto line = process.read_line(60s)) {
+            text += *line + "\n";
+        }
+        process.wait();
+        return text;
+    }
+
+    /// The version of the daemon that answers, by its own word in the handshake.
+    std::string daemon_version() const {
+        const auto stream = daemon::connect_local(socket());
+        EXPECT_TRUE(stream);
+        if (!stream) {
+            return {};
+        }
+        EXPECT_TRUE(daemon::write_all(
+            stream->get(),
+            daemon::encode(daemon::Hello{version_string(), daemon::ClientKind::control, home()}) +
+                "stats\n"));
+        const auto reply = daemon::parse_reply(
+            daemon::read_line(stream->get(), daemon::max_handshake_line).value_or(""));
+        return reply ? reply.value().version : reply.error().what();
+    }
+
+    /// The release's program for what never runs it as an ulsp: small, and quick to fetch.
+    void publish_stub() {
+        extra_env_["ULSP_STUB"] = version_string();
+        github_.publish({version_string(), slurp(ULSP_RELEASE_STUB)});
+    }
+
+    const std::string old_version_ = std::to_string(ULSP_VERSION_MAJOR) + ".0.0-old";
+    test::FakeGithub github_{std::chrono::system_clock::now()};
+};
+
+TEST_F(UpdatingSession, TheNextOneIsAnsweredByTheNewVersion) {
+    github_.publish({version_string(), slurp(ULSP_BINARY)});
+    auto first = connect();
+    const std::string old_pid = field(first.client->tool("status"), "pid");
+    ASSERT_NE(old_pid, "");
+    ASSERT_TRUE(test::wait_until([&] { return state().last_update.has_value(); }, 60s))
+        << state().last_result << "\n"
+        << daemon_log();
+    EXPECT_EQ(state().last_update->to.to_string(), version_string());
+    EXPECT_TRUE(slurp(binary()) == slurp(ULSP_BINARY));
+    EXPECT_NE(
+        daemon_log().find("automatic update: updated " + old_version_ + " to " + version_string()),
+        std::string::npos);
+
+    // Nothing was done to the session that is open.
+    EXPECT_EQ(field(first.client->tool("status"), "pid"), old_pid);
+    EXPECT_EQ(daemon_version(), old_version_);
+
+    auto next = connect();
+    const std::string new_pid = field(next.client->tool("status"), "pid");
+    EXPECT_NE(new_pid, "");
+    EXPECT_NE(new_pid, old_pid);
+    EXPECT_EQ(daemon_version(), version_string());
+    EXPECT_EQ(field(first.client->tool("status"), "pid"), old_pid) << "still its own daemon";
+
+    first.process->close_input();
+    EXPECT_EQ(first.process->wait(), 0);
+    EXPECT_TRUE(test::wait_until([&] {
+        return !alive(static_cast<ProcessId>(std::stoll(old_pid)));
+    })) << "the old daemon goes with its last session";
+    EXPECT_EQ(github_.asked(), 1);
+}
+
+TEST_F(UpdatingSession, IsAnsweredWhileGitHubIsNot) {
+    test::Route silence;
+    silence.stall = true;
+    github_.server.set(test::FakeGithub::recent, silence);
+    auto session = connect();
+    ASSERT_TRUE(test::wait_until([&] { return github_.asked() == 1; }));
+    EXPECT_NE(field(session.client->tool("status"), "pid"), "");
+    // The time was written first: the next session does not ask as well.
+    EXPECT_TRUE(state().last_check);
+    auto second = connect();
+    EXPECT_NE(field(second.client->tool("status"), "pid"), "");
+    EXPECT_NE(output(*start({"update", "--auto=run"})).find("another ulsp is updating now"),
+              std::string::npos);
+    EXPECT_EQ(github_.asked(), 1);
+
+    github_.server.hang_up();
+    EXPECT_TRUE(test::wait_until([&] { return state().last_result.starts_with("failed: "); }));
+    EXPECT_NE(daemon_log().find("automatic update: failed: "), std::string::npos);
+    EXPECT_EQ(field(session.client->tool("status"), "pid"),
+              field(second.client->tool("status"), "pid"))
+        << "and no session heard of it";
+}
+
+TEST_F(UpdatingSession, AnUpdateKilledHalfWayLeavesEverythingAsItWas) {
+    publish_stub();
+    test::Route silence;
+    silence.stall = true;
+    const std::string archive = test::FakeGithub::archive_path(version_string());
+    github_.server.set(archive, silence);
+    auto update = start({"update", "--auto=run"});
+    ASSERT_TRUE(test::wait_until([&] { return github_.server.hits(archive) == 1; }));
+    ASSERT_TRUE(terminate(update->pid()));
+    update->wait();
+
+    EXPECT_TRUE(slurp(binary()) == slurp(ULSP_OLD));
+    EXPECT_TRUE(core::FileLock::try_lock(state_dir() / "update.lock")) << "held by the dead";
+    EXPECT_EQ(state().last_result, "started, and did not finish");
+    EXPECT_NE(output(*start({"update", "--auto=run"})).find("there is one a day"),
+              std::string::npos);
+
+    // A day later it goes as if nothing had been.
+    test::Route whole;
+    whole.body = test::archive_of(slurp(ULSP_RELEASE_STUB));
+    github_.server.set(archive, whole);
+    ASSERT_TRUE(update::change_state(
+        state_dir(), [](update::UpdateState& s) { s.last_check = *s.last_check - 24h; }));
+    EXPECT_NE(output(*start({"update", "--auto=run"})).find("automatic update: updated"),
+              std::string::npos);
+    EXPECT_TRUE(slurp(binary()) == slurp(ULSP_RELEASE_STUB));
+    EXPECT_TRUE(slurp(update::previous_path(binary())) == slurp(ULSP_OLD));
+}
+
+// Two releases in the life of one session: what it runs is `--rollback`'s binary by the second
+// update, and Windows removes no program that runs.
+TEST_F(UpdatingSession, OneThatOutlivesTwoUpdatesHindersNeither) {
+    auto session = connect();
+    const std::string pid = field(session.client->tool("status"), "pid");
+    ASSERT_TRUE(
+        test::wait_until([&] { return state().last_result == "nothing newer to install"; }));
+    const auto any = [](const fs::path&) { return core::Result<std::monostate>(std::monostate{}); };
+    for (const std::string next : {"second", "third"}) {
+        const auto replaced = update::replace_binary(binary(), next, any);
+        ASSERT_TRUE(replaced) << replaced.error().what();
+        EXPECT_EQ(slurp(binary()), next);
+    }
+    EXPECT_EQ(slurp(update::previous_path(binary())), "second");
+    EXPECT_EQ(field(session.client->tool("status"), "pid"), pid);
+}
+
+TEST_F(UpdatingSession, NothingButASessionThroughTheDaemonLooksForARelease) {
+    publish_stub();
+    for (const std::vector<std::string>& args :
+         {std::vector<std::string>{"--version"}, {"help"}, {"daemon", "status"}, {"cache", "ls"}}) {
+        output(*start(args));
+    }
+    {
+        Session runner;
+        runner.process = start({"serve", "--mcp", "--no-daemon"});
+        runner.client = std::make_unique<test::McpClient>(*runner.process);
+        runner.client->initialize();
+        EXPECT_NE(field(runner.client->tool("status"), "pid"), "");
+        runner.process->close_input();
+        EXPECT_EQ(runner.process->wait(), 0);
+    }
+    extra_env_["CI"] = "true";
+    EXPECT_NE(field(connect().client->tool("status"), "pid"), "");
+    EXPECT_NE(output(*start({"daemon", "status"})).find("\nupdates: not automatic: CI is set\n"),
+              std::string::npos);
+    extra_env_["CI"] = "";
+    output(*start({"update", "--auto", "off"}));
+    EXPECT_NE(field(connect().client->tool("status"), "pid"), "");
+    EXPECT_EQ(github_.asked(), 0);
+    EXPECT_FALSE(state().last_check);
+    EXPECT_TRUE(slurp(binary()) == slurp(ULSP_OLD));
+}
+
+} // namespace

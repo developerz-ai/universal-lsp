@@ -108,15 +108,9 @@ protected:
         publish(tarball("NEW-BINARY"), signer_);
     }
 
-    std::string tarball_name() const {
-        return "ulsp-" + std::string(ulsp::update::release_target()) + ".tar.gz";
-    }
+    static std::string tarball_name() { return ulsp::test::archive_name(); }
 
-    std::string tarball(const std::string& binary) const {
-        const std::string member = "ulsp-" + std::string(ulsp::update::release_target()) + "/" +
-                                   std::string(ulsp::update::executable_name());
-        return ulsp::test::gzip_stored(ulsp::test::tar_of({{member, binary}}));
-    }
+    static std::string tarball(const std::string& binary) { return ulsp::test::archive_of(binary); }
 
     /// Serves `archive`, SHA256SUMS over `sums_archive` (default: the same), signed by
     /// `by` as the sums of the release `signed_as`.

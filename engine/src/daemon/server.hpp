@@ -22,6 +22,7 @@
 #define ULSP_ENGINE_SRC_DAEMON_SERVER_HPP
 
 #include "daemon/socket.hpp"
+#include "engine/core/file_lock.hpp"
 #include "engine/core/log.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "engine/session/serve_settings.hpp"
@@ -61,7 +62,7 @@ struct DaemonConfig {
 
 /// Serves until drained; returns the process exit code. `instance` is the
 /// held instance lock. Throws IoError when the socket cannot be bound.
-int serve_daemon(DaemonConfig config, FileLock instance, core::Logger& log,
+int serve_daemon(DaemonConfig config, core::FileLock instance, core::Logger& log,
                  const core::Clock& clock);
 
 } // namespace ulsp::daemon

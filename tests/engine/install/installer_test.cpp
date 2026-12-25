@@ -335,8 +335,9 @@ TEST(EngineInstallClients, NpmInstallsLaunchThroughNpx) {
         "/home/u/.npm/_npx/9/node_modules/@developerz.ai/ulsp-linux-x64/bin/ulsp");
     EXPECT_EQ(npm.command, "npx");
     EXPECT_EQ(npm.args.front(), "-y");
-    EXPECT_EQ(npm.args[1], "@developerz.ai/ulsp");
-    EXPECT_EQ(ulsp::install::hook_command(npm), "npx -y @developerz.ai/ulsp hook pre-tool-use");
+    EXPECT_EQ(npm.args[1], "@developerz.ai/ulsp@latest");
+    EXPECT_EQ(ulsp::install::hook_command(npm),
+              "npx -y @developerz.ai/ulsp@latest hook pre-tool-use");
     EXPECT_EQ(ulsp::install::hook_command({"/Apps/My Tools/it's/ulsp", {"serve"}}),
               "'/Apps/My Tools/it'\\''s/ulsp' hook pre-tool-use");
     const auto direct = ulsp::install::launch_command("/home/u/.local/bin/ulsp");
@@ -375,6 +376,18 @@ TEST_P(InstallTest, AClientsSetupIsReadFromItsOwnFile) {
     auto older = launch_;
     older.args.emplace_back("--an-argument-of-another-version");
     EXPECT_EQ(state_of("claude", older), State::outdated);
+
+    // What 1.0.0 wrote for an npm install: npx may run an old copy of a bare name for good.
+    const auto npm = ulsp::install::launch_command("/n/node_modules/@developerz.ai/x/bin/ulsp");
+    auto bare = npm;
+    bare.args.at(1) = "@developerz.ai/ulsp";
+    const auto recorded = ulsp::install::plan_client("cursor", env_, bare).value();
+    ASSERT_TRUE(ulsp::install::install_client(recorded, records_, false));
+    EXPECT_EQ(state_of("cursor", npm), State::outdated);
+    const auto now = ulsp::install::plan_client("cursor", env_, npm).value();
+    ASSERT_TRUE(ulsp::install::install_client(now, records_, false));
+    EXPECT_EQ(state_of("cursor", npm), State::current);
+    ASSERT_TRUE(ulsp::install::uninstall_client(now, records_, false));
 
     spit(env_.codex_home / "config.toml", "");
     EXPECT_EQ(state_of("codex", launch_), State::absent) << "recorded, and gone from the file";

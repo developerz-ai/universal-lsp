@@ -92,7 +92,7 @@ describe('release-build.yml', () => {
       [jobs.native, '"$BINARY"'],
     ] as const) {
       const runs = runsOf(job);
-      const smoke = runs.indexOf(`bun run scripts/binary-smoke.ts ${binary}`);
+      const smoke = runs.indexOf(`bun run scripts/binary-smoke.ts --release ${binary}`);
       const packaged = runs.findIndex((run) => run.includes('scripts/release/package.ts'));
       expect(smoke).toBeGreaterThan(-1);
       expect(packaged).toBeGreaterThan(smoke);

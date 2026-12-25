@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <system_error>
 
 namespace ulsp::update {
@@ -84,7 +85,10 @@ core::Result<std::optional<Release>> parse_one(yyjson_val* item, std::size_t ind
     if (yyjson_get_bool(yyjson_obj_get(item, "draft")) || !tag_view.starts_with('v') || !version) {
         return std::optional<Release>{}; // graph-lite-v*, drafts, anything not an engine version
     }
-    Release release{tag, *version, yyjson_get_bool(yyjson_obj_get(item, "prerelease")), {}};
+    Release release{tag, *version, yyjson_get_bool(yyjson_obj_get(item, "prerelease")), {}, {}};
+    if (const char* published = string_of(item, "published_at"); published != nullptr) {
+        release.published = parse_utc(published);
+    }
     yyjson_val* assets = yyjson_obj_get(item, "assets");
     std::size_t asset_index = 0;
     std::size_t asset_count = 0;
@@ -155,6 +159,35 @@ std::optional<Version> parse_version(std::string_view text) {
     version.minor = *minor;
     version.patch = *patch;
     return version;
+}
+
+std::optional<std::chrono::system_clock::time_point> parse_utc(std::string_view text) {
+    constexpr std::string_view shape = "0000-00-00T00:00:00Z";
+    if (text.size() != shape.size()) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 0; i < shape.size(); ++i) {
+        const bool digit = text[i] >= '0' && text[i] <= '9';
+        if (shape[i] == '0' ? !digit : text[i] != shape[i]) {
+            return std::nullopt;
+        }
+    }
+    const auto at = [&](std::size_t start, std::size_t length) {
+        unsigned value = 0;
+        for (const char digit : text.substr(start, length)) {
+            value = value * 10 + static_cast<unsigned>(digit - '0');
+        }
+        return value;
+    };
+    const std::chrono::year_month_day day{std::chrono::year{static_cast<int>(at(0, 4))},
+                                          std::chrono::month{at(5, 2)}, std::chrono::day{at(8, 2)}};
+    // Within what the clock of every platform holds (nanoseconds, from 1677 to 2262).
+    if (!day.ok() || day.year() < std::chrono::year{1970} || day.year() > std::chrono::year{2255} ||
+        at(11, 2) > 23 || at(14, 2) > 59 || at(17, 2) > 60) {
+        return std::nullopt;
+    }
+    return std::chrono::sys_days{day} + std::chrono::hours{at(11, 2)} +
+           std::chrono::minutes{at(14, 2)} + std::chrono::seconds{at(17, 2)};
 }
 
 core::Result<std::vector<Release>> parse_releases(std::string_view json) {

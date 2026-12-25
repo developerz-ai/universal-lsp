@@ -3,7 +3,7 @@
 #include "engine/core/stdio.hpp"
 #include "engine/install/installer.hpp"
 #include "engine/update/install_location.hpp"
-#include "engine/update/notice.hpp"
+#include "engine/update/state.hpp"
 #include "file_edit.hpp"
 
 #include <algorithm>
@@ -88,7 +88,7 @@ LaunchCommand launch_command(const fs::path& executable) {
     // The shared daemon (ADR 0013): sessions on one workspace root share one index.
     const std::vector<std::string> serve{"serve", "--mcp"};
     if (update::detect_manager(executable) == update::Manager::npm) {
-        std::vector<std::string> args{"-y", "@developerz.ai/ulsp"};
+        std::vector<std::string> args{"-y", std::string(update::kNpmLatest)};
         args.insert(args.end(), serve.begin(), serve.end());
         return {"npx", std::move(args)};
     }

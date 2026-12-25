@@ -115,7 +115,7 @@ protected:
             return std::make_unique<watch::NullWatcher>();
         };
         socket_ = config.paths.socket;
-        auto instance = daemon::FileLock::try_lock(config.paths.instance_lock);
+        auto instance = core::FileLock::try_lock(config.paths.instance_lock);
         served_ =
             std::async(std::launch::async, [this, config = std::move(config),
                                             instance = std::move(instance).value()]() mutable {

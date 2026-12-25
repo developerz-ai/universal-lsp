@@ -1,5 +1,6 @@
 // `ulsp update` running the ulsp it downloaded, once, as `--version` (ADR 0016): one of the
-// product's two process starts, each pinned by path in scripts/lint/no-subprocess-allowlist.ts.
+// product's two places that start a process, pinned by path in
+// scripts/lint/no-subprocess-allowlist.ts.
 // It never runs another tool.
 #include "update/start_check.hpp"
 

@@ -15,7 +15,7 @@
 # has it print its version there and renames it over, so neither an interrupted install
 # nor a machine too old for the release costs you the one that works.
 # The release signature is not checked here: the zip and its sums come from one place,
-# over TLS. `ulsp update` checks it from then on; SECURITY.md says how to by hand.
+# over TLS. Every update checks it from then on; SECURITY.md says how to by hand.
 [CmdletBinding()]
 param(
   [string]$Version = '',
@@ -97,6 +97,11 @@ if ($first -and $first.Source -ne $ulsp) {
   Write-Warning "install.ps1: 'ulsp' runs $($first.Source), which is before $ulsp on PATH; remove it, or put $bin first"
 } elseif ($onPath -or $AddToPath) {
   $ulsp = 'ulsp'
+}
+# Asked, not assumed: an older release does not, nor does one held at a version.
+$status = & (Join-Path $bin 'ulsp.exe') daemon status
+if ($status -match '^updates: automatic') {
+  Write-Host "install.ps1: it keeps itself up to date; to stay on $installed instead: $ulsp update --auto off"
 }
 Write-Host "install.ps1: next, tell your agent about it: $ulsp install --client claude ($ulsp install --help lists the others)"
 Write-Host "install.ps1: then, in a repository: $ulsp init"

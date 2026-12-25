@@ -43,12 +43,30 @@ struct ClientSetup {
     std::string problem;
 };
 
+/// Whether this ulsp keeps itself up to date, for `ulsp doctor` and `ulsp daemon status`.
+struct UpdateStanding {
+    bool automatic = false;
+    /// It should, and something is in the way.
+    bool wrong = false;
+    /// All of it, for a person.
+    std::string line;
+    /// A command worth running, or what to change; "" when nothing.
+    std::string fix;
+    /// Fills in the `updates` of `--json` (docs/engine/cli-json.md).
+    std::function<void(rpc::MutDoc&, rpc::MutVal)> fill = {};
+};
+
 /// What the command line asks of the libraries above this one, which it cannot reach.
 struct Outside {
     /// For `report` and `doctor`.
     AskDaemon ask_daemon = {};
     /// For `doctor`.
     std::function<std::vector<ClientSetup>()> clients = {};
+    /// For `doctor` and `daemon status`.
+    std::function<UpdateStanding()> updates = {};
+    /// For `serve` through the daemon, once its session is open: whether to start
+    /// `ulsp update --auto run`. Asks no network.
+    std::function<bool()> update_due = {};
     /// The commands they run: serve, daemon, service, install, uninstall, plugin, update.
     Handlers handlers = {};
 };

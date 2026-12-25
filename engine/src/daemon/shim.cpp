@@ -3,6 +3,7 @@
 #include "daemon/socket.hpp"
 #include "daemon/spawn.hpp"
 #include "engine/cache/location.hpp"
+#include "engine/core/file_lock.hpp"
 #include "engine/version.h"
 
 #include <array>
@@ -27,11 +28,11 @@ OwnedHandle connect_or_spawn(const DaemonPaths& paths) {
     if (auto stream = connect_local(paths.socket)) {
         return std::move(*stream);
     }
-    const FileLock spawning = FileLock::lock(paths.spawn_lock);
+    const core::FileLock spawning = core::FileLock::lock(paths.spawn_lock);
     if (auto stream = connect_local(paths.socket)) {
         return std::move(*stream); // another shim spawned it while we waited for the lock
     }
-    spawn_daemon(self_executable());
+    spawn_detached(self_executable(), run_daemon_errand);
     const auto until = std::chrono::steady_clock::now() + spawn_wait;
     while (std::chrono::steady_clock::now() < until) {
         if (auto stream = connect_local(paths.socket)) {
@@ -70,7 +71,7 @@ OwnedHandle open_session(const DaemonPaths& paths, ClientKind kind, const fs::pa
 
 } // namespace
 
-int run_shim(rpc::Protocol protocol, const fs::path& cwd) {
+int run_shim(rpc::Protocol protocol, const fs::path& cwd, const std::function<void()>& opened) {
 #if !defined(_WIN32)
     if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
         throw core::IoError("daemon shim", "cannot ignore SIGPIPE", "report the platform");
@@ -80,6 +81,7 @@ int run_shim(rpc::Protocol protocol, const fs::path& cwd) {
     cache::ensure_private_dir(paths.dir);
     const auto stream = open_session(
         paths, protocol == rpc::Protocol::lsp ? ClientKind::lsp : ClientKind::mcp, cwd);
+    opened();
     const auto code = forward_stdio(stream.get());
     if (!code) {
         throw core::IoError("daemon shim", "the daemon left in the middle of the session",

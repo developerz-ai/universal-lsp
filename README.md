@@ -74,7 +74,7 @@ installed first but Node 18:
 ```json
 {
   "mcpServers": {
-    "ulsp": { "command": "npx", "args": ["-y", "@developerz.ai/ulsp", "serve", "--mcp"] }
+    "ulsp": { "command": "npx", "args": ["-y", "@developerz.ai/ulsp@latest", "serve", "--mcp"] }
   }
 }
 ```
@@ -99,16 +99,17 @@ cosign), with checksums and an SBOM. Nothing else is needed at run time.
 | Debian, Ubuntu, Fedora, RHEL | the `.deb` or `.rpm` of the [latest release](https://github.com/developerz-ai/universal-lsp/releases/latest) |
 | a container                  | `docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp`                   |
 
-`ulsp update` then keeps an install by script current: verified, atomic, and undone by
-`ulsp update --rollback`. For a package it prints the command that updates it.
+An install by script then keeps itself up to date: once a day a session looks for a release that is a
+day old, verifies it and installs it for the next one. `ulsp update --auto off` turns that off,
+`ulsp update` does it now, `ulsp update --rollback` undoes it. A package is updated by its manager.
 Every channel, and how to verify a download by hand:
 [distribution.md](docs/engine/distribution.md). What 1.x keeps stable, how to come from 0.x, how to
 go back and how to remove everything: [stability.md](docs/engine/stability.md).
 
-**`ulsp serve` and the daemon never touch the network.** Three things do, each only because you
-asked: `ulsp update`; `ulsp plugin install` and `ulsp plugin update`; and the update notice, off
-until `ulsp update --notice on`. A guard in the build keeps it so
-([SECURITY.md](SECURITY.md#the-network)).
+**`ulsp serve` and the daemon never touch the network**, and nothing sends your code anywhere. What
+does connect: the daily update, a process of its own that asks GitHub for the list of releases;
+`ulsp update`; `ulsp plugin install` and `ulsp plugin update`; and the update notice, off until
+`ulsp update --notice on`. A guard in the build keeps it so ([SECURITY.md](SECURITY.md#the-network)).
 
 Something broke? `ulsp report` writes one file (the build, the crash and its stack, counts; no
 source and no names of yours) and prints the command that files it. It sends nothing itself

@@ -298,7 +298,7 @@ done.
 | `manifests`           | Homebrew formula, Scoop, winget and MCP registry manifests rendered from the signed `SHA256SUMS`                                                                         | read                       |
 | `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                                                      | read                       |
 | `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                                              | `contents: write`          |
-| `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap)), the main one once npm serves the five others                                          | `id-token` (`npm` only)    |
+| `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))                                          | `id-token` (`npm` only)    |
 | `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                                                  | read                       |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
@@ -553,6 +553,9 @@ against the Trusted Publisher configured on each package. No npm token is stored
 so none expires or leaks, and provenance is automatic. Trusted publishing cannot
 create a package, so each of the six is bootstrapped by hand, once. Until all six
 exist the `npm` job **fails** with an error naming this section; it never skips.
+
+It publishes the five platform packages, waits until npm serves each (minutes after it took them),
+and then the main one, so nobody installs a `ulsp` without its program.
 
 1. `npm login` as a member of npm's `developerz.ai` organisation (a dot; GitHub's has a hyphen)
    with publish rights.

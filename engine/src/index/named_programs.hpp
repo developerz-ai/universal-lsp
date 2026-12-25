@@ -7,6 +7,7 @@
 
 #include "engine/index/index_snapshot.hpp"
 #include "index/entrypoints.hpp"
+#include "index/test_files.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -19,9 +20,10 @@ namespace ulsp::indexer {
 
 class NamedPrograms {
 public:
-    /// `root` has to outlive it.
-    NamedPrograms(const IndexSnapshot& snap, const std::filesystem::path& root)
-        : snap_(snap), root_(root), entrypoints_(snap.languages()) {}
+    /// `root` and `tests` have to outlive it.
+    NamedPrograms(const IndexSnapshot& snap, const std::filesystem::path& root,
+                  const TestFiles& tests)
+        : snap_(snap), root_(root), tests_(tests), entrypoints_(snap.languages()) {}
 
     /// Whether `file` is one: its plugin says so by its path (`entrypoints.named`), or its text
     /// does (a `#!` line, `__main__`) and no convention gives it a place of its own (`bin/`).
@@ -48,8 +50,13 @@ public:
 private:
     bool look(std::uint32_t file);
 
+    /// Whether it is its directory that whoever starts it names: `cargo run --example show` for
+    /// `examples/show/main.rs`, and `go run ./examples/show` for any file there.
+    bool called_by_directory(std::uint32_t file) const;
+
     const IndexSnapshot& snap_;
     const std::filesystem::path& root_;
+    const TestFiles& tests_;
     Entrypoints entrypoints_;
     std::map<std::uint32_t, bool> known_; // by file asked of
 };

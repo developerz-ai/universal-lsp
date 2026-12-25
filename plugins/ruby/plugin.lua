@@ -51,6 +51,7 @@ return {
 
   entrypoints = {
     files = { "bin/*", "exe/*", "config.ru", "Rakefile", "config/routes.rb", "app/controllers/**/*.rb", "app/jobs/**/*.rb" },
+    named = { files = { "**/examples/*.rb" } },
   },
 
   tests = {

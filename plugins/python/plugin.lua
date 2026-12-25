@@ -49,7 +49,7 @@ return {
   entrypoints = {
     files = { "__main__.py", "**/__main__.py", "manage.py", "main.py", "app.py", "wsgi.py", "asgi.py" },
     functions = { "main" },
-    named = { marks = { "__main__" } },
+    named = { files = { "**/examples/*.py" }, marks = { "__main__" } },
   },
 
   tests = {

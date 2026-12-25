@@ -88,7 +88,8 @@ PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
     return kind == NodeKind::constant ? PageName::other : PageName::none;
 }
 
-/// The simple name of the type `row` is declared in, "" for none.
+} // namespace
+
 std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow) {
         return names_type(t.kind[parent]) ? std::string(t.name(parent)) : std::string{};
@@ -96,6 +97,8 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     return t.kind[row] == NodeKind::method ? std::string(owner_part(t.qualified_name(row)))
                                            : std::string{};
 }
+
+namespace {
 
 /// `Box.prototype.run = function () {}`, `api.run = () => {}`: the function is reached through
 /// what is written before its name, and in no definition of another kind is anything read there.
@@ -114,14 +117,20 @@ NamesakeLists::List NamesakeLists::of(const IndexSnapshot& snap, std::string_vie
     List& list = lists_[{std::string(name), std::string(group)}];
     if (!list) {
         const auto& t = snap.symbols();
-        std::vector<Namesake> found;
-        for (const Row row : snap.exact(name)) {
+        const auto rows = snap.exact(name);
+        auto found = std::make_shared<Namesakes>();
+        found->crowded = rows.size() > analysis::resolve::kCandidateCap;
+        for (const Row row : rows) {
             if (t.name(row) == name && speech(t.language(row)) == group) {
-                found.emplace_back(row, owner_of(t, row));
+                found->all.emplace_back(row, owner_of(t, row));
             }
         }
-        std::ranges::sort(found, {}, &Namesake::first);
-        list = std::make_shared<const std::vector<Namesake>>(std::move(found));
+        std::ranges::sort(found->all, {}, &Namesake::first);
+        for (const auto& [row, type] : found->all) {
+            found->by_qualified[t.qname_sid[row]].push_back(row);
+            found->by_type[type].push_back(row);
+        }
+        list = std::move(found);
     }
     return list;
 }
@@ -133,7 +142,8 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     name = std::string(t.name(row));
     qualified = std::string(t.qualified_name(row));
     language = std::string(t.language(row));
-    crowded = crowded_name(snap, name);
+    const auto called = lists.of(snap, name, speech(language));
+    crowded = called->crowded;
     nodes = snap.graph().entity(node);
     for (const auto n : nodes) {
         files.push_back(snap.graph().ref(n).file);
@@ -172,7 +182,21 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
             confined = names_type(t.kind[up]) ? std::string(t.name(up)) : confined;
         }
     }
-    family_ = all_parts.of(row, lists.of(snap, name, speech(language)));
+    family_ = all_parts.of(row, called);
+}
+
+const Namesake* NameSubject::namesake(Row row) const {
+    const auto found = std::ranges::lower_bound(*family_.others, row, {}, &Namesake::first);
+    return found == family_.others->end() || found->first != row ||
+                   std::ranges::binary_search(rows_, row)
+               ? nullptr
+               : &*found;
+}
+
+bool NameSubject::namesake_in(std::string_view name_of_type) const {
+    const auto declared = family_.called->by_type.find(name_of_type);
+    return declared != family_.called->by_type.end() &&
+           std::ranges::any_of(declared->second, [&](Row row) { return namesake(row) != nullptr; });
 }
 
 bool NameSubject::has_node(std::uint32_t node) const {

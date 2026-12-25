@@ -231,6 +231,26 @@ TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
     EXPECT_LT(cost(300, {.reasons = true}), every * 2) << "nor for reasons that change no list";
 }
 
+// Which other definitions may be the same C++ function was looked for among all of its name, for
+// each of them: most of the time that `affected` took in this repository.
+TEST_F(WalkSteps, FunctionsOfOneNameAreLookedForOnce) {
+    const auto cost = [&](int types) {
+        fs::remove_all(repo());
+        for (int i = 0; i < types; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / ("src/gate" + n + ".cpp"),
+                 "struct Gate" + n + " {\n  int run() { return 1; }\n};\n");
+        }
+        spit(repo() / "tests/gate_test.cpp", "TEST(Gate, Runs) { EXPECT_TRUE(true); }\n");
+        const auto snap = reopened("twins" + std::to_string(types));
+        const auto changed = nodes(*snap, "run");
+        EXPECT_EQ(changed.size(), static_cast<std::size_t>(types));
+        return steps_of(
+            [&] { (void)indexer::affected_tests(*snap, changed, repo(), {.depth = 1}); });
+    };
+    EXPECT_LE(growth(cost, 30), linear);
+}
+
 // A lockfile has a thousand definitions and as many places that write a name of one: what each
 // place is in was looked for among all of them, and whether a decorator is on a function among all
 // references of the file.

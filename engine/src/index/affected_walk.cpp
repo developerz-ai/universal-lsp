@@ -1,7 +1,6 @@
 #include "index/affected_walk.hpp"
 
 #include "index/name_subject.hpp"
-#include "index/same_name.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -22,7 +21,7 @@ AffectedWalk::AffectedWalk(const IndexSnapshot& snap, const std::filesystem::pat
                            const TestFiles& tests, std::uint32_t depth,
                            std::function<bool()> expired)
     : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests), depth_(depth),
-      expired_(std::move(expired)), uses_(snap), seen_(g_.size(), kNoIndex),
+      expired_(std::move(expired)), uses_(snap), names_(snap), seen_(g_.size(), kNoIndex),
       guessed_(g_.size(), kNoIndex), used_(g_.size(), false), proven_(g_.size(), false),
       touched_(snap.files().size(), false), left_(snap.files().size(), false),
       paired_(snap.files().size(), false) {}
@@ -82,6 +81,10 @@ void AffectedWalk::used_by(std::uint32_t node, std::uint32_t user, std::uint32_t
     reach(user, depth + 1, proven || guessed_[node] != kNoIndex ? guessed_[node] : node);
 }
 
+bool AffectedWalk::used_by_name(Row type) {
+    return std::ranges::any_of(names_.of(type), [&](std::uint32_t part) { return used_[part]; });
+}
+
 bool AffectedWalk::inside(std::uint32_t node, std::uint32_t around) const {
     if (node == around) {
         return true;
@@ -109,7 +112,7 @@ void AffectedWalk::follow() {
         for (const auto twin : g_.entity(node)) {
             held_by(twin, seen_[node], proven_[node]);
         }
-        for (const auto other : maybe_twins(snap_, node)) { // what uses it says so
+        for (const auto other : names_.maybe_twins(node)) { // what uses it says so
             used_[node] = left_[g_.ref(node).file] = true;
             proven_[node] = true;
             hold(other, seen_[node], guessed_[node]);
@@ -141,7 +144,7 @@ void AffectedWalk::held_by(std::uint32_t node, std::uint32_t depth, bool proven)
         }
         return;
     }
-    for (const auto part : of_the_name(snap_, owner)) {
+    for (const auto part : names_.of(owner)) {
         if (part != snap_.row_node(owner) && seen_[part] == kNoIndex) {
             hold(part, depth, guessed_[node]);
             proven_[part] = true; // who loads that file has nothing to do with `node`

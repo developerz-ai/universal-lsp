@@ -17,19 +17,11 @@ namespace {
 /// Places of one name that are followed.
 constexpr std::size_t most_places = 200;
 
-/// The word that whoever starts a file writes: `show` of `tools/show.py`, and of
-/// `examples/show/main.rs`.
-std::string_view name_of(std::string_view path) {
-    const auto slash = path.rfind('/');
-    auto name = path.substr(slash + 1); // npos + 1 is 0
-    if (const auto dot = name.rfind('.'); dot != std::string_view::npos && dot != 0) {
-        name = name.substr(0, dot);
-    }
-    if (name == "main" && slash != std::string_view::npos) {
-        const auto above = path.substr(0, slash);
-        name = above.substr(above.rfind('/') + 1);
-    }
-    return name;
+/// What the file is called, without its extension: `show` of `tools/show.py`.
+std::string_view stem_of(std::string_view path) {
+    const auto name = path.substr(path.rfind('/') + 1); // npos + 1 is 0
+    const auto dot = name.rfind('.');
+    return dot == std::string_view::npos || dot == 0 ? name : name.substr(0, dot);
 }
 
 /// The directory it is in: `tools`; empty at the root.
@@ -135,6 +127,14 @@ bool NamedPrograms::look(std::uint32_t file) {
            });
 }
 
+bool NamedPrograms::called_by_directory(std::uint32_t file) const {
+    const auto& record = *snap_.files()[file];
+    const auto* language = snap_.languages().find_by_name(record.language());
+    return !directory_of(record.path).empty() &&
+           (stem_of(record.path) == "main" ||
+            (language != nullptr && language->spec().rules.receivers.directory_package));
+}
+
 std::vector<NamedPrograms::Starts>
 NamedPrograms::starts_of(std::span<const std::uint32_t> files,
                          const std::function<bool()>& expired) const {
@@ -143,14 +143,26 @@ NamedPrograms::starts_of(std::span<const std::uint32_t> files,
     std::unordered_map<std::string_view, std::vector<Wanted>> wanted; // by first word
     for (std::size_t i = 0; i < files.size(); ++i) {
         const std::string_view path = snap_.files()[files[i]]->path;
-        const auto name = name_of(path);
+        const auto directory = directory_of(path);
+        const bool by_directory = called_by_directory(files[i]);
+        const auto name = by_directory ? directory : stem_of(path);
         if (first_word(name).empty()) {
             out[i].open = true; // `-.py`: a name no text is searched for
             continue;
         }
         wanted[first_word(name)].push_back({name, i, false});
-        if (const auto directory = directory_of(path); !first_word(directory).empty()) {
+        if (!by_directory && !first_word(directory).empty()) {
             wanted[first_word(directory)].push_back({directory, i, true});
+        }
+        if (by_directory) { // `go run .`: a test beside it need not write anything
+            for (std::uint32_t file = 0; file < snap_.files().size(); ++file) {
+                const std::string_view other = snap_.files()[file]->path;
+                if (tests_.is_test(file) &&
+                    other.substr(0, other.rfind('/') + 1) == path.substr(0, path.rfind('/') + 1)) {
+                    found[i].any.push_back({file, 0});
+                    found[i].as_file.push_back({file, 0});
+                }
+            }
         }
     }
     for (std::uint32_t file = 0; !files.empty() && file < snap_.files().size(); ++file) {

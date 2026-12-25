@@ -316,6 +316,7 @@ add_library(ulsp_index
     src/index/given_tests.cpp
     src/index/named_programs.cpp
     src/index/architecture.cpp
+    src/index/asked_name.cpp
     src/index/candidate_sets.cpp
     src/index/changed_seeds.cpp
     src/index/def_shape.cpp
@@ -342,6 +343,7 @@ add_library(ulsp_index
     src/index/name_pages.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp
+    src/index/name_proven.cpp
     src/index/name_subject.cpp
     src/index/name_syntax.cpp
     src/index/name_tokens.cpp
@@ -363,6 +365,7 @@ add_library(ulsp_index
     src/index/repo_map.cpp
     src/index/program_starts.cpp
     src/index/same_name.cpp
+    src/index/scan_misses.cpp
     src/index/scan_progress.cpp
     src/index/scip_import.cpp
     src/index/site_meanings.cpp

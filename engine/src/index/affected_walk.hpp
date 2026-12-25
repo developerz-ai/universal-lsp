@@ -9,6 +9,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 #include "index/innermost_rows.hpp"
+#include "index/same_name.hpp"
 #include "index/test_files.hpp"
 
 #include <cstddef>
@@ -66,6 +67,9 @@ public:
     /// Whether something but itself uses it, of a node reached.
     bool used(std::uint32_t node) const { return used_[node]; }
 
+    /// The same of a type or a module wherever it is opened again.
+    bool used_by_name(Row type);
+
     /// Whether something in the file was reached.
     bool touched(std::uint32_t file) const { return touched_[file]; }
 
@@ -108,6 +112,7 @@ private:
     std::uint32_t depth_;
     std::function<bool()> expired_;
     UsesWalk uses_;
+    SameNames names_;
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it

@@ -54,6 +54,7 @@ return {
       "app/**/layout.js", "app/**/layout.jsx", "middleware.js",
     },
     functions = { "main", "handler" },
+    named = { files = { "**/examples/*.js" } },
   },
 
   tests = {

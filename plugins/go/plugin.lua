@@ -37,6 +37,9 @@ return {
   entrypoints = {
     files = { "main.go", "cmd/**/main.go" },
     functions = { "main", "init" },
+    named = {
+      files = { "**/_examples/**", "**/_example/**", "**/examples/**", "**/example/**" },
+    },
   },
 
   tests = {

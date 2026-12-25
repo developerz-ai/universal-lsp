@@ -108,7 +108,7 @@ Two things that are started without an edge are followed too:
   ([`tests.given`](../plugins/authoring.md#agent-facts-tests-entry-points-string-literals)): a
   `conftest.py` to those in its directory and below, RSpec's `spec/support/` to those of that `spec/`;
 - a program that nothing starts without its name (`tools/show.py` with a `#!` line or a `__main__`,
-  Rust's `examples/`, a sample beside the tests), to the code that writes that name or goes through
+  one in `examples/`, a sample beside the tests), to the code that writes that name or goes through
   its directory. One that a build, a container or a package's list of programs names stays a reason
   for every test file: nobody can say who starts it then.
 
@@ -195,7 +195,8 @@ That reads the files of the language for 8 s at most; past them the line says ho
 read. `affected` reads them all, however long it takes: a test left out is a red build nobody saw.
 `map --mode unreferenced` lists definitions nothing in the indexed files uses, by edge or by name,
 and never says "dead": exported definitions, plugin entry points,
-tests, overrides and dunders are left out, and reflection is invisible.
+tests, overrides and dunders are left out, and reflection is invisible. `map` has no deadline: a
+second process would begin its search again, not go on with it as an agent's session does.
 
 ## `sg`: search, rewrite, gate
 

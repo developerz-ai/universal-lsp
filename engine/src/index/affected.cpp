@@ -5,7 +5,6 @@
 #include "index/given_tests.hpp"
 #include "index/named_programs.hpp"
 #include "index/program_starts.hpp"
-#include "index/same_name.hpp"
 #include "index/sure_tests.hpp"
 #include "index/test_files.hpp"
 
@@ -30,7 +29,7 @@ public:
     AffectedList(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const AffectedAsk& ask)
         : snap_(snap), g_(snap.graph()), t_(snap.symbols()), ask_(ask), starts_(snap), tests_(snap),
-          given_(snap, tests_), named_(snap, root),
+          given_(snap, tests_), named_(snap, root, tests_),
           walk_(snap, root, tests_, ask.depth, ask.expired), handed_(snap.files().size(), false) {}
 
     AffectedTests run(std::span<const std::uint32_t> changed) {
@@ -152,8 +151,7 @@ private:
         const bool type = analysis::graph::names_type(kind);
         if (walk_.used(node) || starts_.loaded(ref.file) || kind == NodeKind::module ||
             (owner != SymbolTable::kNoRow && t_.kind[owner] != NodeKind::module) ||
-            (type && std::ranges::any_of(of_the_name(snap_, ref.row),
-                                         [&](std::uint32_t part) { return walk_.used(part); }))) {
+            (type && walk_.used_by_name(ref.row))) {
             return false; // who uses it, loads it or holds it was reached
         }
         // A plain function that nothing names is one that nothing calls.

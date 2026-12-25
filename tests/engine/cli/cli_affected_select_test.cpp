@@ -278,6 +278,29 @@ TEST_F(CliAffectedSelect, AnExampleIsStartedByItsName) {
     EXPECT_EQ(bounded("src/lib.rs"), "tests/size.rs\ntests/run.rs\n");
 }
 
+// `go run ./_examples/show`: a program of Go is called as its directory, and a test in it starts
+// it by a dot.
+TEST_F(CliAffectedSelect, AProgramOfGoIsStartedByTheNameOfItsDirectory) {
+    const std::string test = "import \"testing\"\n\nfunc TestIt(t *testing.T) {\n\t";
+    Files files{{"go.mod", "module m\n"},
+                {"till.go", "package m\n\nfunc Size() int {\n\treturn 1\n}\n"},
+                {"till_test.go", "package m\n\n" + test + "Size()\n}\n"},
+                {"_examples/show/start.go",
+                 "package main\n\nimport \"m\"\n\nfunc main() {\n\tm.Size()\n}\n"},
+                {"other/other_test.go", "package other\n\n" + test + "t.Log(1)\n}\n"}};
+    index(files);
+    EXPECT_EQ(bounded("till.go"), "till_test.go\n");
+    files.emplace_back("run/run_test.go",
+                       "package run\n\n" + test + "sh(\"cd _examples/show && go run .\")\n}\n");
+    files.emplace_back("_examples/show/show_test.go",
+                       "package main\n\n" + test + "sh(\"go run .\")\n}\n");
+    index(files);
+    const std::string found = bounded("till.go");
+    EXPECT_NE(found.find("run/run_test.go\n"), std::string::npos) << found;
+    EXPECT_NE(found.find("_examples/show/show_test.go\n"), std::string::npos) << found;
+    EXPECT_EQ(found.find("other/other_test.go"), std::string::npos) << found;
+}
+
 std::string minitest(const std::string& name, const std::string& asserted) {
     return "class " + name + "Test < Minitest::Test\n  def test_it\n    assert " + asserted +
            "\n  end\nend\n";

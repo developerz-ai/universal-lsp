@@ -59,6 +59,7 @@ return {
       "app/**/route.ts", "middleware.ts", "src/main.ts", "pages/api/**/*.ts",
     },
     functions = { "main", "handler", "bootstrap" },
+    named = { files = { "**/examples/*.ts" } },
   },
 
   tests = {

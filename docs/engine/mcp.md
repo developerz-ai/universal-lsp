@@ -310,7 +310,10 @@ listed. `rename` and `edit_symbol` go by every import.
 
 Asked again in the session, the search goes on where the deadline stopped it: the files judged
 are not judged again. A `rename` whose time went into the search is `refused` and says so; the
-same call again goes on.
+same call again goes on. So does `map` with `mode: unreferenced`, which looks for the names of all
+that no edge reaches in one reading of the files. Until the last file is read none of them is
+proven unused, so a cut answer lists none and says `unfinished: 2765 of 3515 definitions no edge
+reaches are not decided yet`, never "0 definitions", with the same call as its `next:`.
 
 One caller proven says as little of a second. Beside proven users the line is there when the code
 has uses that no edge explains, or files that were not read, and is left out when it has none:

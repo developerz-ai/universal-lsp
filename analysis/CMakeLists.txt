@@ -202,6 +202,7 @@ add_library(ulsp_analysis
     src/resolve/ruby_ancestors.cpp
     src/resolve/ruby_associations.cpp
     src/resolve/ruby_autoload.cpp
+    src/resolve/ruby_built_on.cpp
     src/resolve/ruby_constants.cpp
     src/resolve/routes.cpp
     src/resolve/ruby_blocks.cpp

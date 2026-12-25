@@ -43,6 +43,11 @@ inline bool ruby_constant(std::string_view name) noexcept {
     return !name.empty() && name.front() >= 'A' && name.front() <= 'Z';
 }
 
+/// What constants are looked up in.
+inline bool class_like(extract::DefKind kind) noexcept {
+    return kind == extract::DefKind::class_ || kind == extract::DefKind::module;
+}
+
 class RubyLookup {
 public:
     explicit RubyLookup(Lookup& lookup);
@@ -130,22 +135,31 @@ public:
 
 private:
     // ruby_constants.cpp
-    /// The classes and modules called like one that a class is built on, however far up, itself
-    /// first; `anything`: past these it may be built on one that nothing here has read.
-    struct MayBeBuiltOn {
-        std::vector<SymRef> classes;
-        bool anything = false;
-    };
-
-    const MayBeBuiltOn& may_be_built_on(std::uint32_t owner);
-    /// Whether `owner`, a class of this file, may have a constant `name` from one of those.
-    bool any_may_hold(std::uint32_t owner, std::string_view name);
     /// A base of `owner` that the workspace has a class of its name for, but none proven, may be
     /// one that holds the constant.
     bool unproven_base_may_hold(SymRef owner, std::string_view name);
+
+    // ruby_built_on.cpp
+    /// What the bases of a class of this file may be, by their names; `anything`: one of them
+    /// may be a class that nothing here has read.
+    struct Bases {
+        std::vector<RubyBuiltOn*> called;
+        bool anything = false;
+    };
+
+    const Bases& bases_of(std::uint32_t owner);
+    /// What is called `name`, with all it may be built on.
+    RubyBuiltOn& built_on(std::string_view name);
+    void walk_built_on(Sid name, RubyBuiltOn& out);
+    /// Whether `owner`, a class of this file, may have a constant `name` from one of those.
+    bool any_may_hold(std::uint32_t owner, std::string_view name);
     /// Whether `base`, written in `file`, may be the constant `value` (`Base = Other::Base`):
     /// which class that is, nothing here has read. One that a class inherits is not asked here.
     bool may_be_base(SymRef value, const BaseRef& base, FileId file) const;
+    /// Whether it may be one of `values`; else adds to `holders` what has those that a class may
+    /// inherit.
+    bool weigh_constants(std::span<const SymRef> values, const BaseRef& base, FileId file,
+                         std::vector<Sid>& holders) const;
 
     // ruby_autoload.cpp
     /// The one of `found` whose file is the constant's home for this one, as surely as `least`.
@@ -249,11 +263,10 @@ private:
     std::set<Question> doubts_; // a module that is not here may stand before the answer
     std::map<std::uint64_t, RubyAncestors> order_; // file << 32 | def
     std::map<std::pair<std::uint64_t, bool>, bool> prepended_;
-    std::set<Question> open_;               // a guarded base's only: may be none
-    StringMap<std::vector<SymRef>> top_;    // past a guarded base: what a name finds
-    FlatMap<std::uint32_t, bool> unpinned_; // a class of this file -> a base may hold any name
-    std::map<std::uint32_t, MayBeBuiltOn> built_on_;         // a class of this file ->
-    std::map<std::pair<std::uint32_t, Sid>, bool> may_hold_; // any_may_hold(), by class and name
+    std::set<Question> open_;                 // a guarded base's only: may be none
+    StringMap<std::vector<SymRef>> top_;      // past a guarded base: what a name finds
+    FlatMap<std::uint32_t, bool> unpinned_;   // a class of this file -> a base may hold any name
+    std::map<std::uint32_t, Bases> bases_of_; // by class of this file
 };
 
 } // namespace ulsp::analysis::resolve

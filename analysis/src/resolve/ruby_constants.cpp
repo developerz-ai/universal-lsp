@@ -21,14 +21,6 @@ using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
 
-namespace {
-
-bool class_like(DefKind kind) {
-    return kind == DefKind::class_ || kind == DefKind::module;
-}
-
-} // namespace
-
 Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext context,
                                std::uint32_t enclosing, std::vector<SymRef> found) {
     const auto asked = question(text, owner, context);
@@ -58,86 +50,6 @@ Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext c
     auto o = Outcome::of(std::move(found), Provenance::resolved);
     o.demote();
     return o;
-}
-
-bool RubyLookup::may_be_base(SymRef value, const BaseRef& base, FileId file) const {
-    const auto& there = rec(value.file);
-    const auto& defs = there.surface().defs;
-    const auto parent = defs.parent[value.def];
-    if (const auto in = cpp_last(base.receiver); !in.empty()) {
-        return parent != extract::kNone && there.surface().str(defs.name[parent]) == in;
-    }
-    if (parent == extract::kNone) {
-        return true;
-    }
-    const auto& record = rec(file);
-    auto at = base.enclosing;
-    while (at != extract::kNone && record.def_qname[at] != there.def_qname[parent]) {
-        at = record.surface().defs.parent[at];
-    }
-    return at != extract::kNone;
-}
-
-const RubyLookup::MayBeBuiltOn& RubyLookup::may_be_built_on(std::uint32_t owner) {
-    constexpr std::size_t most_classes = 256; // of a base called `Base`: too many to look at
-    const auto [known, fresh] = built_on_.try_emplace(owner);
-    auto& [classes, anything] = known->second;
-    if (!fresh) {
-        return known->second;
-    }
-    anything = true; // until every one of them is known
-    classes.push_back({lookup_.file_, owner});
-    std::set<Sid> qnames;                                  // theirs
-    std::set<std::pair<Sid, std::string_view>> bases_seen; // by name, and what it is written in
-    std::vector<Sid> holders;                              // of a constant a bare base may be
-    for (std::size_t i = 0; i < classes.size(); ++i) {     // grows on the way
-        const auto cls = classes[i];
-        if (classes.size() > most_classes) {
-            return known->second;
-        }
-        qnames.insert(rec(cls.file).def_qname[cls.def]);
-        for (const auto& mixins : mixed_into(cls, false)) {
-            for (const auto row : mixins.rows) {
-                const auto base = rec(mixins.file).base(row);
-                const auto sid = lookup_.consult(base.name);
-                const bool again = !bases_seen.emplace(sid, base.receiver).second;
-                for (const auto& e : ws_.names.by_name(sid)) {
-                    ++ws_.candidates_examined;
-                    if (e.family != self_.family) {
-                        continue;
-                    }
-                    if (class_like(e.kind) && !again) {
-                        classes.push_back(e.ref);
-                    }
-                    if (e.kind != DefKind::constant) {
-                        continue;
-                    }
-                    if (may_be_base(e.ref, base, mixins.file)) {
-                        return known->second;
-                    }
-                    if (base.receiver.empty()) { // or one of them hands it on
-                        const auto& record = rec(e.ref.file);
-                        holders.push_back(
-                            record.def_qname[record.surface().defs.parent[e.ref.def]]);
-                    }
-                }
-            }
-        }
-    }
-    anything = std::ranges::any_of(holders, [&](Sid holder) { return qnames.contains(holder); });
-    return known->second;
-}
-
-bool RubyLookup::any_may_hold(std::uint32_t owner, std::string_view name) {
-    const auto [known, fresh] = may_hold_.try_emplace({owner, lookup_.consult(name)}, true);
-    if (fresh) {
-        const auto& [classes, anything] = may_be_built_on(owner);
-        known->second =
-            anything || std::ranges::any_of(classes, [&](SymRef cls) {
-                return !lookup_.direct_members(cls, name, RefContext::constant, false).empty();
-            });
-    }
-    return known->second;
 }
 
 bool RubyLookup::unproven_base_may_hold(SymRef owner, std::string_view name) {

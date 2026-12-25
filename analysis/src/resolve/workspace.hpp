@@ -16,6 +16,7 @@
 #include "member_writes.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
+#include "ruby_built_on.hpp"
 #include "rust_paths.hpp"
 #include "work_count.hpp"
 
@@ -174,6 +175,9 @@ struct Workspace {
 
     CSharpAnswers csharp_answers;
 
+    /// For the same batch.
+    RubyBuiltOnNames ruby_built_on;
+
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
 
@@ -190,6 +194,7 @@ struct Workspace {
         cpp_called.clear();
         bases_proven.clear();
         csharp_answers = {};
+        ruby_built_on.clear();
         autoload.clear_answers();
     }
 };

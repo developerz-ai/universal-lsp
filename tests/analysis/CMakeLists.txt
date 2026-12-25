@@ -23,8 +23,9 @@ target_include_directories(analysis_query_patched SYSTEM PRIVATE ${TREE_SITTER_P
                                                                  ${TREE_SITTER_SRC})
 ulsp_add_test(analysis_query_analysis_test
     LISTED_CASES
-    SOURCES query_analysis/query_analysis_test.cpp
+    SOURCES query_analysis/query_analysis_test.cpp query_analysis/analyzed_queries_test.cpp
     LINK    ulsp::analysis analysis_query_upstream analysis_query_patched)
+target_include_directories(analysis_query_analysis_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 target_compile_definitions(analysis_query_analysis_test PRIVATE
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 # The configure step refuses a query.c the patch was not written for, and says what to do.

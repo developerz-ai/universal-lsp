@@ -51,9 +51,10 @@
 - An edited query is analyzed again as the build goes on, with all the others: 2.5 s of CPU on
   all cores, about 20 times that under a sanitizer. The test suites save far more: each process
   that reads a file of a language paid for its queries.
-- An analysis that is missing changes no answer and only costs time. `analysis_steps_test`
-  (`LanguageLoadSteps`) counts the steps of loading each language, and the Micro gate pins the
-  instructions. `analysis_query_analysis_test` holds a recalled analysis against upstream's own.
+- An analysis that is missing changes no answer and only costs time. `AnalyzedQueries` holds the
+  table against every query a process compiles, `LanguageLoadSteps` counts the steps of loading
+  each language, and the Micro gate pins the instructions. `analysis_query_analysis_test` holds a
+  recalled analysis against upstream's own.
 - Whatever else a process must know of every language before using it belongs in
   `OfficialRow`. Calling `spec()` or `rules()` on every language loads every plugin again;
   `engine_lazy_languages_test` counts the loads.

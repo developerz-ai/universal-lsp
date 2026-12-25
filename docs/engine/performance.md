@@ -79,7 +79,8 @@ What runs today:
   belong to a compiler: the baseline names its toolchain and another is refused, not
   compared — run it where CI does, or `--record` for a local before/after. On a PR it runs
   when the diff reaches a kernel's sources, and then only the kernels it reaches
-  (`KERNEL_SOURCES`); at every engine release, all of them. `bin/check` estimates the
+  (`KERNEL_SOURCES`; a kernel found running a file that is not listed for it fails the run,
+  `scripts/perf/measured-code.ts`); at every engine release, all of them. `bin/check` estimates the
   verdict before a push (`scripts/perf/micro-estimate.ts`): it measures those kernels here at
   the merge base and now, and moves each pin by the same ratio.
   A kernel without a pin reads `no baseline` and fails, with the JSON block to commit.
@@ -1036,4 +1037,5 @@ Micro gate's `load_` kernel, in millions.
 - **What is left** of the 22 M for TypeScript: half looks up node names in the grammar, one after
   the other, and a fifth loads the plugin. 7 ms in all.
 
-Guards: `analysis_steps_test` (`LanguageLoadSteps`) in every suite run, and the `load_` kernels.
+Guards: `AnalyzedQueries` (each query a process compiles is in the table), `LanguageLoadSteps` (a
+process uses what is there), and the `load_` kernels.

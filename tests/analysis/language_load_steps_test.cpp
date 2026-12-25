@@ -1,6 +1,7 @@
 // What the first file of a language costs a process, in steps (steps.hpp): its queries are
 // read, not analyzed. The build did that (analysis/parse/analyzed_queries.hpp). A query the
-// build does not see answers the same, a hundred times as late, and nothing else says so.
+// build does not see answers the same, a hundred times as late. That each is in the table is
+// query_analysis/analyzed_queries_test.cpp's to say; this, that a process uses what is there.
 #include "analysis/official_languages.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "steps.hpp"

@@ -12,7 +12,7 @@
 
 ## Checks
 
-- [ ] `bin/check` is green
+- [ ] `bin/check --changed` is green (CI runs the whole gate)
 - [ ] Tests written with the code (bug → reproducing test first)
 - [ ] No warning suppression, disabled guard, or skipped test added
 - [ ] No new dependency on an external process, binary, or network service

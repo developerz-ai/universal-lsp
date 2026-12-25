@@ -38,7 +38,7 @@ knowledge that is not in the repo, that is a bug in our DX — file it.
 | ---------------- | --------------------------- | --------- |
 | each edit        | `bin/check --files <paths>` | < 3s      |
 | a slice compiles | `bin/check --changed`       | < 30s     |
-| before pushing   | `bin/check`                 | 17-47 min |
+| before pushing   | the same; CI runs the rest  |           |
 
 Do **not** reflexively run the full gate — it configures five build trees (dev, dev-lite,
 graph-lite standalone, release, asan) and runs the suite twice, once under ASan +

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { fixture } from '../lib/fixture.ts';
-import { run } from './agent-docs.ts';
+import { ROOT_CHARS, run } from './agent-docs.ts';
 
 const DEV = [
   'export const COMMANDS: Command[] = [',
@@ -30,6 +30,12 @@ async function findings(docs: Record<string, string>) {
 }
 
 describe('agent-docs', () => {
+  it('holds CLAUDE.md to what every session can afford', async () => {
+    expect(await findings({ 'CLAUDE.md': 'x'.repeat(ROOT_CHARS) })).toEqual([]);
+    const [over] = await findings({ 'CLAUDE.md': 'x'.repeat(ROOT_CHARS + 1) });
+    expect(over?.message).toContain(`${ROOT_CHARS + 1} characters`);
+  });
+
   it('flags a bin/dev subcommand that does not exist, naming the real ones', async () => {
     const [f, ...rest] = await findings({ 'AGENTS.md': 'Run `bin/dev fuzz` now.\n' });
     expect(rest).toEqual([]);

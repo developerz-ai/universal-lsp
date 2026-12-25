@@ -76,12 +76,16 @@ clangd needs nothing else: the committed `.clangd` reads the compile database
 
 ## Before you push
 
+`bin/check --changed`. The whole gate is the pull request's CI, on machines that cost nothing;
+here it takes every core for 17 to 47 minutes, from every agent that shares them. To reproduce
+a red job, or before a release:
+
 ```bash
 heavy bin/check            # the full gate, one at a time on this machine
 ```
 
-It holds the two checks a push used to find out about on GitHub, and says so on its last line
-when this machine has no tool for one:
+It holds two checks that CI has too, and says so on its last line when this machine has no
+tool for one:
 
 - **clang-tidy** (`bin/dev tidy --changed --enforced`): the checks whose findings fail a run
   (`WarningsAsErrors` in `.clang-tidy`), on the sources the change reaches. Without
@@ -482,7 +486,7 @@ command**. Chaining with `&&` and re-running the chain wastes the fast tiers on 
 known-failing state. `bin/check` prints the exact re-run command for the step that
 failed, and the one that goes on from there: `bin/check --from <step>`. The steps
 before it ran on the tree before your fix, so such a run never counts as the gate and
-says so; run the whole of `bin/check` before you push.
+says so: the pull request's CI, or the whole of `bin/check`, does.
 
 A test that fails "per-test CPU budget" is reported with its CPU time and the machine's
 load beside its wall time. Little CPU under a high load is the machine, not the test:

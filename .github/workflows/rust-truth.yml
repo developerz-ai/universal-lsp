@@ -72,3 +72,4 @@ jobs:
           name: scip-ripgrep
           path: tmp/qa/
           if-no-files-found: warn
+          retention-days: 30

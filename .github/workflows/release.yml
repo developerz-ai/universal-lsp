@@ -170,6 +170,7 @@ jobs:
           name: dist-graph-lite
           path: dist/*.tar.gz
           if-no-files-found: error
+          retention-days: 30
 
   # Holds an OIDC token, so it checks out no code, runs no script from the tree
   # and restores no cache: its inputs are the artifacts the jobs above uploaded in
@@ -264,6 +265,7 @@ jobs:
             dist/SHA256SUMS.minisig
             dist/SHA256SUMS.sigstore.json
           if-no-files-found: error
+          retention-days: 30
 
   # Homebrew, Scoop and winget manifests, rendered from the signed SHA256SUMS
   # (scripts/release/manifests.ts over packaging/*/ templates) and attached to the
@@ -294,6 +296,7 @@ jobs:
           name: release-manifests
           path: manifests/
           if-no-files-found: error
+          retention-days: 30
 
   # The release body: this version's CHANGELOG section (the release PR wrote it),
   # install, upgrade and verify instructions from .github/release-notes/, and the
@@ -325,6 +328,7 @@ jobs:
           name: release-notes
           path: notes/release-notes.md
           if-no-files-found: error
+          retention-days: 30
 
   publish:
     name: Publish the release
@@ -459,6 +463,7 @@ jobs:
           name: npm-packages
           path: packed/*.tgz
           if-no-files-found: error
+          retention-days: 30
 
   # npm trusted publishing (OIDC): npm exchanges this job's id-token for a
   # short-lived publish token and checks it against the Trusted Publisher set on

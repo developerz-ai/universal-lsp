@@ -11,6 +11,7 @@ import { TARGETS } from './release/package.ts';
  */
 interface Step {
   name?: string;
+  if?: string;
   uses?: string;
   run?: string;
   with?: Record<string, string>;
@@ -77,6 +78,34 @@ describe('release-build.yml', () => {
     expect(on.pull_request?.paths?.sort()).toEqual(
       [...new Set([FILE, ...named, ...uploaded, ...read.split(' ')])].sort(),
     );
+  });
+
+  it('is rehearsed once for each recipe on a pull request, and never skipped at a release', () => {
+    // Three of ten green rehearsals in two days repeated the last one's recipe, 105 machine
+    // minutes each; one held the macOS machines that the required checks waited 14 minutes for.
+    const { plan, rehearsed, ...rest } = jobs;
+    const [checkout, mark] = plan?.steps ?? [];
+    // Elsewhere no step runs, so `rehearsed` is empty and all is built.
+    for (const step of [checkout, mark])
+      expect(step?.if).toBe("github.event_name == 'pull_request'");
+    // Looked up by the content of what starts it: a list of its own could miss a file.
+    const key = mark?.with?.key ?? '';
+    const hashed = [...key.matchAll(/'([^']+)'/g)].map(([, path = '']) => path);
+    expect(hashed.sort()).toEqual(on.pull_request?.paths?.sort() ?? []);
+    expect(key).toStartWith('rehearsed-$' + '{{ hashFiles(');
+    // An exact key: a neighbour's mark proves nothing.
+    expect(mark?.with?.['restore-keys']).toBeUndefined();
+    const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
+    for (const [id, job] of Object.entries(rest))
+      expect({ id, gated: job.if === "needs.plan.outputs.rehearsed != 'true'" }).toEqual({
+        id,
+        gated: needsOf(job).includes('plan'),
+      });
+    expect(Object.values(rest).filter((job) => needsOf(job).length === 0)).toEqual([]);
+    // Marked when all of it was green, by default of an `if` that asks for no status.
+    expect(needsOf(rehearsed).sort()).toEqual(['plan', ...Object.keys(rest)].sort());
+    expect(rehearsed?.if).toBe("github.event_name == 'pull_request'");
+    expect(rehearsed?.steps?.at(-1)?.with?.key).toBe('$' + '{{ needs.plan.outputs.mark }}');
   });
 
   it('takes its version from the tree, which `verify` has compared with the tag', () => {

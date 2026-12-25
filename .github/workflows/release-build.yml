@@ -52,11 +52,39 @@ env:
   CPM_SOURCE_CACHE: ~/.cache/CPM
 
 jobs:
+  # On a pull request the recipe is rehearsed once, not at every push: 105 machine minutes, two of
+  # the five macOS machines there are among them, which its required checks then waited for. The
+  # mark of a green rehearsal is a cache entry named after the recipe's content. A pull request
+  # reads its own entries and main's alone, and it takes no token. No mark, or no pull request:
+  # all of it is built.
+  plan:
+    name: Is this recipe rehearsed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mark: ${{ steps.mark.outputs.cache-primary-key }}
+      rehearsed: ${{ steps.mark.outputs.cache-hit }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: mark
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rehearsed
+          # The files of `on.pull_request.paths` (scripts/release-build.test.ts).
+          key: "rehearsed-${{ hashFiles('.github/workflows/release-build.yml', 'docker/image.Dockerfile', 'docker/release.Dockerfile', 'docker/smoke.sh', '.dockerignore', 'CMakePresets.json', 'cmake/BuildSpeed.cmake', 'cmake/ReleaseStatic.cmake', 'packaging/nfpm/nfpm.yaml', 'scripts/binary-smoke.ts', 'scripts/grammar-smoke.ts', 'scripts/install/install.ps1', 'scripts/install/install.sh', 'scripts/lint/binary-size.ts', 'scripts/release/image.ts', 'scripts/release/install-smoke.ts', 'scripts/release/native-build.ts', 'scripts/release/package.ts', 'scripts/release/sbom.ts', 'scripts/release/version-check.ts') }}"
+          lookup-only: true
+
   # linux-x64 and linux-arm64: musl, fully static. The container image is made of these two
   # tarballs (`image` below). Each architecture builds on its own CPU; emulating the compiler is
   # ~10x slower.
   linux:
     name: Build ${{ matrix.target }}
+    needs: plan
+    if: needs.plan.outputs.rehearsed != 'true'
     runs-on: ${{ matrix.runner }}
     # Took 19 and 25 minutes at 0.7.0, on two machines, with four fifths of today's source.
     timeout-minutes: 60
@@ -100,6 +128,7 @@ jobs:
           name: dist-${{ matrix.target }}
           path: dist/*.tar.gz
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   # macOS and Windows build with the same `release-static` preset on hosted
   # runners. A target that does not compile fails its own cell (fail-fast is
@@ -107,6 +136,8 @@ jobs:
   # or none.
   native:
     name: Build ${{ matrix.target }}
+    needs: plan
+    if: needs.plan.outputs.rehearsed != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -156,9 +187,12 @@ jobs:
           name: dist-${{ matrix.target }}
           path: dist/*.tar.gz
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   sbom:
     name: SBOM (CycloneDX)
+    needs: plan
+    if: needs.plan.outputs.rehearsed != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -178,6 +212,7 @@ jobs:
           name: dist-sbom
           path: dist/ulsp.cdx.json
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   # winget's archive installer reads zip, never .tar.gz, and Scoop and PowerShell's
   # Expand-Archive read zip with nothing extra installed. So Windows also ships
@@ -205,6 +240,7 @@ jobs:
           name: dist-windows-x64-zip
           path: dist/ulsp-windows-x64.zip
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   # deb and rpm of the release binaries, made before release.yml signs so they are in
   # SHA256SUMS. nfpm is a CI-side tool: a pinned release, its checksum checked
@@ -263,12 +299,15 @@ jobs:
             dist/*.deb
             dist/*.rpm
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   # The install scripts are release assets (`releases/latest/download/install.sh`),
   # so they are signed like the binaries: a user can check the script
   # they pipe into a shell against the signed SHA256SUMS.
   installers:
     name: Install scripts
+    needs: plan
+    if: needs.plan.outputs.rehearsed != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -282,6 +321,7 @@ jobs:
             scripts/install/install.sh
             scripts/install/install.ps1
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   # The container image, as release.yml's `image` job makes it once the release is out: of the
   # two tarballs, pushed, read back and compared with them, started, and named. Here to a registry
@@ -366,3 +406,17 @@ jobs:
           merge-multiple: true
       - name: Install it as its users will
         run: bun run scripts/release/install-smoke.ts dist
+
+  # Last, and only when every job above was green: the next push with this recipe builds none of it.
+  rehearsed:
+    name: Mark this recipe rehearsed
+    needs: [plan, linux, native, sbom, windows-zip, linux-packages, installers, image, install]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "run ${GITHUB_RUN_ID}" > rehearsed
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rehearsed
+          key: ${{ needs.plan.outputs.mark }}

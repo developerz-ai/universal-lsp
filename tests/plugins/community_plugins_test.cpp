@@ -5,10 +5,10 @@
 // the FileFacts the walkthrough promises (docs/plugins/authoring.md). A change
 // to the plugin API that breaks a plugin written outside plugins/ fails here.
 #include "analysis/extract/file_facts.hpp"
-#include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/grammars.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/plugin_languages.hpp"
 #include "engine/plugin/official.hpp"
 #include "engine/plugin/registry.hpp"
 
@@ -82,21 +82,9 @@ sh_test(name = "util_test", srcs = ["util_test.sh"])
 extract::FileFacts extract_sample(std::string_view sample = kSample) {
     const plugin::Plugin p = plugin::load_plugin_dir(starlark_dir, shipped());
     const plugin::LanguageSpec& spec = p.manifest.languages.at(0);
-    // The type is named: GCC 13 crashes on these designators when it has to deduce it (#369).
-    const analysis::parse::Language language(analysis::parse::LanguageSpec{
-        .grammar = analysis::find_grammar(p.manifest.grammar),
-        .rules = extract::rules_from_plugin(p),
-        .highlights = extract::query_text(p.manifest.query(plugin::QueryKind::highlights)),
-        .origin = p.origin,
-        .extensions = spec.extensions,
-        .shared_extensions = spec.shared_extensions,
-        .content_markers = spec.content_markers,
-        .file_names = spec.filenames,
-        .interpreters = spec.shebangs,
-        .aliases = spec.aliases,
-        .imports = p.rules.imports,
-        .entrypoints = p.rules.entrypoints,
-    });
+    // The same spec the daemon builds for an installed plugin: routing through
+    // the seam keeps GCC 13 from crashing on a braced init here (#369).
+    const analysis::parse::Language language(analysis::parse::language_spec(p, spec, {}));
     EXPECT_NE(language.highlights(), nullptr)
         << "highlights.scm compiles against " << p.manifest.grammar;
     return extract::extract_file_facts(language, sample, {}).value();

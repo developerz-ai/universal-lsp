@@ -103,7 +103,7 @@ TEST_F(WholeSets, TheClausesOfAFunctionReachItsTests) {
     const auto clauses = nodes("Price.label");
     ASSERT_EQ(clauses.size(), 2U);
     EXPECT_EQ(impact(clauses).proven_tests, Names{"ex/test/price_test.exs"});
-    const auto affected = indexer::affected_tests(*snap_, clauses, repo(), {.reasons = true});
+    const auto affected = indexer::affected_tests(*snap_, clauses, repo(), {});
     EXPECT_EQ(affected.sure, Names{"ex/test/price_test.exs"});
 }
 

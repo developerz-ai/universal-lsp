@@ -165,6 +165,9 @@ TEST_F(EngineMcpExploreOrder, AWordThatIsAlsoANameIsAWordOfTheQuestion) {
              "export class Node {\n  children: Node[] = [];\n  insert(path: string) {\n"
              "    this.children.push(new Node());\n    return path;\n  }\n}\n");
     }
+    // Two of the four examples, and nothing of what is asked.
+    spit(repo() / "src/cloudflare-workers/serve.ts",
+         "export function serveWorkers(path: string) {\n  const at = path;\n  return at;\n}\n");
     spit(repo() / "src/hooks.ts", "export type UpdateStateFunction = () => void;\n"
                                   "export type HashFunction = () => void;\n");
     spit(repo() / "lib/upload.py", "class PartLimitError(Exception):\n    \"\"\"An upload has more "

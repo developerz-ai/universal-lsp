@@ -103,6 +103,38 @@ file" is `args`, "how are strings escaped" is answered beside `write_escaped_str
 sets were written along with the ranking, which was not tuned past this point: a set by
 someone else is the better judge.
 
+### What stands first, and what a small budget cuts (2026-12-25)
+
+A set asks whether the answer is in there. An agent reads the first screen, so 31 more questions
+ask what is on it: a name, two words of one, a question, a path and a word, an error message, a
+config key, a route. Ten are of this repository, the others of a Ruby and a Rust one that are
+private. For each the file that should come first was written down from the sources before an
+answer was seen, for 18 the line of code to be shown too; the ranking was then changed with these
+answers in view, so they say what was wrong and not how it does where nobody looked. "Before" is
+1.2.0. The answers of the nine sets above are the same before and after, 54 of 76.
+
+|                             | right file first | among the first three | line shown |
+| --------------------------- | ---------------- | --------------------- | ---------- |
+| before                      | 22/31            | 23/31                 | 17/18      |
+| after                       | 25/31            | 27/31                 | 18/18      |
+| before, `budget_chars` 5000 | 12/31            | 12/31                 | 8/18       |
+| after, `budget_chars` 5000  | 25/31            | 28/31                 | 18/18      |
+
+Before, a small budget went to the uses and the callers, and the source asked for was what was cut.
+What is still wrong: an error message is text in a string, which no index of definitions has (three
+of the four asked for were missed), and a question whose words fit another definition as well.
+
+`index.rank_lower` takes 0.3 of the score a definition would have as an answer. Measured on 32
+questions about four public repositories, the file named by the setting being the wrong one that came
+first (11), or the one with the answer (25):
+
+| factor | the wrong file is first no more | the answer is still shown |
+| ------ | ------------------------------- | ------------------------- |
+| 0.6    | 8/11                            | 23/25                     |
+| 0.3    | 11/11                           | 18/25                     |
+| 0.15   | 11/11                           | 16/25                     |
+| 0.05   | 11/11                           | 9/25                      |
+
 ### What the misses were, and what fixed them
 
 | Miss (before)                                                    | Cause                                                                                                                                                                                | Fix                                                                                                                                                                                                      |

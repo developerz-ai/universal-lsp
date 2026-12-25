@@ -146,7 +146,8 @@ protected:
     /// `daemon_` is the end of the next one that the shim connects to; false when none comes.
     bool next_daemon(std::chrono::milliseconds patience = limit) {
         std::unique_lock lock(mutex_);
-        if (!changed_.wait_for(lock, patience, [this] { return came_.has_value(); })) {
+        changed_.wait_for(lock, patience, [this] { return came_.has_value(); });
+        if (!came_) {
             return false;
         }
         daemon_ = std::move(*came_);

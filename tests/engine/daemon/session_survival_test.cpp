@@ -188,8 +188,11 @@ TEST_F(SessionSurvival, ASignalledDaemonLeavesItsSessionsToTheNext) {
     const auto session = mcp(repo("a"));
     const auto old = daemon_pid();
     ASSERT_EQ(::kill(old, SIGTERM), 0);
+    ASSERT_TRUE(test::wait_until([&] { // it may answer some more before it hears the signal
+        EXPECT_NE(pid(session), "");
+        return !alive(old);
+    })) << "it waits for its session to end";
     EXPECT_NE(pid(session), std::to_string(old));
-    EXPECT_TRUE(test::wait_until([&] { return !alive(old); }));
     expect_a_clean_end(session);
 }
 #endif

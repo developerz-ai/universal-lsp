@@ -367,7 +367,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 ruby_module_functions(d.node, source_, module_functions);
             } else if (d.kind == DefKind::method &&
                        module_functions.contains(ts_node_start_byte(d.node))) {
-                head.modifiers = static_cast<std::uint16_t>(head.modifiers | modifier::static_);
+                head.modifiers |= modifier::static_;
             }
         }
         const bool look = d.doc.empty() && !d.positional;
@@ -414,42 +414,35 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             const auto aliased = rust_aliased(d.node, source_);
             defs.type.push_back(aliased.empty() ? StrRef{} : intern(aliased)); // else Tier 3's
             if (f.language == "rust" && rust_conditional(d.node, source_)) {
-                defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::conditional);
+                defs.modifiers.back() |= modifier::conditional;
             }
             const auto moved = f.language == "rust" && d.kind == DefKind::module
                                    ? rust_relocated(d.node, source_)
                                    : std::nullopt;
             if (moved) {
-                defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::relocated);
+                defs.modifiers.back() |= modifier::relocated;
             }
             if (f.language == "rust" && (d.kind == DefKind::module || d.kind == DefKind::macro) &&
                 rust_exported(d.node, source_)) {
-                defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::exported);
+                defs.modifiers.back() |= modifier::exported;
             }
             if (f.language == "rust" && d.kind == DefKind::macro &&
                 rust_writes_no_item(d.node, source_)) {
-                defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::inert);
+                defs.modifiers.back() |= modifier::inert;
             }
             if (d.handed) {
-                defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::handed);
+                defs.modifiers.back() |= modifier::handed;
             }
             if (f.language == "c" && names_type(kind) && kind != DefKind::type &&
                 c_typedef_name(d.node, name_text, source_)) {
-                defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::typedef_);
+                defs.modifiers.back() |= modifier::typedef_;
             }
             // Kotlin: any `fun R.m()`, its receiver spelled by @receiver where one
             // name says it (plugins/kotlin/queries/facts.scm).
             if (d.extension ||
                 (f.language == "kotlin" &&
                  !ts_node_is_null(ts_node_child_by_field_name(d.node, "receiver", 8)))) {
-                defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::receiver);
+                defs.modifiers.back() |= modifier::receiver;
             }
             defs.receiver.push_back(
                 moved ? intern(*moved)

@@ -1,6 +1,7 @@
 #include "analysis/extract/facts_dump.hpp"
 
 #include <cstddef>
+#include <limits>
 #include <string>
 
 namespace ulsp::analysis::extract {
@@ -78,8 +79,8 @@ std::string dump(const FileFacts& f, std::string_view source) {
             bool first = true;
             // Every bit, the ones extraction sets after the keywords' (a bit
             // with no name shows as `bit<N>`, never silently dropped).
-            for (std::uint16_t b = 0; b < 16; ++b) {
-                const auto bit = static_cast<std::uint16_t>(1U << b);
+            for (int b = 0; b < std::numeric_limits<Modifiers>::digits; ++b) {
+                const auto bit = Modifiers{1} << static_cast<unsigned>(b);
                 if ((d.modifiers[i] & bit) != 0) {
                     const auto name = modifier_name(bit);
                     out += (first ? "" : ",") +

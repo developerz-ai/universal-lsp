@@ -95,7 +95,7 @@ TEST(RulesFromPlugin, AnEmptyPluginGivesTheDefaults) {
 // The bridge maps by index; these pin that both sides spell each value alike.
 TEST(RulesFromPlugin, PluginSpellingsMatchTheExtractionVocabulary) {
     for (std::size_t i = 0; i < ulsp::plugin::modifier_names.size(); ++i) {
-        EXPECT_EQ(extract::modifier_name(static_cast<std::uint16_t>(1U << i)),
+        EXPECT_EQ(extract::modifier_name(extract::Modifiers{1} << i),
                   ulsp::plugin::modifier_names[i]);
     }
     for (std::size_t i = 0; i < ulsp::plugin::visibility_names.size(); ++i) {

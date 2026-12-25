@@ -67,7 +67,7 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
             k.visibility = index_of(visibility_names, *v);
         }
         for (const std::string& m : strings_at(*keywords[i], "modifiers")) {
-            k.modifiers |= static_cast<std::uint16_t>(1U << index_of(modifier_names, m));
+            k.modifiers |= Modifiers{1} << index_of(modifier_names, m);
         }
         if (!k.visibility.has_value() && k.modifiers == 0) {
             fail_at(source, item_key("extraction.keywords", i),

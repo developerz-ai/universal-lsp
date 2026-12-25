@@ -313,8 +313,7 @@ void RustGivenItems::into(FileFacts& facts, std::string_view source,
     for (std::uint32_t row = 0; row < facts.defs.size(); ++row) {
         if (const auto* item = item_at(facts.defs.range[row].bytes.begin)) {
             const auto why = conditional[item->call] ? modifier::conditional : modifier::given;
-            facts.defs.modifiers[row] =
-                static_cast<std::uint16_t>(facts.defs.modifiers[row] | modifier::given | why);
+            facts.defs.modifiers[row] |= modifier::given | why;
         }
     }
     auto& imports = facts.imports;

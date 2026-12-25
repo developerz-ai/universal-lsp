@@ -41,7 +41,7 @@ struct Defs {
     std::vector<Span> signature;
     std::vector<Span> doc;
     std::vector<Visibility> visibility;
-    std::vector<std::uint16_t> modifiers;
+    std::vector<Modifiers> modifiers;
     /// Enclosing definition, or kNone at top level.
     std::vector<std::uint32_t> parent;
     /// Declaration order among definitions sharing qualified name and kind (ADR 0009).

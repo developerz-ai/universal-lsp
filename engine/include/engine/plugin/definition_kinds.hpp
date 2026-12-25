@@ -53,6 +53,11 @@ inline constexpr std::array<std::string_view, 15> definition_kind_names{
     "enum_member", "constant", "variable", "field",     "macro", "section", "route"};
 static_assert(definition_kind_names.size() == static_cast<std::size_t>(DefinitionKind::route) + 1);
 
+/// What is said of a definition, a bit each: the lowest ones are those a keyword can say
+/// (modifier_names), the rest are extraction's (analysis/extract/rules.hpp, namespace modifier).
+/// The one place that says how many bits there are.
+using Modifiers = std::uint32_t;
+
 } // namespace ulsp::plugin
 
 #endif // ULSP_ENGINE_PLUGIN_DEFINITION_KINDS_HPP

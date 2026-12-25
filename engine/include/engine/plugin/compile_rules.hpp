@@ -102,7 +102,7 @@ struct CompletionRules {
 struct KeywordToken {
     std::string token;
     std::optional<std::uint8_t> visibility; // index into visibility_names
-    std::uint16_t modifiers = 0;            // bit i: modifier_names[i]
+    Modifiers modifiers = 0;                // bit i: modifier_names[i]
 };
 
 /// P1.5: the spellings receiver typing reads off the source text.

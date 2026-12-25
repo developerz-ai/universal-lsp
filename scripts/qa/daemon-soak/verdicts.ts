@@ -288,7 +288,7 @@ export function soakChecks(m: SoakMeasure): Check[] {
         ? killed
         : some(
             unserved,
-            `${kills.length} kills, ${m.samples.filter((s) => s.kind === 'after-kill').length} sessions went on`,
+            `${kills.length} kills, ${m.samples.filter((s) => s.kind === 'after-kill').length} answers around them`,
           ),
     ),
     m.idles.length === 0

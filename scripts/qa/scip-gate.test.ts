@@ -32,6 +32,7 @@ const edges = (raw: number, adjusted = raw, said?: [number, number]): EdgeScores
       unjudged: 0,
     },
     candidate: of(0.1),
+    alone: of(0.1),
   };
 };
 const certain = { raw: 0.9, adjusted: 0.9, confirmed: 900 };

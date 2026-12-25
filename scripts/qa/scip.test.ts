@@ -369,6 +369,7 @@ describe('the checked-in baseline', () => {
           unjudged: 0,
         },
         candidate: of(0, 0),
+        alone: of(0, 0),
       }) satisfies EdgeScores;
     const run = measured(10163, 10016, 117);
     expect(gate(scored(1883, 21), run, coverage, pinned)).toEqual([]);

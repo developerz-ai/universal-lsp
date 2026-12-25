@@ -87,6 +87,7 @@ function judge(from: Name, kind: string, to: Name) {
         to: names.indexOf(to),
         kind,
         provenance: 'resolved',
+        candidates: 0,
         certain: true,
       },
     ],

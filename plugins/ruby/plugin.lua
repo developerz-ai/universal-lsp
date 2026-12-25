@@ -14,7 +14,7 @@ return {
     {
       id = "ruby",
       extensions = { ".rb", ".rake", ".gemspec", ".ru" },
-      filenames = { "Rakefile", "Gemfile", "Guardfile" },
+      filenames = { "Rakefile", "Gemfile", "Guardfile", "config.ru" },
       shebangs = { "ruby" },
       aliases = { "rb" },
     },

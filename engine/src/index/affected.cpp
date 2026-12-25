@@ -42,8 +42,8 @@ public:
     AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const AffectedAsk& ask)
         : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), ask_(ask), uses_(snap),
-          starts_(snap), tests_(snap), seen_(g_.size(), kNoIndex), used_(g_.size(), false),
-          proven_(g_.size(), false), touched_(snap.files().size(), false),
+          starts_(snap), tests_(snap), seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex),
+          used_(g_.size(), false), proven_(g_.size(), false), touched_(snap.files().size(), false),
           left_(snap.files().size(), false), paired_(snap.files().size(), false) {}
 
     AffectedTests run(std::span<const std::uint32_t> changed) {
@@ -75,12 +75,12 @@ private:
             if (whole && !out.all) {
                 return; // nothing can be missing from that
             }
-            if (!out.all) {
-                // Whatever is found from here on, somebody starts it: every test file it is.
-                out.doubts = among_reached(from, [&](std::uint32_t node) { return starts(node); });
-                out.all = !out.doubts.empty();
-            }
-            if (out.all && !ask_.reasons) {
+            // Whatever is found from here on, somebody starts it: every test file it is. The names
+            // are not looked for then, which reads the whole repository for reasons more.
+            out.doubts = among_reached(from, [&](std::uint32_t node) { return starts(node); });
+            out.all = out.all || !out.doubts.empty();
+            if (out.all) {
+                out.deeper = deeper_;
                 return;
             }
         } while (!whole && read_names());
@@ -90,24 +90,25 @@ private:
     }
 
     /// `node` runs, or may, what was changed.
-    void reach(std::uint32_t node, std::uint32_t depth) {
+    void reach(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed = kNoIndex) {
         if (seen_[node] == kNoIndex) {
-            mark(node, depth);
+            mark(node, depth, guessed);
             queue_.push_back(node);
         }
     }
 
     /// The same for what is no hop away: who holds `node` is as near as it is.
-    void hold(std::uint32_t node, std::uint32_t depth) {
+    void hold(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed) {
         if (node != kNoIndex && seen_[node] == kNoIndex) {
-            mark(node, depth);
+            mark(node, depth, guessed);
             queue_.push_front(node);
         }
     }
 
-    void mark(std::uint32_t node, std::uint32_t depth) {
+    void mark(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed) {
         for (const auto twin : g_.entity(node)) { // a C/C++ function's are one
             seen_[twin] = depth;
+            guessed_[twin] = guessed;
             touched_[g_.ref(twin).file] = true;
         }
     }
@@ -132,7 +133,7 @@ private:
             deeper_ = true;
             return;
         }
-        reach(user, depth + 1);
+        reach(user, depth + 1, proven || guessed_[node] != kNoIndex ? guessed_[node] : node);
     }
 
     bool inside(std::uint32_t node, std::uint32_t around) const {
@@ -166,7 +167,7 @@ private:
             for (const auto other : maybe_twins(snap_, node)) { // what uses it says so
                 used_[node] = left_[g_.ref(node).file] = true;
                 proven_[node] = true;
-                hold(other, seen_[node]);
+                hold(other, seen_[node], guessed_[node]);
             }
         }
     }
@@ -191,17 +192,17 @@ private:
             if (!proven) { // of a function in a function, that one runs it
                 const bool in_scope =
                     owner != SymbolTable::kNoRow && t_.kind[owner] != NodeKind::module;
-                hold(in_scope ? snap_.row_node(owner) : file, depth);
+                hold(in_scope ? snap_.row_node(owner) : file, depth, guessed_[node]);
             }
             return;
         }
         for (const auto part : of_the_name(snap_, owner)) {
             if (part != snap_.row_node(owner) && seen_[part] == kNoIndex) {
-                hold(part, depth);
+                hold(part, depth, guessed_[node]);
                 proven_[part] = true; // who loads that file has nothing to do with `node`
             }
         }
-        hold(snap_.row_node(owner), depth);
+        hold(snap_.row_node(owner), depth, guessed_[node]);
     }
 
     bool is_member(Row row) const {
@@ -263,7 +264,7 @@ private:
                 if (unread_.insert(file).second) {
                     unread_names_.push_back({asked[i], DoubtKind::unread_uses}); // one says it
                 }
-                hold(snap_.file_node(file), seen_[asked[i]]);
+                hold(snap_.file_node(file), seen_[asked[i]], guessed_[asked[i]]);
             }
             for (const auto* places : {&uses[i].unexplained, &uses[i].along, &uses[i].aliases}) {
                 used_at(asked[i], *places);
@@ -394,7 +395,9 @@ private:
                 }
                 files.insert(ref.file);
                 out.push_back(
-                    {node, beside_tests ? DoubtKind::test_support : DoubtKind::entry_point});
+                    {.node = node,
+                     .kind = beside_tests ? DoubtKind::test_support : DoubtKind::entry_point,
+                     .guessed = guessed_[node]});
             }
         }
         sort(out);
@@ -439,13 +442,14 @@ private:
     UsesWalk uses_;
     ProgramStarts starts_;
     TestFiles tests_;
-    std::vector<std::uint32_t> seen_; // by node: how far from the change
-    std::vector<bool> used_;          // by node reached: something but itself uses it
-    std::vector<bool> proven_;        // of those, by a certain edge
-    std::vector<bool> touched_;       // by file: something of it was reached
-    std::vector<bool> left_;          // by file: something of another file uses it
-    std::vector<bool> paired_;        // by file: its `tests` edges were followed
-    std::vector<bool> listed_;        // by file
+    std::vector<std::uint32_t> seen_;    // by node: how far from the change
+    std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
+    std::vector<bool> used_;             // by node reached: something but itself uses it
+    std::vector<bool> proven_;           // of those, by a certain edge
+    std::vector<bool> touched_;          // by file: something of it was reached
+    std::vector<bool> left_;             // by file: something of another file uses it
+    std::vector<bool> paired_;           // by file: its `tests` edges were followed
+    std::vector<bool> listed_;           // by file
     std::map<std::uint32_t, InnermostRows> rows_in_; // by file asked of
     std::deque<std::uint32_t> queue_;
     std::vector<std::uint32_t> reached_; // in the order they were
@@ -480,8 +484,13 @@ AffectedTests affected_tests(const IndexSnapshot& snap, std::span<const std::uin
         return out;
     }
     out = AffectedWalk(snap, root, ask).run(changed);
+    if (!ask.reasons && out.doubts.empty()) {
+        return out;
+    }
+    const auto hops = proven_hops(snap, changed, ask.depth);
+    prove(snap, hops, out.doubts);
     if (ask.reasons) {
-        out.sure = sure_tests(snap, changed, ask.depth);
+        out.sure = sure_tests(snap, hops);
     }
     return out;
 }

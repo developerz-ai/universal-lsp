@@ -147,6 +147,7 @@ function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
             ]
           : []),
         ['candidate, raw', e.candidate.judged, e.candidate.right, pct(e.candidate.precision)],
+        ['candidate, the only one', e.alone.judged, e.alone.right, pct(e.alone.precision)],
       ],
     ),
     '',

@@ -101,7 +101,15 @@ std::string_view to_string(Visibility visibility) noexcept {
 }
 
 std::string_view to_string(TestKind kind) noexcept {
-    return kind == TestKind::suite ? "suite" : "test";
+    switch (kind) {
+    case TestKind::test:
+        return "test";
+    case TestKind::suite:
+        return "suite";
+    case TestKind::named:
+        return "named";
+    }
+    return "";
 }
 
 std::string_view modifier_name(std::uint16_t bit) noexcept {

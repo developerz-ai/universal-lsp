@@ -220,17 +220,27 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
 // An answer that says there is no test asks this of every file.
 TEST(EngineFactsCodec, ALazyEntrySaysWithoutDecodingWhetherATestIsInIt) {
     const auto& registry = analysis::parse::LanguageRegistry::builtin();
-    const auto* rust = registry.find("rust");
-    ASSERT_NE(rust, nullptr);
-    for (const bool tests : {false, true}) {
-        SCOPED_TRACE(tests);
-        const std::string text = std::string(tests ? "#[test]\n" : "") + "fn doubles() {}\n";
+
+    struct Source {
+        const char* language;
+        std::string text;
+        bool tests;
+        bool named; // what only its name calls a test
+    };
+
+    for (const auto& [language, text, tests, named] :
+         {Source{"rust", "fn doubles() {}\n", false, false},
+          Source{"rust", "#[test]\nfn doubles() {}\n", true, false},
+          Source{"ruby", "class Probe\n  def test_it\n  end\nend\n", false, true}}) {
+        SCOPED_TRACE(text);
+        const auto* spec = registry.find(language);
+        ASSERT_NE(spec, nullptr);
         const core::ArenaScope scope;
         auto facts = analysis::extract::extract_file_facts(
-            *rust, text,
+            *spec, text,
             {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
         const std::vector<indexer::DefDigest> digests(facts.value().defs.size());
-        const indexer::Extracted ex(analysis::extract::facts_key(*rust, text),
+        const indexer::Extracted ex(analysis::extract::facts_key(*spec, text),
                                     std::move(facts).value(), digests);
         cache::ByteWriter w;
         cache::encode_extracted(w, ex);
@@ -238,6 +248,7 @@ TEST(EngineFactsCodec, ALazyEntrySaysWithoutDecodingWhetherATestIsInIt) {
         cache::ByteReader r(*bytes, "EXTRACTED");
         const auto back = cache::decode_extracted(r, bytes);
         EXPECT_EQ(back->summary().tests, tests);
+        EXPECT_EQ(back->summary().named_tests, named);
         EXPECT_FALSE(back->decoded());
     }
 }

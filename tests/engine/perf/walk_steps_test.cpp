@@ -206,9 +206,11 @@ TEST_F(WalkSteps, AFileThatHandsOnManyAsksEachOfThemOnce) {
 // A changed lockfile has every test file listed, whatever else changed: the graph is not asked.
 // With a `main` reached, the names of what was reached are not looked for.
 TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
-    const auto cost = [&](int functions, const indexer::AffectedAsk& ask) {
+    const auto cost = [&](int functions, const indexer::AffectedAsk& ask,
+                          const std::string& start = "main") {
         fs::remove_all(repo());
-        std::string text = "def main():\n    return leaf(1)\n\n\ndef leaf(x):\n    return 1\n";
+        std::string text =
+            "def " + start + "():\n    return leaf(1)\n\n\ndef leaf(x):\n    return 1\n";
         for (int i = 0; i < functions; ++i) {
             text += "\n\ndef c" + std::to_string(i) + "(x):\n    return leaf(x.run)\n";
         }
@@ -224,7 +226,9 @@ TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
         return taken;
     };
     EXPECT_LE(growth([&](int n) { return cost(n, {.unknown = true}); }, 40), 2);
-    EXPECT_LT(cost(300, {}) * 4, cost(300, {.reasons = true}));
+    const auto every = cost(300, {});
+    EXPECT_LT(every * 4, cost(300, {}, "spare")) << "nothing starts it: the names are looked for";
+    EXPECT_LT(cost(300, {.reasons = true}), every * 2) << "nor for reasons that change no list";
 }
 
 // A lockfile has a thousand definitions and as many places that write a name of one: what each

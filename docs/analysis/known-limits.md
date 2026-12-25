@@ -132,6 +132,10 @@ a rename of one does not refuse for it:
 - **A fixture that a test framework hands to tests is not tied to them** (`conftest.py`, a factory):
   every test file is listed, not those below its directory.
 - **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.
+- **A Ruby or Python test that nothing but its name calls one is not listed** outside of the paths of
+  tests: a `def test_it` in `checks/till.rb` whose class is `TillCheck < Base`. A class with `Test`,
+  `Spec` or `Case` in its name or its superclass's is one of tests (Python: called `Test...`, or
+  built on something).
 - **A test that reads a Markdown file is not found when that file changes.** A line on stderr says
   that it was not looked for.
 - **`--json` can take a quarter of a minute** where the text form takes less than a second: it goes

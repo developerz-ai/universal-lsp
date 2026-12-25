@@ -330,6 +330,15 @@ std::vector<std::string> Session::unseen(bool left_out) const {
     return out;
 }
 
+std::function<void(std::size_t, std::size_t)> Session::show_reading() {
+    if (!env_.err_is_terminal || json()) {
+        return nullptr;
+    }
+    progress_ = std::make_unique<ProgressLine>(env_.err, env_.clock);
+    return
+        [line = progress_.get()](std::size_t file, std::size_t files) { line->names(file, files); };
+}
+
 Exit Session::emit(const Answer& answer) {
     if (progress_) {
         progress_->clear();

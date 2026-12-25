@@ -13,7 +13,9 @@
 #include "engine/render/text_frame.hpp"
 
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <set>
 #include <stop_token>
@@ -97,6 +99,8 @@ struct ToolEnv {
     /// The call being answered: a `next:` that asks the same again changes only what
     /// it must, so no filter is lost on the way. Empty outside MCP.
     render::Call call = {};
+    /// Who watches a long search for names (indexer::NameScan::reading): a person at a terminal.
+    std::function<void(std::size_t, std::size_t)> reading = nullptr;
 
     render::BudgetTier tier() const noexcept { return render::tier_for(snap->files().size()); }
 };

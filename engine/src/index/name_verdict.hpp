@@ -11,6 +11,7 @@
 #include "analysis/parse/time_limit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
+#include "index/asked_name.hpp"
 #include "index/name_pages.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
@@ -109,6 +110,10 @@ public:
         return told ? *told : by_syntax(subject, begin, end);
     }
 
+    /// The definitions of `name` that the place at `begin` is or means, where the index proves it
+    /// and they are all it can mean: whom they do not concern (AskedName) by_facts() says
+    /// `explained` to. Nothing where each symbol has to ask.
+    std::optional<ProvenPlace> proven(const AskedName& name, std::uint32_t begin);
     /// The same by what is indexed of the file; nothing where only its syntax tells.
     std::optional<NameVerdict> by_facts(const NameSubject& subject, std::uint32_t begin);
     /// The same for a place by_facts() says nothing of. Parses the file, once.
@@ -159,6 +164,15 @@ private:
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;
     const Reach& reach(const NameSubject& subject, std::uint32_t scope);
+    /// In how many ways the code of `scope` writes `name` (written_way).
+    std::size_t ways(const std::string& name, std::uint32_t scope, bool apart);
+    /// The definitions of `name` that the references of `scope` mean, by certain edges alone and
+    /// at least one for each way it is written; none where an edge is a guess.
+    const std::vector<Row>& meant(const AskedName& name, std::uint32_t scope);
+    /// The definitions whose name holds `offset`.
+    std::vector<std::uint32_t> named_at(std::uint32_t offset);
+    std::vector<std::uint32_t> heads_at(std::uint32_t offset);
+    std::vector<std::uint32_t> parameters_at(std::uint32_t offset);
 
     /// The references that spell one name, looked for once: a file may have as many places as it
     /// has functions, and each is asked of.
@@ -168,7 +182,7 @@ private:
     };
 
     const Spelled& references(const std::string& name);
-    std::optional<std::uint32_t> reference(const NameSubject& subject, std::uint32_t begin);
+    std::optional<std::uint32_t> reference(const std::string& name, std::uint32_t begin);
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
     bool may_take_a_member(const NameSubject& subject, std::uint32_t begin) const;
     /// The name of a constructor or destructor, and the types before that of a member
@@ -271,6 +285,7 @@ private:
 
     std::optional<Guest> guest_; // what guest() said last
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
+    std::map<std::pair<const AskedName*, std::uint32_t>, std::vector<Row>> meant_;
     std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
 };
 

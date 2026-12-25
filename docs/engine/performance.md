@@ -995,3 +995,35 @@ waits until a place needs it. What is left is
 
 Guards: `FactsCodec.ASurfaceKeepsTheTextItNamesAndNoOther`, `ShortList`, `AnImportOfTheName`,
 `LanguageRegistry.WhatOtherLanguageATextIsCompilesNoScopes`, and the gate itself.
+
+## Measured: all that nothing uses, and what `affected` looks up (2026-12-25)
+
+`map` with `mode: unreferenced` took 212 s on a Rails application of 16,000 files, past its
+deadline of 8 s, and said "0 definitions". The same shape made up: 4,000 Ruby files, 24,973 methods
+and classes that no edge reaches, among them 2,666 called `perform`. Processor time, one run each on
+a loaded machine:
+
+| Build           | Files | Before                                        | After                 |
+| --------------- | ----- | --------------------------------------------- | --------------------- |
+| `dev` (`-O0`)   | 1,000 | 20 s for the search, without a deadline       | 0.8 s, the whole verb |
+| `dev` (`-O0`)   | 4,000 | not measured                                  | 3.9 s, 148 MB         |
+| release (1.2.0) | 4,000 | stopped after 45 s, with 3.8 GB and no answer | not measured          |
+
+Two things took it. Each definition of a name was judged for every other symbol of that name, which
+looked it up among all of them: the cube of 2,666. Now a place that is proven to mean one definition
+is judged for the symbols that have to do with it (`engine/src/index/asked_name.hpp`). And when the
+time was up, each symbol had its own set of the files that were not read, all of them the same
+(`engine/src/index/scan_misses.hpp`).
+
+`affected`, for a change of `engine/src/index/query_graph.cpp` here (every one of 1,260 test files):
+14.3 s before, 4.7 s after, `-O0`. Four fifths went into which other definitions may be the same C++
+function, looked for anew at each function the walk came by (`engine/src/index/same_name.hpp`).
+
+`relations` on a method used everywhere is the search for its name: 87 to 89% in two profiles, more
+than half of all of it the parsing of files where only the syntax tells what a place means. The walk
+and the text of the answer are the rest. With files changed since the last sync that search opened
+every file of the language. Now it opens the changed ones and those that may have the name: 113
+instead of 3,675 for a rare one, 24 files pending.
+
+The growth of the first three is held by step counts in `engine_steps_test` (`ManyUnused`,
+`WalkSteps.FunctionsOfOneNameAreLookedForOnce`).

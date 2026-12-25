@@ -232,8 +232,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     if (module_word(root)) {
         return NameVerdict::open;
     }
-    if (any && last != subject.owner &&
-        std::ranges::any_of(subject.namesakes(), [&](const auto& n) { return n.second == last; })) {
+    if (any && last != subject.owner && subject.namesake_in(last)) {
         return NameVerdict::explained; // `Color.RED`: that type has its own
     }
     if (const auto rows = binding(root, begin); !rows.empty()) {

@@ -77,5 +77,17 @@ TEST_F(CliProgress, OnlyATerminalIsToldAndNeverUnderJson) {
     EXPECT_TRUE(told.ends_with(" \r")) << told;
 }
 
+// It has no deadline (CliAffected.AQuestionTheDeadlineStops...), so a person has to see that it
+// goes on.
+TEST_F(CliProgress, ASearchForAllThatNothingUsesIsShown) {
+    spit(repo() / "pkg/unused.py", "def helper():\n    return 1\n");
+    ASSERT_EQ(err_of({"index", "--rebuild"}, false), "");
+    const auto told = err_of({"map", "--mode", "unreferenced"}, true);
+    EXPECT_NE(told.find("\rlooking for names: "), std::string::npos) << told;
+    EXPECT_TRUE(told.ends_with(" \r")) << told;
+    EXPECT_EQ(err_of({"map", "--mode", "unreferenced"}, false), "");
+    EXPECT_EQ(err_of({"map", "--mode", "unreferenced", "--json"}, true), "");
+}
+
 } // namespace
 } // namespace ulsp::test

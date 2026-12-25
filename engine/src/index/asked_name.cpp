@@ -1,0 +1,132 @@
+#include "index/asked_name.hpp"
+
+#include "analysis/extract/code_words.hpp"
+#include "engine/index/callers.hpp"
+#include "engine/index/queries.hpp"
+
+#include <algorithm>
+#include <iterator>
+#include <set>
+#include <utility>
+
+namespace ulsp::indexer {
+
+using analysis::graph::EdgeKind;
+using analysis::index::Row;
+using analysis::index::SymbolTable;
+
+namespace {
+
+bool inherits(EdgeKind kind) {
+    return kind == EdgeKind::extends || kind == EdgeKind::extends_candidate ||
+           kind == EdgeKind::implements;
+}
+
+template <class Map, class Key>
+void add_found(const Map& map, const Key& key, std::vector<std::size_t>& out) {
+    if (const auto it = map.find(key); it != map.end()) {
+        out.insert(out.end(), it->second.begin(), it->second.end());
+    }
+}
+
+} // namespace
+
+AskedName::AskedName(const IndexSnapshot& snap, std::string_view text)
+    : snap_(snap), text_(text), word_(std::ranges::all_of(text, analysis::extract::name_byte)) {}
+
+void AskedName::add(std::size_t symbol, const NameSubject& subject) {
+    symbols_.push_back(symbol);
+    crowded_ = crowded_ || subject.crowded;
+    types_ = types_ || subject.type;
+    special_ = special_ || subject.page_name != PageName::none || subject.qualified.ends_with('>');
+    for (const auto node : subject.nodes) {
+        by_node_[node].push_back(symbol);
+        by_qualified_[snap_.symbols().qname_sid[snap_.graph().ref(node).row]].push_back(symbol);
+    }
+    if (subject.member && !subject.owner.empty()) {
+        by_type_[subject.owner].push_back(symbol);
+    }
+}
+
+std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& place) {
+    const auto& t = snap_.symbols();
+    const auto& g = snap_.graph();
+    if (special_) {
+        return std::nullopt;
+    }
+    Symbols out;
+    for (const Row row : place.rows) {
+        const auto node = snap_.row_node(row);
+        const Row type = types_ ? member_of(snap_, row) : SymbolTable::kNoRow;
+        // The cases of a template are renamed together, and with each its constructors.
+        if (t.qualified_name(row).ends_with('>') ||
+            (type != SymbolTable::kNoRow && t.qualified_name(type).ends_with('>'))) {
+            return std::nullopt;
+        }
+        add_found(by_node_, node, out);
+        add_found(by_qualified_, t.qname_sid[row], out);
+        if (type != SymbolTable::kNoRow) { // the name of a constructor is its type's
+            add_found(by_node_, snap_.row_node(type), out);
+            add_found(by_qualified_, t.qname_sid[type], out);
+        }
+        if (!place.definition) {
+            continue;
+        }
+        // What overrides a method answers for it, and the other way round.
+        for (const auto& edges :
+             {g.entity_out(node, EdgeKind::overrides), g.entity_in(node, EdgeKind::overrides)}) {
+            for (const QueryEdge& e : edges) {
+                add_found(by_node_, e.node, out);
+            }
+        }
+        if (const auto owner = owner_of(t, row); !owner.empty() && !by_type_.empty()) {
+            const auto& found = relatives(owner);
+            if (!found) {
+                return std::nullopt;
+            }
+            out.insert(out.end(), found->begin(), found->end());
+        }
+    }
+    std::ranges::sort(out);
+    const auto again = std::ranges::unique(out);
+    out.erase(again.begin(), again.end());
+    return out;
+}
+
+const std::optional<AskedName::Symbols>& AskedName::relatives(const std::string& type) {
+    const auto [it, fresh] = relatives_.try_emplace(type);
+    if (!fresh) {
+        return it->second;
+    }
+    const auto& t = snap_.symbols();
+    const auto& g = snap_.graph();
+    constexpr std::size_t furthest = 256;
+    Symbols out;
+    for (const bool up : {true, false}) {
+        std::vector<std::uint32_t> reached;
+        std::set<std::uint32_t> seen;
+        for (const Row row : snap_.exact(type)) {
+            if (t.name(row) == type && seen.insert(snap_.row_node(row)).second) {
+                reached.push_back(snap_.row_node(row));
+            }
+        }
+        for (std::size_t i = 0; i < reached.size(); ++i) {
+            if (seen.size() >= furthest) {
+                return it->second; // null
+            }
+            for (const QueryEdge& e : up ? g.out(reached[i]) : g.in(reached[i])) {
+                if (inherits(e.kind) && seen.insert(e.node).second) {
+                    reached.push_back(e.node);
+                }
+            }
+        }
+        for (const auto node : reached) {
+            if (const Row row = g.ref(node).row; row != kNoIndex && t.name(row) != type) {
+                add_found(by_type_, t.name(row), out);
+            }
+        }
+    }
+    return it->second = std::move(out);
+}
+
+} // namespace ulsp::indexer

@@ -124,8 +124,8 @@ const FileNames::Spelled& FileNames::references(const std::string& name) {
     return it->second;
 }
 
-std::optional<std::uint32_t> FileNames::reference(const NameSubject& subject, std::uint32_t begin) {
-    const auto& at = references(subject.name).at;
+std::optional<std::uint32_t> FileNames::reference(const std::string& name, std::uint32_t begin) {
+    const auto& at = references(name).at;
     const auto it = at.find(begin);
     return it == at.end() ? std::nullopt : std::optional(it->second);
 }
@@ -166,16 +166,7 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
     }
     out.others = others.size();
     out.proven = out.others + (mine ? 1 : 0);
-    std::set<WrittenWay> ways;
-    const auto& refs = facts_->refs;
-    const auto& in = references(subject.name).in;
-    const auto here = in.find(scope);
-    for (const auto i : here == in.end() ? std::vector<std::uint32_t>{} : here->second) {
-        if (refs.keyword_owner(i) == nullptr && refs.context[i] != RefContext::import) {
-            ways.insert(written_way(*facts_, i, out.guessed || subject.crowded));
-        }
-    }
-    out.ways = ways.size();
+    out.ways = ways(subject.name, scope, out.guessed || subject.crowded);
     return out;
 }
 
@@ -191,11 +182,7 @@ bool FileNames::may_take_a_member(const NameSubject& subject, std::uint32_t begi
 
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
                                                     std::uint32_t begin) {
-    if (!names_) {
-        const auto& defs = facts_->defs;
-        names_.emplace(defs.size(), [&](std::uint32_t d) { return defs.name_range[d].bytes; });
-    }
-    if (const auto named = names_->at(begin); !named.empty()) {
+    if (const auto named = named_at(begin); !named.empty()) {
         const auto d = named.front();
         const auto node = node_of(d);
         if (node == kNoIndex) {
@@ -236,10 +223,9 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         if (proven) {
             return NameVerdict::explained;
         }
-        auto others = subject.namesakes();
-        const auto owner = std::ranges::find(others, rows_[d], &Namesake::first);
-        const bool inherits = subject.member && owner != others.end() && !owner->second.empty() &&
-                              owner->second != subject.owner && related(owner->second, subject);
+        const auto* other = subject.namesake(rows_[d]);
+        const bool inherits = subject.member && other != nullptr && !other->second.empty() &&
+                              other->second != subject.owner && related(other->second, subject);
         const bool linked = inherits || guessed;
         // The method in `class Till { shut() {} }` stands behind a `{` too.
         const auto kind = facts_->defs.kind[d];
@@ -249,11 +235,7 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         }
         return linked ? NameVerdict::open : NameVerdict::explained;
     }
-    if (!parameters_) {
-        parameters_.emplace(facts_->params.size(),
-                            [&](std::uint32_t p) { return facts_->params.span[p]; });
-    }
-    return parameters_->at(begin).empty() ? std::nullopt : std::optional(NameVerdict::explained);
+    return parameters_at(begin).empty() ? std::nullopt : std::optional(NameVerdict::explained);
 }
 
 std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, std::uint32_t ref) {
@@ -369,7 +351,7 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
     if (const auto verdict = by_definition(subject, begin)) {
         return verdict;
     }
-    const auto ref = reference(subject, begin);
+    const auto ref = reference(subject.name, begin);
     return ref ? by_reference(subject, *ref) : std::nullopt;
 }
 
@@ -429,7 +411,7 @@ std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_
 std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::uint32_t begin,
                                               bool certain, ParseBudget& budget) {
     const auto& refs = facts_->refs;
-    const auto ref = reference(subject, begin);
+    const auto ref = reference(subject.name, begin);
     if (ref) {
         const bool import = refs.context[*ref] == RefContext::import;
         // `from os import run` in this function: the name is not ours here, whatever

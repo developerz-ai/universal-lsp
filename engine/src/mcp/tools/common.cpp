@@ -61,7 +61,8 @@ indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
             .stop = env.deadline.stop(),
             .indexed_words = true,
             .imports_told = true,
-            .progress = env.session == nullptr ? nullptr : &env.session->scanned()};
+            .progress = env.session == nullptr ? nullptr : &env.session->scanned(),
+            .reading = env.reading};
 }
 
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit) {

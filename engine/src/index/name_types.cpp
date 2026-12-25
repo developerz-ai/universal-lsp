@@ -157,15 +157,7 @@ std::optional<NameVerdict> FileNames::by_head(const NameSubject& subject, std::u
         return same_template(t.qualified_name(type), subject) ? NameVerdict::open
                                                               : NameVerdict::explained;
     };
-    if (!heads_) {
-        heads_.emplace(defs.size(), [&](std::uint32_t d) {
-            return analysis::extract::callable(defs.kind[d])
-                       ? analysis::extract::Span{defs.range[d].bytes.begin,
-                                                 defs.name_range[d].bytes.end}
-                       : analysis::extract::Span{};
-        });
-    }
-    for (const auto d : heads_->at(begin)) {
+    for (const auto d : heads_at(begin)) {
         const auto name = defs.name_range[d].bytes;
         const auto said = facts_->str(defs.name[d]);
         if (!text_.substr(0, name.end).ends_with(said)) {
@@ -428,7 +420,7 @@ NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, st
     if (type == subject.owner) {
         return NameVerdict::open;
     }
-    if (std::ranges::any_of(subject.namesakes(), [&](const auto& n) { return n.second == type; })) {
+    if (subject.namesake_in(type)) {
         return NameVerdict::explained;
     }
     if (subject.owner.empty() || related(type, subject)) {

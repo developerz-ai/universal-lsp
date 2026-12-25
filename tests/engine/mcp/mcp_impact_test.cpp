@@ -227,7 +227,7 @@ TEST_F(EngineMcpImpactRoom, ManyTestsTakeNoRoomFromTheDependents) {
     EXPECT_LT(r.text.find("\ndependents ("), r.text.find("\ntests (")) << r.text;
     EXPECT_TRUE(has(r, "tests (501 proven):\n- test/zz_nearest.test.ts\n")) << "the nearest first\n"
                                                                             << r.text;
-    EXPECT_TRUE(has(r, " more (the same call with \"list\":\"tests\" has all")) << r.text;
+    EXPECT_TRUE(has(r, " more (the same call with \"list\":\"tests\" has every one)")) << r.text;
     EXPECT_TRUE(has(r, "files (")) << r.text;
 }
 
@@ -251,10 +251,21 @@ TEST_F(EngineMcpImpactRoom, EveryTestToRunIsOnAPageOfTheTestsList) {
     EXPECT_EQ(found.size(), 501U);
 }
 
+// Asked by the symbols of the diff, the next page was one of a shorter list: that nobody knows what
+// a path outside the index breaks was gone with the diff.
+TEST_F(EngineMcpImpactRoom, ThePagesOfAnUnboundedDiffAreAskedByTheDiff) {
+    const std::string diff =
+        std::string(kBase) + "--- a/bun.lock\\n+++ b/bun.lock\\n@@ -1 +1 @@\\n" + "-a\\n+b\\n";
+    const auto r = call("impact", R"({"list":"tests","diff":")" + diff + "\"}");
+    EXPECT_TRUE(has(r, "every test file (503) to run")) << r.text;
+    EXPECT_TRUE(has(r, " more (the same call with cursor \"p")) << r.text;
+    EXPECT_TRUE(r.next().empty()) << r.text;
+}
+
 // The same list as `ulsp affected`: a lockfile bounds nothing, though it is no symbol.
 TEST_F(EngineMcpImpactRoom, OfAChangeThatNothingBoundsTheListSaysWhy) {
     const auto r = call("impact", R"({"list":"tests","files_ranges":["bun.lock"]})");
-    EXPECT_TRUE(has(r, "every test file (501) to run, 0 of them tied")) << r.text;
+    EXPECT_TRUE(has(r, "every test file (503) to run, 0 of them tied")) << r.text;
     EXPECT_TRUE(has(r, "bun.lock is not indexed, so what depends on it is unknown")) << r.text;
     EXPECT_TRUE(has(r, "- test/some_longer_test_file_name_number_1000.test.ts\n")) << r.text;
 }

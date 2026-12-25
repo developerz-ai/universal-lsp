@@ -155,7 +155,9 @@ TEST_F(CliAffectedEvery, TheReasonThatSaysMostStandsAlone) {
     const std::string every = "ulsp: every test file is listed: ";
     const std::string few = "; --sure lists the 1 of 2 that proven edges tie to the change\n";
     EXPECT_EQ(line({"pkg/leaf.py", "uv.lock"}),
-              every + "uv.lock is not indexed, so what depends on it is unknown" + few);
+              every +
+                  "uv.lock is not indexed, so what depends on it is unknown (and 2 more reasons)" +
+                  few);
     EXPECT_EQ(line({"config/app.yml"}), every +
                                             "nothing indexed uses the changed file "
                                             "(config/app.yml)" +
@@ -193,9 +195,8 @@ TEST_F(CliAffectedEvery, AGuessIsNoReasonBeforeAProvenOne) {
 
     files.emplace_back("bin/crew", "#!/usr/bin/env ruby\nCrew.new.go\n");
     index(files);
-    EXPECT_EQ(run({"affected", "lib/crew.rb"}).err,
-              every + "reaches file (bin/crew)" + starts + " (and 1 more reason)" + kOutside +
-                  kNone);
+    EXPECT_EQ(run({"affected", "lib/crew.rb"}).err, every + "reaches file (bin/crew)" + starts +
+                                                        " (and 1 more reason)" + kOutside + kNone);
     const auto both = run({"affected", "lib/crew.rb", "--json"}).json();
     for (const auto& doubt : both.root().require("data").require("doubts").elements()) {
         const bool proven = doubt.require("path").as_string() == "bin/crew";
@@ -233,7 +234,7 @@ TEST_F(CliAffectedEvery, WhatTheTestsLoadComesBeforeAGuessedStart) {
               "ulsp: every test file is listed: the change reaches function main "
               "(tests/serve.py:4), which a test framework loads and no test names "
               "(and 1 more reason)" +
-                  kNone);
+                  kNone + "ulsp: no test runner is given tests/serve.py: not listed\n");
 }
 
 // Of two guesses on the way it is the first that whoever reads the line can check: the one of

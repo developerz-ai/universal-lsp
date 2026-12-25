@@ -40,6 +40,7 @@ protected:
 
     void configure(const std::string& outside) {
         spit(repo() / "ulsp.toml", "[affected]\noutside = " + outside + "\n");
+        ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     }
 };
 
@@ -50,7 +51,7 @@ const std::string kImport = "from pkg.leaf import leaf\n\n\n";
 Files shop(const std::string& path, const std::string& text) {
     return {{"pkg/leaf.py", kLeaf},
             {path, text},
-            {"tests/e2e/test_web.py", "def test_web(browser):\n    browser.get(\"/\")\n"},
+            {"tests/e2e/test_browse.py", "def test_browse(browser):\n    browser.get(\"/\")\n"},
             {"tests/test_leaf.py", kImport + "def test_leaf():\n    assert leaf()\n"},
             {"tests/test_other.py", "def test_other():\n    assert 1\n"}};
 }
@@ -69,7 +70,7 @@ TEST_F(CliAffectedSelect, OutsideBoundsARouteAndAMain) {
         EXPECT_NE(because.find("[affected] outside in ulsp.toml"), std::string::npos) << because;
 
         configure("[\"tests/e2e/\"]");
-        EXPECT_EQ(bounded("pkg/leaf.py"), "tests/test_leaf.py\ntests/e2e/test_web.py\n");
+        EXPECT_EQ(bounded("pkg/leaf.py"), "tests/test_leaf.py\ntests/e2e/test_browse.py\n");
         const auto json = run({"affected", "pkg/leaf.py", "--json"}).json();
         const auto data = json.root().require("data");
         EXPECT_FALSE(data.require("all").as_bool());
@@ -277,16 +278,20 @@ TEST_F(CliAffectedSelect, AnExampleIsStartedByItsName) {
     EXPECT_EQ(bounded("src/lib.rs"), "tests/size.rs\ntests/run.rs\n");
 }
 
+std::string minitest(const std::string& name, const std::string& asserted) {
+    return "class " + name + "Test < Minitest::Test\n  def test_it\n    assert " + asserted +
+           "\n  end\nend\n";
+}
+
 // A sample that the tests start is there for them alone. One that a setting names is not.
 TEST_F(CliAffectedSelect, AProgramBesideTheTestsIsStartedByThem) {
-    const std::string test = "class XTest < Minitest::Test\n  def test_it\n    assert ";
     Files files{{"lib/rack.rb", "class Rack\n  def self.serve = 1\nend\n"},
                 {"test/cgi/sample_app.ru", "Rack.serve\nrun ->(env) { [200, {}, []] }\n"},
-                {"test/serve_test.rb", test + "Rack.serve\n  end\nend\n"},
-                {"test/other_test.rb", test + "1\n  end\nend\n"}};
+                {"test/serve_test.rb", minitest("Serve", "Rack.serve")},
+                {"test/other_test.rb", minitest("Other", "1")}};
     index(files);
     EXPECT_EQ(bounded("lib/rack.rb"), "test/serve_test.rb\n");
-    files.emplace_back("test/cgi_test.rb", test + "system(\"cgi/sample_app.ru\")\n  end\nend\n");
+    files.emplace_back("test/cgi_test.rb", minitest("Cgi", "system(\"cgi/sample_app.ru\")"));
     index(files);
     EXPECT_EQ(bounded("lib/rack.rb"), "test/serve_test.rb\ntest/cgi_test.rb\n");
 
@@ -298,7 +303,6 @@ TEST_F(CliAffectedSelect, AProgramBesideTheTestsIsStartedByThem) {
 
 // `end` is in every Ruby file. Read as a file's name it is in one.
 TEST_F(CliAffectedSelect, AProgramWithTheNameOfACommonWordIsFoundAllTheSame) {
-    const std::string test = "class XTest < Minitest::Test\n  def test_it\n    assert ";
     std::string many;
     for (int i = 0; i < 250; ++i) {
         many += "def m" + std::to_string(i) + "\nend\n";
@@ -306,8 +310,8 @@ TEST_F(CliAffectedSelect, AProgramWithTheNameOfACommonWordIsFoundAllTheSame) {
     index({{"lib/rack.rb", "class Rack\n  def self.serve = 1\nend\n"},
            {"lib/many.rb", many},
            {"test/builder/end.ru", "Rack.serve\nrun ->(env) { [200, {}, []] }\n"},
-           {"test/builder_test.rb", test + "load_file(\"end.ru\")\n  end\nend\n"},
-           {"test/many_test.rb", test + "m1\n  end\nend\n"}});
+           {"test/builder_test.rb", minitest("Builder", "load_file(\"end.ru\")")},
+           {"test/many_test.rb", minitest("Many", "m1")}});
     EXPECT_EQ(bounded("lib/rack.rb"), "test/builder_test.rb\n");
 }
 
@@ -352,7 +356,7 @@ TEST_F(CliAffectedSelect, SurePrintsWhatIsProvenAndTheListHasItFirst) {
     index(files);
     const std::string sure = "tests/test_leaf.py\ntests/test_a_far.py\n";
     const auto r = run({"affected", "pkg/leaf.py"});
-    EXPECT_EQ(r.out, sure + "tests/e2e/test_web.py\ntests/test_other.py\n");
+    EXPECT_EQ(r.out, sure + "tests/e2e/test_browse.py\ntests/test_other.py\n");
     EXPECT_NE(r.err.find("; --sure lists the 2 of 4 that proven edges tie to the change\n"),
               std::string::npos)
         << r.err;
@@ -365,8 +369,7 @@ TEST_F(CliAffectedSelect, SurePrintsWhatIsProvenAndTheListHasItFirst) {
                        "without --sure has 4, every one\n");
     EXPECT_EQ(run({"affected", "pkg/leaf.py", "--sure", "--limit", "1"}).exit, Exit::verdict_false);
     const auto none = run({"affected", "bun.lock"});
-    EXPECT_NE(none.err.find("; no proven edge ties one of them to the change\n"),
-              std::string::npos)
+    EXPECT_NE(none.err.find("; no proven edge ties one of them to the change\n"), std::string::npos)
         << none.err;
 }
 

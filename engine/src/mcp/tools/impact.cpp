@@ -129,6 +129,18 @@ std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& 
     return call.with(name, std::move(json));
 }
 
+/// The same for the tests to run. A changed path that is not indexed decides what they are, and no
+/// symbol names it: with one in a diff only the diff itself asks the same.
+std::optional<render::Call> tests_asked_again(const ToolEnv& env, const ImpactParams& p,
+                                              const std::vector<std::uint32_t>& seeds,
+                                              const std::vector<std::string>& unknown,
+                                              std::string_view name, std::string json) {
+    if (!p.diff.empty() && !unknown.empty()) {
+        return std::nullopt;
+    }
+    return asked_again(env, p, seeds, name, std::move(json));
+}
+
 /// A line for each of `items` while they take at most `room` bytes, and then how many more there
 /// are, with `rest`: how to get them.
 template <class Items, class Line>
@@ -163,17 +175,18 @@ std::string change(const ToolEnv& env, const indexer::Impact& im,
            several + "\nrisk: " + indexer::risk(*env.snap, im, tests).describe() + "\n";
 }
 
+/// How to get the tests that have no room.
+constexpr std::string_view all_tests = R"( (the same call with "list":"tests" has every one))";
+
 /// What stands after them: the tests, `unproven` of the changed symbols that code no edge
 /// explains still names, and the files.
 std::string reached(const ToolEnv& env, const indexer::Impact& im,
                     const indexer::TestEvidence& tests, const std::vector<std::string>& unknown,
                     std::size_t cap, std::size_t& unproven) {
     const auto as_it_is = [](const std::string& text) { return text; };
-    std::string out =
-        "\ntests (" + tests.describe() + "):\n" +
-        some_of(tests.proven, cap / 6,
-                R"( (the same call with "list":"tests" has all that are to run))", as_it_is) +
-        render::test_lines(*env.snap, tests, "- ", possible_shown);
+    std::string out = "\ntests (" + tests.describe() + "):\n" +
+                      some_of(tests.proven, cap / 6, std::string(all_tests), as_it_is) +
+                      render::test_lines(*env.snap, tests, "- ", possible_shown);
     unproven = add_unexplained(env, im, cap / 8, out);
     out += "\nfiles (" + std::to_string(im.files.size()) + "):\n" +
            some_of(im.files, cap / 12, "", as_it_is);
@@ -225,7 +238,8 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     if (p.tests && !(seeds.empty() && p.diff.empty() && p.ranges.empty())) {
         auto run = tests_to_run(env, seeds, unknown, p.offset.value_or(0), p.limit);
         if (run.next_cursor) {
-            if (auto call = asked_again(env, p, seeds, "cursor", render::quote(*run.next_cursor))) {
+            if (auto call = tests_asked_again(env, p, seeds, unknown, "cursor",
+                                              render::quote(*run.next_cursor))) {
                 run.frame.next.push_back(std::move(*call));
             }
         }
@@ -313,8 +327,9 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     if (rest) {
         f.next.push_back(std::move(*rest));
     }
-    if (!p.offset && !tests.proven.empty()) {
-        if (auto call = asked_again(env, p, im.seeds, "list", render::quote("tests"))) {
+    if (after.find(all_tests) != std::string::npos) {
+        if (auto call =
+                tests_asked_again(env, p, im.seeds, unknown, "list", render::quote("tests"))) {
             f.next.push_back(std::move(*call));
         }
     }

@@ -104,7 +104,8 @@ TEST_F(CliAffectedWhole, AnOverriddenMethodAndWhatOverridesItAreReachedFromEachO
                                 "func TestCount(t *testing.T) {\n\tCount()\n}\n"}};
     const std::string both = "move/drive_test.go\nmove/robot_test.go\n";
     EXPECT_EQ(affected(files, "move/mover.go").out, both);
-    EXPECT_EQ(affected(files, "move/robot.go").out, both);
+    EXPECT_EQ(affected(files, "move/robot.go").out, "move/robot_test.go\nmove/drive_test.go\n")
+        << "the proven one first";
 }
 
 // A call past the candidates one reference may have is no edge, however far from the change.
@@ -137,7 +138,7 @@ TEST_F(CliAffectedWhole, AMethodInATestLeadsToWhoNamesItsClass) {
          "class GivenTest" + test_it + "go(1)\n  end\n\n  def go(x) = x.run_one\nend\n"},
         {"test/support/jobs.rb", "class FakeJob\n  def run_one\n    2\n  end\nend\n"},
         {"test/fake_test.rb", "class FakeTest" + test_it + "FakeJob.new\n  end\nend\n"}};
-    expect_whole(affected(files, "test/setup_test.rb"), "test/more_test.rb\ntest/setup_test.rb\n");
+    expect_whole(affected(files, "test/setup_test.rb"), "test/setup_test.rb\ntest/more_test.rb\n");
     const auto support = run({"affected", "test/support/jobs.rb"});
     for (const std::string test :
          {"test/fake_test.rb\n", "test/given_test.rb\n", "test/pool_test.rb\n"}) {
@@ -175,7 +176,7 @@ TEST_F(CliAffectedWhole, AFunctionOfATestFileLeadsToTheTestsThatWriteItsName) {
                       {"tests/test_shop.py", "from pkg.shop import open_it\n\n\n"
                                              "def test_shop():\n    open_it(1)\n"}};
     expect_whole(affected(files, "tests/test_make.py"),
-                 "tests/test_given.py\ntests/test_make.py\n");
+                 "tests/test_make.py\ntests/test_given.py\n");
 }
 
 // Rust's tests stand in the file they test, and GoogleTest's where the project puts them.

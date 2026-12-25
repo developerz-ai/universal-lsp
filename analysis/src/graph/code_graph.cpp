@@ -9,13 +9,15 @@ void CodeGraph::upsert(std::string_view path, std::shared_ptr<const resolve::Fac
     resolver_.move_rows(id, materializer_.sync_nodes(id, path, resolver_.surface(id)));
 }
 
-resolve::FileId CodeGraph::restore(std::string_view path,
-                                   std::shared_ptr<const resolve::FactsSource> facts,
-                                   resolve::FileResolution resolution, GraphId file_node,
-                                   std::span<const GraphId> def_nodes) {
-    const auto id = resolver_.restore(path, std::move(facts), std::move(resolution));
-    materializer_.restore_nodes(id, path, resolver_.surface(id), file_node, def_nodes);
-    return id;
+void CodeGraph::attach(std::shared_ptr<const SavedGraph> saved) {
+    resolver_.attach(saved);
+    // What a C++ definition out of its class is a member of, the whole workspace says.
+    for (resolve::FileId file = 0; file < saved->files(); ++file) {
+        if (OwnerKinds::has_owners(saved->language(file))) {
+            materializer_.know_owners(file, resolver_.surface(file));
+        }
+    }
+    materializer_.attach(std::move(saved));
 }
 
 void CodeGraph::remove(std::string_view path) {

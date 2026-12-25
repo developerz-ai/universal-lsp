@@ -40,6 +40,11 @@ private:
     std::vector<bool> suites_;
 };
 
+/// The definitions of `facts` that no other file has a name for, sorted: those of a program that
+/// a string of it quotes (FileFacts::quoted_at), the methods of an example group, the tests that
+/// are known by their titles.
+std::vector<std::uint32_t> confined(const FileFacts& facts);
+
 /// A method of Ruby that is in no other definition, nor in a class without a name: its scope is
 /// the block it is written in, or the file.
 bool free_method(const FileFacts& facts, std::uint32_t def);

@@ -87,7 +87,7 @@ bool accepts(RefContext context, DefKind kind) noexcept {
     return false;
 }
 
-std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> found, bool of_class) {
+std::optional<SymRef> getter_of(Workspace& ws, std::span<const SymRef> found, bool of_class) {
     const auto first = found.front();
     if (first.def == extract::kNone) {
         return std::nullopt;

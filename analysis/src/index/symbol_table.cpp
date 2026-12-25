@@ -1,5 +1,6 @@
 #include "analysis/index/symbol_table.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/index/vendored.hpp"
 #include "engine/core/error.hpp"
 
@@ -139,6 +140,7 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
     const auto first = static_cast<Row>(size());
     const auto& d = facts.defs;
     const auto titles = extract::titled_tests(facts);
+    const auto confined = extract::confined(facts);
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         name_sid.push_back(strings.intern(facts.str(d.name[i])));
         qname_sid.push_back(strings.intern(facts.str(d.qualified_name[i])));
@@ -158,7 +160,8 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
         flags.push_back(static_cast<std::uint8_t>(
             base_flags | (exported ? symbol_flags::exported : 0) |
             (std::ranges::binary_search(titles, i) ? symbol_flags::test : 0) |
-            (quoted ? symbol_flags::quoted : 0)));
+            (quoted ? symbol_flags::quoted : 0) |
+            (std::ranges::binary_search(confined, i) ? symbol_flags::confined : 0)));
         const auto key =
             extract::SymbolKey::make(path, facts.str(d.qualified_name[i]), d.kind[i], d.ordinal[i]);
         key_prefix.push_back(static_cast<std::uint32_t>(key.hash().high >> 32U));

@@ -236,7 +236,7 @@ bool Lookup::same_language(SymRef target) const {
 }
 
 bool Lookup::reachable(const NameEntry& e) {
-    if (!e.file_local || e.ref.file == file_) {
+    if (e.ref.file == file_ || !ws_.file_local(e)) {
         return true;
     }
     const auto& there = rec(e.ref.file);

@@ -4,6 +4,7 @@
 // the edit and the first answers that differ. Each run is made twice, on a graph extracted
 // and settled in place, and on one restored from what a cache kept (restored.hpp): the
 // state every daemon and every CLI init begins in.
+#include "joined_projects.hpp"
 #include "random_saves.hpp"
 
 #include <gtest/gtest.h>
@@ -36,10 +37,9 @@ TEST_P(RandomSaves, LeaveWhatAFreshGraphSays) {
     ASSERT_TRUE(saves.any()) << language << " has no source file";
     int resolved_nothing = 0;
     for (int edit = 0; edit < 60; ++edit) {
-        const auto before = saves.files_resolved();
         const auto wrong = saves.step();
         ASSERT_EQ(wrong, "") << "seed " << seed << ", edit " << edit;
-        resolved_nothing += saves.only_shifted() && saves.files_resolved() == before ? 1 : 0;
+        resolved_nothing += saves.only_shifted() && saves.files_resolved() == 0 ? 1 : 0;
     }
     // A shifted file resolves nothing, or the test no longer covers that path.
     // An edit that changed no text, or an import, does not show it.
@@ -273,52 +273,6 @@ const test::Project kOpenImports{
     {"y/Base.kt", "package y\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
     {"y/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"}};
 
-/// Names that a test framework joins, over files that import what it hands and take it from the
-/// nearest of several; and a C++ definition that writes a type another way than its header.
-const test::Project kFrameworks{
-    {"base.hpp", "struct Base {\n  int count();\n  int left_ = 0;\n};\n"},
-    {"conftest.py", "import pytest\nfrom shop import Store\n\n@pytest.fixture\ndef store():\n"
-                    "    return Store()\n\n@pytest.fixture(autouse=True)\ndef clean(): ...\n"},
-    {"given.py", "import pytest\nfrom shop import Till\n\n@pytest.fixture(name=\"store\")\n"
-                 "def make_store():\n    yield Till()\n\n@pytest.fixture\n"
-                 "def ready(store): ...\n"},
-    {"put.cpp",
-     "#include \"put.hpp\"\nint put(Row r) { return 1; }\nint go() { return put(2); }\n"},
-    {"put.hpp", "int put(shop::Row r);\nint put(int n);\n"},
-    {"shop.py", "class Store:\n    def save(self): ...\n\nclass Till:\n    def save(self): ...\n"},
-    {"till.hpp", "#include \"base.hpp\"\nstruct Till : Base {\n  int open_till(int n);\n};\n"},
-    {"till_test.cpp", "#include \"till.hpp\"\nTEST_F(Till, Opens) {\n  open_till(count());\n}\n"
-                      "TEST(Till, Reads) {\n  open_till(left_);\n}\n"},
-    {"unit/conftest.py", "from given import make_store\nfrom conftest import clean\n"},
-    {"unit/test_a.py", "def test_total(store):\n    store.save()\n\nclass TestAll:\n"
-                       "    def test_ready(self, ready, store):\n        store.save()\n"}};
-
-/// Where a constant is loaded from is what files elsewhere say, by being there and by a string
-/// in one: the application, a root it sets, an engine, a gem.
-const test::Project kAutoloads{
-    {"Gemfile", "gem 'stripe'\ngem 'till', path: 'parts/till'\ngem 'order'\n"},
-    {"config/application.rb", "module Shop\n  class Application\n    config.autoload_lib(ignore: "
-                              "%w[tasks])\n    config.autoload_paths << 'extras'\n  end\nend\n"},
-    {"config/initializers/inflections.rb", "inflect.acronym 'HTTP'\ninflect.acronym 'API'\n"},
-    {"app/models/application_record.rb", "class ApplicationRecord < ActiveRecord::Base\nend\n"},
-    {"app/models/customer.rb", "class Customer < ApplicationRecord\n  has_many :http_calls\n  "
-                               "belongs_to :till, class_name: 'Till::Drawer'\nend\n"},
-    {"app/models/customer/note.rb", "class Customer\n  class Note\n  end\nend\n"},
-    {"app/models/http_call.rb",
-     "class HTTPCall < ApplicationRecord\n  belongs_to :customer\nend\n"},
-    {"app/services/stripe/sync.rb", "module Stripe\n  class Sync\n    def run\n      Customer.new\n"
-                                    "      Order.new\n    end\n  end\nend\n"},
-    {"app/services/count.rb", "class Count\n  def run\n    Customer.new\n    HTTPCall.new\n    "
-                              "Order.new\n    Till::Drawer.new\n  end\nend\n"},
-    {"lib/order.rb", "class Order\nend\n"},
-    {"lib/tasks/order.rb", "class Order\nend\n"},
-    {"lib/other.rb", "module Other\n  class Order\n  end\n  class Customer\n  end\n  class "
-                     "HTTPCall\n  end\nend\n"},
-    {"parts/till/till.gemspec", "Gem::Specification.new do |s|\n  s.name = 'till'\nend\n"},
-    {"parts/till/app/models/till/drawer.rb",
-     "module Till\n  class Drawer < ApplicationRecord\n    has_many :customers\n  end\nend\n"},
-    {"parts/till/app/models/customer.rb", "class Customer\nend\n"}};
-
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
@@ -341,39 +295,22 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomSaves,
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
-// Two languages in one package: a use in the one hangs on the other's accessor, on the name its
-// file's class is given, and on there being a file of the other at all.
-const test::Project kSharedPackages{
-    {"p/Jay.java",
-     "package p;\npublic class Jay extends Kay {\n  private String name;\n"
-     "  public String getName() { return name; }\n  public void setName(String n) { }\n"
-     "  @Override public int getSize() { return 2; }\n"
-     "  int f(Kay k) { return k.getSize() + UtilKt.top() + Tools.far(); }\n"
-     "  void g() { any().getSize(); Kay.Companion.make().run(1); }\n}\n"},
-    {"q/Use.java", "package q;\nimport p.*;\nimport static p.UtilKt.top;\n"
-                   "class Use { int h(Jay j) { return top() + j.getSize(); } }\n"},
-    {"p/Kay.kt",
-     "package p\nopen class Kay {\n  open val size: Int = 1\n"
-     "  open fun run(n: Int) {}\n  companion object { fun make(): Kay { return Kay() } }\n"
-     "}\n"},
-    {"p/util.kt",
-     "package p\nfun top(): Int { return 1 }\nfun f(j: Jay): String { return j.name }\n"},
-    {"p/more.kt", "@file:JvmName(\"Tools\")\npackage p\nfun far(): Int { return 1 }\n"
-                  "class Low : Jay() { override fun run(n: Int) { name = getName() } }\n"}};
-
-const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes", &kScopedRust},
-                                                            {"autoloads", &kAutoloads},
-                                                            {"crates", &kRustCrates},
-                                                            {"given_items", &kGivenRust},
-                                                            {"frameworks", &kFrameworks},
-                                                            {"headers", &kHeaders},
-                                                            {"macros", &kMacros},
-                                                            {"open_imports", &kOpenImports},
-                                                            {"overrides", &kOverrides},
-                                                            {"php_scopes", &kScopedPhp},
-                                                            {"python_scopes", &kScopedPython},
-                                                            {"routes", &kRoutes},
-                                                            {"shared_packages", &kSharedPackages}};
+const std::map<std::string, const test::Project*> kProjects{
+    {"a_crate_of_scopes", &kScopedRust},
+    {"autoloads", &test::kAutoloads},
+    {"confined", &test::kConfined},
+    {"crates", &kRustCrates},
+    {"given_items", &kGivenRust},
+    {"frameworks", &test::kFrameworks},
+    {"headers", &kHeaders},
+    {"macros", &kMacros},
+    {"modules", &test::kModules},
+    {"open_imports", &kOpenImports},
+    {"overrides", &kOverrides},
+    {"php_scopes", &kScopedPhp},
+    {"python_scopes", &kScopedPython},
+    {"routes", &kRoutes},
+    {"shared_packages", &test::kSharedPackages}};
 
 /// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
 /// which keeps a test under the per-test budget.
@@ -419,10 +356,11 @@ INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
-// What joins files that do not name each other: an autoloader, a test framework, a package.
+// What joins files that do not name each other: an autoloader, a test framework, a package, a
+// module between them; and what looks as if it did.
 INSTANTIATE_TEST_SUITE_P(Joined, RandomSavesOfProjects,
-                         testing::Combine(testing::Values("autoloads", "frameworks",
-                                                          "shared_packages"),
+                         testing::Combine(testing::Values("autoloads", "confined", "frameworks",
+                                                          "modules", "shared_packages"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
@@ -457,14 +395,14 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomBatches,
                          name_seed_start);
 
 // By their names, which scripts/lib/test-targets.ts reads: those of kProjects.
-INSTANTIATE_TEST_SUITE_P(Projects, RandomBatches,
-                         testing::Combine(testing::Values("a_crate_of_scopes", "autoloads",
-                                                          "crates", "headers", "macros",
-                                                          "overrides", "php_scopes",
-                                                          "python_scopes", "routes"),
-                                          testing::Values(1U, 2U, 3U),
-                                          testing::Values("extracted", "restored")),
-                         name_seed_start);
+INSTANTIATE_TEST_SUITE_P(
+    Projects, RandomBatches,
+    testing::Combine(testing::Values("a_crate_of_scopes", "autoloads", "confined", "crates",
+                                     "frameworks", "given_items", "headers", "macros", "modules",
+                                     "overrides", "php_scopes", "python_scopes", "routes",
+                                     "shared_packages"),
+                     testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),
+    name_seed_start);
 
 // Each failed before an entry held what is around a definition. What takes hundreds of
 // seeds to meet has a row in invalidation_test instead.

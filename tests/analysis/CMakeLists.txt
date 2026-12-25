@@ -103,6 +103,17 @@ ulsp_add_test(analysis_random_saves_test
 target_compile_definitions(analysis_random_saves_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
+# What one change reads of a workspace a cache saved.
+ulsp_add_test(analysis_saved_files_test
+    SOURCES saved_files_test.cpp
+    LINK    ulsp::analysis)
+
+# The same of names that half of a repository defines, and what an edit of one costs.
+ulsp_add_test(analysis_crowded_names_test
+    LISTED_CASES
+    SOURCES crowded_names_test.cpp
+    LINK    ulsp::analysis)
+
 # What it once found, a row each.
 ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
@@ -377,16 +388,20 @@ if(ULSP_COUNT_STEPS)
     ulsp_count_steps(analysis_steps_test vendor_tree_sitter ${_tree_sitter})
 
     ulsp_add_test(analysis_resolve_steps_test
-        SOURCES barrel_steps_test.cpp csharp_projects_steps_test.cpp
+        SOURCES barrel_steps_test.cpp change_steps_test.cpp csharp_projects_steps_test.cpp
                 kotlin_extensions_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis
-        src/graph/code_graph.cpp src/resolve/csharp_projects.cpp src/resolve/extensions.cpp
-        src/resolve/imported_names.cpp src/resolve/invalidation.cpp
-        src/resolve/kotlin_members.cpp src/resolve/lookup.cpp src/resolve/lookup_global.cpp src/resolve/module_names.cpp
-        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/receivers.cpp src/resolve/qualified_receivers.cpp
-        src/resolve/records.cpp src/resolve/record_entries.cpp src/resolve/reexports.cpp src/resolve/resolve_file.cpp
-        src/resolve/resolver.cpp src/resolve/typed_receivers.cpp src/resolve/type_names.cpp)
+        src/graph/code_graph.cpp src/resolve/csharp_projects.cpp
+        src/resolve/definition_readers.cpp src/resolve/extensions.cpp
+        src/resolve/import_readers.cpp src/resolve/imported_names.cpp
+        src/resolve/invalidation.cpp src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
+        src/resolve/lookup_global.cpp src/resolve/member_writes.cpp src/resolve/module_names.cpp
+        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/qualified_receivers.cpp
+        src/resolve/receivers.cpp src/resolve/record_entries.cpp src/resolve/records.cpp
+        src/resolve/reexports.cpp src/resolve/resolve_file.cpp src/resolve/resolver.cpp
+        src/resolve/reverse_names.cpp src/resolve/saved_files.cpp src/resolve/type_names.cpp
+        src/resolve/typed_receivers.cpp)
 
     ulsp_add_test(analysis_cpp_steps_test
         SOURCES cpp_steps_test.cpp resolve_cut_steps_test.cpp resolve_ways_steps_test.cpp

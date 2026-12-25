@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <ranges>
 #include <unordered_map>
 #include <utility>
 
@@ -71,7 +72,75 @@ std::filesystem::path workspace_relative(const std::filesystem::path& written,
 #endif
 }
 
+/// The path of a frame, as the index spells one.
+struct Written {
+    std::string path;
+    /// Under the workspace root: that file and no namesake.
+    bool inside = false;
+};
+
+Written written_in(const TraceFrame& frame, const std::filesystem::path& root) {
+    std::string separators = frame.path;
+    std::ranges::replace(separators, '\\', '/');
+    const auto path = core::path_from_utf8(separators).lexically_normal();
+    if (path.is_absolute() && !root.empty()) {
+        if (const auto inside = workspace_relative(path, root); !inside.empty()) {
+            return {.path = core::path_to_utf8(inside), .inside = true};
+        }
+    }
+    return {.path = core::path_to_utf8(path)};
+}
+
+/// Files by their last segment: a frame looks at its namesakes only.
+template <class File>
+using ByName = std::unordered_map<std::string_view, std::vector<File>>;
+
+/// Those of `files` that share the most trailing segments with `path`, all of them.
+/// Directories named: at least one must match besides the name.
+template <class File, class PathOf>
+std::vector<File> best_fits(const ByName<File>& files, std::string_view path, PathOf&& path_of) {
+    std::vector<File> best;
+    const auto namesakes = files.find(basename(path));
+    if (namesakes == files.end()) {
+        return best;
+    }
+    std::size_t most = segments(path) > 1 ? 2 : 1;
+    for (const auto file : namesakes->second) {
+        const auto score = suffix_segments(path, path_of(file));
+        if (score > most) {
+            best.clear();
+            most = score;
+        }
+        if (score == most) {
+            best.push_back(file);
+        }
+    }
+    return best;
+}
+
 } // namespace
+
+std::vector<std::string> files_of_trace(std::string_view trace, std::span<const std::string> files,
+                                        const std::filesystem::path& root) {
+    ByName<std::size_t> by_name;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        by_name[basename(files[i])].push_back(i);
+    }
+    std::vector<std::string> out;
+    for (const auto& frame : parse_trace(trace)) {
+        const auto [path, inside] = written_in(frame, root);
+        if (std::ranges::binary_search(files, path)) {
+            out.push_back(path);
+        } else if (!inside) {
+            const auto fits = best_fits(
+                by_name, path, [&](std::size_t i) -> std::string_view { return files[i]; });
+            for (const auto i : fits | std::views::take(2)) {
+                out.push_back(files[i]);
+            }
+        }
+    }
+    return out;
+}
 
 std::optional<Row> enclosing_definition(const IndexSnapshot& snap, std::uint32_t file,
                                         std::uint32_t line, std::optional<std::uint32_t> byte) {
@@ -107,8 +176,7 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
                                          const std::filesystem::path& root,
                                          const std::vector<TraceFrame>& frames,
                                          const std::function<bool()>& expired) {
-    // Candidates by file name, built once: a frame looks at its namesakes only.
-    std::unordered_map<std::string_view, std::vector<std::uint32_t>> by_name;
+    ByName<std::uint32_t> by_name;
     for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
         by_name[basename(snap.files()[f]->path)].push_back(f);
     }
@@ -119,40 +187,20 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
             break; // the caller's deadline: the frames so far are the answer
         }
         ResolvedFrame r{frame, std::nullopt, false, false, std::nullopt, false};
-        std::string separators = frame.path;
-        std::ranges::replace(separators, '\\', '/');
-        const auto written = core::path_from_utf8(separators).lexically_normal();
-        std::string normal = core::path_to_utf8(written);
-        bool inside_workspace = false;
-        if (written.is_absolute() && !root.empty()) {
-            const auto inside = workspace_relative(written, root);
-            if (!inside.empty()) {
-                normal = core::path_to_utf8(inside);
-                inside_workspace = true;
-            }
-        }
-        if (const auto exact = snap.file_index(normal)) {
+        const auto [path, inside] = written_in(frame, root);
+        if (const auto exact = snap.file_index(path)) {
             r.file = exact;
-        } else if (!inside_workspace) {
-            const std::size_t given = segments(normal);
-            std::size_t best = 0;
-            const auto it = by_name.find(basename(normal));
-            for (const std::uint32_t f :
-                 it == by_name.end() ? std::vector<std::uint32_t>{} : it->second) {
-                const std::size_t score = suffix_segments(normal, snap.files()[f]->path);
-                // Directories named: at least one must match besides the name.
-                if (score == 0 || (given > 1 && score < 2) || score < best) {
-                    continue;
-                }
-                r.ambiguous = score == best;
-                if (score > best) {
-                    best = score;
-                    r.file = f;
-                }
+        } else if (!inside) {
+            const auto fits = best_fits(by_name, path, [&](std::uint32_t f) -> std::string_view {
+                return snap.files()[f]->path;
+            });
+            if (!fits.empty()) {
+                r.file = fits.front();
+                r.ambiguous = fits.size() > 1;
+                r.suffix_only = segments(path) > 1;
             }
-            r.suffix_only = r.file.has_value() && given > 1;
         }
-        r.unindexed = inside_workspace && !r.file;
+        r.unindexed = inside && !r.file;
         if (r.file && !r.ambiguous) {
             const auto file = *r.file;
             std::optional<std::uint32_t> byte;

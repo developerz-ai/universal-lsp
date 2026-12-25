@@ -680,7 +680,13 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   what the bases and the types written in its file mean: when one that has a target in
   the workspace comes or goes, or in C and C++ moves (`include_signature`), whoever
   asked for a class with such a base or member re-resolves
-  (`dependents_of_open_imports`). A body edit re-resolves none. A save
+  (`dependents_of_open_imports`). In ECMAScript a name with more definitions than a
+  lookup looks through (128) concerns fewer than all who asked for it: those that got to
+  the class or the object it is in, or import the file (`resolve/definition_readers.hpp`);
+  what an import binds concerns those that look through the file's types and bases
+  (`resolve/import_readers.cpp`). Where that is not certain it is all who asked, and so it is
+  past 64 names that would have to be looked for in every saved file. A body
+  edit re-resolves none. A save
   that only shifts text (a comment, a blank line) re-resolves nothing, not even
   its own file (`resolve/shifted_facts.hpp`); a new FileFacts column does not
   compile there until someone says how it compares. Its record is built anew all
@@ -695,6 +701,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   that one waits for. Every run is made on a graph extracted in place and on one
   restored as a daemon starts (`restored.hpp`). Its seeds meet a rare case once in
   thousands of saves; what one ever found is a row in `invalidation_test.cpp`.
+  `crowded_names_test.cpp` does the same where 130 classes have each name, with a row
+  for each way an edit gets past that crowd.
   `ResolveStats::files_resolved` is the counter the tests assert on.
 - **Synthesized**: test file → subject file by naming (`foo.test.ts`,
   `test_foo.py`, `FooTest.java`, `foo_test.go`, `foo_spec.rb`), preferring an

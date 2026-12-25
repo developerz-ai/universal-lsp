@@ -99,7 +99,7 @@ std::optional<SymRef> CppLookup::class_named(const std::string& qualified, const
         ws_.candidates_examined.step();
         space = space || (e.kind == DefKind::module && in_unit(e.ref.file));
         if (e.family != rec(root_).family || !extract::names_type(e.kind) ||
-            (e.file_local && e.ref.file != root_ && !unit_->tu.first(e.ref.file, 0))) {
+            (e.ref.file != root_ && ws_.file_local(e) && !unit_->tu.first(e.ref.file, 0))) {
             continue;
         }
         // Its own unit's, then one with a body; a class no include shows

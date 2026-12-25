@@ -64,7 +64,7 @@ std::vector<SymRef> Providers::imported(FileId file, std::span<const SymRef> pro
 }
 
 Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
-    const auto all = at_.ws_.names.providers(at_.self_.family, at_.consult(name));
+    const auto all = at_.ws_.providers(at_.self_.family, at_.consult(name));
     if (all.empty()) {
         return Outcome::park(); // the framework's own, or a plugin's
     }
@@ -157,7 +157,7 @@ std::vector<std::pair<std::uint32_t, Outcome>> Providers::to_all() {
     std::set<std::string_view> names;                           // each is handed to every test here
     std::set<std::pair<std::uint32_t, std::string_view>> asked; // by a class, kNone for the file
     std::vector<SymRef> away;                                   // what one of the files may import
-    for (const auto p : at_.ws_.names.providers(at_.self_.family, at_.consult(kEverywhere))) {
+    for (const auto p : at_.ws_.providers(at_.self_.family, at_.consult(kEverywhere))) {
         at_.ws_.candidates_examined.step();
         if (in_class(p)) {
             asked.emplace(defs.parent[p.def], handed_as(p));
@@ -190,7 +190,7 @@ std::vector<std::pair<std::uint32_t, Outcome>> Providers::to_all() {
     // how a directory switches one off. And of a class, its own.
     for (const auto name : names) {
         asked.emplace(extract::kNone, name);
-        for (const auto p : at_.ws_.names.providers(at_.self_.family, at_.consult(name))) {
+        for (const auto p : at_.ws_.providers(at_.self_.family, at_.consult(name))) {
             at_.ws_.candidates_examined.step();
             if (in_class(p)) {
                 asked.emplace(defs.parent[p.def], name);

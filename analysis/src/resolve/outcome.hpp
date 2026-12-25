@@ -110,7 +110,7 @@ bool cpp_accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
 /// The `get size()` among `found`, or beside it (`set size(n)`) in the same type; `of_class`:
 /// its `static get size()`, which is another member.
-std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> found, bool of_class);
+std::optional<SymRef> getter_of(Workspace& ws, std::span<const SymRef> found, bool of_class);
 
 /// A variable, a constant or a field, which may hold a function; an enum's member does not.
 [[nodiscard]] bool may_hold_function(extract::DefKind kind) noexcept;
@@ -140,8 +140,10 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
 /// `export { a } from` lists, every export of an `export * from` target
 /// (transitively). A lookup of one of them through this file depends on its
 /// re-export statements; the reverse index re-resolves those lookups by name.
+/// `but`: lines of reexports_of(), sorted, whose statements are left out.
 void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
-                      const extract::FileFacts& facts, FlatSet<Sid>& out);
+                      const extract::FileFacts& facts, FlatSet<Sid>& out,
+                      const std::vector<std::string>& but = {});
 
 } // namespace ulsp::analysis::resolve
 

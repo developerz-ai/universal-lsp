@@ -865,16 +865,12 @@ taken.
 
 ### Known limits
 
-- **What needs a live index within seconds of a start waits for it.** Going live restores the
-  resolver, the graph and the scores: 7.3 s of CPU on one thread for 450,696 symbols, about
-  5.5 s of wall at load 10 and 12 to 22 s at load 23 to 30. It starts by itself when the
-  workspace is loaded. Two things can come sooner: a save right after the first answer, and
-  **the first question when files changed since the last process** — a branch switched, an
-  edit while no daemon ran. That one took 9 to 12 s of CPU and 8 to 10 s of wall, as in 0.7.0. Past the deadline
-  the answer comes from the last checkpoint, says `partial`, and names the files it lacks.
-- **It cannot be skipped.** Half of it (3.6 s) reads every file's definitions back into the
-  resolver and builds its name tables, which any commit asks. To commit without them they
-  would have to be stored in a form that is searched as it lies on disk: a format of its own.
+- **What needs a live index within seconds of a start waits for it.** Until
+  [ADR 0034](../architecture/decisions/0034-a-change-starts-from-what-was-saved.md) that was 5.5 to
+  22 s for 450,696 symbols: every file's definitions were read back first. Now a file is read when
+  a change comes by it ([measured](#measured-one-changed-file-2026-12-25)). That holds for
+  JavaScript, TypeScript, Python, Ruby and Lua, and for files without code; every other language
+  (Java, Kotlin, Go, Rust, C, C++, C#, PHP, Swift, Elixir and the rest) is still read whole.
 - **Nothing is loaded before somebody asks** (ADR 0015). An editor's folders load at
   `initialize`, where questions are sure to come. An MCP client lists the tools in every
   session, and most sessions never ask about most repositories: 600 MB and 7 s of CPU are not
@@ -1001,6 +997,52 @@ waits until a place needs it. What is left is
 
 Guards: `FactsCodec.ASurfaceKeepsTheTextItNamesAndNoOther`, `ShortList`, `AnImportOfTheName`,
 `LanguageRegistry.WhatOtherLanguageATextIsCompilesNoScopes`, and the gate itself.
+
+## Measured: one changed file (2026-12-25)
+
+What a process that has just started pays for a change, before and after
+[ADR 0034](../architecture/decisions/0034-a-change-starts-from-what-was-saved.md): `6af38aa7` and
+its successor, both `perf` builds, in turns on one copy of a TypeScript monorepo of 27,000 files.
+The median of three, on 12 cores with a load of 6 to 11; CPU is user time.
+
+| `ulsp sync`, or a question        | before: wall, CPU, memory | after: wall, CPU, memory |
+| --------------------------------- | ------------------------- | ------------------------ |
+| nothing changed                   | 0.13 s, 0.12 s, 37 MB     | 0.12 s, 0.13 s, 37 MB    |
+| a comment in one file             | 8.53 s, 7.54 s, 975 MB    | 1.21 s, 0.98 s, 346 MB   |
+| a function more in 48 files       | 9.06 s, 8.18 s, 1,007 MB  | 3.24 s, 3.04 s, 479 MB   |
+| `explore` of a function just made | 2.34 s, 1.87 s, 285 MB    | 1.48 s, 1.29 s, 379 MB   |
+
+The last row is not the same answer: before it was `status: ok` with twenty functions of other
+names, now it is the function. With a load of 21 to 25 the four took 0.25, 11.75, 13.55 and 3.67 s
+before, 0.19, 1.91, 5.81 and 2.62 s after.
+
+**What an edit is matters more than its size.** 60 edits from that repository's history, one file
+each, the first question after each: CPU 1.0 s in the median, 1.6 s for nine of ten, 5.0 s at most;
+memory 328, 367 and 522 MB. With all of the ADR but its rule 5 the dearest of them took 50 s of
+wall time and 1.4 GB: a field called `id` resolved every file again that has the word. What is still
+dear is a name that some dozens of definitions have and some hundred files ask for (`links`,
+`stored`: 3.5 and 4.7 s). A lookup looks through all of those, so one more is news to whoever asked.
+
+**The bound of 256 files.** A file more costs about 20 ms of CPU (load 22):
+
+| changed files | the question after, wall and CPU | memory | status    |
+| ------------: | -------------------------------- | -----: | --------- |
+|            10 | 2.7 and 1.7 s                    | 387 MB | `ok`      |
+|           100 | 3.5 and 3.5 s                    | 460 MB | `ok`      |
+|           256 | 5.4 and 5.6 s                    | 521 MB | `ok`      |
+|           855 | 1.7 and 1.2 s                    | 349 MB | `partial` |
+
+At 256 an answer is about as long in coming as an agent waits, and it is where the daemon draws the
+line too. Past it 48 files at most are taken in, by the words of the question, and the answer is
+`partial` with `ulsp settle` as the next command: one of the others may use what was found.
+
+**That it is the same index.** After the 60 edits with a sync after each, after 24 files more were
+deleted, renamed, added and put back, and after all of it was undone at once, every node and every
+edge (3.4 million) was that of an index made from nothing.
+
+Guards: `engine_one_change_test` (a cache between any two edits, against a fresh index),
+`analysis_crowded_names_test`, `analysis_saved_files_test`, and
+`SaveGrowth.ACommandThatTakesInOneChangeReadsNoOtherFile`, which counts the bytes a file more costs.
 
 ## Measured: the first file of a language (2026-12-25)
 

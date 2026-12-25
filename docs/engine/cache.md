@@ -108,8 +108,8 @@ the same way, in its own table of sets of at most 1024 targets. Tests:
 **No graph file.** The committer's graph-lite graph is derived data: its nodes are the
 records' node ids, its edges the resolutions. Storing it cost 40-50% of the cache
 (197 MB of 471 MB on developerz.ai, most of it a property record per edge), so a
-process that goes live rebuilds it in one graph-lite bulk build instead (~0.3 s at 2M
-edges). META keeps the graph's node end — one past the largest node id it ever issued
+process that goes live has the nodes and edges a change touches put into one, from the read
+model (`analysis::graph::SavedGraph`). META keeps the graph's node end — one past the largest node id it ever issued
 — so a rebuilt graph never issues a dead node's id again
 (`engine_incremental_test…ARestoredGraphNeverReusesANodeId`). Provenance and candidate
 counts live in the edge's tag (`analysis/graph/vocabulary.hpp`), not in properties.
@@ -145,7 +145,11 @@ still building it, instead of asking for `ulsp init`. Tests:
   A read-model column is one chunk per copy-on-write segment (4096 rows), so an edit
   rewrites the segments it touched — the tail and a tombstone — not the column; other
   sections are one chunk each, reused when their bytes did not change. RESOLVE is
-  carried over without decoding while the committer is not live. SEARCH is carried over
+  carried over without decoding while the committer is not live. After a change the part of a
+  file that was not resolved again is copied, its numbers rewritten when files came or went
+  (`cache::ResolutionEncoder`, `engine_stored_resolutions_test`), until a quarter of the section's
+  strings is of nobody; the graph's edges are copied the same way, by node
+  (`QueryGraph::packed`). SEARCH is carried over
   while at most 8192 rows were appended since it was saved: it says how many rows its
   table had, and whoever loads it indexes the ones after them itself. Past half dead, the
   live chunks are rewritten into one pack.
@@ -206,12 +210,15 @@ Pinned by `engine_facts_parts_test`, with a kill at each step of a part (`part`,
    rebuilt and **no graph is built**: answers read the read model. A query verb
    starts this decode on the pool (`prefetch_answers`) while step 2 walks.
 4. Going live (the first integration, or `prepare_live()` in the background: the host
-   of a cache writer calls it as soon as the workspace is loaded, so no save waits for
-   it): restore the resolver and the materializer from RESOLVE and the
-   records' node ids, and bulk-build the graph from them — no file is re-resolved.
-   Then a change re-resolves only its dependents (`engine_incremental_test` pins the
-   counters). Resolutions that do not fit (a node id at or past the saved node end, a
-   count that disagrees) are logged and every file is re-resolved from the records.
+   of a cache writer calls it as soon as the workspace is loaded): decode RESOLVE's frame and
+   index its strings, the rows of each name and the files that consulted it, and attach the
+   resolver and the graph to that ([ADR 0034](../architecture/decisions/0034-a-change-starts-from-what-was-saved.md)).
+   No file is read and no graph is built, but for the languages whose files are found by no name
+   of theirs. Then a change reads the files it comes by, and re-resolves only its dependents
+   (`engine_incremental_test` pins the counters, `analysis_saved_files_test` the files read).
+   Resolutions that do not fit (a node id at or past the saved node end, a count that disagrees)
+   are logged and every file is re-resolved from the records, also when that shows only at a file
+   a later change reads.
 
 Until a change is integrated, every answer carries the pending files.
 

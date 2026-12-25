@@ -68,6 +68,25 @@ std::uint32_t BlockScopes::depth(std::uint32_t scope) const {
     return out;
 }
 
+std::vector<std::uint32_t> confined(const FileFacts& facts) {
+    auto out = titled_tests(facts);
+    const BlockScopes blocks(facts);
+    if (facts.snippets.empty() && blocks.empty()) {
+        return out;
+    }
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const auto at = facts.defs.name_range[d].bytes.begin;
+        if (facts.quoted_at(at) != kNone ||
+            (free_method(facts, d) && blocks.confines(blocks.at(at)))) {
+            out.push_back(d);
+        }
+    }
+    std::ranges::sort(out);
+    const auto again = std::ranges::unique(out);
+    out.erase(again.begin(), again.end());
+    return out;
+}
+
 bool free_method(const FileFacts& facts, std::uint32_t def) {
     const auto& defs = facts.defs;
     // `def self.f` is of the one object, and `def till.f` of another: that one's qualified name

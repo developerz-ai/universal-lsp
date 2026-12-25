@@ -52,7 +52,7 @@ void Resolver::read_autoload_settings(FileId file, const extract::FileFacts* fac
     // A library more or less: what is of its module, and what has the module's name.
     FlatSet<FileId> dirty;
     for (FileId f = 0; f < file_end(); ++f) {
-        if (!live(f) || ws.records[f].language != kAutoloading) {
+        if (!live(f) || ws.language(f) != kAutoloading) {
             continue;
         }
         const auto& defs = ws.records[f].surface().defs;
@@ -77,9 +77,9 @@ void Resolver::check_autoload_marker(std::string_view path) {
 }
 
 void Resolver::mark_autoloading_dirty() {
-    const auto speech = ws_->strings.intern(ws_->languages.family(kAutoloading));
+    const auto speech = ws_->languages.family(kAutoloading);
     for (FileId f = 0; f < file_end(); ++f) {
-        if (live(f) && ws_->records[f].family == speech) {
+        if (live(f) && ws_->languages.family(ws_->language(f)) == speech) {
             dirty_.push_back(f);
         }
     }

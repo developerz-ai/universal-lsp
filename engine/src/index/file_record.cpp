@@ -18,7 +18,9 @@ FactsSummary summarize(const analysis::extract::FileFacts& facts) {
             facts.unparsed,
             facts.syntax_errors,
             has(TestKind::test) || has(TestKind::suite) || has(TestKind::titled),
-            has(TestKind::named)};
+            has(TestKind::named),
+            analysis::resolve::sets_autoload(facts),
+            has(TestKind::provider) || has(TestKind::everywhere)};
 }
 
 Extracted::Extracted(analysis::extract::FactsKey key_, analysis::extract::FileFacts facts,

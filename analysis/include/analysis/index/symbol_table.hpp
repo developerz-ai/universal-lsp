@@ -42,6 +42,8 @@ inline constexpr std::uint8_t vendored = 1U << 2U;
 inline constexpr std::uint8_t exported = 1U << 3U;
 /// Of a program that a string of its file quotes (extract::FileFacts::quoted_at).
 inline constexpr std::uint8_t quoted = 1U << 4U;
+/// No other file has a name for it (extract::confined).
+inline constexpr std::uint8_t confined = 1U << 5U;
 } // namespace symbol_flags
 
 /// The rows of one file: contiguous, in definition order.

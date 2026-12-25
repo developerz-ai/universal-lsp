@@ -77,6 +77,10 @@ void reduce_to_surface(extract::FileFacts& f) {
     f.code_spans = {};
 }
 
+bool sets_autoload(const extract::FileFacts& facts) {
+    return !Autoload::settings_of(facts).empty();
+}
+
 std::shared_ptr<const FactsSource> in_memory(std::shared_ptr<const extract::FileFacts> facts) {
     if (facts == nullptr) {
         throw core::InvariantError("resolve::in_memory", "no facts",

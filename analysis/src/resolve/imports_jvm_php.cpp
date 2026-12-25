@@ -195,7 +195,7 @@ std::string_view last_segment(std::string_view spec) {
 }
 
 // Lookup by declared identity first, then apply the source-root boundary.
-std::vector<FileId> visible_files(const Workspace& ws, const JvmSourceRoots& roots,
+std::vector<FileId> visible_files(Workspace& ws, const JvmSourceRoots& roots,
                                   std::vector<FileId> candidates, bool unique_external) {
     std::ranges::sort(candidates);
     const auto duplicates = std::ranges::unique(candidates);

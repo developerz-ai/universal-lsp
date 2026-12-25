@@ -24,11 +24,6 @@ std::string_view speech(std::string_view language) {
 /// Lua's table of the global names, which types/rebinds.cpp says one is a member of.
 constexpr std::string_view kLuaGlobals = "_G";
 
-bool writes_from_anywhere(std::string_view language) {
-    const auto spoken = speech(language);
-    return spoken == "python" || spoken == "js" || spoken == "lua" || spoken == "ruby";
-}
-
 /// The row of the class whose instance `self` or `this` is at reference `r`, or kNone.
 std::uint32_t own_class(const extract::FileFacts& facts, std::string_view receiver,
                         std::uint32_t r) {
@@ -80,7 +75,7 @@ void sort_once(std::vector<T>& rows) {
 }
 
 template <class Row>
-void drop(FlatMap<Sid, ShortList<Row>>& table, Sid key, FileId file) {
+void drop(MemberWrites::Table<Row>& table, Sid key, FileId file) {
     const auto it = table.find(key);
     if (it == table.end()) {
         return; // its last row went with another of the file's
@@ -92,7 +87,7 @@ void drop(FlatMap<Sid, ShortList<Row>>& table, Sid key, FileId file) {
 }
 
 template <class Row>
-std::span<const Row> rows_of(const FlatMap<Sid, ShortList<Row>>& table, Sid key) {
+std::span<const Row> rows_of(const MemberWrites::Table<Row>& table, Sid key) {
     const auto it = table.find(key);
     return it == table.end() ? std::span<const Row>{} : it->second.rows();
 }
@@ -100,7 +95,7 @@ std::span<const Row> rows_of(const FlatMap<Sid, ShortList<Row>>& table, Sid key)
 /// The classes that may have an instance in common with one, by name.
 class Relations {
 public:
-    Relations(const Workspace& ws, Sid family, Sid klass, std::vector<Sid>& asked)
+    Relations(Workspace& ws, Sid family, Sid klass, std::vector<Sid>& asked)
         : ws_(ws), family_(family), asked_(asked) {
         below_ = reached({klass}, [&](Sid name) { return ws_.member_writes.heirs(name); });
         above_ = reached({klass}, [&](Sid name) { return ws_.member_writes.bases(name); });
@@ -121,6 +116,8 @@ public:
         return unclear_ || std::ranges::any_of(up, [&](Sid name) { return another_name(name); });
     }
 
+    bool in_doubt() const { return unclear_; }
+
     /// `other` is a base of the class, which gives a member again what `other` gave it.
     bool below(Sid other) const { return above_.contains(other); }
 
@@ -136,6 +133,7 @@ private:
                 continue;
             }
             asked_.push_back(name);
+            ws_.join_those_with(name);
             for (const auto& kin : next(name)) {
                 pending.push_back(kin.name);
             }
@@ -145,7 +143,7 @@ private:
     }
 
     /// `Alias = Box; class Sub(Alias)`: of what class it is a name is not told.
-    bool another_name(Sid name) const {
+    bool another_name(Sid name) {
         bool other = false;
         for (const auto& e : ws_.names.by_name(name)) {
             if (e.family == family_ && extract::names_type(e.kind)) {
@@ -156,7 +154,7 @@ private:
         return other;
     }
 
-    const Workspace& ws_;
+    Workspace& ws_;
     Sid family_;
     std::vector<Sid>& asked_;
     FlatSet<Sid> below_;
@@ -178,6 +176,31 @@ Member parted(std::string_view member) {
     return {.klass = path.substr(path.find_last_of(".:") + 1), .name = member.substr(dot + 1)};
 }
 
+/// Whether `count` files but `except` write `name` on an object of no class they tell. Of a saved
+/// workspace no more files are read than it takes: of a common name one or two.
+bool written_on_any(Workspace& ws, Sid name, Sid spoken, FileId except, std::size_t count) {
+    std::size_t files = 0; // MemberWrites has a write of no class once for each file
+    const auto enough = [&](FileId file, Sid on) {
+        if (on == MemberWrite::any && file != except && ws.records[file].speech == spoken) {
+            ++files;
+        }
+        return files >= count;
+    };
+    for (const auto& w : ws.member_writes.writers(name)) {
+        if (enough(w.file, w.on)) {
+            return true;
+        }
+    }
+    while (const auto file = ws.join_one_with(name)) {
+        if (std::ranges::binary_search(ws.records[*file].member_writes,
+                                       MemberWrite{.member = name}) &&
+            enough(*file, MemberWrite::any)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>& asked) {
     const auto name = ws.strings.intern(member.name);
     asked.push_back(name);
@@ -197,9 +220,12 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
         }
         return relations->share(on);
     };
-    for (const auto& w : ws.member_writes.writers(name)) {
-        if (ws.records[w.file].speech == spoken &&
-            (w.on == MemberWrite::any ? w.file != home : may_be(w.file, w.on))) {
+    if (written_on_any(ws, name, spoken, home, 1)) {
+        return true;
+    }
+    for (const auto& w : ws.member_writes.writers(name)) { // all of them, now
+        if (w.on != MemberWrite::any && ws.records[w.file].speech == spoken &&
+            may_be(w.file, w.on)) {
             return true;
         }
     }
@@ -218,7 +244,7 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
         if (parent == kNone || !extract::owns_members(defs.kind[parent])) {
             // Lua: `M.api = other` declares a field, `api = other` a global.
             const bool field = there.def_qname[e.ref.def] != name;
-            const bool same = member.klass == kLuaGlobals ? !field && !e.file_local : field;
+            const bool same = member.klass == kLuaGlobals ? !field && !ws.file_local(e) : field;
             if ((ruby || (lua && same)) && e.ref.file != home) {
                 return true;
             }
@@ -240,6 +266,11 @@ bool writes_member(const extract::FileFacts& facts, std::uint32_t r) {
            facts.str(refs.receiver[r]) != extract::kObjectOfKey && // a new object, nobody's yet
            (refs.receiver[r].length != 0 || facts.language == "lua") && // a global of every file
            writes_from_anywhere(facts.language);
+}
+
+bool writes_from_anywhere(std::string_view language) {
+    const auto spoken = speech(language);
+    return spoken == "python" || spoken == "js" || spoken == "lua" || spoken == "ruby";
 }
 
 Sid speech_of(StringPool& strings, const FileRecord& record) {
@@ -326,6 +357,15 @@ std::span<const MemberWrites::Kin> MemberWrites::bases(Sid klass) const {
 
 std::span<const MemberWrites::Kin> MemberWrites::heirs(Sid base) const {
     return rows_of(heirs_, base);
+}
+
+bool written_by_two(Workspace& ws, Sid name, FileId except) {
+    return written_on_any(ws, name, ws.records[except].speech, except, 2);
+}
+
+bool kin_in_doubt(Workspace& ws, FileId file, Sid klass) {
+    std::vector<Sid> asked;
+    return Relations(ws, ws.records[file].family, klass, asked).in_doubt();
 }
 
 bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,

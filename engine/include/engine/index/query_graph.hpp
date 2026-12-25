@@ -200,6 +200,10 @@ private:
                    : QueryEdges(put_back(all, side));
     }
 
+    /// What the checkpoint this graph was adopted from has of `node`, and its candidate sets.
+    /// Empty for a node that came later.
+    EdgeRecords stored_records(std::uint32_t node, EdgeSide side) const;
+
     /// The edges `all` stands for, those of its candidate sets where they belong.
     std::vector<QueryEdge> put_back(const EdgeRecords& all, EdgeSide side) const;
 

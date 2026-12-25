@@ -434,6 +434,13 @@ SettleReport WorkspaceIndex::integrate_first(const std::set<std::string, std::le
     return integrate(&wanted);
 }
 
+SettleReport WorkspaceIndex::integrate_unsaved(const std::set<std::string, std::less<>>& wanted) {
+    const bool due = dirty_;
+    SettleReport report = integrate_first(wanted);
+    dirty_ = due;
+    return report;
+}
+
 void WorkspaceIndex::drop_gone() {
     reconcile();
     std::set<std::string, std::less<>> gone;

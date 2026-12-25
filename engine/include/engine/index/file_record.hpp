@@ -45,6 +45,11 @@ struct FactsSummary {
     bool tests = false;
     /// The same of what only its name calls one (TestKind::named).
     bool named_tests = false;
+    /// What a warm start asks of every file, for no name of the file leads to it: a literal says
+    /// where constants are autoloaded from, a framework hands on what a function gives
+    /// (analysis::resolve::Saved).
+    bool sets_autoload = false;
+    bool provides = false;
 
     friend bool operator==(const FactsSummary&, const FactsSummary&) = default;
 };

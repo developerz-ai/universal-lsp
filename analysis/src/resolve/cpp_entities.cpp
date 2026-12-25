@@ -52,7 +52,7 @@ class Members {
 public:
     void add(Member member) { rows_.push_back(member); }
 
-    void group(const Workspace& ws) {
+    void group(Workspace& ws) {
         if (rows_.size() > 1) {
             join_spellings(ws);
         }
@@ -86,7 +86,7 @@ private:
     /// `void put(shop::Row);` and `void put(Row) {}`. Which type `Row` is here is not looked up: a
     /// definition has a declaration, and this is the only one left that it may have
     /// (cpp_alike). Of two on either side nothing is known.
-    void join_spellings(const Workspace& ws) {
+    void join_spellings(Workspace& ws) {
         std::map<Key, std::pair<bool, bool>> halves; // declared, and written out
         for (const auto& m : rows_) {
             (m.declared ? halves[m.key].first : halves[m.key].second) = true;
@@ -114,7 +114,7 @@ private:
     /// Whether `body` has to have a declaration elsewhere, and `declared` are all of one that it
     /// may be: in its class, or, of a function, in a file other than its own. Written in a class
     /// or a header, it needs none.
-    static bool of_one(const Workspace& ws, const Member& defined,
+    static bool of_one(Workspace& ws, const Member& defined,
                        const std::vector<Member*>& declared) {
         const auto body = defined.ref;
         const auto parameters = defined.key.parameters;
@@ -152,7 +152,7 @@ bool written_out(const extract::FileFacts& facts, std::uint32_t def) {
 }
 
 /// Empty when the file's syntax does not say.
-std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
+std::optional<Row> row_of(Workspace& ws, SymRef ref) {
     const auto& facts = ws.records[ref.file].surface();
     if (tagged(facts.defs.kind[ref.def])) {
         return Row{.type = true,
@@ -173,7 +173,7 @@ std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
 /// The C/C++ functions, variables or types of one qualified name: its rows read once, grouped.
 class CppFunctions {
 public:
-    CppFunctions(const Workspace& ws, SymRef any) : ws_(ws) {
+    CppFunctions(Workspace& ws, SymRef any) : ws_(ws) {
         const auto& record = ws.records[any.file];
         for (const auto& e : ws.names.by_qname(record.def_qname[any.def])) {
             if (e.family != record.family || !e.global || !(linked(e.kind) || tagged(e.kind))) {
@@ -182,12 +182,12 @@ public:
             const auto row = row_of(ws, e.ref);
             const bool body = row && (row->shape & shape::body) != 0;
             if (!row || (body && row->parameters == extract::kUnknownParameters)) {
-                open_.insert(e.file_local ? e.ref.file : anywhere);
+                open_.insert(ws.file_local(e) ? e.ref.file : anywhere);
                 open_in_.insert(e.ref.file);
             } else if (row->parameters != extract::kUnknownParameters) {
-                members_.add({key(*row, e.ref, e.file_local), !body, e.ref});
-                in_file_.add(
-                    {{e.ref.file, e.file_local, row->type, row->parameters}, !body, e.ref});
+                const bool local = ws.file_local(e);
+                members_.add({key(*row, e.ref, local), !body, e.ref});
+                in_file_.add({{e.ref.file, local, row->type, row->parameters}, !body, e.ref});
             }
         }
         members_.group(ws);
@@ -235,7 +235,7 @@ private:
         return {local || internal ? ref.file : anywhere, local, row.type, row.parameters};
     }
 
-    const Workspace& ws_;
+    Workspace& ws_;
     Members members_;
     /// The same, each keyed by the file it is in.
     Members in_file_;

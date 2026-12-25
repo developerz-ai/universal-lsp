@@ -161,9 +161,7 @@ TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\n\ndef close_store():\n"
                                                                    "    return None\n");
     spit(repo() / "go/more.go", "package main\n\nfunc more() {}\n");
-    const auto pending = run({"symbol", "close_store"});
-    EXPECT_EQ(pending.exit, Exit::verdict_false); // not integrated yet...
-    EXPECT_NE(pending.out.find("2 files changed on disk"), std::string::npos); // ...and says so
+    EXPECT_EQ(run({"symbol", "close_store"}).exit, Exit::ok) << "a question takes them in";
     EXPECT_EQ(run({"sync"}).out, "changed 2 files\n");
     EXPECT_EQ(run({"symbol", "close_store"}).exit, Exit::ok);
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");

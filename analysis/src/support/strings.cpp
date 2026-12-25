@@ -67,11 +67,11 @@ Sid StringPool::intern(std::string_view s) {
     return id;
 }
 
-std::optional<Sid> StringPool::find(std::string_view s) const {
+std::optional<Sid> StringPool::find(std::string_view s) {
     if (const auto it = ids_.find(s); it != ids_.end()) {
         return *it;
     }
-    return std::nullopt;
+    return known_ && known_(s) ? std::optional(intern(s)) : std::nullopt;
 }
 
 std::size_t StringPool::memory_bytes() const noexcept {

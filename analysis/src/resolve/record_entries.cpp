@@ -1,6 +1,5 @@
 // What the other files of the workspace can ask of a file's definitions (Entry): a change of it
 // has them resolved again.
-#include "analysis/extract/block_scopes.hpp"
 #include "records.hpp"
 
 #include <algorithm>
@@ -41,8 +40,8 @@ static std::uint64_t around(const extract::Defs& defs, std::uint32_t def) {
     return out;
 }
 
-std::vector<Entry> entries(const FileRecord& r) {
-    std::vector<Entry> out;
+std::vector<PlacedEntry> entries(const FileRecord& r) {
+    std::vector<PlacedEntry> out;
     out.reserve(r.def_name.size());
     const auto& defs = r.surface().defs;
     const auto& arity = r.surface().cpp->arity;
@@ -96,16 +95,16 @@ std::vector<Entry> entries(const FileRecord& r) {
     const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
         // Which block of a C++ namespace is which, nobody asks (entries_seen).
         const bool block = cpp && defs.kind[d] == extract::DefKind::module;
-        out.emplace_back(name, qname, defs.kind[d], r.def_type[d], read_elsewhere(r, d),
-                         defs.visibility[d] == extract::Visibility::file,
-                         r.surface().called_with(d), defs.visibility[d], r.script, takes[d],
-                         (defs.modifiers[d] & extract::modifier::receiver) != 0,
-                         r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d));
+        out.push_back(
+            {Entry(name, qname, defs.kind[d], r.def_type[d], read_elsewhere(r, d),
+                   defs.visibility[d] == extract::Visibility::file, r.surface().called_with(d),
+                   defs.visibility[d], r.script, takes[d],
+                   (defs.modifiers[d] & extract::modifier::receiver) != 0,
+                   r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d)),
+             d});
     };
-    const auto titles = extract::titled_tests(r.surface()); // names to nobody
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        // Else no other file asks for it.
-        if (!r.is_confined(d) && !std::ranges::binary_search(titles, d)) {
+        if (!r.is_confined(d)) { // else no other file asks for it
             entry(d, r.def_name[d], r.def_qname[d]);
         }
     }
@@ -115,7 +114,7 @@ std::vector<Entry> entries(const FileRecord& r) {
     for (const auto& [def, name] : r.provided_as) {
         entry(def, name, name);
     }
-    std::ranges::sort(out);
+    std::ranges::sort(out, {}, &PlacedEntry::entry);
     return out;
 }
 

@@ -2,6 +2,7 @@
 // deleted or arriving late re-resolves everything that includes it, however
 // indirectly, and an include closure past its budget proves nothing.
 #include "project.hpp"
+#include "restored.hpp"
 
 #include <gtest/gtest.h>
 
@@ -308,33 +309,10 @@ TEST(ResolveIncludes, ARestoredOutOfLineDefinitionKeepsItsOwnersKind) {
     test::load(g, files);
     ASSERT_EQ(notify_kind(g), graph::NodeKind::function);
 
-    CodeGraph warm{ulsp::analysis::parse::LanguageRegistry::builtin()};
-    warm.begin_restore(g.sink().node_end(), files.size());
-    for (const std::string path : {"impl.cpp", "client.hpp"}) { // the owner comes last
-        const auto id = g.resolver().find(path).value();
-        const auto facts =
-            std::make_shared<const extract::FileFacts>(test::extract("cpp", files.at(path)));
-        std::vector<graph::GraphId> defs;
-        for (std::uint32_t d = 0; d < facts->defs.size(); ++d) {
-            defs.push_back(g.materializer().node({id, d}));
-        }
-        auto resolution = g.resolver().resolution(id);
-        for (auto& e : resolution.edges) { // ids follow restore order
-            e.to.file = g.resolver().path(e.to.file) == "impl.cpp" ? 0 : 1;
-        }
-        for (auto& imp : resolution.imports) {
-            for (auto& target : imp.targets) {
-                target = g.resolver().path(target) == "impl.cpp" ? 0 : 1;
-            }
-        }
-        warm.restore(path, resolve::in_memory(facts), std::move(resolution),
-                     g.materializer().node({id, extract::kNone}), defs);
-    }
-    warm.restore_edges(0);
-    warm.restore_edges(1);
-    warm.finish_restore();
-    EXPECT_EQ(notify_kind(warm), graph::NodeKind::function);
-    EXPECT_EQ(test::reference_edges(warm), test::reference_edges(g));
+    test::ExtractedFiles extracted;
+    const auto warm = test::restored(g, files, extracted);
+    EXPECT_EQ(notify_kind(*warm), graph::NodeKind::function);
+    EXPECT_EQ(test::reference_edges(*warm), test::reference_edges(g));
 }
 
 } // namespace

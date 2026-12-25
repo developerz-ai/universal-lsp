@@ -9,6 +9,7 @@
 #include <chrono>
 #include <initializer_list>
 #include <utility>
+#include <vector>
 
 namespace ulsp::cli {
 namespace {
@@ -36,10 +37,11 @@ render::Frame as_given(F&& fn) {
     }
 }
 
-/// `to_the_end`: however long it takes, and a person who waits sees how far it is.
+/// `about`: what the question names. `to_the_end`: however long it takes, and a person who waits
+/// sees how far it is.
 template <class F>
-Answer answer(Session& s, F&& fn, bool to_the_end = false) {
-    auto snap = s.open_for_query().snapshot();
+Answer answer(Session& s, const session::Demand& about, F&& fn, bool to_the_end = false) {
+    auto snap = s.open_for_question(about).snapshot();
     s.attach_index(*snap);
     const auto time = to_the_end ? std::chrono::hours{24} : mcp::default_deadline;
     const mcp::ToolEnv env{
@@ -56,6 +58,9 @@ Answer answer(Session& s, F&& fn, bool to_the_end = false) {
     a.exit = frame.status == "not_found" ? Exit::verdict_false : Exit::ok;
     render::qualify(frame, snap->status());
     frame.retry_after_s.reset(); // nothing indexes meanwhile: `ulsp sync` does
+    if (snap->status().pending == 0) { // all that is on disk is in the answer
+        std::erase(frame.next, render::Call{"settle", {}});
+    }
     a.text = render::render(frame, env.written);
     for (const auto& call : frame.next) {
         if (auto command = env.written(call); !command.empty()) {
@@ -64,6 +69,12 @@ Answer answer(Session& s, F&& fn, bool to_the_end = false) {
     }
     s.doc().set(s.data(), "text", s.doc().string(a.text));
     return a;
+}
+
+/// The question is in the command's operands.
+template <class F>
+Answer answer(Session& s, F&& fn, bool to_the_end = false) {
+    return answer(s, s.operands(), std::forward<F>(fn), to_the_end);
 }
 
 std::optional<std::size_t> optional_number(const Session& s, std::string_view flag) {
@@ -181,7 +192,8 @@ Answer verb_sg(Session& s) {
 Answer verb_trace(Session& s) {
     const std::string input = s.args().positional.empty() ? "-" : s.args().positional.front();
     const std::string trace = s.read_input(input);
-    return answer(s, [&](const mcp::ToolEnv& env) { return mcp::trace_to_symbols(env, trace); });
+    return answer(s, {.paths = {}, .query = {}, .trace = trace},
+                  [&](const mcp::ToolEnv& env) { return mcp::trace_to_symbols(env, trace); });
 }
 
 Answer verb_changes(Session& s) {

@@ -38,6 +38,9 @@ public:
 /// not the row it was. Parameters stay: another file's keyword label binds one.
 void reduce_to_surface(extract::FileFacts& facts);
 
+/// Whether a literal of `facts`, whole or a surface, says where constants are autoloaded from.
+bool sets_autoload(const extract::FileFacts& facts);
+
 /// Facts already in memory: surface and full are the facts themselves.
 std::shared_ptr<const FactsSource> in_memory(std::shared_ptr<const extract::FileFacts> facts);
 

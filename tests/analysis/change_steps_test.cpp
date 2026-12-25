@@ -1,0 +1,195 @@
+// What it costs to say who resolves again for a change (resolve/invalidation.hpp): the size of
+// the change and of what it concerns, not one times the other. A generated `.d.ts` has ten
+// thousand names, `id` ten thousand askers. Counted in steps (steps.hpp) at N and at 8 N.
+#include "project.hpp"
+#include "restored.hpp"
+#include "steps.hpp"
+
+#include <gtest/gtest.h>
+
+#include <functional>
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using Files = std::map<std::string, std::string>;
+
+struct Change {
+    Files before;
+    Files written;
+};
+
+/// `one` for each number below `n`.
+std::string each(int n, const std::function<std::string(const std::string&)>& one) {
+    std::string out;
+    for (int i = 0; i < n; ++i) {
+        out += one(std::to_string(i));
+    }
+    return out;
+}
+
+/// `name`, defined more often than a lookup looks through (kCandidateCap).
+std::string crowd(const std::string& name) {
+    return each(130, [&](const std::string& i) {
+        return "export class Crowd" + name + i + " {\n  " + name + "() {}\n}\n";
+    });
+}
+
+/// `change(n)` is given to a graph that was `saved` or built from the text of its files.
+void grows_with_its_size(const std::function<Change(int)>& change, int few, bool saved = false) {
+    const auto cost = [&](int n) {
+        const auto [before, written] = change(n);
+        test::ExtractedFiles extracted;
+        auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
+        test::load(*graph, before, extracted);
+        if (saved) {
+            graph = test::restored(*graph, before, extracted);
+        }
+        const auto steps = ulsp::test::steps_of([&] {
+            for (const auto& [path, text] : written) {
+                test::feed(*graph, path, text, extracted);
+            }
+        });
+        (void)graph->settle();
+        return steps;
+    };
+    EXPECT_LE(ulsp::test::growth(cost, few), ulsp::test::linear);
+}
+
+TEST(ChangeSteps, OfAFileOfManyNames) {
+    grows_with_its_size(
+        [](int n) {
+            return Change{{{"use.ts", "f1();\n"}}, {{"lib.d.ts", each(n, [](const std::string& i) {
+                                                         return "export declare function f" + i +
+                                                                "(): void;\n";
+                                                     })}}};
+        },
+        250);
+}
+
+TEST(ChangeSteps, OfManyMembersOfOneNameThatManyAskFor) {
+    grows_with_its_size(
+        [](int n) {
+            Change change{{{"crowd.ts", crowd("held")}}, {}};
+            for (int i = 0; i < n; ++i) {
+                change.before["use" + std::to_string(i) + ".ts"] = "function f(p) { p.held(); }\n";
+            }
+            change.written["lib.d.ts"] = each(n, [](const std::string& i) {
+                return "export interface Row" + i + " {\n  held(): void;\n}\n";
+            });
+            return change;
+        },
+        60);
+}
+
+// Too few files have the name for it to be looked up in its class alone.
+TEST(ChangeSteps, OfManyClassesOfOneBaseWithAMemberOfOneName) {
+    grows_with_its_size(
+        [](int n) {
+            Change change;
+            for (int i = 0; i < n; ++i) {
+                change.before["use" + std::to_string(i) + ".ts"] =
+                    "function f(p) { p.held(); new Model(); }\n";
+            }
+            change.written["lib.ts"] = each(n, [](const std::string& i) {
+                return "export class Row" + i + " extends Model {\n  held() {}\n}\n";
+            });
+            return change;
+        },
+        60);
+}
+
+TEST(ChangeSteps, OfWhatManyFilesHaveANamespaceOfThatName) {
+    grows_with_its_size(
+        [](int n) {
+            Change change{{{"crowd.ts", crowd("run")}}, {}};
+            for (int i = 0; i < n; ++i) {
+                change.before["use" + std::to_string(i) + ".ts"] =
+                    "export namespace depot {\n  export const a = run();\n}\n";
+            }
+            change.written["lib.ts"] = "export function depot() {\n  function run() {}\n}\n";
+            return change;
+        },
+        60);
+}
+
+TEST(ChangeSteps, OfManyFilesAtOnce) {
+    grows_with_its_size(
+        [](int n) {
+            Change change{{{"crowd.ts", crowd("run")}}, {}};
+            for (int i = 0; i < n; ++i) {
+                const auto to = std::to_string((i + 1) % n);
+                change.written["src/m" + std::to_string(i) + ".ts"] =
+                    "import { other" + to + " } from './m" + to + "';\n" +
+                    each(20,
+                         [&](const std::string& k) { return "other" + to + "(" + k + ");\n"; }) +
+                    "export function run() {}\n";
+            }
+            return change;
+        },
+        25);
+}
+
+// Whether one of its names holds a module is asked once, not for each import.
+TEST(ChangeSteps, OfAFileOfManyImportsAndManyNames) {
+    grows_with_its_size(
+        [](int n) {
+            const std::string hub = each(n, [](const std::string& i) {
+                return "import { f" + i + " } from './m" + i + "';\nexport function g" + i +
+                       "() {}\n";
+            });
+            return Change{{{"crowd.ts", crowd("run")}, {"hub.ts", hub}},
+                          {{"hub.ts", hub + "export function run() {}\n"}}};
+        },
+        120);
+}
+
+// A Python file that writes `x.held` is no writer of a JavaScript member.
+TEST(ChangeSteps, OfAMemberThatManyWriteInAnotherLanguage) {
+    grows_with_its_size(
+        [](int n) {
+            Change change{{{"crowd.ts", crowd("held")}}, {}};
+            for (int i = 0; i < n; ++i) {
+                change.before["job" + std::to_string(i) + ".py"] = "def f(x):\n    x.held = 1\n";
+            }
+            change.written["lib.ts"] = "export class One {\n  held() {}\n}\n";
+            return change;
+        },
+        250, true);
+}
+
+TEST(ChangeSteps, OfManyClassesAmongManySavedFiles) {
+    grows_with_its_size(
+        [](int n) {
+            Change change{{{"crowd.ts", crowd("held")}}, {}};
+            for (int i = 0; i < n; ++i) {
+                change.before["m" + std::to_string(i) + ".ts"] = "export const a = 1;\n";
+            }
+            change.written["lib.d.ts"] = each(n, [](const std::string& i) {
+                return "export interface Row" + i + " {\n  held(): void;\n}\n";
+            });
+            return change;
+        },
+        60, true);
+}
+
+TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {
+    grows_with_its_size(
+        [](int n) {
+            Change change;
+            for (int i = 0; i < n; ++i) {
+                change.before["m" + std::to_string(i) + ".js"] = "export const a = 1;\n";
+            }
+            change.written["lib.js"] =
+                "export function fill(api) {\n" +
+                each(n,
+                     [](const std::string& i) { return "  api.member" + i + " = " + i + ";\n"; }) +
+                "}\n";
+            return change;
+        },
+        60, true);
+}
+
+} // namespace

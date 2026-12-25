@@ -214,20 +214,25 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     }
 }
 
-// An answer that says there is no test asks this of every file.
-TEST(EngineFactsCodec, ALazyEntrySaysWithoutDecodingWhetherATestIsInIt) {
+// An answer that says there is no test asks this of every file, and a start from a cache whether
+// the file has a part in what no name of it leads to (resolve::Saved).
+TEST(EngineFactsCodec, ALazyEntrySaysWithoutDecodingWhatIsInIt) {
     const auto& registry = analysis::parse::LanguageRegistry::builtin();
 
     struct Source {
         const char* language;
         std::string text;
         bool tests;
-        bool named; // what only its name calls a test
+        bool named = false; // what only its name calls a test
+        bool provides = false;
+        bool sets_autoload = false;
     };
 
-    for (const auto& [language, text, tests, named] :
-         {Source{"rust", "fn doubles() {}\n", false, false},
-          Source{"rust", "#[test]\nfn doubles() {}\n", true, false},
+    for (const auto& [language, text, tests, named, provides, sets_autoload] :
+         {Source{"rust", "fn doubles() {}\n", false},
+          Source{"rust", "#[test]\nfn doubles() {}\n", true},
+          Source{"python", "@pytest.fixture\ndef till(): ...\n", false, false, true},
+          Source{"ruby", "config.autoload_paths << 'extras'\n", false, false, false, true},
           Source{"ruby", "class Probe\n  def test_it\n  end\nend\n", false, true}}) {
         SCOPED_TRACE(text);
         const auto* spec = registry.find(language);
@@ -246,6 +251,8 @@ TEST(EngineFactsCodec, ALazyEntrySaysWithoutDecodingWhetherATestIsInIt) {
         const auto back = cache::decode_extracted(r, bytes);
         EXPECT_EQ(back->summary().tests, tests);
         EXPECT_EQ(back->summary().named_tests, named);
+        EXPECT_EQ(back->summary().provides, provides);
+        EXPECT_EQ(back->summary().sets_autoload, sets_autoload);
         EXPECT_FALSE(back->decoded());
     }
 }

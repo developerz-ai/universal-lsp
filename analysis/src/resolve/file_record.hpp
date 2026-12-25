@@ -115,6 +115,8 @@ struct BaseRef {
 /// only moves text keeps it, and nothing else (Resolver::upsert): every other table holds
 /// rows or places of the facts, and of the next facts those are others.
 struct Resolved {
+    /// None of it is what a cache saved any more (Saved::resolution).
+    bool anew = false;
     /// Per import statement.
     std::vector<ImportResolution> imports;
     std::vector<std::string> import_stems;
@@ -193,9 +195,7 @@ struct FileRecord : Resolved {
     }
 
     /// No other file can name `def`.
-    bool is_confined(std::uint32_t def) const {
-        return is_quoted(def) || std::ranges::binary_search(*of_blocks, def);
-    }
+    bool is_confined(std::uint32_t def) const { return std::ranges::binary_search(*confined, def); }
 
     bool is_quoted(std::uint32_t def) const {
         return quoted.allocated() &&
@@ -279,9 +279,8 @@ struct FileRecord : Resolved {
     /// The definitions of the programs quoted in strings of the file (FileFacts::quoted_at):
     /// no name of another program means one, so they are in no other table.
     OnDemand<Index> quoted;
-    /// Ruby: the methods of an example group (extract::BlockScopes), ascending. Its file alone
-    /// has a name for one.
-    OnDemand<std::vector<std::uint32_t>> of_blocks;
+    /// extract::confined() of it.
+    OnDemand<std::vector<std::uint32_t>> confined;
     /// Top-level definitions, by name: the module's export table.
     Index exports;
     /// Rust: every definition by its qualified name (`a::b::f`), which a path asks for.

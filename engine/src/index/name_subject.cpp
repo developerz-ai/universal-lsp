@@ -145,6 +145,10 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     member = kind == NodeKind::method || kind == NodeKind::field;
     nested = !member && !owner.empty();
     type = names_type(kind);
+    if (member && language == "ruby" && name.size() > 1 && name.ends_with('=') &&
+        analysis::extract::name_byte(name[name.size() - 2])) {
+        attribute = name.substr(0, name.size() - 1);
+    }
     page_name = page_name_of(t, row);
     if (!member && owner.empty() && owner_part(t.qualified_name(row)) != std::string_view{} &&
         t.parent[row] == analysis::index::SymbolTable::kNoRow) {

@@ -362,6 +362,9 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
     if (apart(subject)) {
         return std::nullopt;
     }
+    if (is_attribute(subject, begin)) {
+        return attribute_by_facts(subject, begin);
+    }
     if (const auto verdict = by_head(subject, begin)) {
         return verdict;
     }
@@ -376,6 +379,9 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
                                  std::uint32_t end) {
     if (apart(subject)) {
         return by_page(subject, begin, end);
+    }
+    if (is_attribute(subject, begin)) {
+        return attribute_by_syntax(begin, end);
     }
     const auto place = syntax().at(begin, end);
     if (const auto verdict = in_markup(subject, place, begin, end)) {

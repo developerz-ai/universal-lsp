@@ -336,6 +336,8 @@ add_library(ulsp_index
     src/index/name_answers.cpp
     src/index/name_exports.cpp
     src/index/name_pages.cpp
+    src/index/name_attributes.cpp
+    src/index/name_bindings.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp
     src/index/name_subject.cpp

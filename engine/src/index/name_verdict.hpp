@@ -106,6 +106,9 @@ public:
     /// The same for a place by_facts() says nothing of. Parses the file, once.
     NameVerdict by_syntax(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
+    /// Whether the place at `begin` spells NameSubject::attribute, not the whole name.
+    bool is_attribute(const NameSubject& subject, std::uint32_t begin);
+
     /// NameScan::imports_told of the place at `begin`.
     bool told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
@@ -182,6 +185,16 @@ private:
     std::optional<NameVerdict> in_markup(const NameSubject& subject, const Place& place,
                                          std::uint32_t begin, std::uint32_t end);
     bool imports_a_file_of(const NameSubject& subject) const;
+    // name_attributes.cpp
+    /// by_facts() and by_syntax() of a place that is_attribute().
+    std::optional<NameVerdict> attribute_by_facts(const NameSubject& subject, std::uint32_t begin);
+    NameVerdict attribute_by_syntax(std::uint32_t begin, std::uint32_t end);
+    // name_bindings.cpp
+    /// What `click->chat#send` says of a method `send` of a script; nothing for any other place.
+    std::optional<NameVerdict> by_binding(const NameSubject& subject, std::uint32_t begin,
+                                          std::uint32_t end);
+    /// What a YAML file says of a class.
+    NameVerdict by_setting(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
     bool out_of_scope(const NameSubject& subject, std::uint32_t begin) const;
     /// The subject is private to a type `begin` is not in.
     bool out_of_reach(const NameSubject& subject, const Place& place, std::uint32_t begin) const;

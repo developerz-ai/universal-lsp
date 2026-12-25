@@ -44,6 +44,15 @@ std::string of_the_indexed(const IndexSnapshot& snap, std::string said) {
     return said;
 }
 
+/// ` of erb, html and ruby`: where files of other languages are indexed, and were not searched.
+std::string looked_in(const std::vector<std::string>& languages) {
+    std::string out;
+    for (std::size_t i = 0; i < languages.size(); ++i) {
+        out += (i == 0 ? " of " : i + 1 == languages.size() ? " and " : ", ") + languages[i];
+    }
+    return out;
+}
+
 /// What code writes of the name, for unexplained().
 std::string spelled(const IndexSnapshot& snap, const indexer::NameUses& uses, std::size_t shown) {
     const std::size_t n = uses.unexplained.size();
@@ -70,8 +79,9 @@ std::string spelled(const IndexSnapshot& snap, const indexer::NameUses& uses, st
     if (imports != 0) {
         return aliases;
     }
-    return of_the_indexed(snap, uses.guessed ? "no other use found in the indexed files"
-                                             : "none found in the indexed files");
+    return of_the_indexed(snap, (uses.guessed ? "no other use found in the indexed files"
+                                              : "none found in the indexed files") +
+                                    looked_in(uses.languages));
 }
 
 /// `Port.step (src/port.ts:3)`, and how many more it overrides.

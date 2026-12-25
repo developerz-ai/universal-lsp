@@ -178,7 +178,24 @@ bool can_spell(const IndexSnapshot& snap, std::uint32_t file, std::string_view g
 /// string of a program is not among them.
 bool words_tell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
     const auto language = snap.files()[file]->language();
-    return speech(language) == group || words_are_whole(language);
+    return speech(language) == group || words_are_whole(language, group);
+}
+
+/// The languages of the files in which a name of `group` was looked for; none where the workspace
+/// has files of no other.
+std::vector<std::string> languages_read(const IndexSnapshot& snap, const ScannedFiles& files,
+                                        std::string_view group) {
+    std::set<std::string_view> read;
+    std::set<std::string_view> other;
+    for (std::uint32_t at = 0; at < files.size(); ++at) {
+        const auto language = snap.files()[files[at]]->language();
+        if (language.empty() || read.contains(language) || other.contains(language)) {
+            continue;
+        }
+        (can_spell(snap, files[at], group) ? read : other).insert(language);
+    }
+    return other.empty() ? std::vector<std::string>{}
+                         : std::vector<std::string>(read.begin(), read.end());
 }
 
 /// The files a scan did not read, or not to their end.
@@ -294,13 +311,18 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     for (const auto& [group, members] : groups) {
         std::vector<Wanted> wanted;
         std::unordered_map<std::string_view, std::size_t> words;
-        for (const auto i : members) {
-            const std::string_view name = subjects[i]->name;
+        const auto want = [&](std::string_view name, std::size_t i) {
             const auto [it, fresh] = words.try_emplace(name, wanted.size());
             if (fresh) {
                 wanted.push_back({name, {}, std::ranges::all_of(name, name_byte)});
             }
             wanted[it->second].subjects.push_back(i);
+        };
+        for (const auto i : members) {
+            want(subjects[i]->name, i);
+            if (!subjects[i]->attribute.empty()) {
+                want(subjects[i]->attribute, i);
+            }
         }
         std::vector<std::string_view> spelled;
         std::ranges::transform(wanted, std::back_inserter(spelled), &Wanted::name);
@@ -363,6 +385,11 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 const auto end = begin + static_cast<std::uint32_t>(length);
                 std::optional<NameUse> use; // the same for each of them
                 std::erase_if(asking, [&](std::size_t i) {
+                    const bool attribute = wanted[w].name == subjects[i]->attribute;
+                    if (names->unread() ? attribute
+                                        : names->is_attribute(*subjects[i], begin) != attribute) {
+                        return false; // its other name is found there too
+                    }
                     const auto told = names->in_time(std::optional(NameVerdict::open), [&] {
                         auto by_facts = names->by_facts(*subjects[i], begin);
                         if (!by_facts && scan.imports_told &&
@@ -433,7 +460,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 unread[i].left.insert(missed.left.begin(), missed.left.end());
             }
         }
+        const auto looked_in = languages_read(snap, files, group);
         for (const auto i : members) {
+            out[i].languages = looked_in;
             auto [passed, left] = std::move(unread[i]);
             out[i].left = !out[i].more && passed.empty() && !left.empty();
             passed.merge(left);

@@ -137,6 +137,8 @@ struct NameSubject {
 
     std::string name;
     std::string qualified;
+    /// What code calls Ruby's setter `total=` by (`till.total = 1`, `update(total: 1)`): `total`.
+    std::string attribute;
     std::string language;
     std::vector<std::uint32_t> nodes; // one, or a C/C++ function's declarations
     std::vector<std::uint32_t> files; // theirs

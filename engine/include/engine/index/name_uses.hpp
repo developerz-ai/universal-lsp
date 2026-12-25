@@ -100,6 +100,9 @@ struct NameUses {
     std::size_t unread = 0;
     /// All of those were left for NameScan::most_parsed: a scan without it reads them.
     bool left = false;
+    /// The languages of the files it was looked for in, by name; empty when those are all that
+    /// are indexed. Nothing is said of a use in another's (a class that JSON names).
+    std::vector<std::string> languages;
 
     /// Nothing in the code spells it that the index does not know of.
     bool unnamed() const noexcept { return unexplained.empty() && aliases.empty(); }

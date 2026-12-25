@@ -473,7 +473,7 @@ jobs:
     needs: [publish, npm-packages]
     if: ${{ !cancelled() && needs.publish.result == 'success' && needs.npm-packages.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
@@ -510,10 +510,13 @@ jobs:
             echo "::error::not on npm yet: ${missing[*]}. Trusted publishing cannot create a package: publish its first version by hand and add its Trusted Publisher (developerz-ai / universal-lsp / release.yml / npm-publish), as docs/engine/releasing.md § npm bootstrap says, then re-run this job."
             exit 1
           fi
-      # One `npm publish` per package: each exchanges its own short-lived token.
-      # Platform packages first, so the meta package never names a version that
-      # does not exist yet. A version npm already holds is skipped, so a run that
-      # died half way resumes with a re-run.
+      # One `npm publish` per package: each exchanges its own short-lived token. A version npm
+      # already holds is skipped, so a run that died half way resumes with a re-run.
+      #
+      # The meta package goes out once npm SERVES every platform package, not once it took them:
+      # it takes a version at once and serves it minutes later, each package for itself. At 1.0.0
+      # the meta package was there 44 s before Linux and almost two minutes before Windows, and who
+      # installed in between got a `ulsp` without its program (#429).
       - name: Publish the platform packages, then the meta package
         working-directory: packed
         run: |
@@ -524,11 +527,14 @@ jobs:
             echo "::error::expected 5 platform tarballs and 1 meta tarball, found: $(ls)"
             exit 1
           fi
-          for tgz in "${platforms[@]}" "${meta[@]}"; do
-            spec="$(tar -xOzf "$tgz" package/package.json | jq -r '.name + "@" + .version')"
-            if [ "$(npm view "$spec" version 2>/dev/null || true)" = "${spec##*@}" ]; then
+          spec_of() { tar -xOzf "$1" package/package.json | jq -r '.name + "@" + .version'; }
+          served() { [ "$(npm view "$1" version --prefer-online 2>/dev/null || true)" = "${1##*@}" ]; }
+          publish() {
+            local tgz="$1" spec
+            spec="$(spec_of "$tgz")"
+            if served "$spec"; then
               echo "::notice::${spec} is already on npm; skipping"
-              continue
+              return
             fi
             if ! npm publish "./$tgz" --access public --ignore-scripts 2> publish.err; then
               cat publish.err >&2
@@ -537,7 +543,24 @@ jobs:
               fi
               exit 1
             fi
+          }
+          late=()
+          for tgz in "${platforms[@]}"; do
+            publish "$tgz"
+            late+=("$(spec_of "$tgz")")
           done
+          for _ in $(seq 80); do
+            still=()
+            for spec in "${late[@]}"; do served "$spec" || still+=("$spec"); done
+            late=("${still[@]}")
+            [ "${#late[@]}" -eq 0 ] && break
+            sleep 15
+          done
+          if [ "${#late[@]}" -gt 0 ]; then
+            echo "::error::npm took these and does not serve them after 20 minutes: ${late[*]}. The meta package is not published, so nobody can install a ulsp without its program. Look at https://status.npmjs.org, then re-run this job: it goes on from here."
+            exit 1
+          fi
+          publish "${meta[0]}"
 
   # Optional channel: without the HOMEBREW_TAP_TOKEN secret it says so and
   # succeeds. The token needs contents:write on the tap repository only.

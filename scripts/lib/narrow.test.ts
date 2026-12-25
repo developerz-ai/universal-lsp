@@ -134,6 +134,15 @@ describe('narrowToChange', () => {
       expect(argv(files, id)).toEqual(all(id));
   });
 
+  it('gives biome no file the change deletes: it fails on one', () => {
+    const gone = new Set(['scripts/lib/pool.ts']);
+    const lint = narrowToChange(FAST, ['scripts/lib/pool.ts', 'README.md'], tests, '', gone).find(
+      ({ id }) => id === 'ts-lint',
+    );
+    expect(lint?.argv.slice(-1)).toEqual(['README.md']);
+    expect(lint?.argv).not.toContain('scripts/lib/pool.ts');
+  });
+
   it('runs every script test unless the change is to the product alone', () => {
     const cpp = ['engine/src/core/error.cpp', 'plugins/python/plugin.lua'];
     expect(argv(cpp, 'script-tests')).toEqual([

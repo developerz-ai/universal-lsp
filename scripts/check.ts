@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { existsSync } from 'node:fs';
 import { Glob } from 'bun';
 /**
  * The gate. Three tiers — run the tightest one that answers your question:
@@ -77,7 +78,8 @@ async function narrowedBy(narrow: typeof narrowToFiles, these: string[]): Promis
   for await (const t of new Glob('scripts/**/*.test.ts').scan({ cwd: REPO_ROOT }))
     tests.set(t, await Bun.file(`${REPO_ROOT}/${t}`).text());
   const contract = await Bun.file(`${REPO_ROOT}/${CUTOVER_DOC}`).text();
-  return narrow(steps, these, tests, contract);
+  const gone = new Set(these.filter((file) => !existsSync(`${REPO_ROOT}/${file}`)));
+  return narrow(steps, these, tests, contract, gone);
 }
 
 if (narrowed) {

@@ -385,6 +385,22 @@ describe('a fresh checkout', () => {
     expect(typo.stderr).toContain("no step 'asan': dependencies, format");
   });
 
+  it('bin/check --changed stops when nothing differs from origin/main', async () => {
+    write('.gitignore', 'tmp/\ncalls\nstubs/\n');
+    const git = async (...argv: string[]) =>
+      expect(
+        (await run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...argv], root))
+          .code,
+      ).toBe(0);
+    await git('init', '-q');
+    await git('add', '-A');
+    await git('commit', '-qm', 'all');
+    await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const clean = await command(['bin/check', '--changed']);
+    expect(clean).toMatchObject({ code: 0, calls: [] });
+    expect(clean.stdout).toContain('nothing to check');
+  });
+
   it('bin/check fetches the missing grammars first, and names the command when it cannot', async () => {
     stub('cmake', 'echo "no network"; exit 1');
     const offline = await command(['bin/check', '--files', 'README.md'], {

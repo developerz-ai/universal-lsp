@@ -82,6 +82,7 @@ export function narrowToFiles(
   files: string[],
   tests: Map<string, string>,
   cutoverDoc: string,
+  gone: ReadonlySet<string> = new Set(),
 ): GateStep[] {
   const out: GateStep[] = [];
   for (const s of steps) {
@@ -91,10 +92,10 @@ export function narrowToFiles(
       if (files.includes('.clang-format')) out.push(s);
       else if (sources.length > 0) out.push({ ...s, argv: [...s.argv, ...sources] });
     } else if (s.id === 'ts-lint') {
-      const sources = files.filter((f) => BIOME.test(f));
+      const sources = files.filter((f) => BIOME.test(f) && !gone.has(f));
       if (files.includes('biome.json')) out.push(s);
       else if (sources.length > 0)
-        // What biome.json leaves out, or a file deleted since, is not an error here.
+        // What biome.json leaves out is not an error here; a file that is not there would be.
         out.push({ ...s, argv: [...s.argv.slice(0, -1), '--no-errors-on-unmatched', ...sources] });
     } else if (s.id === 'script-tests') {
       const picked = scriptTestsFor(files, tests, cutoverDoc);
@@ -113,8 +114,8 @@ const PRODUCT =
   /^(?:graph-lite|engine|analysis|daemon|cli|plugins|tests)\/.*\.(?:c|cc|cpp|h|hpp|lua|scm)$/;
 
 /**
- * The script tests that look through the product's sources (found with strace, and by the
- * guard). Guard: narrow.test.ts holds every one that greps the tree or globs tests/ against it.
+ * The script tests that look through the product's sources. Guard: narrow.test.ts finds each
+ * test that greps the tree or globs tests/ and asks for it here.
  */
 export const READS_PRODUCT = [
   'scripts/ci-portability.test.ts',
@@ -134,9 +135,10 @@ export function narrowToChange(
   changed: string[],
   tests: Map<string, string>,
   cutoverDoc: string,
+  gone: ReadonlySet<string> = new Set(),
 ): GateStep[] {
   const product = changed.every((file) => PRODUCT.test(file));
-  const always = narrowToFiles(steps, changed, tests, cutoverDoc).filter(
+  const always = narrowToFiles(steps, changed, tests, cutoverDoc, gone).filter(
     ({ id }) => !id.startsWith('script-test'),
   );
   const own = [

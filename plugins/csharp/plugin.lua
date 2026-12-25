@@ -40,6 +40,7 @@ return {
       { token = "sealed", modifiers = { "final" } },
       { token = "readonly", modifiers = { "readonly" } },
       { token = "const", modifiers = { "const" } },
+      { token = "partial", modifiers = { "partial" } },
     },
   },
 
@@ -48,6 +49,9 @@ return {
     constructors = { "@type" },
     declarations = "type_name", implicit_self = true, unseen_names = "namespace",
   },
+
+  -- A namespace is open; a type only where each part says `partial`, in one project.
+  reopened = { kinds = { "module" }, package_files = { "*.csproj" } },
 
   entrypoints = { files = { "Program.cs" }, functions = { "Main" } },
 

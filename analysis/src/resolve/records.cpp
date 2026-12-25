@@ -150,12 +150,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.constructors_as_type = std::ranges::find(rules.receivers.constructors, "@type") !=
                              rules.receivers.constructors.end();
     r.unseen_names = rules.receivers.unseen_names;
-    r.script = r.unseen_names == extract::UnseenNames::es_module &&
-               facts->surface().imports.size() == 0 &&
-               facts->surface().namespace_aliases->size() == 0 &&
-               std::ranges::none_of(facts->surface().defs.modifiers, [](std::uint16_t m) {
-                   return (m & extract::modifier::exported) != 0;
-               });
+    r.script = r.unseen_names == extract::UnseenNames::es_module && facts->surface().is_script();
     r.header = paths::c_header(path);
     r.source = std::move(facts);
     r.package = ws.strings.intern(r.surface().package);

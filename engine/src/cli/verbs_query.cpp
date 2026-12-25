@@ -103,6 +103,9 @@ std::string names_several(const IndexSnapshot& snap, const std::string& spec,
         const auto v = indexer::view(snap, snap.row_node(symbols[i].front()));
         out += (i == 0 ? "" : ", ") + v.kind + " " + v.name + " (" + v.path + ":" +
                std::to_string(v.line) + ") " + indexer::symbol_handle(snap, symbols[i].front());
+        if (const auto places = indexer::places_of(snap, symbols[i]); !places.empty()) {
+            out += " and " + core::counted(places.size() - 1, "more place", "more places");
+        }
     }
     if (symbols.size() > max_listed_symbols) {
         out += ", +" + std::to_string(symbols.size() - max_listed_symbols) + " more";
@@ -171,6 +174,13 @@ VerbFailure several_symbols(const Session& s, const IndexSnapshot& snap, std::si
 
 } // namespace
 
+void set_read_as(Session& s, const IndexSnapshot& snap, std::string_view spec,
+                 const std::vector<indexer::Row>& rows, std::string_view field) {
+    if (!rows.empty() && indexer::other_side(snap, spec, rows.front())) {
+        s.doc().set(s.data(), field, s.doc().string(indexer::method_notation(snap, rows.front())));
+    }
+}
+
 indexer::Meant one_symbol(const Session& s, const IndexSnapshot& snap, std::size_t at) {
     const auto& spec = s.args().positional[at];
     auto meant = indexer::meant_symbol(snap, spec);
@@ -199,14 +209,20 @@ Answer verb_symbol(Session& s) {
     const auto history = indexer::History::for_symbols(s.cache_dir(), *q.snap, rows);
     const std::size_t limit = s.args().number("--limit");
     auto r = render::symbols(*q.snap, s.root(), spec, rows, limit, q.out, &history);
-    std::vector<std::uint32_t> listed;
-    for (std::size_t i = 0; i < std::min(limit, rows.size()); ++i) {
-        listed.push_back(q.snap->row_node(rows[i]));
-    }
+    // Once for a container, whatever files open it; for each overload.
+    const auto places = indexer::places_of(*q.snap, rows);
+    const auto listed = indexer::nodes_of(
+        *q.snap, places.empty() ? std::span(rows).first(std::min(limit, rows.size())) : places);
+    const auto scan = name_scan(s);
     render::add_unexplained(
-        r, *q.snap, indexer::open_uses(*q.snap, listed, true, name_scan(s), indexer::beside_parses),
+        r, *q.snap,
+        places.empty()
+            ? indexer::open_uses(*q.snap, listed, true, scan, indexer::beside_parses)
+            : indexer::open_uses_of_one(*q.snap, listed, true, scan, indexer::beside_parses),
         q.out);
-    r.text = render::passed_over(*q.snap, spec, others) + r.text;
+    r.text = render::other_side(*q.snap, spec, rows) + render::passed_over(*q.snap, spec, others) +
+             r.text;
+    set_read_as(s, *q.snap, spec, rows, "read_as");
     s.doc().set(s.data(), "passed_over", render::symbols_json(s.doc(), *q.snap, others));
     Answer a = from(r, rows.empty() ? Exit::verdict_false : Exit::ok);
     if (rows.empty()) {
@@ -218,22 +234,28 @@ Answer verb_symbol(Session& s) {
 Answer verb_relations(Session& s) {
     auto q = open(s);
     const auto [rows, others] = one_symbol(s, *q.snap, 0);
-    const std::uint32_t node = q.snap->row_node(rows.front());
-    auto r = render::relations(*q.snap,
-                               indexer::relations(*q.snap, node, s.args().has("--allow-heuristic")),
-                               s.args().number("--limit"), q.out);
+    const auto places = indexer::places_of(*q.snap, rows);
+    const auto nodes =
+        indexer::nodes_of(*q.snap, places.empty() ? std::span(rows).first(1) : places);
+    auto r = render::relations(
+        *q.snap, indexer::relations(*q.snap, nodes, s.args().has("--allow-heuristic")),
+        s.args().number("--limit"), q.out, places);
     const auto scan = name_scan(s);
     render::add_unexplained(
         r, *q.snap,
-        beside(s, indexer::open_uses(*q.snap, std::span(&node, 1), true, scan, scan.most_parsed)),
-        q.out);
-    // Edges are one definition's: the other overloads of its name are named beside it.
+        beside(s, indexer::open_uses_of_one(*q.snap, nodes, true, scan, scan.most_parsed)), q.out);
+    // Edges are one definition's, or those of every place of a container: the other overloads of
+    // the name are named beside it.
     const auto& spec = s.args().positional.front();
-    r.text = render::passed_over(*q.snap, spec, others) + r.text +
-             render::other_matches(*q.snap, spec, rows);
+    r.text = render::other_side(*q.snap, spec, rows) + render::passed_over(*q.snap, spec, others) +
+             r.text + render::other_matches(*q.snap, spec, rows, places);
     s.doc().set(s.data(), "passed_over", render::symbols_json(s.doc(), *q.snap, others));
+    set_read_as(s, *q.snap, spec, rows, "read_as");
     const auto overloads = s.doc().array();
-    std::set<std::uint32_t> named{q.snap->graph().canonical(node)};
+    std::set<std::uint32_t> named;
+    for (const auto node : nodes) {
+        named.insert(q.snap->graph().canonical(node));
+    }
     for (const auto row : rows) {
         const auto other = q.snap->row_node(row);
         if (named.insert(q.snap->graph().canonical(other)).second) {
@@ -265,6 +287,7 @@ Answer verb_impact(Session& s) {
             throw no_symbol(s, spec);
         }
         for (const auto& rows : symbols) {
+            several += render::other_side(*q.snap, spec, rows);
             for (const auto row : rows) {
                 seeds.push_back(q.snap->graph().canonical(q.snap->row_node(row)));
             }

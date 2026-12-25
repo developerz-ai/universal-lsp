@@ -130,6 +130,21 @@ void CliJson::question_commands() {
         answers(command, {command, "Store.get"}); // `guesses`
     }
     answers("relations", {"relations", "native/put.cpp:put"}); // `overloads`
+    // `places`, `read_as`, and `place_count`: a class of two files, and another package's.
+    spit(repo() / "shop/Gemfile", "");
+    spit(repo() / "shop/till.rb", "class Till\n  def self.open = 1\nend\n");
+    spit(repo() / "shop/cash.rb", "class Till\n  def count = Till.open\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::string command : {"symbol", "relations"}) {
+        answers(command, {command, "Till"});
+        answers(command, {command, "Till#open"});
+    }
+    answers("path", {"path", "Till", "Till#open"});
+    answers("path", {"path", "Till.count", "Till", "--allow-heuristic"});
+    spit(repo() / "bank/Gemfile", "");
+    spit(repo() / "bank/till.rb", "class Till\n  def shut = 1\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    hold("relations", run({"relations", "Till", "--json"}).json().root().require("data"), false);
     const std::string diff = "diff --git a/src/config.ts b/src/config.ts\n"
                              "--- a/src/config.ts\n+++ b/src/config.ts\n"
                              "@@ -2,1 +2,1 @@\n-x\n+y\n"

@@ -334,6 +334,7 @@ add_library(ulsp_index
     src/index/held_files.cpp
     src/index/live_index.cpp
     src/index/meant_symbol.cpp
+    src/index/method_side.cpp
     src/index/name_answers.cpp
     src/index/name_exports.cpp
     src/index/name_pages.cpp
@@ -359,6 +360,7 @@ add_library(ulsp_index
     src/index/query_graph.cpp
     src/index/repo_map.cpp
     src/index/program_starts.cpp
+    src/index/reopened.cpp
     src/index/same_name.cpp
     src/index/scan_progress.cpp
     src/index/scip_import.cpp

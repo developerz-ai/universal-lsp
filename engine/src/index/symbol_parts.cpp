@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <map>
 
 namespace ulsp::indexer {
 namespace {
@@ -39,14 +38,13 @@ bool one_meaning(std::string_view language) {
            std::ranges::find(languages, language) != languages.end();
 }
 
-/// The words one of which stands before the name of each part; none where it needs none.
-std::vector<std::string_view> part_words(std::string_view language, KindRole role) {
-    if (language == "csharp" && role != KindRole::space) {
-        return {"partial"};
-    }
-    return language == "kotlin" && role == KindRole::callable
-               ? std::vector<std::string_view>{"expect", "actual"}
-               : std::vector<std::string_view>{};
+/// The language has a word that each part of a definition says (modifier::partial).
+bool parts_say_so(const IndexSnapshot& snap, std::string_view language) {
+    const auto* known = snap.languages().find(language);
+    return known != nullptr &&
+           std::ranges::any_of(known->rules().keywords, [](const auto& keyword) {
+               return (keyword.modifiers & modifier::partial) != 0;
+           });
 }
 
 KindRole role(const SymbolTable& t, Row row) {
@@ -91,7 +89,10 @@ struct SymbolParts::Traits {
         conditional = (modifiers & modifier::conditional) != 0;
         internal = facts.defs.visibility[def] == analysis::extract::Visibility::file;
         owned = indexer::owned(t, row);
-        has_words = !part_words(language, role).empty();
+        // Each Android flavour has a Kotlin class of one name, and says nothing.
+        says_so = role != KindRole::space && parts_say_so(snap, language) &&
+                  (role == KindRole::callable || language != "kotlin");
+        part = (modifiers & modifier::partial) != 0;
         overloads = indexer::overloads(language);
         one_meaning = indexer::one_meaning(language);
         example = !facts.snippets.empty();
@@ -112,7 +113,8 @@ struct SymbolParts::Traits {
     bool conditional = false;
     bool internal = false; // no other file can name it
     bool owned = false;
-    bool has_words = false; // part_words()
+    bool says_so = false; // parts_say_so(), where the parts of its kind do
+    bool part = false;    // modifier::partial
     bool overloads = false;
     bool one_meaning = false;
     bool example = false; // of a document
@@ -135,7 +137,7 @@ bool compatible(const auto& a, const auto& b) {
 /// its file neither declares nor imports.
 bool shared(const IndexSnapshot& snap, Row a, Row b, const auto& of_a) {
     const auto& t = snap.symbols();
-    if (!scope(of_a.role) && of_a.language != "go" && !of_a.has_words && of_a.group != "css" &&
+    if (!scope(of_a.role) && of_a.language != "go" && !of_a.says_so && of_a.group != "css" &&
         t.qualified_name(a) == t.name(a)) {
         return false; // each script has a `main`
     }
@@ -185,7 +187,7 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
     if (!scope(of_a.role)) {
         // `X::run` of two traits; of one, each is built under its own condition.
         const bool rust_apart = of_a.language == "rust" && !(of_a.conditional && of_b.conditional);
-        const bool apart = of_a.role == KindRole::callable ? !of_a.has_words : !one_owner;
+        const bool apart = of_a.role == KindRole::callable ? !of_a.says_so : !one_owner;
         if (rust_apart || (of_a.overloads && apart)) {
             return Kin::none;
         }
@@ -198,36 +200,20 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
     return one && one_owner ? Kin::beside : Kin::likely;
 }
 
-bool has_word(std::string_view text, std::string_view word) {
-    for (auto at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
-        if (whole_word(text, at, at + word.size())) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/// SymbolParts::says_part of each definition of `file`; none once it is another than was
+/// SymbolParts::bodiless of each definition of `file`; none once it is another than was
 /// indexed.
-std::vector<bool> say_part(const IndexSnapshot& snap, const NameScan& scan, std::uint32_t file) {
+std::vector<bool> without_body(const IndexSnapshot& snap, const NameScan& scan,
+                               std::uint32_t file) {
     const auto& record = *snap.files()[file];
     const FileText held(scan, record.path);
     if (!held.present() || core::hash128(held.view()) != record.content) {
         return {};
     }
-    const auto& t = snap.symbols();
-    const auto& defs = record.extracted->surface().defs;
-    std::vector<bool> out(defs.size(), true);
-    for (const Row row : snap.rows_of_file(file)) {
-        const auto def = snap.row_def(row);
-        const auto words = part_words(t.language(row), role(t, row));
-        const auto whole = defs.range[def].bytes;
-        const auto end = words.empty() ? whole.end : defs.name_range[def].bytes.begin;
-        const auto text = held.view().substr(whole.begin, end - whole.begin);
-        out[def] = words.empty() ? text.find('{') == std::string_view::npos
-                                 : std::ranges::any_of(words, [&](std::string_view word) {
-                                       return has_word(text, word);
-                                   });
+    std::vector<bool> out;
+    for (const auto& range : record.extracted->surface().defs.range) {
+        const auto text =
+            held.view().substr(range.bytes.begin, range.bytes.end - range.bytes.begin);
+        out.push_back(text.find('{') == std::string_view::npos);
     }
     return out;
 }
@@ -259,10 +245,10 @@ SymbolParts::SymbolParts(const IndexSnapshot& snap, const NameScan& scan)
 
 SymbolParts::~SymbolParts() = default;
 
-bool SymbolParts::says_part(Row row) {
-    const auto [it, fresh] = said_.try_emplace(snap_.row_file(row));
+bool SymbolParts::bodiless(Row row) {
+    const auto [it, fresh] = bodiless_.try_emplace(snap_.row_file(row));
     if (fresh && !(scan_.expired && scan_.expired())) {
-        it->second = say_part(snap_, scan_, it->first);
+        it->second = without_body(snap_, scan_, it->first);
     }
     return it->second.empty() || it->second[snap_.row_def(row)];
 }
@@ -276,12 +262,12 @@ const SymbolParts::Traits& SymbolParts::traits(Row row) {
 }
 
 bool SymbolParts::written_so(Row a, Row b, const Traits& of_a) {
-    if (of_a.has_words) {
-        return says_part(a) && says_part(b);
+    if (of_a.says_so) {
+        return of_a.part && traits(b).part;
     }
     // `class Till;` declares what another file defines. Two bodies are two programs' types.
-    return !of_a.declarable() || snap_.row_file(a) == snap_.row_file(b) || says_part(a) ||
-           says_part(b);
+    return !of_a.declarable() || snap_.row_file(a) == snap_.row_file(b) || bodiless(a) ||
+           bodiless(b);
 }
 
 std::optional<bool> SymbolParts::one_scope(Row a, Row b) {
@@ -334,7 +320,7 @@ bool SymbolParts::as_last(Row row) {
     // and for a type of C whether it has a body.
     return found != family_.parts->end() && found->row == row && found->proven &&
            traits(row) == traits(last_) &&
-           (!traits(row).declarable() || says_part(row) == says_part(last_));
+           (!traits(row).declarable() || bodiless(row) == bodiless(last_));
 }
 
 const analysis::extract::FileFacts& SymbolParts::facts(std::uint32_t file) {

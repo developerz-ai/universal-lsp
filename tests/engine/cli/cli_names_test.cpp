@@ -99,6 +99,70 @@ TEST_F(CliNames, ATestsHelperOfTheSameNameIsPassedOverAndNamed) {
     EXPECT_EQ(impact.root().require("data").require("changed").elements().size(), 2U);
 }
 
+// One class of three files, and another package's class of the same name.
+TEST_F(CliNames, AClassThatSeveralFilesOpenIsAnsweredForAllItsPlaces) {
+    spit(repo() / "shop/Gemfile", "");
+    spit(repo() / "shop/till.rb", "class Till\n  def open; end\nend\n");
+    spit(repo() / "shop/cash.rb", "class Till\n  def count; end\nend\n");
+    spit(repo() / "shop/desk.rb", "class Desk\n  def till = Till.new\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::vector<std::string_view>& args :
+         {std::vector<std::string_view>{"symbol", "Till"},
+          {"relations", "Till", "--allow-heuristic"},
+          {"path", "Desk#till", "Till", "--allow-heuristic"}}) {
+        const auto text = run(args);
+        EXPECT_EQ(text.exit, Exit::ok) << args.front() << text.err;
+        EXPECT_NE(text.out.find("class Till, opened in 2 places"), std::string::npos) << text.out;
+        EXPECT_NE(text.out.find("shop/cash.rb:1-3 "), std::string::npos) << text.out;
+        EXPECT_NE(text.out.find("shop/till.rb:1-3 "), std::string::npos) << text.out;
+    }
+    const auto data = [&](std::vector<std::string_view> args) {
+        args.push_back("--json");
+        return run(args).json();
+    };
+    const auto relations = data({"relations", "Till", "--allow-heuristic"});
+    const auto told = relations.root().require("data");
+    EXPECT_EQ(told.require("places").elements().size(), 2U);
+    EXPECT_EQ(told.require("incoming").elements().size(), 1U) << "one user, whichever place";
+    EXPECT_TRUE(told.require("overloads").elements().empty());
+    EXPECT_EQ(data({"symbol", "Till"}).root().require("data").require("total").as_int(), 2);
+    const auto path = data({"path", "Desk#till", "Till", "--allow-heuristic"});
+    EXPECT_EQ(path.root().require("data").require("to_places").elements().size(), 2U);
+    EXPECT_TRUE(path.root().require("data").require("from_places").elements().empty());
+    const auto other = data({"relations", "open_store"});
+    EXPECT_TRUE(other.root().require("data").require("places").elements().empty());
+
+    spit(repo() / "bank/Gemfile", "");
+    spit(repo() / "bank/till.rb", "class Till\n  def shut; end\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    EXPECT_EQ(run({"relations", "Till"}).exit, Exit::usage);
+    const auto refused = data({"relations", "Till"});
+    const auto candidates = refused.root().require("data").require("candidates").elements();
+    ASSERT_EQ(candidates.size(), 2U);
+    for (const auto& one : candidates) {
+        const bool several = one.require("path").as_string().starts_with("shop/");
+        EXPECT_EQ(one.field("place_count").present(), several);
+    }
+}
+
+TEST_F(CliNames, AMethodOfTheOtherKindIsNamedAsWhatItIs) {
+    spit(repo() / "shop/publish.rb",
+         "class Publish\n  def self.call = new.call\n  def call = 1\n  def title = 2\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto said = run({"relations", "Publish.title"});
+    EXPECT_EQ(said.exit, Exit::ok) << said.err;
+    EXPECT_TRUE(said.out.starts_with("\"Publish.title\" names no method of the class itself; this "
+                                     "is an instance's, Publish#title\n"))
+        << said.out;
+    const auto json = run({"symbol", "Publish.title", "--json"}).json();
+    EXPECT_EQ(json.root().require("data").require("read_as").as_string(), "Publish#title");
+    const auto call = run({"symbol", "Publish#call", "--json"}).json();
+    const auto data = call.root().require("data");
+    EXPECT_FALSE(data.field("read_as").present());
+    ASSERT_EQ(data.require("symbols").elements().size(), 1U);
+    EXPECT_EQ(data.require("symbols").elements().front().require("line").as_int(), 3);
+}
+
 // `error.message` may be any `message` there is: one guess, not a line for each.
 TEST_F(CliNames, WhatOneGuessMayMeanIsOneLineOfTextAndEveryItemOfJson) {
     std::string classes;

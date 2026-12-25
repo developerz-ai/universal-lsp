@@ -57,6 +57,8 @@ return {
     member_access = { "arrow" }, declarations = "type_name", unseen_names = "namespace",
   },
 
+  reopened = { kinds = { "module" }, package_files = { "composer.json" } },
+
   entrypoints = { files = { "index.php", "public/index.php", "artisan", "bin/*" } },
 
   completion = {

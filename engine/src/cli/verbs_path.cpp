@@ -88,8 +88,14 @@ Answer verb_path(Session& s) {
     const auto from = one_symbol(s, *snap, 0);
     const auto to = one_symbol(s, *snap, 1);
     const auto found = find(*snap, asked, s, from, to);
-    const std::string beside = render::passed_over(*snap, asked.from, from.others) +
-                               render::passed_over(*snap, asked.to, to.others);
+    const auto from_places = indexer::places_of(*snap, from.rows);
+    const auto to_places = indexer::places_of(*snap, to.rows);
+    const std::string beside = render::other_side(*snap, asked.from, from.rows) +
+                               render::other_side(*snap, asked.to, to.rows) +
+                               render::passed_over(*snap, asked.from, from.others) +
+                               render::passed_over(*snap, asked.to, to.others) +
+                               render::place_lines(*snap, from_places) +
+                               render::place_lines(*snap, to_places);
     auto others = from.others;
     others.insert(others.end(), to.others.begin(), to.others.end());
 
@@ -112,6 +118,10 @@ Answer verb_path(Session& s) {
     d.set(s.data(), "uncertain_exists", d.boolean(found.uncertain_exists));
     d.set(s.data(), "paths", list);
     d.set(s.data(), "passed_over", render::symbols_json(d, *snap, others));
+    set_read_as(s, *snap, asked.from, from.rows, "from_read_as");
+    set_read_as(s, *snap, asked.to, to.rows, "to_read_as");
+    d.set(s.data(), "from_places", render::places_json(d, *snap, from_places));
+    d.set(s.data(), "to_places", render::places_json(d, *snap, to_places));
 
     Answer a;
     if (found.paths.empty()) {

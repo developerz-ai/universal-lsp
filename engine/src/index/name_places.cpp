@@ -374,12 +374,7 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
                    : NameVerdict::explained;
     case UnseenNames::es_module: {
         const bool global = std::ranges::any_of(subject.files, [&](std::uint32_t f) {
-            const auto& surface = snap_.files()[f]->extracted->surface();
-            const auto exported = [&](std::uint16_t m) {
-                return (m & analysis::extract::modifier::exported) != 0;
-            };
-            return surface.imports.size() == 0 &&
-                   std::ranges::none_of(surface.defs.modifiers, exported);
+            return snap_.files()[f]->extracted->surface().is_script();
         });
         return global ? NameVerdict::open : NameVerdict::explained;
     }

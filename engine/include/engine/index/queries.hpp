@@ -32,7 +32,9 @@ std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std:
 /// Rows a user-typed spec names, best first:
 ///   `#a1b2c3`              a handle (prefix match)
 ///   `name`                 an exact name anywhere (case-insensitive when no exact-case hit)
-///   `A.b` `A::b` `A#b`     a qualified name anywhere, as stored or with other separators
+///   `A.b` `A::b` `A#b`     a qualified name anywhere, as stored or with other separators;
+///                          in Ruby `A#b` is an instance's method and the others the class's
+///                          own, where it has both
 ///   `N\A::b` `A:b`         (PHP, Lua); else what ends in it (`app.A.b`); else `b` in the
 ///                          module or package `A` (`store.New`, `app.Repo`)
 ///   `path/to/file.ts:A.b`  any of these in one file, or in the files whose path ends so
@@ -41,12 +43,30 @@ std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std:
 /// nothing matches: a lookup never guesses (use `search` for that).
 std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec);
 
+/// Whether `spec` is written as what the method `row` is not, in a language whose notation tells
+/// the two apart: Ruby's `Publish.call` is the class's own method, `Publish#call` an instance's.
+/// resolve_symbol then found none that it says, and `row` is the other one: an answer says so,
+/// and a write asks.
+bool other_side(const IndexSnapshot& snap, std::string_view spec, Row row);
+
+/// Method `row` as that notation has it: `Publish#call`.
+std::string method_notation(const IndexSnapshot& snap, Row row);
+
 /// The rows of `resolve_symbol` as the symbols they are, best ranked first, each with
 /// its rows best first. One symbol: the overloads of a name in one file (whatever that
 /// file declares under one qualified name), a C/C++ declaration and its definition, a
-/// type and its constructors. More than one: the spec is ambiguous. A question about one
-/// symbol then names them all and answers for none; a walk may start from every one.
+/// type and its constructors, a container that several files of a package open (a Ruby class,
+/// a C++ namespace: plugin.lua `reopened`). More than one: the spec is ambiguous. A question
+/// about one symbol then names them all and answers for none; a walk may start from every one.
+/// A handle names one place, whatever else opens the container.
 std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec);
+
+/// The places that open the container `symbol` (one of named_symbols), in its order; empty
+/// where it is opened once, or is none. An answer is about them all, and lists them.
+std::vector<Row> places_of(const IndexSnapshot& snap, const std::vector<Row>& symbol);
+
+/// Their dense nodes.
+std::vector<std::uint32_t> nodes_of(const IndexSnapshot& snap, std::span<const Row> rows);
 
 /// What a question about one symbol is about.
 struct Meant {
@@ -102,7 +122,7 @@ struct Relations {
 /// not listed, unless `allow_heuristic` (ADR 0010).
 Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic);
 
-/// The same of a container and all its places together: `nodes`, not empty, the
+/// The same of a container and all its places together (places_of): `nodes`, not empty, the
 /// first of them the subject. No edge is listed for each place, nor one between two of them.
 Relations relations(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                     bool allow_heuristic);

@@ -144,6 +144,23 @@ TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     EXPECT_FALSE(none.unseen_names.has_value());
 }
 
+TEST(EnginePluginManifest, APackageFileIsANameOrTheEndOfOne) {
+    const auto reopened = [](const std::string& file) {
+        return test::from_source(
+                   test::manifest("x", "  reopened = { package_files = { '" + file + "' } },\n"))
+            .rules.reopened;
+    };
+    EXPECT_EQ(reopened("Gemfile").package_files, std::vector<std::string>{"Gemfile"});
+    EXPECT_EQ(reopened("*.gemspec").package_files, std::vector<std::string>{"*.gemspec"});
+    for (const std::string wrong : {"", "*", "app/Gemfile", "a*.gemspec", "*.gem*"}) {
+        EXPECT_THROW((void)reopened(wrong), core::PluginError) << wrong;
+    }
+    // What holds no definition cannot be opened again.
+    EXPECT_THROW(
+        (void)test::from_source(test::manifest("x", "  reopened = { kinds = { 'method' } },\n")),
+        core::PluginError);
+}
+
 TEST(EnginePluginManifest, AnyCaseLiteralWithoutLiteralIsRefused) {
     try {
         (void)test::from_source(

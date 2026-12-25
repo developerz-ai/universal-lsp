@@ -21,12 +21,33 @@ using Symbols = std::vector<std::vector<indexer::Row>>;
 std::string passed_over(const indexer::IndexSnapshot& snap, std::string_view spec,
                         const Symbols& others);
 
-/// What to choose from, a line each: kind, name, place, handle, and how much it is used, which
-/// tells the one that matters from a namesake. At most `limit` of them, and how many are left.
+/// The line of an answer about a method that `spec`, as it is written, does not say
+/// (indexer::other_side): `"Publish#call" names no method of an instance; this is the class's
+/// own, Publish.call`. Empty where it says what `rows` are.
+std::string other_side(const indexer::IndexSnapshot& snap, std::string_view spec,
+                       const std::vector<indexer::Row>& rows);
+
+/// What to choose from, a line each: kind, name, place, handle, how many places more it has, and
+/// how much it is used, which tells the one that matters from a namesake. At most `limit` of them,
+/// and how many are left.
 std::string candidates(const indexer::IndexSnapshot& snap, const Symbols& symbols,
                        std::size_t limit);
 
-/// The first definition of each symbol, as JSON (render::node_json).
+/// `class Shop::Till, opened in 3 places`: what an answer about a container is about, where
+/// several files open it (indexer::places_of).
+std::string opened_in(const indexer::IndexSnapshot& snap, std::span<const indexer::Row> places);
+
+/// opened_in(), then each place with its handle, a line each; at most `limit`, and how many are
+/// left. Empty for no places.
+std::string place_lines(const indexer::IndexSnapshot& snap, std::span<const indexer::Row> places,
+                        std::size_t limit = 40);
+
+/// Each place, as JSON (render::node_json).
+rpc::MutVal places_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap,
+                        std::span<const indexer::Row> places);
+
+/// The first definition of each symbol, as JSON (render::node_json), and `place_count` of one
+/// that several files open.
 rpc::MutVal symbols_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap,
                          const Symbols& symbols);
 

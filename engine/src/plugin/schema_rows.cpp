@@ -56,7 +56,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"extraction.keywords[].token", string, true, "The token as written, e.g. `pub`.", {}},
     {"extraction.keywords[].visibility", string, false, "The visibility it sets.", visibility_names},
     {"extraction.keywords[].modifiers", list, false, "The modifiers it sets.", {}},
-    {"extraction.keywords[].modifiers[]", string, false, "A modifier.", modifier_names},
+    {"extraction.keywords[].modifiers[]", string, false, "A modifier. `partial`: this definition is one part of several (C# `partial`, Kotlin `expect` and `actual`), see `reopened`.", modifier_names},
     {"extraction.wrappers", list, false, "Parent node types whose head tokens belong to the definition they wrap, e.g. `export_statement`.", {}},
     {"extraction.wrappers[]", string, false, "A node type.", {}},
     {"extraction.name_visibility", string, false, "Visibility implied by the name's spelling.", name_visibility_names},
@@ -80,11 +80,21 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"receivers.constructions[]", string, false, "`type_call`: `Foo(...)`. `literal`: `Foo{...}`. `any_case_literal`: a `literal` of any type name (needs `literal`). `new_method`: `Foo.new`, `Foo::new(`, `Foo:new(`.", construction_names},
     {"receivers.constructors", list, false, "Methods of a type that run when an instance of it is made, by name: `__init__`, `initialize`, `constructor`. `@type`: one named as its type (Java, C#, C++). What makes an instance then counts as a use of them.", {}},
     {"receivers.constructors[]", string, false, "A method's name, or `@type`.", {}},
+    {"receivers.instance_separator", string, false, "What the language's people write between a type and a method of its instances, where `.` then means one of the type itself: Ruby's `Publish#call` and `Publish.call`. A name asked for is read so, and means the other where the type has no such method. Absent: every separator means the same.", instance_separator_names},
     {"receivers.declarations", string, false, "A typed declaration beyond `x: Foo`: `type_name` is `Foo x` (Java, C#, C), `name_type` is `x Foo` (Go).", declaration_order_names},
     {"receivers.implicit_self", boolean, false, "A bare `m()` inside a class may call that class's own `m` (Java, C#, Ruby); default false.", {}},
     {"receivers.directory_package", boolean, false, "Files in one directory share a namespace without importing each other (Go, JVM packages); default false.", {}},
     {"receivers.members_only", boolean, false, "A value's member (`x.f()`, `x->f()`) is never a free function (C, C++); default false.", {}},
     {"receivers.unseen_names", string, false, "What a bare name that its file neither declares nor imports can mean in another file. `workspace`: any top-level definition, one load namespace (Ruby). `linker`: a function or variable with external linkage (C). `module`: nothing, another module's names need an import (Python, Go). `es_module`: the same, but a file with no import or export is a script everyone sees (TypeScript). `package`: the file's own declared package (Java). `namespace`: a definition outside every namespace (PHP). `candidates`: no telling, never a certain edge; default.", unseen_names_names},
+
+    {"reopened", record, false, "Which definitions another file may open again: their places are one symbol, and a question by its name is about all of them. Absent: a definition is a symbol of its own, unless its keyword has the modifier `partial`.", {}},
+    {"reopened.kinds", list, false, "Kinds of which any definition may be opened again under its full name (Ruby's classes and modules, a C++ namespace). Where each part has to say that it is one, give its keyword the modifier `partial` instead.", {}},
+    {"reopened.kinds[]", string, false, "A kind that others are declared in.", reopened_kind_names},
+    {"reopened.apart_by", list, false, "What two definitions of `kinds` cannot both have and be one, so two that do are two of one name.", {}},
+    {"reopened.apart_by[]", string, false, "`method`: a method of the same name, where the second would replace the first. `base`: a base class, each another.", apart_by_names},
+    {"reopened.package_files", list, false, "Files that mark the root of a package. Definitions in two packages are two of one name. Only a file the index holds is seen.", {}},
+    {"reopened.package_files[]", string, false, "A file name, `Gemfile`, or how one ends, `*.gemspec`.", {}},
+    {"reopened.nested_packages", boolean, false, "A package root below another is a package of its own; default true. False: the outermost one counts, for a build that descends into its directories (`add_subdirectory`).", {}},
 
     {"entrypoints", record, false, "Where execution starts: roots for dead-code and reachability answers.", {}},
     {"entrypoints.files", list, false, "Globs over workspace-relative paths, e.g. `bin/*`.", {}},
@@ -202,6 +212,7 @@ constexpr std::array provisional_rows = std::to_array<ProvisionalKey>({
     {"queries.folds", "compiled and checked; no answer reads it (folding ranges come from the syntax tree)"},
     {"queries.outline", "compiled and checked; no answer reads it (the outline comes from the definitions)"},
     {"receivers", "how a receiver's type is read from its spelling still changes with each language it learns"},
+    {"reopened", "what tells two packages of a repository apart may need more than the names of files"},
     {"types", "the type rules still grow with every language that gets them"},
 });
 

@@ -35,6 +35,8 @@ return {
       { token = "override", modifiers = { "override" } },
       { token = "suspend", modifiers = { "async" } },
       { token = "const", modifiers = { "const" } },
+      { token = "expect", modifiers = { "partial" } },
+      { token = "actual", modifiers = { "partial" } },
     },
   },
 
@@ -43,6 +45,9 @@ return {
     constructors = { "constructor" },
     constructions = { "type_call" }, implicit_self = true, directory_package = true, unseen_names = "package",
   },
+
+  -- A multiplatform `expect class` and each `actual class`: source sets of one module.
+  reopened = { package_files = { "build.gradle.kts" } },
 
   entrypoints = { functions = { "main" } },
 

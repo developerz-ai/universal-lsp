@@ -68,6 +68,13 @@ return {
     unseen_names = "linker",
   },
 
+  -- A namespace is open. A CMakeLists.txt below another is a directory of the same build.
+  reopened = {
+    kinds = { "module" },
+    package_files = { "CMakeLists.txt", "meson.build", "conanfile.py", "vcpkg.json" },
+    nested_packages = false,
+  },
+
   entrypoints = { functions = { "main", "wmain", "WinMain" } },
 
   completion = {

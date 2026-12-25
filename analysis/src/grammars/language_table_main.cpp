@@ -91,6 +91,7 @@ public:
         list("interpreters", lang.shebangs);
         list("aliases", lang.aliases);
         list("constructors", p.rules.receivers.constructors);
+        rows_ += ",\n     .instance_separator = " + literal(p.rules.receivers.instance_separator);
         for (const auto kind :
              {plugin::QueryKind::tags, plugin::QueryKind::facts, plugin::QueryKind::locals,
               plugin::QueryKind::injections, plugin::QueryKind::highlights}) {

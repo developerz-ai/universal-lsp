@@ -7,6 +7,7 @@
 #ifndef ULSP_ENGINE_PLUGIN_COMPILE_RULES_HPP
 #define ULSP_ENGINE_PLUGIN_COMPILE_RULES_HPP
 
+#include "engine/plugin/definition_kinds.hpp"
 #include "engine/plugin/schema.hpp"
 
 #include <array>
@@ -37,8 +38,9 @@ inline constexpr std::array<std::string_view, 5> visibility_names{"public", "pro
                                                                   "internal", "package"};
 
 /// `extraction.keywords[].modifiers[]` values; bit i of a rule's mask is name i.
-inline constexpr std::array<std::string_view, 9> modifier_names{
-    "static", "async", "abstract", "const", "export", "override", "virtual", "final", "readonly"};
+inline constexpr std::array<std::string_view, 10> modifier_names{
+    "static",   "async",   "abstract", "const",    "export",
+    "override", "virtual", "final",    "readonly", "partial"};
 
 /// `extraction.name_visibility` values; the rules store the index.
 inline constexpr std::array<std::string_view, 2> name_visibility_names{"capitalized_is_public",
@@ -54,9 +56,19 @@ inline constexpr std::array<std::string_view, 4> construction_names{
 /// `receivers.declarations` values; the rules store the index.
 inline constexpr std::array<std::string_view, 2> declaration_order_names{"type_name", "name_type"};
 
+/// `receivers.instance_separator` values: what specs are read with (index/method_side.hpp).
+inline constexpr std::array<std::string_view, 1> instance_separator_names{"#"};
+
 /// `receivers.unseen_names` values; the rules store the index.
 inline constexpr std::array<std::string_view, 7> unseen_names_names{
     "candidates", "workspace", "linker", "module", "es_module", "package", "namespace"};
+
+/// `reopened.kinds[]` values: the kinds of a definition that others are declared in.
+inline constexpr std::array<std::string_view, 5> reopened_kind_names{"module", "class", "struct",
+                                                                     "interface", "enum"};
+
+/// `reopened.apart_by[]` values; bit i of the mask is name i.
+inline constexpr std::array<std::string_view, 2> apart_by_names{"method", "base"};
 
 struct ImportResolver {
     ResolverKind kind{};
@@ -98,11 +110,20 @@ struct ReceiverTable {
     std::uint8_t member_access = 0;           // bit i: member_access_names[i]
     std::uint8_t constructions = 0;           // bit i: construction_names[i]
     std::vector<std::string> constructors;    // names, or "@type"
+    std::string instance_separator;           // of instance_separator_names; empty: none
     std::optional<std::uint8_t> declarations; // index into declaration_order_names
     bool implicit_self = false;
     bool directory_package = false;
     bool members_only = false;
     std::optional<std::uint8_t> unseen_names; // index into unseen_names_names
+};
+
+/// Which definitions another file opens again.
+struct ReopenedTable {
+    std::vector<DefinitionKind> kinds; // of reopened_kind_names
+    std::uint8_t apart_by = 0;         // bit i: apart_by_names[i]
+    std::vector<std::string> package_files;
+    bool nested_packages = true;
 };
 
 struct ExtractionTable {
@@ -231,6 +252,7 @@ struct Rules {
     ExtractionTable extraction;
     ImportRules imports;
     ReceiverTable receivers;
+    ReopenedTable reopened;
     EntrypointRules entrypoints;
     CompletionRules completion;
     /// Absent: the language has no Tier 3.

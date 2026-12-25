@@ -54,7 +54,7 @@ plugin written for 1.x and says so; it never runs one on a guess.
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | identity, `languages`, `grammar`, `queries` (`tags`, `facts`, `locals`, `highlights`, `injections`), `extraction`, `imports`, `entrypoints`, `completion` | stable                         |
 | the capture vocabulary of those queries ([authoring.md](../plugins/authoring.md#tier-1-queries))                                                          | stable, route captures aside   |
-| `types`, `receivers`, `queries.folds`, `queries.outline`, `@definition.route` and `@route.*`                                                              | provisional: any minor release |
+| `types`, `receivers`, `reopened`, `queries.folds`, `queries.outline`, `@definition.route` and `@route.*`                                                  | provisional: any minor release |
 
 [schema.md](../plugins/schema.md) marks each key. `ulsp plugin check <dir>` lists what a plugin
 uses that is provisional: run it after each minor release.

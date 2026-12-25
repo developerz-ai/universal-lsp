@@ -46,7 +46,16 @@ return {
 
   receivers = {
     constructors = { "initialize" },
+    instance_separator = "#", -- `Publish#call`; `Publish.call` is `def self.call`
     constructions = { "new_method" }, implicit_self = true, unseen_names = "workspace",
+  },
+
+  -- A constant names one class or module, whatever files open it. Two classes that each define
+  -- `run`, or each have a base of their own, are two scripts' that never meet.
+  reopened = {
+    kinds = { "class", "module" },
+    apart_by = { "method", "base" },
+    package_files = { "Gemfile", "gems.rb", "*.gemspec" },
   },
 
   entrypoints = {

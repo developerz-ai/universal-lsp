@@ -15,6 +15,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,9 +41,10 @@ std::string provenance(const indexer::QueryEdge& edge);
 
 /// The symbols beside the first of `rows` that `spec` names as well, a line each
 /// under a line that says so; empty when it names one symbol. An answer about one
-/// of several says which others it is not about.
+/// of several says which others it is not about: none of `places`, which it is.
 std::string other_matches(const indexer::IndexSnapshot& snap, std::string_view spec,
-                          const std::vector<indexer::Row>& rows);
+                          const std::vector<indexer::Row>& rows,
+                          std::span<const indexer::Row> places = {});
 
 /// A node as JSON: {path, kind, name, line, end_line, handle}.
 rpc::MutVal node_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std::uint32_t node);
@@ -64,9 +66,10 @@ Rendered symbols(const indexer::IndexSnapshot& snap, const std::filesystem::path
                  std::string_view spec, std::vector<indexer::Row> rows, std::size_t limit,
                  JsonOut out, const indexer::History* history = nullptr);
 
-/// At most `limit` edges each way; the totals count every one.
+/// At most `limit` edges each way; the totals count every one. `places`: all of the
+/// subject's, where several files open it.
 Rendered relations(const indexer::IndexSnapshot& snap, const indexer::Relations& rel,
-                   std::size_t limit, JsonOut out);
+                   std::size_t limit, JsonOut out, std::span<const indexer::Row> places = {});
 
 /// The first `limit` dependents; the total, the files and the tests are of them all.
 Rendered impact(const indexer::IndexSnapshot& snap, const indexer::Impact& impact,

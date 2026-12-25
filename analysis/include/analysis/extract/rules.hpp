@@ -193,8 +193,10 @@ inline constexpr std::uint16_t override_ = 1U << 5U;
 inline constexpr std::uint16_t virtual_ = 1U << 6U;
 inline constexpr std::uint16_t final_ = 1U << 7U;
 inline constexpr std::uint16_t readonly_ = 1U << 8U;
+/// One part of several, each of which says so: C# `partial`, Kotlin `expect` and `actual`.
+inline constexpr std::uint16_t partial = 1U << 9U;
 /// The ones a plugin keyword can name: the bits below this many.
-inline constexpr std::uint16_t count = 9;
+inline constexpr std::uint16_t count = 10;
 /// Built only under a condition the build decides (Rust `#[cfg(...)]`): extraction
 /// sets it from the item's attributes, no keyword does.
 inline constexpr std::uint16_t conditional = 1U << count;
@@ -271,6 +273,9 @@ struct ReceiverRules {
     /// The methods of a type that run when an instance is made; "@type": the one
     /// named as its type. No extraction reads them: questions do.
     std::vector<std::string> constructors;
+    /// `#` of `Publish#call`, where `Publish.call` is another method; empty: no such notation.
+    /// No extraction reads it: questions do.
+    std::string instance_separator;
     DeclarationOrder declarations = DeclarationOrder::none;
     /// A bare `m()` inside a class may call the class's own `m`.
     bool implicit_self = false;
@@ -282,6 +287,19 @@ struct ReceiverRules {
     /// The `types` table's key: a name has a type only when every value given
     /// to it has that type (types::TypeRules::agreeing_writes).
     bool agreeing_writes = false;
+};
+
+/// Which definitions another file opens again (plugin.lua `reopened`). No extraction reads
+/// them: questions do (engine/src/index/reopened.hpp).
+struct ReopenedRules {
+    std::vector<DefKind> kinds;
+    /// Two that define a method of one name, or name two bases, are not one.
+    bool apart_by_method = false;
+    bool apart_by_base = false;
+    /// Names of the files that mark a package, or how they end (`*.gemspec`).
+    std::vector<std::string> package_files;
+    /// A package below another is one of its own, not a part of the outer one.
+    bool nested_packages = true;
 };
 
 struct ExtractionRules {
@@ -313,6 +331,7 @@ struct ExtractionRules {
     std::vector<std::string> wrappers;
     NameVisibility name_visibility = NameVisibility::none;
     ReceiverRules receivers;
+    ReopenedRules reopened;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;
 };
 

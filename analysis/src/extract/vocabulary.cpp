@@ -31,6 +31,7 @@ constexpr std::array kModifiers{
     std::pair{modifier::virtual_, std::string_view{"virtual"}},
     std::pair{modifier::final_, std::string_view{"final"}},
     std::pair{modifier::readonly_, std::string_view{"readonly"}},
+    std::pair{modifier::partial, std::string_view{"partial"}},
     std::pair{modifier::conditional, std::string_view{"cfg"}},
     std::pair{modifier::relocated, std::string_view{"path"}},
     std::pair{modifier::receiver, std::string_view{"receiver"}},

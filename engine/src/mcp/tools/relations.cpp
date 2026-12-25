@@ -5,6 +5,7 @@
 // reached it. With nothing certain to list, what is one uncertain edge away is the
 // answer: a count of it beside a zero reads as a zero.
 #include "engine/index/callers.hpp"
+#include "engine/index/name_uses.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/choices.hpp"
 #include "mcp/tools/common.hpp"
@@ -13,6 +14,7 @@
 #include <deque>
 #include <map>
 #include <set>
+#include <span>
 #include <tuple>
 
 namespace ulsp::mcp {
@@ -62,11 +64,11 @@ bool claims_unused(std::string_view direction) {
 }
 
 /// `; 4 other uses (3 reads, 1 references); +1 uncertain other use`: what `callers` leaves out.
-std::string other_uses(const indexer::IndexSnapshot& snap, std::uint32_t node) {
+std::string other_uses(const indexer::IndexSnapshot& snap, indexer::SymbolNodes symbol) {
     std::map<EdgeKind, std::size_t> kinds;
     std::size_t total = 0;
     std::size_t guessed = 0;
-    for (const auto& e : indexer::uses_of(snap, node)) {
+    for (const auto& e : indexer::uses_of(snap, symbol)) {
         if (!indexer::is_dependency(e.kind) || analysis::graph::is_call(e.kind)) {
             continue;
         }
@@ -96,8 +98,8 @@ struct Walk {
     std::size_t uncertain = 0;
 };
 
-Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_view direction,
-          std::uint32_t depth, bool certain_only) {
+Walk walk(const indexer::IndexSnapshot& snap, indexer::SymbolNodes start,
+          std::string_view direction, std::uint32_t depth, bool certain_only) {
     const auto& g = snap.graph();
     std::vector<Reached> out;
     std::set<std::uint32_t> guessed;
@@ -108,10 +110,13 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
             seen[twin] = true;
         }
     };
-    mark(start);
-    std::deque<std::pair<std::uint32_t, std::uint32_t>> queue{{start, 0}};
+    std::deque<std::pair<std::uint32_t, std::uint32_t>> queue;
+    for (const auto node : start) {
+        mark(node);
+        queue.emplace_back(node, 0);
+    }
     if (direction == "tests") { // one of what overrides a method is of what that promises
-        for (const auto& e : indexer::overriders_of(snap, start)) {
+        for (const auto& e : indexer::overriders_of(snap, start.front())) {
             if (certain_only && !indexer::certain(e)) {
                 guessed.insert(e.node);
                 continue;
@@ -166,21 +171,21 @@ std::string relation(std::string_view direction, const Reached& r) {
                : std::string(analysis::graph::to_string(r.edge.kind));
 }
 
-/// The line `unexplained: …` of `start`, and `summary` with its counts. Empty where the code
-/// has nothing the edges do not say, but beside a `zero`, which is a claim to be checked. Before
-/// it, why the guesses listed under a zero are some.
-std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::string_view direction,
-                             bool zero, std::string& summary) {
+/// The line `unexplained: …` of the symbol `start`, and `summary` with its counts. Empty where
+/// the code has nothing the edges do not say, but beside a `zero`, which is a claim to be
+/// checked. Before it, why the guesses listed under a zero are some.
+std::string unexplained_line(const ToolEnv& env, indexer::SymbolNodes start,
+                             std::string_view direction, bool zero, std::string& summary) {
     const auto& snap = *env.snap;
     const auto scan = detail::name_scan(env, scan_limit);
     indexer::NameUses uses;
     if (zero) {
-        uses = indexer::unexplained_uses(snap, start, scan);
+        uses = indexer::unexplained_uses(snap, start.front(), scan);
         if (direction != "tests") { // which lists no guess outside them
             indexer::drop_guessed(snap, start, uses);
         }
-    } else if (auto open = indexer::open_uses(snap, std::span(&start, 1), direction == "callers",
-                                              scan, scan.most_parsed);
+    } else if (auto open = indexer::open_uses_of_one(snap, start, direction == "callers", scan,
+                                                     scan.most_parsed);
                !open.empty()) {
         uses = std::move(open.front().uses);
     }
@@ -252,10 +257,15 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     if (rows.empty()) {
         return f;
     }
-    const auto row = rows.front();
-    std::uint32_t start = snap.row_node(row);
+    // Every place of a container; of overloads the first, and the others are named below.
+    const auto places = indexer::places_of(snap, rows);
+    auto start = indexer::nodes_of(snap, places.empty() ? std::span(rows).first(1) : places);
     if (p.direction == "imports" || p.direction == "importers") {
-        start = snap.file_node(snap.row_file(row));
+        for (auto& node : start) {
+            node = snap.file_node(snap.graph().ref(node).file);
+        }
+        std::ranges::sort(start);
+        start.erase(std::unique(start.begin(), start.end()), start.end());
     }
     // Certain first: a node a certain route reaches keeps that route's depth
     // and edge; with allow_heuristic the wider walk adds the rest, uncertain.
@@ -318,7 +328,10 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     reached = std::move(ordered);
     const auto lines = lines_of(snap, reached, p.direction);
     auto pg = detail::page(lines.size(), p.offset, p.limit);
-    f.body += "subject: " + detail::node_line(snap, start) + "\n";
+    f.body += "subject: " +
+              (places.empty() ? detail::node_line(snap, start.front())
+                              : render::opened_in(snap, places)) +
+              "\n";
     // A zero is what the index proved, never that nothing uses the symbol, and one proven user
     // says nothing of the others. After the list, on its first page, which leaves room for it.
     const bool zero = reached.empty() || guessing;
@@ -377,7 +390,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
                     (heuristic == 0 ? "" : "; " + not_followed) + ")";
         f.summary += also;
     }
-    f.body += render::other_matches(snap, p.spec, rows);
+    f.body += render::other_matches(snap, p.spec, rows, places);
     if (!others.empty()) { // a class has no callers: what does use it is one step away
         f.next.push_back(env.call.without("cursor").with("direction", render::quote("references")));
     }
@@ -387,7 +400,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     if (const auto& cursor = pg.next_cursor) {
         f.next.push_back(env.call.with("cursor", render::quote(*cursor)));
     }
-    f.next.push_back(detail::impact_of({indexer::symbol_handle(snap, row)}));
+    f.next.push_back(detail::impact_of_one(snap, p.spec, rows));
     return f;
 }
 

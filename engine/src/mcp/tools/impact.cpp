@@ -6,6 +6,7 @@
 // dependents are paged; what they come to is on the first page.
 #include "engine/index/test_evidence.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/render/choices.hpp"
 #include "engine/render/tests.hpp"
 #include "mcp/tools/common.hpp"
 
@@ -152,6 +153,9 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         const auto symbols = detail::named(snap, h);
         if (symbols.empty()) {
             unknown.push_back(h);
+        }
+        for (const auto& rows : symbols) {
+            several += render::other_side(snap, h, rows);
         }
         std::set<std::uint32_t> declared; // a C++ declaration and its definition are one
         for (const auto& rows : symbols) {

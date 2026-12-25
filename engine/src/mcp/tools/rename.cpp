@@ -386,6 +386,9 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     render::Frame f;
     // A type and the constructors called what it is are one symbol.
     auto named = detail::lookup(snap, p.spec);
+    if (detail::asks_for_other_side(env, p.spec, named, f)) {
+        return f;
+    }
     std::ranges::transform(named, named.begin(),
                            [&](indexer::Row r) { return indexer::name_owner(snap, r); });
     const bool one = !named.empty() && are_one(env, named);

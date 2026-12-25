@@ -147,6 +147,9 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
                 "add \"literal\": any_case_literal only widens which names a literal accepts");
     }
     out.constructors = strings_at(*table, "constructors");
+    if (const std::string* separator = string_at(*table, "instance_separator")) {
+        out.instance_separator = *separator;
+    }
     if (const std::string* d = string_at(*table, "declarations")) {
         out.declarations = index_of(declaration_order_names, *d);
     }
@@ -161,6 +164,32 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
     }
     if (const std::string* u = string_at(*table, "unseen_names")) {
         out.unseen_names = index_of(unseen_names_names, *u);
+    }
+    return out;
+}
+
+ReopenedTable reopened(const Table& root, std::string_view source) {
+    ReopenedTable out;
+    const Table* table = table_at(root, "reopened");
+    if (table == nullptr) {
+        return out;
+    }
+    for (const std::string& kind : strings_at(*table, "kinds")) {
+        out.kinds.push_back(enum_of<DefinitionKind>(definition_kind_names, kind));
+    }
+    out.apart_by = mask_of(apart_by_names, strings_at(*table, "apart_by"));
+    out.package_files = strings_at(*table, "package_files");
+    for (std::size_t i = 0; i < out.package_files.size(); ++i) {
+        const std::string& name = out.package_files[i];
+        if (name.empty() || name == "*" || name.find('/') != std::string::npos ||
+            name.find('*', 1) != std::string::npos) {
+            fail_at(source, item_key("reopened.package_files", i),
+                    "is \"" + name + "\", not the name of a file",
+                    R"(write a name, "Gemfile", or how one ends, "*.gemspec")");
+        }
+    }
+    if (const Tree* b = table->find("nested_packages")) {
+        out.nested_packages = std::get<bool>(b->value);
     }
     return out;
 }
@@ -345,6 +374,7 @@ Rules compile_rules(const Table& root, std::string_view source) {
     rules.extraction = extraction(root, source);
     rules.imports = imports(root, source);
     rules.receivers = receivers(root, source);
+    rules.reopened = reopened(root, source);
     if (const Table* t = table_at(root, "entrypoints")) {
         rules.entrypoints = {.files = strings_at(*t, "files"),
                              .functions = strings_at(*t, "functions")};

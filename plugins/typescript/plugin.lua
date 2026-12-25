@@ -35,6 +35,9 @@ return {
 
   receivers = { constructors = { "constructor" }, unseen_names = "es_module" },
 
+  -- What TypeScript merges, where files share a scope: scripts, and `declare global`.
+  reopened = { kinds = { "interface", "module", "enum" }, package_files = { "package.json" } },
+
   extraction = {
     keywords = {
       { token = "async", modifiers = { "async" } },

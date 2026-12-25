@@ -113,6 +113,7 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     member_access = { "arrow", "colon" },
     constructions = { "type_call", "literal", "any_case_literal", "new_method" },
     constructors = { "initialize" },
+    instance_separator = "#",
     declarations = "type_name",
     implicit_self = true,
     directory_package = true,
@@ -123,6 +124,7 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_TRUE(r.arrow && r.colon);
     EXPECT_TRUE(r.type_call && r.literal && r.any_case_literal && r.new_method);
     EXPECT_EQ(r.constructors, std::vector<std::string>{"initialize"});
+    EXPECT_EQ(r.instance_separator, "#");
     EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
     EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only);
 
@@ -137,6 +139,34 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_TRUE(g.new_method);
     EXPECT_EQ(g.declarations, extract::DeclarationOrder::name_type);
     EXPECT_FALSE(g.implicit_self || g.directory_package);
+}
+
+TEST(RulesFromPlugin, MapsTheReopenedTable) {
+    const Plugin p = plugin_from({{"plugin.lua", R"lua(return {
+  name = "x", version = "0.1.0", engine = ">=1.0",
+  languages = { { id = "x", extensions = { ".x" } } },
+  grammar = { official = "json" },
+  extraction = { keywords = { { token = "part", modifiers = { "partial" } } } },
+  reopened = {
+    kinds = { "module", "enum" },
+    apart_by = { "base" },
+    package_files = { "Pack", "*.pack" },
+    nested_packages = false,
+  },
+})lua"}});
+    const auto rules = extract::rules_from_plugin(p);
+    ASSERT_EQ(rules.keywords.size(), 1U);
+    EXPECT_EQ(rules.keywords.front().modifiers, extract::modifier::partial);
+    EXPECT_EQ(rules.reopened.kinds,
+              (std::vector{extract::DefKind::module, extract::DefKind::enum_}));
+    EXPECT_FALSE(rules.reopened.apart_by_method);
+    EXPECT_TRUE(rules.reopened.apart_by_base);
+    EXPECT_EQ(rules.reopened.package_files, (std::vector<std::string>{"Pack", "*.pack"}));
+    EXPECT_FALSE(rules.reopened.nested_packages);
+
+    const extract::ExtractionRules none;
+    EXPECT_TRUE(none.reopened.kinds.empty());
+    EXPECT_TRUE(none.reopened.nested_packages);
 }
 
 void change(bool& field) {
@@ -174,11 +204,11 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         // The bindings name every field: a new one stops this compiling. The queries are
         // hashed as texts, beside the rules.
         auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, keywords,
-               wrappers, names, receivers, limit] = rules;
+               wrappers, names, receivers, reopened, limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
-        auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, order, self,
-               package, members, unseen, agreeing] = receivers;
-        static_cast<void>(constructors); // no extraction reads them
+        auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
+               order, self, package, members, unseen, agreeing] = receivers;
+        static_cast<void>(std::tie(constructors, separator, reopened)); // no extraction reads them
         const auto all = std::tie(qualifier, module_qualifier, setter, keywords, wrappers, names,
                                   limit, arrow, colon, type_call, literal, any_case, new_method,
                                   order, self, package, members, unseen, agreeing);

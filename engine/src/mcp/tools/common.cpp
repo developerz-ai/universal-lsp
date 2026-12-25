@@ -109,15 +109,16 @@ indexer::Meant meant(const indexer::IndexSnapshot& snap, std::string_view spec) 
 namespace {
 
 /// The answer to a spec that names all of `choices` where the question is about one: each
-/// with its handle and its uses, and the same call for the first of them.
+/// with its handle and its uses, and the same call for the first of them. `what`: what it is
+/// about one of.
 render::Frame which_of(const ToolEnv& env, std::string_view spec, const render::Symbols& choices,
-                       std::string_view argument) {
+                       std::string_view argument, std::string_view what = "symbols") {
     constexpr std::size_t listed = 12;
     constexpr std::size_t offered = 3;
     render::Frame f;
     f.status = "refused";
-    f.summary = "\"" + std::string(spec) + "\" names " + std::to_string(choices.size()) +
-                " symbols, and this is about one: ask again with its handle";
+    f.summary = "\"" + std::string(spec) + "\" names " + std::to_string(choices.size()) + " " +
+                std::string(what) + ", and this is about one: ask again with its handle";
     f.body = "Candidates:\n" + render::candidates(*env.snap, choices, listed);
     for (std::size_t i = 0; i < std::min(choices.size(), offered); ++i) {
         f.next.push_back(env.call.without("apply").with(
@@ -160,33 +161,70 @@ std::vector<indexer::Row> rows_of_one(const ToolEnv& env, std::string_view spec,
                                : which_of(env, spec, others, argument);
         return {};
     }
+    frame.body += render::other_side(*env.snap, bare(spec), rows);
     frame.body += render::passed_over(*env.snap, spec, others);
+    if (const auto places = indexer::places_of(*env.snap, rows); !places.empty()) {
+        frame.body += render::place_lines(*env.snap, places) + "\n";
+    }
     return std::move(rows);
+}
+
+bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
+                         const std::vector<indexer::Row>& rows, render::Frame& frame) {
+    const auto note = render::other_side(*env.snap, bare(spec), rows);
+    if (note.empty()) {
+        return false;
+    }
+    render::Symbols each;
+    for (const auto row : rows) {
+        each.push_back({row});
+    }
+    frame = which_of(env, spec, each, "handle");
+    frame.summary = note.substr(0, note.size() - 1) + ": ask again with its handle";
+    return true;
 }
 
 std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
                                          render::Frame& frame) {
-    auto symbols = named(*env.snap, spec);
+    const auto symbols = named(*env.snap, spec);
     if (symbols.empty()) {
         frame = not_found(*env.snap, spec, env.call);
         return std::nullopt;
     }
-    if (symbols.size() == 1) {
-        render::Symbols each;
-        for (const auto row : symbols.front()) {
+    render::Symbols each; // one definition is written, whatever else is the same symbol
+    for (const auto& symbol : symbols) {
+        for (const auto row : symbol) {
             each.push_back({row});
         }
-        symbols = std::move(each);
     }
-    if (symbols.size() > 1) {
-        frame = which_of(env, spec, symbols, "handle");
+    if (asks_for_other_side(env, spec, symbols.front(), frame)) {
         return std::nullopt;
     }
-    return symbols.front().front();
+    if (each.size() > 1) {
+        frame = which_of(env, spec, each, "handle",
+                         each.size() == symbols.size() ? "symbols" : "definitions");
+        return std::nullopt;
+    }
+    return each.front().front();
 }
 
 render::Call impact_of(const std::vector<std::string>& handles) {
     return {"impact", {{"handles", render::quote(handles)}}};
+}
+
+render::Call impact_of_one(const indexer::IndexSnapshot& snap, std::string_view spec,
+                           const std::vector<indexer::Row>& rows) {
+    constexpr std::size_t listed = 20;
+    const auto places = indexer::places_of(snap, rows);
+    if (places.size() > listed) {
+        return impact_of({std::string(bare(spec))});
+    }
+    std::vector<std::string> handles;
+    for (const auto row : places) {
+        handles.push_back(indexer::symbol_handle(snap, row));
+    }
+    return impact_of(handles.empty() ? std::vector{indexer::symbol_handle(snap, rows.front())}
+                                     : handles);
 }
 
 std::string language_id(const indexer::IndexSnapshot& snap, std::string_view tool,

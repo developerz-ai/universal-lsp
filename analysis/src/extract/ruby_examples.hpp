@@ -4,6 +4,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "nested_spans.hpp"
 
 #include <cstdint>
 #include <string>
@@ -24,13 +25,27 @@ struct Described {
     std::string type;
 };
 
-/// The class described where byte `at` is, "" for none; `groups`: in document order.
-std::string_view described_at(const std::vector<Described>& groups, std::uint32_t at);
+/// Which class is described at one place after another, in document order: one pass over the
+/// groups, however many there are and however deep they nest.
+class DescribedClasses {
+public:
+    /// `groups`: in document order, an outer one first; they outlive this.
+    explicit DescribedClasses(const std::vector<Described>& groups);
+
+    /// The class described where byte `at` is, "" for none. `at` never decreases.
+    std::string_view at(std::uint32_t at);
+
+    /// Groups looked at so far: the work, for the test that bounds it.
+    std::uint64_t checks() const noexcept { return spans_.checks(); }
+
+private:
+    const std::vector<Described>& groups_;
+    NestedSpans spans_;
+};
 
 /// The class of which `let(:till) { Till.new(1) }`, a call with a block, gives an instance; ""
-/// where its block says no such thing.
-std::string_view made_by_block(TSNode call, std::string_view source,
-                               const std::vector<Described>& groups);
+/// where its block says no such thing. Asked in document order.
+std::string_view made_by_block(TSNode call, std::string_view source, DescribedClasses& described);
 
 /// Makes each `described_class` of the references a use of the class it stands for, as if its
 /// name were written there.

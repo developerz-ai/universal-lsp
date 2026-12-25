@@ -252,6 +252,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     CppAccess access(source_);
     ItemBlocks item_blocks;
     const auto groups = f.language == "ruby" ? described() : std::vector<Described>{};
+    DescribedClasses classes(groups);
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
     const DocContext context = doc_context(rows);
@@ -405,7 +406,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
             const auto told = f.language == "ruby"
-                                  ? std::string(made_by_block(d.node, source_, groups))
+                                  ? std::string(made_by_block(d.node, source_, classes))
                                   : std::string(rust_aliased(d.node, source_));
             defs.type.push_back(told.empty() ? StrRef{} : intern(told)); // else Tier 3's
             if (f.language == "rust" && rust_conditional(d.node, source_)) {

@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <set>
 
 namespace {
@@ -158,6 +160,34 @@ TEST_F(EngineMcpUnfinished, NoDefinitionIsDeletedOnTheWordOfAnUnfinishedIndex) {
     EXPECT_EQ(ulsp::test::slurp(repo() / "pkg/lone.py"), before);
     finish();
     EXPECT_EQ(line(call("edit_symbol", remove).text, "status"), "status: applied");
+}
+
+// A file saved a moment ago is indexed and is read once more two seconds later: until then no
+// stat proves what it holds (Workspace::look_again). That is nothing pending. A scan opens the
+// file, so a zero is no guess, and a write since then is an event the next call takes in. Were
+// it pending, each first answer after a save would be `partial` for two seconds.
+class EngineMcpSavedAMomentAgo : public McpFixture {
+protected:
+    std::ptrdiff_t waiting() {
+        const auto status = session_->workspace("").latest()->status();
+        return status.signatures ? std::ranges::count(*status.signatures, 0U) : -1;
+    }
+};
+
+TEST_F(EngineMcpSavedAMomentAgo, AFileThatWaitsForItsSecondLookIsNotPending) {
+    start(); // its clock stands still: what is written from here on has just been saved
+    write_file("pkg/fresh.py", "def fresh():\n    return 1\n");
+    const auto found = call("relations", R"({"handle":"pkg/fresh.py:fresh"})");
+    EXPECT_NE(found.text.find("status: ok\n"), std::string::npos) << found.text;
+    EXPECT_NE(found.text.find("unexplained: none found"), std::string::npos) << found.text;
+    ASSERT_GT(waiting(), 0) << "or this shows nothing";
+    const auto absent = call("search", R"({"query":"zzqqxx"})");
+    EXPECT_NE(absent.text.find("status: not_found\n"), std::string::npos) << absent.text;
+
+    write_file("pkg/user.py", "def user(plugin):\n    return plugin.fresh()\n");
+    const auto used = call("relations", R"({"handle":"pkg/fresh.py:fresh"})");
+    EXPECT_NE(used.text.find("status: ok\n"), std::string::npos) << used.text;
+    EXPECT_NE(used.text.find("pkg/user.py"), std::string::npos) << used.text;
 }
 
 // The settings on disk are not the ones an answer went by: it says so, not `status` alone

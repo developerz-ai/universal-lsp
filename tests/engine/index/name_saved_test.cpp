@@ -79,6 +79,7 @@ protected:
 TEST_F(NameSaved, OnceLookedAtAgainTheyStayClosed) {
     save_and_index();
     EXPECT_EQ(opened(), files + 1U) << "saved a moment ago: a stat proves nothing";
+    EXPECT_TRUE(snap_->status().whole()) << "but nothing is pending";
     look_again();
     EXPECT_EQ(opened(), files + 1U) << "that moment is not over";
     const auto epoch = snap_->status().epoch;

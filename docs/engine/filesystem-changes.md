@@ -115,6 +115,9 @@ stat is the one it was read with: size, mtime, inode and change time (`workspace
   requests, and by an `init` or `sync` that took longer than that, before it saves the index. If
   it holds the same bytes that is no change to anyone, and from then on its stat proves it. If
   not, and no event told of it, it is taken in as if one had: `settle` and `changes_since` report it.
+- **A file that waits for its second look is not pending**: an answer is `ok`, and not `partial`
+  for two seconds after each save ([mcp.md](mcp.md#the-index-behind-the-tools)). It was read, a scan
+  opens it, so a zero is no guess, and a write since then is an event the next answer takes in.
 - **A process that ends before the second look** has saved a table that says so: the next one
   reads those files, as it reads each whose stat is another. When that was more than 256 files and
   a quarter of the workspace (`chmod -R`, a branch and back), it saves the index though nothing
@@ -131,6 +134,15 @@ Not covered, for no stat shows it:
   steps, a few milliseconds, the second is not seen if the file was read in between.
 - **A program that writes through a mapping** it has had open: the kernel stamps the first store
   into a page, and the next only after the page was written back, up to 30 s later.
+
+Not measured: **what the change time costs a scan for a name on Windows.** A walk gets it from the
+listing of the directory, but one file's stat has no call that tells it: `stat_path`
+(`dir_reader_win.cpp`) opens each file a scan leaves closed, for its attributes and not its text,
+where one call without a handle did before. Linux takes 2.1 µs a file. To know it, on a Windows
+machine with the release binaries of 1.2.0 and of this: index django (6,824 files), ask the daemon
+for `relations` of a name with few uses, twenty times, and compare the least times; then once more
+with the real-time scan of Windows Defender off, which looks at every open. `perf.yml` runs on
+Ubuntu alone. If it is much, a scan can list the directories and open none.
 
 Tests: `racy_clean_test.cpp` (also every order of writes, looks and clock changes that 320,000
 random steps come upon, on file systems with steps from 1 ns to 2 s), `look_again_test.cpp`,

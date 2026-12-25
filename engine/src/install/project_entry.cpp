@@ -34,8 +34,8 @@ core::ConfigError wrong(const fs::path& file, const std::string& problem, std::s
     return {"ulsp install --project", file.string() + ": " + problem, std::move(fix)};
 }
 
-/// `ulsp` of `/home/me/.local/bin/ulsp` and of `C:\bin\ulsp.exe`, on any system: the file came
-/// from somebody else's.
+/// `ulsp` of `/opt/bin/ulsp` and of `C:\bin\ulsp.exe`, on any system: the file came from
+/// somebody else's.
 std::string_view program(std::string_view command) {
     if (const auto slash = command.find_last_of("/\\"); slash != std::string_view::npos) {
         command.remove_prefix(slash + 1);
@@ -145,23 +145,25 @@ core::Result<Found> read_entry(const FileEdit& edit) {
 /// the one before is kept. Only the file that was read is replaced.
 core::Result<std::monostate> publish(const fs::path& file, const std::optional<ConfigFile>& before,
                                      std::optional<std::string_view> bytes,
-                                     const fs::path& recoveries, std::string& report) try {
-    ConfigPublication publication(file, bytes, recoveries, config_operation_id());
-    if (before) {
-        if (auto ok = publication.capture(before->bytes, before->identity); !ok) {
+                                     const fs::path& recoveries, std::string& report) {
+    try {
+        ConfigPublication publication(file, bytes, recoveries, config_operation_id());
+        if (before) {
+            if (auto ok = publication.capture(before->bytes, before->identity); !ok) {
+                return ok;
+            }
+        }
+        if (auto ok = publication.finish(); !ok) {
             return ok;
         }
+        if (before) {
+            report += "kept the previous " + file.string() + " at " +
+                      publication.backup().string() + "\n";
+        }
+        return std::monostate{};
+    } catch (const core::IoError& refused) { // its directory cannot be staged in
+        return core::fail(refused);
     }
-    if (auto ok = publication.finish(); !ok) {
-        return ok;
-    }
-    if (before) {
-        report +=
-            "kept the previous " + file.string() + " at " + publication.backup().string() + "\n";
-    }
-    return std::monostate{};
-} catch (const core::IoError& refused) { // its directory cannot be staged in
-    return core::fail(refused);
 }
 
 } // namespace

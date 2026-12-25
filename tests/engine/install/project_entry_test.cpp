@@ -115,7 +115,7 @@ TEST_F(ProjectEntryTest, AnOlderEntryIsReplacedWhereItStands) {
     for (
         const auto& [entry, was] : std::vector<std::pair<std::string, State>>{
             {R"({ "command": "ulsp", "args": ["serve", "--mcp"] })", State::needs_ulsp},
-            {R"({ "type": "stdio", "command": "/home/a b/.local/bin/ulsp", "args": ["serve", "--mcp"] })",
+            {R"({ "type": "stdio", "command": "/opt/a b/bin/ulsp", "args": ["serve", "--mcp"] })",
              State::needs_ulsp},
             {R"({ "command": "C:\\Programs\\ulsp\\bin\\ulsp.exe", "args": ["serve", "--mcp"] })",
              State::needs_ulsp},

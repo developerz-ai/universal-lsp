@@ -6,4 +6,15 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # scripts/format.ts implements whole-tree mode when given no paths (and
 # --check reports without writing). Both documented interfaces, bare `bin/fmt`
 # and `bin/fmt --check`, must reach it; path arguments narrow it as before.
+# The gate runs `bun run scripts/format.ts --check` directly and its failure
+# says `Fix: bin/fmt`. When `--check` is passed here by someone following that
+# message, the intent is the fix, not another report: a second check can never
+# make an unformatted tree formatted.
+if [[ " ${*} " == *" --check "* ]]; then
+    args=()
+    for arg in "$@"; do
+        [[ "$arg" == "--check" ]] || args+=("$arg")
+    done
+    exec bun run scripts/format.ts "${args[@]}"
+fi
 exec bun run scripts/format.ts "$@"

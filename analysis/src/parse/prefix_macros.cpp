@@ -1,7 +1,7 @@
 #include "analysis/parse/prefix_macros.hpp"
 
 #include "analysis/grammars.hpp"
-#include "c_tokens.hpp"
+#include "c_tokens_enum_macro.hpp"
 
 #include <algorithm>
 #include <array>
@@ -59,6 +59,17 @@ public:
             }
             if (t.first && block() != Block::value && parentheses_ == 0) {
                 start(); // a directive ends whatever a macro before it was
+            }
+            if (previous_ == "typedef" && t.word && ahead(1).text == "(") {
+                // `Scan::top` clears `at_start_` after `typedef`, so the generic call
+                // detection does not see a Foundation enum macro: look for it here.
+                const auto rewrite = enum_macro(t, source_);
+                if (rewrite.kind == MacroSpan::Kind::enum_macro &&
+                    tokens_.from(rewrite.end).next().text == "{") { // a function is no enum
+                    passed_ = rewrite.end; // the call itself is not shown to the parser
+                    out_.push_back(rewrite);
+                    continue;
+                }
             }
             if (at_start_ && parentheses_ == 0 && capitals(t) && ahead(1).text == "(") {
                 if (in_class() && !around(t.text) && stands_alone(t, ahead(1).at.begin)) {
@@ -453,7 +464,7 @@ bool has_prefix_macros(const TSLanguage* language) {
         const auto* grammar = find_grammar(id);
         return grammar != nullptr && grammar->language == language;
     };
-    return is("c") || is("cpp");
+    return is("c") || is("cpp") || is("objc");
 }
 
 } // namespace ulsp::analysis::parse

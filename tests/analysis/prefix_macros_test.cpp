@@ -4,6 +4,7 @@
 #include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/prefix_macros.hpp"
+#include "support.hpp"
 
 #include <gtest/gtest.h>
 
@@ -15,6 +16,9 @@
 namespace {
 
 using namespace ulsp::analysis;
+using extract::kNone;
+using test::extract;
+using test::find_def;
 using Words = std::vector<std::string>;
 
 Words macros(std::string_view source) {
@@ -229,10 +233,59 @@ TEST(PrefixMacros, AnEditElsewhereParsesAsAFreshText) {
     EXPECT_EQ(tree.divergences(), 0U);
 }
 
-TEST(PrefixMacros, OnlyCAndCppHaveThem) {
+TEST(PrefixMacros, OnlyCAndCppAndObjCHaveThem) {
     EXPECT_TRUE(parse::has_prefix_macros(cpp()));
     EXPECT_TRUE(parse::has_prefix_macros(find_grammar("c")->language));
+    EXPECT_TRUE(parse::has_prefix_macros(find_grammar("objc")->language));
     EXPECT_FALSE(parse::has_prefix_macros(find_grammar("java")->language));
+}
+
+// Foundation's typedef macros name an enum. The name argument is kept at its own
+// bytes so the grammar sees `typedef enum State { StateOn, StateOff };`, and what
+// is extracted is an enum with members, not a type with two values.
+TEST(PrefixMacros, FoundationEnumMacrosAreEnumsWithTheirMembers) {
+    for (const std::string_view name :
+         {"NS_ENUM", "NS_OPTIONS", "NS_CLOSED_ENUM", "NS_ERROR_ENUM"}) {
+        SCOPED_TRACE(name);
+        const std::string source =
+            "typedef " + std::string(name) + "(NSInteger, State){ StateOn, StateOff };\n";
+        const auto found = parse::prefix_macros(source);
+        ASSERT_EQ(found.size(), 1U);
+        EXPECT_EQ(found[0].kind, parse::MacroSpan::Kind::enum_macro);
+        EXPECT_EQ(source.substr(found[0].begin, found[0].end - found[0].begin),
+                  std::string(name) + "(NSInteger, State)");
+        EXPECT_EQ(source.substr(found[0].name_begin, found[0].name_end - found[0].name_begin),
+                  "State");
+
+        const auto f = extract("objc", source);
+        const auto state = find_def(f, "State");
+        ASSERT_NE(state, kNone) << source;
+        EXPECT_EQ(f.defs.kind[state], extract::DefKind::enum_);
+        for (const std::string_view member : {"StateOn", "StateOff"}) {
+            const auto def = find_def(f, "State." + std::string(member));
+            ASSERT_NE(def, kNone) << source;
+            EXPECT_EQ(f.defs.kind[def], extract::DefKind::enum_member) << member;
+        }
+    }
+}
+
+// A non-typedef use is a call, not an enum; and the plain spelling still indexes.
+TEST(PrefixMacros, PlainTypedefEnumsAreUnchanged) {
+    for (const std::string_view source : {"NS_ENUM(NSInteger, State) f(void);"}) {
+        SCOPED_TRACE(source);
+        EXPECT_EQ(parse::prefix_macros(source).size(), 0U);
+    }
+    for (const std::string_view source : {"typedef enum { A, B } State;"}) {
+        const auto f = extract("objc", source);
+        const auto state = find_def(f, "State");
+        ASSERT_NE(state, kNone);
+        EXPECT_EQ(f.defs.kind[state], extract::DefKind::enum_);
+        for (const std::string_view member : {"A", "B"}) {
+            const auto def = find_def(f, "State." + std::string(member));
+            ASSERT_NE(def, kNone);
+            EXPECT_EQ(f.defs.kind[def], extract::DefKind::enum_member) << member;
+        }
+    }
 }
 
 } // namespace

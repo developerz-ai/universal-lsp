@@ -465,6 +465,7 @@ private:
     friend class Overrides;
     friend class Constructors;
     friend class InheritedTypes;
+    friend class LiteralTypes;
     friend class PackagePaths;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
@@ -488,8 +489,7 @@ private:
     /// The member asked for is a value's: `x.len` is the field, `x.len()` the method.
     bool rust_value_ = false;
     std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
-    /// Definitions whose type leads through others, one inside another (type_of,
-    /// held_member): a few deep, then unknown, never a cycle.
+    /// Definitions whose type leads through others (type_of, held_member): then unknown.
     static constexpr std::uint8_t kMaxWalks = 4;
     std::uint8_t walks_ = 0;
 };

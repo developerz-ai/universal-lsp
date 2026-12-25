@@ -43,6 +43,33 @@ TEST(Resolve, PhpUseResolvesThroughComposerPsr4) {
         << test::reference_edges(g);
 }
 
+// A package's files name each other by the `imports` of its package.json; the nearest one above
+// the file counts, and a name that is another package stays outside.
+TEST(Resolve, APackagesOwnImportsAreItsFiles) {
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, {{"package.json", R"({"imports": {"#internal/*": "./wrong/*.ts"}})"},
+                   {"wrong/clock.ts", "export const now = () => 2;\n"},
+                   {"packages/core/package.json",
+                    R"({"name": "@acme/core", "imports": {"#internal/*": "./src/internal/*.ts",
+                        "#env": {"node": "./src/env.ts"}, "#dep": "lodash"}})"},
+                   {"packages/core/src/internal/clock.ts", "export const now = () => 1;\n"},
+                   {"packages/core/src/env.ts", "export const env = {};\n"},
+                   {"packages/core/src/use.ts", "import { now } from '#internal/clock';\n"
+                                                "import { env } from '#env';\n"
+                                                "import { pick } from '#dep';\n"
+                                                "export const run = () => pick(now(), env);\n"},
+                   {"packages/core/src/pick.ts", "export const pick = () => 1;\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "packages/core/src/use.ts:run -calls[resolved]-> "
+                            "packages/core/src/internal/clock.ts:now"))
+        << edges;
+    EXPECT_TRUE(
+        has_edge(g, "packages/core/src/use.ts:run -reads[resolved]-> packages/core/src/env.ts:env"))
+        << edges;
+    EXPECT_EQ(edges.find("wrong/clock.ts"), std::string::npos) << edges;
+    EXPECT_EQ(edges.find("pick.ts"), std::string::npos) << edges;
+}
+
 TEST(Resolve, PhpClassAliasesBelongToTheirNamespaceSection) {
     for (const auto* imports : {
              "<?php namespace A { use Lib\\First as T; new T(); }"

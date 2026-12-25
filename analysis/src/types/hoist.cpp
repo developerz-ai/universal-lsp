@@ -1,5 +1,7 @@
 // The names a block declares, known before any of it is read: its functions
 // and types, and whether each is still that where it is read.
+#include "analysis/extract/type_hints.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -60,13 +62,58 @@ bool Generator::callable_companion(TSNode n, const NodeRule& r) {
 }
 
 bool Generator::required_module(TSNode n, const NodeRule& r) {
-    if (rules_.style != Style::typescript || r.assign || scopes_.size() != 1) {
+    if (rules_.style != Style::typescript || r.assign) {
         return false;
     }
-    const auto value = field(n, r.value);
+    auto value = field(n, r.value);
     const auto* call = ts_node_is_null(value) ? nullptr : rule(value);
-    return call != nullptr && call->role == Role::call &&
-           text(field(value, call->callee)) == "require" && lookup("require") == nullptr;
+    const bool awaited = call != nullptr && call->role == Role::await_;
+    if (awaited) {
+        const auto inner = named(value);
+        value = inner.empty() ? TSNode{} : inner.front();
+        call = inner.empty() ? nullptr : rule(value);
+    }
+    if (call == nullptr || call->role != Role::call ||
+        text(field(value, call->callee)) != (awaited ? "import" : "require") ||
+        (!awaited && lookup("require") != nullptr)) {
+        return false;
+    }
+    const auto target = field(n, r.name);
+    const bool several = std::string_view(ts_node_type(target)) == "object_pattern";
+    if (scopes_.size() == 1 || (awaited && !several)) {
+        return several || !awaited; // `const api = await import(...)` has a type
+    }
+    // In a function, where no name of a scope around it is hidden by these.
+    const auto free = [&](TSNode name) {
+        const std::string_view type = ts_node_type(name);
+        const auto bound = type == "pair_pattern" ? field(name, "value") : name;
+        const auto* br = ts_node_is_null(bound) ? nullptr : rule(bound);
+        return (type == "shorthand_property_identifier_pattern" ||
+                (br != nullptr && br->role == Role::identifier)) &&
+               lookup(text(bound)) == nullptr;
+    };
+    return several ? std::ranges::all_of(named(target), free) : free(target);
+}
+
+TermId Generator::loaded_module(TSNode n) {
+    if (rules_.style != Style::typescript || std::string_view(ts_node_type(n)) != "import") {
+        return store_.unknown();
+    }
+    const auto call = parse::parent_of(n);
+    const auto* r = ts_node_is_null(call) ? nullptr : rule(call);
+    const auto given = r != nullptr && r->role == Role::call ? named(field(call, r->arguments))
+                                                             : std::vector<TSNode>{};
+    if (given.empty() || std::string_view(ts_node_type(given.front())) != "string") {
+        return store_.unknown();
+    }
+    const auto spelled = text(given.front());
+    if (spelled.size() < 3 || spelled.find_first_of(" \\") != std::string_view::npos) {
+        return store_.unknown();
+    }
+    const auto module = store_.nominal(store_.intern(
+        std::string(extract::kModuleType) + std::string(spelled.substr(1, spelled.size() - 2))));
+    const std::vector<TermId> held{module};
+    return store_.function({}, store_.nominal(store_.intern(rules_.promise_type), held));
 }
 
 StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {

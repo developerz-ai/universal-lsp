@@ -193,8 +193,10 @@ inline constexpr std::uint16_t override_ = 1U << 5U;
 inline constexpr std::uint16_t virtual_ = 1U << 6U;
 inline constexpr std::uint16_t final_ = 1U << 7U;
 inline constexpr std::uint16_t readonly_ = 1U << 8U;
+/// A method that a read calls: `get size()`, Python's `@property`. The type is the member's.
+inline constexpr std::uint16_t getter = 1U << 9U;
 /// The ones a plugin keyword can name: the bits below this many.
-inline constexpr std::uint16_t count = 9;
+inline constexpr std::uint16_t count = 10;
 /// Built only under a condition the build decides (Rust `#[cfg(...)]`): extraction
 /// sets it from the item's attributes, no keyword does.
 inline constexpr std::uint16_t conditional = 1U << count;
@@ -278,7 +280,12 @@ struct ReceiverRules {
     bool directory_package = false;
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
+    /// `x.f()` calls the function that the field `f` holds, where the type has no such method.
+    bool callable_fields = false;
     UnseenNames unseen_names = UnseenNames::candidates;
+    /// What every file sees of the language and its runtime (`JSON`, `Array`): what a member is
+    /// read of there is nothing of the workspace, unless something here declares the name.
+    std::vector<std::string> globals;
     /// The `types` table's key: a name has a type only when every value given
     /// to it has that type (types::TypeRules::agreeing_writes).
     bool agreeing_writes = false;

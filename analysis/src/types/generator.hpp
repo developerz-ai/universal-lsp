@@ -37,6 +37,8 @@ public:
     /// Walks the tree from `root`; false when cancelled.
     bool run(TSNode root);
 
+    std::vector<Implemented>& implemented() noexcept { return implemented_; }
+
 private:
     using Rows = RuleIndex::Rows;
 
@@ -77,9 +79,11 @@ private:
     /// its last such binding. A class or function of that name is not what the
     /// name is wherever it is read.
     StringMap<std::uint32_t> assigned_names(TSNode block);
-    /// `const { Till } = require("./till")` at the top of a file (JavaScript): an import, whose
-    /// names are the resolver's to know, as those of an `import` statement are.
+    /// `const { Till } = require("./till")`, `await import("./till")` (JavaScript): an import,
+    /// whose names are the resolver's to know, as those of an `import` statement are.
     bool required_module(TSNode n, const NodeRule& r);
+    /// `n`, the `import` of `import("./till")`: what the call gives; unknown for any other node.
+    TermId loaded_module(TSNode n);
     /// `class A` has a companion that can be called (Kotlin).
     bool callable_companion(TSNode n, const NodeRule& r);
     Sym declare_class(TSNode n, const NodeRule& r);
@@ -267,14 +271,6 @@ private:
     void unowned_method(TSNode n, const NodeRule& r, int depth);
     void attribute_member(TSNode symbol, const AttributeRule& r, Sym klass, bool is_static);
 
-    /// When code may run, as bytes of the file: a statement outside any
-    /// function as it is read; a function's body at any point from its
-    /// definition on, maybe while the file still loads.
-    struct Runs {
-        std::uint32_t from = 0;
-        std::uint32_t to = 0;
-    };
-
     Runs runs_at(TSNode n) const;
     /// What `name` names to code that runs `when`: unknown where that
     /// depends on which point it runs at, kNoId where nothing of this file.
@@ -310,6 +306,13 @@ private:
     TermId construct(TSNode n, const NodeRule& r, int depth);
     TermId record(TSNode n, const NodeRule& r, int depth);
     TermId table(TSNode n, const NodeRule& r, int depth);
+    // expected.cpp
+    /// Keeps the methods of the object literal `n`, with the type it is written for.
+    void implement(TSNode n, const NodeRule& r, int depth);
+    /// That type, `name` left out; nothing where the code around `n` does not say.
+    std::optional<Implemented> expected(TSNode n, int depth);
+    /// The parameter of a call that `n`, in the list `arguments`, is given to.
+    std::optional<Implemented> taken_by(TSNode arguments, TSNode n);
     TermId operation(TSNode n, int depth);
     /// The part of `type` that `part` names, for the value of `n`.
     TermId narrowed(TermId type, Narrow part, TSNode n, std::string_view rule);
@@ -341,18 +344,6 @@ private:
     // declarators.cpp: C's `*p`, `p[3]`, `(*p)(int)` around a name.
     /// The name `d` declares, through every declarator row around it.
     TSNode named_by(TSNode d) const;
-
-    struct Declared {
-        TSNode name{};
-        /// What the name has: the declaration's type, made what `d` says.
-        TermId type = kNoId;
-        TSNode value{};
-        /// The innermost function declarator's parameters (`f` in `int
-        /// (*f(void))(int)`), and the type it gives; null, kNoId: none.
-        TSNode parameters{};
-        TermId result = kNoId;
-        bool function = false; // not a variable holding one, `(*cb)(void)`
-    };
 
     /// `d` read down to its name, `type` made into what that name has.
     Declared declared(TSNode d, TermId type);
@@ -488,6 +479,9 @@ private:
     std::vector<Scope> scopes_;
     std::size_t annotation_cutoffs_ = 0;
     std::vector<Fn> fns_;
+    std::vector<Implemented> implemented_;
+    /// The calls whose arguments are being read, and what each is a method of, or kNoId.
+    std::vector<std::pair<TSNode, TermId>> calling_;
     /// The `this` of the innermost class member being generated, or kNoId.
     std::vector<TermId> self_;
 };

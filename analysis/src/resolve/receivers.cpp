@@ -484,6 +484,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         o.kind = Outcome::Kind::parked;
         return o;
     }
+    if (external_type(receiver, enclosing)) { // `JSON.parse()`
+        Outcome o;
+        o.kind = Outcome::Kind::external;
+        return o;
+    }
     return global(name_sid, context, true, false, enclosing);
 }
 

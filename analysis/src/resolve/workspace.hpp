@@ -66,6 +66,7 @@ struct Workspace {
         std::vector<SymRef> defs;
         std::vector<std::uint64_t> missing; // file << 32 | import
         std::vector<Sid> names;             // asked for under, where one was renamed
+        std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, whole
         bool guessed = false;               // through a `default` taken for its name
     };
 

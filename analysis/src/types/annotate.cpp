@@ -289,6 +289,59 @@ private:
     bool in_classes_;
 };
 
+/// The type a hint says a value of `type` has: its name, or a path that leads there.
+std::string hint_of(const FileTypes& types, const LocalTypes& locals, TermId type,
+                    std::uint32_t at) {
+    if (auto name = types.nominal_name(type); !name.empty()) {
+        return locals.seen_from(at, std::move(name));
+    }
+    if (auto local = locals.hint(types, type); !local.empty()) {
+        return local;
+    }
+    if (const auto callee = types.external_callee(type); !callee.empty()) {
+        return std::string(callee) + "()";
+    }
+    auto path = types.foreign_path(type, true);
+    return path.empty() ? path : locals.seen_from(at, std::move(path));
+}
+
+/// Defs::receiver of each method in an object literal: the type the literal is written for.
+void implemented(const FileTypes& types, const LocalTypes& locals, extract::FileFacts& facts,
+                 const std::function<extract::StrRef(std::string_view)>& add) {
+    if (types.implemented().empty()) {
+        return;
+    }
+    FlatMap<std::uint64_t, std::uint32_t> methods;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.defs.kind[d] == extract::DefKind::method) {
+            methods.emplace(key(facts.defs.name_range[d].bytes), d);
+        }
+    }
+    for (const auto& each : types.implemented()) {
+        const auto method = methods.find(key(each.name));
+        if (method == methods.end()) {
+            continue;
+        }
+        std::string_view path = each.path;
+        auto type = each.type;
+        for (; type != kNoId && path.starts_with(extract::kElement); type = types.element(type)) {
+            path.remove_prefix(std::min(path.size(), extract::kElement.size() + 1));
+        }
+        std::string hint;
+        if (each.type != kNoId) {
+            hint = type == kNoId ? std::string{}
+                                 : hint_of(types, locals, types.unwrapped(type), each.name.begin);
+            if (hint.empty() || hint == extract::kUndecided) {
+                continue;
+            }
+        }
+        hint += hint.empty() || path.empty() ? "" : " ";
+        hint += path;
+        facts.defs.receiver.resize(facts.defs.size());
+        facts.defs.receiver[method->second] = add(hint);
+    }
+}
+
 } // namespace
 
 void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
@@ -389,6 +442,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             say(i, *it->second, seen(std::move(path)));
         }
     }
+    implemented(types, locals, facts, add);
     const auto shadowed = shadowed_values(types.rules(), facts);
     Comments comments(root);
     mutations(types, facts, comments, source, shadowed);

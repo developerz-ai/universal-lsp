@@ -42,6 +42,18 @@ bool Lookup::unimported(const Outcome& o) const {
 }
 
 bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
+    if (type.starts_with(extract::kModuleType)) {
+        const auto& specs = facts_.imports.spec;
+        for (std::size_t row = 0; row < specs.size(); ++row) {
+            if (facts_.str(specs[row]) == type.substr(extract::kModuleType.size())) {
+                return self_.imports[row].external;
+            }
+        }
+        return false;
+    }
+    if (std::ranges::find(self_.globals, type) != self_.globals.end()) {
+        return !by_name(type, extract::RefContext::read, enclosing).found(); // `declare global`
+    }
     const auto first = ws_.strings.find(type.substr(0, type.find('.')));
     if (!sees_by_import() || !first || !self_.by_name.find(*first).empty()) {
         return false;

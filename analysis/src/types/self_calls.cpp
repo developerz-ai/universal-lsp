@@ -294,7 +294,7 @@ void Generator::attribute_member(TSNode symbol, const AttributeRule& r, Sym klas
 
 // ---- types named by their path ----------------------------------------------
 
-Generator::Runs Generator::runs_at(TSNode n) const {
+Runs Generator::runs_at(TSNode n) const {
     if (fns_.empty()) {
         return {.from = ts_node_start_byte(n), .to = ts_node_start_byte(n)};
     }

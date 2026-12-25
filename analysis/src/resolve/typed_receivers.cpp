@@ -2,10 +2,12 @@
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "inherited_types.hpp"
+#include "literal_types.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -35,6 +37,18 @@ std::uint32_t outermost(const extract::FileFacts& facts, std::uint32_t at) {
 std::uint32_t outside(const extract::FileFacts& facts, std::uint32_t at) {
     const auto top = outermost(facts, at);
     return top == extract::kNone ? at : facts.defs.range[top].bytes.begin;
+}
+
+/// The import statement that loads the module `type` is (extract::kModuleType).
+std::optional<std::size_t> loads(const extract::FileFacts& facts, std::string_view type) {
+    if (!type.starts_with(extract::kModuleType)) {
+        return std::nullopt;
+    }
+    const auto& specs = facts.imports.spec;
+    const auto row = std::ranges::find(specs, type.substr(extract::kModuleType.size()),
+                                       [&](auto spec) { return facts.str(spec); });
+    return row == specs.end() ? std::nullopt
+                              : std::optional(static_cast<std::size_t>(row - specs.begin()));
 }
 
 } // namespace
@@ -78,6 +92,13 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
         }
         if (name.starts_with(extract::kTag)) {
             return cpp().c_tag(extract::untagged(name), {.offset = at_, .enclosing = enclosing});
+        }
+        if (name.starts_with(extract::kModuleType)) { // `new api.Pool()`, api a loaded module
+            const auto dot = name.rfind('.');
+            const auto module = name.substr(0, dot);
+            return loads(facts_, module)
+                       ? member_of_type(module, name.substr(dot + 1), RefContext::type, enclosing)
+                       : Outcome{};
         }
         if (name.find('.') != std::string_view::npos && sees_by_import()) {
             const auto type = type_at(name, enclosing); // `store.Finder`, of a module imported here
@@ -155,6 +176,14 @@ std::optional<SymRef> Lookup::c_typedef_target(SymRef type, Provenance& provenan
 
 Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
                                std::uint32_t enclosing) {
+    if (const auto row = loads(facts_, type)) { // `(await import("./cmd")).run()`
+        const auto& from = self_.imports[*row];
+        auto o = in_exports(from.targets, name, context);
+        if (o.kind == Outcome::Kind::none && context == RefContext::call) {
+            o = in_exports(from.targets, name, RefContext::read); // `run = wrap(...)`
+        }
+        return o;
+    }
     Provenance p = Provenance::resolved;
     if (auto cls = type_named(type, enclosing, p)) {
         if (self_.language == "c") {
@@ -280,6 +309,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         itself.itself = true;
         return itself;
     }
+    if (member == extract::kElement) {
+        return LiteralTypes::element(in);
+    }
     // `apply()~`, `store~IStore`: the member, or where the type has none the
     // object itself, or that type; `new()~.` an instance of the class it is
     // called on (a class with no constructor of its own makes one). The type
@@ -294,9 +326,10 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         }
         member = member.substr(0, mark);
     }
-    // `find()`: what the method returns; `store`: the field's type.
+    // `find()`: what the method returns; `store`: the field's type; `start(1)`: what it takes.
     const bool called = member.ends_with("()");
-    const auto name = called ? member.substr(0, member.size() - 2) : member;
+    const auto [taker, parameter] = extract::taken(member);
+    const auto name = called ? member.substr(0, member.size() - 2) : taker.empty() ? member : taker;
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
     there.at_ = in.at;
     there.walks_ = walks_;
@@ -304,8 +337,21 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (there.self_.language == "ruby") {
         there.ruby().ask_of(in.itself);
     }
-    const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
-                                        in.enclosing);
+    auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
+                                  in.enclosing);
+    const auto getter = [&](SymRef t) {
+        return t.def != extract::kNone &&
+               (rec(t.file).surface().defs.modifiers[t.def] & extract::modifier::getter) != 0;
+    };
+    // `set size(n)` stands beside `get size()`: what is read is the getter's.
+    if (!called && o.targets.size() > 1) {
+        std::vector<SymRef> read;
+        std::ranges::copy_if(o.targets, std::back_inserter(read), getter);
+        if (auto p = Provenance::resolved;
+            read.size() == 1 && there.type_named(in.type, in.enclosing, p)) {
+            o = Outcome::of(std::move(read), p);
+        }
+    }
     // Kotlin: its own, an extension of that name the value may take, or the
     // standard scope function: the arguments decide, unread.
     if (otherwise && called && rec(in.file).language == "kotlin" &&
@@ -334,14 +380,18 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     // `Repo.build` is no method of a Repo, and `repo.find` none of the class.
     if (const bool shared = rec(target.file).is_static(target.def);
-        in.itself ? !shared && marks_statics(rec(in.file).language)
+        in.itself ? !shared && marks_statics(rec(in.file).language) &&
+                        extract::is_member(rec(target.file).surface(), target.def)
                   : shared && rec(in.file).language == "ruby") {
         return std::nullopt;
+    }
+    if (!taker.empty()) {
+        return LiteralTypes(*this).taken(target, parameter);
     }
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     // `store.Repo()`, `Outer.Inner()`: a class called makes one, where no `new` is written.
     const auto& language = rec(target.file).language;
-    const bool callable = extract::callable(kind) ||
+    const bool callable = (extract::callable(kind) && !getter(target)) ||
                           (called && extract::names_type(kind) &&
                            (language == "python" || language == "kotlin" || language == "swift"));
     if (callable != called) {
@@ -358,15 +408,16 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
                       std::uint32_t enclosing) {
     // Kotlin: an extension the value may take (of `T?`, of a base) is meant as
     // much as the member: never certain then, both candidates.
-    // C has no methods: `s->ops->get(s)` calls through the field `get`, the
-    // function pointer, and that field is what Tier 3 proved is called.
-    const auto looked =
-        self_.language == "c" && context == RefContext::call ? RefContext::read : context;
+    // `deps.load()`, C's `s->ops->get(s)`: where the type has no such method, the call goes
+    // through the field that holds the function, and that field is what is proven to be used.
+    const bool fields = self_.callable_fields && context == RefContext::call;
     const auto or_extensions = [&](Lookup& at, std::string_view type, std::uint32_t scope) {
-        auto o = at.member_of_type(type, name, looked, scope);
-        if (looked != context) { // a field alone holds a function to call
+        auto o = at.member_of_type(type, name, context, scope);
+        if (fields && !o.found()) {
+            o = at.member_of_type(type, name, RefContext::read, scope);
             std::erase_if(o.targets, [&](SymRef t) {
-                return rec(t.file).surface().defs.kind[t.def] != DefKind::field;
+                return t.def == extract::kNone ||
+                       !may_hold_function(rec(t.file).surface().defs.kind[t.def]);
             });
             o = Outcome::of(std::move(o.targets), o.provenance);
         }

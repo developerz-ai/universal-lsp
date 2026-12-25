@@ -153,6 +153,7 @@ add_library(ulsp_analysis
     src/resolve/receivers.cpp
     src/resolve/member_writes.cpp
     src/resolve/module_names.cpp
+    src/resolve/literal_types.cpp
     src/resolve/override_rules.cpp
     src/resolve/overrides.cpp
     src/resolve/proven_bases.cpp
@@ -205,6 +206,7 @@ add_library(ulsp_analysis
     src/types/diagnostics.cpp
     src/types/doc_types.cpp
     src/types/doubts.cpp
+    src/types/expected.cpp
     src/types/expressions.cpp
     src/types/extensions.cpp
     src/types/generalize.cpp

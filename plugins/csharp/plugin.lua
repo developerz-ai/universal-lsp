@@ -47,6 +47,7 @@ return {
   receivers = {
     constructors = { "@type" },
     declarations = "type_name", implicit_self = true, unseen_names = "namespace",
+    callable_fields = true, -- a delegate: `deps.Load("x")`
   },
 
   entrypoints = { files = { "Program.cs" }, functions = { "Main" } },

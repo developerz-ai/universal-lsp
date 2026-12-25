@@ -4,6 +4,8 @@
 
 #include "analysis/types/infer.hpp"
 
+#include <tree_sitter/api.h>
+
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -81,6 +83,26 @@ struct Body {
     Sym klass = 0;
     /// `self` in its instance methods; unknown in a mixin.
     TermId self = 0;
+};
+
+/// When code may run, as bytes of the file: a statement outside any
+/// function as it is read; a function's body at any point from its
+/// definition on, maybe while the file still loads.
+struct Runs {
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
+};
+
+struct Declared {
+    TSNode name{};
+    /// What the name has: the declaration's type, made what `d` says.
+    TermId type = kNoId;
+    TSNode value{};
+    /// The innermost function declarator's parameters (`f` in `int
+    /// (*f(void))(int)`), and the type it gives; null, kNoId: none.
+    TSNode parameters{};
+    TermId result = kNoId;
+    bool function = false; // not a variable holding one, `(*cb)(void)`
 };
 
 } // namespace ulsp::analysis::types::detail

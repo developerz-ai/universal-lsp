@@ -42,6 +42,7 @@ return {
   receivers = {
     constructors = { "constructor" },
     constructions = { "type_call" }, implicit_self = true, directory_package = true, unseen_names = "package",
+    callable_fields = true, -- `val load: (String) -> Int`
   },
 
   entrypoints = { functions = { "main" } },

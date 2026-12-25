@@ -61,6 +61,19 @@ bool crowded_name(const IndexSnapshot& snap, std::string_view name) {
     return snap.exact(name).size() > analysis::resolve::kCandidateCap;
 }
 
+bool in_unnamed_object(const analysis::index::SymbolTable& t, Row row) {
+    if (row == analysis::index::SymbolTable::kNoRow || t.kind[row] != NodeKind::method) {
+        return false;
+    }
+    const Row parent = t.parent[row];
+    if (parent != analysis::index::SymbolTable::kNoRow) { // of the function or the value around it
+        return analysis::graph::callable(t.kind[parent]) || t.kind[parent] == NodeKind::constant ||
+               t.kind[parent] == NodeKind::variable || t.kind[parent] == NodeKind::field;
+    }
+    return speech(t.language(row)) == speech("typescript") &&
+           owner_part(t.qualified_name(row)).empty();
+}
+
 namespace {
 
 /// A sheet's own words, `$gap` and `@mixin card`, are none: SCSS alone reads them.

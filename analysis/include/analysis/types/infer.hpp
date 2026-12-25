@@ -50,6 +50,15 @@ struct Site {
     TermId type = 0;
 };
 
+/// A method in an object literal, `tick` of `{ tick() {} }`, and what the code around the literal
+/// says its type is (expected.cpp): the member `path` of `type`, which is kNoId where the path
+/// begins with a function of the scope (extract::Taken).
+struct Implemented {
+    extract::Span name;
+    TermId type = 0;
+    std::string path;
+};
+
 struct InferOptions {
     std::uint64_t budget = kDefaultBudget;
     std::stop_token stop;
@@ -99,6 +108,14 @@ public:
     /// Sites in span order (begin asc, then end desc).
     std::span<const Site> sites() const noexcept { return sites_; }
 
+    std::span<const Implemented> implemented() const noexcept { return implemented_; }
+
+    /// `type` after what TypeScript wraps around one whose members its values have:
+    /// `Partial<Deps>` is `Deps`.
+    TermId unwrapped(TermId type) const;
+    /// What an array type holds, or kNoId.
+    TermId element(TermId type) const;
+
     /// Nothing is known: unknown, or a variable nothing constrained.
     bool known(TermId type) const;
     /// `type` spelled the way the language's hovers spell it.
@@ -121,8 +138,9 @@ public:
     std::string_view external_callee(TermId type) const;
     /// A foreign type as the path the resolver follows: the base — a type
     /// name (`Repo`) or a callee (`makeRepo()`) — then each member, `m()`
-    /// when called, space-separated: `Repo find()`. Empty for any other type.
-    std::string foreign_path(TermId type) const;
+    /// when called, space-separated: `Repo find()`. Empty for any other type, and
+    /// for a class itself (`Repo .`) unless `itself`.
+    std::string foreign_path(TermId type, bool itself = false) const;
     /// The members with no declared type that `type` rests on, which code of another file
     /// may write, comma-separated: `Box.api,.client` (extract::kHeld).
     std::string rests_on(TermId type) const;
@@ -166,6 +184,7 @@ private:
     TypeStore store_;
     Solver solver_;
     std::vector<Site> sites_;
+    std::vector<Implemented> implemented_;
     std::vector<TypeDiagnostic> diagnostics_;
     bool cancelled_ = false;
 };

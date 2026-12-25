@@ -94,8 +94,14 @@ TermId Generator::record(TSNode n, const NodeRule& r, int depth) {
     std::vector<Sym> labels;
     std::vector<TermId> types;
     bool closed = true;
+    bool methods = false;
+    const auto function = [&](TSNode part) {
+        const auto* pr = ts_node_is_null(part) ? nullptr : rule(part);
+        return pr != nullptr && pr->role == Role::function;
+    };
     for (const auto c : named(n)) {
         const std::string_view type = ts_node_type(c);
+        methods = methods || function(type == r.field ? field(c, r.value) : c);
         if (type == r.field) {
             const auto key = field(c, r.key);
             const auto value = expr(field(c, r.value), depth + 1);
@@ -124,6 +130,9 @@ TermId Generator::record(TSNode n, const NodeRule& r, int depth) {
             (void)expr(c, depth + 1); // a spread or a method: the shape is not all known
             closed = false;
         }
+    }
+    if (methods) {
+        implement(n, r, depth);
     }
     return closed ? store_.record(labels, types) : store_.unknown();
 }

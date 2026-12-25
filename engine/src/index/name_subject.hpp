@@ -103,6 +103,10 @@ WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t 
 /// listed as a candidate of any (resolve::kCandidateCap): no edge says it is there.
 bool crowded_name(const IndexSnapshot& snap, std::string_view name);
 
+/// `{ run() {} }`, `new Source() { void run() {} }`: a method of an object whose type has no name
+/// here; `row` may be kNoRow.
+bool in_unnamed_object(const analysis::index::SymbolTable& t, analysis::index::Row row);
+
 /// What a page and a style sheet name things by, and code only in a string.
 enum class PageName : std::uint8_t {
     none,

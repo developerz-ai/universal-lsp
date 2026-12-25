@@ -284,7 +284,8 @@ std::vector<ClassBase> class_bases(StringPool& strings, const FileRecord& record
         // `from a import Box as Base`: both, where two imports bind the name.
         for (const auto at : record.bound.find(strings.intern(base))) {
             if (const auto exported = facts.str(im.exported_names[at]);
-                !exported.empty() && exported != base && exported != kDefaultExport) {
+                !exported.empty() && exported != base && exported != kDefaultExport &&
+                exported != extract::kWholeModule) {
                 out.push_back({.klass = under, .base = strings.intern(exported)});
             }
         }

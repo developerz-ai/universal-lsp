@@ -107,6 +107,12 @@ std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::strin
     for (auto& s : out->sites_) {
         s.type = out->exhausted() ? out->store_.unknown() : out->solver_.zonk(s.origin);
     }
+    out->implemented_ = std::move(generator.implemented());
+    for (auto& each : out->implemented_) {
+        each.type = each.type == kNoId ? kNoId
+                    : out->exhausted() ? out->store_.unknown()
+                                       : out->solver_.zonk(each.type);
+    }
     auto key = [](const Site& s) {
         return std::tuple{s.span.begin, ~s.span.end, s.kind, s.type, s.origin};
     };

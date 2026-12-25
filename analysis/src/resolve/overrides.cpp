@@ -2,6 +2,7 @@
 
 #include "analysis/parse/time_limit.hpp"
 #include "asked.hpp"
+#include "literal_types.hpp"
 #include "ruby_lookup.hpp"
 
 #include <algorithm>
@@ -35,6 +36,10 @@ void Overrides::add() {
             rust(d);
         } else if (self_.language == "go") {
             go(d);
+        }
+        if (rule_.objects && !facts_.receiver_of(d).empty()) {
+            object(d);
+            continue;
         }
         if (by_type || !may_override(d)) {
             continue;
@@ -342,6 +347,27 @@ void Overrides::rust(std::uint32_t def) {
             if (rec(to.file).surface().defs.kind[row] == kind) {
                 edge(def, {to.file, row}, o.certain() && o.provenance == Provenance::resolved);
             }
+        }
+    }
+}
+
+void Overrides::object(std::uint32_t def) {
+    const auto& defs = facts_.defs;
+    lookup_.consulted_.insert(self_.def_name[def]);
+    if (ws_.names.by_name(self_.def_name[def]).size() < 2) {
+        return;
+    }
+    lookup_.at_ = defs.name_range[def].bytes.begin;
+    const auto type = LiteralTypes(lookup_).of(facts_.receiver_of(def), defs.parent[def]);
+    lookup_.at_ = kNone;
+    if (!type) {
+        return;
+    }
+    const auto found =
+        lookup_.find_member(*type, facts_.str(defs.name[def]), extract::RefContext::read, 0);
+    for (const auto to : found.value_or(std::vector<SymRef>{})) {
+        if (!rec(to.file).is_static(to.def)) {
+            edge(def, to, true);
         }
     }
 }

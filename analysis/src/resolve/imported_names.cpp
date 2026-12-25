@@ -238,6 +238,9 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 continue;
             }
             const auto exported = exported_name(self_, i, name);
+            if (exported == extract::kWholeModule) { // no export of it, whatever one is called
+                return Outcome::park();
+            }
             const bool by_default = exported == kDefaultExport;
             auto o = in_exports(exporters(i, exported),
                                 renamed                          ? imp.original
@@ -361,7 +364,9 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
         }
         auto item = exported_name(self_, row, receiver);
         const bool by_default = item == kDefaultExport;
-        item = by_default ? ws_.strings.str(receiver) : item;
+        item = by_default                      ? ws_.strings.str(receiver)
+               : item == extract::kWholeModule ? std::string_view{}
+                                               : item;
         auto out = item.empty() ? in_exports(imp.targets, name, context)
                                 : item_member(row, item, name, context);
         if (item.empty() && context == extract::RefContext::call &&
@@ -415,6 +420,15 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     }
     // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
     const auto type = in_exports(targets, item, extract::RefContext::type);
+    // `export * as shapes from './shapes'` there: a member of that module.
+    if (const auto walk = ws_.export_walks.find({targets, consult(item)});
+        walk != ws_.export_walks.end() && !walk->second.modules.empty()) {
+        const auto modules = walk->second.modules; // a copy: the next lookup may add a walk
+        auto o = in_exports(modules, name, context);
+        return o.kind == Outcome::Kind::none && context == extract::RefContext::call
+                   ? in_exports(modules, name, extract::RefContext::read)
+                   : o;
+    }
     if (!type.found()) {
         // `export const shared = new Store()`: where it is written says what it holds. Else a
         // value, or a module's re-export: what the name alone says.

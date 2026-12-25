@@ -45,6 +45,7 @@ return {
   receivers = {
     constructors = { "init" },
     constructions = { "type_call" }, implicit_self = true, unseen_names = "candidates",
+    callable_fields = true,
   },
 
   -- `@main` types run their static `main`.

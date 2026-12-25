@@ -17,7 +17,7 @@ TermId Generator::expr(TSNode n, int depth) {
     const auto* r = rule(n);
     if (r == nullptr) {
         children(n, depth); // calls inside an unknown construct still get typed
-        return store_.unknown();
+        return loaded_module(n);
     }
     switch (r->role) {
     case Role::literal:
@@ -345,6 +345,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     std::vector<TermId> args;
     TermId callee_type = kNoId;
     TermId on = kNoId;      // whose method a name beside its receiver is
+    TermId owner = kNoId;   // the same, whichever way it is written
     TermId through = kNoId; // what may have been null: the receiver, or the member called
     const bool counted = rules_.strict_arity && plain(arg_nodes);
     if (!ts_node_is_null(receiver)) {
@@ -368,6 +369,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
             std::ranges::find(rules_.returns_receiver, called) != rules_.returns_receiver.end();
         callee_type = member(callee, *cr, depth + 1, &obj, gives_object);
         through = callee_type;
+        owner = obj;
         if (cr->method) {
             args.push_back(obj); // `a:b(x)` is `a.b(a, x)`
         } else if (counted) {
@@ -408,9 +410,11 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     if (callee_type == kNoId) {
         callee_type = expr(callee, depth + 1);
     }
+    calling_.emplace_back(n, owner);
     for (const auto a : arg_nodes) {
         args.push_back(expr(a, depth + 1));
     }
+    calling_.pop_back();
     const auto out = store_.fresh_var(solver_.level());
     const auto made = solver_.add_call(callee_type, args, out, why(n, "call"));
     if (on != kNoId) {

@@ -140,6 +140,10 @@ struct FileRecord : Resolved {
     bool directory_package = false;
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
+    /// `x.f()` may call the function a field holds.
+    bool callable_fields = false;
+    /// Into its rules, as `sep` is: the names of the language's own (`JSON`).
+    std::span<const std::string> globals;
     /// A constructor has its class's name (Java, C#, C++, Dart).
     bool constructors_as_type = false;
     /// What a bare name nothing here shows can mean elsewhere.

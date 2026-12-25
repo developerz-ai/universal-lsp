@@ -186,6 +186,18 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
             }
         }
     }
+    if (const auto* own = spec.starts_with('#') ? config->package_around(importer) : nullptr) {
+        // `imports` of the package the file is in: `#internal/clock`.
+        const auto named = std::ranges::find_if(own->imports, [&](const auto& each) {
+            return detail::star_match(each.first, spec).has_value();
+        });
+        if (named == own->imports.end()) {
+            return {.file = {}, .external = true};
+        }
+        const auto target =
+            detail::replace_star(named->second, detail::star_match(named->first, spec).value());
+        return {.file = detail::package_file(lookup, own->dir, target, typed)};
+    }
     const auto [name, sub] = detail::split_package(spec);
     if (const auto* pkg = config->package_named(name)) {
         for (const auto& [subpath, target] : pkg->exports) {
@@ -226,14 +238,22 @@ std::vector<std::string> entry_stems(std::string_view language, std::string_view
     }
     std::vector<std::string> out;
     const bool js = language == "typescript" || language == "tsx" || language == "javascript";
+    // `dist/client.d.ts`: up to the first dot, as its source is spelled.
+    const auto declare = [&](std::string_view target) {
+        const auto base = paths::basename(target);
+        out.emplace_back(base.substr(0, base.find('.')));
+    };
+    const auto* own = js && spec.starts_with('#') ? config.package_around(importer) : nullptr;
+    if (own != nullptr) {
+        for (const auto& [subpath, target] : own->imports) {
+            declare(target);
+        }
+        std::erase(out, "");
+        return out;
+    }
     const auto* pkg = js ? config.package_named(detail::split_package(spec).first) : nullptr;
     if (pkg != nullptr) {
         out.emplace_back("index");
-        // `dist/client.d.ts`: up to the first dot, as its source is spelled.
-        const auto declare = [&](std::string_view target) {
-            const auto base = paths::basename(target);
-            out.emplace_back(base.substr(0, base.find('.')));
-        };
         declare(pkg->main);
         for (const auto& [subpath, target] : pkg->exports) {
             declare(target);

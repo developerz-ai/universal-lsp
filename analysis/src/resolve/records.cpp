@@ -147,6 +147,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
     r.members_only = rules.receivers.members_only;
+    r.callable_fields = rules.receivers.callable_fields;
+    r.globals = rules.receivers.globals;
     r.constructors_as_type = std::ranges::find(rules.receivers.constructors, "@type") !=
                              rules.receivers.constructors.end();
     r.unseen_names = rules.receivers.unseen_names;

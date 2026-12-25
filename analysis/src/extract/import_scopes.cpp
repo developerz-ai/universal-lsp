@@ -177,6 +177,9 @@ Text exported_name(TSNode name, Text source) {
     const bool renamed = around == "import_specifier" || around == "export_specifier" ||
                          (around == "aliased_import" &&
                           type_of(parse::parent_of(parent)) == "import_from_statement");
+    if (around == "namespace_import" || around == "namespace_export") {
+        return kWholeModule; // `import * as ns`, `export * as ns from`
+    }
     TSNode from{};
     if (renamed) {
         from = field(parent, "name");

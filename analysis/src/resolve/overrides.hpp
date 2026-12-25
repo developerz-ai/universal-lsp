@@ -10,6 +10,8 @@
 //   Python, Ruby, PHP, Dart, GDScript,         a class has one method of a name
 //   JavaScript, TypeScript
 //   Java, C#, Kotlin, Swift, C++               the parameters, as each file names the types
+//                                              TypeScript: an object literal's, the type it is
+//                                              written for (Defs::receiver, literal_types.cpp)
 //   Rust                                       the trait the `impl` is of (Defs::receiver)
 //   Go                                         a type has every method of the interface, with
 //                                              its parameters and results (go_interfaces.cpp)
@@ -48,6 +50,7 @@ struct OverrideRule {
     /// asks for.
     bool marked = false;
     bool protocols = false;
+    bool objects = false; // a method of an object literal overrides that of its type
 };
 
 class Overrides {
@@ -101,6 +104,7 @@ private:
     Tri virtually(SymRef method);
     void ruby(SymRef cls, std::uint32_t def);
     void rust(std::uint32_t def);
+    void object(std::uint32_t def);
     void edge(std::uint32_t own, SymRef overridden, bool sure);
 
     // override_rules.cpp

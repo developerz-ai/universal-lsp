@@ -36,6 +36,8 @@ return {
       { token = "async", modifiers = { "async" } },
       { token = "staticmethod", modifiers = { "static" } },
       { token = "abstractmethod", modifiers = { "abstract" } },
+      { token = "property", modifiers = { "getter" } },
+      { token = "cached_property", modifiers = { "getter" } },
     },
     wrappers = { "decorated_definition" },
     name_visibility = "underscore_is_private",
@@ -43,7 +45,7 @@ return {
 
   receivers = {
     constructors = { "__init__", "__new__", "__post_init__" },
-    constructions = { "type_call" }, unseen_names = "module",
+    constructions = { "type_call" }, unseen_names = "module", callable_fields = true,
   },
 
   entrypoints = {

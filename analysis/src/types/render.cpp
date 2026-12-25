@@ -382,7 +382,7 @@ bool FileTypes::readable(const Site& site) const {
     return from == kNoId || from == store_.nesting(site.place);
 }
 
-std::string FileTypes::foreign_path(TermId type) const {
+std::string FileTypes::foreign_path(TermId type, bool itself) const {
     type = present(type); // a call through what may be nil is made on what else it is
     if (exhausted() || store_.term(type).kind != TermKind::foreign) {
         return {};
@@ -396,7 +396,7 @@ std::string FileTypes::foreign_path(TermId type) const {
         }
         steps.push_back(step);
     }
-    if (steps.front() == kClassItself) {
+    if (steps.front() == kClassItself && !itself) {
         return {}; // a class, not an instance: its name says it already
     }
     std::string out;

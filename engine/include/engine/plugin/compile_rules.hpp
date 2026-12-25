@@ -37,8 +37,9 @@ inline constexpr std::array<std::string_view, 5> visibility_names{"public", "pro
                                                                   "internal", "package"};
 
 /// `extraction.keywords[].modifiers[]` values; bit i of a rule's mask is name i.
-inline constexpr std::array<std::string_view, 9> modifier_names{
-    "static", "async", "abstract", "const", "export", "override", "virtual", "final", "readonly"};
+inline constexpr std::array<std::string_view, 10> modifier_names{
+    "static",   "async",   "abstract", "const",    "export",
+    "override", "virtual", "final",    "readonly", "getter"};
 
 /// `extraction.name_visibility` values; the rules store the index.
 inline constexpr std::array<std::string_view, 2> name_visibility_names{"capitalized_is_public",
@@ -102,7 +103,9 @@ struct ReceiverTable {
     bool implicit_self = false;
     bool directory_package = false;
     bool members_only = false;
+    bool callable_fields = false;
     std::optional<std::uint8_t> unseen_names; // index into unseen_names_names
+    std::vector<std::string> globals;
 };
 
 struct ExtractionTable {

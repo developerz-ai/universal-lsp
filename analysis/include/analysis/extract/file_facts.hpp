@@ -174,6 +174,9 @@ struct VisibleBinding {
     bool visible = false;
 };
 
+/// In Imports::exported_names: no export of the module, all of it.
+inline constexpr std::string_view kWholeModule = "*";
+
 struct Imports {
     /// The module spec as written, quotes removed: "./util", "std::io", "os.path".
     std::vector<StrRef> spec;
@@ -183,9 +186,10 @@ struct Imports {
     std::vector<std::uint32_t> bound_count;
     std::vector<StrRef> bound_names;
     /// Per bound name, what the module calls it (`f` of `import { f as run }`, `g`
-    /// of `import { g }`, `default` of `import { default as h }`). Empty when the name
-    /// is the module itself (`import * as ns`), an unnamed default import (`import d
-    /// from`), or when `spec` says it: Python and ECMAScript only.
+    /// of `import { g }`, `default` of `import { default as h }`), kWholeModule for the
+    /// module itself (`import * as ns`, `export * as ns from`). Empty for an unnamed
+    /// default import (`import d from`), for `const ns = require()`, or when `spec` says
+    /// it: Python and ECMAScript only.
     std::vector<StrRef> exported_names;
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.

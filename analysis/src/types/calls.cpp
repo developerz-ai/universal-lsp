@@ -1,5 +1,6 @@
 // Calls, `new`, `await`, indexing, and the values that must agree: decided
 // once their subject has a shape (solver.hpp).
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
@@ -295,7 +296,9 @@ TermId Solver::javascript_awaited(TermId value, int depth) {
         return shape.count == 1 ? javascript_awaited(store_.args(resolved)[0], depth + 1)
                                 : store_.unknown();
     }
-    if (builtins_.then != kNoId) {
+    const bool module = shape.kind == TermKind::nominal &&
+                        store_.name(shape.name).starts_with(extract::kModuleType);
+    if (builtins_.then != kNoId && !module) {
         const bool maybe_thenable =
             shape.kind == TermKind::nominal &&
             (member_owner(shape.name, builtins_.then, false) != kNoId ||

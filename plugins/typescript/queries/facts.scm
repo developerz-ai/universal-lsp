@@ -229,7 +229,7 @@
       (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.variable))])
   (#has-field? @definition.variable value))
 ((variable_declarator name: [(object_pattern) (array_pattern)] value: (_) @_value) @definition.skip
-  (#match? @_value "^require\\("))
+  (#match? @_value "^(require\\(|await\\s+import\\(\\s*['\"])"))
 ([(lexical_declaration
    (variable_declarator
      name: (object_pattern)
@@ -246,6 +246,19 @@
 (variable_declarator name: (object_pattern [
   (shorthand_property_identifier_pattern) @import.name
   (pair_pattern value: (identifier) @import.name)])) @import.part
+; `const { load } = await import("./api")`; what `const api = await ...` holds, Tier 3 says.
+([(lexical_declaration
+   (variable_declarator
+     name: (object_pattern)
+     value: (await_expression (call_expression
+       function: (import)
+       arguments: (arguments . (string) @import.source)))) @import.part)
+  (variable_declaration
+   (variable_declarator
+     name: (object_pattern)
+     value: (await_expression (call_expression
+       function: (import)
+       arguments: (arguments . (string) @import.source)))) @import.part)] @import)
 ; `import("./lazy")`: the module is loaded when the call runs.
 (call_expression function: (import) arguments: (arguments . (string) @import.source)) @import
 ; `require("./till")(1)`, `app.use(require("./till"))`: used where it is loaded, it has no

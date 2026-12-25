@@ -159,6 +159,10 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
     if (const Tree* b = table->find("members_only")) {
         out.members_only = std::get<bool>(b->value);
     }
+    if (const Tree* b = table->find("callable_fields")) {
+        out.callable_fields = std::get<bool>(b->value);
+    }
+    out.globals = strings_at(*table, "globals");
     if (const std::string* u = string_at(*table, "unseen_names")) {
         out.unseen_names = index_of(unseen_names_names, *u);
     }

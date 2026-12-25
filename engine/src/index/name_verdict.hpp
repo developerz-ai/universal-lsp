@@ -162,7 +162,8 @@ private:
     const Spelled& references(const std::string& name);
     std::optional<std::uint32_t> reference(const NameSubject& subject, std::uint32_t begin);
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
-    bool may_take_a_member(const NameSubject& subject, std::uint32_t begin) const;
+    bool may_take_a_member(std::uint32_t begin) const;
+    bool of_unnamed_object(const NameSubject& subject, std::uint32_t def);
     /// The name of a constructor or destructor, and the types before that of a member
     /// defined outside them: `ns::Gate::Gate(int n)`.
     std::optional<NameVerdict> by_head(const NameSubject& subject, std::uint32_t begin);

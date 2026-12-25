@@ -459,8 +459,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : Span{});
-            auto called = kind == DefKind::method ? parameters_of(f.language, d.node, source_)
-                                                  : std::string{};
+            const bool script = f.language == "typescript" || f.language == "tsx";
+            auto called = kind == DefKind::method || script
+                              ? parameters_of(f.language, d.node, source_)
+                              : std::string{};
             if (called.empty()) {
                 called = arguments_told(f.language, d.node);
             }

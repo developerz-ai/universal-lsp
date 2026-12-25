@@ -176,6 +176,126 @@ std::string go(TSNode method, std::string_view source) {
     return out + ")";
 }
 
+/// The function a TypeScript definition is or holds: `const boot = (deps: Deps) => {}`; of a
+/// member that is one, its type: `load: (id: Id) => Row`. Null for any other.
+TSNode typescript_function(TSNode definition) {
+    constexpr int kDeepest = 4;
+    for (int i = 0; i < kDeepest && !ts_node_is_null(definition); ++i) {
+        if (!ts_node_is_null(field(definition, "parameters"))) {
+            return definition;
+        }
+        const auto kind = type_of(definition);
+        const auto next = kind == "export_statement"        ? "declaration"
+                          : kind == "assignment_expression" ? "right"
+                          : kind == "property_signature"    ? "type"
+                                                            : "value";
+        auto inner = field(definition, next);
+        if (kind.ends_with("_declaration") && ts_node_is_null(inner)) { // `const`, `let`
+            inner = ts_node_named_child(definition, 0);
+        } else if (kind == "type_annotation" || kind == "parenthesized_type") {
+            inner = ts_node_named_child(definition, 0);
+        }
+        definition = inner;
+    }
+    return {};
+}
+
+/// Adds the type `node` spells as far as one name says whose members a value of it has:
+/// `Deps` of `Deps | undefined` and of `Partial<Deps>`, `Array<Rule>` of `readonly Rule[]`;
+/// nothing for any other. `free`: the type parameters around it.
+void add_typescript_type(std::string& out, TSNode node, std::string_view source,
+                         const std::vector<std::pair<std::string_view, TSNode>>& free, int depth) {
+    constexpr int kDeepest = 6;
+    if (ts_node_is_null(node) || depth > kDeepest) {
+        return;
+    }
+    const auto kind = type_of(node);
+    const auto inside = [&](TSNode part) {
+        add_typescript_type(out, part, source, free, depth + 1);
+    };
+    const auto listed = [&](TSNode part) {
+        const auto before = out.size();
+        inside(part);
+        if (out.size() != before) {
+            out.insert(before, "Array<") += '>';
+        }
+    };
+    if (kind == "type_annotation" || kind == "parenthesized_type" || kind == "readonly_type") {
+        inside(ts_node_named_child(node, 0));
+    } else if (kind == "type_identifier" || kind == "nested_type_identifier") {
+        const auto name = parse::node_text(node, source);
+        const auto bound =
+            std::ranges::find(free, name, [](const auto& each) { return each.first; });
+        if (bound == free.end()) {
+            add(out, name);
+        } else if (!ts_node_is_null(bound->second)) { // `T extends Tool`
+            add_typescript_type(out, ts_node_named_child(bound->second, 0), source, {}, depth + 1);
+        }
+    } else if (kind == "array_type") {
+        listed(ts_node_named_child(node, 0));
+    } else if (kind == "generic_type") {
+        const auto name = text_of(field(node, "name"), source);
+        const auto arguments = field(node, "type_arguments");
+        const auto first =
+            ts_node_is_null(arguments) ? TSNode{} : ts_node_named_child(arguments, 0);
+        if (name == "Array" || name == "ReadonlyArray") {
+            listed(first);
+        } else if (name == "Partial" || name == "Readonly" || name == "Required" ||
+                   name == "Pick" || name == "Omit" || name == "NonNullable") {
+            inside(first);
+        } else {
+            add(out, name);
+        }
+    } else if (kind == "union_type") { // left to right, two at a time
+        std::vector<TSNode> parts;
+        for (const TSNode part : parse::named_children(node)) {
+            const auto text = parse::node_text(part, source);
+            if (!ts_node_is_extra(part) && text != "undefined" && text != "null") {
+                parts.push_back(part);
+            }
+        }
+        if (parts.size() == 1) {
+            inside(parts.front());
+        }
+    }
+}
+
+/// `(Deps,,Rule[])`: what each parameter's type is, where one name says it; empty where none does.
+std::string typescript(TSNode definition, std::string_view source) {
+    const auto function = typescript_function(definition);
+    if (ts_node_is_null(function)) {
+        return {};
+    }
+    std::vector<std::pair<std::string_view, TSNode>> free;
+    for (auto around = function; !ts_node_is_null(around); around = parse::parent_of(around)) {
+        const auto list = field(around, "type_parameters");
+        if (ts_node_is_null(list)) {
+            continue;
+        }
+        for (const TSNode each : parse::named_children(list)) {
+            free.emplace_back(text_of(field(each, "name"), source), field(each, "constraint"));
+        }
+    }
+    std::string out = "(";
+    bool said = false;
+    bool first = true;
+    for (const TSNode parameter : parse::named_children(field(function, "parameters"))) {
+        const auto name = field(parameter, "pattern");
+        if (!type_of(parameter).ends_with("_parameter") || type_of(name) == "this") {
+            continue; // `this: Till` is given by no call
+        }
+        out += first ? "" : ",";
+        first = false;
+        const auto before = out.size();
+        add_typescript_type(out, field(parameter, "type"), source, free, 0);
+        if (type_of(name) == "rest_pattern" && out.size() != before) {
+            out.insert(before, "...");
+        }
+        said = said || out.size() != before;
+    }
+    return said ? out + ")" : std::string{};
+}
+
 /// The `impl` that `item` is written in, or null.
 TSNode impl_around(TSNode item) {
     const auto body = parse::parent_of(item);
@@ -263,6 +383,8 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
         out = go(method, source);
     } else if (language == "rust" && kind.starts_with("function_")) {
         out = rust(method, source);
+    } else if (language == "typescript" || language == "tsx") {
+        out = typescript(method, source);
     }
     return out.size() > kLongestList ? std::string{} : out;
 }

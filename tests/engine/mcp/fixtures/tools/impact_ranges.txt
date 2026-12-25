@@ -1,14 +1,16 @@
 status: ok
-summary: 1 changed → 2 dependents in 2 files, 0 tests
+summary: 1 changed → 2 dependents in 2 files; tests: unknown
 index: epoch 1 · pending 0 files
 
 changed (1):
 - function log (src/log.ts:3) #c014ab
 
-risk: high (fan-in 1, public API yes, tests 0)
-unexplained: not looked for, for 1 changed name: `relations` lists the uses no edge explains
+risk: high (fan-in 1, public API yes, tests unknown)
 
-tests (0):
+tests (unknown):
+- no edge leads to a test, and no code of a test file writes a changed name. A test of what depends on it may still run it
+
+unexplained: looked for in tests alone, for 1 changed name: `relations` lists the other uses no edge explains
 
 files (2):
 - src/log.ts

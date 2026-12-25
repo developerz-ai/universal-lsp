@@ -153,8 +153,10 @@ where nothing certain is, and followed with
 Under them `relations`, `symbol` and `impact` print an `unexplained:` line for a symbol no proven
 call (for `impact`, dependency) reaches: a zero is checked against the text
 ([ADR 0028](../architecture/decisions/0028-a-zero-is-checked-against-the-text.md)). For one that has
-proven callers, `relations` and `symbol` print it when the code has more than those; `impact` says of
-how many it did not look.
+proven callers, `relations` and `symbol` print it when the code has more than those; `impact` looks for
+those in tests alone, and says so. How many tests `impact` found is never a bare zero: it says which
+are proven, which only may run the change, and `unknown` where it found none
+([mcp.md](mcp.md#what-is-known-of-the-tests)).
 That reads the files of the language for 8 s at most; past them the line says how many were not
 read. `affected` reads them all, however long it takes: a test left out is a red build nobody saw.
 `map --mode unreferenced` lists definitions nothing in the indexed files uses, by edge or by name,

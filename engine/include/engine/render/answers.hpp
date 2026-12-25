@@ -70,7 +70,8 @@ Rendered relations(const indexer::IndexSnapshot& snap, const indexer::Relations&
 
 /// The first `limit` dependents; the total, the files and the tests are of them all.
 Rendered impact(const indexer::IndexSnapshot& snap, const indexer::Impact& impact,
-                std::uint32_t depth, std::size_t limit, JsonOut out);
+                const indexer::TestEvidence& tests, std::uint32_t depth, std::size_t limit,
+                JsonOut out);
 
 /// One route: every hop with the edge it took and that edge's provenance, a line
 /// each. `out.data` becomes the route's own object.

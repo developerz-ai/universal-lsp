@@ -11,6 +11,7 @@
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/index/test_evidence.hpp"
 #include "engine/mcp/tool_env.hpp"
 #include "engine/render/answers.hpp"
 #include "engine/render/choices.hpp"
@@ -274,8 +275,10 @@ Answer verb_impact(Session& s) {
     }
     const auto im =
         indexer::impact(*q.snap, std::move(seeds), depth, args.has("--allow-heuristic"));
-    auto r = render::impact(*q.snap, im, depth, args.number("--limit"), q.out);
-    const auto zeroes = beside(s, indexer::unproven_zeroes(*q.snap, im.seeds, false, name_scan(s)));
+    const auto scan = name_scan(s);
+    auto r = render::impact(*q.snap, im, indexer::test_evidence(*q.snap, im, scan), depth,
+                            args.number("--limit"), q.out);
+    const auto zeroes = beside(s, indexer::unproven_zeroes(*q.snap, im.seeds, false, scan));
     render::add_unexplained(r, *q.snap, zeroes, q.out);
     const std::size_t unchecked = indexer::symbols_among(*q.snap, im.seeds) - zeroes.size();
     r.text += render::not_looked_for(unchecked, !zeroes.empty());

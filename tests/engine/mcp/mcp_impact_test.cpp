@@ -7,6 +7,9 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -36,8 +39,8 @@ bool has(const ToolCall& answer, std::string_view text) {
 TEST_F(EngineMcpImpact, TheLimitCutsTheListAndNothingElse) {
     const auto whole = call("impact", R"({"handles":["target"]})");
     const auto cut = call("impact", R"({"handles":["target"],"limit":5})");
-    ASSERT_TRUE(has(whole, "tests (1):\n- tests/test_target.py")) << whole.text;
-    EXPECT_TRUE(has(cut, "tests (1):\n- tests/test_target.py")) << cut.text;
+    ASSERT_TRUE(has(whole, "tests (1 proven):\n- tests/test_target.py")) << whole.text;
+    EXPECT_TRUE(has(cut, "tests (1 proven):\n- tests/test_target.py")) << cut.text;
     const auto risk = [](const ToolCall& answer) {
         const auto at = answer.text.find("\nrisk: ") + 1;
         return answer.text.substr(at, answer.text.find('\n', at) - at);
@@ -67,7 +70,119 @@ TEST_F(EngineMcpImpact, WhatTheLimitCutIsOnTheNextPage) {
 TEST_F(EngineMcpImpact, TheDepthSaysThatMoreIsPastIt) {
     const auto near = call("impact", R"({"handles":["target"],"depth":1})");
     EXPECT_TRUE(has(near, "; more past depth 1")) << near.text;
-    EXPECT_TRUE(has(near, "tests (0):")) << near.text;
+    EXPECT_TRUE(has(near, "tests (unknown):")) << near.text;
+}
+
+/// `Crew._aid` and its one proven caller, `users` that call it on a value nothing types, and 40
+/// methods of that name: past the 32 candidates a reference may have, no edge records those.
+class EngineMcpImpactTests : public ulsp::test::McpFixture {
+protected:
+    void index(const std::vector<std::pair<std::string, std::string>>& users) {
+        ulsp::test::fs::remove_all(repo());
+        spit(repo() / "pkg/crew.py", "class Crew:\n    def _aid(self):\n        return 1\n\n"
+                                     "    def near(self):\n        return self._aid()\n");
+        for (int i = 0; i < 40; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / ("many/m" + n + ".py"),
+                 "class M" + n + ":\n    def _aid(self):\n        return 1\n");
+        }
+        for (const auto& [path, text] : users) {
+            spit(repo() / path, text);
+        }
+        ulsp::test::age(repo());
+        start();
+    }
+
+    /// No answer has a number of tests that reads as "there is none".
+    static void expect_no_zero(const ToolCall& answer) {
+        for (const std::string_view zero :
+             {" 0 tests", "tests 0", "tests (0", "tests: 0", "no tests"}) {
+            EXPECT_FALSE(has(answer, zero)) << zero << "\n" << answer.text;
+        }
+    }
+};
+
+const std::string kDiff = "--- a/pkg/crew.py\\n+++ b/pkg/crew.py\\n@@ -3 +3 @@\\n"
+                          "-        return 1\\n+        return 2\\n";
+
+// Three lines of a test call it, and no edge says so: the headline and the risk said "0 tests",
+// and an agent changed the method without running the one file that tests it.
+TEST_F(EngineMcpImpactTests, ATestThatOnlyWritesTheNameIsPossibleInEveryAnswer) {
+    index({{"tests/test_crew.py", "def test_it(crew):\n    assert crew._aid()\n\n\n"
+                                  "def test_more(crew):\n    assert crew._aid() == 1\n"}});
+    for (const auto& answer : {call("impact", R"({"handles":["Crew._aid"]})"),
+                               call("impact", R"({"diff":")" + kDiff + R"("})"),
+                               call("impact", R"({"files_ranges":["pkg/crew.py:3"]})")}) {
+        const auto summary = answer.text.substr(0, answer.text.find("\nindex:"));
+        EXPECT_NE(summary.find("; tests: none proven, 1 possible"), std::string::npos)
+            << answer.text;
+        EXPECT_TRUE(has(answer, ", tests none proven, 1 possible)\n")) << answer.text;
+        EXPECT_TRUE(has(answer, "\ntests (none proven, 1 possible):\n"
+                                "- possible: tests/test_crew.py:2, 6\n"))
+            << answer.text;
+        expect_no_zero(answer);
+    }
+    const auto open = call("explore", R"({"query":"Crew._aid"})");
+    EXPECT_TRUE(has(open, "; tests: none proven, 1 possible: `tests/test_crew.py:2, 6`"))
+        << open.text;
+    expect_no_zero(open);
+}
+
+TEST_F(EngineMcpImpactTests, NoTestFoundIsUnknownInEveryAnswer) {
+    index({{"tests/test_other.py", "def test_other():\n    assert 1\n"}});
+    const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
+    EXPECT_TRUE(has(impact, "; tests: unknown")) << impact.text;
+    EXPECT_TRUE(has(impact, ", tests unknown)\n")) << impact.text;
+    EXPECT_TRUE(has(impact, "\ntests (unknown):\n- no edge leads to a test, and no code of a test "
+                            "file writes a changed name."))
+        << impact.text;
+    expect_no_zero(impact);
+    const auto open = call("explore", R"({"query":"Crew._aid"})");
+    EXPECT_TRUE(
+        has(open, "; tests unknown: none within 3 caller hops, and none writes the name  #"))
+        << open.text;
+    expect_no_zero(open);
+}
+
+TEST_F(EngineMcpImpactTests, AnIndexWithoutATestSaysSo) {
+    index({});
+    const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
+    EXPECT_TRUE(has(impact, "; tests: none in the index")) << impact.text;
+    const auto open = call("explore", R"({"query":"Crew._aid"})");
+    EXPECT_TRUE(has(open, "; no test file in the index  #")) << open.text;
+}
+
+// More than may be parsed for it: how many files were left is said, never that there are none.
+TEST_F(EngineMcpImpactTests, TestFilesThatWereNotReadAreCounted) {
+    std::string padding;
+    while (padding.size() < std::size_t{300} << 10) {
+        padding += "# nothing is said here\n";
+    }
+    index({{"tests/test_big.py", "def test_big(crew):\n    assert crew._aid()\n" + padding}});
+    const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
+    EXPECT_TRUE(has(impact, "tests (unknown):\n- not read: 1 test file that may write the name\n"))
+        << impact.text;
+    const auto open = call("explore", R"({"query":"Crew._aid"})");
+    EXPECT_TRUE(has(open,
+                    "; tests unknown: none within 3 caller hops; not read: 1 test file that may "
+                    "write the name  #"))
+        << open.text;
+}
+
+// A guess is followed on request, and stays a guess.
+TEST_F(EngineMcpImpactTests, AGuessedTestIsNeverCountedAsProven) {
+    index({{"pkg/till.py", "class Till:\n    def _shut(self):\n        return 1\n"},
+           {"pkg/door.py", "class Door:\n    def _shut(self):\n        return 2\n"},
+           {"tests/test_till.py", "def test_it(till):\n    assert till._shut()\n"}});
+    for (const std::string allow : {"false", "true"}) {
+        SCOPED_TRACE(allow);
+        const auto impact =
+            call("impact", R"({"handles":["Till._shut"],"allow_heuristic":)" + allow + "}");
+        EXPECT_TRUE(has(impact, "; tests: none proven, 1 possible")) << impact.text;
+        EXPECT_TRUE(has(impact, "- possible: tests/test_till.py:2 (a guessed edge)\n"))
+            << impact.text;
+        EXPECT_TRUE(has(impact, "\nrisk: medium (")) << "as without a test\n" << impact.text;
+    }
 }
 
 } // namespace

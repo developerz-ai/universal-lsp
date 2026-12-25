@@ -4,6 +4,7 @@
 #include "engine/core/one_line.hpp"
 #include "engine/render/choices.hpp"
 #include "engine/render/source_block.hpp"
+#include "engine/render/tests.hpp"
 #include "engine/render/uses.hpp"
 
 #include <algorithm>
@@ -21,6 +22,9 @@ namespace {
 
 using indexer::IndexSnapshot;
 using indexer::NodeView;
+
+/// Possible tests that the text lists; `--json` has them all.
+constexpr std::size_t possible_shown = 50;
 
 std::string location(const NodeView& v) {
     return v.line == 0 ? v.path : v.path + ":" + std::to_string(v.line);
@@ -301,13 +305,14 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
     return r;
 }
 
-Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint32_t depth,
-                std::size_t limit, JsonOut out) {
+Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im,
+                const indexer::TestEvidence& tests, std::uint32_t depth, std::size_t limit,
+                JsonOut out) {
     Rendered r;
     r.summary =
         "impact of " + core::counted(im.seeds.size(), "changed symbol") + " (depth " +
         std::to_string(depth) + "): " + core::counted(im.items.size(), "dependent") + " in " +
-        core::counted(im.files.size(), "file") + ", " + core::counted(im.tests.size(), "test") +
+        core::counted(im.files.size(), "file") + "; tests: " + tests.describe() +
         (im.deeper ? "; deeper ones exist (--depth)" : "") +
         (im.items.size() > limit ? "; the first " + std::to_string(limit) + " listed" : "") +
         (im.uncertain == 0 ? ""
@@ -337,7 +342,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
         }
         return arr;
     };
-    const auto risk = indexer::risk(snap, im);
+    const auto risk = indexer::risk(snap, im, tests);
     r.text += "risk: " + risk.describe() + "\n";
     const auto risk_json = out.doc.object();
     out.doc.set(risk_json, "level", out.doc.string(risk.level));
@@ -349,15 +354,17 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
     for (const auto& f : im.files) {
         r.text += "  " + f + "\n";
     }
-    r.text += "tests:\n";
-    for (const auto& f : im.tests) {
+    r.text += "tests: " + tests.describe() + "\n";
+    for (const auto& f : tests.proven) {
         r.text += "  " + f + "\n";
     }
+    r.text += test_lines(snap, tests, "  ", possible_shown);
     out.doc.set(out.data, "depth", out.doc.integer(depth));
     out.doc.set(out.data, "changed", seeds);
     out.doc.set(out.data, "dependents", items);
     out.doc.set(out.data, "files", strings(im.files));
     out.doc.set(out.data, "tests", strings(im.tests));
+    add_tests(snap, tests, out);
     set_total(out, im.items.size(), limit);
     out.doc.set(out.data, "deeper", out.doc.boolean(im.deeper));
     out.doc.set(out.data, "uncertain", out.doc.integer(static_cast<std::int64_t>(im.uncertain)));

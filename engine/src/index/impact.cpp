@@ -5,6 +5,8 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/test_evidence.hpp"
+#include "index/test_files.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -19,13 +21,9 @@ namespace {
 using analysis::graph::EdgeKind;
 using analysis::graph::Provenance;
 
-bool is_test_path(std::string_view path) {
-    return (analysis::index::path_flags(path) & analysis::index::symbol_flags::test) != 0;
-}
-
 /// Breadth-first over the uses of `seeds` (callers.hpp). `certain_only`: an edge that
 /// is not certain is not followed; the nodes only such edges reach are
-/// counted in `uncertain`. Ends early, `cut`, once `stop` says so.
+/// `guesses`, counted in `uncertain`. Ends early, `cut`, once `stop` says so.
 void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& seeds,
                   std::uint32_t depth, bool certain_only, const std::function<bool()>& stop,
                   Impact& out) {
@@ -93,6 +91,7 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
         }
     }
     out.uncertain = unseen.size();
+    out.guesses.assign(unseen.begin(), unseen.end());
 }
 
 /// tests_reaching() for a few symbols: breadth first, with every node knowing which of them it
@@ -102,9 +101,10 @@ public:
     /// How many symbols there are bits for.
     static constexpr std::size_t most = 64;
 
-    explicit TestWalk(const IndexSnapshot& snap)
-        : snap_(snap), uses_(snap), seen_(snap.graph().size(), 0), fresh_(snap.graph().size(), 0),
-          files_(snap.files().size(), 0) {}
+    /// `proven`: over certain edges alone, and what is found is TestsReached::proven.
+    TestWalk(const IndexSnapshot& snap, const TestFiles& tests, bool proven)
+        : snap_(snap), tests_(tests), proven_(proven), uses_(snap), seen_(snap.graph().size(), 0),
+          fresh_(snap.graph().size(), 0), files_(snap.files().size(), 0) {}
 
     void run(std::span<const std::uint32_t> nodes, std::uint32_t depth,
              const std::function<bool()>& stop, std::span<TestsReached> out) {
@@ -114,7 +114,9 @@ public:
             const auto by = Origins{1} << i;
             reach(nodes[i], by, level);
             for (const QueryEdge& e : overriders_of(snap_, nodes[i])) {
-                reach(e.node, by, level); // their tests are of what it promises
+                if (follows(e)) {
+                    reach(e.node, by, level); // their tests are of what it promises
+                }
             }
             for (const auto twin : g.entity(nodes[i])) {
                 files_[g.ref(twin).file] |= by;
@@ -134,7 +136,7 @@ public:
                     break;
                 }
                 for (const QueryEdge& e : uses_.uses_of(level[i], from[i])) {
-                    if (is_dependency(e.kind)) {
+                    if (is_dependency(e.kind) && follows(e)) {
                         reach(e.node, from[i], next);
                     }
                 }
@@ -142,23 +144,33 @@ public:
             level = std::move(next);
         }
         for (std::uint32_t file = 0; file < files_.size(); ++file) { // in the order of paths
-            const std::string& path = snap_.files()[file]->path;
-            if (files_[file] == 0 || !is_test_path(path)) {
+            if (files_[file] == 0) {
                 continue;
             }
             for (std::size_t i = 0; i < nodes.size(); ++i) {
-                if ((files_[file] >> i & 1U) != 0) {
-                    out[i].files.push_back(path);
+                const auto by = Origins{1} << i;
+                if ((files_[file] & by) != 0 && test_reached(file, by)) {
+                    (proven_ ? out[i].proven : out[i].files).push_back(snap_.files()[file]->path);
                 }
             }
         }
         for (auto& each : out) {
-            each.cut = cut;
+            each.cut = each.cut || cut;
         }
     }
 
 private:
     using Origins = std::uint64_t; // a bit for each symbol asked about
+
+    bool follows(const QueryEdge& e) const { return !proven_ || certain(e); }
+
+    /// Three guesses away is most of a program, and to tell whether a test stands in a file of it
+    /// what is indexed of each has to be read: over guesses the path alone says.
+    bool test_reached(std::uint32_t file, Origins by) const {
+        return proven_ ? tests_.reached(file,
+                                        [&](std::uint32_t test) { return (seen_[test] & by) != 0; })
+                       : tests_.runs_by_path(file);
+    }
 
     void reach(std::uint32_t node, Origins by, std::vector<std::uint32_t>& level) {
         const Origins added = by & ~seen_[node];
@@ -176,26 +188,47 @@ private:
     }
 
     const IndexSnapshot& snap_;
+    const TestFiles& tests_;
+    bool proven_;
     UsesWalk uses_;
     std::vector<Origins> seen_;  // by node
     std::vector<Origins> fresh_; // of those, what the next hop goes on from
     std::vector<Origins> files_; // by file
 };
 
-/// The files of the seeds and the items, once each, in the snapshot's order: by path.
-std::vector<std::uint32_t> files_of(const QueryGraph& g, const Impact& reached) {
+/// The files of the seeds and the items, once each, in the snapshot's order: by path. And which
+/// of them are tests.
+struct FilesOf {
     std::vector<std::uint32_t> files;
+    std::vector<std::string> tests;
+};
+
+/// `proven`: of the items that are no guess alone.
+FilesOf files_of(const IndexSnapshot& snap, const Impact& reached, bool proven) {
+    const QueryGraph& g = snap.graph();
+    FilesOf out;
+    std::vector<bool> nodes(g.size(), false);
     for (const auto s : reached.seeds) {
         for (const auto twin : g.entity(s)) {
-            files.push_back(g.ref(twin).file);
+            nodes[twin] = true;
+            out.files.push_back(g.ref(twin).file);
         }
     }
     for (const auto& item : reached.items) {
-        files.push_back(g.ref(item.node).file);
+        if (!proven || !item.heuristic) {
+            nodes[item.node] = true;
+            out.files.push_back(g.ref(item.node).file);
+        }
     }
-    std::ranges::sort(files);
-    files.erase(std::unique(files.begin(), files.end()), files.end());
-    return files;
+    std::ranges::sort(out.files);
+    out.files.erase(std::unique(out.files.begin(), out.files.end()), out.files.end());
+    const TestFiles tests(snap);
+    for (const auto file : out.files) {
+        if (tests.reached(file, [&](std::uint32_t test) { return nodes[test]; })) {
+            out.tests.push_back(snap.files()[file]->path);
+        }
+    }
+    return out;
 }
 
 } // namespace
@@ -203,11 +236,15 @@ std::vector<std::uint32_t> files_of(const QueryGraph& g, const Impact& reached) 
 std::vector<TestsReached> tests_reaching(const IndexSnapshot& snap,
                                          std::span<const std::uint32_t> nodes, std::uint32_t depth,
                                          const std::function<bool()>& stop) {
+    const TestFiles tests(snap);
     std::vector<TestsReached> out(nodes.size());
     for (std::size_t first = 0; first < nodes.size(); first += TestWalk::most) {
         const auto count = std::min(TestWalk::most, nodes.size() - first);
-        TestWalk(snap).run(nodes.subspan(first, count), depth, stop,
-                           std::span(out).subspan(first, count));
+        for (const bool proven : {false, true}) {
+            TestWalk(snap, tests, proven)
+                .run(nodes.subspan(first, count), depth, stop,
+                     std::span(out).subspan(first, count));
+        }
     }
     return out;
 }
@@ -228,6 +265,7 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         out.deeper = wide.deeper;
         out.cut = out.cut || wide.cut;
         out.uncertain = 0;
+        out.guesses.clear();
         std::vector<bool> proven(g.size(), false);
         for (const auto& item : out.items) {
             proven[item.node] = true;
@@ -236,6 +274,7 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
             if (!proven[item.node]) {
                 item.heuristic = true;
                 out.items.push_back(item);
+                out.guesses.push_back(item.node);
             }
         }
     }
@@ -249,19 +288,19 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
     };
     std::ranges::stable_sort(out.items, {}, place);
 
-    for (const auto file : files_of(g, out)) {
-        const std::string& path = snap.files()[file]->path;
-        out.files.push_back(path);
-        if (is_test_path(path)) {
-            out.tests.push_back(path);
-        }
+    auto [files, tests] = files_of(snap, out, false);
+    for (const auto file : files) {
+        out.files.push_back(snap.files()[file]->path);
     }
+    out.proven_tests = allow_heuristic ? files_of(snap, out, true).tests : tests;
+    out.tests = std::move(tests);
     return out;
 }
 
-Risk risk(const IndexSnapshot& snap, const Impact& impact) {
+Risk risk(const IndexSnapshot& snap, const Impact& impact, const TestEvidence& tests) {
     Risk out;
     out.tests = impact.tests.size();
+    out.known = tests.describe();
     out.fan_in = static_cast<std::size_t>(std::ranges::count(impact.items, 1U, &ImpactItem::depth));
     out.exported = std::ranges::any_of(impact.seeds, [&](std::uint32_t seed) {
         const auto row = snap.graph().ref(seed).row;
@@ -270,7 +309,7 @@ Risk risk(const IndexSnapshot& snap, const Impact& impact) {
     });
     constexpr std::size_t wide = 10;
     constexpr std::size_t some = 3;
-    const bool untested = out.tests == 0;
+    const bool untested = tests.proven.empty();
     out.level = (out.fan_in >= wide || out.exported) && untested ? "high"
                 : out.fan_in >= some || out.exported || untested ? "medium"
                                                                  : "low";
@@ -279,7 +318,7 @@ Risk risk(const IndexSnapshot& snap, const Impact& impact) {
 
 std::string Risk::describe() const {
     return std::string(level) + " (fan-in " + std::to_string(fan_in) + ", public API " +
-           (exported ? "yes" : "no") + ", tests " + std::to_string(tests) + ")";
+           (exported ? "yes" : "no") + ", tests " + known + ")";
 }
 
 bool certain(const QueryEdge& edge) noexcept {

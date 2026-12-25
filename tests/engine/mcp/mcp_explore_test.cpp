@@ -206,7 +206,9 @@ TEST_F(EngineMcpExplore, WhatTheDeadlineCutsIsSaid) {
     asked.query = "open_till";
     const auto f = ulsp::mcp::explore(env, asked);
     EXPECT_EQ(f.status, "partial");
-    EXPECT_NE(f.body.find("(the deadline stopped the search)"), std::string::npos) << f.body;
+    EXPECT_NE(f.body.find("; tests unknown: the deadline stopped the walk to them  #"),
+              std::string::npos)
+        << f.body;
     EXPECT_NE(f.body.find("The deadline stopped the uses of the symbols that follow."),
               std::string::npos)
         << f.body;

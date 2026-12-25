@@ -196,7 +196,7 @@ the client started; default the one it started in. Any repository will do, it is
 | `search`            | read  | `query`, `kind`, `lang`, `path`, `limit` ≤ 100 (20), `cursor`, `federated` (false)                                           | `#handle kind name path:line signature`; [the kinds](../plugins/kinds.md). An unknown `kind` or `lang` is refused with the list: it would read as "no such symbol"                                                                                                                                                                                                                                                                                                            |
 | `symbol`            | read  | `handle`, `file`, `include_code` (true), `callee_signatures` (true), `dedup` (false), `federated` (false)                    | every overload; with only `file`, the outline                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `relations`         | read  | `handle`, `direction` (callers), `depth` 1–5 (1; tests 3), `limit` ≤ 200 (50), `cursor`, `allow_heuristic` (false)           | callers / references (every use) / callees / implementations / overrides / tests / imports / importers; certain edges first; a zero as [below](#what-a-zero-says)                                                                                                                                                                                                                                                                                                             |
-| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8 (3), `limit` ≤ 200, `cursor`, `allow_heuristic` (false)  | one multi-source reverse walk; risk from fan-in × public API × untested. `limit` cuts the list only: counts, files, tests and risk are of the whole walk, and on its first page. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                                                                                                 |
+| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8 (3), `limit` ≤ 200, `cursor`, `allow_heuristic` (false)  | one multi-source reverse walk; risk from fan-in × public API × no test proven; [the tests](#what-is-known-of-the-tests), proven and possible. `limit` cuts the list only: counts, files, tests and risk are of the whole walk, and on its first page. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                            |
 | `path`              | read  | `from`, `to`, `max_hops` 1–12 (6), `k` 1–5 (1), `allow_heuristic` (false)                                                    | the source line, edge and provenance of every hop. `k` > 1: alternatives, below                                                                                                                                                                                                                                                                                                                                                                                               |
 | `map`               | read  | `mode` (repo_map) / architecture / file_tree / unreferenced, `focus[]`, `budget_chars`                                       | repo_map: personalised PageRank (focus, else the session's focus history, else an ingested profile's hottest definitions), binary-searched to fit; architecture: communities, hubs, import cycles, declared layer violations, docs drift; unreferenced: nothing uses them, by edges or by name (exports, entrypoints, tests skipped; the rest counted as left out)                                                                                                            |
 | `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit` ≤ 500 (50), `rules` (`inside`, `has`, `not: {inside, has}`)                            | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. `rules`: below. Rewrites and lint rule files: `ulsp sg --rewrite` / `--rules` ([cli.md](cli.md))                                                                                                                                                                                                                                                                |
@@ -318,8 +318,9 @@ has uses that no edge explains, or files that were not read, and is left out whe
 - `relations` reads every file, for one hop. Deeper it says `unexplained: not looked for past one
   hop`.
 - `symbol`, `trace_to_symbols` and `explore` parse 64 KiB of files for it, as told below.
-- `impact` does not look, for it answers in the time of a few reads of the index:
-  ``unexplained: not looked for, for 3 changed names: `relations` lists the uses no edge explains``.
+- `impact` looks in test files alone ([below](#what-is-known-of-the-tests)), for it answers in the
+  time of a few reads of the index: ``unexplained: looked for in tests alone, for 3 changed names:
+  `relations` lists the other uses no edge explains``.
 
 `explore` is about more than a zero. It stops at four uses (`at least 4 uses`), and parses
 64 KiB of files to tell what a place means. What is past that it names, and calls no zero:
@@ -435,6 +436,44 @@ edge: `relations`, `impact` and `path` follow it only with `allow_heuristic: tru
 `rename` refuses a route: its name is no identifier. What is read of each framework, and what is not:
 [Routes](../plugins/authoring.md#routes).
 
+### What is known of the tests
+
+"0 tests" was printed for a method that three lines of a test file call, for no edge led there, and
+was read as a fact. So `impact` and `explore` never print that number. The words after `tests` are
+one of these, in the headline, in the risk and over the list
+(`engine/include/engine/index/test_evidence.hpp`):
+
+| Words                              | What it means                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| `2 proven`                         | proven edges reach these two test files, and no other was found that may       |
+| `2 proven, 1 possible`             | and one more that only may run the change                                      |
+| `none proven, 3 possible`          | run these: nothing better is known                                             |
+| `none proven, at least 3 possible` | the same, and not every place was looked at; the last line says why            |
+| `2 proven, maybe more`             | none that may was found, and not every place was looked at                     |
+| `unknown`                          | none was found. A test may still run the change: this is no "nothing tests it" |
+| `none in the index`                | no file the index has is a test                                                |
+
+A test is **possible** when a guessed edge leads there, or when it writes the name of a changed
+symbol where no edge says what that means. Its places are listed with it:
+
+```text
+tests (none proven, 2 possible):
+- possible: test/line_test.rb:22, 58, 96
+- possible: test/desk_test.rb:14 (a guessed edge)
+```
+
+`(a string)` is a string that spells the name, told where nothing better was found. A possible test
+is never counted as proven, `allow_heuristic` or not, and the risk stays that of a change without a
+test until one is proven.
+
+The search reads test files alone, for the names of the first 50 changed symbols, until the
+deadline. It parses 256 KiB of them, or 64 KiB where a test is proven; what it left is said:
+`not read: 12 test files that may write the name`. It does not look for the names of what depends on
+the change: `ulsp affected` does, and prints a list that is safe to run.
+
+A test file is one by its path (`test/`, `x_test.rb`), or one with a test in it that is reached:
+Rust's `mod tests` counts.
+
 ## `explore` layout (a public contract, ADR 0012)
 
 dz parses it with `developerz.ai packages/review/src/related-context.ts:373-460` and
@@ -451,7 +490,7 @@ Found N symbols across M files.
 
 - `Name` (path/file.ext:LINE) — N callers in `pathA`, `pathB` +K more; tests: `pathT`  #handle
 - `More` (path/y.ext:LINE) — 1 caller in `pathA`; unexplained: <the uses no edge explains>; tests: `pathT`  #handle
-- `Other` (path/x.ext:LINE) — 0 callers proven, unexplained: <what a zero says>; no tests found within 3 caller hops  #handle
+- `Other` (path/x.ext:LINE) — 0 callers proven, unexplained: <what a zero says>; tests: none proven, 1 possible: `pathU:3, 9`  #handle
 
 **Uses of `Name`** (N; M in tests)
 
@@ -477,8 +516,8 @@ Found N symbols across M files.
 
 Callers exclude test files: those are the `tests:` segment, behind the `;`. A symbol only
 tests call reads `0 callers proven outside tests, unexplained: …`. What the deadline cuts
-makes the answer `partial` and is named where it is missing: `(the deadline stopped the
-search)` after the tests, and a line in place of the uses that were not read.
+makes the answer `partial` and is named where it is missing: in the tests segment
+([what it says](#what-is-known-of-the-tests)), and a line in place of the uses that were not read.
 
 A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` has a
 certain edge, from a scope that writes the name in more than one way, and stands in a file

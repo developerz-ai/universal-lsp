@@ -44,6 +44,12 @@
   `relations`, `symbol`, `explore` and `trace_to_symbols` tell of them, in the same words, and say nothing
   when there are none. `impact` says that it did not look: its limit is 2 ms on a repository
   where asking the disk of each file takes 15.
+- **2026-12-25:** a number of tests is such a zero too. `impact` and `explore` said "0 tests" of a
+  method that three lines of a test file call, and an agent changed it without running them. They
+  look for the name in test files now, and say `proven`, `possible` or `unknown`, never a bare
+  number ([mcp.md](../../engine/mcp.md#what-is-known-of-the-tests)). They claim no zero, so they go
+  by the words the index has of each file and ask the disk of none, and parse at most 256 KiB.
+  `impact` still says of the other files that it did not look.
 
 ## Consequences
 

@@ -114,6 +114,8 @@ void CliJson::question_commands() {
     }
     spit(repo() / "pkg/late.py", "def _asked():\n    return 1\n\n\n"
                                  "def late(plugin):\n    return plugin._spare(\"_asked\")\n");
+    // `possible_tests`: one of the uses no edge records is a test's.
+    spit(repo() / "tests/test_late.py", "def test_late(plugin):\n    assert plugin._spare()\n");
     spit(repo() / "tests/run.sh", "one() { echo 1; }\none\n");
     spit(repo() / "tests/run.unheard", "one\n");
     spit(repo() / "native/put.cpp", "int put(int a) { return a; }\n"

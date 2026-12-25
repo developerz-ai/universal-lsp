@@ -155,7 +155,8 @@ TEST_F(EngineMcpZero, OneCallerProvenHidesNoOtherUse) {
     const auto deep = call("relations", R"({"handle":"Crew._aid","depth":2})");
     EXPECT_TRUE(has(deep, "unexplained: not looked for past one hop: ")) << deep.text;
     const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
-    EXPECT_TRUE(has(impact, "unexplained: not looked for, for 1 changed name: `relations` "))
+    EXPECT_TRUE(
+        has(impact, "unexplained: looked for in tests alone, for 1 changed name: `relations` "))
         << impact.text;
 
     // Counter-example: nothing to tell, and no line that says so.
@@ -164,7 +165,7 @@ TEST_F(EngineMcpZero, OneCallerProvenHidesNoOtherUse) {
         EXPECT_FALSE(has(drain, "unexplained")) << drain.text;
     }
     const auto drain = call("explore", R"({"query":"Store.drain"})");
-    EXPECT_TRUE(has(drain, " — 1 caller in `pkg/pools.py`; no tests found")) << drain.text;
+    EXPECT_TRUE(has(drain, " — 1 caller in `pkg/pools.py`; tests unknown: ")) << drain.text;
 }
 
 // A file was saved and the watcher has said nothing: the index is complete by its own

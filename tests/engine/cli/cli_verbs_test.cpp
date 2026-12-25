@@ -177,7 +177,7 @@ TEST_F(CliVerbs, ImpactAndRelationsFollowGuessesOnlyWithAllowHeuristic) {
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
 
     const auto impact = run({"impact", "Alpha.fetch"});
-    EXPECT_NE(impact.out.find("0 dependents in 1 file, 0 tests, +1 uncertain dependent"),
+    EXPECT_NE(impact.out.find("0 dependents in 1 file; tests: unknown, +1 uncertain dependent"),
               std::string::npos)
         << impact.out;
     // Beside a zero they are listed, marked: only counted, they were read as "nobody".

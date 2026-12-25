@@ -147,11 +147,13 @@ std::string_view group_of(const NameSubject& subject) {
     return speech(subject.page_name == PageName::none ? std::string_view(subject.language) : "css");
 }
 
-/// Whether `file` can spell a name of the languages `group`.
-bool can_spell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
+/// Whether `file` is one that `scan` asks about, and can spell a name of the languages `group`.
+bool can_spell(const IndexSnapshot& snap, const NameScan& scan, std::uint32_t file,
+               std::string_view group) {
     const auto& record = *snap.files()[file];
     return !record.is_config() &&
-           (speech(record.language()) == group || uses_names_of(record.language(), group));
+           (speech(record.language()) == group || uses_names_of(record.language(), group)) &&
+           (!scan.only || scan.only(file));
 }
 
 /// Whether the code words of `file` say that it has no name of `group`: what stands in a
@@ -172,7 +174,8 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
                   std::uint32_t file,
                   const std::vector<std::pair<const NameSubject*, NameUses*>>& asking,
                   ParseBudget& budget, Unread& unread) {
-    const auto from = importers(snap, file);
+    auto from = importers(snap, file);
+    std::erase_if(from, [&](std::uint32_t importer) { return scan.only && !scan.only(importer); });
     const FileText held(scan, snap.files()[file]->path);
     if (from.empty() || !held.present() ||
         !may_hand_out_otherwise(held.view(), speech(snap.files()[file]->language()))) {
@@ -249,7 +252,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     const auto files_of = [&](std::string_view group) {
         const auto [it, fresh] = all.try_emplace(group, 0);
         for (std::uint32_t file = 0; fresh && file < files; ++file) {
-            it->second += can_spell(snap, file, group) ? 1U : 0U;
+            it->second += can_spell(snap, scan, file, group) ? 1U : 0U;
         }
         return it->second;
     };
@@ -286,7 +289,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             return !words_tell(snap, file, group) || known.may_have_one(file);
         };
         const auto reads = [&](std::uint32_t file) {
-            return can_spell(snap, file, group) && may_have_one(file);
+            return can_spell(snap, scan, file, group) && may_have_one(file);
         };
         std::size_t active = members.size();
         bool stopped = false;
@@ -301,7 +304,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         FilesAhead ahead(scan.root);
         std::uint32_t file = 0;
         for (; file < files && active != 0 && !stopped; ++file) {
-            if (!can_spell(snap, file, group)) {
+            if (!can_spell(snap, scan, file, group)) {
                 continue;
             }
             if (expired()) {
@@ -377,7 +380,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             }
         }
         for (; stopped && file < files; ++file) {
-            if (can_spell(snap, file, group)) { // not even asked of its words
+            if (can_spell(snap, scan, file, group)) { // not even asked of its words
                 late(file);
             }
         }
@@ -398,6 +401,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 find_aliases(snap, scan, workspace, declaring, asking, budget, missed);
             } else {
                 missed.late = importers(snap, declaring);
+                std::erase_if(missed.late, [&](std::uint32_t importer) {
+                    return scan.only && !scan.only(importer);
+                });
             }
             for (const auto i : members) {
                 unread[i].late.insert(missed.late.begin(), missed.late.end());

@@ -226,35 +226,43 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 
 Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer stands.
 
-| Field                    | Type                        | Meaning                                                                                             |
-| ------------------------ | --------------------------- | --------------------------------------------------------------------------------------------------- |
-| `depth`                  | integer                     | how many hops were followed                                                                         |
-| `changed`                | array                       | the symbols that change; every one a name given has                                                 |
-| `changed[]`              | [symbol](#symbol)           | -                                                                                                   |
-| `dependents`             | array                       | what depends on them, nearest first, at most `--limit`                                              |
-| `dependents[]`           | [symbol](#symbol)           | -                                                                                                   |
-| `dependents[].depth`     | integer                     | hops from the change                                                                                |
-| `dependents[].via`       | string                      | the edge that led there                                                                             |
-| `dependents[].heuristic` | boolean                     | a guessed edge is on the way                                                                        |
-| `files`                  | array                       | every file with one of either                                                                       |
-| `files[]`                | string                      | a path                                                                                              |
-| `tests`                  | array                       | every test file among them                                                                          |
-| `tests[]`                | string                      | a path                                                                                              |
-| `total`                  | integer                     | how many dependents there are                                                                       |
-| `truncated`              | boolean                     | `--limit` cut `dependents`; `files` and `tests` are whole                                           |
-| `deeper`                 | boolean                     | more lie beyond `--depth`                                                                           |
-| `uncertain`              | integer                     | dependents by a guess, left out without `--allow-heuristic`                                         |
-| `risk`                   | object                      | how much to look at before the change                                                               |
-| `risk.level`             | string                      | `low`, `medium` or `high`                                                                           |
-| `risk.fan_in`            | integer                     | how many symbols use the changed ones directly                                                      |
-| `risk.exported`          | boolean                     | one of the changed is public API                                                                    |
-| `risk.tests`             | integer                     | test files that reach the change                                                                    |
-| `not_indexed`            | array                       | files of the diff the index does not have                                                           |
-| `not_indexed[]`          | string                      | a path                                                                                              |
-| `unexplained_uses`       | array                       | what the symbols without a proven dependent leave open                                              |
-| `unexplained_uses[]`     | [unexplained](#unexplained) | -                                                                                                   |
-| `names_not_checked`      | integer                     | changed symbols with one, whose names were not looked for: `relations` has their `unexplained_uses` |
-| `index`                  | [index](#index)             | the index the answer is from                                                                        |
+| Field                      | Type                        | Meaning                                                                                                                |
+| -------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `depth`                    | integer                     | how many hops were followed                                                                                            |
+| `changed`                  | array                       | the symbols that change; every one a name given has                                                                    |
+| `changed[]`                | [symbol](#symbol)           | -                                                                                                                      |
+| `dependents`               | array                       | what depends on them, nearest first, at most `--limit`                                                                 |
+| `dependents[]`             | [symbol](#symbol)           | -                                                                                                                      |
+| `dependents[].depth`       | integer                     | hops from the change                                                                                                   |
+| `dependents[].via`         | string                      | the edge that led there                                                                                                |
+| `dependents[].heuristic`   | boolean                     | a guessed edge is on the way                                                                                           |
+| `files`                    | array                       | every file with one of either                                                                                          |
+| `files[]`                  | string                      | a path                                                                                                                 |
+| `tests`                    | array                       | every test file among them. Empty is "none found", never "none": see `tests_known`                                     |
+| `tests[]`                  | string                      | a path                                                                                                                 |
+| `tests_known`              | string                      | what `tests` is worth: `proven`, `possible`, `unknown` or `none_indexed` ([mcp.md](mcp.md#what-is-known-of-the-tests)) |
+| `possible_tests`           | array                       | test files that may run the change and that no proven edge reaches                                                     |
+| `possible_tests[].path`    | string                      | a path                                                                                                                 |
+| `possible_tests[].lines`   | array                       | where it writes the name, 1-based; empty for a guess over several hops, and for one of very many                       |
+| `possible_tests[].lines[]` | integer                     | a line                                                                                                                 |
+| `possible_tests[].why`     | string                      | `unexplained_use`, `guessed_edge` or `string`                                                                          |
+| `test_files_unread`        | integer                     | test files that may write a changed name and were not read: with some, `possible_tests` may be short                   |
+| `test_names_not_checked`   | integer                     | changed symbols whose names were not looked for in tests: those past the first 50                                      |
+| `total`                    | integer                     | how many dependents there are                                                                                          |
+| `truncated`                | boolean                     | `--limit` cut `dependents`; `files` and `tests` are whole                                                              |
+| `deeper`                   | boolean                     | more lie beyond `--depth`                                                                                              |
+| `uncertain`                | integer                     | dependents by a guess, left out without `--allow-heuristic`                                                            |
+| `risk`                     | object                      | how much to look at before the change                                                                                  |
+| `risk.level`               | string                      | `low`, `medium` or `high`                                                                                              |
+| `risk.fan_in`              | integer                     | how many symbols use the changed ones directly                                                                         |
+| `risk.exported`            | boolean                     | one of the changed is public API                                                                                       |
+| `risk.tests`               | integer                     | how many `tests` has: 0 is "none found". The level goes by proven tests alone                                          |
+| `not_indexed`              | array                       | files of the diff the index does not have                                                                              |
+| `not_indexed[]`            | string                      | a path                                                                                                                 |
+| `unexplained_uses`         | array                       | what the symbols without a proven dependent leave open                                                                 |
+| `unexplained_uses[]`       | [unexplained](#unexplained) | -                                                                                                                      |
+| `names_not_checked`        | integer                     | changed symbols with one, whose names were looked for in tests alone: `relations` has their `unexplained_uses`         |
+| `index`                    | [index](#index)             | the index the answer is from                                                                                           |
 
 ## `affected`
 

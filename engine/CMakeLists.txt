@@ -369,6 +369,7 @@ add_library(ulsp_index
     src/index/symbol_spec.cpp
     src/index/syntax_answers.cpp
     src/index/syntax_text.cpp
+    src/index/test_evidence.cpp
     src/index/test_files.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp
@@ -432,6 +433,7 @@ add_library(ulsp_index
     src/render/left_out.cpp
     src/render/source_block.cpp
     src/render/stats.cpp
+    src/render/tests.cpp
     src/render/text_frame.cpp
     src/render/uses.cpp
     src/report/redactor.cpp

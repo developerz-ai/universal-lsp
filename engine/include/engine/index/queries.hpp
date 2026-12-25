@@ -116,8 +116,14 @@ struct Impact {
     std::vector<ImpactItem> items; // by depth, then path, then line
     /// Files of seeds and items, sorted.
     std::vector<std::string> files;
-    /// Impacted files that are tests, sorted.
+    /// Impacted files that are tests, sorted: by their path, or with a test in them that is an
+    /// item (Rust's `mod tests`). None is no proof that there is none (test_evidence.hpp).
     std::vector<std::string> tests;
+    /// Of those, the ones that proven edges alone reach: all, but for allow_heuristic.
+    std::vector<std::string> proven_tests;
+    /// The dependents that only an uncertain edge reaches: with allow_heuristic the items marked
+    /// so, else those that `uncertain` counts, which were not followed.
+    std::vector<std::uint32_t> guesses;
     /// More depend on it, further away than the depth asked for.
     bool deeper = false;
     /// Dependents only an edge that is not `certain` reaches, not followed
@@ -137,30 +143,37 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
               bool allow_heuristic, const std::function<bool()>& stop = nullptr);
 
 struct TestsReached {
-    std::vector<std::string> files; // sorted
-    bool cut = false;               // `stop` fired first: there may be more
+    /// Sorted. Those with a test in them that no path calls one (Rust's `mod tests`) are here
+    /// where proven edges reach it.
+    std::vector<std::string> files;
+    std::vector<std::string> proven; // of those, the ones that proven edges alone reach
+    bool cut = false;                // `stop` fired first: there may be more
 };
 
 /// The test files within `depth` hops of each of `nodes`, over guessed edges too:
 /// Impact::tests of symbols that may be the whole program's, with no list of what is
-/// between. One walk for all: what the symbols of an answer have in common, which a few hops
-/// away is most of a program, is walked once.
+/// between. Two walks for all, the second over proven edges alone: what the symbols of an answer
+/// have in common, which a few hops away is most of a program, is walked once.
 std::vector<TestsReached> tests_reaching(const IndexSnapshot& snap,
                                          std::span<const std::uint32_t> nodes, std::uint32_t depth,
                                          const std::function<bool()>& stop);
 
-/// How much a change may break: fan-in × public API × untested.
+/// How much a change may break: fan-in × public API × no test proven. A test that only may run
+/// the change makes it no safer.
 struct Risk {
     std::string_view level; // low | medium | high
     std::size_t fan_in = 0; // direct dependents
     bool exported = false;
-    std::size_t tests = 0;
+    std::size_t tests = 0; // Impact::tests: 0 is "none found"
+    std::string known;     // TestEvidence::describe()
 
-    /// `medium (fan-in 3, public API yes, tests 1)`.
+    /// `medium (fan-in 3, public API yes, tests 1 proven)`.
     std::string describe() const;
 };
 
-Risk risk(const IndexSnapshot& snap, const Impact& impact);
+struct TestEvidence;
+
+Risk risk(const IndexSnapshot& snap, const Impact& impact, const TestEvidence& tests);
 
 /// Changed line ranges per path: new-side, 1-based, inclusive; {0, 0} is the
 /// whole file. Lines, not hunks: context lines did not change.

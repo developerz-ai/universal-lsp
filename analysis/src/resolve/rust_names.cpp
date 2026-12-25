@@ -316,7 +316,7 @@ SymRef Lookup::rust_unaliased(SymRef type) {
     // `type A = B; type B = C;`, and cycles in broken source (`type A = A::B;`).
     for (auto walks = walks_; walks < kMaxWalks && type.def != kNone; ++walks) {
         const auto& facts = rec(type.file).surface();
-        const auto target = facts.str(facts.defs.type[type.def]);
+        const auto target = extract::wrapped(facts.str(facts.defs.type[type.def])).type;
         const auto parent = facts.defs.parent[type.def];
         // `type Output = Item;` in an `impl`: another one of the trait may say another.
         if (facts.defs.kind[type.def] != DefKind::type || target.empty() ||

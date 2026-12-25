@@ -121,12 +121,12 @@ bool Generator::preprocessed(TSNode n, const NodeRule& r, int depth) {
     return true;
 }
 
-TermId Generator::element_of(TermId subject, TSNode n) {
+TermId Generator::element_of(TermId subject, TSNode n, std::string_view step) {
     const auto out = store_.fresh_var(solver_.level());
     solver_.add({.kind = ConstraintKind::element,
                  .a = subject,
                  .b = out,
-                 .member = 0,
+                 .member = store_.intern(step),
                  .first = 0,
                  .count = 0,
                  .why = why(n, "index")});
@@ -183,11 +183,16 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
     };
     // `value` (a loop's iterable, a pattern's subject) is read before the
     // names exist: `for (Store item : item)` reads the outer `item`.
-    if (!ts_node_is_null(value)) {
+    TermId matched = kNoId; // what a pattern takes apart: the value, or that of the switch around
+    if (!ts_node_is_null(value) && index_.patterns()) {
+        matched = expr(value, depth + 1);
+    } else if (!ts_node_is_null(value)) {
         visit(value, depth + 1);
+    } else if (!matched_.empty() && r.value.empty()) {
+        matched = matched_.back();
     }
     const auto element =
-        ts_node_is_null(whole) ? kNoId : element_of(read_list(whole, depth + 1), n);
+        ts_node_is_null(whole) ? kNoId : element_of(read_list(whole, depth + 1), n, kLoopStep);
     // With `body`, the names are in force there only, in a scope of its own;
     // whatever else the node holds is read outside it. An empty body may be no
     // node at all (Kotlin `catch (e: E) { }`): the names still end here.
@@ -223,19 +228,20 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
     TSNode given{};
     if (!ts_node_is_null(note) && tr != nullptr && tr->role == Role::identifier) {
         // `for (Store each : all)`: the name has the type it is declared with.
-        (void)bind_target(target, kNoId, annotation(note, depth + 1), true, false, depth + 1);
+        // `for (var each : all)`: with what the list holds.
+        const auto said = annotation(note, depth + 1);
+        const bool told = element == kNoId || store_.term(said).kind != TermKind::unknown;
+        (void)bind_target(target, kNoId, told ? said : element, true, false, depth + 1);
+    } else if (index_.patterns() && !ts_node_is_null(target)) {
+        const auto taken = element != kNoId ? element : matched;
+        bind_pattern(target, taken == kNoId ? store_.unknown() : taken, depth + 1);
     } else if (!ts_node_is_null(target)) {
         declare_unknown(target);
         given = element == kNoId ? TSNode{} : element_name(target);
         if (!ts_node_is_null(given)) {
-            declare(text(given),
-                    {.type = element,
-                     .annotated = !holds_anything(), // `for (let x of xs) { x = other; }`
-                     .scheme = std::nullopt,
-                     .arity = kNoId});
-            site(given, SiteKind::name, element);
+            declare_typed(given, element);
         } else if (element != kNoId && script()) { // `for (const { id } of rows)`
-            take_apart(target, element, depth + 1);
+            bind_pattern(target, element, depth + 1);
         }
     }
     for (const auto c : named(n)) {

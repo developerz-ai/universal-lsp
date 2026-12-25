@@ -22,6 +22,7 @@
 #ifndef ULSP_ANALYSIS_TYPES_SOLVER_HPP
 #define ULSP_ANALYSIS_TYPES_SOLVER_HPP
 
+#include "analysis/types/class_info.hpp"
 #include "analysis/types/constraint.hpp"
 #include "analysis/types/doubts.hpp"
 #include "analysis/types/term.hpp"
@@ -37,71 +38,6 @@ namespace ulsp::analysis::types {
 /// Steps one file may spend: unifications, occurs-check visits,
 /// instantiation copies, waiting-constraint retries.
 inline constexpr std::uint64_t kDefaultBudget = 2'000'000;
-
-/// A generalized type: `body` with `quantified` roots replaced afresh at
-/// every use.
-struct Scheme {
-    TermId body = 0;
-    std::vector<VarId> quantified;
-};
-
-/// A nominal class the file declares (a TS class, a Lua metatable class).
-struct ClassInfo {
-    /// Instance members, each a level-0 variable.
-    FlatMap<Sym, TermId> members;
-    FlatMap<Sym, TermId> statics;
-    /// Base class names as the file spells them; searched depth-first,
-    /// at most kMaxBaseDepth deep.
-    std::vector<Sym> bases;
-    /// Each base as applied (`Holder<boolean>`, over this class's
-    /// parameters), or kNoId when it takes no arguments.
-    std::vector<TermId> base_types;
-    /// Lua: the class table, whose fields are the shared methods.
-    TermId table = kNoId;
-    /// Ruby: the class it inherits `new` from, when this file declares it.
-    Sym superclass = kNoId;
-    /// Ruby: it inherits from a class of another file, whose `new` may be its own.
-    bool superclass_elsewhere = false;
-    /// Ruby: it inherits from what a constant holds (`class Child < Alias`):
-    /// which class, and whose `new`, is not known while the class is read.
-    bool superclass_unknown = false;
-    /// Ruby: its body hands a class or module to a call the rules do not
-    /// describe (`extend Factory`), or to an ancestor call in `class << self`:
-    /// the class itself may have that one's `new`. The resolver says.
-    bool singleton_elsewhere = false;
-    /// Python: what makes its instances, when they are not made the usual way.
-    Sym metaclass = kNoId;
-    /// Type parameters, in order: a member read through `C<A, B>` sees them
-    /// replaced by A and B. Unknown for a bounded one.
-    std::vector<TermId> params;
-};
-
-inline constexpr int kMaxBaseDepth = 8;
-
-/// What the waiting constraints need to know about the language.
-struct Builtins {
-    /// The array nominal (`Array` in TS): `element` reads its argument.
-    Sym array = kNoId;
-    /// The promise nominal (`Promise` in TS): `await_` reads its argument.
-    Sym promise = kNoId;
-    /// `null`, `undefined`, `nil`: dropped from a union before a member read.
-    std::vector<TermId> nullish;
-    /// JavaScript recursively unwraps promises and accepts plain values.
-    bool javascript_await = false;
-    bool python_mro = false;
-    /// `a?.b` is null too whatever `a` is (C#, Kotlin): the language types
-    /// it so. Elsewhere only where `a` may be null (TypeScript, PHP).
-    bool safe_calls_nullable = false;
-    Sym then = kNoId;
-    /// A member the file does not show is looked for in other files: always, or (TypeScript)
-    /// where a class has a base that is not here.
-    bool open_classes = false, open_bases = false;
-    /// The arguments pick between a member and the standard scope function
-    /// of that name (Kotlin `a.apply { }`), and a read does not compare them.
-    bool overloads = false;
-    /// The method that makes an instance of a class (Ruby `new`), or kNoId.
-    Sym constructor = kNoId;
-};
 
 class Solver {
 public:
@@ -413,6 +349,10 @@ private:
     TermId instance(Sym klass, const Constraint& c);
     /// `member` of a type from another file; unknown past a few hops.
     TermId foreign(TermId receiver, Sym member);
+    /// What `value` hands on by `c.member`: of a type of no class here, the resolver's to say.
+    bool hands_on(TermId value, const Constraint& c, std::uint32_t index);
+    /// A value whose type is not this file's to know: of no class here.
+    bool elsewhere(TermId value) const;
     /// `owner`: the class (`klass` or a base) declaring the member found.
     TermId find_member(Sym klass, Sym member, int depth, bool& local, Sym& owner);
     TermId javascript_awaited(TermId value, int depth);

@@ -13,6 +13,11 @@
 
 namespace ulsp::analysis::types::detail {
 
+/// How a value is read of what holds it, for constraints that have a kind of their own.
+inline constexpr std::string_view kAwaitStep = "'await";
+inline constexpr std::string_view kIndexStep = "'[]";
+inline constexpr std::string_view kLoopStep = "'for";
+
 struct Binding {
     TermId type = 0;
     bool annotated = false;
@@ -107,6 +112,7 @@ struct Runs {
     std::uint32_t to = 0;
 };
 
+/// What a C declarator declares (declarators.cpp).
 struct Declared {
     TSNode name{};
     /// What the name has: the declaration's type, made what `d` says.

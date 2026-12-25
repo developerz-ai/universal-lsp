@@ -287,6 +287,7 @@ private:
         case ConstraintKind::construct:
         case ConstraintKind::await_:
         case ConstraintKind::element:
+        case ConstraintKind::unwrap:
             break;
         }
         const auto told = doubts_.told[index];

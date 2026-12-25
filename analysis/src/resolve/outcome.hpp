@@ -9,6 +9,7 @@
 #include "workspace.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +31,19 @@ struct TypeIn {
     std::uint32_t at = extract::kNone;
     /// The class itself: its static members, not an instance's.
     bool itself = false;
+    /// What it hands on (extract::wrapped), as `argument_in` spells it; empty: not told.
+    std::string_view argument{};
+    /// Where that is read, when not where `type` is: `Result<Row>` of a file whose `Result` is
+    /// an alias in another one.
+    struct Place {
+        FileId file = 0;
+        std::uint32_t enclosing = extract::kNone;
+        std::uint32_t at = extract::kNone;
+    };
+
+    std::optional<Place> argument_in{};
+    /// `type` is the library's, whatever a file calls so: made by the plugin's rules.
+    bool library = false;
 };
 
 struct Outcome {

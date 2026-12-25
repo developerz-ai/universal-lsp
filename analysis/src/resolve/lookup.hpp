@@ -202,8 +202,7 @@ private:
     Reach unseen(const NameEntry& e, std::uint32_t enclosing) const;
 
     // reexports.cpp
-    /// `name` in the export tables of `files`, following re-exports
-    /// (`export * from`, `export { name } from`) where a file has none.
+    /// `name` in the export tables of `files`, following re-exports where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
@@ -277,17 +276,18 @@ private:
 
     /// Where what definition `def` spells is looked up in C, for a use at `at_`.
     std::uint32_t c_place(SymRef def) const;
-    /// What `target` gives: a callee's declared type, a class's instance.
+    /// What `target` gives, a callee's declared type or a class's instance; what it takes.
     std::optional<TypeIn> type_of(SymRef target);
-    /// One hop of a member path (types::FileTypes::foreign_path).
+    std::optional<TypeIn> taken(SymRef target, std::uint32_t parameter);
+    /// One hop, and every hop, of a member path (types::FileTypes::foreign_path).
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
-    /// Every hop of `path` from `at` (its type up to the first space).
-    std::optional<TypeIn> walk(TypeIn at, std::string_view path);
+    std::optional<TypeIn> walk(const TypeIn& at, std::string_view path);
+    /// What such a path ends at, read where `here` is; `called`: its base is a function's name.
+    std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
-    /// A C typedef as the struct it names: the one it defines (`typedef
-    /// struct S { ... } T;`), or the one its definition column holds (`typedef
-    /// struct S *T;`); itself otherwise (an anonymous struct's fields are its).
+    /// A C typedef as the struct it names: the one it defines, or the one its definition column
+    /// holds (`typedef struct S *T;`); itself otherwise (an anonymous struct's fields are its).
     std::optional<SymRef> c_typedef_target(SymRef type, graph::Provenance& provenance);
     std::optional<SymRef> proven_base(BaseRow at);
     std::optional<SymRef> named_base(const BaseRef& ref);
@@ -465,8 +465,8 @@ private:
     friend class Overrides;
     friend class Constructors;
     friend class InheritedTypes;
-    friend class LiteralTypes;
     friend class PackagePaths;
+    friend class Wrappers;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -489,7 +489,7 @@ private:
     /// The member asked for is a value's: `x.len` is the field, `x.len()` the method.
     bool rust_value_ = false;
     std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
-    /// Definitions whose type leads through others (type_of, held_member): then unknown.
+    /// Types that lead through others (type_of, held_member): a few deep, never a cycle.
     static constexpr std::uint8_t kMaxWalks = 4;
     std::uint8_t walks_ = 0;
 };

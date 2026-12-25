@@ -3,6 +3,7 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_TYPE_HINTS_HPP
 #define ULSP_ANALYSIS_EXTRACT_TYPE_HINTS_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <string_view>
@@ -45,9 +46,6 @@ constexpr Taken taken(std::string_view step) noexcept {
     }
     return {.callee = step.substr(0, open), .parameter = at};
 }
-
-/// The step of a member path that is an element of an array.
-inline constexpr std::string_view kElement = "'[]";
 
 /// The step of a member path that is the class itself, not an instance.
 inline constexpr std::string_view kClassItself = ".";
@@ -113,6 +111,46 @@ constexpr Held held(std::string_view hint) noexcept {
     const auto end = hint.find(';');
     return {.members = hint.substr(0, end), .type = hint.substr(end + 1)}; // npos + 1 is 0
 }
+
+/// Where the first step of a member path ends: at a space, or in an argument (`Wrapped`), at a
+/// comma, outside any `<..>`; its length when it has one step.
+constexpr std::size_t first_step(std::string_view path) noexcept {
+    std::size_t depth = 0;
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        depth += path[i] == '<' ? 1U : 0U;
+        depth -= path[i] == '>' && depth > 0 ? 1U : 0U;
+        if (depth == 0 && (path[i] == ' ' || path[i] == ',')) {
+            return i;
+        }
+    }
+    return path.size();
+}
+
+/// `Option<Row>`: a library type and the one argument of it that it hands on (the plugin's
+/// `types.wrappers`), which may be one too: `Arc<Mutex<Store>>`. Or a member path, its steps
+/// apart by commas: `Arc<Store,.,new()>`.
+struct Wrapped {
+    std::string_view type;
+    std::string_view argument; // empty: not told, or no such type
+};
+
+/// The argument in the `Defs::type` of a generic alias (`type Result<T> = io::Result<T>;`):
+/// whatever its first parameter is given.
+inline constexpr std::string_view kGivenArgument = "=";
+
+constexpr Wrapped wrapped(std::string_view hint) noexcept {
+    const auto open = hint.find('<');
+    if (open == std::string_view::npos || !hint.ends_with('>')) {
+        return {.type = hint, .argument = {}};
+    }
+    return {.type = hint.substr(0, open),
+            .argument = hint.substr(open + 1, hint.size() - open - 2)};
+}
+
+/// In front of a path step that is no member but syntax: `'?`, `'await`, `'for`, `'[]`, a
+/// pattern's name `'Some`, the parameter `'|map` of a function given to `map`.
+inline constexpr char kSyntaxStep = '\'';
+inline constexpr char kPassedTo = '|';
 
 /// The name in a hint, whatever stands in front of it.
 constexpr std::string_view untagged(std::string_view hint) noexcept {

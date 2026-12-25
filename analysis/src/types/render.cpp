@@ -343,6 +343,42 @@ std::string FileTypes::nominal_name(TermId type) const {
     return t.kind == TermKind::nominal ? path_name(t.name) : std::string{};
 }
 
+std::string FileTypes::argument_path(TermId type) const {
+    auto path = foreign_path(type);
+    if (path.empty() && !external_callee(type).empty()) {
+        path = std::string(external_callee(type)) + "()";
+    }
+    std::ranges::replace(path, ' ', ',');
+    return path;
+}
+
+std::string FileTypes::hint(TermId type, int depth) const {
+    auto out = nominal_name(type);
+    const auto t = present(type);
+    const auto args = store_.args(t);
+    constexpr int kDeepest = 4;
+    if (exhausted() || rules_.wrappers.empty() || store_.term(t).kind != TermKind::nominal ||
+        args.empty() || depth >= kDeepest || solver_.is_class(solver_.real(store_.term(t).name))) {
+        return out;
+    }
+    // `[]` names no class, yet says what an array holds. Any other name may be a wrapper's by
+    // an alias in another file: such a one hands on its first argument.
+    const auto name = store_.display_name(store_.term(t).name);
+    const auto* wrapper = rules_.wrapper(name);
+    const auto at = wrapper == nullptr ? 1U : wrapper->argument;
+    if (at > args.size() || (out.empty() && name != "[]")) {
+        return out;
+    }
+    const auto& given = store_.term(store_.shallow_const(args[at - 1]));
+    auto inner = given.kind == TermKind::prim && store_.name(given.name) == extract::kGivenArgument
+                     ? std::string(extract::kGivenArgument)
+                     : hint(args[at - 1], depth + 1);
+    if (inner.empty()) {
+        inner = argument_path(args[at - 1]);
+    }
+    return inner.empty() ? out : (out.empty() ? std::string(name) : out) + "<" + inner + ">";
+}
+
 std::uint32_t FileTypes::declared_at(TermId type) const {
     const auto& t = store_.term(present(type));
     const bool written = t.kind == TermKind::nominal && store_.written_in(t.name) != kNoId;
@@ -403,7 +439,7 @@ std::string FileTypes::foreign_path(TermId type, bool itself) const {
     if (const auto& base = store_.term(type); base.kind == TermKind::external) {
         out = std::string(store_.name(base.name)) + "()";
     } else if (base.kind == TermKind::nominal) {
-        out = path_name(base.name);
+        out = hint(type);
         if (out.empty()) {
             return {};
         }

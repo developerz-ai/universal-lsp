@@ -211,6 +211,49 @@ bool flag_at(const Table& table, std::string_view key) {
     return value != nullptr && std::get<bool>(value->value);
 }
 
+std::vector<TypeWrapperRule> wrappers(const Table& table, std::string_view source) {
+    std::vector<TypeWrapperRule> out;
+    const auto rows = tables_at(table, "wrappers");
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const Table& w = *rows[i];
+        TypeWrapperRule rule{
+            .types = strings_at(w, "types"),
+            .argument = argument_index(w, "argument", 1, source, item_key("types.wrappers", i)),
+            .gives = strings_at(w, "gives"),
+            .keeps = strings_at(w, "keeps"),
+            .makes = {},
+            .passes = strings_at(w, "passes"),
+            .wraps = strings_at(w, "wraps"),
+            .through = flag_at(w, "through")};
+        for (const Table* m : tables_at(w, "makes")) {
+            rule.makes.push_back({.type = text_at(*m, "type"), .by = strings_at(*m, "by")});
+        }
+        out.push_back(std::move(rule));
+    }
+    const auto listed = [&](std::string_view type) {
+        return std::ranges::count_if(out, [&](const TypeWrapperRule& w) {
+            return std::ranges::find(w.types, type) != w.types.end();
+        });
+    };
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        for (const auto& type : out[i].types) {
+            if (listed(type) > 1) {
+                fail_at(source, item_key("types.wrappers", i) + ".types",
+                        "names \"" + type + "\", which another row names too",
+                        "give each type one row");
+            }
+        }
+        for (const auto& m : out[i].makes) {
+            if (listed(m.type) == 0) {
+                fail_at(source, item_key("types.wrappers", i) + ".makes[].type",
+                        "is \"" + m.type + "\", which no row of types.wrappers names",
+                        "add a row for it, or drop this one");
+            }
+        }
+    }
+    return out;
+}
+
 TypeRuleTables types(const Table& table, std::string_view source) {
     TypeRuleTables out;
     out.style = text_at(table, "style");
@@ -242,6 +285,8 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     out.self_name = text_at(table, "self_name");
     out.properties_apart = flag_at(table, "properties_apart");
     out.doc_types = flag_at(table, "doc_types");
+    out.self_type = text_at(table, "self_type");
+    out.wrappers = wrappers(table, source);
     for (const Table* a : tables_at(table, "attributes")) {
         out.attributes.push_back({.call = text_at(*a, "call"),
                                   .prefix = text_at(*a, "prefix"),

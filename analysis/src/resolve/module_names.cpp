@@ -2,6 +2,7 @@
 // `import "shop/store"`, `conf.Color.RED` after Python's `import conf`, `new api.Repo()`
 // after `import * as api from "./api"`. One rule in every language where a file sees of
 // another only what it imports: the module's own export, then members of what that is.
+#include "analysis/types/rules.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
@@ -51,15 +52,23 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
         }
         return false;
     }
-    if (std::ranges::find(self_.globals, type) != self_.globals.end()) {
-        return !by_name(type, extract::RefContext::read, enclosing).found(); // `declare global`
+    const auto [outer, held] = extract::wrapped(type);
+    if (!held.empty() && self_.type_rules != nullptr) {
+        // `Annotated[Repo, Depends()]`: its members are what it holds.
+        const auto* rule = self_.type_rules->wrapper(outer);
+        if (rule != nullptr && rule->through) {
+            return false;
+        }
     }
-    const auto first = ws_.strings.find(type.substr(0, type.find('.')));
+    if (std::ranges::find(self_.globals, outer) != self_.globals.end()) {
+        return !by_name(outer, extract::RefContext::read, enclosing).found(); // `declare global`
+    }
+    const auto first = ws_.strings.find(outer.substr(0, outer.find('.')));
     if (!sees_by_import() || !first || !self_.by_name.find(*first).empty()) {
         return false;
     }
-    std::vector<std::uint32_t> held;
-    const auto rows = imports_in_view(*first, enclosing, held);
+    std::vector<std::uint32_t> seen;
+    const auto rows = imports_in_view(*first, enclosing, seen);
     return !rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
         return self_.imports[row].external;
     });

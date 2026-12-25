@@ -176,7 +176,8 @@ void Generator::declare(std::string_view name, Binding b) {
 std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const TermId> canonical) {
     scopes_.emplace_back().variables = variables_.size();
     std::vector<TermId> out;
-    const auto parameters = named(type_params);
+    auto parameters = named(type_params);
+    std::erase_if(parameters, [this](TSNode p) { return no_type(p); });
     for (const auto p : parameters) {
         // The names: the `name` field (Go holds several: `[K, V any]`), else
         // the first named child the rules know (Java `T extends Shape`, Kotlin
@@ -354,6 +355,7 @@ void Generator::visit(TSNode n, int depth) {
     case Role::parameter:
     case Role::field:
     case Role::declarator: // read by the declaration around it
+    case Role::pattern:
         return;
     case Role::literal:
     case Role::member:
@@ -365,6 +367,7 @@ void Generator::visit(TSNode n, int depth) {
     case Role::transparent:
     case Role::cast:
     case Role::await_:
+    case Role::unwrap:
     case Role::array:
     case Role::index:
     case Role::identifier:

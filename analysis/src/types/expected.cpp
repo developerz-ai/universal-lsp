@@ -1,16 +1,12 @@
-// What the code around an object literal says its type is: `{ tick() {} }` returned where a
-// `Clock` is declared, kept in a variable of that type, or given to a parameter of it. Its keys
-// are that type's members, its methods implement them (resolve/overrides.hpp) and take what
-// they take; no word at them says so.
+#include "expected.hpp"
+
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
-#include <array>
 
-namespace ulsp::analysis::types {
-namespace detail {
+namespace ulsp::analysis::types::detail {
 namespace {
 
 /// Nodes a type is looked for through, `({ ... } as const) satisfies Clock`, and literals one
@@ -28,19 +24,19 @@ std::string takes(std::string_view function, std::ptrdiff_t parameter) {
 
 } // namespace
 
-void Generator::written_as(TSNode n, const NodeRule& r, int depth) {
-    const auto type = script() ? written_for(n, depth) : kNoId;
+void Expected::written_as(TSNode n, const NodeRule& r, int depth) {
+    const auto type = written_for(n, depth);
     if (type == kNoId) {
         return;
     }
-    for (const auto c : named(n)) {
-        const auto* cr = rule(c);
+    for (const auto c : walk_->named(n)) {
+        const auto* cr = walk_->rule(c);
         const bool entry = type_of(c) == r.field;
-        const auto name = entry                                         ? field(c, r.key)
-                          : cr != nullptr && cr->role == Role::function ? field(c, cr->name)
+        const auto name = entry                                         ? walk_->field(c, r.key)
+                          : cr != nullptr && cr->role == Role::function ? walk_->field(c, cr->name)
                           : type_of(c) == r.shorthand                   ? c
                                                                         : TSNode{};
-        const auto* vr = entry ? rule(field(c, r.value)) : cr;
+        const auto* vr = entry ? walk_->rule(walk_->field(c, r.value)) : cr;
         if (ts_node_is_null(name)) {
             continue;
         }
@@ -49,78 +45,79 @@ void Generator::written_as(TSNode n, const NodeRule& r, int depth) {
                 {.name = {.begin = ts_node_start_byte(name), .end = ts_node_end_byte(name)},
                  .type = type});
         } else {
-            site(name, SiteKind::receiver, type);
+            walk_->site(name, SiteKind::receiver, type);
         }
     }
 }
 
-TermId Generator::read_step(TermId of, std::string_view step, TSNode at) {
-    const auto out = store_.fresh_var(solver_.level());
-    solver_.add_read(of, store_.intern(step), out, why(at, "expected"));
-    return narrowed(out, Narrow::present, at, "expected");
+TermId Expected::read(TermId of, std::string_view step, TSNode at) {
+    const auto out = walk_->store_.fresh_var(walk_->solver_.level());
+    walk_->solver_.add_read(of, walk_->store_.intern(step), out, walk_->why(at, "expected"));
+    return present(out, at);
 }
 
-TermId Generator::written_for(TSNode literal, int depth, int around) {
+TermId Expected::present(TermId type, TSNode at) {
+    return walk_->narrowed(type, Narrow::present, at, "expected");
+}
+
+TermId Expected::written_for(TSNode literal, int depth, int around) {
     if (const auto known = written_for_.find(literal.id); known != written_for_.end()) {
         return known->second;
     }
-    const auto type = around < kMostAround ? expected(literal, depth, around) : kNoId;
+    const auto type = around < kMostAround ? look_around(literal, depth, around) : kNoId;
     written_for_.insert_or_assign(literal.id, type);
     return type;
 }
 
-TermId Generator::expected(TSNode n, int depth, int around) {
+TermId Expected::look_around(TSNode n, int depth, int around) {
     const auto literal = n;
     const auto said = [&](TSNode note) {
-        return ts_node_is_null(note) ? kNoId
-                                     : narrowed(same_members(annotation(note, depth + 1)),
-                                                Narrow::present, literal, "expected");
+        return ts_node_is_null(note) ? kNoId : present(walk_->annotation(note, depth + 1), literal);
     };
     const auto returned = [&] {
-        return fns_.empty() || !fns_.back().annotated
+        return walk_->fns_.empty() || !walk_->fns_.back().annotated
                    ? kNoId
-                   : narrowed(same_members(fns_.back().result), Narrow::present, literal,
-                              "expected");
+                   : present(walk_->fns_.back().result, literal);
     };
     for (int up = 0; up < kMostAround; ++up) {
         const auto outer = parse::parent_of(n);
         if (ts_node_is_null(outer)) {
             return kNoId;
         }
-        const auto* r = rule(outer);
+        const auto* r = walk_->rule(outer);
         if (r == nullptr) { // an entry of an object around it, or a list of arguments
             const auto holder = parse::parent_of(outer);
-            const auto* hr = ts_node_is_null(holder) ? nullptr : rule(holder);
+            const auto* hr = ts_node_is_null(holder) ? nullptr : walk_->rule(holder);
             if (hr == nullptr || hr->role != Role::record || type_of(outer) != hr->field) {
                 return hr == nullptr ? kNoId : taken_by(outer, n);
             }
-            const auto key = field(outer, hr->key);
+            const auto key = walk_->field(outer, hr->key);
             const auto on = type_of(key) == "property_identifier"
                                 ? written_for(holder, depth, around + 1)
                                 : kNoId; // a computed one, or one no path can hold
-            return on == kNoId ? kNoId : read_step(on, text(key), literal);
+            return on == kNoId ? kNoId : read(on, walk_->text(key), literal);
         }
         switch (r->role) {
         case Role::transparent: // `{ ... } satisfies Clock`
-            for (const auto c : named(outer)) {
-                if (annotation_rule(c) != nullptr && !ts_node_eq(c, n)) {
+            for (const auto c : walk_->named(outer)) {
+                if (walk_->annotation_rule(c) != nullptr && !ts_node_eq(c, n)) {
                     return said(c);
                 }
             }
             break;
         case Role::cast:
-            if (const auto parts = named(outer); parts.size() > 1) {
+            if (const auto parts = walk_->named(outer); parts.size() > 1) {
                 return said(parts.back());
             }
             break; // `as const`
         case Role::binding:
         case Role::field:
         case Role::parameter:
-            return r->assign ? kNoId : said(field(outer, r->annotation));
+            return r->assign ? kNoId : said(walk_->field(outer, r->annotation));
         case Role::return_:
             return returned();
         case Role::function: // `(): Clock => ({ ... })`
-            return ts_node_eq(field(outer, r->body), n) ? returned() : kNoId;
+            return ts_node_eq(walk_->field(outer, r->body), n) ? returned() : kNoId;
         case Role::array: {
             const auto on = written_for(outer, depth, around + 1);
             if (on == kNoId) {
@@ -129,7 +126,7 @@ TermId Generator::expected(TSNode n, int depth, int around) {
             // One for all it holds: a table of ten thousand rows is written this way.
             const auto [held, fresh] = held_by_.try_emplace(outer.id, kNoId);
             if (fresh) {
-                held->second = read_step(on, extract::kElement, outer);
+                held->second = present(walk_->element_of(on, outer, kIndexStep), outer);
             }
             return held->second;
         }
@@ -141,79 +138,64 @@ TermId Generator::expected(TSNode n, int depth, int around) {
     return kNoId;
 }
 
-TermId Generator::same_members(TermId type) {
-    static constexpr auto kSame = std::to_array<std::string_view>(
-        {"NonNullable", "Omit", "Partial", "Pick", "Readonly", "Required"});
-    constexpr int kDeepest = 4;
-    for (int i = 0; i < kDeepest; ++i) {
-        const auto t = store_.term(store_.shallow(type));
-        if (t.kind != TermKind::nominal || t.count == 0 || solver_.is_class(t.name) ||
-            std::ranges::find(kSame, store_.name(t.name)) == kSame.end()) {
-            break;
-        }
-        type = store_.args(store_.shallow(type))[0];
-    }
-    return type;
-}
-
-TermId Generator::taken_by(TSNode arguments, TSNode n) {
+TermId Expected::taken_by(TSNode arguments, TSNode n) {
     const auto call = parse::parent_of(arguments);
-    const auto* r = rule(call);
+    const auto* r = walk_->rule(call);
     if ((r->role != Role::call && r->role != Role::construct) ||
-        !ts_node_eq(field(call, r->arguments), arguments)) {
+        !ts_node_eq(walk_->field(call, r->arguments), arguments)) {
         return kNoId;
     }
-    const auto given = named(arguments);
+    const auto given = walk_->named(arguments);
     const auto at = std::ranges::find_if(given, [&](TSNode a) { return ts_node_eq(a, n); });
     if (std::any_of(given.begin(), at, [](TSNode a) { return type_of(a) == "spread_element"; })) {
         return kNoId; // which one it is, only the values say
     }
     const auto parameter = at - given.begin();
-    const auto callee = field(call, r->callee);
-    const auto* cr = rule(callee);
+    const auto callee = walk_->field(call, r->callee);
+    const auto* cr = walk_->rule(callee);
     if (cr == nullptr) {
         return kNoId;
     }
-    const auto* bound = cr->role == Role::identifier ? lookup(text(callee)) : nullptr;
+    const auto* bound = cr->role == Role::identifier ? walk_->lookup(walk_->text(callee)) : nullptr;
     if (r->role == Role::construct) {
-        const auto known = bound == nullptr ? store_.nominal(store_.intern(text(callee)))
-                                            : store_.shallow(bound->type);
-        const auto& t = store_.term(known);
+        const auto known = bound == nullptr
+                               ? walk_->store_.nominal(walk_->store_.intern(walk_->text(callee)))
+                               : walk_->store_.shallow(bound->type);
+        const auto& t = walk_->store_.term(known);
         if (cr->role != Role::identifier || (bound != nullptr && t.kind != TermKind::statics)) {
             return kNoId;
         }
-        return read_step(store_.nominal(t.name), takes("constructor", parameter), n);
+        return read(walk_->store_.nominal(t.name), takes("constructor", parameter), n);
     }
     if (cr->role == Role::identifier && (bound == nullptr || bound->arity != kNoId)) {
-        return store_.nominal(store_.intern(takes(text(callee), parameter)));
+        return walk_->store_.nominal(walk_->store_.intern(takes(walk_->text(callee), parameter)));
     }
     if (cr->role != Role::member || calling_.empty() || !ts_node_eq(calling_.back().first, call) ||
         calling_.back().second == kNoId) {
         return kNoId; // what a variable holds is called
     }
-    return read_step(calling_.back().second, takes(text(field(callee, cr->property)), parameter),
-                     n);
+    return read(calling_.back().second,
+                takes(walk_->text(walk_->field(callee, cr->property)), parameter), n);
 }
 
-TermId Generator::handed_to(TSNode function, std::size_t at, int depth) {
-    if (!script() || ts_node_is_null(function)) {
+TermId Expected::handed_to(TSNode function, std::size_t at, int depth) {
+    if (ts_node_is_null(function)) {
         return kNoId;
     }
-    auto name = field(function, "name"); // `{ run(ctx) {} }`
+    auto name = walk_->field(function, "name"); // `{ run(ctx) {} }`
     auto object = parse::parent_of(function);
     if (type_of(object) == "pair") {
-        name = field(object, "key"); // `{ run: (ctx) => {} }`
+        name = walk_->field(object, "key"); // `{ run: (ctx) => {} }`
         object = parse::parent_of(object);
     }
-    const auto* r = ts_node_is_null(object) ? nullptr : rule(object);
+    const auto* r = ts_node_is_null(object) ? nullptr : walk_->rule(object);
     if (r == nullptr || r->role != Role::record || type_of(name) != "property_identifier") {
         return kNoId;
     }
     const auto type = written_for(object, depth);
     return type == kNoId
                ? kNoId
-               : read_step(type, takes(text(name), static_cast<std::ptrdiff_t>(at)), function);
+               : read(type, takes(walk_->text(name), static_cast<std::ptrdiff_t>(at)), function);
 }
 
-} // namespace detail
-} // namespace ulsp::analysis::types
+} // namespace ulsp::analysis::types::detail

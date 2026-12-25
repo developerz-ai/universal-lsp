@@ -11,7 +11,7 @@
 //   JavaScript, TypeScript
 //   Java, C#, Kotlin, Swift, C++               the parameters, as each file names the types
 //                                              TypeScript: an object literal's, the type it is
-//                                              written for (Defs::receiver, literal_types.cpp)
+//                                              written for (Defs::receiver, member_paths.cpp)
 //   Rust                                       the trait the `impl` is of (Defs::receiver)
 //   Go                                         a type has every method of the interface, with
 //                                              its parameters and results (go_interfaces.cpp)

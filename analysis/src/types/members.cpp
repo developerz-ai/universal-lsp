@@ -128,13 +128,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         return true;
     }
     case TermKind::nominal: {
-        const auto step = store_.name(c.member);
-        const bool element = step == extract::kElement;
-        if (element && term.name == builtins_.array && term.count == 1) {
-            unify(c.b, store_.args(obj)[0], index);
-            return true;
-        }
-        if (element || step.ends_with(')')) { // `run(0)`: what its `run` takes
+        if (store_.name(c.member).ends_with(')')) { // `run(0)`: what its `run` takes
             read_elsewhere(obj, c, index);
             return true;
         }
@@ -222,15 +216,26 @@ TermId Solver::foreign_class(Sym name) {
 }
 
 TermId Solver::foreign(TermId receiver, Sym member) {
-    // A path longer than this is unknown: each hop is a lookup in the resolver,
-    // all but the one that says the base is the class itself.
-    constexpr int kMaxHops = 4;
-    int hops = 1;
-    for (auto r = receiver; store_.term(r).kind == TermKind::foreign; r = store_.args(r)[0]) {
-        hops += store_.name(store_.term(r).name) == kClassItself ? 0 : 1;
-        if (hops > kMaxHops) {
-            return store_.unknown();
-        }
+    // A path longer than this is unknown: each hop is a lookup in the resolver, all but the
+    // one that says the base is the class itself. What a library type hands on by syntax
+    // (`'await`, `'?`) is read off its name: more of those fit.
+    constexpr int kMaxHops = 6;
+    constexpr int kMaxSteps = 12;
+    int hops = 0;
+    int steps = 0;
+    const auto count = [&](Sym step) {
+        const auto name = store_.name(step);
+        ++steps;
+        hops += name == kClassItself || name.starts_with(extract::kSyntaxStep) ? 0 : 1;
+        return hops <= kMaxHops && steps <= kMaxSteps;
+    };
+    bool fits = count(member);
+    for (auto r = receiver; fits && store_.term(r).kind == TermKind::foreign;
+         r = store_.args(r)[0]) {
+        fits = count(store_.term(r).name);
+    }
+    if (!fits) {
+        return store_.unknown();
     }
     return store_.foreign(member, receiver);
 }

@@ -94,7 +94,9 @@ TermId Generator::record(TSNode n, const NodeRule& r, int depth) {
     std::vector<Sym> labels;
     std::vector<TermId> types;
     bool closed = true;
-    written_as(n, r, depth);
+    if (script()) {
+        expected_.written_as(n, r, depth);
+    }
     for (const auto c : named(n)) {
         const std::string_view type = ts_node_type(c);
         if (type == r.field) {

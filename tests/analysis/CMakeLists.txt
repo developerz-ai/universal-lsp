@@ -159,7 +159,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_imported_values_test.cpp resolve_literals_test.cpp resolve_loaded_modules_test.cpp
             resolve_nested_types_test.cpp resolve_callable_fields_test.cpp
             resolve_getters_test.cpp resolve_destructured_test.cpp
-            resolve_alias_members_test.cpp
+            resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
     LINK    ulsp::analysis)
@@ -253,7 +253,8 @@ ulsp_add_test(analysis_types_receiver_test
     LISTED_CASES
     SOURCES types/receiver_test.cpp types/gain_test.cpp types/case_labels_test.cpp
             types/static_receivers_test.cpp types/doubts_test.cpp
-            types/open_members_test.cpp
+            types/open_members_test.cpp types/returned_values_test.cpp
+            types/wrappers_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"

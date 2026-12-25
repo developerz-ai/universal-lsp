@@ -2,8 +2,8 @@
 
 #include "analysis/parse/time_limit.hpp"
 #include "asked.hpp"
-#include "literal_types.hpp"
 #include "ruby_lookup.hpp"
+#include "wrappers.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -358,13 +358,22 @@ void Overrides::object(std::uint32_t def) {
         return;
     }
     lookup_.at_ = defs.name_range[def].bytes.begin;
-    const auto type = LiteralTypes(lookup_).of(facts_.receiver_of(def), defs.parent[def]);
+    const auto name = facts_.str(defs.name[def]);
+    const TypeIn here{.type = {}, .file = file_, .enclosing = defs.parent[def], .at = lookup_.at_};
+    auto at = lookup_.follow(facts_.receiver_of(def), here, false);
+    at = at ? Wrappers(lookup_).holder(*at, name, false) : std::nullopt; // `Partial<Deps>`
     lookup_.at_ = kNone;
-    if (!type) {
+    if (!at) {
         return;
     }
-    const auto found =
-        lookup_.find_member(*type, facts_.str(defs.name[def]), extract::RefContext::read, 0);
+    Lookup there(ws_, at->file, rec(at->file).surface(), lookup_.consulted_, lookup_.stems_);
+    there.at_ = at->at;
+    auto proven = Provenance::resolved;
+    const auto type = there.type_named(at->type, at->enclosing, proven);
+    if (!type || proven != Provenance::resolved) {
+        return;
+    }
+    const auto found = lookup_.find_member(*type, name, extract::RefContext::read, 0);
     for (const auto to : found.value_or(std::vector<SymRef>{})) {
         if (!rec(to.file).is_static(to.def)) {
             edge(def, to, true);

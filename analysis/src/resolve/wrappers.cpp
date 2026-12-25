@@ -1,0 +1,185 @@
+#include "wrappers.hpp"
+
+#include "analysis/extract/type_hints.hpp"
+#include "lookup.hpp"
+
+#include <algorithm>
+
+namespace ulsp::analysis::resolve {
+namespace {
+
+using extract::DefKind;
+using extract::kSyntaxStep;
+
+/// `Arc<Mutex<Row>>`, and `type A = B<C>;` behind it: no deeper than anybody writes, and no
+/// cycle of broken source (`type A<T> = A<T>;`).
+constexpr int kDeepest = 6;
+
+bool lists(const std::vector<std::string>& steps, std::string_view step) {
+    return std::ranges::find(steps, step) != steps.end();
+}
+
+} // namespace
+
+TypeIn Wrappers::read(std::string_view hint, TypeIn where) {
+    const auto [type, argument] = extract::wrapped(hint.substr(0, extract::first_step(hint)));
+    where.type = type;
+    where.argument = argument;
+    where.argument_in.reset();
+    where.library = false;
+    return where;
+}
+
+std::optional<TypeIn> Wrappers::argument(const TypeIn& in) {
+    if (in.argument.empty()) {
+        return std::nullopt;
+    }
+    TypeIn where{.type = {}, .file = in.file, .enclosing = in.enclosing, .at = in.at};
+    if (in.argument_in) {
+        where.file = in.argument_in->file;
+        where.enclosing = in.argument_in->enclosing;
+        where.at = in.argument_in->at;
+    }
+    const auto end = extract::first_step(in.argument);
+    if (end == in.argument.size() && !in.argument.ends_with("()")) {
+        return read(in.argument, where);
+    }
+    // `Arc::new(open())`: what is in it is a path, for another file to say.
+    if (lookup_.walks_ >= Lookup::kMaxWalks) {
+        return std::nullopt;
+    }
+    Lookup there(lookup_.ws_, where.file, lookup_.rec(where.file).surface(), lookup_.consulted_,
+                 lookup_.stems_);
+    there.at_ = where.at;
+    there.walks_ = static_cast<std::uint8_t>(lookup_.walks_ + 1);
+    return there.follow(in.argument, where, false);
+}
+
+std::optional<Wrappers::Opened> Wrappers::open(TypeIn in) {
+    auto& ws = lookup_.ws_;
+    for (int hops = 0; hops < kDeepest; ++hops) {
+        const auto* rules = lookup_.rec(in.file).type_rules;
+        if (rules == nullptr || rules->wrappers.empty() || in.itself) {
+            return std::nullopt;
+        }
+        const auto* rule = rules->wrapper(in.type);
+        if (rule != nullptr && (in.library || in.type == "[]")) {
+            return Opened{.rule = rule, .in = in};
+        }
+        const auto name = extract::untagged(in.type);
+        const auto sid = lookup_.consult(name.substr(name.find_last_of(":.") + 1)); // npos + 1: 0
+        const bool renamed = std::ranges::any_of(ws.names.by_name(sid), [](const NameEntry& e) {
+            return e.kind == DefKind::type;
+        });
+        if (rule == nullptr && !renamed) {
+            return std::nullopt; // most types: a class of the workspace
+        }
+        Lookup there(ws, in.file, lookup_.rec(in.file).surface(), lookup_.consulted_,
+                     lookup_.stems_);
+        there.at_ = in.at;
+        const auto named = there.types_named(in.type, in.enclosing);
+        if (!named.found()) {
+            return rule == nullptr ? std::nullopt : std::optional(Opened{.rule = rule, .in = in});
+        }
+        const auto target = named.targets.empty() ? SymRef{} : named.targets.front();
+        if (!named.certain() || target.def == extract::kNone) {
+            return std::nullopt;
+        }
+        const auto& facts = lookup_.rec(target.file).surface();
+        const auto stands_for = facts.str(facts.defs.type[target.def]);
+        if (facts.defs.kind[target.def] != DefKind::type ||
+            extract::wrapped(stands_for).argument.empty()) {
+            return std::nullopt;
+        }
+        auto next = read(stands_for, {.type = {}, .file = target.file, .enclosing = target.def});
+        if (next.argument == extract::kGivenArgument) {
+            next.argument = in.argument;
+            next.argument_in = in.argument_in.value_or(
+                TypeIn::Place{.file = in.file, .enclosing = in.enclosing, .at = in.at});
+        }
+        in = next;
+    }
+    return std::nullopt;
+}
+
+bool Wrappers::extended(const TypeIn& in, std::string_view name) {
+    const auto& record = lookup_.rec(in.file);
+    const auto type = in.type.substr(in.type.find_last_of(":.") + 1);
+    const auto whole =
+        lookup_.ws_.strings.find(std::string(type) + std::string(record.sep) + std::string(name));
+    // C#, Kotlin: an extension is written for any type, and which is not read here.
+    if (lookup_.ws_.names.extensions(lookup_.consult(name)) != nullptr) {
+        return true;
+    }
+    return whole && std::ranges::any_of(lookup_.ws_.names.by_qname(*whole), [&](const auto& e) {
+               return e.family == record.family;
+           });
+}
+
+std::optional<std::optional<TypeIn>> Wrappers::step(const TypeIn& in, std::string_view step) {
+    const auto opened = open(in);
+    if (!opened) {
+        return std::nullopt;
+    }
+    const auto& [rule, type] = *opened;
+    // `clone()~`: what every value has, a wrapper of its own.
+    if (step.ends_with('~')) {
+        return type;
+    }
+    const bool syntax = step.starts_with(kSyntaxStep);
+    const auto plain = syntax ? step.substr(1) : step;
+    const auto passed = syntax && plain.starts_with(extract::kPassedTo) ? plain.substr(1) : "";
+    const auto name = !passed.empty()           ? passed
+                      : plain.ends_with("()") ? plain.substr(0, plain.size() - 2)
+                                              : plain;
+    if ((!syntax || !passed.empty()) && extended(type, name)) {
+        return std::optional<TypeIn>{};
+    }
+    if (!passed.empty()) {
+        return lists(rule->passes, passed) ? argument(type) : std::nullopt;
+    }
+    if (lists(rule->gives, plain)) {
+        return argument(type);
+    }
+    if (lists(rule->keeps, plain)) {
+        return type;
+    }
+    for (const auto& makes : rule->makes) {
+        if (lists(makes.by, plain)) {
+            auto made = type;
+            made.type = makes.type;
+            made.library = true;
+            made.argument_in = type.argument_in.value_or(
+                TypeIn::Place{.file = type.file, .enclosing = type.enclosing, .at = type.at});
+            return made;
+        }
+    }
+    const auto behind = rule->through ? argument(type) : std::nullopt;
+    return behind ? lookup_.step(*behind, step) : std::nullopt;
+}
+
+std::optional<TypeIn> Wrappers::holder(TypeIn in, std::string_view name, bool called) {
+    for (int hops = 0; hops < kDeepest; ++hops) {
+        const auto opened = open(in);
+        if (!opened) {
+            return in;
+        }
+        const auto& [rule, type] = *opened;
+        const auto step = std::string(name) + (called ? "()" : "");
+        const bool own = lists(rule->gives, step) || lists(rule->keeps, step) ||
+                         std::ranges::any_of(rule->makes,
+                                             [&](const auto& m) { return lists(m.by, step); }) ||
+                         (called && lists(rule->passes, name));
+        if (own || extended(type, name) || !rule->through) {
+            return std::nullopt;
+        }
+        const auto behind = argument(type);
+        if (!behind) {
+            return std::nullopt;
+        }
+        in = *behind;
+    }
+    return std::nullopt;
+}
+
+} // namespace ulsp::analysis::resolve

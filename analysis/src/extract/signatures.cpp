@@ -200,9 +200,9 @@ TSNode typescript_function(TSNode definition) {
     return {};
 }
 
-/// Adds the type `node` spells as far as one name says whose members a value of it has:
-/// `Deps` of `Deps | undefined` and of `Partial<Deps>`, `Array<Rule>` of `readonly Rule[]`;
-/// nothing for any other. `free`: the type parameters around it.
+/// Adds the type `node` spells as far as one name says whose members a value of it has, with
+/// its first argument: `Deps` of `Deps | undefined`, `Partial<Deps>`, `Array<Rule>` of
+/// `readonly Rule[]`; nothing for any other. `free`: the type parameters around it.
 void add_typescript_type(std::string& out, TSNode node, std::string_view source,
                          const std::vector<std::pair<std::string_view, TSNode>>& free, int depth) {
     constexpr int kDeepest = 6;
@@ -234,18 +234,19 @@ void add_typescript_type(std::string& out, TSNode node, std::string_view source,
     } else if (kind == "array_type") {
         listed(ts_node_named_child(node, 0));
     } else if (kind == "generic_type") {
-        const auto name = text_of(field(node, "name"), source);
-        const auto arguments = field(node, "type_arguments");
-        const auto first =
-            ts_node_is_null(arguments) ? TSNode{} : ts_node_named_child(arguments, 0);
-        if (name == "Array" || name == "ReadonlyArray") {
-            listed(first);
-        } else if (name == "Partial" || name == "Readonly" || name == "Required" ||
-                   name == "Pick" || name == "Omit" || name == "NonNullable") {
-            inside(first);
-        } else {
-            add(out, name);
+        add(out, text_of(field(node, "name"), source));
+        // What the library's may hand on (extract::Wrapped): of `Map<Key, Row>` not told, for
+        // which of the two that is, the plugin's rules say.
+        std::string first;
+        bool told = true;
+        std::size_t place = 0;
+        for (const TSNode argument : parse::named_children(field(node, "type_arguments"))) {
+            std::string spelled;
+            add_typescript_type(spelled, argument, source, free, depth + 1);
+            told = told && spelled.empty() == (place != 0);
+            first = place++ == 0 ? spelled : first;
         }
+        out += told && !first.empty() ? '<' + first + '>' : std::string{};
     } else if (kind == "union_type") { // left to right, two at a time
         std::vector<TSNode> parts;
         for (const TSNode part : parse::named_children(node)) {

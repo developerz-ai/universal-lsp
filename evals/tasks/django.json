@@ -1,0 +1,104 @@
+{
+  "name": "django",
+  "repo": "django@2d4add11fd57",
+  "tests": {
+    "files": "tests/template_tests/test_*.py",
+    "prepare": [
+      ["python3", "-m", "pip", "install", "--quiet", "asgiref==3.8.1", "sqlparse==0.5.3"]
+    ],
+    "env": {
+      "PIP_TARGET": "{scratch}/deps",
+      "PYTHONPATH": "{scratch}/deps:{scratch}/copy"
+    },
+    "run": [
+      "python3",
+      "tests/runtests.py",
+      "--parallel=1",
+      "template_backends.test_django",
+      "flatpages_tests.test_templatetags",
+      "invalid_models_tests.test_ordinary_fields",
+      "invalid_models_tests.test_relative_fields",
+      "template_tests.syntax_tests.test_basic",
+      "template_tests.syntax_tests.test_filter_syntax"
+    ],
+    "failing": "^(?:ERROR|FAIL): \\S+ \\(([\\w.]+)\\)",
+    "failingBefore": [],
+    "break": "        raise RuntimeError('broken on purpose')",
+    "record": "        import sys; _f = sys._getframe(1); open('{log}', 'a').write(f'{_f.f_code.co_filename}:{_f.f_lineno}\\n')"
+  },
+  "tasks": [
+    {
+      "id": "callers-variable-resolve",
+      "kind": "callers",
+      "question": "I want to change the signature of the method `resolve` of the class `Variable` (django/template/base.py). List every line under django/ that calls it on a `Variable`. Other classes have a method of the same name, `FilterExpression` among them: calls of those do not count.",
+      "method": {
+        "file": "django/template/base.py",
+        "line": 846,
+        "name": "resolve"
+      },
+      "scope": "^django/",
+      "truth": [
+        "django/contrib/flatpages/templatetags/flatpages.py:30",
+        "django/contrib/flatpages/templatetags/flatpages.py:36",
+        "django/template/base.py:685",
+        "django/template/base.py:698",
+        "django/template/base.py:718",
+        "django/template/base.py:739"
+      ],
+      "note": "A name that many classes share: seven definitions of `resolve` and some sixty calls under django/."
+    },
+    {
+      "id": "callers-field-check",
+      "kind": "callers",
+      "question": "The method `check` of the model field class `Field` (django/db/models/fields/__init__.py, line 266) is to return something else. List every line under django/db/models/ with a call that can run that very method. A `super().check(...)` counts, in a subclass or in a mixin, when the `check` it goes to is the one of `Field`; one that goes to the `check` of another class, which then calls on, does not. A call on a field of any class counts, when that field may be of one that has no `check` of its own.",
+      "method": {
+        "file": "django/db/models/fields/__init__.py",
+        "line": 266,
+        "name": "check"
+      },
+      "scope": "^django/db/models/",
+      "truth": [
+        "django/db/models/base.py:1826",
+        "django/db/models/fields/__init__.py:1216",
+        "django/db/models/fields/__init__.py:1347",
+        "django/db/models/fields/__init__.py:1712",
+        "django/db/models/fields/__init__.py:1960",
+        "django/db/models/fields/__init__.py:2066",
+        "django/db/models/fields/__init__.py:2236",
+        "django/db/models/fields/__init__.py:2450",
+        "django/db/models/fields/__init__.py:2671",
+        "django/db/models/fields/files.py:272",
+        "django/db/models/fields/generated.py:72",
+        "django/db/models/fields/generated.py:78",
+        "django/db/models/fields/mixins.py:79",
+        "django/db/models/fields/related.py:120"
+      ],
+      "note": "Calls through a base class and through two mixins. The `super()` calls were also read off the method resolution order of every field class."
+    },
+    {
+      "id": "callers-shortcut-render",
+      "kind": "callers",
+      "question": "With the engine `DjangoTemplates`, `render` of django/shortcuts.py ends up in `Template.render` of django/template/base.py after three calls: `render` calls a first function, that one calls a second, and the second calls `Template.render`. List the lines of these three calls.",
+      "method": {
+        "file": "django/template/base.py",
+        "line": 165,
+        "name": "render"
+      },
+      "scope": "^django/(shortcuts|template/loader|template/backends/django)\\.py:",
+      "aliases": ["render_to_string"],
+      "truth": [
+        "django/shortcuts.py:25",
+        "django/template/backends/django.py:107",
+        "django/template/loader.py:62"
+      ],
+      "note": "A chain of three calls, two of them of a name that sixty methods have. `bin/qa truth` sees the last one run; the stack of one call of `render` showed all three."
+    },
+    {
+      "id": "unused-spatial-units",
+      "kind": "unused",
+      "question": "Is the property `units` of `SpatialRefSysMixin` (django/contrib/gis/db/backends/base/models.py) used by anything in this repository, tests included? `SpatialReference` and `BaseSpatialField` have a `units` too: a use of those does not count.",
+      "truth": [],
+      "note": "Unused among namesakes, by hand alone: the tests of django.contrib.gis need GDAL. `get_srid_info` reads `units` of what `.srs` returns, a `SpatialReference`."
+    }
+  ]
+}

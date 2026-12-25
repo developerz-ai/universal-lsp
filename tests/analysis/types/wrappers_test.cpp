@@ -268,6 +268,14 @@ TEST(Wrappers, TheClonesOfAnArcAreNotOfWhatItHolds) {
         << found;
 }
 
+// What an `async` function returns is awaited in it: a step of the path, by its name.
+TEST(Wrappers, AnAsyncFunctionReturnsWhatAnotherFileSays) {
+    const auto f = test::extract("javascript", "import { make } from './row.js';\n"
+                                               "export async function load() { return make(); }\n");
+    const auto def = test::find_def(f, "load");
+    EXPECT_EQ(f.str(f.defs.type[def]), "Promise<make(),'await>");
+}
+
 TEST(Wrappers, ACycleOfAliasesEnds) {
     EXPECT_EQ(calls("fn caller(a: A<Row>) { a.unwrap().grade(); }\n",
                     "type A<T> = B<T>;\ntype B<T> = A<T>;\n")

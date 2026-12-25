@@ -115,15 +115,7 @@ void Generator::return_value(TermId value, TSNode n) {
         return;
     }
     if (fn.adopt_promise) {
-        const auto out = store_.fresh_var(solver_.level());
-        solver_.add({.kind = ConstraintKind::await_,
-                     .a = value,
-                     .b = out,
-                     .member = 0,
-                     .first = 0,
-                     .count = 0,
-                     .why = why(n, "return")});
-        value = out;
+        value = awaited(value, n, "return");
     }
     if (slot_index_.contains(fn.result)) {
         write(fn.result, value, n, "return");

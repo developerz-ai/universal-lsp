@@ -243,17 +243,17 @@ ref call area @118:38-118:42 in=total recv=shape rtype=Shape
 ref type Double @120:23-120:29 in=total
 ref inherit Runnable @121:25-121:33 in=total
 ref write counter @123:13-123:20 in=total.run
-ref call withIndex @127:35-127:44 in=total recv=shapes rtype=List
-ref call forEach @130:11-130:18 in=total recv=extra rtype=Array
+ref call withIndex @127:35-127:44 in=total recv=shapes rtype=List<Shape>
+ref call forEach @130:11-130:18 in=total recv=extra rtype=Array<Shape>
 ref call abs @130:28-130:31 in=total
 ref call doubled @130:35-130:42 in=total recv=it
-ref call firstOrNull @131:40-131:51 in=total recv=shapes rtype=List
+ref call firstOrNull @131:40-131:51 in=total recv=shapes rtype=List<Shape>
 ref type Square @132:12-132:18 in=total
-ref read label @134:22-134:27 in=total recv=head rpath=List firstOrNull()
+ref read label @134:22-134:27 in=total recv=head rpath=List<Shape> firstOrNull()
 ref call run @137:14-137:17 in=total recv=hook
 ref type IllegalStateException @138:21-138:42 in=total
 ref call println @139:9-139:16 in=total
-ref call sumOf @141:19-141:24 in=total recv=shapes rtype=List
+ref call sumOf @141:19-141:24 in=total recv=shapes rtype=List<Shape>
 ref read area @141:32-141:36 in=total recv=Shape
 ref type Int @144:16-144:19 in=compute
 ref read Base @144:22-144:26 in=compute

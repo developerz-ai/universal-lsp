@@ -17,7 +17,7 @@ L43 def test_show_user
 ## facts
 language python
 def variable router @5:1-5:21 name@5:1-5:7 sig="router = APIRouter()"
-def constant DATABASE_URL @6:1-6:42 name@6:1-6:13 sig="DATABASE_URL = os.environ[\"DATABASE_URL\"]"
+def constant DATABASE_URL @6:1-6:42 name@6:1-6:13 type=held:.DATABASE_URL;os . environ '[] sig="DATABASE_URL = os.environ[\"DATABASE_URL\"]"
 def constant DEBUG @7:1-7:44 name@7:1-7:6 sig="DEBUG = os.environ.get(\"DEBUG\", \"0\") == \"1\""
 def class User @10:1-16:25 name@10:7-10:11 sig="class User(ModelBase):" doc="\"\"\"A user row.\"\"\""
   def field User.__tablename__ @13:5-13:28 name@13:5-13:18 sig="__tablename__ = \"users\""

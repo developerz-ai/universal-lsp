@@ -13,8 +13,8 @@ L23 it finds a user
 language javascript
 def constant app @4:7-4:22 name@4:7-4:10 mods=const sig="app = express()"
 def constant port @5:7-5:38 name@5:7-5:11 mods=const sig="port = process.env.PORT || 3000"
-def constant secret @6:7-6:45 name@6:7-6:13 mods=const sig="secret = process.env[\"SESSION_SECRET\"]"
-def function loadUser @9:8-11:2 name@9:23-9:31 mods=async,export type=Promise sig="async function loadUser(id)" doc="/** Loads one user. */"
+def constant secret @6:7-6:45 name@6:7-6:13 mods=const type=process . env '[] sig="secret = process.env[\"SESSION_SECRET\"]"
+def function loadUser @9:8-11:2 name@9:23-9:31 mods=async,export type=Promise<knex(),where(),'await> sig="async function loadUser(id)" doc="/** Loads one user. */"
 def class UserRoutes @13:8-17:2 name@13:14-13:24 mods=export sig="class UserRoutes extends Router"
   def method UserRoutes.mount @14:3-16:4 name@14:10-14:15 mods=static sig="static mount(router)"
     def route POST /users @15:16-15:36 name@15:18-15:24 sig="router.post(\"/users\", loadUser);"

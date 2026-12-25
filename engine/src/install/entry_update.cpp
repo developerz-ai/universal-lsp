@@ -6,7 +6,6 @@
 #include "file_edit.hpp"
 #include "install_steps.hpp"
 
-#include <algorithm>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -191,11 +190,9 @@ core::Result<std::string> settle_entries(std::string_view client, const fs::path
     return p.report;
 }
 
-core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path& dir,
-                                         const fs::path& recoveries, bool dry_run,
-                                         const InstallObserver& at) {
-    const std::string reinstall = "`ulsp uninstall --client " + plan.client + "`, then `ulsp " +
-                                  "install --client " + plan.client + "`";
+core::Result<Updated> update_entries(const ClientPlan& plan, const fs::path& dir,
+                                     const fs::path& recoveries, bool dry_run,
+                                     const InstallObserver& at) {
     auto checked = preflight(plan, dir, !dry_run, at);
     if (!checked) {
         return core::fail(checked.error());
@@ -203,12 +200,13 @@ core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path&
     Preflight& p = checked.value();
     std::vector<RecordEntry>& entries = p.entries;
     std::string& report = p.report;
-    std::string& notes = p.notes;
     if (!p.unfinished.empty()) {
-        return report + p.unfinished + "; run " + reinstall + "\n";
+        return Updated{report + p.unfinished + "; run `ulsp uninstall --client " + plan.client +
+                           "`, then `ulsp install --client " + plan.client + "`\n",
+                       false, true};
     }
     if (dry_run) {
-        return p.diffs + notes + "dry run: nothing written\n";
+        return Updated{p.diffs + p.notes, p.outdated, false};
     }
     if (auto ok = settle(p, dir, recoveries, at); !ok) {
         return core::fail(ok.error());
@@ -242,18 +240,7 @@ core::Result<std::string> update_entries(const ClientPlan& plan, const fs::path&
         notify(at, InstallStep::settled, entry.file);
         report += "updated " + entry.file.string() + "\n";
     }
-    if (p.outdated) {
-        return report + notes + "next: " + plan.next_steps + "\n";
-    }
-    for (const FileEdit& edit : plan.edits) {
-        if (std::ranges::find(entries, edit.file, &RecordEntry::file) == entries.end()) {
-            notes +=
-                "not installed: " + edit.file.string() + "; to add it, run " + reinstall + "\n";
-        }
-    }
-    return report + notes + "ulsp is already installed for " + plan.client +
-           " (record: " + dir.string() + "); `ulsp uninstall --client " + plan.client +
-           "` first to reinstall\n";
+    return Updated{report + p.notes, p.outdated, false};
 }
 
 core::Result<bool> has_outdated_entry(const ClientPlan& plan, const fs::path& dir) {

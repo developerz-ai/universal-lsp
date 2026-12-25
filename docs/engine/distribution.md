@@ -120,6 +120,11 @@ What it starts, and the time until the server answers `initialize`, measured on 
   file's history.
 - Claude Code asks each person whether to start the servers of a `.mcp.json`. An entry there goes
   before one of the same name in the person's user configuration.
+- Whoever also ran `ulsp install --client claude` has two entries here with different commands, and
+  `claude mcp list` warns of "Conflicting scopes". Both start ulsp, and nothing is wrong. `install`
+  and `doctor` say so, and which to keep: the one in `.mcp.json`, which everyone has. Your own is
+  for repositories without one. The two are not made the same: your own names the binary by its
+  path, so it also starts from a program that does not have your shell's `PATH`.
 - Cursor reads the same entry from `mcp.json` in `.cursor/`; VS Code from `mcp.json` in `.vscode/`,
   under `servers`. `install --project` writes neither.
 
@@ -153,7 +158,7 @@ An entry from another version (another binary path, older instructions, `--no-da
 to 0.3.0, npm's without `@latest` up to 1.0.0) is **updated in place** by the same command: `ulsp install --client <name>`,
 with `--dry-run` for the diff first. It asks for the proof `uninstall` asks for, so an
 entry you edited is left and named; a hook installed with `--hooks` stays and is updated
-too. `uninstall` afterwards still restores the file from before the _first_ install.
+too, and `--hooks` given later adds it. `uninstall` afterwards still restores the file from before the _first_ install.
 Interrupted at any moment, each file holds the old entry or the new one, and the next
 `install` or `uninstall` carries on from there.
 

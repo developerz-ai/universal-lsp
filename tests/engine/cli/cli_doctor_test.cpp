@@ -239,5 +239,32 @@ TEST_F(CliDoctor, UpdatesAreARowOfTheirOwn) {
     EXPECT_EQ(diagnose().checks.at("updates").detail, "no such binary");
 }
 
+// Following both of the README's setups: one name, two commands, and a warning of Claude Code's
+// that says to remove one.
+TEST_F(CliDoctor, TwoDifferentEntriesForClaudeAreNamedWithTheOneToKeep) {
+    std::string own = "/opt/bin/ulsp serve --mcp";
+    outside_.clients = [&own] {
+        return std::vector<cli::ClientSetup>{
+            {"claude", cli::ClientSetup::State::current, "/h/.claude.json", "", own},
+            {"zed", cli::ClientSetup::State::current, "/h/zed.json", "", ""}};
+    };
+    outside_.project = [](const fs::path& root) {
+        return cli::ProjectEntry{cli::ProjectEntry::State::shared, root / ".mcp.json", "",
+                                 "sh -c 'exec ulsp serve --mcp'"};
+    };
+    const auto two = diagnose();
+    EXPECT_EQ(two.exit, Exit::ok) << "it works, and is worth knowing";
+    ASSERT_TRUE(two.checks.contains("client claude here"));
+    const auto& row = two.checks.at("client claude here");
+    EXPECT_EQ(row.status, "warn");
+    EXPECT_NE(row.detail.find("conflicting scopes"), std::string::npos) << row.detail;
+    EXPECT_TRUE(row.fix.starts_with("keep the one in .mcp.json")) << row.fix;
+    EXPECT_TRUE(two.next.empty()) << "which to remove is for the reader to say";
+    own = "sh -c 'exec ulsp serve --mcp'"; // the same twice is no conflict
+    EXPECT_FALSE(diagnose().checks.contains("client claude here"));
+    own.clear();
+    EXPECT_FALSE(diagnose().checks.contains("client claude here"));
+}
+
 } // namespace
 } // namespace ulsp::test

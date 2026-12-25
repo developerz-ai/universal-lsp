@@ -96,13 +96,14 @@ void update_row(const Session& s, std::vector<Row>& rows) {
 }
 
 /// A row for each client that is set up, and one for the others.
-void client_rows(const Session& s, std::vector<Row>& rows) {
+void client_rows(const Session& s, const std::vector<ClientSetup>& clients,
+                 std::vector<Row>& rows) {
     if (!s.env().outside.clients) {
         return;
     }
     using State = ClientSetup::State;
     std::string absent;
-    for (const ClientSetup& c : s.env().outside.clients()) {
+    for (const ClientSetup& c : clients) {
         Row row{"client " + c.client, Status::ok, c.file.string(), {}};
         switch (c.state) {
         case State::absent:
@@ -135,13 +136,21 @@ void client_rows(const Session& s, std::vector<Row>& rows) {
     }
 }
 
-/// The `.mcp.json` a repository shares, when it has one: who the entry in it works for.
-void project_row(const Session& s, std::vector<Row>& rows) {
+/// The `.mcp.json` a repository shares, when it has one: who the entry in it works for, and
+/// whether one of `clients` has another beside it.
+void project_row(const Session& s, const std::vector<ClientSetup>& clients,
+                 std::vector<Row>& rows) {
     if (!s.env().outside.project) {
         return;
     }
     using State = ProjectEntry::State;
     const ProjectEntry found = s.env().outside.project(s.root());
+    for (const ClientSetup& client : clients) {
+        if (const auto two = two_entries(client, found)) {
+            rows.push_back(
+                {"client " + client.client + " here", Status::warn, two->problem, two->advice});
+        }
+    }
     const std::string fix = "ulsp install --project --root=" + core::shell_word(s.root().string());
     Row row{".mcp.json", Status::ok, found.file.string(), {}};
     const auto worth_changing = [&](const char* detail) {
@@ -428,8 +437,10 @@ Answer verb_doctor(Session& s) {
     rows.push_back({"engine", Status::ok, "ulsp " + std::string(version_string()), {}});
     update_row(s, rows);
     rows.push_back(daemon_row(s));
-    client_rows(s, rows);
-    project_row(s, rows);
+    const auto clients =
+        s.env().outside.clients ? s.env().outside.clients() : std::vector<ClientSetup>{};
+    client_rows(s, clients, rows);
+    project_row(s, clients, rows);
     rows.push_back(cache_row(s));
     rows.push_back(environment_row());
     rows.push_back(config_row(s));

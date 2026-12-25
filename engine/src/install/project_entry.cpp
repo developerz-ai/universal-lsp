@@ -3,6 +3,7 @@
 #include "config_file.hpp"
 #include "config_publication.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/shell_word.hpp"
 #include "engine/install/diff.hpp"
 #include "file_edit.hpp"
 #include "json_scan.hpp"
@@ -180,7 +181,10 @@ FlatObject shared_entry() {
             {"args", std::vector<std::string>{"-c", std::string(kSharedLaunch)}}};
 }
 
-State what_starts(std::string_view value) {
+namespace {
+
+/// `command` and `args` of the entry `value` (JSON); nullopt when it is not made of those.
+std::optional<std::vector<std::string>> words_of(std::string_view value) {
     const core::YyjsonDoc doc(
         yyjson_read(value.data(), value.size(),
                     YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS));
@@ -188,17 +192,32 @@ State what_starts(std::string_view value) {
     auto* const command = yyjson_obj_get(entry, "command");
     auto* const args = yyjson_obj_get(entry, "args");
     if (!yyjson_is_str(command) || !yyjson_is_arr(args)) {
-        return State::own;
+        return std::nullopt;
     }
-    std::vector<std::string> given;
+    std::vector<std::string> given{{yyjson_get_str(command), yyjson_get_len(command)}};
     yyjson_arr_iter it = yyjson_arr_iter_with(args);
     while (auto* const arg = yyjson_arr_iter_next(&it)) {
         if (!yyjson_is_str(arg)) {
-            return State::own;
+            return std::nullopt;
         }
         given.emplace_back(yyjson_get_str(arg), yyjson_get_len(arg));
     }
-    return started_by({yyjson_get_str(command), yyjson_get_len(command)}, given);
+    return given;
+}
+
+} // namespace
+
+State what_starts(std::string_view value) {
+    const auto words = words_of(value);
+    return words ? started_by(words->front(), std::span(*words).subspan(1)) : State::own;
+}
+
+std::string command_line_of(std::string_view value) {
+    std::string out;
+    for (const std::string& word : words_of(value).value_or(std::vector<std::string>{})) {
+        out += (out.empty() ? "" : " ") + core::shell_word(word);
+    }
+    return out;
 }
 
 cli::ProjectEntry project_entry(const fs::path& root) {
@@ -208,7 +227,12 @@ cli::ProjectEntry project_entry(const fs::path& root) {
         return {State::unreadable, edit.file, found.error().problem()};
     }
     const auto& [file, entry] = found.value();
-    return {!file ? State::no_file : !entry ? State::absent : what_starts(*entry), edit.file, {}};
+    return {!file    ? State::no_file
+            : !entry ? State::absent
+                     : what_starts(*entry),
+            edit.file,
+            {},
+            entry ? command_line_of(*entry) : ""};
 }
 
 core::Result<std::string> install_project(const fs::path& root, const fs::path& recoveries,

@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <functional>
 #include <iosfwd>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,6 +42,8 @@ struct ClientSetup {
     std::filesystem::path file;
     /// Why it is unreadable.
     std::string problem;
+    /// The command line of its entry, where the client reads a repository's `.mcp.json` as well.
+    std::string starts = {};
 };
 
 /// The ulsp entry in the `.mcp.json` a repository shares, for `ulsp doctor`
@@ -61,7 +64,20 @@ struct ProjectEntry {
     std::filesystem::path file;
     /// Why it is unreadable.
     std::string problem;
+    /// The command line of its entry.
+    std::string starts = {};
 };
+
+/// Two ulsp entries for one client in one repository, its own and the shared one.
+struct TwoEntries {
+    std::string problem;
+    std::string advice;
+};
+
+/// Where `client`'s own entry and `project`'s start ulsp by different command lines: Claude Code
+/// takes one of them and warns of "conflicting scopes". Nullopt when only one is there, or both
+/// say the same.
+std::optional<TwoEntries> two_entries(const ClientSetup& client, const ProjectEntry& project);
 
 /// Whether this ulsp keeps itself up to date, for `ulsp doctor` and `ulsp daemon status`.
 struct UpdateStanding {

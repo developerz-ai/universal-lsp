@@ -9,7 +9,8 @@ namespace ulsp::analysis::extract {
 
 /// The lines of `raw` (FileFacts' defs.doc) without their marks: `///`, `/** ... */`, `#`,
 /// `--`, `;;`, `(** *)`, `"""`. A line comment's mark is read from its first line, so no
-/// language is named here and none has to say how it writes comments.
+/// language is named here and none has to say how it writes comments. Of documentation in XML
+/// (`<summary>`) what it says, without the tags.
 std::string doc_text(std::string_view raw);
 
 } // namespace ulsp::analysis::extract

@@ -65,6 +65,7 @@ add_library(ulsp_analysis
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
     src/extract/vocabulary.cpp
+    src/extract/xml_doc.cpp
     src/grammars/official_languages.cpp
     src/grammars/registry.cpp
     src/graph/code_graph.cpp

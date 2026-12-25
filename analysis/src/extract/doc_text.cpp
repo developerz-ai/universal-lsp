@@ -1,5 +1,7 @@
 #include "analysis/extract/doc_text.hpp"
 
+#include "xml_doc.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <iterator>
@@ -79,7 +81,7 @@ std::string doc_text(std::string_view raw) {
     while (!out.empty() && out.back() == '\n') {
         out.pop_back();
     }
-    return out;
+    return is_xml_doc(out) ? xml_doc_text(out) : out;
 }
 
 } // namespace ulsp::analysis::extract

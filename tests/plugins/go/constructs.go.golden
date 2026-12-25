@@ -180,6 +180,7 @@ constructs.go:Shop.Add -references[resolved]-> constructs.go:ID
 constructs.go:Shop.Add -references[resolved]-> constructs.go:Shape
 constructs.go:Shop.Add -references[resolved]-> constructs.go:Shop
 constructs.go:Shop.Add -writes[resolved]-> constructs.go:count
+constructs.go:Shop.Run -calls[resolved]-> constructs.go:Shop.hook
 constructs.go:Shop.Run -calls_candidate[heuristic of 1]-> constructs.go:Stack.Push
 constructs.go:Shop.Run -instantiates[resolved]-> constructs.go:Alias
 constructs.go:Shop.Run -instantiates[resolved]-> constructs.go:Point

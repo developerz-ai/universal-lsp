@@ -365,7 +365,8 @@ TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
                 static_cast<unsigned long long>(w.index_bytes));
     // 2592 B since format 30: a byte for each word of a file's code (code_words.hpp).
     // 2648 B since a test is a symbol by its title: the fixture has one more.
-    EXPECT_LT(w.facts_bytes, 2'690U);
+    // 2704 B since a key of an object written out is a use of the member (two in the fixture).
+    EXPECT_LT(w.facts_bytes, 2'740U);
     // 3341 B with that symbol (3062 B before; any function more costs about 260 B).
     EXPECT_LT(w.pack_bytes, 3'380U);
     // 3'725 to 3'742 B beside the repository's directory, whose length is the machine's.

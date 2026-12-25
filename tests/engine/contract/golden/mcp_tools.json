@@ -49,7 +49,7 @@
     },
     {
       "name": "search",
-      "description": "Finds symbols by name or words, best match first. One line each: #handle kind name path:line signature. Every other tool takes the #handle as a name.",
+      "description": "Finds symbols by name or words, best match first. One line each: #handle kind name path:line signature.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -268,6 +268,13 @@
             "default": false,
             "description": "Also follow guessed edges"
           },
+          "list": {
+            "type": "string",
+            "enum": [
+              "tests"
+            ],
+            "description": "The test files to run instead"
+          },
           "projectPath": {
             "type": "string"
           }
@@ -330,7 +337,7 @@
     },
     {
       "name": "map",
-      "description": "The repository at a glance. repo_map: signatures of its most central symbols, around `focus` if given. architecture: file communities, hubs, import cycles, layer violations. file_tree: files with language and symbol count. unreferenced: definitions no use was found of, and how many others are not proven unused.",
+      "description": "repo_map: signatures of the most central symbols, around `focus` if given. architecture: file communities, hubs, import cycles, layer violations. file_tree: files with language and symbol count. unreferenced: definitions no use was found of, and how many others are not proven unused.",
       "inputSchema": {
         "type": "object",
         "properties": {

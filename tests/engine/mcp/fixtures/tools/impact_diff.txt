@@ -10,7 +10,7 @@ risk: medium (fan-in 1, public API yes, tests 1 proven)
 dependents (4 certain; depth ≤ 3):
   1 calls  function parseConfig (src/config.ts:2) #ca17fc
   2 calls  function main (src/main.ts:4) #3fd5ab
-  2 calls  file test/config.test.ts
+  2 calls  function reads the path (test/config.test.ts:4) #20f346
   3 calls  function restart (src/log.ts:7) #8707a4
 
 tests (1 proven):

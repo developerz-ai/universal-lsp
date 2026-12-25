@@ -10,6 +10,8 @@ index: epoch 1 · pending 0 files
 - 1 files, 0 internal / 0 external edges: pkg/__init__.py
 
 ## hubs (fan-in)
+- field Config.path (src/config.ts:11) #072d4f — 3
+- field Config.verbose (src/config.ts:12) #ec0778 — 3
 - function serve (pkg/service.py:4) #8491ac — 2
 - function parseConfig (src/config.ts:2) #ca17fc — 2
 - interface Config (src/config.ts:10) #6439e3 — 2
@@ -18,8 +20,6 @@ index: epoch 1 · pending 0 files
 - method Store.get (pkg/store.py:2) #d4ad72 — 1
 - function open_store (pkg/store.py:6) #698d88 — 1
 - function defaults (src/config.ts:6) #4db975 — 1
-- field Config.path (src/config.ts:11) #072d4f — 1
-- field Config.verbose (src/config.ts:12) #ec0778 — 1
 - function log (src/log.ts:3) #c014ab — 1
 - function main (src/main.ts:4) #3fd5ab — 1
 

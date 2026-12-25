@@ -120,11 +120,12 @@ TEST(EnginePluginManifest, AKeywordThatSetsNothingIsRefused) {
 
 TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     const Plugin p = test::from_source(test::manifest(
-        "x", "  receivers = { member_access = { 'colon' },\n"
-             "    constructions = { 'literal', 'any_case_literal', 'new_method' },\n"
-             "    constructors = { 'init', '@type' },\n"
-             "    declarations = 'name_type', implicit_self = true, directory_package = true,\n"
-             "    unseen_names = 'module' },\n"));
+        "x",
+        "  receivers = { member_access = { 'colon' },\n"
+        "    constructions = { 'literal', 'any_case_literal', 'new_method' },\n"
+        "    constructors = { 'init', '@type' },\n"
+        "    declarations = 'name_type', implicit_self = true, directory_package = true,\n"
+        "    callable_fields = true, globals = { 'JSON', 'Math' }, unseen_names = 'module' },\n"));
     const ReceiverTable& r = p.rules.receivers;
     EXPECT_EQ(r.member_access, 0b10U);   // colon = bit 1
     EXPECT_EQ(r.constructions, 0b1110U); // literal, any_case_literal, new_method = bits 1-3
@@ -132,6 +133,8 @@ TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     EXPECT_EQ(r.declarations, 1U);
     EXPECT_TRUE(r.implicit_self);
     EXPECT_TRUE(r.directory_package);
+    EXPECT_TRUE(r.callable_fields);
+    EXPECT_EQ(r.globals, (std::vector<std::string>{"JSON", "Math"}));
     EXPECT_EQ(unseen_names_names.at(r.unseen_names.value()), "module");
 
     const ReceiverTable none = test::from_source(test::manifest("x", "")).rules.receivers;
@@ -141,6 +144,8 @@ TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     EXPECT_FALSE(none.declarations.has_value());
     EXPECT_FALSE(none.implicit_self);
     EXPECT_FALSE(none.directory_package);
+    EXPECT_FALSE(none.callable_fields);
+    EXPECT_TRUE(none.globals.empty());
     EXPECT_FALSE(none.unseen_names.has_value());
 }
 

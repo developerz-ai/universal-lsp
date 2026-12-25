@@ -206,6 +206,11 @@ overall number hides that ulsp does not resolve parameters yet. A document with 
 More than one point below [`tests/corpus/scip/baseline.json`](../../tests/corpus/scip/baseline.json)
 exits 1; the JSON lists every missed reference with what ulsp answered.
 
+The last table of a run says how many uses SCIP has and how many of them a certain edge covers, a
+candidate alone, or none, by the kind of what is used (`scip-uses.ts`). It is the other half of the
+edges' precision: a call that has no edge is wrong nowhere, and go to definition may still find it
+by syntax. It is printed and in the JSON report, not gated.
+
 The number of certain edges SCIP confirms (`certain.confirmed`) is pinned too, and red when it
 falls by more than one per cent. Precision does not see a proof become a guess: shortly before
 1.0 a change made guesses of 129 certain edges of javapoet. The confirmed ones fell from 1726 to

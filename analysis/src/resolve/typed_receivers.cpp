@@ -219,7 +219,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
                   : there.member_of_type(in.type, name, context, in.enclosing);
     if (auto p = Provenance::resolved;
         !called && o.found() && there.type_named(in.type, in.enclosing, p)) {
-        if (const auto read = getter_of(ws_, o.targets)) {
+        if (const auto read = getter_of(ws_, o.targets, in.itself)) {
             o = Outcome::of({*read}, p);
         }
     }
@@ -262,7 +262,8 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     // `store.Repo()`, `Outer.Inner()`: a class called makes one, where no `new` is written.
     const auto& language = rec(ws_.speaker).language;
-    const bool callable = (extract::callable(kind) && !getter_of(ws_, {&target, 1})) ||
+    const bool callable = (extract::callable(kind) &&
+                           !getter_of(ws_, {&target, 1}, rec(target.file).is_static(target.def))) ||
                           (called && extract::names_type(kind) &&
                            (language == "python" || language == "kotlin" || language == "swift"));
     const auto& found = rec(target.file);

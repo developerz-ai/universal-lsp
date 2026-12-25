@@ -108,8 +108,9 @@ bool constructor_unmeant(const FileRecord& r, std::uint32_t def, extract::RefCon
 /// object is called through; a macro is in no scope (CppLookup::macro).
 bool cpp_accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
-/// The `get size()` among `found`, or beside it (`set size(n)`) in the same type.
-std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> found);
+/// The `get size()` among `found`, or beside it (`set size(n)`) in the same type; `of_class`:
+/// its `static get size()`, which is another member.
+std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> found, bool of_class);
 
 /// A variable, a constant or a field, which may hold a function; an enum's member does not.
 [[nodiscard]] bool may_hold_function(extract::DefKind kind) noexcept;

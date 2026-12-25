@@ -87,7 +87,7 @@ bool accepts(RefContext context, DefKind kind) noexcept {
     return false;
 }
 
-std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> found) {
+std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> found, bool of_class) {
     const auto first = found.front();
     if (first.def == extract::kNone) {
         return std::nullopt;
@@ -102,7 +102,8 @@ std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> fou
         return std::nullopt; // members of several types: whose is read is not told
     }
     for (const auto row : record.by_name.find(record.def_name[first.def])) {
-        if (beside({first.file, row}) && (defs.modifiers[row] & extract::modifier::getter) != 0) {
+        if (beside({first.file, row}) && record.is_static(row) == of_class &&
+            (defs.modifiers[row] & extract::modifier::getter) != 0) {
             return SymRef{first.file, row};
         }
     }

@@ -349,6 +349,40 @@ TEST_F(CliVerbs, JsonEnvelopeOnEveryOutcome) {
     }
 }
 
+// Whoever reads why the server did not start may have met ulsp in a repository's .mcp.json.
+TEST_F(CliVerbs, AServerThatCannotStartSaysWhatItIsAndWhatNamesTheFix) {
+    const auto serve = [this](std::vector<std::string_view> args, const cli::Outside& outside) {
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        const auto exit =
+            cli::run(args, {repo(), cache_env(), in, out, err, clock_, outside, {home(), {}}});
+        EXPECT_NE(exit, Exit::ok);
+        EXPECT_EQ(out.str(), "") << "a client reads the protocol there";
+        return err.str();
+    };
+    const std::string_view introduction =
+        "\nulsp is the code index that agents and editors ask "
+        "(https://github.com/developerz-ai/universal-lsp); `ulsp doctor` names what ";
+    cli::Outside outside;
+    outside.handlers.emplace("serve", [](const auto&, auto&) -> cli::Answer {
+        throw core::ConfigError("the test", "ULSP_MAX_THREADS is \"many\"", "set it to a number");
+    });
+    const auto refused = serve({"serve", "--mcp"}, outside);
+    EXPECT_TRUE(refused.starts_with("ulsp: ULSP_MAX_THREADS is \"many\" (set it to a number)\n"))
+        << refused;
+    EXPECT_NE(refused.find(introduction), std::string::npos) << refused;
+    // A session that ended badly had started, and a wrong command line has its usage.
+    outside.handlers["serve"] = [](const auto&, auto&) {
+        cli::Answer ended;
+        ended.raw = true;
+        ended.exit = Exit::internal;
+        return ended;
+    };
+    EXPECT_EQ(serve({"serve", "--mcp"}, outside), "");
+    EXPECT_EQ(serve({"serve", "--mpc"}, outside).find(introduction), std::string::npos);
+}
+
 // A command in the table that nothing runs would parse, have its help, and then fail.
 TEST(EngineCliTable, EveryCommandHasSomethingThatRunsIt) {
     const std::set<std::string_view> outside{"serve",     "daemon", "service", "install",

@@ -10,14 +10,31 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
 const PLATFORMS = ['linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64', 'win32-x64'];
+const HOME = 'https://github.com/developerz-ai/universal-lsp';
+
+/**
+ * Whoever reads this may never have heard of ulsp: a repository's .mcp.json started it. So one
+ * line says what it is, what is wrong and the one thing to run or read.
+ */
+function cannotStart(problem, fix) {
+  console.error(
+    `ulsp, the code index that agents and editors ask (${HOME}), cannot start: ${problem}. Fix: ${fix}`,
+  );
+  process.exit(1);
+}
+
+/** Needs no npm, and puts `ulsp` where a shared .mcp.json entry looks first. */
+const INSTALL =
+  process.platform === 'win32'
+    ? `irm ${HOME}/releases/latest/download/install.ps1 | iex`
+    : `curl -fsSL ${HOME}/releases/latest/download/install.sh | sh`;
 
 const platform = `${process.platform}-${process.arch}`;
 if (!PLATFORMS.includes(platform)) {
-  console.error(
-    `ulsp: no prebuilt binary for ${platform}; supported: ${PLATFORMS.join(', ')}. ` +
-      'Build from source: https://github.com/developerz-ai/universal-lsp',
+  cannotStart(
+    `no release has a binary for ${platform}, only for ${PLATFORMS.join(', ')}`,
+    `build it, ${HOME}#build-from-source`,
   );
-  process.exit(1);
 }
 
 const pkg = `@developerz.ai/ulsp-${platform}`;
@@ -25,20 +42,14 @@ let root;
 try {
   root = path.dirname(require.resolve(`${pkg}/package.json`));
 } catch {
-  console.error(
-    `ulsp: the platform package ${pkg} is not installed. It is an optional dependency of ` +
-      '@developerz.ai/ulsp, so it is skipped by --omit=optional or a lockfile made on another ' +
-      `platform. Fix: npm install ${pkg}, or reinstall @developerz.ai/ulsp with optional ` +
-      'dependencies.',
-  );
-  process.exit(1);
+  // --omit=optional, or a lockfile made on another platform.
+  cannotStart(`its binary, the optional package ${pkg}, was not installed`, INSTALL);
 }
 const binary = path.join(root, 'bin', process.platform === 'win32' ? 'ulsp.exe' : 'ulsp');
 
 const result = spawnSync(binary, process.argv.slice(2), { stdio: 'inherit' });
 if (result.error) {
-  console.error(`ulsp: could not run ${binary}: ${result.error.message}`);
-  process.exit(1);
+  cannotStart(`${binary} does not run (${result.error.message})`, INSTALL);
 }
 if (result.signal) {
   // Die by the same signal, so the caller sees what the binary saw.

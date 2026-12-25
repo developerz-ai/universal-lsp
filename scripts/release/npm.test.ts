@@ -155,12 +155,42 @@ describe.skipIf(!node || !hostTarget || process.platform === 'win32')('npm launc
     expect(ran.signal).toBe('SIGTERM');
   });
 
-  it('names the missing platform package and the fix', async () => {
-    const ran = await launch(await project('missing', false), ['--version']);
+  // Who reads it may have met ulsp in a repository's .mcp.json and never heard of it.
+  const INSTALL =
+    'Fix: curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh | sh';
+
+  function expectOneLine(ran: { code: number; stdout: string; stderr: string }, problem: string) {
     expect(ran.code).toBe(1);
-    expect(ran.stderr).toContain(
-      `the platform package @developerz.ai/ulsp-${hostPlatform} is not installed`,
+    expect(ran.stdout).toBe(''); // MCP clients read that
+    expect(ran.stderr.trimEnd().split('\n')).toHaveLength(1);
+    expect(ran.stderr).toStartWith('ulsp, the code index that agents and editors ask (https://');
+    expect(ran.stderr).toContain(problem);
+  }
+
+  it('says what ulsp is and the one fix when its binary was left out', async () => {
+    const ran = await launch(await project('missing', false), ['serve', '--mcp']);
+    expectOneLine(
+      ran,
+      `the optional package @developerz.ai/ulsp-${hostPlatform}, was not installed`,
     );
-    expect(ran.stderr).toContain(`Fix: npm install @developerz.ai/ulsp-${hostPlatform}`);
+    expect(ran.stderr).toEndWith(`${INSTALL}\n`);
+  });
+
+  it('says the same when the binary does not run', async () => {
+    const launcher = await project('broken', true);
+    const binary = join(launcher, '../../..', `ulsp-${hostPlatform}`, 'bin', 'ulsp');
+    chmodSync(binary, 0o644);
+    const ran = await launch(launcher, ['serve', '--mcp']);
+    expectOneLine(ran, `${binary} does not run (`);
+    expect(ran.stderr).toEndWith(`${INSTALL}\n`);
+  });
+
+  it('names the platforms there are on another one', async () => {
+    const launcher = await project('elsewhere', true);
+    const preload = join(work, 'sunos.js');
+    await Bun.write(preload, "Object.defineProperty(process, 'platform', { value: 'sunos' });\n");
+    const ran = await launch(launcher, [], { NODE_OPTIONS: `--require ${preload}` });
+    expectOneLine(ran, `no release has a binary for sunos-${process.arch}, only for linux-x64`);
+    expect(ran.stderr).toContain('#build-from-source');
   });
 });

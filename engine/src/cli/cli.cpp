@@ -181,6 +181,17 @@ Exit dispatch(const Parsed& parsed, const CliEnv& env, bool json) {
     return print(env, json, it->second(parsed, out), doc, out.data);
 }
 
+/// `exit` of a command that failed; under what kept `serve` from starting, what it is: its client
+/// shows that to somebody whose repository started it, and who may never have heard of ulsp.
+Exit introduced(const CliEnv& env, const Command* command, Exit exit) {
+    if (command != nullptr && command->verb == "serve") {
+        env.err << "ulsp is the code index that agents and editors ask "
+                   "(https://github.com/developerz-ai/universal-lsp); `ulsp doctor` names what "
+                   "keeps it from starting, and the fix\n";
+    }
+    return exit;
+}
+
 /// Parses and answers `args`; what goes wrong is printed, and is the exit code.
 Exit answer(std::span<const std::string_view> args, const CliEnv& env) {
     const bool json = wants_json(args);
@@ -199,13 +210,16 @@ Exit answer(std::span<const std::string_view> args, const CliEnv& env) {
     } catch (const UsageError& e) {
         return fail_usage(env, json, e, e.command() == nullptr ? command : e.command());
     } catch (const VerbFailure& e) {
-        return fail(env, json, e.exit(), e.problem() + " (" + e.fix() + ")", e.next());
+        return introduced(
+            env, command,
+            fail(env, json, e.exit(), e.problem() + " (" + e.fix() + ")", e.next()));
     } catch (const core::Error& e) { // by code: a Result rethrows its error as the base
-        return e.code() == core::ErrorCode::config
-                   ? fail(env, json, Exit::usage, e.problem() + " (" + e.fix() + ")")
-                   : fail(env, json, Exit::internal, e.what());
+        return introduced(env, command,
+                          e.code() == core::ErrorCode::config
+                              ? fail(env, json, Exit::usage, e.problem() + " (" + e.fix() + ")")
+                              : fail(env, json, Exit::internal, e.what()));
     } catch (const std::exception& e) {
-        return fail(env, json, Exit::internal, e.what());
+        return introduced(env, command, fail(env, json, Exit::internal, e.what()));
     }
 }
 

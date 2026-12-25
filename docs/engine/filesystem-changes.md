@@ -99,6 +99,55 @@ What this does not cover:
 
 Tests: `fresh_answers_test.cpp` (the platform's watcher, a clock that stands still).
 
+### When a stat shows that a file did not change
+
+A sync that finds nothing changed, a rescan and a scan for a name leave a file closed when its
+stat is the one it was read with: size, mtime, inode and change time (`workspace::FileStat`).
+
+- **The change time is what no program sets.** `touch -r`, `cp -p` and an unpacked archive put an
+  mtime back, and a `mv` or `git checkout` puts another file there: each gets a new change time.
+- **The same stat proves something only two seconds later** (`workspace::proves`, git's
+  "racily clean"). A write in the moment a file was read can leave every time as it was: a kernel
+  stamps in steps of some milliseconds, FAT in steps of 2 s. So a file counts as unchanged when
+  it was read more than two seconds after its last change, by the wall clock.
+- **A file read sooner is read a second time**, once, when the two seconds are over
+  (`Workspace::look_again`): by the daemon in the background, up to 64 files or 4 MiB between two
+  requests, and by an `init` or `sync` that took longer than that, before it saves the index. If
+  it holds the same bytes that is no change to anyone, and from then on its stat proves it. If
+  not, and no event told of it, it is taken in as if one had: `settle` and `changes_since` report it.
+- **A file that waits for its second look is not pending**: an answer is `ok`, and not `partial`
+  for two seconds after each save ([mcp.md](mcp.md#the-index-behind-the-tools)). It was read, a scan
+  opens it, so a zero is no guess, and a write since then is an event the next answer takes in.
+- **A process that ends before the second look** has saved a table that says so: the next one
+  reads those files, as it reads each whose stat is another. When that was more than 256 files and
+  a quarter of the workspace (`chmod -R`, a branch and back), it saves the index though nothing
+  changed, and the one after it reads none.
+- **A wall clock that is set back** can give a write the very time a file has already. The files
+  touched after the time it was set to are read again; a process that finds a table from later than
+  now reads all of them.
+
+Not covered, for no stat shows it:
+
+- **A file system with no change time** (FAT, some FUSE and network ones, which show the mtime
+  or nothing): there an mtime put back on a file of the same size is not seen, by git neither.
+- **A file server whose clock is more than two seconds behind**: of two writes in one of its
+  steps, a few milliseconds, the second is not seen if the file was read in between.
+- **A program that writes through a mapping** it has had open: the kernel stamps the first store
+  into a page, and the next only after the page was written back, up to 30 s later.
+
+Not measured: **what the change time costs a scan for a name on Windows.** A walk gets it from the
+listing of the directory, but one file's stat has no call that tells it: `stat_path`
+(`dir_reader_win.cpp`) opens each file a scan leaves closed, for its attributes and not its text,
+where one call without a handle did before. Linux takes 2.1 µs a file. To know it, on a Windows
+machine with the release binaries of 1.2.0 and of this: index django (6,824 files), ask the daemon
+for `relations` of a name with few uses, twenty times, and compare the least times; then once more
+with the real-time scan of Windows Defender off, which looks at every open. `perf.yml` runs on
+Ubuntu alone. If it is much, a scan can list the directories and open none.
+
+Tests: `racy_clean_test.cpp` (also every order of writes, looks and clock changes that 320,000
+random steps come upon, on file systems with steps from 1 ns to 2 s), `look_again_test.cpp`,
+`unseen_change_test.cpp` (from one process to the next), `name_saved_test.cpp`.
+
 ### Where it lives
 
 `engine/src/watch/` (inotify · FSEvents · ReadDirectoryChangesW behind one
@@ -146,7 +195,7 @@ the file the fix belongs in.
 | A degraded watcher is loud                                | One `warn` log line per reason from the workspace host, and `status` (MCP, LSP, CLI: one renderer) shows `watch: native, degraded` with `watch_problem:` naming the reason and the fix.                                                                                                                                                                                                    | `watch_health_test.cpp`                                                              |
 | Oversized and binary files                                | Over 4 MiB, or a NUL byte in the first 8000 bytes (git's heuristic): not indexed, recorded with the reason in `Workspace::skipped()`, counted and listed by `status`. An unchanged binary is not read again on a rescan, under the same racy-clean rule as an indexed file.                                                                                                                | `workspace_audit_test.cpp`, `watch_health_test.cpp`                                  |
 | **Open:** case-only rename on macOS and Windows           | `lstat("a.c")` still succeeds after `a.c` → `A.c` on a case-insensitive volume, so both names are live until the next full rescan. Linux is right. Fix in `stat_path` (`dir_reader_posix.cpp`, `dir_reader_win.cpp`): compare the name on disk.                                                                                                                                            | `inotify_bursts_test.cpp` (Linux only)                                               |
-| **Open:** another file in place of one on Windows         | As old to the 100 ns and as long, it counts as the same file: no stat there gives a number of the file (`FileStat::ino` is 0). An answer that finds no use of a name rests on the same stat (`index/known_words.cpp`). Linux and macOS are right. Fix in `dir_reader_win.cpp`: `FILE_ID_INFO`, one open more for each file.                                                                |
+| Another file in place of one, as long and as old          | A change: it has another change time and, but for Windows, another inode. On Windows the listing of a directory holds the change time (`FILE_FULL_DIR_INFO`), so a walk opens no file for it.                                                                                                                                                                                              | `look_again_test.cpp`, `unseen_change_test.cpp`                                      |
 | Watch, then list                                          | The walk starts a directory's watch before it lists it (`WalkSpec::before_list`), as watchman does: a file created in between is listed or reported, never neither.                                                                                                                                                                                                                        | `workspace_audit_test.cpp`                                                           |
 | Editor swap and backup files                              | `*.swp`, `*.swo`, `*~`, `.#*` and `4913` are never indexed (`workspace/defaults.cpp`); `[index] exclude = ["!*.swp"]` brings one back.                                                                                                                                                                                                                                                     | `config_test.cpp`, `workspace_audit_test.cpp`                                        |
 | By decision                                               | No `.ignore` files (`[index] exclude` is the one place for tool-only excludes). No `core.ignoreCase`, no `[include]` in git config, no system gitconfig. A worktree (`.git` is a file) or a workspace below the git root has no `.git/` to watch: a checkout there is still correct, as one batch of per-file checks.                                                                      | —                                                                                    |

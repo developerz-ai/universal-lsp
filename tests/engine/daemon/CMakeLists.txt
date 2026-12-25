@@ -90,6 +90,7 @@ ulsp_add_test(engine_daemon_fresh_answers_test
     SOURCES fresh_answers_test.cpp
     LINK    ulsp::daemon
     LABELS  integration concurrency)
+target_include_directories(engine_daemon_fresh_answers_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # A reader whose writer's checkpoints it cannot read: an old daemon after an upgrade.
 ulsp_add_test(engine_daemon_unreadable_writer_test

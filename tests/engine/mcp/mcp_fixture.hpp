@@ -113,6 +113,8 @@ protected:
             const auto r = run({"init", "--no-marker"});
             ASSERT_EQ(r.exit, cli::Exit::ok) << r.err;
         }
+        // No earlier than the index was made: from a table of later than now nothing is proven.
+        harness_.clock.advance(clock_.wall_now() - harness_.clock.wall_now());
         session::RegistryOptions options;
         options.host.registry = &analysis::parse::LanguageRegistry::builtin();
         options.host.clock = &harness_.clock;

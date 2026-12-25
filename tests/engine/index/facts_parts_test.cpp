@@ -38,7 +38,7 @@ protected:
                               std::to_string((i + 1) % generated) + "\n\n\ndef f" + n +
                               "():\n    return f" + std::to_string((i + 1) % generated) + "()\n");
         }
-        age(repo());
+        clock_.pass(std::chrono::hours{1});
     }
 
     fs::path file(std::size_t i) const {
@@ -205,7 +205,7 @@ TEST_F(FactsPartsTest, AFileChangedSinceIsExtractedAsItIsNow) {
     spit(file(0), "def renamed_since():\n    return 1\n");
     fs::remove(file(1));
     spit(repo() / "many/fresh.py", "def fresh():\n    return 2\n");
-    age(repo());
+    clock_.pass(std::chrono::hours{1});
     const Answers wanted = undisturbed();
     const auto report = go_on(wanted);
     EXPECT_EQ(report.parsed, 2U);
@@ -257,7 +257,7 @@ TEST_F(FactsPartsTest, AnIndexedWorkspaceGoesOnToo) {
     for (std::size_t i = 0; i < generated; ++i) {
         spit(file(i), slurp(file(i)) + "\n\ndef g" + std::to_string(i) + "():\n    pass\n");
     }
-    age(repo());
+    clock_.pass(std::chrono::hours{1});
     const Answers wanted = undisturbed();
     const auto indexed = slurp(cache() / cache::index_file);
     die_at("part", 2);

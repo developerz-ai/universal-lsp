@@ -30,7 +30,8 @@
 namespace ulsp::cache {
 
 /// 34: FACTS entries have the calls of a Rust macro that are given items (FileFacts::given),
-///     modifier::given, and one more bit of imports.conditional.
+///     modifier::given, and one more bit of imports.conditional; FILES has the change time of
+///     each file (workspace::FileStat::change_ns).
 /// 33: that summary also says whether something stands there that only its name calls a test
 ///     (TestKind::named, one more kind in FACTS entries).
 /// 32: a FACTS entry's summary says whether a test stands in the file.

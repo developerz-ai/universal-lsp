@@ -294,6 +294,11 @@ void WorkspaceIndex::reconcile() {
     }
     auto watcher =
         options_.watcher ? options_.watcher(root_) : std::make_unique<watch::NullWatcher>();
+    std::vector<std::int64_t> verified; // by row: the table keeps them as it is taken over
+    verified.reserve(seed_.rows());
+    for (std::uint32_t row = 0; row < seed_.rows(); ++row) {
+        verified.push_back(seed_.verified_ns(core::FileId(row)));
+    }
     try {
         ws_ = std::make_unique<workspace::Workspace>(root_, *options_.pool, *options_.clock,
                                                      std::move(watcher), options_.git_env,
@@ -303,6 +308,22 @@ void WorkspaceIndex::reconcile() {
         throw;
     }
     publish(false);
+    if (!pending_.empty() || needs_body_) {
+        return; // what integrates files asks for a checkpoint, and not before it has them
+    }
+    // Read again, for their stat was another or proved nothing, and proven now. Many of them
+    // are worth a checkpoint though no file changed: every process after this one would read
+    // them too. Few are read in less time than it takes to write one.
+    std::size_t learned = 0;
+    for (std::uint32_t row = 0; row < verified.size(); ++row) {
+        const core::FileId file(row);
+        const auto& table = ws_->files();
+        learned +=
+            table.verified_ns(file) != verified[row] && table.unchanged(file, table.stat(file))
+                ? 1U
+                : 0U;
+    }
+    dirty_ = dirty_ || (learned > bulk_batch && learned > verified.size() / 4);
 }
 
 void WorkspaceIndex::absorb() {
@@ -353,6 +374,7 @@ void WorkspaceIndex::publish(bool rebuilt) {
 
 void WorkspaceIndex::publish_signed(const SnapshotPtr& next) {
     IndexStatus status = next->status();
+    proofs_ = ws_ ? ws_->proofs() : 0;
     status.signatures =
         status.reconciled && status.pending <= bulk_batch ? signatures(next->files()) : nullptr;
     published_.publish(IndexSnapshot::restatus(*next, std::move(status)));
@@ -381,6 +403,18 @@ bool WorkspaceIndex::complete() const noexcept {
 SettleReport WorkspaceIndex::settle() {
     reconcile();
     SettleReport report = integrate();
+    if (look_again()) {
+        // It took longer than the files it began with needed to be provable: now, once, and
+        // not by every process that starts from the cache this one leaves.
+        while (look_again()) {
+        }
+        const SettleReport late = integrate(); // what was written meanwhile
+        report.snapshot = late.snapshot;
+        report.changed += late.changed;
+        report.parsed += late.parsed;
+        report.reused += late.reused;
+        report.failed += late.failed;
+    }
     // No file to index is an answer too: without a checkpoint of it the next process would
     // say there is no index, right after `init` said it made one.
     dirty_ = dirty_ || (!own_checkpoint_ && !checkpointing());
@@ -431,9 +465,19 @@ void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
     publish_since(before);
 }
 
+bool WorkspaceIndex::look_again() {
+    reconcile();
+    const auto looked = ws_->look_again();
+    if (ws_->proofs() != proofs_) {
+        // Not `publish`, which commits what the debouncer still holds.
+        publish_signed(published_.acquire());
+    }
+    return looked != 0;
+}
+
 void WorkspaceIndex::publish_since(workspace::Epoch before) {
     if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_ ||
-        snapshot()->status().config != ws_->shared_config()) {
+        snapshot()->status().config != ws_->shared_config() || ws_->proofs() != proofs_) {
         publish(false);
     }
 }

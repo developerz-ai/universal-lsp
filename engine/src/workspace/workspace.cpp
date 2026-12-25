@@ -118,10 +118,12 @@ Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const cor
         throw core::InvariantError("workspace::Workspace", "no watcher",
                                    "pass watch::make_native_watcher(root), or a fake in tests");
     }
+    follow_clock();
     commit(watch::Batch{{}, {}, {""}, 0});
 }
 
 void Workspace::pump(std::chrono::milliseconds max_wait) {
+    follow_clock();
     const auto now = clock_.now();
     if (next_degraded_rescan_ && now >= *next_degraded_rescan_) {
         look_at_unwatched();
@@ -145,6 +147,7 @@ void Workspace::pump(std::chrono::milliseconds max_wait) {
 SettleResult Workspace::settle(std::optional<Epoch> since) {
     const Epoch from = since.value_or(log_.current());
     static_cast<void>(log_.since(from)); // validates a client-supplied epoch first
+    follow_clock();
     watcher_->flush();
     events_.clear();
     watcher_->poll(std::chrono::milliseconds(0), events_);
@@ -271,11 +274,11 @@ void Workspace::commit(const watch::Batch& batch) {
         const bool watched_path = std::ranges::binary_search(batch.interactive, path) ||
                                   std::ranges::binary_search(batch.background, path);
         // The binary it was is not read again on every rescan — under git's
-        // racy-clean rule, as for an indexed file: a record made within the
-        // racy window of the mtime cannot tell a same-size rewrite apart.
+        // racy-clean rule, as for an indexed file: a record made within moments
+        // of the last write cannot tell a same-size rewrite apart.
         const auto skipped = skipped_.find(path);
         if (!watched_path && skipped != skipped_.end() && skipped->second.stat == stat &&
-            stat.mtime_ns + FileTable::racy_window_ns < skipped->second.verified_ns) {
+            proves(stat, skipped->second.verified_ns)) {
             continue;
         }
         if (watched_path || !id || !table_.unchanged(*id, stat) ||

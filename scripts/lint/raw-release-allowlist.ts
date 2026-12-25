@@ -163,11 +163,6 @@ export const ALLOWLIST: Allowed[] = [
     reason: 'The unique_ptr deleter for a getaddrinfo list.',
   },
   {
-    file: 'engine/src/workspace/dir_reader_win.cpp',
-    code: 'FindClose(find);',
-    reason: "DirReader::State's destructor.",
-  },
-  {
     file: 'graph-lite/src/batch.cpp',
     code: 'delete b;',
     reason: "The C ABI's destroy: the embedder owns the object through a raw pointer.",

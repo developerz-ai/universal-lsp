@@ -23,7 +23,7 @@ protected:
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);
         }
-        age(repo());
+        clock_.pass(std::chrono::hours{1});
         index_ = open();
         snap_ = index_->settle().snapshot;
     }

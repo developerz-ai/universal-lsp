@@ -2,10 +2,12 @@
 // code_words.hpp). A file left closed is one where the scan would have found nothing.
 #include "analysis/extract/code_words.hpp"
 #include "engine/core/arena.hpp"
+#include "index/known_words.hpp"
 #include "index/name_syntax.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -56,21 +58,14 @@ protected:
         return out;
     }
 
-    /// The files such a scan opens: it sees the use that is put into each in turn, without a
-    /// trace that a stat has.
+    /// The files such a scan opens.
     std::set<std::string> opened_by(const indexer::NameScan& scan) const {
         std::set<std::string> opened;
-        for (const auto& record : snap_->files()) {
-            const auto file = repo() / record->path;
-            const auto text = slurp(file);
-            const auto written = fs::last_write_time(file);
-            spit(file, new_use);
-            fs::last_write_time(file, written);
-            if (used_in(scan).contains(record->path)) {
-                opened.insert(record->path);
+        indexer::KnownWords known(*snap_, scan, {"run"});
+        for (std::uint32_t file = 0; file < snap_->files().size(); ++file) {
+            if (known.may_have_one(file)) {
+                opened.insert(snap_->files()[file]->path);
             }
-            spit(file, text);
-            fs::last_write_time(file, written);
         }
         return opened;
     }
@@ -135,9 +130,7 @@ TEST_F(NameWords, ASaveNobodyToldOfIsRead) {
     EXPECT_EQ(used_in(scan), std::set<std::string>{"many/m7.py"});
 }
 
-// `mv`, or a directory put back. A stat on Windows has no number of the file: one as old and
-// as long is the same to `sync` there, and to the scan.
-#if !defined(_WIN32)
+// `mv`, or a directory put back.
 TEST_F(NameWords, AnotherFileInItsPlaceAsOldAndAsLongIsRead) {
     load_forty();
     const auto written = fs::last_write_time(repo() / "many/m8.py");
@@ -147,20 +140,17 @@ TEST_F(NameWords, AnotherFileInItsPlaceAsOldAndAsLongIsRead) {
     const indexer::NameScan scan{.root = repo(), .limit = 50, .indexed_words = true};
     EXPECT_EQ(used_in(scan), std::set<std::string>{"many/m8.py"});
 }
-#endif
 
 // Changed so shortly before it was indexed that a later save could look the same.
 TEST_F(NameWords, AFileWhoseStatProvesNothingIsRead) {
     load_forty();
     const auto file = repo() / "many/m9.py";
-    const auto now = fs::file_time_type::clock::now();
-    fs::last_write_time(file, now);
+    fs::last_write_time(file, fs::file_time_type::clock::now() + std::chrono::hours{1});
     index_ = open();
     snap_ = index_->settle().snapshot;
-    spit(file, new_use);
-    fs::last_write_time(file, now);
-    const indexer::NameScan scan{.root = repo(), .limit = 50, .indexed_words = true};
-    EXPECT_TRUE(used_in(scan).contains("many/m9.py"));
+    const auto opened = opened_by({.root = repo(), .limit = 50, .indexed_words = true});
+    EXPECT_TRUE(opened.contains("many/m9.py"));
+    EXPECT_LE(opened.size(), 6U) << "and of the others it does";
 }
 
 TEST_F(NameWords, AnEditorsBufferIsReadAndNotTheDisk) {

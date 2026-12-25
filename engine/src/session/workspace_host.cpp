@@ -475,6 +475,9 @@ bool WorkspaceHost::background_step() {
             return true;
         }
         slot_.reset();
+        if (index.look_again()) {
+            return true;
+        }
         if (index.tend_checkpoint()) { // when no request waits, and none waits for it
             publish_status();
         }

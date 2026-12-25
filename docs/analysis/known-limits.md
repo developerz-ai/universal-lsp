@@ -399,12 +399,10 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   braces after a path, not those before one). Where a certain edge from the file reaches `B`, the
   import is told by that; else it is an unexplained use, and other places of `B` in that file which
   no edge explains may be taken for another's.
-- **A file indexed within two seconds of its save is opened by every scan for a name from then
-  on**, as an agent's edits mostly are. Another write in those seconds could leave the same size
-  and mtime, so its stat proves nothing, and nothing checks it later. The answer is right, it
-  only takes longer: `relations` of `code_words` here 8 ms as checked out, 42 ms once each of
-  the 2,620 source files had been saved, and 44 ms 20 s later. It ends for a file when it is read
-  again more than two seconds after its last save: by a rescan, or when a new process starts.
+- **A file is opened by every scan for a name in the first two seconds after its save**, and
+  until the daemon has read it once more after them
+  ([filesystem-changes.md](../engine/filesystem-changes.md#when-a-stat-shows-that-a-file-did-not-change)).
+  The answer is right, it only takes longer.
 
 ## Files that are not in the index
 

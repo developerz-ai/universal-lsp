@@ -100,6 +100,7 @@ add_library(ulsp_engine
     src/workspace/git_index.cpp
     src/workspace/gitignore.cpp
     src/workspace/left_out.cpp
+    src/workspace/look_again.cpp
     src/workspace/settle.cpp
     src/workspace/toml_lite.cpp
     src/workspace/verdict.cpp

@@ -15,7 +15,6 @@
 
 namespace {
 
-using ulsp::test::age;
 using ulsp::test::spit;
 using ulsp::test::ToolCall;
 
@@ -70,7 +69,7 @@ protected:
         spit(repo() / "web/desk.js", "module.exports = function openDesk(n) {\n  return n;\n};\n");
         spit(repo() / "web/shop.js", "const desk = require('./desk');\n"
                                      "function _shop() {\n  return desk(1);\n}\n");
-        age(repo());
+        clock_.pass(std::chrono::hours{1});
         start();
     }
 };

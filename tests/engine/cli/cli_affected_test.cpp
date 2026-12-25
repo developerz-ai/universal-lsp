@@ -237,7 +237,7 @@ TEST_F(CliAffected, AUseWrittenSinceTheLastCommandIsNoZero) {
     fs::remove_all(repo());
     spit(repo() / "pkg/all.py", "def _idle():\n    return 1\n");
     spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin.other\n");
-    age(repo());
+    clock_.pass(std::chrono::hours{1});
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     for (const std::string_view verb : {"symbol", "relations", "impact"}) {
         const auto r = run({verb, "_idle"});

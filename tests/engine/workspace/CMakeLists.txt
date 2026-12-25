@@ -66,7 +66,7 @@ ulsp_add_test(engine_debounce_test
     LINK    ulsp::engine)
 
 ulsp_add_test(engine_file_table_test
-    SOURCES file_table_test.cpp
+    SOURCES file_table_test.cpp racy_clean_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
 
@@ -78,6 +78,13 @@ ulsp_add_test(engine_workspace_test
     SOURCES workspace_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
+
+# When a second look proves that a file is what was indexed, and when it must not.
+ulsp_add_test(engine_look_again_test
+    SOURCES look_again_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+target_include_directories(engine_look_again_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # The builtin language registry is built by the first workspace that loads, not by
 # the process that hosts it (session/, docs/engine/performance.md "Lazy loading").

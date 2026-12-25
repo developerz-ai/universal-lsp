@@ -209,6 +209,11 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"ruby", "class A\n  attr_reader «:a», :b\nend\n", "a", "?"},
         Case{"ruby", "class A\n  «private def a\n    1\n  end»\n\n  def b; end\nend\n", "a",
              "class A\n\n  def b; end\nend\n"},
+        Case{"tsx", "«/** Doc. */\n@Component()\nexport class A {}»\nclass B {}\n", "A",
+             "class B {}\n"},
+        Case{"gdscript", "«@export\nvar a = 1»\nvar b = 2\n", "a", "var b = 2\n"},
+        Case{"solidity", "contract C {\n  «/// Doc.\n  uint a;»\n  uint b;\n}\n", "a",
+             "contract C {\n  uint b;\n}\n"},
         Case{"toml", "[tool]\n«a = 1»\nb = 2\n", "a", "[tool]\nb = 2\n"},
         Case{"ruby", "class A\n  «# Doc.\n  def a\n    1\n  end»\n\n  def b; end\nend\n", "a",
              "class A\n\n  def b; end\nend\n"}));

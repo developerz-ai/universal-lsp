@@ -102,12 +102,10 @@ static void run(Text* out, const TSQuery* query, TSNode root, uint32_t begin, ui
     ts_query_cursor_delete(cursor);
 }
 
-char* QUERY_JOIN(QUERY_BUILD, examine)(const TSLanguage* language, const char* source,
-                                       uint32_t length, const TSNode* roots, size_t root_count) {
+/// `query`, or why there is none; and deletes it.
+static char* examined(TSQuery* query, TSQueryError error, uint32_t error_offset, uint32_t length,
+                      const TSNode* roots, size_t root_count) {
     Text out = array_new();
-    uint32_t error_offset = 0;
-    TSQueryError error = TSQueryErrorNone;
-    TSQuery* query = ts_query_new(language, source, length, &error_offset, &error);
     if (query == NULL) {
         print(&out, "error %d at %u", (int)error, error_offset);
     } else {
@@ -124,3 +122,33 @@ char* QUERY_JOIN(QUERY_BUILD, examine)(const TSLanguage* language, const char* s
     array_push(&out, '\0');
     return out.contents;
 }
+
+char* QUERY_JOIN(QUERY_BUILD, examine)(const TSLanguage* language, const char* source,
+                                       uint32_t length, const TSNode* roots, size_t root_count) {
+    uint32_t error_offset = 0;
+    TSQueryError error = TSQueryErrorNone;
+    TSQuery* query = ts_query_new(language, source, length, &error_offset, &error);
+    return examined(query, error, error_offset, length, roots, root_count);
+}
+
+#ifdef ULSP_ANALYSIS_PARSE_QUERY_ANALYSIS_H // only the patched file includes it
+char* QUERY_JOIN(QUERY_BUILD, examine_recalled)(const TSLanguage* language, const char* source,
+                                                uint32_t length, const TSNode* roots,
+                                                size_t root_count) {
+    uint32_t error_offset = 0;
+    TSQueryError error = TSQueryErrorNone;
+    TSQuery* query = ts_query_new(language, source, length, &error_offset, &error);
+    if (query != NULL) {
+        const uint32_t size = ts_query_analysis(query, NULL, 0);
+        char* analysis = malloc(size);
+        if (analysis == NULL || ts_query_analysis(query, analysis, size) != size) {
+            abort();
+        }
+        ts_query_delete(query);
+        query =
+            ts_query_new_analyzed(language, source, length, analysis, size, &error_offset, &error);
+        free(analysis);
+    }
+    return examined(query, error, error_offset, length, roots, root_count);
+}
+#endif

@@ -1,10 +1,10 @@
-// Compiles the query a file is extracted with: tags.scm, the language's facts
-// query, and the patterns the extractor needs for itself.
+// Compiles the queries a file is extracted with (extraction_text.hpp) and refuses a capture
+// the extractor does not know.
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/language_registry.hpp"
-#include "analysis/parse/rooted_patterns.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
+#include "extraction_text.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -57,63 +57,33 @@ void validate_vocabulary(const CompiledQuery& q) {
     }
 }
 
-/// The lists that declare type parameters, for extract/type_parameters.hpp: as
-/// patterns of this query they cost next to nothing, a walk of their own 5%.
-std::string type_parameter_patterns(const TSLanguage* language, std::string_view id) {
-    if (id == "cpp") { // CppLookup reads its templates
-        return {};
-    }
-    const auto pattern = [&](std::string_view type) {
-        const auto known = ts_language_symbol_for_name(
-            language, type.data(), static_cast<std::uint32_t>(type.size()), true);
-        return known == 0 ? std::string{} : "(" + std::string(type) + ") @_type_parameters\n";
-    };
-    auto out = pattern(id == "python" ? "type_parameter" : "type_parameters") +
-               pattern("type_parameter_list");
-    if (id == "go") { // `func (b *Box[T]) M()`
-        out += pattern("method_declaration");
-    }
-    return out;
-}
-
 } // namespace
 
-// tags.scm and the facts query, each divided by where its patterns can start,
-// compiled as the two queries a file is run through.
+// The two queries a file is run through, and the text of the third, for its routes.
 std::shared_ptr<Queries::Compiled> Language::compile_extraction(const TSLanguage* lang,
                                                                 const std::string& tags,
                                                                 const std::string& all_facts,
                                                                 const std::string& id) {
-    auto routes = split_route_patterns(all_facts);
-    const auto& facts = routes.rest;
     try {
-        const auto root = root_node_type(lang);
-        const auto tag_parts = split_rooted_patterns(tags, root);
-        const auto fact_parts = split_rooted_patterns(facts, root);
-        const bool divided = !tag_parts.rooted.empty() || !fact_parts.rooted.empty();
-        std::string anywhere = tag_parts.anywhere + '\n' + fact_parts.anywhere;
-        const auto own = anywhere.size(); // what the extractor itself asks of the one walk
-        if (divided) {
-            anywhere += "\n(" + root + ") @_root\n";
-        }
-        anywhere += '\n' + type_parameter_patterns(lang, id); // the rules may end in a comment
+        auto text = extraction_text(lang, tags, all_facts, id);
+        const bool divided = !text.rooted.empty();
         auto c = std::make_shared<Queries::Compiled>(
-            CompiledQuery(lang, anywhere, id + " extraction query"));
+            CompiledQuery(lang, text.anywhere, id + " extraction query"));
         validate_vocabulary(c->extraction);
-        c->first_fact = c->extraction.first_pattern_from(tag_parts.anywhere.size());
-        c->first_type_parameters = c->extraction.first_pattern_from(own) + (divided ? 1 : 0);
+        c->first_fact = c->extraction.first_pattern_from(text.facts_at);
+        c->first_type_parameters =
+            c->extraction.first_pattern_from(text.own_at) + (divided ? 1 : 0);
         if (divided) {
             c->root_sentinel = c->first_type_parameters - 1;
-            const auto& rooted =
-                c->rooted.emplace(lang, tag_parts.rooted + '\n' + fact_parts.rooted,
-                                  id + " extraction query, patterns at the root");
+            const auto& rooted = c->rooted.emplace(lang, text.rooted,
+                                                   id + " extraction query, patterns at the root");
             validate_vocabulary(rooted);
-            c->rooted_first_fact = rooted.first_pattern_from(tag_parts.rooted.size());
+            c->rooted_first_fact = rooted.first_pattern_from(text.rooted_facts_at);
         }
         c->language = lang;
         c->name = id;
-        c->routes = std::move(routes.routes);
-        c->route_text = std::move(routes.text);
+        c->routes = std::move(text.routes);
+        c->route_text = std::move(text.route_text);
         return c;
     } catch (const core::ConfigError&) {
         // Name the file and the offset in it: one of the two fails alone.

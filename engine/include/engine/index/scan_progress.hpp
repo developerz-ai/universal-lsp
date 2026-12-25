@@ -8,6 +8,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/index/name_uses.hpp"
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -43,14 +44,22 @@ public:
         friend bool operator==(const Question&, const Question&) = default;
     };
 
-    /// What `file` added to the answer, when it still holds what was judged and the scan was done
-    /// with the same symbols before it (`done`): no place was judged for those.
-    std::optional<std::vector<FoundUse>> of(const Question& question, std::uint32_t file,
+    /// One reading of a file: a page is read for the names of a script, and again for a sheet's.
+    struct Reading {
+        std::uint32_t file = 0;
+        std::uint64_t group = 0; // of languages that share names
+
+        friend auto operator<=>(const Reading&, const Reading&) = default;
+    };
+
+    /// What `reading` added to the answer, when the file still holds what was judged and the scan
+    /// was done with the same symbols before it (`done`): no place was judged for those.
+    std::optional<std::vector<FoundUse>> of(const Question& question, const Reading& reading,
                                             std::string_view text, std::uint64_t done) const;
-    void add(const Question& question, std::uint32_t file, std::string_view text,
+    void add(const Question& question, const Reading& reading, std::string_view text,
              std::uint64_t done, std::vector<FoundUse> found);
 
-    /// The files judged for the question asked last.
+    /// How often a file was read for the question asked last.
     std::size_t files() const;
 
 private:
@@ -62,7 +71,7 @@ private:
 
     mutable std::mutex mutex_;
     Question last_;
-    std::map<std::uint32_t, Judged> files_;
+    std::map<Reading, Judged> files_;
 };
 
 /// The part of a scan that goes on where the last one stopped. Does nothing for a scan that has
@@ -72,6 +81,9 @@ class ResumedScan {
 public:
     ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                 const NameScan& scan);
+
+    /// What follows is about the names of the languages `group`.
+    void begin(std::string_view group);
 
     /// What `file` is known to add; nothing when it has to be judged, which this begins.
     std::optional<std::vector<FoundUse>> enter(std::uint32_t file, std::string_view text);
@@ -88,6 +100,7 @@ public:
 private:
     ScanProgress* progress_;
     ScanProgress::Question question_;
+    std::uint64_t group_ = 0;
     /// Of the symbols the scan is done with, in whatever order: now, and before the file.
     std::uint64_t done_ = 0;
     std::uint64_t entered_ = 0;

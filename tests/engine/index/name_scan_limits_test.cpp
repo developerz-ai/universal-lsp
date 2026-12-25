@@ -207,6 +207,27 @@ TEST_F(NameUses, AUseThatIsGoneIsLookedForInTheFilesAlreadyJudged) {
     EXPECT_EQ(path(uses[1]), "app/z.py");
 }
 
+// A page is read for the names of a script and for a sheet's: what the one reading found is not
+// the answer to the other, in the same scan or the next.
+TEST_F(NameUses, APageIsKnownForEachOfItsLanguages) {
+    load({{"web/desk.css", ".till { color: red; }\n"},
+          {"web/desk.js", "function openDesk() {}\n"},
+          {"web/page.html", "<div class=\"till\" onclick=\"openDesk()\"></div>\n"}});
+    const std::vector<std::uint32_t> nodes{node("web/desk.css:till"), node("openDesk")};
+    indexer::ScanProgress progress;
+    const auto page = snap_->file_index("web/page.html").value();
+    indexer::NameScan scan{.root = repo()};
+    for (int asked = 0; asked < 3; ++asked) {
+        const auto uses = indexer::unexplained_uses(*snap_, nodes, scan);
+        scan.progress = &progress;
+        for (const auto& each : uses) {
+            EXPECT_EQ(std::ranges::count(each.unexplained, page, &indexer::NameUse::file) +
+                          std::ranges::count(each.quoted, page, &indexer::NameUse::file),
+                      1);
+        }
+    }
+}
+
 // Who asks only whether anything has the name is done with a string too.
 TEST_F(NameUses, AStringEndsTheSearchForWhoCountsIt) {
     load({{"app/a.py", "def run():\n    pass\n\n\ndef idle():\n    pass\n"},

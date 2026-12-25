@@ -4,20 +4,20 @@
 
 namespace ulsp::indexer {
 
-std::optional<std::vector<FoundUse>> ScanProgress::of(const Question& question, std::uint32_t file,
-                                                      std::string_view text,
+std::optional<std::vector<FoundUse>> ScanProgress::of(const Question& question,
+                                                      const Reading& reading, std::string_view text,
                                                       std::uint64_t done) const {
     const std::scoped_lock lock(mutex_);
     if (!(question == last_)) {
         return std::nullopt;
     }
-    const auto it = files_.find(file);
+    const auto it = files_.find(reading);
     return it != files_.end() && it->second.done == done && it->second.text == core::hash128(text)
                ? std::optional(it->second.found)
                : std::nullopt;
 }
 
-void ScanProgress::add(const Question& question, std::uint32_t file, std::string_view text,
+void ScanProgress::add(const Question& question, const Reading& reading, std::string_view text,
                        std::uint64_t done, std::vector<FoundUse> found) {
     const auto hash = core::hash128(text);
     const std::scoped_lock lock(mutex_);
@@ -25,7 +25,7 @@ void ScanProgress::add(const Question& question, std::uint32_t file, std::string
         last_ = question;
         files_.clear();
     }
-    files_.insert_or_assign(file, Judged{hash, done, std::move(found)});
+    files_.insert_or_assign(reading, Judged{hash, done, std::move(found)});
 }
 
 std::size_t ScanProgress::files() const {
@@ -60,10 +60,15 @@ ResumedScan::ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_
     }
 }
 
+void ResumedScan::begin(std::string_view group) {
+    group_ = core::hash64(group);
+}
+
 std::optional<std::vector<FoundUse>> ResumedScan::enter(std::uint32_t file, std::string_view text) {
     entered_ = done_;
     found_.clear();
-    return progress_ == nullptr ? std::nullopt : progress_->of(question_, file, text, done_);
+    return progress_ == nullptr ? std::nullopt
+                                : progress_->of(question_, {file, group_}, text, done_);
 }
 
 void ResumedScan::found(FoundUse use) {
@@ -78,7 +83,7 @@ void ResumedScan::done_with(std::size_t symbol) {
 
 void ResumedScan::leave(std::uint32_t file, std::string_view text) {
     if (progress_ != nullptr) {
-        progress_->add(question_, file, text, entered_, std::move(found_));
+        progress_->add(question_, {file, group_}, text, entered_, std::move(found_));
     }
 }
 

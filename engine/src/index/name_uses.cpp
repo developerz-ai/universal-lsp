@@ -286,6 +286,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         groups[group_of(*subjects[i])].push_back(i);
     }
     for (const auto& [group, members] : groups) {
+        resumed.begin(group);
         std::vector<AskedName> asked;
         std::unordered_map<std::string_view, std::size_t> words;
         for (const auto i : members) {

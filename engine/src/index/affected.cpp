@@ -42,10 +42,9 @@ public:
     AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const AffectedAsk& ask)
         : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), ask_(ask), uses_(snap),
-          starts_(snap), tests_(snap), names_(snap), seen_(g_.size(), kNoIndex),
-          guessed_(g_.size(), kNoIndex), used_(g_.size(), false), proven_(g_.size(), false),
-          touched_(snap.files().size(), false), left_(snap.files().size(), false),
-          paired_(snap.files().size(), false) {}
+          starts_(snap), tests_(snap), seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex),
+          used_(g_.size(), false), proven_(g_.size(), false), touched_(snap.files().size(), false),
+          left_(snap.files().size(), false), paired_(snap.files().size(), false) {}
 
     AffectedTests run(std::span<const std::uint32_t> changed) {
         AffectedTests out;
@@ -443,7 +442,7 @@ private:
     UsesWalk uses_;
     ProgramStarts starts_;
     TestFiles tests_;
-    SameNames names_;
+    SameNames names_{snap_};
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it

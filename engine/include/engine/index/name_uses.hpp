@@ -77,6 +77,11 @@ struct NameUses {
     /// all signs, and no place the name is written. By path, then offset; at most
     /// NameScan::limit.
     std::vector<NameUse> aliases;
+    /// The import statements proven to take it by its name where no edge says so, for their file
+    /// does no more with it: `export { open } from './a'`, `from .a import open` of a package's
+    /// __init__.py, and the name in its `__all__`. Uses, and a rename writes them. By path, then
+    /// offset; all of them.
+    std::vector<NameUse> taken;
     /// Strings that spell the name (`"app.tasks.run"`), which a framework may
     /// look it up by. No use by themselves; at most NameScan::limit.
     std::vector<NameUse> quoted;
@@ -101,12 +106,13 @@ struct NameUses {
     /// All of those were left for NameScan::most_parsed: a scan without it reads them.
     bool left = false;
 
-    /// Nothing in the code spells it that the index does not know of.
+    /// Nothing in the code spells it that is not known to mean it or something else.
     bool unnamed() const noexcept { return unexplained.empty() && aliases.empty(); }
 
-    /// Nor may anything run it through a method it overrides, that no guess tells of.
+    /// Nor does a file take it that no edge tells of, nor may anything run it through a method it
+    /// overrides, that no guess tells of.
     bool none() const noexcept {
-        return unnamed() && through == through_guessed && !overrides_unseen;
+        return unnamed() && taken.empty() && through == through_guessed && !overrides_unseen;
     }
 };
 
@@ -148,7 +154,7 @@ struct NameScan {
     /// through. None given: all.
     std::optional<std::span<const std::uint32_t>> only{};
     /// What earlier scans judged, and where this one adds what it does (scan_progress.hpp).
-    /// Asked for one symbol, without `most_parsed`. Null: nobody asks again.
+    /// Asked without `most_parsed`. Null: nobody asks again.
     ScanProgress* progress = nullptr;
 };
 
@@ -192,9 +198,11 @@ std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_
                                          const NameScan& scan, bool guesses = true);
 /// The same of each of `nodes`: a file with places of several is read once, and
 /// NameScan::most_parsed is for all of them. A place in a file past it is `unread`.
+/// `together` as reference_sites has it.
 std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
                                                       std::span<const std::uint32_t> nodes,
-                                                      const NameScan& scan, bool guesses = true);
+                                                      const NameScan& scan, bool guesses = true,
+                                                      std::span<const std::uint32_t> together = {});
 
 /// What renaming the symbol to `new_name` writes at each place: the name, or a pair where
 /// one word is a key and a value. `{ run }` keeps its key, `{ run: start }`; a member's

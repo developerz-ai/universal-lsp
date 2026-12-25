@@ -267,7 +267,6 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     std::set<const void*> families;
     const ScannedFiles files(snap, scan);
     ParseBudget budget(scan.most_parsed);
-    ResumedScan resumed(snap, nodes, scan);
     std::map<std::string_view, std::size_t> all; // the files of a group
     const auto files_of = [&](std::string_view group) {
         const auto [it, fresh] = all.try_emplace(group, 0);
@@ -291,6 +290,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         first[i] = families.insert(&subjects[i]->parts()).second;
         groups[group_of(*subjects[i])].push_back(i);
     }
+    // What is remembered of a file is of all the nodes: one pass has to judge it for each.
+    ResumedScan resumed(snap, groups.size() == 1 ? nodes : std::span<const std::uint32_t>{}, scan);
     for (const auto& [group, members] : groups) {
         std::vector<Wanted> wanted;
         std::unordered_map<std::string_view, std::size_t> words;
@@ -344,10 +345,10 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 continue; // it names nothing any more
             }
             const std::string_view text = held.view();
-            if (resumed.knows(file, text, out.front())) {
+            if (resumed.knows(file, text, out)) {
                 continue;
             }
-            resumed.enter(out.front());
+            resumed.enter(out);
             analysis::parse::TimeLimit limit(kNamesTime);
             Lines lines(text);
             std::optional<FileNames> names; // read only when a word is found
@@ -380,9 +381,12 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                     const NameVerdict verdict = *told;
                     const bool open = verdict == NameVerdict::open;
                     if ((verdict == NameVerdict::along && first[i]) ||
-                        (verdict == NameVerdict::again && scan.again)) {
+                        (verdict == NameVerdict::again && scan.again) ||
+                        verdict == NameVerdict::taken) {
                         use = use ? use : lines.use(file, begin, length);
-                        (verdict == NameVerdict::along ? out[i].along : out[i].again)
+                        (verdict == NameVerdict::along   ? out[i].along
+                         : verdict == NameVerdict::again ? out[i].again
+                                                         : out[i].taken)
                             .push_back(*use);
                         return false;
                     }
@@ -399,8 +403,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             };
             if (!occurrences(text, wanted, words, found) || stopped) {
                 late(file);
-            } else if (names && active != 0 && !analysis::parse::TimeLimit::reached()) {
-                resumed.leave(file, text, out.front());
+            } else if (names && active == members.size() &&
+                       !analysis::parse::TimeLimit::reached()) {
+                resumed.leave(file, text, out);
             }
         }
         for (; stopped && at < files.size(); ++at) {
@@ -450,6 +455,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::ranges::sort(uses.quoted, by_place);
         std::ranges::sort(uses.along, by_place);
         std::ranges::sort(uses.again, by_place);
+        std::ranges::sort(uses.taken, by_place);
         std::ranges::sort(uses.aliases, by_place);
     }
     return out;

@@ -4,6 +4,7 @@
 #include "engine/index/queries.hpp"
 
 #include "engine/index/callers.hpp"
+#include "engine/index/whole_sets.hpp"
 
 #include <algorithm>
 #include <tuple>
@@ -52,7 +53,8 @@ NodeView view(const IndexSnapshot& snap, std::uint32_t node) {
     return v;
 }
 
-Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic) {
+Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic,
+                    std::span<const std::uint32_t> group) {
     Relations out;
     out.subject = node;
     const auto collect = [&](const std::vector<QueryEdge>& edges, std::vector<Related>& into,
@@ -74,7 +76,9 @@ Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_he
                    std::make_tuple(static_cast<int>(b.edge.kind), vb.path, vb.line, vb.name);
         });
     };
-    collect(uses_of(snap, node), out.incoming, out.uncertain_incoming);
+    auto uses = uses_of(snap, node);
+    settle_together(snap, group, uses);
+    collect(uses, out.incoming, out.uncertain_incoming);
     collect(snap.graph().entity_out(node), out.outgoing, out.uncertain_outgoing);
     return out;
 }

@@ -17,6 +17,8 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -26,7 +28,7 @@ public:
     struct Question {
         std::filesystem::path root;
         std::uint64_t epoch = 0;
-        std::uint32_t node = 0;
+        std::vector<std::uint32_t> nodes;
         std::size_t limit = 0;
         bool again = false;
         bool imports_told = false;
@@ -34,10 +36,13 @@ public:
         friend bool operator==(const Question&, const Question&) = default;
     };
 
-    /// What `file` added to the answer, when it still holds what was judged.
-    std::optional<NameUses> of(const Question& question, std::uint32_t file,
-                               std::string_view text) const;
-    void add(const Question& question, std::uint32_t file, std::string_view text, NameUses found);
+    /// What a file added to the answers, by the index of the node: of most it is nothing.
+    using Added = std::vector<std::pair<std::size_t, NameUses>>;
+
+    /// What `file` added to them, when it still holds what was judged.
+    std::optional<Added> of(const Question& question, std::uint32_t file,
+                            std::string_view text) const;
+    void add(const Question& question, std::uint32_t file, std::string_view text, Added found);
 
     /// The files judged for the question asked last.
     std::size_t files() const;
@@ -45,7 +50,7 @@ public:
 private:
     struct Judged {
         core::Hash128 text;
-        NameUses found;
+        Added found;
     };
 
     mutable std::mutex mutex_;
@@ -61,19 +66,19 @@ public:
     ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                 const NameScan& scan);
 
-    /// Adds what is known of `file` to `out`; false when nothing is.
-    bool knows(std::uint32_t file, std::string_view text, NameUses& out) const;
+    /// Adds what is known of `file` to `out`, an answer a node; false when nothing is.
+    bool knows(std::uint32_t file, std::string_view text, std::vector<NameUses>& out) const;
 
     /// Before a file is judged: `out` has what those before it added.
-    void enter(const NameUses& out);
+    void enter(const std::vector<NameUses>& out);
 
-    /// `file` was judged to its end.
-    void leave(std::uint32_t file, std::string_view text, const NameUses& out) const;
+    /// `file` was judged to its end, for each node.
+    void leave(std::uint32_t file, std::string_view text, const std::vector<NameUses>& out) const;
 
 private:
     ScanProgress* progress_;
     ScanProgress::Question question_;
-    std::array<std::size_t, 4> had_{}; // of each list a file adds to
+    std::vector<std::array<std::size_t, 5>> had_; // by node, of each list a file adds to
 };
 
 } // namespace ulsp::indexer

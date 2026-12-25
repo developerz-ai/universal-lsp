@@ -51,25 +51,27 @@ std::string_view first_part(std::string_view chain) {
     return chain.substr(0, chain.find_first_of(".:?-!& \t\r\n"));
 }
 
-/// `./load`, `pkg.load`, `a::load` names the file `load` or `load/index`.
+} // namespace
+
 bool spec_names(std::string_view spec, std::string_view path) {
-    auto stem = path.substr(0, path.rfind('.'));
+    const auto ends_in = [&](std::string_view stem) {
+        const auto name = stem.substr(stem.rfind('/') + 1);
+        auto said = spec;
+        if (const auto dot = said.rfind('.');
+            dot != std::string_view::npos && dot != 0 && said.substr(0, dot).ends_with(name)) {
+            said = said.substr(0, dot); // `./load.js`
+        }
+        return !name.empty() && said.ends_with(name) &&
+               (said.size() == name.size() || !name_byte(said[said.size() - name.size() - 1]));
+    };
+    const auto stem = path.substr(0, path.rfind('.'));
     for (const std::string_view index : {"/index", "/__init__", "/mod", "/init"}) {
-        if (stem.ends_with(index)) {
-            stem.remove_suffix(index.size());
-            break;
+        if (stem.ends_with(index)) { // `./load`, and `./load/index`
+            return ends_in(stem.substr(0, stem.size() - index.size())) || ends_in(stem);
         }
     }
-    const auto name = stem.substr(stem.rfind('/') + 1);
-    if (const auto dot = spec.rfind('.');
-        dot != std::string_view::npos && dot != 0 && spec.substr(0, dot).ends_with(name)) {
-        spec = spec.substr(0, dot); // `./load.js`
-    }
-    return !name.empty() && spec.ends_with(name) &&
-           (spec.size() == name.size() || !name_byte(spec[spec.size() - name.size() - 1]));
+    return ends_in(stem);
 }
-
-} // namespace
 
 std::vector<std::uint32_t> FileNames::binding(std::string_view name,
                                               std::optional<std::uint32_t> at) const {

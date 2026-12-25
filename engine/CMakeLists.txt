@@ -336,6 +336,8 @@ add_library(ulsp_index
     src/index/name_answers.cpp
     src/index/name_exports.cpp
     src/index/name_pages.cpp
+    src/index/name_family.cpp
+    src/index/name_handed_on.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp
     src/index/name_subject.cpp
@@ -375,6 +377,8 @@ add_library(ulsp_index
     src/index/trace.cpp
     src/index/trace_parse.cpp
     src/index/trace_location.cpp
+    src/index/use_lines.cpp
+    src/index/whole_sets.cpp
     src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
     src/index/workspace_integrate.cpp

@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -85,6 +86,8 @@ std::vector<SearchHit> every_match(
 struct Related {
     std::uint32_t node = 0; // dense, the other end
     QueryEdge edge;
+    /// Where the one uses the other, in the user's file (use_lines.hpp); empty where not asked.
+    std::vector<std::uint32_t> lines{};
 };
 
 struct Relations {
@@ -98,8 +101,11 @@ struct Relations {
 
 /// Every non-`contains` edge of `node`, both directions, sorted by kind then
 /// the other end's path and line. Edges that are not `certain` are counted,
-/// not listed, unless `allow_heuristic` (ADR 0010).
-Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic);
+/// not listed, unless `allow_heuristic` (ADR 0010). `group`: the definitions that the question
+/// names together, `node` among them; a use that can mean each of them and nothing else is
+/// certain (whole_sets.hpp).
+Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic,
+                    std::span<const std::uint32_t> group = {});
 
 struct ImpactItem {
     std::uint32_t node = 0;
@@ -109,6 +115,9 @@ struct ImpactItem {
     /// No route of `certain` edges reaches it within the depth (only with
     /// allow_heuristic: otherwise such a node is not an item).
     bool heuristic = false;
+    /// How many definitions the reference that proves it can mean, every one of them changed
+    /// or a dependent itself (whole_sets.hpp); 0 where the reference means one.
+    std::uint16_t whole_set = 0;
 };
 
 struct Impact {
@@ -196,8 +205,9 @@ std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
                                            std::vector<std::string>& unknown);
 
 /// A resolved edge, or one proven by the name being unique in the workspace.
-/// Not certain: a candidate (`*_candidate`, or `candidates` > 0), a receiver
-/// typed by a lexical hint (heuristic), a convention bridge (synthesized).
+/// Not certain: a candidate (`*_candidate`), a receiver typed by a lexical hint (heuristic), a
+/// convention bridge (synthesized). An edge of a certain kind with `candidates` is one that a
+/// whole set of them proves (whole_sets.hpp).
 /// The one rule impact, relations and path walk by default; the others only
 /// with `allow_heuristic` (ADR 0010).
 bool certain(const QueryEdge& edge) noexcept;

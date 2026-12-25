@@ -93,7 +93,14 @@ TEST_F(NameUses, AStringThatSpellsTheNameIsReportedApart) {
 TEST_F(NameUses, AnOverrideAnswersForTheMethodItOverrides) {
     load({{"src/shape.ts", "export class Shape {\n  area() { return 0; }\n}\n"
                            "export class Circle extends Shape {\n  area() { return 3; }\n}\n"}});
-    EXPECT_EQ(unexplained("Shape.area"), (std::set<std::string>{"src/shape.ts:5"}));
+    // The edge says it. None does of another overload of the base.
+    EXPECT_EQ(unexplained("Shape.area"), std::set<std::string>{});
+    EXPECT_EQ(unexplained("Circle.area"), std::set<std::string>{});
+    load({{"src/shape.cs", "class Shape<T> {\n  public virtual int Area(T of) { return 0; }\n"
+                           "  public virtual int Area(string of) { return 1; }\n}\n"
+                           "class Circle : Shape<int> {\n"
+                           "  public override int Area(int of) { return 3; }\n}\n"}});
+    EXPECT_EQ(unexplained("Circle.Area"), (std::set<std::string>{"src/shape.cs:3"}));
 }
 
 TEST_F(NameUses, StopsAtTheLimitAndSaysSo) {

@@ -68,10 +68,14 @@ protected:
         return out;
     }
 
-    /// Every use the answer about `spec` names: by an edge, or as unexplained.
+    /// Every use the answer about `spec` names: by an edge, as an import proven to take it, or as
+    /// unexplained.
     std::set<std::string> told(const std::string& spec) const {
         auto out = listed(spec);
         out.merge(unexplained(spec));
+        for (const auto& use : scan(spec).taken) {
+            out.insert(at(use.file, use.line));
+        }
         return out;
     }
 

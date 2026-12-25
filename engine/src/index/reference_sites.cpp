@@ -1,24 +1,18 @@
 #include "engine/index/reference_sites.hpp"
 
+#include "engine/index/queries.hpp"
+#include "engine/index/whole_sets.hpp"
+
 #include <algorithm>
 #include <map>
 #include <set>
 #include <tuple>
 
 namespace ulsp::indexer {
-namespace {
 
 using analysis::extract::kNone;
 using analysis::extract::RefContext;
 using analysis::graph::EdgeKind;
-using analysis::graph::Provenance;
-
-bool proven(const QueryEdge& edge) noexcept {
-    return edge.candidates == 0 && !analysis::graph::is_candidate(edge.kind) &&
-           edge.provenance == Provenance::resolved;
-}
-
-} // namespace
 
 analysis::extract::Span identifier_in(std::string_view text, analysis::extract::Span span,
                                       std::string_view name) {
@@ -150,7 +144,8 @@ void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::strin
     }
 }
 
-std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node) {
+std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                           std::span<const std::uint32_t> together) {
     const NodeRef& subject = snap.graph().ref(node);
     if (subject.row == kNoIndex) {
         return {}; // a file is imported, not referenced by name
@@ -159,6 +154,12 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
     const std::string_view name = table.name(subject.row);
     std::set<std::uint32_t> sources;
     const auto entity = snap.graph().entity(node);
+    const auto ours = [&](std::uint32_t target) {
+        return std::ranges::find(entity, target) != entity.end() ||
+               std::ranges::find(together, target) != together.end();
+    };
+    auto edges = snap.graph().entity_in(node);
+    settle_together(snap, together, edges);
 
     struct Source {
         std::uint32_t node = 0;
@@ -167,7 +168,7 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
 
     // By file, then scope: a file is read once, however many of its functions use it.
     std::map<std::uint32_t, std::map<std::uint32_t, Source>> files;
-    for (const QueryEdge& e : snap.graph().entity_in(node)) {
+    for (const QueryEdge& e : edges) {
         if (!is_dependency(e.kind) || !sources.insert(e.node).second) {
             continue;
         }
@@ -176,12 +177,11 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
         for (const QueryEdge& o : snap.graph().out(e.node)) {
             const NodeRef& other = snap.graph().ref(o.node);
             ambiguous = ambiguous || (other.row != kNoIndex && is_dependency(o.kind) &&
-                                      std::ranges::find(entity, o.node) == entity.end() &&
-                                      table.name(other.row) == name);
+                                      !ours(o.node) && table.name(other.row) == name);
         }
         const NodeRef& from = snap.graph().ref(e.node);
         const auto scope = from.row == kNoIndex ? kNone : snap.row_def(from.row);
-        files[from.file][scope] = {e.node, proven(e) && !ambiguous};
+        files[from.file][scope] = {e.node, certain(e) && !ambiguous};
     }
     std::vector<ReferenceSite> sites;
     for (const auto& [file, scopes] : files) {

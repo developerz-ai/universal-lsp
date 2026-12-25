@@ -82,8 +82,19 @@ the behaviour changes, so that change updates it and this page.
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as
   often as one patches the other. Pinned in `resolve_ruby_mixins_test.cpp`. A _module_ that another
   file mixes in (`class C; prepend P; end`, `C.prepend(P)`, `C.extend(P)`) makes both candidates.
-- **Ruby: `::Rec.call`, with the leading `::`, stays a candidate** where `Rec` has a `def self.call`
-  and a `def call`; `Rec.call` is certain.
+- **Ruby: a constant that a gem's superclass holds is taken for the application's.** Beside
+  app/models/query.rb, `Query` in a model is `ActiveRecord::AttributeMethods::Query`, which
+  `ActiveRecord::Base` includes; ulsp says it is the application's. What a gem's classes hold is not
+  known, and every model has one above it. Inside a `module` that a gem of the Gemfile or a gemspec
+  is called after, the same is a guess. A gem that defines a module it is not called after
+  (`gem "rubyzip"`, `Zip`) is not told from the application's own.
+- **Ruby: `Rails.autoloaders.main.collapse`, `.ignore` and `push_dir` with a `namespace:` are not
+  read.** Below a collapsed directory a constant is not at the place its name spells, and is certain
+  only where it is the one of its name.
+- **Rails: an association `through:` another, a `polymorphic:` one and `delegated_type` have no
+  edge to a class**; one in a concern is a guess, whoever includes it. English plurals are Active
+  Support's own (`plugins/ruby/plugin.lua`): what an initializer adds with `inflect.irregular` is
+  not read, and such an association has no edge most likely. `factory :invoice` in a test has none.
 
 ## Bases
 
@@ -316,6 +327,9 @@ Each of these breaks the program, and nothing in the answer says so.
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+- **Rails: an association** says its model in another spelling (`belongs_to :customer`), and the model
+  has a file and a table named after it. `impact` lists the association (`type_of`); the MCP `rename`
+  of `Customer` leaves all three, and `textDocument/rename` refuses, naming the association's line.
 
 ## Types of a value
 

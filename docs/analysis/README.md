@@ -271,8 +271,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   its nearest ancestor holding the name); PHP
   `use A\B\C` → composer.json PSR-4 (longest prefix), else the files declaring that class;
   `use function A\f` and `use const A\F` → the files declaring it; Ruby
-  `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
-  constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
+  `require_relative`, `require` over `lib/`, `app/`, root (a constant that no file requires:
+  _Ruby constants by their place_ below); C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
@@ -476,6 +476,30 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   certain answer. No certain answer has a guarded base either
   (an `include` that is no statement of the class body, `@reference.inherit.guarded`): its answer and the one without it are candidates, and the lookup goes on past the class only where nothing else in it answers; what a guarded `extend` (`@reference.inherit.singleton.guarded`) gives the class itself is a candidate. The type engine leaves such a
   name to this lookup; where its file declares one only after the method, it stays unknown.
+- **Ruby constants by their place** (`resolve/autoload.cpp`, `resolve/ruby_autoload.cpp`): what
+  the top level has of a bare name is the one definition of it in the workspace, or, in a program
+  with an autoloader, the one in the file the name spells below a root (`Foo::BarBaz` in
+  `app/*/foo/bar_baz.rb`). The second is `resolved` whatever `Admin::Bank` there is beside `Bank`:
+  no bare `Bank` outside of `Admin` is that one. The plugin says what a root is (`autoload`), the
+  project's files add to it (`config.autoload_lib`, `autoload_paths <<`), and the program is that
+  of the nearest `config/application.rb`: two applications of a repository see none of each
+  other's, an engine or a pack is a part of the one around it.
+  Of several definitions the one at its place is meant, the others open it again, or are another
+  program's (a script with a `module Bank` of its own). Stays a guess: a constant with two places; one
+  a library is called after, and any found from inside a module a library is called after (`Customer`
+  in `module Stripe`, with `gem "stripe"`, or `gem "stripe-ruby"` where no file here is `Stripe`'s own
+  place), unless the library's source is in the workspace.
+  **`::Bank`** starts at the top level, past the nesting and every ancestor (`RubyLookup::rooted`), in
+  a use, a call, a superclass and an `include`. The `::` starts there unless it stands right behind
+  what it could be of, as Ruby reads it: `raise ::Bank`, not `Admin::Bank`.
+  **Acronyms** are read off the definition: a path and a constant are compared with case and `_`
+  aside, so html_parser.rb is the place of the `HTMLParser` it defines, whatever
+  `inflect.acronym` says, for Zeitwerk refuses a file whose constant is spelled otherwise.
+- **Rails associations** (`resolve/ruby_associations.cpp`, a `type_of` edge from the model): the class
+  of `belongs_to :bar`, `has_many :bars` and `class_name: "Foo::Bar"`, looked for as Active Record
+  does, from the model's whole name outward. Certain in a class built on `ActiveRecord::Base`; in a
+  module, which any class may include, and in any other class a guess. An association `through:`
+  another and a `polymorphic:` one say no class by their name, and have no edge.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
   Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the

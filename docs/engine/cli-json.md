@@ -44,14 +44,14 @@ runs every command and fails on a field without a row, a row without a field, or
 
 ### related
 
-| Field              | Type     | Meaning                                                                 |
-| ------------------ | -------- | ----------------------------------------------------------------------- |
-| `path`, `kind`     | string   | as in [symbol](#symbol)                                                 |
-| `name`, `handle`   | string?  | as in [symbol](#symbol)                                                 |
-| `line`, `end_line` | integer? | as in [symbol](#symbol)                                                 |
-| `edge`             | string   | `calls`, `references`, `imports`, ...                                   |
-| `provenance`       | string   | how it was found: `resolved`, `name_unique`, `heuristic`, `synthesized` |
-| `candidates`       | integer  | how many symbols the name may mean; 0 when it means this one            |
+| Field              | Type     | Meaning                                                                                 |
+| ------------------ | -------- | --------------------------------------------------------------------------------------- |
+| `path`, `kind`     | string   | as in [symbol](#symbol)                                                                 |
+| `name`, `handle`   | string?  | as in [symbol](#symbol)                                                                 |
+| `line`, `end_line` | integer? | as in [symbol](#symbol)                                                                 |
+| `edge`             | string   | `calls`, `references`, `imports`, `type_of` (a Rails model of one it `belongs_to`), ... |
+| `provenance`       | string   | how it was found: `resolved`, `name_unique`, `heuristic`, `synthesized`                 |
+| `candidates`       | integer  | how many symbols the name may mean; 0 when it means this one                            |
 
 ### unexplained
 

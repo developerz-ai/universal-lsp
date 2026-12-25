@@ -9,6 +9,16 @@
 
 <p align="center"><strong>Where is this defined, what uses it, what breaks if I change it: answered from an index of your code.</strong></p>
 
+<p align="center">Maintained by <a href="https://www.developerz.ai">developerz.ai</a></p>
+
+<p align="center">
+  <a href="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/developerz-ai/universal-lsp/releases/latest"><img alt="ulsp release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=v*&label=ulsp"></a>
+  <a href="https://www.npmjs.com/package/@developerz.ai/ulsp"><img alt="npm version" src="https://img.shields.io/npm/v/%40developerz.ai%2Fulsp"></a>
+  <a href="docs/plugins/languages.md"><img alt="53 languages" src="https://img.shields.io/badge/languages-53-blue"></a>
+  <a href="LICENSE"><img alt="Engine license: Apache-2.0" src="https://img.shields.io/badge/engine-Apache--2.0-green"></a>
+</p>
+
 `ulsp` is a program that indexes a repository into a graph of its symbols and the calls, imports
 and references between them, and keeps it current as files change. Coding agents ask it over MCP,
 editors over LSP, people and CI on the command line. It is one file that reads 53 languages by
@@ -86,6 +96,8 @@ cosign), with checksums and an SBOM. Nothing else is needed at run time.
 | Scoop                        | `scoop install https://github.com/developerz-ai/universal-lsp/releases/latest/download/ulsp.json`            |
 | Debian, Ubuntu, Fedora, RHEL | the `.deb` or `.rpm` of the [latest release](https://github.com/developerz-ai/universal-lsp/releases/latest) |
 | a container                  | `docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp`                   |
+
+<a href="https://github.com/developerz-ai/universal-lsp/pkgs/container/ulsp"><img alt="Container image on GHCR" src="https://img.shields.io/badge/ghcr.io-developerz--ai%2Fulsp-blue?logo=docker&logoColor=white"></a>
 
 An install by script then keeps itself up to date: once a day a session looks for a release that is a
 day old, verifies it and installs it for the next one. `ulsp update --auto off` turns that off,
@@ -230,6 +242,9 @@ how to install it.
 
 ## graph-lite, on its own
 
+<a href="https://github.com/developerz-ai/universal-lsp/releases?q=graph-lite"><img alt="graph-lite release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=graph-lite-v*&label=graph-lite"></a>
+<a href="graph-lite/LICENSE"><img alt="graph-lite license: MIT" src="https://img.shields.io/badge/graph--lite-MIT-green"></a>
+
 The graph lives in **graph-lite**, an embeddable property-graph library with a C ABI
 (`graph-lite.h`, header-only C++ over it in `graph-lite.hpp`, any FFI from Ruby, JS, Python,
 Rust or Go). It has its own version and MIT license, knows nothing about code
@@ -266,18 +281,6 @@ Files, imports and queries of each one: [docs/plugins/languages.md](docs/plugins
 An uncertain reference is kept as a candidate and marked `(heuristic)`, never passed off as
 certain. Adding a language is a grammar pin, a `plugin.lua` and query files, no C++:
 [docs/plugins/authoring.md](docs/plugins/authoring.md).
-
-<p align="center">
-  <a href="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/developerz-ai/universal-lsp/releases/latest"><img alt="ulsp release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=v*&label=ulsp"></a>
-  <a href="https://github.com/developerz-ai/universal-lsp/releases?q=graph-lite"><img alt="graph-lite release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=graph-lite-v*&label=graph-lite"></a>
-  <a href="https://www.npmjs.com/package/@developerz.ai/ulsp"><img alt="npm version" src="https://img.shields.io/npm/v/%40developerz.ai%2Fulsp"></a>
-  <a href="https://github.com/developerz-ai/universal-lsp/pkgs/container/ulsp"><img alt="Container image on GHCR" src="https://img.shields.io/badge/ghcr.io-developerz--ai%2Fulsp-blue?logo=docker&logoColor=white"></a>
-  <a href="docs/plugins/languages.md"><img alt="53 languages" src="https://img.shields.io/badge/languages-53-blue"></a>
-  <a href="LICENSE"><img alt="Engine license: Apache-2.0" src="https://img.shields.io/badge/engine-Apache--2.0-green"></a>
-  <a href="graph-lite/LICENSE"><img alt="graph-lite license: MIT" src="https://img.shields.io/badge/graph--lite-MIT-green"></a>
-  <a href="https://www.developerz.ai"><img alt="Maintained by developerz.ai" src="https://img.shields.io/badge/maintained%20by-developerz.ai-blue"></a>
-</p>
 
 ## Contributing
 

@@ -16,6 +16,7 @@ import { releaseTagPatterns } from './release/release-tags.ts';
  */
 const README = `${REPO_ROOT}/README.md`;
 const readme = await Bun.file(README).text();
+const languagesPage = await Bun.file(`${REPO_ROOT}/docs/plugins/languages.md`).text();
 const BASELINE = 'bench/baselines/django.json';
 
 /** The README's part between `<!-- name: ... -->` and `<!-- /name -->` is `rendered`. */
@@ -165,8 +166,7 @@ describe('README', () => {
   });
 
   it('has the table of the shipped languages and their diagnostics', async () => {
-    const page = await Bun.file(`${REPO_ROOT}/docs/plugins/languages.md`).text();
-    const languages = languagesOf(page);
+    const languages = languagesOf(languagesPage);
     expect(languages.filter((l) => !TIERS.some(([tier]) => tier === l.tier))).toEqual([]);
     await expectPart('languages', languagesPart(languages));
   });
@@ -192,16 +192,21 @@ describe('README', () => {
     expect(filters.sort()).toEqual(await releaseTagPatterns());
   });
 
-  it('carries a badge for CI, npm, the container image, both licenses and the maintainer', () => {
-    for (const fragment of [
-      'actions/workflows/ci.yml/badge.svg',
-      'pkgs/container/ulsp',
-      'engine-Apache--2.0',
-      'graph--lite-MIT',
-      'img.shields.io/npm/v/%40developerz.ai%2Fulsp',
-      'maintained%20by-developerz.ai',
-    ]) {
-      expect(readme).toContain(fragment);
+  it('credits the maintainer and has its five badges under the tagline, every other one once', () => {
+    const [top = ''] = readme.split('\n`ulsp` is a program that');
+    expect(top).toContain('</strong></p>\n\n<p align="center">Maintained by <a href="https://www.');
+    const badges = (part: string) => [...part.matchAll(/<img alt="([^"]+)"/g)].map((m) => m[1]);
+    expect(badges(top)).toEqual([
+      'CI',
+      'ulsp release',
+      'npm version',
+      `${languagesOf(languagesPage).length} languages`,
+      'Engine license: Apache-2.0',
+    ]);
+    const images = [...readme.matchAll(/<img [^>]*src="(https:[^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(images).size).toBe(images.length);
+    for (const elsewhere of ['pkgs/container/ulsp', 'graph--lite-MIT', 'filter=graph-lite-v']) {
+      expect(readme).toContain(elsewhere);
     }
   });
 
@@ -213,11 +218,10 @@ describe('README', () => {
   });
 
   it('says on the first screen what ulsp is, what the repository is called, and one thing to paste', () => {
-    const screen = readme.split('\n').slice(0, 45).join('\n');
+    const screen = readme.split('\n').slice(0, 55).join('\n');
     expect(screen).toContain('`ulsp` is a program that');
     expect(screen).toContain('Universal LSP (`universal-lsp`) is this repository');
     expect(screen.match(/^```/gm)).toHaveLength(2);
-    expect(screen).not.toContain('img.shields.io');
   });
 
   it('leads with the entry to share, a first answer, install, the transcript, the numbers and the comparison, in that order', () => {

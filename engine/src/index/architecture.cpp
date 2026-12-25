@@ -129,6 +129,7 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         }
     }
     const PathScope scope({}, options.paths);
+    Constructors constructors(snap);
     std::vector<Row> out;
     for (Row r = 0; r < t.size(); ++r) {
         if (!t.live(r) || !reportable(t.kind[r]) ||
@@ -149,7 +150,7 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         if (used[g.canonical(node)]) {
             continue;
         }
-        if (std::ranges::any_of(types_made_by(snap, node),
+        if (std::ranges::any_of(types_made_by(snap, node, constructors),
                                 [&](std::uint32_t type) { return used[g.canonical(type)]; })) {
             continue; // what uses the class may run its constructor
         }

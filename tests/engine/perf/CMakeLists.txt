@@ -22,11 +22,14 @@ if(ULSP_COUNT_STEPS)
     target_include_directories(engine_steps_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
     ulsp_count_steps(engine_steps_test ulsp_index src/index/symbol_diff.cpp src/lsp/highlight.cpp
         src/cache/facts_codec.cpp src/index/file_record.cpp
-        src/index/affected.cpp src/index/callers.cpp src/index/impact.cpp src/index/name_pages.cpp
+        src/index/affected.cpp src/index/asked_name.cpp src/index/callers.cpp src/index/impact.cpp
+        src/index/name_pages.cpp src/index/name_proven.cpp src/index/scan_misses.cpp
+        src/index/scan_progress.cpp
         src/index/name_places.cpp src/index/name_subject.cpp src/index/name_types.cpp
         src/index/name_uses.cpp src/index/name_verdict.cpp src/index/open_uses.cpp
         src/index/override_uses.cpp src/index/program_starts.cpp src/index/query_graph.cpp
-        src/index/reference_sites.cpp src/index/site_meanings.cpp src/index/sure_tests.cpp
+        src/index/reference_sites.cpp src/index/same_name.cpp src/index/site_meanings.cpp
+        src/index/sure_tests.cpp
         src/index/symbol_parts.cpp src/index/name_answers.cpp src/index/name_syntax.cpp src/index/read_places.cpp
         src/index/syntax_answers.cpp src/index/syntax_text.cpp src/index/test_evidence.cpp
         src/index/test_files.cpp src/index/trace.cpp src/mcp/tools/explore_blast.cpp

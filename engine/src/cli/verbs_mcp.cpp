@@ -35,12 +35,17 @@ render::Frame as_given(F&& fn) {
     }
 }
 
+/// `to_the_end`: however long it takes, and a person who waits sees how far it is.
 template <class F>
-Answer answer(Session& s, F&& fn) {
+Answer answer(Session& s, F&& fn, bool to_the_end = false) {
     auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
-    const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(s.env().clock, mcp::default_deadline),
-                           nullptr, nullptr,  s.cache_dir()};
+    const auto time = to_the_end ? std::chrono::hours{24} : mcp::default_deadline;
+    const mcp::ToolEnv env{.snap = snap,
+                           .root = s.root(),
+                           .deadline = mcp::Deadline(s.env().clock, time),
+                           .cache_dir = s.cache_dir(),
+                           .reading = to_the_end ? s.show_reading() : nullptr};
     render::Frame frame = as_given([&] { return fn(env); });
     frame.freshness = render::freshness(snap->status());
     Answer a;
@@ -103,12 +108,15 @@ Answer verb_map(Session& s) {
     mcp::MapParams p;
     p.mode = s.args().text("--mode");
     p.budget_chars = optional_number(s, "--budget");
-    return answer(s, [&](const mcp::ToolEnv& env) {
+    const auto map = [&](const mcp::ToolEnv& env) {
         for (const auto& given : s.args().positional) {
             p.focus.push_back(focus(s, *env.snap, given, p.mode == "repo_map"));
         }
         return mcp::map(env, p);
-    });
+    };
+    // A session's second call goes on where the deadline stopped the first, and a second process
+    // would begin again.
+    return answer(s, map, p.mode == "unreferenced");
 }
 
 Answer verb_sg(Session& s) {

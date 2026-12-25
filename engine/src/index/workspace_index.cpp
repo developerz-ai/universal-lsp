@@ -358,7 +358,8 @@ void WorkspaceIndex::publish(bool rebuilt) {
 
 void WorkspaceIndex::publish_signed(const SnapshotPtr& next) {
     IndexStatus status = next->status();
-    status.signatures = status.whole() ? signatures(next->files()) : nullptr;
+    status.signatures =
+        status.reconciled && status.pending <= bulk_batch ? signatures(next->files()) : nullptr;
     published_.publish(IndexSnapshot::restatus(*next, std::move(status)));
 }
 
@@ -369,8 +370,11 @@ WorkspaceIndex::signatures(std::span<const RecordPtr> files) const {
     const auto& table = ws_->files();
     for (const RecordPtr& record : files) {
         const auto id = table.find(record->path);
-        // Of other bytes than were parsed, the stat says nothing of these.
-        out.push_back(id && table.hash(*id) == record->content ? table.signature(*id) : 0);
+        // Of other bytes than were parsed, the stat says nothing of these, and a pending file may
+        // be one of them.
+        out.push_back(id && table.hash(*id) == record->content && !pending_.contains(record->path)
+                          ? table.signature(*id)
+                          : 0);
     }
     return std::make_shared<const std::vector<std::uint64_t>>(std::move(out));
 }

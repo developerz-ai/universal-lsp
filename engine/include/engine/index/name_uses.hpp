@@ -117,6 +117,9 @@ void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out)
 struct NameScan {
     std::filesystem::path root;
     std::size_t limit = 50;
+    /// A string that spells the name counts towards `limit` as a use does: who asks only whether
+    /// there is any looks no further.
+    bool strings_count = false;
     /// Polled per file and per place; true stops the scan. Null never stops it.
     std::function<bool()> expired{};
     std::stop_token stop{};
@@ -147,9 +150,11 @@ struct NameScan {
     /// The files the answer is about, ascending: no other is read, counted as `unread`, or gone
     /// through. None given: all.
     std::optional<std::span<const std::uint32_t>> only{};
-    /// What earlier scans judged, and where this one adds what it does (scan_progress.hpp).
-    /// Asked for one symbol, without `most_parsed`. Null: nobody asks again.
+    /// What earlier scans judged, and where this one adds what it does (scan_progress.hpp), but
+    /// for a scan with `most_parsed`, `settled` or `only`. Null: nobody asks again.
     ScanProgress* progress = nullptr;
+    /// Told of each file the scan comes to: which one of how many. Null: nobody watches.
+    std::function<void(std::size_t file, std::size_t files)> reading{};
 };
 
 /// The unexplained uses of the symbols `nodes` (dense; a C/C++ function's

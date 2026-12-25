@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <map>
+#include <span>
 
 namespace ulsp::indexer {
 namespace {
@@ -349,10 +351,11 @@ const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& c
         return family_;
     }
     const Traits& subject = traits(row);
+    // Parts of one symbol have one qualified name. A thousand classes with a `run` have as many.
+    const auto alike = called->by_qualified.find(snap_.symbols().qname_sid[row]);
     std::vector<SymbolPart> parts;
-    std::vector<Namesake> others;
-    for (const Namesake& namesake : *called) {
-        const Row other = namesake.first;
+    for (const Row other :
+         alike == called->by_qualified.end() ? std::span<const Row>{} : std::span(alike->second)) {
         const Kin what = kin(snap_, row, other, subject, traits(other));
         bool part = row == other;
         bool proven = part;
@@ -364,16 +367,19 @@ const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& c
         }
         if (part) {
             parts.push_back({other, proven});
-        } else {
-            others.push_back(namesake);
         }
     }
     last_ = row;
+    family_.called = called;
+    family_.others = {called, &called->all}; // shared by the most symbols: those defined once
+    if (parts.size() > 1) {
+        std::vector<Namesake> others;
+        std::ranges::copy_if(called->all, std::back_inserter(others), [&](const Namesake& other) {
+            return !std::ranges::binary_search(parts, other.first, {}, &SymbolPart::row);
+        });
+        family_.others = std::make_shared<const std::vector<Namesake>>(std::move(others));
+    }
     family_.parts = std::make_shared<const std::vector<SymbolPart>>(std::move(parts));
-    // Most symbols are defined once: they share the list of the name.
-    family_.others = family_.parts->size() <= 1
-                         ? called
-                         : std::make_shared<const std::vector<Namesake>>(std::move(others));
     return family_;
 }
 

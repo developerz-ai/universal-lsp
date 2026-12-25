@@ -179,7 +179,9 @@ That reads the files of the language for 8 s at most; past them the line says ho
 read. `affected` reads them all, however long it takes: a test left out is a red build nobody saw.
 `map --mode unreferenced` lists definitions nothing in the indexed files uses, by edge or by name,
 and never says "dead": exported definitions, plugin entry points,
-tests, overrides and dunders are left out, and reflection is invisible.
+tests, overrides and dunders are left out, and reflection is invisible. It reads to the end,
+with no deadline: a second process would begin the search again, not go on with it as an agent's
+session does. On a terminal stderr shows how far it is; Ctrl-C ends it, and leaves nothing behind.
 
 ## After an update
 

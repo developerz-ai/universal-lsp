@@ -51,8 +51,9 @@ struct IndexStatus {
     /// not about those files. Null before the disk was walked.
     std::shared_ptr<const workspace::LeftOutReport> left_out = nullptr;
     /// By file: the signature (workspace::FileTable) of the bytes it was indexed from, 0
-    /// where no stat can show that it still has them. Null while files are pending, or before
-    /// the disk was walked.
+    /// where no stat can show that it still has them, as of a pending one. Null before the disk
+    /// was walked, and while more files are pending than WorkspaceIndex::bulk_batch: a cold index
+    /// publishes at every chunk, and would go through all of its files each time.
     std::shared_ptr<const std::vector<std::uint64_t>> signatures = nullptr;
 
     /// It has every file as it is on disk. Only then may an answer say that something is not

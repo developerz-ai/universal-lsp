@@ -7,11 +7,13 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/scan_progress.hpp"
+#include "index/asked_name.hpp"
 #include "index/file_text.hpp"
 #include "index/files_ahead.hpp"
 #include "index/known_words.hpp"
 #include "index/name_pages.hpp"
 #include "index/name_verdict.hpp"
+#include "index/scan_misses.hpp"
 
 #include <algorithm>
 #include <array>
@@ -26,30 +28,22 @@ namespace {
 
 constexpr std::size_t shown_bytes = 160;
 
-/// One name, and the subjects called it.
-struct Wanted {
-    std::string_view name;
-    std::vector<std::size_t> subjects;
-    /// Made of name bytes alone: a word a tokenizer finds (`empty?` is not).
-    bool word = true;
-};
-
-/// Calls `fn(wanted, begin)` for each whole-word occurrence of a name. A few
+/// Calls `fn(name, begin)`, a place in `asked`, for each whole-word occurrence of a name. A few
 /// names are searched one by one, many at once by reading every word. False when the time
 /// of the file ran out first.
 template <class Fn>
-bool occurrences(std::string_view text, const std::vector<Wanted>& wanted,
+bool occurrences(std::string_view text, const std::vector<AskedName>& asked,
                  const std::unordered_map<std::string_view, std::size_t>& words, Fn&& fn) {
     constexpr std::size_t few = 4;
-    const bool one_by_one = wanted.size() <= few;
-    for (std::size_t w = 0; w < wanted.size(); ++w) {
-        if (!one_by_one && wanted[w].word) {
+    const bool one_by_one = asked.size() <= few;
+    for (std::size_t w = 0; w < asked.size(); ++w) {
+        if (!one_by_one && asked[w].word()) {
             continue;
         }
         if (analysis::parse::TimeLimit::reached()) {
             return false;
         }
-        const auto name = wanted[w].name;
+        const auto name = asked[w].text();
         for (auto at = text.find(name); at != std::string_view::npos;
              at = text.find(name, at + 1)) {
             if (whole_word(text, at, at + name.size())) {
@@ -181,17 +175,17 @@ bool words_tell(const IndexSnapshot& snap, std::uint32_t file, std::string_view 
     return speech(language) == group || words_are_whole(language);
 }
 
-/// The files a scan did not read, or not to their end.
-struct Unread {
-    std::set<std::uint32_t> late; // its time ran out before
-    std::set<std::uint32_t> left; // ParseBudget
+/// A symbol, its place among those asked about, and what is told of it.
+struct Asking {
+    std::size_t symbol = 0;
+    const NameSubject* subject = nullptr;
+    NameUses* uses = nullptr;
 };
 
 /// NameUses::aliases of `asking`, all declared in `file`.
 void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWords& workspace,
-                  std::uint32_t file,
-                  const std::vector<std::pair<const NameSubject*, NameUses*>>& asking,
-                  ParseBudget& budget, Unread& unread) {
+                  std::uint32_t file, const std::vector<Asking>& asking, ParseBudget& budget,
+                  ScanMisses::Files& unread) {
     auto from = importers(snap, file);
     std::erase_if(from, [files = ScannedFiles(snap, scan)](std::uint32_t importer) {
         return !files.has(importer);
@@ -209,7 +203,7 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
     {
         const analysis::parse::TimeLimit limit(kNamesTime);
         FileNames names(snap, file, held.view(), workspace, scan.stop);
-        for (const auto& [subject, uses] : asking) {
+        for (const auto& [symbol, subject, uses] : asking) {
             auto as = names.in_time(std::vector<std::string>{},
                                     [&] { return names.exported_as(*subject); });
             if (!as.empty()) {
@@ -292,18 +286,19 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         groups[group_of(*subjects[i])].push_back(i);
     }
     for (const auto& [group, members] : groups) {
-        std::vector<Wanted> wanted;
+        resumed.begin(group);
+        std::vector<AskedName> asked;
         std::unordered_map<std::string_view, std::size_t> words;
         for (const auto i : members) {
             const std::string_view name = subjects[i]->name;
-            const auto [it, fresh] = words.try_emplace(name, wanted.size());
+            const auto [it, fresh] = words.try_emplace(name, asked.size());
             if (fresh) {
-                wanted.push_back({name, {}, std::ranges::all_of(name, name_byte)});
+                asked.emplace_back(snap, name);
             }
-            wanted[it->second].subjects.push_back(i);
+            asked[it->second].add(i, *subjects[i]);
         }
         std::vector<std::string_view> spelled;
-        std::ranges::transform(wanted, std::back_inserter(spelled), &Wanted::name);
+        std::ranges::transform(asked, std::back_inserter(spelled), &AskedName::text);
         KnownWords known(snap, scan, std::move(spelled));
         const auto may_have_one = [&](std::uint32_t file) {
             return !words_tell(snap, file, group) || known.may_have_one(file);
@@ -316,13 +311,20 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         };
         std::size_t active = members.size();
         bool stopped = false;
-        std::map<std::size_t, Unread> unread; // by symbol
-        const auto late = [&](std::uint32_t file) {
-            for (const auto i : members) {
-                unread[i].late.insert(file);
+        ScanMisses misses;
+        const auto expired = [&] { return stopped = stopped || (scan.expired && scan.expired()); };
+        const auto add = [&](const FoundUse& found) {
+            NameUses& uses = out[found.symbol];
+            (uses.*found.list).push_back(found.use);
+            const std::size_t strings = scan.strings_count ? uses.quoted.size() : 0;
+            if ((found.list == &NameUses::unexplained ||
+                 (scan.strings_count && found.list == &NameUses::quoted)) &&
+                uses.unexplained.size() + strings == scan.limit) {
+                uses.more = true;
+                --active;
+                resumed.done_with(found.symbol);
             }
         };
-        const auto expired = [&] { return stopped = stopped || (scan.expired && scan.expired()); };
         WorkspaceWords workspace(snap, scan.root, group);
         FilesAhead ahead(scan.root);
         std::uint32_t at = 0;
@@ -332,8 +334,11 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 continue;
             }
             if (expired()) {
-                late(file);
+                misses.late(file);
                 continue; // the last round
+            }
+            if (scan.reading) {
+                scan.reading(at + 1U, files.size());
             }
             if (!may_have_one(file)) {
                 continue;
@@ -344,25 +349,26 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 continue; // it names nothing any more
             }
             const std::string_view text = held.view();
-            if (resumed.knows(file, text, out.front())) {
+            if (const auto judged = resumed.enter(file, text)) {
+                std::ranges::for_each(*judged, add);
                 continue;
             }
-            resumed.enter(out.front());
             analysis::parse::TimeLimit limit(kNamesTime);
             Lines lines(text);
             std::optional<FileNames> names; // read only when a word is found
+            const bool own = speech(snap.files()[file]->language()) == group;
             const auto found = [&](std::size_t w, std::uint32_t begin) {
-                auto& asking = wanted[w].subjects;
+                auto& asking = asked[w].symbols();
                 if (asking.empty() || expired() || (scan.settled && scan.settled(file, begin))) {
                     return;
                 }
                 if (!names) {
                     names.emplace(snap, file, text, workspace, scan.stop);
                 }
-                const auto length = wanted[w].name.size();
+                const auto length = asked[w].text().size();
                 const auto end = begin + static_cast<std::uint32_t>(length);
                 std::optional<NameUse> use; // the same for each of them
-                std::erase_if(asking, [&](std::size_t i) {
+                const auto judge = [&](std::size_t i) {
                     const auto told = names->in_time(std::optional(NameVerdict::open), [&] {
                         auto by_facts = names->by_facts(*subjects[i], begin);
                         if (!by_facts && scan.imports_told &&
@@ -374,41 +380,57 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                                    : names->by_syntax(*subjects[i], begin, end);
                     });
                     if (!told) {
-                        unread[i].left.insert(file);
-                        return false;
+                        misses.left(i, file);
+                        return;
                     }
-                    const NameVerdict verdict = *told;
-                    const bool open = verdict == NameVerdict::open;
-                    if ((verdict == NameVerdict::along && first[i]) ||
-                        (verdict == NameVerdict::again && scan.again)) {
+                    std::vector<NameUse> NameUses::*list = nullptr;
+                    if (*told == NameVerdict::open) {
+                        list = &NameUses::unexplained;
+                    } else if (*told == NameVerdict::quoted && out[i].quoted.size() < scan.limit) {
+                        list = &NameUses::quoted;
+                    } else if (*told == NameVerdict::along && first[i]) {
+                        list = &NameUses::along;
+                    } else if (*told == NameVerdict::again && scan.again) {
+                        list = &NameUses::again;
+                    }
+                    if (list != nullptr) {
                         use = use ? use : lines.use(file, begin, length);
-                        (verdict == NameVerdict::along ? out[i].along : out[i].again)
-                            .push_back(*use);
-                        return false;
+                        const FoundUse place{i, list, *use};
+                        resumed.found(place);
+                        add(place);
                     }
-                    if (!open &&
-                        (verdict != NameVerdict::quoted || out[i].quoted.size() >= scan.limit)) {
-                        return false;
+                };
+                const auto proven =
+                    own ? names->in_time(std::optional<ProvenPlace>{},
+                                         [&] { return names->proven(asked[w], begin); })
+                        : std::nullopt;
+                if (const auto few = proven ? asked[w].concerned(*proven) : std::nullopt) {
+                    for (const auto i : *few) {
+                        if (!out[i].more) {
+                            judge(i);
+                        }
                     }
-                    use = use ? use : lines.use(file, begin, length);
-                    (open ? out[i].unexplained : out[i].quoted).push_back(*use);
-                    out[i].more = out[i].unexplained.size() == scan.limit;
-                    active -= out[i].more ? 1U : 0U;
+                    return; // explained to all others
+                }
+                std::erase_if(asking, [&](std::size_t i) {
+                    if (!out[i].more) {
+                        judge(i);
+                    }
                     return out[i].more;
                 });
             };
-            if (!occurrences(text, wanted, words, found) || stopped) {
-                late(file);
-            } else if (names && active != 0 && !analysis::parse::TimeLimit::reached()) {
-                resumed.leave(file, text, out.front());
+            if (!occurrences(text, asked, words, found) || stopped) {
+                misses.late(file);
+            } else if (active != 0 && !analysis::parse::TimeLimit::reached()) {
+                resumed.leave(file, text);
             }
         }
         for (; stopped && at < files.size(); ++at) {
             if (can_spell(snap, files[at], group)) { // not even asked of its words
-                late(files[at]);
+                misses.late(files[at]);
             }
         }
-        std::map<std::uint32_t, std::vector<std::pair<const NameSubject*, NameUses*>>> declared;
+        std::map<std::uint32_t, std::vector<Asking>> declared;
         for (const auto i : members) {
             const NameSubject& subject = *subjects[i];
             const auto& t = snap.symbols();
@@ -416,11 +438,11 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             const bool top =
                 up == analysis::index::SymbolTable::kNoRow || t.name(up) == module_function;
             if (hands_out_otherwise(group) && !out[i].more && !subject.member && top) {
-                declared[subject.files.front()].emplace_back(&subject, &out[i]);
+                declared[subject.files.front()].push_back({i, &subject, &out[i]});
             }
         }
         for (const auto& [declaring, asking] : declared) {
-            Unread missed;
+            ScanMisses::Files missed;
             if (!expired()) {
                 find_aliases(snap, scan, workspace, declaring, asking, budget, missed);
             } else {
@@ -428,17 +450,12 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 std::erase_if(missed.late,
                               [&](std::uint32_t importer) { return !files.has(importer); });
             }
-            for (const auto i : members) {
-                unread[i].late.insert(missed.late.begin(), missed.late.end());
-                unread[i].left.insert(missed.left.begin(), missed.left.end());
+            for (const auto& each : asking) {
+                misses.add(each.symbol, missed);
             }
         }
         for (const auto i : members) {
-            auto [passed, left] = std::move(unread[i]);
-            out[i].left = !out[i].more && passed.empty() && !left.empty();
-            passed.merge(left);
-            out[i].complete = out[i].more || passed.empty();
-            out[i].unread = out[i].complete ? 0 : passed.size();
+            misses.tell(i, out[i]);
         }
     }
     const auto by_place = [&](const NameUse& a, const NameUse& b) {

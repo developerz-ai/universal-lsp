@@ -4,7 +4,7 @@
  * the answers say of the code held against the code. `--against` runs an older binary over the
  * same questions beside it (docs/engine/real-projects.md).
  *
- * The clones stay in the corpus cache (3.3 GB for all twelve) and nothing is written to them. A
+ * The clones stay in the corpus cache (5 GB for all of them) and nothing is written to them. A
  * run writes every answer to `tmp/qa/<date>/big/<binary>/<project>/`, to be read.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';

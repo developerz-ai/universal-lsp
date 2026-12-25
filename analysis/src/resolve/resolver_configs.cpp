@@ -77,7 +77,7 @@ void Resolver::check_autoload_marker(std::string_view path) {
 }
 
 void Resolver::mark_autoloading_dirty() {
-    const auto speech = ws_->strings.intern(family(kAutoloading));
+    const auto speech = ws_->strings.intern(ws_->languages.family(kAutoloading));
     for (FileId f = 0; f < file_end(); ++f) {
         if (live(f) && ws_->records[f].family == speech) {
             dirty_.push_back(f);

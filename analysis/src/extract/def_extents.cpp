@@ -95,7 +95,7 @@ public:
                           : cut_of(source, row, node, {cut_from, out.whole.end});
         out.cut = std::move(cut.spans);
         out.uncertain = std::move(cut.uncertain);
-        const Beside at = beside(source, node, out.whole);
+        const Beside at = beside(source, row, node, out.whole);
         out.previous = at.previous;
         out.next = at.next;
         return out;

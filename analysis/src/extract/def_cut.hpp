@@ -37,7 +37,7 @@ struct Beside {
     std::uint32_t next = 0;
 };
 
-Beside beside(const CutSource& from, TSNode outer, Span whole);
+Beside beside(const CutSource& from, std::uint32_t row, TSNode outer, Span whole);
 
 } // namespace ulsp::analysis::extract::detail
 

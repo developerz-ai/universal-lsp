@@ -48,15 +48,16 @@ struct Neighbours {
     TSNode note{};
 };
 
-Neighbours neighbours(TSNode list, Span at) {
+Neighbours neighbours(TSNode list, Span at, std::string_view source) {
     Neighbours out;
     auto children = parse::children(list);
     for (auto it = children.begin(); it != children.end(); ++it) {
         const TSNode node = *it;
         const auto begin = ts_node_start_byte(node);
         const auto end = ts_node_end_byte(node);
-        if (begin == end) {
-            continue; // `;` that a line's end stands for
+        if (source.substr(begin, end - begin).find_first_not_of(" \t\r\n") ==
+            std::string_view::npos) {
+            continue; // the end of a line, or the `;` it stands for
         }
         const char* field = it.field();
         const Child child{node, field == nullptr ? std::string_view() : field};
@@ -92,11 +93,12 @@ bool is_element(const Neighbours& at) {
         is_separator(at.before.node)) {
         return true;
     }
-    constexpr std::array<std::string_view, 12> openers{
-        "{", "(", "[", ":", "do", "begin", "then", "is", "where", "of", "struct", "sig"};
+    constexpr std::array<std::string_view, 11> openers{
+        "{", "(", "[", "do", "begin", "then", "is", "where", "of", "struct", "sig"};
+    constexpr std::array<std::string_view, 3> ends{")", "]", ":"}; // `[table]`, `public:`
     const std::string_view type = ts_node_type(at.before.node);
-    return std::ranges::find(openers, type) != openers.end() || type.starts_with('#') ||
-           (at.self.field.empty() && (type == ")" || type == "]")); // `#else`, TOML's `[table]`
+    return std::ranges::find(openers, type) != openers.end() || type.starts_with('#') || // `#else`
+           (at.self.field.empty() && std::ranges::find(ends, type) != ends.end());
 }
 
 class Cutter {
@@ -107,6 +109,10 @@ public:
         if (shares_its_node(row)) {
             return name_alone(row);
         }
+        outer = level(row, outer, whole);
+        if (holds_another(row, whole)) {
+            return uncertain("the statement it is in has another definition");
+        }
         const TSNode list = parse::parent_of(outer);
         if (ts_node_is_null(list)) {
             return {{lines(whole, {})}, {}};
@@ -114,28 +120,32 @@ public:
         if (by_position(list)) {
             return uncertain("it is one of several values that go by their position");
         }
-        if (!is_element(neighbours(list, whole))) {
+        if (!is_element(neighbours(list, whole, source_))) {
             return uncertain("it is a part of the `" + text_of(list) + "` around it");
         }
         if (gives_the_next_its_value(outer)) {
             return uncertain("the constant after it takes its value from it");
         }
+        if (is_whole_block(list, whole)) {
+            return uncertain("nothing would be left after the `:` of what it is in");
+        }
         return {without(whole, list), {}};
     }
 
-    Beside beside(TSNode outer, Span whole) const {
+    Beside beside(std::uint32_t row, TSNode outer, Span whole) const {
+        outer = level(row, outer, whole);
         const TSNode list = parse::parent_of(outer);
         const auto start = line_of(whole.begin);
         // In the middle of a line a text may stand between two statements, not in one.
         bool splits = true;
         auto end = whole.end;
         if (!ts_node_is_null(list)) {
-            const auto at = neighbours(list, whole);
+            const auto at = neighbours(list, whole, source_);
             splits = !by_position(list) && is_element(at);
             if (is_separator(at.after.node)) {
                 end = ts_node_end_byte(at.after.node);
             }
-            end = with_note({whole.begin, end}, neighbours(list, {whole.begin, end}).note);
+            end = with_note({whole.begin, end}, neighbours(list, {whole.begin, end}, source_).note);
         }
         const bool first = blank(source_.substr(start, whole.begin - start));
         return {first || !splits ? start : whole.begin,
@@ -143,6 +153,85 @@ public:
     }
 
 private:
+    /// The node of definition `row` that stands in a list: of several of one extent (the one
+    /// class of a Ruby module, and the module's body) the outermost that does. A route is the
+    /// string in a call, `app.get("/users", show)`: the call goes with it, and `whole` grows to
+    /// that.
+    TSNode level(std::uint32_t row, TSNode outer, Span& whole) const {
+        if (from_.defs.kind[row] == DefKind::route) {
+            for (TSNode around = parse::parent_of(outer);
+                 !ts_node_is_null(around) && is_call_part(around);
+                 around = parse::parent_of(around)) {
+                outer = around;
+                whole = {std::min(whole.begin, ts_node_start_byte(outer)),
+                         std::max(whole.end, ts_node_end_byte(outer))};
+            }
+            return outer;
+        }
+        TSNode in_list = outer;
+        for (TSNode node = from_.nodes[row];; node = parse::parent_of(node)) {
+            const TSNode list = parse::parent_of(node);
+            if (ts_node_start_byte(node) == ts_node_start_byte(outer) &&
+                ts_node_end_byte(node) == ts_node_end_byte(outer) &&
+                (ts_node_is_null(list) ||
+                 (!by_position(list) && is_element(neighbours(list, whole, source_))))) {
+                in_list = node;
+            }
+            if (ts_node_eq(node, outer)) {
+                return in_list;
+            }
+        }
+    }
+
+    static bool is_call_part(TSNode node) {
+        const std::string_view type = ts_node_type(node);
+        return contains(type, "call") || contains(type, "argument") || contains(type, "suffix") ||
+               contains(type, "invocation") || contains(type, "member") ||
+               type == "expression_statement";
+    }
+
+    /// Whether a definition besides `row`, and not in it, starts in `whole`.
+    bool holds_another(std::uint32_t row, Span whole) const {
+        const auto& defs = from_.defs;
+        for (std::uint32_t other = 0; other < defs.size(); ++other) {
+            const Span at = defs.range[other].bytes;
+            if (other != row && defs.kind[row] == DefKind::route && at.begin >= whole.begin &&
+                at.begin < whole.end && !is_inside(other, row)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether `other` is `row` or in it.
+    bool is_inside(std::uint32_t other, std::uint32_t row) const {
+        while (other != kNone && other != row) {
+            other = from_.defs.parent[other];
+        }
+        return other == row;
+    }
+
+    /// Whether `whole` is all that a block by indentation holds: Python's grammar takes a
+    /// `class A:` with nothing below it for a whole one, and Python does not.
+    bool is_whole_block(TSNode list, Span whole) const {
+        const std::string_view type = ts_node_type(list);
+        if (type != "block" && type != "class_body") {
+            return false;
+        }
+        for (const TSNode child : parse::children(list)) {
+            const bool apart =
+                ts_node_end_byte(child) <= whole.begin || ts_node_start_byte(child) >= whole.end;
+            if (apart && !is_comment(child)) {
+                return false; // a bracket too
+            }
+        }
+        const TSNode around = parse::parent_of(list);
+        const auto before =
+            neighbours(around, {ts_node_start_byte(list), ts_node_end_byte(list)}, source_)
+                .before.node;
+        return is_token(before, ":");
+    }
+
     std::string text_of(TSNode node) const {
         constexpr std::size_t longest = 60;
         const auto begin = ts_node_start_byte(node);
@@ -158,16 +247,10 @@ private:
     bool shares_its_node(std::uint32_t row) const {
         const auto& defs = from_.defs;
         const auto mine = defs.range[row].bytes;
-        const auto inside = [&](std::uint32_t other) {
-            while (other != kNone && other != row) {
-                other = defs.parent[other];
-            }
-            return other == row;
-        };
         for (std::uint32_t other = 0; other < defs.size(); ++other) {
             if (other != row && defs.range[other].bytes == mine &&
                 ts_node_eq(from_.nodes[other], from_.nodes[row]) &&
-                defs.kind[other] != DefKind::route && !inside(other)) {
+                defs.kind[other] != DefKind::route && !is_inside(other, row)) {
                 return true;
             }
         }
@@ -189,7 +272,7 @@ private:
             return uncertain(several);
         }
         const Span at{ts_node_start_byte(part), ts_node_end_byte(part)};
-        const auto beside = neighbours(list, at);
+        const auto beside = neighbours(list, at, source_);
         const std::string_view type = ts_node_type(list);
         if (type == "array_pattern") { // `const [a, b]`: `[, b]` keeps its place
             return {is_token(beside.after.node, ",") ? std::vector{at} : without(at, list), {}};
@@ -243,7 +326,7 @@ private:
     /// `at` with the separator that goes with it: the one after it, or, of the last, the one
     /// before. Every variant of `| A | B` has its `|` before it.
     std::vector<Span> without(Span at, TSNode list) const {
-        const auto beside = neighbours(list, at);
+        const auto beside = neighbours(list, at, source_);
         const TSNode before = beside.before.node;
         const TSNode after = beside.after.node;
         // The `;` after the last of `int a, b;` ends them all; Zig's `a: u8, fn b() {}` has the
@@ -253,7 +336,7 @@ private:
                            ends_like_the_one_before(at, list));
         if (is_separator(after) && !last && !is_token(before, "|")) {
             at.end = ts_node_end_byte(after);
-            return {lines(at, neighbours(list, at).note)};
+            return {lines(at, neighbours(list, at, source_).note)};
         }
         if (!last && !is_token(before, "|")) {
             return {lines(at, beside.note)};
@@ -354,8 +437,8 @@ Cut cut_of(const CutSource& from, std::uint32_t row, TSNode outer, Span whole) {
     return Cutter(from).own_part(row, outer, whole);
 }
 
-Beside beside(const CutSource& from, TSNode outer, Span whole) {
-    return Cutter(from).beside(outer, whole);
+Beside beside(const CutSource& from, std::uint32_t row, TSNode outer, Span whole) {
+    return Cutter(from).beside(row, outer, whole);
 }
 
 } // namespace ulsp::analysis::extract::detail

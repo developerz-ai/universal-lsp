@@ -89,6 +89,7 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"python",
              "class A:\n    «@property\n    def x(self):\n        return 1»\n\n    y = 2\n", "x",
              "class A:\n\n    y = 2\n"},
+        Case{"python", "class A:\n    «def x(self):\n        return 1»\n", "x", "?"},
         Case{"python", "«LOW = 3»; HIGH = 5\n", "LOW", "HIGH = 5\n"},
         Case{"python", "LOW = 3; «HIGH = 5»\n", "HIGH", "LOW = 3;\n"},
         Case{"python", "«LOW = 3»  # the least\nHIGH = 5\n", "LOW", "HIGH = 5\n"}));
@@ -214,9 +215,36 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"gdscript", "«@export\nvar a = 1»\nvar b = 2\n", "a", "var b = 2\n"},
         Case{"solidity", "contract C {\n  «/// Doc.\n  uint a;»\n  uint b;\n}\n", "a",
              "contract C {\n  uint b;\n}\n"},
+        Case{"ruby", "module A\n  «class B\n    x\n  end»\nend\n", "B", "module A\nend\n"},
+        Case{"dockerfile", "FROM a\n«ENV A=1»\nARG B=2\n", "A", "FROM a\nARG B=2\n"},
+        Case{"dockerfile", "FROM a\nENV A=1\n«ARG B=2»\nRUN c\n", "B", "FROM a\nENV A=1\nRUN c\n"},
         Case{"toml", "[tool]\n«a = 1»\nb = 2\n", "a", "[tool]\nb = 2\n"},
         Case{"ruby", "class A\n  «# Doc.\n  def a\n    1\n  end»\n\n  def b; end\nend\n", "a",
              "class A\n\n  def b; end\nend\n"}));
+
+// A route is named by a string in a call: the call goes with it, if it is a statement of its own.
+TEST(DefExtents, ARouteGoesWithTheStatementThatSaysIt) {
+    const auto left = [](std::string_view language, std::string text) {
+        const auto facts = read(language, text, extract::kNone).facts;
+        const auto& kinds = facts.defs.kind;
+        const auto row = std::ranges::find(kinds, extract::DefKind::route) - kinds.begin();
+        EXPECT_LT(row, std::ssize(kinds)) << text;
+        const auto cut = read(language, text, static_cast<std::uint32_t>(row)).extents.target.cut;
+        for (auto part = cut.rbegin(); part != cut.rend(); ++part) {
+            text.erase(part->begin, part->end - part->begin);
+        }
+        return cut.empty() ? "?" : text;
+    };
+    EXPECT_EQ(left("javascript", "import express from 'express';\nconst app = express();\n"
+                                 "app.get('/a', (req, res) => {\n  res.end();\n});\nrun();\n"),
+              "import express from 'express';\nconst app = express();\nrun();\n");
+    EXPECT_EQ(left("python", "from django.urls import path\nurlpatterns = [\n    path('a/', one),\n"
+                             "    path('b/', two),\n]\n"),
+              "from django.urls import path\nurlpatterns = [\n    path('b/', two),\n]\n");
+    EXPECT_EQ(left("python", "from flask import Flask\napp = Flask(__name__)\n\n@app.get('/a')\n"
+                             "def a():\n    return 1\n"),
+              "from flask import Flask\napp = Flask(__name__)\n\ndef a():\n    return 1\n");
+}
 
 // What an edit must not give to another definition, or take from it.
 TEST(DefHeads, AreWhatWouldMeanAnotherDefinitionWithoutThisOne) {

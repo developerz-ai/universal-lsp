@@ -75,6 +75,7 @@ TEST_F(LspUnfinished, NoMethodAnswersAsIfTheIndexHadEverything) {
             EXPECT_EQ(r.message().find("not complete"), std::string::npos) << method;
             break;
         case Claims::what_it_finds:
+        case Claims::what_it_finds_of_a_name:
             if (method == "textDocument/completion") {
                 EXPECT_TRUE(r.result().require("isIncomplete").as_bool()) << method;
                 break;
@@ -110,6 +111,23 @@ TEST_F(LspUnfinished, WhatTheDocumentAloneKnowsIsAnswered) {
     const Reply place = request("textDocument/definition", params(2, 11));
     ASSERT_EQ(place.error(), 0) << place.message();
     EXPECT_FALSE(place.result().elements().empty());
+    finish();
+}
+
+// The cursor rests on a blank or a bracket most of the time, and editors ask there too.
+TEST_F(LspUnfinished, WhereNoNameIsNothingIsTheWholeAnswer) {
+    start_unfinished();
+    for (const auto& row : lsp::detail::method_reads) {
+        if (row.claims != Claims::what_it_finds_of_a_name) {
+            continue;
+        }
+        for (const auto& [line, character] : {std::pair{1U, 0U}, {3U, 1U}, {99U, 0U}}) {
+            const Reply r = request(std::string(row.method), params(line, character));
+            EXPECT_EQ(r.error(), 0) << row.method << ": " << r.message();
+            EXPECT_TRUE(r.result().is_null()) << row.method << " at " << line << ":" << character;
+        }
+    }
+    EXPECT_EQ(request("textDocument/references", params(1, 0)).error(), 0);
     finish();
 }
 

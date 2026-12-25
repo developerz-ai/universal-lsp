@@ -103,12 +103,22 @@ private:
     /// names, else all of them.
     std::vector<FolderPtr> asked_of(const rpc::JsonValue& params) const;
 
+    /// What a request is about, as far as its document says.
+    enum class Subject : std::uint8_t {
+        no_name, // nothing is at its position
+        a_local, // that no other file can name
+        a_name,  // of the workspace, or it takes no position
+    };
+
+    /// What stands at `offset`. Not a local: a parameter, which a call may name (`f(x=1)`).
+    static Subject subject_at(const ViewPtr& view, std::uint32_t offset,
+                              const std::stop_token& stop);
+
     /// The answer of `handler`, or an error in place of one that `folders`, whose index it is
-    /// from, are not complete enough for (Claims, lsp/method_reads.hpp). `its_own`: the
-    /// question is about a local, which its document answers alone.
+    /// from, are not complete enough for (Claims, lsp/method_reads.hpp).
     rpc::MutVal within_claims(const std::string& method, rpc::RequestContext& context,
                               const std::vector<FolderPtr>& folders,
-                              const std::function<bool()>& its_own,
+                              const std::function<Subject()>& subject,
                               const WorkspaceHandler& handler) const;
 
     IndexBackendOptions options_;

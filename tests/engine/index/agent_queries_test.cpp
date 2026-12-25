@@ -167,6 +167,40 @@ TEST_F(AgentQueries, AsyncV8LocationsKeepTheWorkspaceBoundary) {
     EXPECT_FALSE(resolved[1].file);
 }
 
+#if !defined(_WIN32) // a frame's path is not walked there (trace_path_win.hpp)
+// The root is where the links lead; a trace has the path the program was started by, as
+// `/tmp` and `/var` are on macOS.
+TEST_F(AgentQueries, ATraceByALinkIsOfTheFilesItLeadsTo) {
+    const auto root = fs::canonical(repo());
+    const auto link = scratch_.path() / "link";
+    fs::create_directory_symlink(root, link);
+    fs::create_directory_symlink("src", root / "linked");
+    fs::create_directory_symlink("/", root / "out");
+    const auto resolved = indexer::resolve_trace(
+        *snap_, root,
+        parse_trace((link / "src/main.ts").string() + ":5\n" + (link / "src/gone.ts").string() +
+                    ":3\n" + (link / "old/src/config.ts").string() + ":3\n" +
+                    (root / "linked/config.ts").string() + ":3\n" +
+                    (link / "linked/../pkg/store.py").string() + ":3\n" +
+                    (root / "out/none/config.ts").string() + ":3\n" +
+                    (link.parent_path() / "none/src/config.ts").string() + ":3\n"));
+    ASSERT_EQ(resolved.size(), 7U);
+    const auto path = [&](std::size_t i) {
+        return resolved[i].file ? snap_->files()[*resolved[i].file]->path : "";
+    };
+    EXPECT_EQ(path(0), "src/main.ts");
+    EXPECT_FALSE(resolved[0].suffix_only);
+    for (const auto i : {1U, 2U, 5U}) {
+        EXPECT_EQ(path(i), "") << i;
+        EXPECT_TRUE(resolved[i].unindexed) << i << ": of this workspace, and no namesake";
+    }
+    EXPECT_EQ(path(3), "src/config.ts");
+    EXPECT_EQ(path(4), "pkg/store.py");
+    EXPECT_EQ(path(6), "src/config.ts");
+    EXPECT_TRUE(resolved[6].suffix_only) << "of another checkout";
+}
+#endif
+
 #if defined(_WIN32)
 TEST_F(AgentQueries, WindowsAbsoluteTraceUsesTheWorkspaceVolumesPathRules) {
     spit(repo() / "root.js", "function root() {}\n");

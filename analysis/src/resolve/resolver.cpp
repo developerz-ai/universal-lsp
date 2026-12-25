@@ -37,6 +37,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     if (ws.records.size() <= id) {
         ws.records.resize(id + 1);
     }
+    ws.join(id); // what it was goes from every table
     const auto& held = ws.records[id];
     // Then no lookup has another answer, and what resolving told is kept. The record is built
     // anew all the same: it holds places, and rows of the surface, which numbers the bases
@@ -47,7 +48,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     ws.rust.clear();
     const auto before = held.live && !shifted ? surface_of(ws, held) : FileSurface{};
     if (held.live) {
-        ws.names.remove(ws.strings, id, held);
+        ws.names.remove(id, held);
         ws.cpp_names.remove(ws.strings, id, held);
         ws.member_writes.remove(id, held);
     }
@@ -56,7 +57,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     // finds who included it through this file (dependents_of_includes).
     static_cast<Resolved&>(next) = std::move(static_cast<Resolved&>(ws.records[id]));
     ws.records[id] = std::move(next);
-    ws.names.add(ws.strings, id, ws.records[id]);
+    ws.names.add(id, ws.records[id]);
     ws.cpp_names.add(ws.strings, id, ws.records[id]);
     ws.member_writes.add(id, ws.records[id]);
     ws.rust.moves(id, !ws.records[id].rust_moved.empty());
@@ -69,6 +70,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     }
     FlatSet<FileId> dirty;
     dependents_of_change(ws, id, before, dirty);
+    ws.edited.add(id);
     all_dirty_ = all_dirty_ || (!existed && is_swift_manifest(path)); // targets move
     if (!existed) {
         ws.cargo.files_changed();
@@ -79,53 +81,23 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     return id;
 }
 
-void Resolver::reserve_for_restore(std::size_t files) {
-    ws_->records.reserve(files);
+void Resolver::attach(std::shared_ptr<const Saved> saved) {
+    if (saved == nullptr) {
+        throw core::InvariantError("resolve::Resolver::attach", "nothing saved",
+                                   "attach the workspace a cache holds, or upsert its files");
+    }
+    ws_->attach(std::move(saved));
 }
 
-FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSource> facts,
-                         FileResolution resolution) {
-    auto& ws = *ws_;
-    if (facts == nullptr || ws.files.contains(path) ||
-        resolution.imports.size() != facts->surface().imports.size()) {
-        throw core::InvariantError(
-            "resolve::Resolver::restore",
-            "cannot restore '" + std::string(path) + "': " +
-                (facts == nullptr ? std::string("no facts")
-                 : ws.files.contains(path)
-                     ? std::string("already present")
-                     : std::to_string(resolution.imports.size()) + " import resolutions for " +
-                           std::to_string(facts->surface().imports.size()) + " imports"),
-            "restore each file once, with the resolution saved beside its facts");
+bool Resolver::as_saved(FileId file) const {
+    if (!live(file)) {
+        throw not_live("resolve::Resolver::as_saved", file);
     }
-    const auto id = ws.files.add(path);
-    ws.cargo.files_changed();
-    if (ws.records.size() <= id) {
-        ws.records.resize(id + 1);
+    if (ws_->saved == nullptr || file >= ws_->saved->files()) {
+        return false;
     }
-    auto& rec = ws.records[id];
-    rec = build_record(ws, std::move(facts), path);
-    ws.names.add(ws.strings, id, rec);
-    ws.cpp_names.add(ws.strings, id, rec);
-    ws.member_writes.add(id, rec);
-    ws.rust.moves(id, !rec.rust_moved.empty());
-    rec.imports = std::move(resolution.imports);
-    index_imports(ws, rec);
-    rec.import_stems = std::move(resolution.import_stems);
-    ws.reverse.update_stems(id, {}, rec.import_stems);
-    rec.consulted.reserve(resolution.consulted.size());
-    for (const auto& name : resolution.consulted) {
-        rec.consulted.push_back(ws.strings.intern(name));
-    }
-    std::ranges::sort(rec.consulted);
-    const auto dup = std::ranges::unique(rec.consulted);
-    rec.consulted.erase(dup.begin(), dup.end());
-    ws.reverse.update(id, {}, rec.consulted);
-    rec.edges = PackedEdges(resolution.edges);
-    rec.parked = resolution.parked;
-    rec.over_cap = resolution.over_cap;
-    rec.external = resolution.external;
-    return id;
+    const auto* record = ws_->records.known(file);
+    return record == nullptr || !record->anew;
 }
 
 FileResolution Resolver::resolution(FileId file) const {
@@ -157,11 +129,10 @@ void Resolver::remove(std::string_view path) {
                                    "remove only paths the resolver holds");
     }
     ws.rust.clear();
+    ws.join(*id);
     auto& rec = ws.records[*id];
     FlatSet<FileId> dirty;
-    for (const auto& e : entries(rec)) {
-        dependents_of_entry(ws, e, dirty);
-    }
+    dependents_of_definitions(ws, *id, dirty);
     if (rec.reexports || rec.language == "rust") {
         FlatSet<Sid> reexported;
         reexported_names(ws, path, rec.language, rec.surface(), reexported);
@@ -179,8 +150,7 @@ void Resolver::remove(std::string_view path) {
     }
     dependents_of_includes(ws, *id, dirty);
     dependents_of_project_usings(ws, rec.surface(), dirty);
-    dependents_of_members(ws, rec.member_writes, rec.class_bases, dirty);
-    ws.names.remove(ws.strings, *id, rec);
+    ws.names.remove(*id, rec);
     ws.cpp_names.remove(ws.strings, *id, rec);
     ws.member_writes.remove(*id, rec);
     ws.rust.moves(*id, false);
@@ -204,13 +174,14 @@ void Resolver::move_rows(FileId file, const MovedRows& moved) {
         return true;
     };
     for (const auto reader : moved.readers) {
-        auto& rec = ws_->records.at(reader);
+        auto& rec = ws_->records[reader];
         // A definition that is gone was cut from the graph: the reader is dirty.
         auto edges = rec.edges.edges();
         std::erase_if(edges, [&](ResolvedEdge& e) { return !follow(e.to); });
         std::erase_if(rec.keyword_targets, [&](KeywordTarget& k) { return !follow(k.callee); });
         std::ranges::sort(edges, {}, edge_order);
         rec.edges = PackedEdges(edges);
+        rec.anew = true;
     }
 }
 
@@ -298,7 +269,8 @@ ResolveStats Resolver::stats() const {
     s.files_resolved = files_resolved_;
     s.candidates_examined = ws_->candidates_examined.value();
     s.typed_receivers = ws_->typed_receivers;
-    for (const auto& r : ws_->records) {
+    for (FileId file = 0; file < file_end(); ++file) {
+        const auto& r = ws_->records[file];
         if (!r.live) {
             continue;
         }

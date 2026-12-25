@@ -241,7 +241,8 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     std::vector<SymRef> out_of_line;
     for (const auto& e : ws_.names.by_qname(*qsid)) {
         ++ws_.candidates_examined;
-        if (e.family != o.family || (e.file_local && e.ref.file != owner.file) || !wanted(e.kind) ||
+        if (e.family != o.family || !wanted(e.kind) ||
+            (e.ref.file != owner.file && ws_.file_local(e)) ||
             constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
             (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
             continue;

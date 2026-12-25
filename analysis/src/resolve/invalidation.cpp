@@ -1,10 +1,12 @@
 #include "invalidation.hpp"
 
+#include "definition_readers.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
 #include "synthesize.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <iterator>
 #include <map>
@@ -14,7 +16,7 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-bool includes(const Workspace& ws, FileId importer, FileId header) {
+bool includes(Workspace& ws, FileId importer, FileId header) {
     return std::ranges::any_of(ws.records[importer].imports, [&](const ImportResolution& imp) {
         return std::ranges::find(imp.targets, header) != imp.targets.end();
     });
@@ -22,7 +24,7 @@ bool includes(const Workspace& ws, FileId importer, FileId header) {
 
 /// An #include in `importer` spells the header's name, whatever it resolved
 /// to last time: the header may have just arrived, or shadow another.
-bool spells(const Workspace& ws, FileId importer, std::string_view header) {
+bool spells(Workspace& ws, FileId importer, std::string_view header) {
     const auto& facts = ws.records[importer].surface();
     return std::ranges::any_of(facts.imports.spec, [&](extract::StrRef spec) {
         return paths::basename(facts.str(spec)) == paths::basename(header);
@@ -102,7 +104,7 @@ std::map<OpenImport, std::uint32_t> open_imports(const extract::FileFacts& facts
 }
 
 /// Whether a declared `type` names something that is defined here.
-bool names_ours(const Workspace& ws, std::string_view type) {
+bool names_ours(Workspace& ws, std::string_view type) {
     const auto word = [](char c) {
         const auto byte = static_cast<unsigned char>(c);
         return c == '_' || byte >= 0x80 || std::isalnum(byte) != 0;
@@ -121,11 +123,12 @@ bool names_ours(const Workspace& ws, std::string_view type) {
     return false;
 }
 
-std::vector<Entry> entries_seen(const FileRecord& record) {
+std::vector<PlacedEntry> entries_seen(const FileRecord& record) {
     auto out = entries(record);
     if (record.language == "cpp" && record.surface().cpp->conditionals.empty()) {
-        const auto again = std::ranges::unique(out, [](const Entry& a, const Entry& b) {
-            return a == b && std::get<extract::DefKind>(a) == extract::DefKind::module;
+        const auto again = std::ranges::unique(out, [](const PlacedEntry& a, const PlacedEntry& b) {
+            return a.entry == b.entry &&
+                   std::get<extract::DefKind>(a.entry) == extract::DefKind::module;
         });
         out.erase(again.begin(), again.end());
     }
@@ -151,10 +154,38 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .class_bases = record.class_bases};
 }
 
-void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty) {
+namespace {
+
+/// Adds whoever asked for a name to the dirty files, once: ten thousand members of a file may
+/// be called `id`, and ten thousand files ask for one.
+class Askers {
+public:
+    Askers(Workspace& ws, FlatSet<FileId>& dirty) : ws_(ws), dirty_(dirty) {}
+
+    void add(Sid name) {
+        if (told_.insert(name).second) {
+            ws_.reverse.dependents_of_name(name, dirty_);
+        }
+    }
+
+    void add(std::string_view name) {
+        if (const auto sid = ws_.strings.find(name)) {
+            add(*sid);
+        }
+    }
+
+private:
+    Workspace& ws_;
+    FlatSet<FileId>& dirty_;
+    FlatSet<Sid> told_;
+};
+
+/// Whoever asked by a name `entry` answers to: its own, the whole one, and for a
+/// namespace declared as `A.B` its last part.
+void add_askers(Workspace& ws, const Entry& entry, Askers& askers) {
     const auto name = std::get<0>(entry);
-    ws.reverse.dependents_of_name(name, dirty);
-    ws.reverse.dependents_of_name(std::get<1>(entry), dirty); // cpp_definition_edges
+    askers.add(name);
+    askers.add(std::get<1>(entry)); // cpp_definition_edges
     if (std::get<extract::DefKind>(entry) != extract::DefKind::module) {
         return;
     }
@@ -165,21 +196,10 @@ void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId
     if (dot == std::string_view::npos) {
         return;
     }
-    if (const auto last = ws.strings.find(whole.substr(dot + 1))) {
-        ws.reverse.dependents_of_name(*last, dirty);
-    }
+    askers.add(whole.substr(dot + 1));
 }
 
-void dependents_of_members(const Workspace& ws, std::span<const MemberWrite> writes,
-                           std::span<const ClassBase> bases, FlatSet<FileId>& dirty) {
-    for (const auto& w : writes) {
-        ws.reverse.dependents_of_name(w.member, dirty);
-    }
-    for (const auto& b : bases) {
-        ws.reverse.dependents_of_name(b.klass, dirty);
-        ws.reverse.dependents_of_name(b.base, dirty);
-    }
-}
+} // namespace
 
 void dependents_of_project_usings(Workspace& ws, const extract::FileFacts& facts,
                                   FlatSet<FileId>& dirty) {
@@ -276,6 +296,71 @@ void dependents_of_open_imports(Workspace& ws, FileId id, const FileSurface& bef
 
 } // namespace
 
+namespace {
+
+const extract::FileFacts* facts_of(const FileSurface& surface) {
+    return surface.source ? &surface.source->surface() : nullptr;
+}
+
+/// Whether DefinitionReaders tells of a change from `before` to `after`.
+bool told_apart(const FileSurface& before, const FileSurface& after) {
+    return std::ranges::all_of(
+        std::array{facts_of(before), facts_of(after)}, [](const auto* facts) {
+            return facts == nullptr || DefinitionReaders::of(facts->language);
+        });
+}
+
+/// Those of the definitions `before` and `after` do not both have, and of the members they
+/// write.
+void dependents_of_definitions(Workspace& ws, const FileSurface& before, const FileSurface& after,
+                               DefinitionReaders& readers, Askers& askers, FlatSet<FileId>& dirty) {
+    const auto* was = facts_of(before);
+    const auto* now = facts_of(after);
+    const bool known = told_apart(before, after);
+    const auto one_side = [&](const extract::FileFacts* facts, std::span<const PlacedEntry> its,
+                              std::span<const PlacedEntry> others) {
+        std::vector<PlacedEntry> only;
+        std::ranges::set_difference(its, others, std::back_inserter(only), {}, &PlacedEntry::entry,
+                                    &PlacedEntry::entry);
+        for (const auto& [entry, def] : only) {
+            if (!known || !readers.add(*facts, def, std::get<kScript>(entry), dirty)) {
+                add_askers(ws, entry, askers);
+            } else if (std::get<1>(entry) != std::get<0>(entry)) {
+                askers.add(std::get<1>(entry));
+            }
+        }
+    };
+    one_side(was, before.entries, after.entries);
+    one_side(now, after.entries, before.entries);
+    auto writes = changed(before.member_writes, after.member_writes);
+    std::erase_if(writes, [&](const MemberWrite& write) {
+        return known && readers.written_anyway(write.member);
+    });
+    // Whoever asked who may write one of them, or what is above and below one of these classes
+    // (written_elsewhere).
+    for (const auto& write : writes) {
+        askers.add(write.member);
+    }
+    for (const auto& base : changed(before.class_bases, after.class_bases)) {
+        askers.add(base.klass);
+        askers.add(base.base);
+    }
+}
+
+} // namespace
+
+void dependents_of_definitions(Workspace& ws, FileId id, FlatSet<FileId>& dirty) {
+    const auto& record = ws.records[id];
+    FileSurface before;
+    before.source = record.source;
+    before.entries = entries(record);
+    before.member_writes = record.member_writes;
+    before.class_bases = record.class_bases;
+    DefinitionReaders readers(ws, id, &record.surface(), nullptr);
+    Askers askers(ws, dirty);
+    dependents_of_definitions(ws, before, {}, readers, askers, dirty);
+}
+
 void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
                           FlatSet<FileId>& dirty) {
     const auto& record = ws.records[id];
@@ -285,18 +370,18 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     // A `.h` whose text made it C++, or C again: the same names answer by the
     // other language's rules.
     const bool relabeled = before.source != nullptr && before.language != after.language;
+    Askers askers(ws, dirty);
     if (relabeled) {
         for (const auto* entries : {&before.entries, &after.entries}) {
             for (const auto& e : *entries) {
-                ws.reverse.dependents_of_name(std::get<0>(e), dirty);
+                askers.add(std::get<0>(e.entry));
             }
         }
     }
-    for (const auto& e : changed(before.entries, after.entries)) {
-        dependents_of_entry(ws, e, dirty);
-    }
+    DefinitionReaders readers(ws, id, facts_of(before), &facts);
+    dependents_of_definitions(ws, before, after, readers, askers, dirty);
     for (const auto& e : changed(before.cpp_names, after.cpp_names)) {
-        ws.reverse.dependents_of_name(std::get<0>(e), dirty);
+        askers.add(std::get<0>(e));
     }
     if (before.source == nullptr || relabeled ||
         before.include_signature != after.include_signature) {
@@ -305,31 +390,22 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     dependents_of_open_imports(ws, id, before, after, dirty);
     const auto& package = facts.package;
     if (!package.empty() && (!before.source || before.source->surface().package != package)) {
-        ws.reverse.dependents_of_name(record.package, dirty);
+        askers.add(record.package);
     }
     if (before.source && before.source->surface().package != package) {
         if (!before.source->surface().package.empty()) {
-            ws.reverse.dependents_of_name(ws.strings.intern(before.source->surface().package),
-                                          dirty);
+            askers.add(ws.strings.intern(before.source->surface().package));
         }
-        record.by_name.for_each_name([&](Sid name) { ws.reverse.dependents_of_name(name, dirty); });
+        record.by_name.for_each_name([&](Sid name) { askers.add(name); });
     }
-    const auto dirty_readers = [&](std::string_view name) {
-        if (const auto sid = ws.strings.find(name)) {
-            ws.reverse.dependents_of_name(*sid, dirty);
-        }
-    };
     // A name it imports now comes from elsewhere: a lookup made through this
-    // file's scope (a Tier 3 member path, a callee's declared type) named
-    // it, so whoever consulted that name resolves again.
-    for (const auto& binding : changed(before.imports, after.imports)) {
-        dirty_readers(std::get<0>(binding));
-        dirty_readers(std::get<1>(binding));
-    }
+    // file's scope (a Tier 3 member path, a callee's declared type) named it.
+    dependents_of_bindings(ws, before.source ? &before.source->surface() : nullptr, facts,
+                           changed(before.imports, after.imports), dirty);
     // A C# `global using` puts a namespace in scope in every file: whoever asked
     // whether that namespace is (csharp_in_scope) resolves again.
     for (const auto spec : changed(before.project_usings, after.project_usings)) {
-        dirty_readers(spec);
+        askers.add(spec);
     }
     // An extension's receiver is named in its file's scope (extension_receiver): another
     // import there may make it another class's, whatever the names it binds.
@@ -338,125 +414,41 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
         extension_names(before.source->surface(), names);
         extension_names(facts, names);
         for (const auto name : names) {
-            dirty_readers(name);
+            askers.add(name);
         }
     }
     // A class whose bases changed answers member lookups differently:
     // whoever consulted it (or a base it gained or lost) resolves again.
     for (const auto& base : changed(before.bases, after.bases)) {
-        dirty_readers(std::get<0>(base));
-        dirty_readers(std::get<1>(base));
+        askers.add(std::get<0>(base));
+        askers.add(std::get<1>(base));
     }
-    dependents_of_members(ws, changed(before.member_writes, after.member_writes),
-                          changed(before.class_bases, after.class_bases), dirty);
     // A keyword label consulted its own text: it binds again when the
     // parameter it names appears, disappears, moves or changes eligibility.
     for (const auto& parameter : changed(before.parameters, after.parameters)) {
-        dirty_readers(std::get<1>(parameter));
+        askers.add(std::get<1>(parameter));
     }
     if (after.reexports != before.reexports) {
         FlatSet<Sid> reexported;
+        const bool known = told_apart(before, after);
+        // A barrel hands on thousands of names, and one statement of it changed.
+        std::vector<std::string> kept;
+        if (known) {
+            auto was = before.reexports;
+            auto now = after.reexports;
+            std::ranges::sort(was);
+            std::ranges::sort(now);
+            if (was != now) { // else their order did
+                std::ranges::set_intersection(was, now, std::back_inserter(kept));
+            }
+        }
         if (before.source) {
-            reexported_names(ws, path, before.language, before.source->surface(), reexported);
+            reexported_names(ws, path, before.language, before.source->surface(), reexported, kept);
         }
-        reexported_names(ws, path, record.language, facts, reexported);
+        reexported_names(ws, path, record.language, facts, reexported, kept);
         for (const auto name : reexported) {
-            ws.reverse.dependents_of_name(name, dirty);
-        }
-    }
-}
-
-namespace {
-
-/// Whether `waiting`, which waits for one of `stems`, resolves again now that the files of
-/// those stems came or went. `through`: gains the stems of an import that resolves otherwise,
-/// where other files may have looked through it.
-bool resolves_again(Workspace& ws, FileId waiting, const FlatSet<std::string_view>& stems,
-                    FlatSet<std::string_view>& through) {
-    const auto& record = ws.records[waiting];
-    const auto& facts = record.surface();
-    const auto path = ws.files.path(waiting);
-    if (record.imports.size() != facts.imports.size()) {
-        return true; // new itself: not resolved yet
-    }
-    if (record.language == "rust" || record.language == "kotlin") {
-        return true; // a path in its code asks for files as an import does
-    }
-    if (const auto subject = subject_base(paths::basename(path));
-        subject && stems.contains(paths::stem(*subject))) {
-        return true; // a test, of the file that came or went
-    }
-    // Which of them it waits for, and whether an import of its own spells it. No set: a
-    // monorepo has a thousand files that wait for a `src`.
-    using Awaited = std::pair<std::string_view, bool>;
-    std::vector<Awaited> awaited;
-    for (const std::string_view stem : record.import_stems) {
-        if (stems.contains(stem)) {
-            awaited.emplace_back(stem, false);
-        }
-    }
-    std::ranges::sort(awaited);
-    const auto again = std::ranges::unique(awaited);
-    awaited.erase(again.begin(), again.end());
-    // An `import` in Python brings a name in for other modules too.
-    const bool shows = record.reexports || record.language == "python";
-    bool moved = false;
-    FlatSet<Sid> consulted;
-    for (std::uint32_t i = 0; i < facts.imports.size() && (shows || !moved); ++i) {
-        const auto spec = facts.str(facts.imports.spec[i]);
-        auto spelled = import_stems(spec);
-        std::ranges::move(entry_stems(record.language, path, spec, ws.config),
-                          std::back_inserter(spelled));
-        std::erase_if(spelled, [&](const std::string& stem) { return !stems.contains(stem); });
-        if (spelled.empty()) {
-            continue;
-        }
-        for (const auto& stem : spelled) {
-            const auto at = std::ranges::lower_bound(awaited, stem, {}, &Awaited::first);
-            if (at != awaited.end() && at->first == stem) {
-                at->second = true;
-            }
-        }
-        auto now = resolve_statement(ws, record, path, i, nullptr);
-        detail::watch_import(ws, record.language, spec, now, consulted);
-        if (now == record.imports[i]) {
-            continue;
-        }
-        moved = true;
-        for (const auto& stem : spelled) {
-            if (shows) {
-                through.insert(*stems.find(stem));
-            }
-        }
-    }
-    // A stem no import of its own spells is one a lookup asked for: ask again.
-    return moved || !std::ranges::all_of(awaited, &Awaited::second);
-}
-
-} // namespace
-
-void dependents_of_paths(Workspace& ws, std::span<const std::string> paths,
-                         FlatSet<FileId>& dirty) {
-    FlatSet<std::string_view> stems;
-    for (const auto& path : paths) {
-        const auto own = file_stems(path);
-        stems.insert(own.begin(), own.end());
-    }
-    FlatSet<FileId> waiting;
-    for (const auto stem : stems) {
-        ws.reverse.dependents_of_stem(stem, waiting);
-    }
-    FlatSet<std::string_view> through;
-    for (const auto file : waiting) {
-        if (resolves_again(ws, file, stems, through)) {
-            dirty.insert(file);
-        }
-    }
-    for (const auto& path : paths) {
-        const auto own = file_stems(path);
-        if (std::ranges::any_of(own, [&](auto stem) { return through.contains(stem); })) {
-            for (const auto stem : own) {
-                ws.reverse.dependents_of_stem(stem, dirty);
+            if (!known || !readers.add_importing(name, dirty)) {
+                askers.add(name);
             }
         }
     }

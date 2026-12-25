@@ -387,6 +387,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
 
     f.body = head + source + rest;
     f.status = partial ? "partial" : "ok";
+    f.missing = !ranking.unmatched.empty();
     if (partial) {
         f.retry_after_s = 1;
     }

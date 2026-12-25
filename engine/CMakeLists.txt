@@ -285,6 +285,7 @@ add_library(ulsp_index
     src/cache/overlay.cpp
     src/cache/pack_store.cpp
     src/cache/resolve_codec.cpp
+    src/cache/stored_resolutions.cpp
     src/cache/snapshot_export.cpp
     src/cache/sweep.cpp
     src/cache/ulix.cpp
@@ -294,6 +295,7 @@ add_library(ulsp_index
     src/cli/cli.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
+    src/cli/shell_commands.cpp
     src/cli/changed_input.cpp
     src/cli/verbs_affected.cpp
     src/cli/verbs_bench.cpp
@@ -327,6 +329,7 @@ add_library(ulsp_index
     src/index/history_parse.cpp
     src/index/callers.cpp
     src/index/impact.cpp
+    src/index/graph_packing.cpp
     src/index/handles.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
@@ -351,6 +354,7 @@ add_library(ulsp_index
     src/index/queries.cpp
     src/index/read_model.cpp
     src/index/read_places.cpp
+    src/index/saved_index.cpp
     src/index/recent_trees.cpp
     src/index/reference_sites.cpp
     src/index/protobuf.cpp

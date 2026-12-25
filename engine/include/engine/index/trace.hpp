@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -57,7 +58,9 @@ struct ResolvedFrame {
 };
 
 /// Paths are normalized first (`a/../b.ts` is `b.ts`); an absolute path under
-/// `root` is that workspace-relative path. Otherwise a frame resolves to the
+/// `root` (canonical) is that workspace-relative path, also when only the links
+/// in it lead there: the disk is asked for one that is no indexed file as it is
+/// spelled, but on Windows for its case alone. Otherwise a frame resolves to the
 /// indexed file sharing the most trailing segments — at least two when the
 /// frame names directories (`/usr/lib/store.py` is not `store.py`), any
 /// namesake for a bare file name. Stops early once `expired()`.
@@ -65,6 +68,11 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
                                          const std::filesystem::path& root,
                                          const std::vector<TraceFrame>& frames,
                                          const std::function<bool()>& expired = {});
+
+/// Of `files`, sorted, which the index may not have as they are: those that resolve_trace() has to
+/// read for the frames of `trace`. Of several that fit a frame equally well, two: it is ambiguous.
+std::vector<std::string> files_of_trace(std::string_view trace, std::span<const std::string> files,
+                                        const std::filesystem::path& root);
 
 /// The innermost live definition of `file` containing 0-based `line`; with
 /// `byte` (the frame's offset in the file), the innermost containing it.

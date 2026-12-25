@@ -79,11 +79,8 @@ void Materializer::remove_node(GraphId node, FileId current) {
 
 resolve::MovedRows Materializer::sync_nodes(FileId file, std::string_view path,
                                             const extract::FileFacts& facts) {
-    if (files_.size() <= file) {
-        files_.resize(file + 1);
-    }
     FileWrite write(sink_);
-    auto& fn = files_[file];
+    auto& fn = nodes_of(file);
     if (fn.file == 0) {
         fn.file = sink_.add_node(NodeKind::file, Provenance::resolved);
         own(fn.file, {file, extract::kNone});
@@ -148,9 +145,9 @@ resolve::MovedRows Materializer::moved_rows(FileId file, std::span<const GraphId
         }
         moved.to[d] = now->def;
         for (const auto e : sink_.incident_edges(before[d])) {
-            const auto reader = owner_.at(sink_.edge(e).from).file;
-            if (reader != file) {
-                readers.insert(reader);
+            const auto reader = symbol_of(sink_.edge(e).from);
+            if (reader && reader->file != file) {
+                readers.insert(reader->file);
             }
         }
     }
@@ -171,7 +168,7 @@ void Materializer::settle_kinds() {
             continue;
         }
         FileWrite write(sink_);
-        auto& fn = files_[ref.file];
+        auto& fn = nodes_of(ref.file);
         const auto id = sink_.add_node(want, Provenance::resolved);
         ++stats_.nodes_added;
         remove_node(old, ref.file);
@@ -183,13 +180,13 @@ void Materializer::settle_kinds() {
 }
 
 void Materializer::remove_file(FileId file) {
-    if (file >= files_.size() || files_[file].file == 0) {
+    FileWrite write(sink_);
+    auto& fn = nodes_of(file);
+    if (fn.file == 0) {
         throw core::InvariantError("graph::Materializer::remove_file",
                                    "file id " + std::to_string(file) + " has no nodes",
                                    "remove a file once, after its sync_nodes");
     }
-    FileWrite write(sink_);
-    auto& fn = files_[file];
     for (const auto id : fn.defs) {
         remove_node(id, file);
     }
@@ -209,78 +206,51 @@ Materializer::EdgeKey Materializer::key_of(const FileNodes& fn,
             .candidates = e.candidates};
 }
 
-void Materializer::begin_restore(GraphId node_end) {
+void Materializer::attach(std::shared_ptr<const SavedGraph> saved) {
     if (!files_.empty()) {
-        throw core::InvariantError("graph::Materializer::begin_restore",
+        throw core::InvariantError("graph::Materializer::attach",
                                    "the materializer already holds files",
-                                   "restore into a fresh CodeGraph");
+                                   "attach a saved graph to a fresh CodeGraph");
     }
-    sink_.begin_restore(node_end);
-    owner_.reserve(node_end);
+    saved_ = std::move(saved);
+    files_.resize(saved_->files());
+    read_.assign(saved_->files(), false);
+    owner_.assign(saved_->node_end(), kAsSaved);
+    FlatSet<GraphId> functions;
+    for (const auto ref : owners_.take_touched()) { // every file of theirs is known by now
+        if (owners_.free_function(ref)) {
+            functions.insert(saved_->node(ref));
+        }
+    }
+    sink_.attach(saved_, std::move(functions));
 }
 
-void Materializer::restore_nodes(FileId file, std::string_view path,
-                                 const extract::FileFacts& facts, GraphId file_node,
-                                 std::span<const GraphId> def_nodes) {
+Materializer::FileNodes& Materializer::nodes_of(FileId file) {
     if (files_.size() <= file) {
         files_.resize(file + 1);
     }
     auto& fn = files_[file];
-    if (fn.file != 0 || file_node == 0 || def_nodes.size() != facts.defs.size()) {
-        throw core::InvariantError("graph::Materializer::restore_nodes",
-                                   "cannot restore '" + std::string(path) + "' (file id " +
-                                       std::to_string(file) + ", " +
-                                       std::to_string(def_nodes.size()) + " nodes for " +
-                                       std::to_string(facts.defs.size()) + " definitions)",
-                                   "restore each file once, with one node per definition");
+    if (!unread(file)) {
+        return fn;
     }
-    fn.file = file_node;
-    owners_.replace(file, &facts);
-    restored_.emplace_back(file_node, NodeKind::file);
-    own(file_node, {file, extract::kNone});
-    const auto keys = extract::symbol_keys(path, facts);
-    fn.defs.assign(def_nodes.begin(), def_nodes.end());
-    fn.keys.reserve(keys.size());
-    for (std::uint32_t d = 0; d < keys.size(); ++d) {
-        restored_.emplace_back(def_nodes[d], node_kind(facts.defs.kind[d]));
-        fn.keys.push_back(keys[d].hash());
-        own(def_nodes[d], {file, d});
+    // Nothing changed it since it was saved: its nodes and its facts are those.
+    const auto nodes = saved_->nodes(file);
+    fn.file = nodes.at(0);
+    fn.defs.assign(nodes.begin() + 1, nodes.end());
+    const auto facts = saved_->facts(file);
+    for (const auto& key : extract::symbol_keys(saved_->path(file), facts->surface())) {
+        fn.keys.push_back(key.hash());
     }
-}
-
-void Materializer::write_restored_nodes() {
-    // Every file is in: each out-of-line definition's owner is known.
-    FlatSet<GraphId> methods;
-    for (const auto ref : owners_.take_touched()) {
-        methods.insert(node(ref));
+    if (fn.keys.size() != fn.defs.size()) {
+        throw core::InvariantError("graph::Materializer::nodes_of",
+                                   "'" + std::string(saved_->path(file)) + "' was saved with " +
+                                       std::to_string(fn.defs.size()) + " nodes for " +
+                                       std::to_string(fn.keys.size()) + " definitions",
+                                   "save one node per definition");
     }
-    for (auto [id, kind] : restored_) {
-        if (methods.contains(id) && owners_.free_function(owner_.at(id))) {
-            kind = NodeKind::function;
-        }
-        sink_.restore_node(id, kind);
-    }
-    restored_ = {};
-}
-
-void Materializer::restore_edges(FileId file, std::span<const resolve::ResolvedEdge> edges) {
-    write_restored_nodes();
-    const auto& fn = files_.at(file);
-    ankerl::unordered_dense::set<EdgeKey, EdgeKeyHash> seen;
-    std::vector<EdgeEnds> unique;
-    unique.reserve(edges.size());
-    for (const auto& e : edges) {
-        const auto key = key_of(fn, e);
-        if (seen.insert(key).second) {
-            unique.push_back({key.from, key.to, key.kind, key.provenance, key.candidates});
-        }
-    }
-    sink_.restore_edges(unique);
-}
-
-void Materializer::finish_restore() {
-    write_restored_nodes();
-    sink_.finish_restore();
+    read_[file] = true;
+    sink_.bring(nodes);
+    return fn;
 }
 
 ankerl::unordered_dense::map<Materializer::EdgeKey, GraphId, Materializer::EdgeKeyHash>
@@ -311,7 +281,7 @@ Materializer::owned(const FileNodes& fn) const {
 
 void Materializer::sync_edges(FileId file, std::span<const resolve::ResolvedEdge> edges) {
     FileWrite write(sink_);
-    const auto& fn = files_.at(file);
+    const auto& fn = nodes_of(file);
     auto old = owned(fn);
     ankerl::unordered_dense::set<EdgeKey, EdgeKeyHash> next;
     for (const auto& e : edges) {
@@ -340,6 +310,9 @@ std::vector<FileId> Materializer::take_cut_owners() {
 }
 
 GraphId Materializer::node(SymRef ref) const {
+    if (unread(ref.file)) {
+        return saved_->node(ref);
+    }
     if (ref.file < files_.size() && files_[ref.file].file != 0) {
         const auto& fn = files_[ref.file];
         if (ref.def == extract::kNone) {
@@ -355,10 +328,24 @@ GraphId Materializer::node(SymRef ref) const {
                                "edges may only target files whose nodes were synced");
 }
 
+std::vector<GraphId> Materializer::nodes(FileId file) const {
+    if (unread(file)) {
+        return saved_->nodes(file);
+    }
+    const auto& fn = files_.at(file);
+    std::vector<GraphId> out{fn.file};
+    out.insert(out.end(), fn.defs.begin(), fn.defs.end());
+    return out;
+}
+
 std::optional<SymRef> Materializer::symbol_of(GraphId node) const {
-    return node < owner_.size() && owner_[node].file != resolve::kNoFile
-               ? std::optional(owner_[node])
-               : std::nullopt;
+    if (node >= owner_.size()) {
+        return std::nullopt;
+    }
+    if (owner_[node] == kAsSaved) {
+        return saved_->symbol_of(node);
+    }
+    return owner_[node].file == resolve::kNoFile ? std::nullopt : std::optional(owner_[node]);
 }
 
 void Materializer::own(GraphId node, SymRef ref) {

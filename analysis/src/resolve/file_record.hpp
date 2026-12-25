@@ -109,6 +109,8 @@ struct BaseRef {
 /// only moves text keeps it, and nothing else (Resolver::upsert): every other table holds
 /// rows or places of the facts, and of the next facts those are others.
 struct Resolved {
+    /// None of it is what a cache saved any more (Saved::resolution).
+    bool anew = false;
     /// Per import statement.
     std::vector<ImportResolution> imports;
     std::vector<std::string> import_stems;

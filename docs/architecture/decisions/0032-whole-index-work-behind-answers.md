@@ -1,6 +1,7 @@
 # 0032 — Work on the whole index runs behind answers, never in front of one
 
-**Status:** Accepted
+**Status:** Accepted, amended by [0034](0034-a-change-starts-from-what-was-saved.md): going live no
+longer reads the whole index back
 **Date:** 2026-12-22
 
 ## Context

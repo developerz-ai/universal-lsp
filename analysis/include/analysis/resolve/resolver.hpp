@@ -12,6 +12,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "analysis/resolve/facts_source.hpp"
+#include "analysis/resolve/saved.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/core/error.hpp"
 
@@ -56,19 +57,16 @@ public:
     /// Only their surface is held; the full facts are read while the file resolves.
     FileId upsert(std::string_view path, std::shared_ptr<const FactsSource> facts);
 
-    /// Allocates the file table before restoring the known number of sources.
-    void reserve_for_restore(std::size_t files);
-
-    /// Warm start: installs a file with the resolution a cache persisted,
-    /// marking nothing dirty — the restored workspace answers exactly as the
-    /// one that was saved. Files are restored in FileId order (the ids
-    /// `resolution` names); a config restored with restore_config.
-    FileId restore(std::string_view path, std::shared_ptr<const FactsSource> facts,
-                   FileResolution resolution);
+    /// Warm start: has every file of `saved` under the id it has there, with nothing to
+    /// resolve: it answers as the workspace did that was saved. Before anything else but
+    /// restore_config(). A file is read when a change comes by it.
+    void attach(std::shared_ptr<const Saved> saved);
     /// set_config without re-resolving every file (warm start).
     core::Result<bool> restore_config(std::string_view path, std::string_view content);
-    /// What restore() takes back. Throws InvariantError for a dead file.
+    /// What a cache saves of the file. Throws InvariantError for a dead file.
     FileResolution resolution(FileId file) const;
+    /// resolution() is still what Saved::resolution has of `file`.
+    bool as_saved(FileId file) const;
     /// Throws InvariantError for a path never upserted.
     void remove(std::string_view path);
     /// What the readers stored names `file`'s definitions by row: gives them

@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -52,29 +53,45 @@ struct CandidateSets {
     void check_rows() const;
 };
 
-/// Collects a graph's sets as its nodes are walked, for a checkpoint.
+/// Collects a graph's sets for a checkpoint: those another one stored, and whatever the nodes
+/// that changed since are sources of.
 class CandidateSetWriter {
 public:
     /// `names`: what each node is called, by node. The candidates of one reference share
     /// it, and nothing else tells those of two references of one source apart.
-    explicit CandidateSetWriter(std::span<const std::uint32_t> names) : names_(names) {}
+    /// `stored`: whose sets go on, with every source that does not leave().
+    explicit CandidateSetWriter(std::span<const std::uint32_t> names, CandidateSets stored = {});
+
+    /// `source` was in the stored sets that `records`, its own, name. Before it is added again.
+    void leave(std::uint32_t source, const EdgeRecords& records);
 
     /// The candidate edges out of `source`, in the graph's order, as the sets it is a
     /// source of, ascending. One set has one name, kind, provenance and count.
     std::vector<QueryEdge> add(std::uint32_t source, std::vector<QueryEdge> candidates);
 
-    /// The sets each node is a target of, by node, then by set.
+    // ---- once every source that changed has left and was added
+
+    /// Gives the sets that have a source the numbers they are stored under, in the order add()
+    /// numbered them.
+    void number();
+
+    /// The number of a set of add()'s or of the stored ones; nullopt when it has no source.
+    std::optional<std::uint32_t> number_of(std::uint32_t set) const {
+        return numbers_[set] == no_number ? std::nullopt : std::optional(numbers_[set]);
+    }
+
     struct Membership {
         std::uint32_t node = 0;
-        std::uint32_t set = 0;
+        std::uint32_t set = 0; // as add() numbered it
 
         friend auto operator<=>(const Membership&, const Membership&) = default;
     };
 
+    /// The sets each node is a target of, but for the stored ones: by node, then by set.
     std::vector<Membership> memberships() const;
 
-    /// The edges in all sets: what a walk of the other direction has to come to.
-    std::uint64_t edges() const noexcept { return edges_; }
+    /// The edges in all sets: what a walk of the graph has to come to.
+    std::uint64_t edges() const;
 
     struct Packed {
         std::vector<CandidateSets::Row> rows;
@@ -84,6 +101,8 @@ public:
     Packed finish() const;
 
 private:
+    static constexpr std::uint32_t no_number = std::numeric_limits<std::uint32_t>::max();
+
     struct Hash {
         std::size_t operator()(const std::vector<QueryEdge>& targets) const noexcept;
     };
@@ -94,10 +113,22 @@ private:
         std::vector<std::uint32_t> sources;
     };
 
+    std::vector<QueryEdge> targets_of(std::uint32_t set) const;
+    std::vector<std::uint32_t> sources_of(std::uint32_t set) const;
+    std::size_t source_count(std::uint32_t set) const;
+    std::uint32_t set_of(std::vector<QueryEdge> targets);
+
     std::span<const std::uint32_t> names_;
+    CandidateSets stored_;
+    /// Of the stored sets, by set: the sources that left and those that came.
+    std::vector<std::uint32_t> left_;
+    std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> came_;
+    std::vector<bool> gone_; // by node: it left the sets it was in
+    /// The stored sets by what they hold, once one has to be looked for.
+    bool stored_known_ = false;
     std::unordered_map<std::vector<QueryEdge>, std::uint32_t, Hash> ids_;
-    std::vector<Set> sets_;
-    std::uint64_t edges_ = 0;
+    std::vector<Set> added_; // numbered after the stored ones
+    std::vector<std::uint32_t> numbers_;
 };
 
 } // namespace ulsp::indexer

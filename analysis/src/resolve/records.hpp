@@ -37,7 +37,17 @@ using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, std::uint32_t, bool, s
                          extract::Visibility, bool, std::uint64_t, bool, std::string_view,
                          std::uint32_t, std::uint64_t>;
 
-std::vector<Entry> entries(const FileRecord& r);
+/// The place in one of what says its file is a script.
+inline constexpr std::size_t kScript = 8;
+
+/// An entry, and the definition of the file it is of.
+struct PlacedEntry {
+    Entry entry;
+    std::uint32_t def = extract::kNone;
+};
+
+/// By entry.
+std::vector<PlacedEntry> entries(const FileRecord& r);
 
 /// Rust: an item of an `impl` or a trait. No bare name and no module path
 /// reaches it, only its type's (`Self::Error`, `Line::new`).

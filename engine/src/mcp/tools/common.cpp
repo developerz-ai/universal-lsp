@@ -132,11 +132,12 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
                         const render::Call& again, std::string_view argument) {
     render::Frame f;
     f.status = "not_found";
+    f.missing = true;
     f.summary = "no symbol matches \"" + std::string(spec) + "\"";
     const auto hits = indexer::search(snap, spec, 8);
     if (hits.empty()) {
         f.body = "Nothing similar is indexed either. The name may be outside the indexed "
-                 "languages, or new since the last settle.\n";
+                 "languages.\n";
         f.next.push_back({"settle", {}});
         f.next.push_back({"explore", {{"query", render::quote(spec)}}});
         return f;

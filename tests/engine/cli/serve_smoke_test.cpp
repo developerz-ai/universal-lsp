@@ -4,6 +4,7 @@
 // own binary and nothing else — no cmake, no shell — so it runs in the
 // toolchain-free sandbox (`bin/qa sandbox`).
 #include "../core/temp_dir.hpp"
+#include "../daemon/endpoint_dir.hpp"
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -260,16 +261,14 @@ TEST(ServeSmoke, ACacheThatCannotBeWrittenEndsServeAtOnceWithTheFix) {
         GTEST_SKIP() << "root writes everywhere";
     }
     const ulsp::test::TempDir dir;
+    const ulsp::test::EndpointDir run; // macOS names no socket under its long temporary directory
     const fs::path closed = dir.path() / "closed";
-    const fs::path run = dir.path() / "run";
     fs::create_directory(dir.path() / "repo");
     fs::create_directory(closed);
-    fs::create_directory(run);
-    fs::permissions(run, fs::perms::owner_all);
     fs::permissions(closed, fs::perms::owner_read | fs::perms::owner_exec);
     const Outcome r =
         spawn({ULSP_BINARY, "serve", "--mcp"}, dir.path() / "repo",
-              {"XDG_CACHE_HOME=" + closed.string(), "XDG_RUNTIME_DIR=" + run.string()}, "",
+              {"XDG_CACHE_HOME=" + closed.string(), "XDG_RUNTIME_DIR=" + run.path().string()}, "",
               std::chrono::seconds(30));
     fs::permissions(closed, fs::perms::owner_all);
     ASSERT_FALSE(r.timed_out) << r.err;

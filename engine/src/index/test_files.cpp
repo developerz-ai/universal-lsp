@@ -51,10 +51,11 @@ std::optional<bool> TestFiles::declared(std::uint32_t file) const {
         }
         rules = declared_.emplace(std::string(record.language()), std::move(compiled)).first;
     }
-    if (!rules->second) {
+    const auto& matching = rules->second;
+    if (!matching) {
         return std::nullopt;
     }
-    return !record.is_config() && rules->second->match(record.path, false).value_or(false);
+    return !record.is_config() && matching->match(record.path, false).value_or(false);
 }
 
 bool TestFiles::by_path(std::uint32_t file) const {

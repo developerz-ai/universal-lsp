@@ -103,8 +103,8 @@ TEST_F(StreamConnectionTest, AbortedItWaitsForNoReader) {
 /// A client that asks and does not read: the answers wait up to a limit, then its
 /// questions do. Once it reads, it gets every answer, in order.
 TEST_F(StreamConnectionTest, APeerThatDoesNotReadIsReadNoFurtherAndLosesNothing) {
-    constexpr int questions = 4000;
-    constexpr std::size_t answer = std::size_t{64} << 10; // 250 MB if all of them waited
+    constexpr int questions = 1300;
+    constexpr std::size_t answer = std::size_t{64} << 10; // 80 MB if all of them waited
     int asked = 0;
     start(
         [&](std::string_view body) {
@@ -116,7 +116,7 @@ TEST_F(StreamConnectionTest, APeerThatDoesNotReadIsReadNoFurtherAndLosesNothing)
     for (int i = 0; i < questions; ++i) {
         all += std::to_string(10'000 + i) + "\n";
     }
-    ASSERT_TRUE(daemon::write_all(client_.get(), all)); // fits the socket's own buffers
+    ASSERT_TRUE(daemon::write_all(client_.get(), all)); // fits a socket's buffer, 8 KB on macOS
     daemon::close_write(client_.get());
     while (io_.poll_one() != 0) { // until nothing can go on
     }

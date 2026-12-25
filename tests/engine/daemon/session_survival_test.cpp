@@ -47,6 +47,9 @@ public:
         EXPECT_TRUE(lock_) << "a daemon runs";
         listener_.start([this](transport::NativeStream client) {
             ++came_;
+#if !defined(_WIN32)
+            client.native_non_blocking(false); // from the listener's, on macOS
+#endif
             serve_(client.native_handle());
         });
         thread_ = std::jthread([this] { io_.run(); });

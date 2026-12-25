@@ -58,7 +58,8 @@ inline fs::path killed_by_1_2(const fs::path& file, const std::string& operation
     spit(dir / "destination", file.filename().string() + "\n" + operation);
     spit(dir / "expected.sha256", ulsp::update::sha256_hex(slurp(file)));
     fs::rename(file, dir / "previous");
-    return dir / "previous";
+    // As the config's own path is spelled: macOS reaches its temporary directory through a link.
+    return file.parent_path() / dir.filename() / "previous";
 }
 
 /// Each file derives its own suite and instantiates it there: `bin/dev test`

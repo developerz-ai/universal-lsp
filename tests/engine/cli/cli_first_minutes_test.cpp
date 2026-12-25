@@ -215,7 +215,8 @@ TEST_F(CliUnwritable, AReadOnlyCheckoutIsIndexedWithoutAMarker) {
     EXPECT_EQ(r.exit, Exit::ok) << r.err;
     EXPECT_TRUE(r.out.starts_with("indexed 10 files, ")) << r.out;
     EXPECT_TRUE(has(r.err, "note: no marker was written")) << r.err;
-    EXPECT_TRUE(has(r.err, "'" + repo().string() + "' cannot be written to")) << r.err;
+    EXPECT_TRUE(has(r.err, "'" + fs::canonical(repo()).string() + "' cannot be written to"))
+        << r.err;
     EXPECT_FALSE(has(r.err, "looks like a bug")) << r.err;
     EXPECT_FALSE(run({"init", "--json"}).json().root().require("data").require("marker").as_bool());
     EXPECT_EQ(run({"init", "--no-marker"}).err, "") << "asked for";

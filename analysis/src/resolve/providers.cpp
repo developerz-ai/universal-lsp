@@ -9,6 +9,7 @@
 #include "records.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <string>
 #include <string_view>
@@ -89,8 +90,8 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
             add(at_.member_of({at_.file_, p}, names[n], RefContext::call, 0));
         }
     }
-    auto files = shared_files();
-    files.insert(files.begin(), at_.file_);
+    std::vector<FileId> files{at_.file_}; // the nearest first
+    std::ranges::copy(shared_files(), std::back_inserter(files));
     for (const auto file : files) {
         if (!found.empty()) {
             break;

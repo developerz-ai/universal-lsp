@@ -89,7 +89,7 @@ TEST_F(EngineMcpUpdate, AHomeDirectoryIsLoadedForNoOlderIndex) {
     index(home());
     fs::remove(home() / "ulsp.toml");
     leave_to_an_older_version(home());
-    EXPECT_EQ(ulsp::cache::index_before_update(home(), cache_env()), std::nullopt);
+    EXPECT_EQ(ulsp::cache::index_before_update(fs::canonical(home()), cache_env()), std::nullopt);
     connect(home());
     EXPECT_TRUE(registry_->hosts().empty());
     harness_.send(R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search",)"

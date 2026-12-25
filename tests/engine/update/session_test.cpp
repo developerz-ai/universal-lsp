@@ -159,9 +159,12 @@ TEST_F(UpdatingSession, TheNextOneIsAnsweredByTheNewVersion) {
 // The shim is the old binary still. In its place is the new one: that is what it starts, and
 // what takes the session.
 TEST_F(UpdatingSession, AnOpenSessionGoesOnAtTheNewVersion) {
+    std::promise<void> answered; // or the daemon has made way before it is asked anything
+    github_.meanwhile = [first = answered.get_future().share()] { first.wait_for(60s); };
     github_.publish({version_string(), slurp(ULSP_BINARY)});
     const auto session = connect();
     const std::string before = session.client->tool("status");
+    answered.set_value();
     EXPECT_EQ(field(before, "version"), old_version_);
     ASSERT_TRUE(updated()) << state().last_result << "\n" << daemon_log();
     const auto old_daemon = static_cast<ProcessId>(std::stoll(field(before, "pid")));

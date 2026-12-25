@@ -78,10 +78,10 @@ answer to itself) and `notifications/initialized`, and sends again what was not 
   list of the version it began with, which a 1.x daemon answers ([stability.md](stability.md)). To
   start a daemon, the shim runs what is at its own path by now, the new binary. A daemon that would
   speak another MCP revision than the client was told of cannot go on with the session, and it ends.
-- **It has an end.** The shim looks for a daemon for 40 s, over the 30 s a service manager gives the
-  last one to stop. A look that fails (no process to be had, a disk that is full) is not the last one.
-  Then every open call is answered with the reason, and the shim exits 4. A call that five daemons in a
-  row did not live to take is answered with an error.
+- **It has an end.** The shim looks for a daemon for 40 s, over the 30 s the last one may take to
+  leave [a service manager's socket](#running-as-a-service); a look that fails (no process to be had, a
+  disk that is full) is not the last one. Then every open call is answered with the reason, and the
+  shim exits 4. A call that five daemons in a row did not live to take is answered with an error.
 - **`ulsp daemon stop` ends the sessions**, with exit code 0: somebody wanted the daemon gone. (Where a
   call takes longer than [the first wait](#how-it-stops), it is cut off, and that session goes on.)
 - **Version 1.2 and before** cannot do this, neither as a shim nor as a daemon. A session begun with
@@ -131,9 +131,10 @@ milliseconds.
 
 A drain waits twice, for at most 9 s each: for the answers in flight, then for the workspaces
 to checkpoint and give their cache's `writer.lock` back. Another SIGTERM or `stop` ends the wait
-it is in; a handoff has no first wait, its sessions stay as long as they like. When the first
-wait is over, the sessions that are left are closed without their answers. When the second one
-is, the process exits with whatever still runs in it, and still 0: it did stop.
+it is in; a handoff has no first wait, its sessions stay as long as they like (on a service
+manager's socket, [not for ever](#running-as-a-service)). When the first wait is over, the sessions
+that are left are closed without their answers. When the second one is, the process exits with
+whatever still runs in it, and still 0: it did stop.
 
 A thread in a disk that no longer answers (a dead NFS or FUSE mount) does not come back, and
 neither does a client that never reads what it is sent. Without an end to the waiting, one of them
@@ -414,12 +415,13 @@ reads any repository and writes only its cache and runtime directory —
 repository under `/tmp` must stay visible.
 
 **Upgrades under activation.** A client of a new version makes the old daemon hand off, but the
-manager starts the successor only once the old daemon exits, and kills one that takes 30 s
-(`TimeoutStopSec`). So there the old daemon does not serve its MCP sessions to their end: it answers
-what is in flight and leaves them [to the successor](#a-session-outlives-its-daemon), and the client
-waits for no more than that. An editor's session keeps the old daemon until it ends, or the 30 s
-are over. `systemctl --user restart ulsp.service` after installing a binary does the same without
-waiting for a client.
+manager starts the successor only once the old daemon exits. So there the old daemon does not serve
+its MCP sessions to their end: it answers what is in flight and leaves them
+[to the successor](#a-session-outlives-its-daemon), and the client waits for no more than that. An
+editor's session keeps the old daemon until it ends, or for 12 s. With [the two waits](#how-it-stops)
+after that, the old daemon is gone within 30 s under either manager: systemd would kill it then
+(`TimeoutStopSec`), launchd never would. `systemctl --user restart ulsp.service` after installing a
+binary does the same without waiting for a client.
 
 **No restart loop.** systemd gives a unit up that starts more than five times in ten seconds, and its
 socket with it (`service-start-limit-hit`): from then on every daemon is a plain one, without the

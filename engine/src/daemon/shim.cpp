@@ -28,8 +28,8 @@ constexpr auto spawn_wait = 10s;
 constexpr auto connect_retry = 10ms;
 constexpr auto longest_retry = 1s;
 constexpr int max_attempts = 5;
-/// For the next daemon. Over the 30 s a service manager gives the last one to stop
-/// (packaging/systemd/ulsp.service), with the start of the next.
+/// For the next daemon. Over the 30 s the last one takes at most to leave a service manager's
+/// socket (DaemonConfig::handoff_patience), with the start of the next.
 constexpr auto resume_patience = 40s;
 
 using Time = std::chrono::steady_clock::time_point;

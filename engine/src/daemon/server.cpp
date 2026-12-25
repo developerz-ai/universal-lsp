@@ -160,13 +160,16 @@ private:
         }
         if (other_version) {
             auto stream = std::move(pending->stream); // finish() only closes pending streams
+            const bool begins = !draining_;
             drain(Parting::stays); // withdraw and release first, so the client can spawn its own
             reply(stream, false);
             info("client of version " + hello.value().version + " connected: handed off");
             if (config_.inherited_socket) {
-                // The manager starts a successor when this process is gone, not beside it, and
-                // kills it when its sessions take too long to end.
+                // The manager starts a successor when this process is gone, not beside it.
                 sessions_.leave_mcp_to_the_next();
+                if (begins && !leaving_) {
+                    await_handoff();
+                }
             }
             return;
         }
@@ -257,6 +260,19 @@ private:
         drain_deadline_.async_wait([this](const std::error_code& error) {
             if (!error) {
                 hurry("waited " + std::to_string(config_.drain_patience.count()) + " ms");
+            }
+        });
+    }
+
+    /// Bounds how long the sessions that stay keep the successor of a service manager waiting:
+    /// systemd would kill this process some time, launchd never does.
+    void await_handoff() {
+        drain_deadline_.expires_after(config_.handoff_patience);
+        drain_deadline_.async_wait([this](const std::error_code& error) {
+            if (!error && !closing_ && !leaving_) {
+                info("handoff: waited " + std::to_string(config_.handoff_patience.count()) +
+                     " ms, ending " + std::to_string(sessions_.count()) + " session(s)");
+                drain(Parting::goes_on);
             }
         });
     }

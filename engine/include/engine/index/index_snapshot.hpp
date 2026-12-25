@@ -59,13 +59,13 @@ struct IndexStatus {
     /// was walked, and while more files are pending than WorkspaceIndex::bulk_batch: a cold index
     /// publishes at every chunk, and would go through all of its files each time.
     std::shared_ptr<const std::vector<std::uint64_t>> signatures = nullptr;
+    /// The settings it was published under: which files rank below the rest. No row holds that,
+    /// so an edited `ulsp.toml` needs no parse. Null before the disk was walked.
+    std::shared_ptr<const workspace::Config> config = nullptr;
 
     /// It has every file as it is on disk. Only then may an answer say that something is not
     /// there, or that a list has everything (render::qualify; the LSP's lsp/method_reads.hpp).
     bool whole() const noexcept { return reconciled && pending == 0; }
-    /// The settings it was published under: which files rank below the rest. No row holds that,
-    /// so an edited `ulsp.toml` needs no parse. Null before the disk was walked.
-    std::shared_ptr<const workspace::Config> config = nullptr;
 };
 
 class IndexSnapshot {

@@ -5,6 +5,7 @@
 #include "analysis/search/query_parse.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ulsp::analysis::search {
 namespace {
@@ -32,6 +33,15 @@ float best_match(std::string_view asked, const std::vector<std::string>& in) {
         best = std::max(best, same_word(asked, w));
     }
     return best;
+}
+
+/// Words that say how much, stemmed. Few definitions have one in their name, so rarity takes it
+/// for the point of the question: `too many files` is about files, and yet it may be
+/// `TooManyFiles` that is meant.
+bool of_degree(std::string_view term) {
+    constexpr std::array<std::string_view, 12> degree{
+        "too", "mani", "much", "veri", "few", "more", "most", "all", "ani", "each", "not", "onli"};
+    return std::ranges::find(degree, term) != degree.end();
 }
 
 std::string_view without_extension(std::string_view path) {
@@ -72,7 +82,8 @@ Question::Question(const std::vector<std::string>& terms, std::span<const Bm25In
         std::string r = root(term);
         if (std::ranges::find(roots_, r) == roots_.end()) {
             roots_.push_back(std::move(r));
-            weights_.push_back(Bm25Index::rarity(index, term));
+            constexpr float little = 0.25F;
+            weights_.push_back(Bm25Index::rarity(index, term) * (of_degree(term) ? little : 1.0F));
             total += weights_.back();
         }
     }

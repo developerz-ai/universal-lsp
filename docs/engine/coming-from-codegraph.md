@@ -111,7 +111,7 @@ and mean something else.**
 | `"exclude": ["static/"]`           | `[index]` `exclude = ["static/"]`                                                                  |
 | `"include": ["Tools/"]` (force in) | `[index]` `exclude = ["!Tools/"]`. **Not** `index.include`: that indexes nothing but what it lists |
 | `"extensions": {".tpl": "php"}`    | `[languages]` `"*.tpl" = "php"`. **Not** `index.extensions`: that is an allow-list of suffixes     |
-| `"deprioritize"` (ranks lower)     | none                                                                                               |
+| `"deprioritize": ["legacy/"]`      | `[index]` `rank_lower = ["legacy/"]`                                                               |
 | `"webRoot"`                        | none                                                                                               |
 
 | CodeGraph environment         | ulsp                                         |

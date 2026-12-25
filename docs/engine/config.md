@@ -57,6 +57,9 @@ include = ["src/", "tools/*.py"]
 # When set, only files with one of these suffixes are indexed. Include the dot.
 extensions = [".c", ".h", ".py"]
 
+# Indexed like the rest, and after it in what `search` and `explore` find.
+rank_lower = ["legacy/", "*_client.ts"]
+
 [languages]
 # Pattern = plugin id. Overrides detection by name and content; last match wins.
 "*.h" = "cpp"
@@ -74,6 +77,7 @@ max_wait = "10s"     # never wait longer than this from a batch's first event
 | `index.exclude`         | array of strings | `[]`     | `!` allowed; empty strings and comments are not            |
 | `index.include`         | array of strings | `[]`     | positive patterns only                                     |
 | `index.extensions`      | array of strings | `[]`     | each starts with `.`, no `/`                               |
+| `index.rank_lower`      | array of strings | `[]`     | positive patterns only ([Ranked lower](#ranked-lower))     |
 | `languages.<glob>`      | string           | none     | lowercase id: `[a-z0-9_+-]+`                               |
 | `watch.quiet`           | duration         | `2500ms` | `1ms` to `1m`; at most `max_wait` when only that is set    |
 | `watch.max_wait`        | duration         | `10s`    | `1ms` to `1m`, no less than `quiet`                        |
@@ -84,6 +88,22 @@ The debounce defaults follow [filesystem-changes.md](filesystem-changes.md):
 they decide when a change nobody asked about is indexed in the background. A request
 does not wait for them: it takes in every change made before it
 ([below the debounce](filesystem-changes.md#a-request-does-not-wait-for-the-debounce)).
+
+### Ranked lower
+
+`index.rank_lower` is for code that is yours and rarely what a search is after: a generated client
+that is checked in, a tree kept for one customer, examples. Its files keep everything
+`index.exclude` would take from them: their definitions, their callers, their part in `impact`,
+`relations`, `map` and the graph. What changes is the order in `search`, `explore` and the LSP's
+`workspace/symbol`:
+
+- Of definitions a name fits equally well, those in such a file come last.
+- **An exact name still finds them**, before anything that is only like it. So does their path
+  (`legacy/pricing.py quote_price`).
+- In answer to a question they come after the rest, as vendored code does.
+
+Patterns are gitignore syntax, relative to the workspace; `!` is refused. An edit is in the next
+answer and parses nothing: no row of the index holds it.
 
 ### Layers
 

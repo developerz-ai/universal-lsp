@@ -58,6 +58,14 @@ TEST(EngineMcpBudget, GreedyFillPrefersDensityAndNeverOverfills) {
     }
 }
 
+TEST(EngineMcpBudget, BestFillTakesTheBestWhateverItIsAndThenWhatFits) {
+    const std::vector<Candidate> items{{1, 50}, {9, 400}, {10, 1000}, {8, 200}};
+    EXPECT_EQ(best_fill(items, 1250), (std::vector<std::size_t>{0, 2, 3}));
+    EXPECT_EQ(best_fill(items, 100), std::vector<std::size_t>{2});
+    EXPECT_EQ(best_fill(items, 0), std::vector<std::size_t>{2});
+    EXPECT_TRUE(best_fill({}, 100).empty());
+}
+
 TEST(EngineMcpBudget, EnforceCapNeverExceedsAndMarksTheCut) {
     std::string text;
     for (int i = 0; i < 400; ++i) {

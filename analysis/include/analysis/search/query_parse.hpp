@@ -22,6 +22,8 @@ struct ParsedQuery {
     std::vector<std::string> qualified;
     /// A path or file name: `src/app.ts`, `app.ts`.
     std::string path;
+    /// `POST` of `POST /queues/:name`: `path` is a route's, and this its method.
+    std::string method;
     /// Lowercased, stemmed subwords of everything that is not a stopword:
     /// the BM25 terms.
     std::vector<std::string> terms;
@@ -39,6 +41,8 @@ struct ParsedQuery {
     bool question = false;
     /// It is a question for being two plain words that name no code (SymbolSearch::read).
     bool topic = false;
+    /// It asks about tests: they are no less of an answer than the code.
+    bool tests = false;
 };
 
 ParsedQuery parse_query(std::string_view query);

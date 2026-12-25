@@ -105,6 +105,12 @@ public:
     /// `[index] extensions` (when set).
     bool wants_file(std::string_view path) const;
 
+    /// `[index] rank_lower` covers it: indexed like the rest, and after it in what a search
+    /// finds. `path` is WORKSPACE-relative, as layer_of's.
+    bool ranks_lower(std::string_view path) const;
+
+    bool ranks_any_lower() const noexcept { return !rank_lower_.empty(); }
+
     /// The `[languages]` override for `path`, or "" (the plugin registry decides).
     std::string_view language(std::string_view path) const;
 
@@ -138,6 +144,7 @@ private:
     std::vector<Declared> declared_;
     std::vector<PathPattern> include_;
     std::vector<std::string> extensions_;
+    std::vector<PathPattern> rank_lower_;
     std::vector<std::pair<PathPattern, std::string>> languages_;
     DebounceConfig debounce_;
     std::vector<Layer> layers_;

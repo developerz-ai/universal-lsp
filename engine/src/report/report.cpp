@@ -289,9 +289,9 @@ std::string settings_section(const fs::path& root) {
             }
             for (const auto& [table, content] : workspace::toml::parse(*text, "ulsp.toml")) {
                 for (const auto& [key, entry] : content.entries) {
-                    constexpr std::array<std::string_view, 5> known{
-                        "index.include", "index.exclude", "index.extensions", "watch.quiet",
-                        "watch.max_wait"};
+                    constexpr std::array<std::string_view, 6> known{
+                        "index.include",    "index.exclude", "index.extensions",
+                        "index.rank_lower", "watch.quiet",   "watch.max_wait"};
                     std::string name = table;
                     name.append(".").append(key);
                     const auto it = std::ranges::find(known, name);

@@ -31,6 +31,10 @@
 #include <string_view>
 #include <vector>
 
+namespace ulsp::workspace {
+class Config;
+}
+
 namespace ulsp::indexer {
 
 class ReadPlaces;
@@ -54,6 +58,9 @@ struct IndexStatus {
     /// where no stat can show that it still has them. Null while files are pending, or before
     /// the disk was walked.
     std::shared_ptr<const std::vector<std::uint64_t>> signatures = nullptr;
+    /// The settings it was published under: which files rank below the rest. No row holds that,
+    /// so an edited `ulsp.toml` needs no parse. Null before the disk was walked.
+    std::shared_ptr<const workspace::Config> config = nullptr;
 };
 
 class IndexSnapshot {

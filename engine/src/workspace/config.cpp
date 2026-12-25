@@ -27,7 +27,7 @@ struct Known {
 const std::vector<Known>& schema() {
     static const std::vector<Known> known = {
         {"", {}},
-        {"index", {"include", "exclude", "extensions"}},
+        {"index", {"include", "exclude", "extensions", "rank_lower"}},
         {"languages", {}},
         {"watch", {"quiet", "max_wait"}},
     };
@@ -98,7 +98,8 @@ public:
                              const toml::Entry& entry) const {
         if (table == "index" && key == "deprioritize") {
             error(entry.line, "key 'index.deprioritize' is not read any more",
-                  "it had no effect: delete the line");
+                  "it had no effect: delete the line. To have files rank below the rest in "
+                  "`search` and `explore`, name them in index.rank_lower");
         }
     }
 
@@ -154,19 +155,22 @@ private:
     std::string_view source_;
 };
 
-std::vector<PathPattern> included(const Reader& reader, const std::string& prefix) {
+/// The patterns of `[index] key`, each of which has to say what it covers and not what it does
+/// not: `instead` is where that belongs.
+std::vector<PathPattern> positive(const Reader& reader, std::string_view key,
+                                  const std::string& prefix, const std::string& instead) {
     std::vector<PathPattern> out;
-    const auto* list = reader.get<std::vector<std::string>>("index", "include");
+    const auto* list = reader.get<std::vector<std::string>>("index", key);
     if (list == nullptr) {
         return out;
     }
     for (const std::string& text : *list) {
         auto pattern = PathPattern::parse(text, prefix);
         if (!pattern || pattern->negated()) {
-            reader.error(reader.line("index", "include"),
-                         "index.include entry '" + text + "' is not a positive pattern",
-                         "use gitignore syntax without '!' or '#'; negation belongs in "
-                         "index.exclude");
+            reader.error(reader.line("index", key),
+                         "index." + std::string(key) + " entry '" + text +
+                             "' is not a positive pattern",
+                         "use gitignore syntax without '!' or '#'" + instead);
         }
         out.push_back(std::move(*pattern));
     }
@@ -290,7 +294,8 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
             config.exclude_.add(std::move(*pattern));
         }
     }
-    config.include_ = included(reader, prefix);
+    config.include_ = positive(reader, "include", prefix, "; negation belongs in index.exclude");
+    config.rank_lower_ = positive(reader, "rank_lower", "", "");
     if (const auto* extensions = reader.get<std::vector<std::string>>("index", "extensions")) {
         for (const std::string& ext : *extensions) {
             if (ext.size() < 2 || ext.front() != '.' || ext.find('/') != std::string::npos) {
@@ -385,6 +390,10 @@ const Layer* Config::layer_of(std::string_view path) const {
         }
     }
     return nullptr;
+}
+
+bool Config::ranks_lower(std::string_view path) const {
+    return std::ranges::any_of(rank_lower_, [&](const PathPattern& p) { return p.covers(path); });
 }
 
 std::string_view Config::language(std::string_view path) const {

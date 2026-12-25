@@ -187,7 +187,7 @@ add_library(ulsp_analysis
     src/search/bm25.cpp
     src/search/fuzzy.cpp
     src/search/prefix.cpp
-    src/search/hit_lists.cpp src/search/query_meaning.cpp
+    src/search/hit_lists.cpp src/search/query_meaning.cpp src/search/routes.cpp
     src/search/query_parse.cpp
     src/search/question.cpp
     src/search/symbol_search.cpp

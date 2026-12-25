@@ -48,6 +48,10 @@ inline constexpr float kTestAnswer = 0.3F;
 /// Vendored code and data files, for a question.
 inline constexpr float kBelow = 0.15F;
 
+/// Files their owner ranks lower (`index.rank_lower`), for a name typed and for a question.
+inline constexpr float kLowered = 0.6F;
+inline constexpr float kLoweredAnswer = 0.15F;
+
 float kind_prior(graph::NodeKind kind) noexcept;
 float proximity(std::string_view focus, std::string_view path) noexcept;
 float score(const Features& f) noexcept;

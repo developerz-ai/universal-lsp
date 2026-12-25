@@ -62,6 +62,24 @@ TEST(QueryParse, SeparatesPathQualifiedNamesAndQuestionWords) {
     EXPECT_EQ(nl.terms, (std::vector<std::string>{"config", "load"}));
 }
 
+TEST(QueryParse, AMethodBeforeAPathIsTheRoutes) {
+    const auto route = search::parse_query("what handles POST /queues/:name/pause");
+    EXPECT_EQ(route.path, "/queues/:name/pause");
+    EXPECT_EQ(route.method, "POST");
+    EXPECT_EQ(route.names, std::vector<std::string>{"handles"});
+    const auto name = search::parse_query("POST queue");
+    EXPECT_EQ(name.method, "");
+    EXPECT_EQ(name.names, (std::vector<std::string>{"POST", "queue"}));
+}
+
+// `which function opens it`: a function is looked for, not something about functions.
+TEST(QueryParse, TheKindAskedForIsNoWordToFind) {
+    using Terms = std::vector<std::string>;
+    EXPECT_EQ(search::parse_query("which function opens the door").terms, (Terms{"open", "door"}));
+    EXPECT_EQ(search::parse_query("how is a function opened").terms, (Terms{"function", "open"}));
+    EXPECT_EQ(search::parse_query("which function").terms, (Terms{"function"}));
+}
+
 TEST(QueryParse, StemmingMeetsInOneForm) {
     EXPECT_EQ(search::stem("handled"), search::stem("handle"));
     EXPECT_EQ(search::stem("parses"), search::stem("parse"));

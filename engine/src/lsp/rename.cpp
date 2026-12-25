@@ -242,9 +242,9 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
                "rename from the definition itself");
     }
     if (first.snap && first.row != kNoRow) {
-        const auto& defs =
-            first.snap->files()[first.snap->row_file(first.row)]->extracted->surface().defs;
-        if (analysis::extract::titled(defs, first.snap->row_def(first.row))) {
+        const auto& file = *first.snap->files()[first.snap->row_file(first.row)];
+        if (std::ranges::binary_search(analysis::extract::titled_tests(file.extracted->surface()),
+                                       first.snap->row_def(first.row))) {
             refuse("`" + first.name +
                        "` is a test, and its name the title it is written with, "
                        "which no code uses",

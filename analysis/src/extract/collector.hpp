@@ -242,7 +242,7 @@ private:
         bool until = false;              // @definition.<kind>.until: none after `until_`
         std::uint32_t qualifier_end = 0; // past its node: `a::B` of `int a::B::run() {}`
         bool assigned = false;           // keep_attributes(): its name is a write of it too
-        bool titled = false;             // title_tests(): modifier::titled
+        bool titled = false;             // title_tests(): TestKind::titled
         TSNode title{};                  // the first of its titles, `name` the last; may be null
     };
 

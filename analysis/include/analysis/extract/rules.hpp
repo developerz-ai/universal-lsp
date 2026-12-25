@@ -136,7 +136,7 @@
 //                                         at its node (gtest's `TEST(Till, Opens)` is
 //                                         `Till.Opens`). A @test at no definition, whose
 //                                         @name is its title, is one by itself
-//                                         (`it("opens", ...)`). modifier::titled
+//                                         (`it("opens", ...)`). TestKind::titled
 //   @test + @test.fixture                 the type whose members the body of the test has
 //                                         as its own: it is a member function of a class
 //                                         derived from it (gtest's `TEST_F(Till, Opens)`).
@@ -238,9 +238,6 @@ inline constexpr std::uint16_t handed = 1U << (count + 4U);
 /// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
 inline constexpr std::uint16_t typedef_ = 1U << (count + 5U);
-/// A test named by its title (@test.title): text for whoever reads it, and nothing code
-/// can name, so no reference ever means it.
-inline constexpr std::uint16_t titled = 1U << (count + 6U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.

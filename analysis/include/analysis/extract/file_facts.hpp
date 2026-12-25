@@ -79,11 +79,6 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
            (parent == kNone || defs.kind[parent] == DefKind::module);
 }
 
-/// A test by its title, which is a name to nobody: no reference ever means it.
-inline bool titled(const Defs& defs, std::uint32_t def) {
-    return (defs.modifiers[def] & modifier::titled) != 0;
-}
-
 /// How a Ruby class has a base: as its superclass (and any other language's base), or a
 /// module by one of the calls that add one. The last two are its singleton class's: `extend
 /// M`, and `prepend M` in `class << self`, which is asked before the class's own methods.
@@ -362,6 +357,8 @@ std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at);
 
 /// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
 bool in_class(const FileFacts& facts, std::uint32_t def);
+/// The definitions that are tests by their titles (TestKind::titled), sorted.
+std::vector<std::uint32_t> titled_tests(const FileFacts& facts);
 
 /// A method, a field or a type's constant: reached through a receiver or an
 /// implicit one. No Ruby constant, which every scope around it shows, and no

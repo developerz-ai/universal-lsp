@@ -235,8 +235,9 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     };
     const auto& defs = record.surface().defs;
     ExtensionReceivers receivers(record.surface());
+    const auto titles = extract::titled_tests(record.surface());
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
-        if (extract::titled(defs, d)) {
+        if (std::ranges::binary_search(titles, d)) {
             continue; // nobody can name it
         }
         add_entry(names_, record.def_name[d], entry(d));

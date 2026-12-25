@@ -44,6 +44,9 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
     } else {
         extract();
     }
+    if (facts_) { // else the time was up
+        titles_ = analysis::extract::titled_tests(*facts_);
+    }
 }
 
 NameSyntax& FileNames::syntax() {
@@ -195,7 +198,8 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         const auto& defs = facts_->defs;
         names_.emplace(defs.size(), [&](std::uint32_t d) {
             const auto name = defs.name_range[d].bytes;
-            const bool text = analysis::extract::titled(defs, d) && !name_byte(text_[name.begin]);
+            const bool text =
+                std::ranges::binary_search(titles_, d) && !name_byte(text_[name.begin]);
             return text ? analysis::extract::Span{} : name; // `it("shuts", ...)` spells it
         });
     }

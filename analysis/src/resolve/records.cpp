@@ -112,8 +112,9 @@ std::vector<Entry> entries(const FileRecord& r) {
                          (defs.modifiers[d] & extract::modifier::receiver) != 0,
                          r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d));
     };
+    const auto titles = extract::titled_tests(r.surface()); // names to nobody
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        if (!extract::titled(defs, d)) {
+        if (!std::ranges::binary_search(titles, d)) {
             entry(d, r.def_name[d], r.def_qname[d]);
         }
     }
@@ -200,12 +201,13 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.def_qname.reserve(defs.size());
     r.def_type.reserve(defs.size());
     by_name.reserve(defs.size());
+    const auto titles = extract::titled_tests(r.surface()); // names to nobody
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         const auto name = ws.strings.intern(r.surface().str(defs.name[d]));
         r.def_name.push_back(name);
         r.def_qname.push_back(ws.strings.intern(r.surface().str(defs.qualified_name[d])));
         r.def_type.push_back(ws.strings.intern(r.surface().str(defs.type[d])));
-        if (extract::titled(defs, d)) {
+        if (std::ranges::binary_search(titles, d)) {
             continue;
         }
         by_name.emplace_back(name, d);

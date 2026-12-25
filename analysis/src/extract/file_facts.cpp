@@ -295,6 +295,17 @@ bool in_class(const FileFacts& facts, std::uint32_t def) {
     return parent != kNone && names_type(facts.defs.kind[parent]);
 }
 
+std::vector<std::uint32_t> titled_tests(const FileFacts& facts) {
+    std::vector<std::uint32_t> out;
+    for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
+        if (facts.tests.kind[t] == TestKind::titled) {
+            out.push_back(facts.tests.def[t]);
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
 bool is_member(const FileFacts& facts, std::uint32_t def) {
     const auto kind = facts.defs.kind[def];
     if (kind == DefKind::method || kind == DefKind::field) {

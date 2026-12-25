@@ -13,9 +13,12 @@ FactsSummary summarize(const analysis::extract::FileFacts& facts) {
     using analysis::extract::TestKind;
     const auto& kinds = facts.tests.kind;
     const auto has = [&](TestKind kind) { return std::ranges::find(kinds, kind) != kinds.end(); };
-    return {
-        facts.language,      static_cast<std::uint32_t>(facts.defs.size()), facts.unparsed,
-        facts.syntax_errors, has(TestKind::test) || has(TestKind::suite),   has(TestKind::named)};
+    return {facts.language,
+            static_cast<std::uint32_t>(facts.defs.size()),
+            facts.unparsed,
+            facts.syntax_errors,
+            has(TestKind::test) || has(TestKind::suite) || has(TestKind::titled),
+            has(TestKind::named)};
 }
 
 Extracted::Extracted(analysis::extract::FactsKey key_, analysis::extract::FileFacts facts,

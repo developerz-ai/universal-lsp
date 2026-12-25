@@ -97,8 +97,7 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
     const auto& shared = rules_of(at_.ws_, at_.self_.language).provider_files;
     for (const auto p : all) {
         const auto& tests = at_.rec(p.file).surface().tests.kind;
-        if (p.file != at_.file_ &&
-            std::ranges::find(tests, extract::TestKind::test) == tests.end() &&
+        if (p.file != at_.file_ && std::ranges::none_of(tests, extract::runs) &&
             std::ranges::find(shared, paths::basename(at_.ws_.files.path(p.file))) ==
                 shared.end()) {
             maybe.push_back(p);
@@ -135,7 +134,7 @@ std::vector<std::pair<std::uint32_t, SymRef>> Providers::to_all() {
 
 void synthesize_provided(const extract::FileFacts& facts, Lookup& lookup,
                          std::vector<ResolvedEdge>& out) {
-    if (std::ranges::find(facts.tests.kind, extract::TestKind::test) == facts.tests.kind.end()) {
+    if (std::ranges::none_of(facts.tests.kind, extract::runs)) {
         return;
     }
     for (const auto& [from, to] : Providers(lookup).to_all()) {

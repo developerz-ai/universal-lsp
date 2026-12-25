@@ -4,6 +4,8 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "index/name_verdict.hpp"
 
+#include <algorithm>
+
 namespace ulsp::indexer {
 
 using analysis::extract::DefKind;
@@ -32,7 +34,7 @@ bool FileNames::in_a_macros_body(std::uint32_t offset, bool told) const {
     const auto& defs = facts_->defs;
     for (auto d = enclosing(offset); d != kNone; d = defs.parent[d]) {
         const auto name = defs.name_range[d].bytes;
-        const bool test = analysis::extract::titled(defs, d);
+        const bool test = std::ranges::binary_search(titles_, d);
         if (defs.kind[d] == DefKind::function && offset >= name.end &&
             (test ? told : defs.range[d].bytes.begin == name.begin)) {
             return true;

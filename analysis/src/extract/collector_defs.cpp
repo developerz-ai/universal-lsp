@@ -436,9 +436,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::inert);
             }
-            if (d.handed || d.titled) {
-                defs.modifiers.back() = static_cast<std::uint16_t>(
-                    defs.modifiers.back() | (d.handed ? modifier::handed : modifier::titled));
+            if (d.handed) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::handed);
             }
             if (f.language == "c" && names_type(kind) && kind != DefKind::type &&
                 c_typedef_name(d.node, name_text, source_)) {

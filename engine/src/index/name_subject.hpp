@@ -148,7 +148,7 @@ struct NameSubject {
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
     bool provider = false;  // a framework hands its result to who takes its name (pytest)
-    bool titled = false;    // a test by its title (modifier::titled), which no code names
+    bool titled = false;    // a test by its title (TestKind::titled), which no code names
     PageName page_name = PageName::none;
     /// Lua's `local run`: a name in scope, and the member of nothing.
     bool lexical = false;

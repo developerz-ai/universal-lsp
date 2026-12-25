@@ -257,6 +257,7 @@ private:
     std::unique_ptr<NameSyntax> syntax_;
     std::map<std::string, Spelled> references_;
     std::optional<SpansAt> names_;      // of the definitions
+    std::vector<std::uint32_t> titles_; // of those, the tests by their titles
     std::optional<SpansAt> heads_;      // of the callable ones, to the end of the name
     std::optional<SpansAt> parameters_; // of FileFacts::params
 

@@ -37,7 +37,6 @@ constexpr std::array kModifiers{
     std::pair{modifier::inert, std::string_view{"inert"}},
     std::pair{modifier::handed, std::string_view{"handed"}},
     std::pair{modifier::typedef_, std::string_view{"typedef"}},
-    std::pair{modifier::titled, std::string_view{"titled"}},
 };
 
 } // namespace
@@ -113,6 +112,8 @@ std::string_view to_string(TestKind kind) noexcept {
         return "provider";
     case TestKind::everywhere:
         return "everywhere";
+    case TestKind::titled:
+        return "titled";
     }
     return "";
 }

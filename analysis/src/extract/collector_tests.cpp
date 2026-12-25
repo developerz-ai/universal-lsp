@@ -137,16 +137,18 @@ void Collector::add_tests(FileFacts& f, Interner& intern, const Rows& rows) {
     });
     for (const auto& t : tests_) {
         auto def = kNone;
+        auto kind = t.kind;
         if (const auto it = rows.by_node_span.find(span_key(t.node));
             it != rows.by_node_span.end()) {
             def = rows.emitted[it->second];
+            kind = def != kNone && rows.kept[it->second]->titled ? TestKind::titled : kind;
         } else if (!ts_node_is_null(t.name)) {
             if (const auto n = rows.by_name_span.find(span_key(t.name));
                 n != rows.by_name_span.end()) {
                 def = rows.emitted[n->second];
             }
         }
-        f.tests.kind.push_back(t.kind);
+        f.tests.kind.push_back(kind);
         f.tests.name.push_back(ts_node_is_null(t.name) ? StrRef{}
                                                        : intern(title(t.title, t.name, source_)));
         f.tests.range.push_back(range_of(t.node));

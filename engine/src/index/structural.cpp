@@ -64,24 +64,24 @@ struct Form {
 
 /// Where a statement, an expression and a member of a class may stand. The first that makes a
 /// program of the pattern says what it is. A call without its `;` is no statement in C, C++,
-/// Java and C#, and an expression after `return`.
+/// Java and C#, and an expression after `return`. (`_` is no name in Java.)
 constexpr std::array forms{
     Form{"", ""},
-    Form{"package p\nfunc _() {\n", "\n}\n"},
-    Form{"void _() {\n", "\n}\n"},
-    Form{"class _ { void _() {\n", "\n} }\n"},
-    Form{"fn _() {\n", "\n}\n"},
-    Form{"function _() {\n", "\n}\n"},
-    Form{"void _() { return\n", "\n; }\n"},
-    Form{"class _ { void _() { return\n", "\n; } }\n"},
-    Form{"class _ {\n", "\n}\n"},
+    Form{"package p\nfunc f() {\n", "\n}\n"},
+    Form{"void f() {\n", "\n}\n"},
+    Form{"class C { void f() {\n", "\n} }\n"},
+    Form{"fn f() {\n", "\n}\n"},
+    Form{"function f() {\n", "\n}\n"},
+    Form{"void f() { return\n", "\n; }\n"},
+    Form{"class C { void f() { return\n", "\n; } }\n"},
+    Form{"class C {\n", "\n}\n"},
 };
 /// Without its tag PHP is a text to print, whatever it says.
 constexpr std::array php_forms{
     Form{"<?php\n", ""},
-    Form{"<?php\nfunction _() {\n", "\n}\n"},
-    Form{"<?php\nfunction _() { return\n", "\n; }\n"},
-    Form{"<?php\nclass _ {\n", "\n}\n"},
+    Form{"<?php\nfunction f() {\n", "\n}\n"},
+    Form{"<?php\nfunction f() { return\n", "\n; }\n"},
+    Form{"<?php\nclass C {\n", "\n}\n"},
 };
 
 std::span<const Form> forms_of(std::string_view language, std::string_view pattern) {

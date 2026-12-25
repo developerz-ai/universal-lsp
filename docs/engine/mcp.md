@@ -443,10 +443,12 @@ doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@
 
 - `delete` takes all of that. On a line it shares, only its own part goes, with one separator:
   `const a = 1, b = 2;` becomes `const b = 2;`, an enum loses one member. Where the rest would
-  mean something else it is refused, with the cause and the others named: `low, high = pair()`,
-  an element that goes by its position, a Go `const` the next one takes its value from.
+  mean something else it is refused, with the cause and the others named: a name beside `...rest`
+  in one pattern, an argument, a Go `const` the next one takes its value from, the only method of
+  a Python class. A route goes with the call that names it. A constructor's parameter that is a
+  field too (`class Line(val sku: String)`) goes, and the calls that pass it are not listed.
 - `insert_before` stands above the attributes and the doc, `insert_after` below the whole
-  statement. On a line with something else on it, they split the line.
+  statement. Between two statements or elements of one line they split it, never one statement.
 - `replace_body` keeps what stands before the definition unless `text` brings the same: a text
   with a decorator replaces the decorators there, one with a doc comment the doc and all after it.
   An attribute that goes for that, and is not in `text`, is named under the diff.
@@ -454,6 +456,8 @@ doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@
 A file with CRLF line ends gets CRLF from every edit. The new file is on the disk before it takes
 the old one's name (fsync, then the swap, then the directory): a machine that stops has one or the
 other, never an empty one.
+
+New parse errors are counted in the scripts and styles inside a Vue, Svelte or HTML file too.
 
 `ulsp sg --rewrite` is not checked so: its pattern may well be meant to change many definitions.
 

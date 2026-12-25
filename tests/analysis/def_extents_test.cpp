@@ -218,6 +218,9 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"ruby", "module A\n  «class B\n    x\n  end»\nend\n", "B", "module A\nend\n"},
         Case{"dockerfile", "FROM a\n«ENV A=1»\nARG B=2\n", "A", "FROM a\nARG B=2\n"},
         Case{"dockerfile", "FROM a\nENV A=1\n«ARG B=2»\nRUN c\n", "B", "FROM a\nENV A=1\nRUN c\n"},
+        Case{"html", "<div>\n  «<p id=\"a\">»b</p>\n</div>\n", "a", "?"},
+        Case{"css", "#«a» { color: red; }\n", "a", "?"},
+        Case{"yaml", "steps:\n  - «uses: a»\n  - uses: b\n", "uses", "?"},
         Case{"toml", "[tool]\n«a = 1»\nb = 2\n", "a", "[tool]\nb = 2\n"},
         Case{"ruby", "class A\n  «# Doc.\n  def a\n    1\n  end»\n\n  def b; end\nend\n", "a",
              "class A\n\n  def b; end\nend\n"}));

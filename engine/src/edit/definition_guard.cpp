@@ -245,6 +245,7 @@ Definitions read_definitions(const analysis::parse::LanguageRegistry& languages,
             {.registry = &languages, .stop = stop, .skip = {}, .extents = &out.extents});
         if (facts) {
             out.facts = std::move(facts).value();
+            out.syntax_errors += out.extents.broken_guests;
             return out;
         }
     }

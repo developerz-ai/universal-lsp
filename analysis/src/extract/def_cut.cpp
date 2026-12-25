@@ -82,6 +82,10 @@ bool is_element(const Neighbours& at) {
     if (is_token(at.after.node, ",")) {
         return true;
     }
+    if (!ts_node_is_null(at.self.node) &&
+        std::string_view(ts_node_type(at.self.node)).ends_with("start_tag")) {
+        return false; // `<p id="total">`, without its `</p>`
+    }
     const auto other_part = [&](const Child& beside) {
         return !ts_node_is_null(beside.node) && ts_node_is_named(beside.node) &&
                !at.self.field.empty() && !beside.field.empty() && beside.field != at.self.field;
@@ -97,7 +101,8 @@ bool is_element(const Neighbours& at) {
         "{", "(", "[", "do", "begin", "then", "is", "where", "of", "struct", "sig"};
     constexpr std::array<std::string_view, 3> ends{")", "]", ":"}; // `[table]`, `public:`
     const std::string_view type = ts_node_type(at.before.node);
-    return std::ranges::find(openers, type) != openers.end() || type.starts_with('#') || // `#else`
+    return std::ranges::find(openers, type) != openers.end() ||
+           (type.starts_with('#') && type.size() > 1) || // `#else`
            (at.self.field.empty() && std::ranges::find(ends, type) != ends.end());
 }
 
@@ -127,7 +132,7 @@ public:
             return uncertain("the constant after it takes its value from it");
         }
         if (is_whole_block(list, whole)) {
-            return uncertain("nothing would be left after the `:` of what it is in");
+            return uncertain("it is all there is in the block around it");
         }
         return {without(whole, list), {}};
     }
@@ -212,10 +217,12 @@ private:
     }
 
     /// Whether `whole` is all that a block by indentation holds: Python's grammar takes a
-    /// `class A:` with nothing below it for a whole one, and Python does not.
+    /// `class A:` with nothing below it for a whole one, and Python does not. In YAML a list's
+    /// item would turn into null.
     bool is_whole_block(TSNode list, Span whole) const {
         const std::string_view type = ts_node_type(list);
-        if (type != "block" && type != "class_body") {
+        const bool yaml = type == "block_mapping" || type == "block_node";
+        if (type != "block" && type != "class_body" && !yaml) {
             return false;
         }
         for (const TSNode child : parse::children(list)) {
@@ -229,7 +236,7 @@ private:
         const auto before =
             neighbours(around, {ts_node_start_byte(list), ts_node_end_byte(list)}, source_)
                 .before.node;
-        return is_token(before, ":");
+        return yaml || is_token(before, ":");
     }
 
     std::string text_of(TSNode node) const {

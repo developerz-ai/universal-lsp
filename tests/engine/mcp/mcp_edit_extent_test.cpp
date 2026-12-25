@@ -145,6 +145,14 @@ TEST_F(EngineMcpEditExtent, AReplacementThatSwallowsTheNextDefinitionIsRefused) 
             text);
 }
 
+// The tree of a Vue file has its script for one text: the errors in it are the script's.
+TEST_F(EngineMcpEditExtent, AnEditThatBreaksAnEmbeddedScriptIsRefused) {
+    const std::string text = "<template><p/></template>\n<script>\nfunction one() {\n  return 1;\n}"
+                             "\nfunction two() {}\n</script>\n";
+    serve("web/Card.vue", text);
+    refuses(edit("one", "replace_body", "function one() { return (1; }"), "parse error", text);
+}
+
 TEST_F(EngineMcpEditExtent, AnEditOfAFileWithCrlfWritesCrlf) {
     serve("pkg/dos.py", "def one():\r\n    return 1\r\n\r\n\r\ndef two():\r\n    return 2\r\n");
     becomes(edit("one", "insert_after", "\n\ndef mid():\n    return 9"),

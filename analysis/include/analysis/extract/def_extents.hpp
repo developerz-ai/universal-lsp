@@ -14,6 +14,7 @@
 
 #include "analysis/extract/text_ref.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -53,6 +54,9 @@ struct DefExtents {
     /// Per row of FileFacts::defs: what stands before it that would mean another definition
     /// without it, in document order. An `[Attribute] int a, b;` is both names'.
     std::vector<std::vector<DefHead>> heads;
+    /// How many embedded regions (the script of a Vue file) do not parse: no error of the tree
+    /// of the file.
+    std::size_t broken_guests = 0;
 };
 
 } // namespace ulsp::analysis::extract

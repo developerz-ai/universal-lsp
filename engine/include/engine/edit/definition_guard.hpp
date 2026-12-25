@@ -28,7 +28,7 @@ struct Definitions {
     std::string_view text; // which must outlive this
     analysis::extract::FileFacts facts;
     analysis::extract::DefExtents extents;
-    std::size_t syntax_errors = 0; // as syntax_error_count
+    std::size_t syntax_errors = 0; // syntax_error_count, and one for each broken guest
 };
 
 /// `row`: of FileFacts::defs, whose extent to read too (DefExtents::target).

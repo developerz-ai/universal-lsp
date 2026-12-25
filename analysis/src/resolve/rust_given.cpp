@@ -59,7 +59,8 @@ RustHands RustPaths::Query::asked(FileId file, std::uint32_t call) {
     const auto& name = path.back();
     RustFound found;
     // The crate a name nobody here defines is from, where the file says it.
-    std::string crate = path.size() == 1 ? std::string{} : path.front();
+    const bool of_crate = path.size() == 2 || (path.size() == 3 && path.front().empty());
+    std::string crate = path.size() == 1 ? "" : of_crate ? path[path.size() - 2] : "?";
     if (path.size() == 1) {
         found = textual(file, name, at);
         if (found.refs.empty()) {
@@ -81,8 +82,7 @@ RustHands RustPaths::Query::asked(FileId file, std::uint32_t call) {
         found = this->path(here, path, RefContext::macro, {});
     }
     if (found.refs.empty()) {
-        return path.size() <= 2 && extract::rust_hands_on_macro(crate, name) ? RustHands::on
-                                                                             : RustHands::unknown;
+        return extract::rust_hands_on_macro(crate, name) ? RustHands::on : RustHands::unknown;
     }
     const auto ref = found.refs.front();
     return found.doubt || found.external || found.refs.size() != 1 || ref.def == kNone

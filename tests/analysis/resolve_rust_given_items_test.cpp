@@ -105,6 +105,8 @@ TEST(RustGivenItemsResolved, TheMacroIsFoundWhereverItIs) {
         {by("use loom::thread_local;\nthread_local! ", "mod a;\n", ""), "!" + into},
         {by("use pin_project_lite::pin_project;\npin_project! ", "mod a;\n", ""), into},
         {by("pin_project_lite::pin_project! ", "mod a;\n", ""), into},
+        {by("::pin_project_lite::pin_project! ", "mod a;\n", ""), into},
+        {by("mine::pin_project_lite::pin_project! ", "mod a;\n", ""), "!" + into},
         {by("extern crate lazy_static;\nlazy_static! ", "mod a;\n", ""), into},
         {by("extern crate mine as lazy_static;\nlazy_static! ", "mod a;\n", ""), "!" + into},
         {by("#[cfg(loom)]\nuse loom::thread_local;\n#[cfg(not(loom))]\n"

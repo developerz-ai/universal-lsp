@@ -337,17 +337,17 @@ Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
-- **What a macro makes.** An item a macro writes (a `derive`'s `impl`,
-  `bitflags!`' type) is no definition, so a use of it has no answer. In a macro the engine does not
-  know, every use is a candidate: `select! { x = size() => x }` may call `size`. The macros it knows
-  to take expressions are listed in `extract/rust_macro_names.cpp`.
+- **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
+  definition, so a use of it has no answer. In a macro the engine does not know, every use is a
+  candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions
+  are listed in `extract/rust_macro_names.cpp`.
 - **An item a macro is given** (`cfg_net! { pub fn connect() {} }`) is a definition where all of the
   call's text parses as items, which it does not in `cfg_if! { if #[cfg(unix)] { .. } }`, `mock!` or
   `bitflags!`, nor in a call in a function's body, nor in the fifth of five calls one in another. It
   and what it uses are candidates where the macro is another crate's (but for `thread_local!`,
-  `lazy_static!` and pin-project-lite's `pin_project!`), hands the items to another macro, or has a rule that does
-  anything but write them back in place. A macro that drops them, or makes others of them, still
-  leaves the definitions as written: `ulsp` expands nothing.
+  `lazy_static!` and pin-project-lite's `pin_project!`), hands the items to another macro, or has a
+  rule that does anything but write them back in place. A macro that drops them, or makes others of
+  them, still leaves the definitions as written: `ulsp` expands nothing.
 - **A name inside a format string** is an unexplained use, no edge: `println!("{LIMIT}")` reads
   `LIMIT`, the string is one token here, and what a macro of its own does with one is not known.
   `rename` and `edit_symbol` stop at it.

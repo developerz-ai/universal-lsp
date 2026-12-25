@@ -509,7 +509,9 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   reached with no `mod` naming it, gives candidates. A file no crate
   root is known to declare places only its own inline modules; past that the answer is a
   candidate, never certain and never dropped. An `#[cfg]` `use`
-  hides no glob, even one of a crate not indexed: both are candidates.
+  hides no glob, even one of a crate not indexed: both are candidates. The file-level import edge of
+  a `use` goes to the last module on its path that is certain: `io` of `crate::io::copy`, where
+  `copy` is under an `#[cfg]`.
 - **`#[path = "x.rs"] mod a;`** (`resolve/rust_moved.cpp`) is that file, read from the directory of
   the file it stands in, or of the inline module around it. The file is the module that names it,
   so `super::*` of a `x_tests.rs` is the code it tests, and its own `mod`s lie beside it, as beside a
@@ -542,9 +544,9 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   makes of them the resolver asks (`resolve/rust_given.cpp`) of its rules, whichever file has it
   (`rust_hands_on`): one that takes `$($item:item)*` and writes `$( #[cfg(..)] $item )*` hands them
   on, so what they use is certain, and they are as certain themselves as any item under an `#[cfg]`,
-  or plainly certain without one. `thread_local!`, `lazy_static!` and pin-project-lite's `pin_project!`
-  are known by name. Of a macro that is not found, or does anything else with them, they and what they use are
-  candidates.
+  or plainly certain without one. `thread_local!`, `lazy_static!` and pin-project-lite's
+  `pin_project!` are known by name. Of a macro that is not found, or does anything else with them,
+  they and what they use are candidates.
 - **Rust reads**: constants, statics, variants (`Color::Red`, in a pattern too), associated
   constants, functions as values, fields (`self.x`, a literal's, a pattern's, shorthand). What a
   parameter, a `let` or a pattern binds hides them from where Rust says it does

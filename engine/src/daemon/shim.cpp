@@ -13,6 +13,7 @@
 #include <array>
 #include <chrono>
 #include <csignal>
+#include <exception>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -143,8 +144,16 @@ OwnedHandle resume_session(const DaemonPaths& paths, const fs::path& cwd,
     const std::string hello =
         encode(Hello{std::string(version_string()), ClientKind::mcp, cwd, true});
     std::chrono::milliseconds pause = connect_retry;
+    std::exception_ptr failed; // the last look, when it did
     for (;;) {
-        auto stream = connect_or_spawn(paths, until);
+        std::optional<OwnedHandle> stream;
+        failed = nullptr;
+        try {
+            stream = connect_or_spawn(paths, until);
+        } catch (const core::Error&) {
+            // No process to be had, or a disk that is full: that may pass while there is time.
+            failed = std::current_exception();
+        }
         const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - now());
         if (left.count() <= 0) {
             break;
@@ -170,6 +179,9 @@ OwnedHandle resume_session(const DaemonPaths& paths, const fs::path& cwd,
         // `resume`: another may come.
         std::this_thread::sleep_for(pause);
         pause = std::min<std::chrono::milliseconds>(2 * pause, longest_retry);
+    }
+    if (failed) {
+        std::rethrow_exception(failed);
     }
     throw core::IoError("daemon shim",
                         "the daemon is gone, and no other took the session within " +

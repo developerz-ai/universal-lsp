@@ -79,8 +79,9 @@ answer to itself) and `notifications/initialized`, and sends again what was not 
   start a daemon, the shim runs what is at its own path by now, the new binary. A daemon that would
   speak another MCP revision than the client was told of cannot go on with the session, and it ends.
 - **It has an end.** The shim looks for a daemon for 40 s, over the 30 s a service manager gives the
-  last one to stop. Then every open call is answered with the reason, and the shim exits 4. A call that
-  five daemons in a row did not live to take is answered with an error.
+  last one to stop. A look that fails (no process to be had, a disk that is full) is not the last one.
+  Then every open call is answered with the reason, and the shim exits 4. A call that five daemons in a
+  row did not live to take is answered with an error.
 - **`ulsp daemon stop` ends the sessions**, with exit code 0: somebody wanted the daemon gone. (Where a
   call takes longer than [the first wait](#how-it-stops), it is cut off, and that session goes on.)
 - **Version 1.2 and before** cannot do this, neither as a shim nor as a daemon. A session begun with

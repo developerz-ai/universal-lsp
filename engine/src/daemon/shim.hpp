@@ -26,8 +26,8 @@ int run_shim(rpc::Protocol protocol, const std::filesystem::path& cwd,
              const std::function<void()>& opened);
 
 /// A stream to a daemon that goes on with an MCP session begun at another, of whatever
-/// version it is; one is spawned when nothing listens. An IoError when none takes it within
-/// `patience`.
+/// version it is; one is spawned when nothing listens. When none takes it within `patience`,
+/// what the last look failed with, or an IoError. One that refuses it is not asked again.
 OwnedHandle resume_session(const DaemonPaths& paths, const std::filesystem::path& cwd,
                            std::chrono::milliseconds patience);
 

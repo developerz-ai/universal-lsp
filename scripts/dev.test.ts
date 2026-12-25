@@ -4,7 +4,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -12,11 +11,11 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LOG_HEAD } from './lib/check-log.ts';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
+import { scratchDir } from './lib/scratch.ts';
 import { suitesOf } from './lib/suites.ts';
 import { HELD_ENV, lockTree } from './lib/tree-lock.ts';
 
@@ -31,7 +30,7 @@ setDefaultTimeout(60_000);
 describe('a fresh checkout', () => {
   let root: string;
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'ulsp-dev-'));
+    root = scratchDir('ulsp-dev-').dir;
     for (const path of ['bin', 'scripts', 'CMakePresets.json', 'package.json', 'biome.json'])
       cpSync(`${REPO_ROOT}/${path}`, join(root, path), { recursive: true });
     for (const path of ['node_modules', 'third_party', 'plugins', 'docs'])

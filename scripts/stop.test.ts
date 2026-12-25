@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { REPO_ROOT } from './lib/git.ts';
+import { scratchDir } from './lib/scratch.ts';
 
 /** A live Unix socket at `path`. */
 const listen = (path: string) =>
@@ -29,7 +28,7 @@ const stop = async (runtime: string) => {
 
 describe('bin/stop', () => {
   it('removes sockets and leaves a regular file that merely ends in .sock', async () => {
-    const runtime = mkdtempSync(join(tmpdir(), 'ulsp-stop-'));
+    const runtime = scratchDir('ulsp-stop-').dir;
     mkdirSync(`${runtime}/ulsp`);
     const server = await listen(`${runtime}/ulsp/daemon.sock`);
     try {
@@ -47,7 +46,7 @@ describe('bin/stop', () => {
   });
 
   it("refuses a symlinked ulsp dir — the sockets behind it are another service's", async () => {
-    const runtime = mkdtempSync(join(tmpdir(), 'ulsp-stop-'));
+    const runtime = scratchDir('ulsp-stop-').dir;
     mkdirSync(`${runtime}/other`);
     symlinkSync(`${runtime}/other`, `${runtime}/ulsp`);
     const server = await listen(`${runtime}/other/service.sock`);
@@ -63,7 +62,7 @@ describe('bin/stop', () => {
   });
 
   it('says so when there is nothing to remove', async () => {
-    const runtime = mkdtempSync(join(tmpdir(), 'ulsp-stop-'));
+    const runtime = scratchDir('ulsp-stop-').dir;
     try {
       const res = await stop(runtime);
       expect(res.code).toBe(0);

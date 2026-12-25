@@ -1,9 +1,9 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPO_ROOT } from './lib/git.ts';
+import { scratchDir } from './lib/scratch.ts';
 
 /**
  * GitHub holds a pull_request run of a PR GITHUB_TOKEN opened as `action_required`, with no
@@ -61,7 +61,7 @@ type Listing = Run[] | 'down';
  * stdout and every approval.
  */
 async function approve(listings: Listing[] | Record<number, Listing[]>, prs = [7]) {
-  const dir = mkdtempSync(join(tmpdir(), 'ulsp-approve-'));
+  const dir = scratchDir('ulsp-approve-').dir;
   const log = join(dir, 'gh.log');
   const own = { head_branch: BRANCH, head_repository: { id: REPO_ID } };
   for (const number of prs) {

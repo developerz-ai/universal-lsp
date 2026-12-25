@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, rmSync } from 'node:fs';
 
 import { has, run } from './cmd.ts';
+import { scratchDir } from './scratch.ts';
 import { clearTraces, summariseTraces, traceFiles } from './time-trace.ts';
 
 // -ftime-trace is a clang flag; a box without clang cannot run build-times --trace either.
@@ -70,7 +69,7 @@ describe('summariseTraces', () => {
 
 describe('traceFiles + clearTraces', () => {
   it('clears the traces of an earlier build and nothing else', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-traces-'));
+    const dir = scratchDir('ulsp-traces-').dir;
     try {
       // Ninja cleans the outputs it knows; a trace is a side effect of a compile
       // flag, so the one beside a source since removed from its target stays.
@@ -110,7 +109,7 @@ describe('traceFiles + clearTraces', () => {
   it.skipIf(!CLANG)(
     'finds the traces a real clang build writes, the precompiled header included',
     async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'ulsp-traces-'));
+      const dir = scratchDir('ulsp-traces-').dir;
       try {
         await Bun.write(`${dir}/src/slow.hpp`, '#include <vector>\n');
         await Bun.write(

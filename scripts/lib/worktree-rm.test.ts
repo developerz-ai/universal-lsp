@@ -4,7 +4,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -14,11 +13,11 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { run } from './cmd.ts';
 import { REPO_ROOT } from './git.ts';
+import { scratchDir } from './scratch.ts';
 import { HELD_ENV, lockTree } from './tree-lock.ts';
 import {
   changed,
@@ -55,7 +54,7 @@ const write = (path: string, text = 'x') => {
 };
 
 beforeEach(async () => {
-  base = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-worktree-')));
+  base = realpathSync(scratchDir('ulsp-worktree-').dir);
   root = `${base}/repo`;
   tree = `${root}/.claude/worktrees/feat-a`;
   await git(base, 'init', '-q', '--bare', '-b', 'main', 'origin.git');

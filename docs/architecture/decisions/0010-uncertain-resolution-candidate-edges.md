@@ -86,3 +86,26 @@ and the 5 wrong ones of the last row are `port`, `level=` and `rfc2822`, of its 
 A rule "one candidate, and no method of the language's own library has the name" could list them as
 likely callers, still marked as guesses. It needs the names of that library from the plugin, which is
 a key of the schema and a decision of its own, and a second repository to measure it on.
+
+## Amendment, 2026-12-25: closed sets
+
+`impact` of a C++ method with a `const` twin, of an overloaded TypeScript function and of an Elixir
+one with two clauses said "0 dependents, +4 uncertain": each call has a candidate edge to every one
+of them. Asked about them all it is no guess.
+
+That holds only where the candidates are all that the reference can mean, and a candidate set is not
+that by itself: a bare `Client` of a gem has two candidates when the repository opens
+`Banks::Client` in two files. So the resolver says it (`Outcome::closed`), at the lookups that proved
+the scope and could not choose: the names of one scope in a language whose nearest scope decides, the
+members of a type whose bases are all known, the functions of one module, the parts of one path. Any
+doubt after that opens the set again. The default is open.
+
+- A candidate edge of a closed set is stored with the provenance `resolved` in place of
+  `heuristic` (`graph::means_one_of`): the edge and the cache keep their layout. Every answer still
+  prints `heuristic` for a candidate (`graph::told_provenance`).
+- A question about a set of nodes, or a walk, takes such a use as certain once it has all of its
+  candidates (`engine/index/whole_sets.hpp`), and says so: `(any of its N)`,
+  `"proven_by": "every_candidate"`. Asked about one of them alone it stays a candidate.
+
+Rejected: to count a set as proven whenever the question has every candidate. The measurement above
+says why, and the gem's `Client` is the test (`ClosedSets`, `WholeSets`).

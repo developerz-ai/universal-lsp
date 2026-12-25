@@ -99,8 +99,10 @@ the behaviour changes, so that change updates it and this page.
 ## What overrides what
 
 Where no `overrides` edge is made, `impact` of the base's method does not reach the other one, and
-a rename of one does not refuse for it:
+a rename of one neither takes the other along nor refuses for it:
 
+- **An Elixir function that answers a `@callback`, or one of a protocol**, in a module with
+  `@behaviour` or a `defimpl`: a rename of the callback leaves `EFake.step` as it is.
 - **A method that a class inherits implements no interface.** `class Fake : Base, IPort` with
   `Step` in Base: Base's `Step` runs for `port.Step()`, and Base names no `IPort`. The same of a Go
   type that gets a method from an embedded one, a mixin of Scala or a prepended Ruby module.

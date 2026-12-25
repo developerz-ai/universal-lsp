@@ -6,6 +6,8 @@
 #include "engine/core/clock.hpp"
 #include "workspace/dir_reader.hpp"
 
+#include <gtest/gtest.h>
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -45,15 +47,20 @@ private:
 };
 
 /// Does `change` to `file` until its change time is another one, which the real window makes sure
-/// of and the test's clock does not.
+/// of and the test's clock does not. Fails where no change ever shows there.
 template <class Change>
 void in_another_moment(const std::filesystem::path& file, const Change& change) {
     const auto changed = [&] {
         return workspace::detail::stat_path(file).value().value().stat.change_ns;
     };
     const auto before = changed();
+    const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds{10};
     do {
         change();
+        if (std::chrono::steady_clock::now() > give_up) {
+            ADD_FAILURE() << "10 s of changes, and " << file << " has the same change time";
+            return;
+        }
     } while (changed() == before);
 }
 

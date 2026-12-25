@@ -170,6 +170,16 @@ struct FileRecord : Resolved {
                 .listed = refs.mixin_listed(row)};
     }
 
+    /// The rows called `name` that stand where `def` does: in its quoted program, or in none.
+    std::span<const std::uint32_t> named_beside(std::uint32_t def, Sid name) const {
+        return (is_quoted(def) ? *quoted : by_name).find(name);
+    }
+
+    bool is_quoted(std::uint32_t def) const {
+        return quoted.allocated() &&
+               surface().quoted_at(surface().defs.name_range[def].bytes.begin) != extract::kNone;
+    }
+
     bool is_static(std::uint32_t row) const {
         return (surface().defs.modifiers[row] & extract::modifier::static_) != 0;
     }
@@ -236,8 +246,11 @@ struct FileRecord : Resolved {
     };
 
     std::vector<Folded> folded;
-    /// Every definition, by name: local-scope lookup.
+    /// Every definition, by name: local-scope lookup. Not those of `quoted`.
     Index by_name;
+    /// The definitions of the programs quoted in strings of the file (FileFacts::quoted_at):
+    /// no name of another program means one, so they are in no other table.
+    OnDemand<Index> quoted;
     /// Top-level definitions, by name: the module's export table.
     Index exports;
     /// Rust: every definition by its qualified name (`a::b::f`), which a path asks for.

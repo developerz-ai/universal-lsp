@@ -70,6 +70,9 @@ Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
+    if (quoted_ && of_a_whole_file(match, roles)) {
+        return;
+    }
     TSNode name{};
     std::uint32_t name_at = 0;
     std::uint32_t qualifier_at = 0;
@@ -353,6 +356,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                               std::span<const parse::MacroSpan> macros) && {
     FileFacts f;
     f.language = std::move(language);
+    add_snippets(f);
     Interner intern(f.strings, scratch_);
     if (!ts_node_is_null(package_)) {
         for (const auto part : named_leaves(package_, scratch_)) {

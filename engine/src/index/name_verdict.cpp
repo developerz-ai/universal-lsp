@@ -310,15 +310,21 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
 }
 
 bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) const {
-    if (subject.enclosing == analysis::index::SymbolTable::kNoRow) {
+    const bool quoted = subject.quoted != analysis::index::SymbolTable::kNoRow;
+    if (!quoted && subject.enclosing == analysis::index::SymbolTable::kNoRow) {
         return false;
     }
     if (!subject.in_file(file_)) {
         return true;
     }
-    const auto def = std::ranges::find(rows_, subject.enclosing) - rows_.begin();
+    const auto def =
+        std::ranges::find(rows_, quoted ? subject.quoted : subject.enclosing) - rows_.begin();
     if (static_cast<std::size_t>(def) == rows_.size()) {
         return false; // renamed since it was indexed
+    }
+    if (quoted) {
+        const auto name = facts_->defs.name_range[static_cast<std::size_t>(def)].bytes;
+        return facts_->quoted_at(begin) != facts_->quoted_at(name.begin);
     }
     const auto span = facts_->defs.range[static_cast<std::size_t>(def)].bytes;
     return begin < span.begin || begin >= span.end;

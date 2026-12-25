@@ -154,6 +154,9 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     if (kind == NodeKind::function && !nested && speech(language) == speech("javascript")) {
         nested = assigned_to_an_object(all_parts.facts(snap.row_file(row)), snap.row_def(row));
     }
+    if ((t.flags[row] & analysis::index::symbol_flags::quoted) != 0) {
+        quoted = row;
+    }
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
                                           (kind == NodeKind::function || names_type(kind)) &&
                                           language != "ruby" && language != "php") {

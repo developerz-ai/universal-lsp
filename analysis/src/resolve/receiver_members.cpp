@@ -204,8 +204,9 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     const auto& o = rec(owner.file);
     const auto& defs = o.surface().defs;
     std::vector<SymRef> local;
-    if (o.language == "java" || o.language == "kotlin" || (static_only && o.language == "csharp")) {
-        for (const auto row : o.by_name.find(consult(name))) {
+    if (o.language == "java" || o.language == "kotlin" || (static_only && o.language == "csharp") ||
+        o.is_quoted(owner.def)) {
+        for (const auto row : o.named_beside(owner.def, consult(name))) {
             ++ws_.candidates_examined;
             if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
                 !constructor_unmeant(o, row, context) && (!static_only || o.is_static(row))) {

@@ -2,6 +2,7 @@
 // with its ancestors, never the class that one is written in. In a module,
 // self is whatever includes the module.
 #include "lookup.hpp"
+#include "quoted_programs.hpp"
 #include "records.hpp"
 #include "ruby_lookup.hpp"
 
@@ -97,7 +98,7 @@ void RubyLookup::ask(std::uint32_t ref) {
     if (!receiver.empty() && receiver != "self") {
         return; // a value: its type tells (ask_of), if any does
     }
-    auto def = refs.enclosing[ref];
+    auto def = scope_of(lookup_.facts_, ref);
     while (def != extract::kNone && defs.kind[def] != DefKind::method &&
            !extract::owns_members(defs.kind[def])) {
         def = defs.parent[def];

@@ -39,6 +39,7 @@ add_library(ulsp_analysis
     src/extract/route_routers.cpp
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
+    src/extract/collector_snippets.cpp
     src/extract/constructors.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
@@ -157,6 +158,7 @@ add_library(ulsp_analysis
     src/resolve/overrides.cpp
     src/resolve/proven_bases.cpp
     src/resolve/python_super.cpp
+    src/resolve/quoted_programs.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
     src/resolve/reexports.cpp

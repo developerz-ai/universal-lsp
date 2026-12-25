@@ -262,6 +262,9 @@ struct TestMarkers {
     std::size_t size() const noexcept { return kind.size(); }
 };
 
+/// The language of files that are read, not run: all the code in one is examples.
+inline constexpr std::string_view kDocument = "markdown";
+
 struct FileFacts {
     std::string language;
     std::string package;
@@ -288,8 +291,10 @@ struct FileFacts {
     /// The name of the macro called, when it may write no item: a standard one's
     /// (`println`), or a bare one's given no word that declares one; empty for any other.
     std::vector<StrRef> macro_names;
-    /// A document's code: each fence of Markdown in a language ulsp reads, in document
-    /// order, and that language. A name of one is nothing in another's. Absent for code.
+    /// The code a file shows and does not run, in document order, and its language: each fence
+    /// of Markdown in a language ulsp reads, and each program that code quotes in a string
+    /// (`#set! injection.apart`). A name of one is nothing in another's. Those of one program
+    /// share one string, and no other has it: quoted_at() tells programs apart by its place.
     std::vector<Span> snippets;
     std::vector<StrRef> snippet_languages;
     /// A query hit its match limit, or a bound on what a file may give (its
@@ -336,6 +341,12 @@ struct FileFacts {
 
     /// The language of what is at byte `at`: its snippet's, or the file's own.
     std::string_view language_at(std::uint32_t at) const;
+
+    /// Which program quoted in a string of this one (`<<~RUBY` in a test) byte `at` is in; kNone
+    /// in the file's own code, and in a document, whose snippets are all the code it has.
+    std::uint32_t quoted_at(std::uint32_t at) const;
+    /// The text of that program around `at`; empty where quoted_at() has none.
+    Span quote_around(std::uint32_t at) const;
 
     /// The parameter `owner` declares named `name`, or kNone.
     std::uint32_t parameter(std::uint32_t owner, std::string_view name) const noexcept;

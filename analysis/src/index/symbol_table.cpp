@@ -144,8 +144,10 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
         const bool exported = (d.modifiers[i] & extract::modifier::exported) != 0 ||
                               d.visibility[i] == extract::Visibility::public_ ||
                               d.visibility[i] == extract::Visibility::package;
-        flags.push_back(
-            static_cast<std::uint8_t>(base_flags | (exported ? symbol_flags::exported : 0)));
+        const bool quoted = facts.quoted_at(d.name_range[i].bytes.begin) != extract::kNone;
+        flags.push_back(static_cast<std::uint8_t>(base_flags |
+                                                  (exported ? symbol_flags::exported : 0) |
+                                                  (quoted ? symbol_flags::quoted : 0)));
         const auto key =
             extract::SymbolKey::make(path, facts.str(d.qualified_name[i]), d.kind[i], d.ordinal[i]);
         key_prefix.push_back(static_cast<std::uint32_t>(key.hash().high >> 32U));

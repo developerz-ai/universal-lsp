@@ -7,6 +7,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_COLLECTOR_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/prefix_macros.hpp"
 #include "analysis/support/scoped_rows.hpp"
@@ -96,6 +97,10 @@ struct Role {
 std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                                  std::pmr::memory_resource* scratch);
 
+/// The match says what the file around it is (its package, an import, a test, a route), which
+/// nothing quoted in a string of it can.
+bool of_a_whole_file(const parse::Match& match, std::span<const Role> roles);
+
 class Collector {
 public:
     Collector(std::string_view source, std::pmr::memory_resource* scratch);
@@ -108,6 +113,10 @@ public:
     /// Once a tree's matches are in: the names of each `@import.part` that is one of an
     /// import are its names. Before find_locals.
     void join_import_parts();
+
+    /// What is added from here on is of `language`, embedded in the file at `region`. A document
+    /// keeps where each of its snippets is, a program where each that it quotes is.
+    void enter(const parse::InjectionRegion& region, std::string_view language, bool document);
 
     /// Some use added since find_locals may mean a local variable, or a
     /// router's name a variable of its own.
@@ -127,6 +136,10 @@ public:
 
 private:
     struct Rows;
+
+    // collector_snippets.cpp
+    /// FileFacts::snippets, before anything asks for them.
+    void add_snippets(FileFacts& f);
 
     // collector_attributes.cpp
     /// Python: of the `self.side = ...` of a class, the one that is the definition of `side`.
@@ -304,6 +317,14 @@ private:
         std::pmr::unordered_map<std::uint32_t, Span> line_spans; // by a line's start: trimmed
     };
 
+    struct Snippet {
+        Span span;
+        std::string_view language;
+        std::uint32_t program; // those of one share it
+    };
+
+    std::vector<Snippet> snippets_;
+    bool quoted_ = false; // what add() is given is of a program quoted in a string
     TSNode package_{};
     std::string_view source_;
     std::pmr::memory_resource* scratch_;

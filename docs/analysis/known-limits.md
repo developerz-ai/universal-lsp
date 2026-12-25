@@ -82,6 +82,12 @@ the behaviour changes, so that change updates it and this page.
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as
   often as one patches the other. Pinned in `resolve_ruby_mixins_test.cpp`. A _module_ that another
   file mixes in (`class C; prepend P; end`, `C.prepend(P)`, `C.extend(P)`) makes both candidates.
+- **What a string defines is used in that string alone** (`<<~RUBY`, `R"cpp(...)cpp"`,
+  ``gql`...` ``): `class_eval <<~RUBY` does define methods of the class, and a fragment of GraphQL may
+  be used by the template of another file. Neither has an edge; the text that calls such a method is
+  an unexplained use of any other of the name. Two strings of one file are two programs, but for the
+  templates of one tag, which are one. In a string of C or C++, or of another language than its file,
+  only a name without a receiver is looked up.
 - **Ruby: `::Rec.call`, with the leading `::`, stays a candidate** where `Rec` has a `def self.call`
   and a `def call`; `Rec.call` is certain.
 

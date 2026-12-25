@@ -36,7 +36,7 @@ void Overrides::add() {
         } else if (self_.language == "go") {
             go(d);
         }
-        if (by_type || !may_override(d)) {
+        if (by_type || !may_override(d) || self_.is_quoted(d)) {
             continue;
         }
         auto cls = SymRef{file_, defs.parent[d]};

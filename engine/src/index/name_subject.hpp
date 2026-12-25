@@ -155,6 +155,9 @@ struct NameSubject {
     /// The function a function or type is declared in, and the only code that can name
     /// it: kNoRow for none, and where a nested one is visible outside (Ruby, PHP).
     analysis::index::Row enclosing = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where it is of a program that a string of its file quotes
+    /// (analysis::extract::FileFacts::quoted_at), which alone can name it; else kNoRow.
+    analysis::index::Row quoted = analysis::index::SymbolTable::kNoRow;
     /// A private member's outermost type, whose code alone can name it; "" for any other
     /// and where the language does not see to it (Python, Ruby, a C++ friend).
     std::string confined;

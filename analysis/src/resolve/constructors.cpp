@@ -77,7 +77,7 @@ std::vector<SymRef> Constructors::declared(SymRef cls) {
     const auto type = facts.str(facts.defs.name[cls.def]);
     for (const auto& each : language->constructors()) {
         const auto name = each == "@type" ? type : std::string_view(each);
-        for (const auto row : o.by_name.find(in_.consult(name))) {
+        for (const auto row : o.named_beside(cls.def, in_.consult(name))) {
             ++in_.ws_.candidates_examined;
             if (facts.defs.parent[row] == cls.def && extract::callable(facts.defs.kind[row]) &&
                 !o.is_static(row)) { // C#'s `static Base()` is called by nobody

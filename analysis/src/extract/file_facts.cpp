@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -110,21 +109,6 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     }
 }
 
-void snippets_into(FileFacts& facts, std::vector<std::pair<Span, std::string_view>> snippets) {
-    std::ranges::sort(snippets, {}, [](const auto& s) { return s.first.begin; });
-    std::map<std::string_view, StrRef> ids;
-    for (const auto& [span, language] : snippets) {
-        const auto [id, added] = ids.try_emplace(language);
-        if (added) {
-            id->second = {.offset = static_cast<std::uint32_t>(facts.strings.size()),
-                          .length = static_cast<std::uint32_t>(language.size())};
-            facts.strings += language;
-        }
-        facts.snippets.push_back(span);
-        facts.snippet_languages.push_back(id->second);
-    }
-}
-
 } // namespace
 
 core::Result<FileFacts> extract_from_tree(const parse::Language& language, const TSTree* tree,
@@ -140,7 +124,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     // Injected trees are parsed over the host text, so their nodes carry host
     // offsets; they must outlive finalize(), which reads their nodes.
     std::vector<parse::TreeHandle> injected;
-    std::vector<std::pair<Span, std::string_view>> snippets;
+    std::vector<Span> guests;
     const parse::Queries queries = language.queries();
     const auto* injections = queries.injections();
     if (injections != nullptr && context.registry != nullptr && !status.cancelled) {
@@ -163,8 +147,9 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
             }
             injected.push_back(std::move(parsed).value());
             for (const auto& range : region.ranges) {
-                snippets.push_back({{range.start_byte, range.end_byte}, guest->id()});
+                guests.push_back({range.start_byte, range.end_byte});
             }
+            collector.enter(region, guest->id(), language.id() == kDocument);
             run_language(*guest, ts_tree_root_node(injected.back().get()), bytes, context,
                          collector, status);
         }
@@ -192,18 +177,10 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
     }
     if (context.words != nullptr) {
-        std::vector<Span> guests;
-        guests.reserve(snippets.size());
-        for (const auto& [span, guest] : snippets) {
-            guests.push_back(span);
-        }
         std::ranges::sort(guests, {}, &Span::begin);
         *context.words = code_words(facts, root, bytes, guests);
     }
-    if (facts.language == "markdown") {
-        snippets_into(facts, std::move(snippets));
-    }
-    if (facts.language == "markdown" &&
+    if (facts.language == kDocument &&
         !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {
         return core::fail(cancelled());
     }
@@ -247,12 +224,27 @@ const std::uint32_t* Refs::keyword_owner(std::uint32_t ref) const noexcept {
     return &keyword_calls[static_cast<std::size_t>(label - keyword_labels.begin())];
 }
 
+/// The row of FileFacts::snippets that holds byte `at`, or kNone.
+static std::uint32_t snippet_row(const FileFacts& facts, std::uint32_t at) {
+    const auto& all = facts.snippets;
+    const auto next = std::ranges::upper_bound(all, at, {}, &Span::begin);
+    return next == all.begin() || std::prev(next)->end <= at
+               ? kNone
+               : static_cast<std::uint32_t>(next - all.begin() - 1);
+}
+
 std::string_view FileFacts::language_at(std::uint32_t at) const {
-    const auto next = std::ranges::upper_bound(snippets, at, {}, &Span::begin);
-    if (next == snippets.begin() || std::prev(next)->end <= at) {
-        return language;
-    }
-    return str(snippet_languages[static_cast<std::size_t>(next - snippets.begin() - 1)]);
+    const auto row = snippet_row(*this, at);
+    return row == kNone ? std::string_view(language) : str(snippet_languages[row]);
+}
+
+std::uint32_t FileFacts::quoted_at(std::uint32_t at) const {
+    const auto row = snippets.empty() || language == kDocument ? kNone : snippet_row(*this, at);
+    return row == kNone ? kNone : snippet_languages[row].offset;
+}
+
+Span FileFacts::quote_around(std::uint32_t at) const {
+    return quoted_at(at) == kNone ? Span{} : snippets[snippet_row(*this, at)];
 }
 
 std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at) {
@@ -278,7 +270,7 @@ bool is_member(const FileFacts& facts, std::uint32_t def) {
         return true;
     }
     // Ruby's is seen from every scope in its class; a document may well quote Ruby.
-    if (kind != DefKind::constant || facts.language == "ruby" || facts.language == "markdown") {
+    if (kind != DefKind::constant || facts.language == "ruby" || facts.language == kDocument) {
         return false;
     }
     if (in_class(facts, def)) {
@@ -311,6 +303,7 @@ VisibleBinding FileFacts::binding_at(std::span<const std::uint32_t> rows, std::u
     const auto region = [&](std::uint32_t row) {
         return bindings.region.empty() ? Span{} : bindings.region[row];
     };
+    const auto program = quoted_at(offset);
     const auto sees = [&](std::uint32_t scope) {
         auto p = enclosing;
         while (p != scope && p != kNone) {
@@ -330,8 +323,9 @@ VisibleBinding FileFacts::binding_at(std::span<const std::uint32_t> rows, std::u
     for (const auto row : rows) {
         const auto scope = bindings.scope[row];
         if (const auto r = region(row);
-            !sees(scope) || (!r.empty() && (offset < r.begin || offset >= r.end))) {
-            continue;
+            !sees(scope) || (!r.empty() && (offset < r.begin || offset >= r.end)) ||
+            (program != kNone && (r.empty() || quoted_at(r.begin) != program))) {
+            continue; // around a quoted program there are no variables of its own
         }
         int depth = 0;
         for (auto p = scope; p != kNone; p = defs.parent[p]) {

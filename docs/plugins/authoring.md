@@ -136,6 +136,14 @@ the Zed/Helix conventions, so existing query files port as they are.
 An `injections` query whose every pattern has a `#set! injection.text "~H|~L"` is run only on a
 file with one of the texts: a language that seldom holds another says so.
 
+Say whose the embedded text is. The `<script>` of a page and the C of LuaJIT's `ffi.cdef` are parts
+of the program around them. A string is not: a pattern for one (`<<~RUBY`, `R"sql(...)sql"`,
+``gql`...` ``) has `#set! injection.apart`. What the string defines is then found by `search` and
+seen in the outline, and only the string itself uses it: a stub that a test writes to a file is no
+class of the program. What it imports, and a test or a route in it, is not the file's. A name it uses
+and does not define may still be the program's, where both are one language. Guard:
+`QuotedPrograms.EveryLanguageSaysWhatItsEmbeddedTextIs`.
+
 As of 2026-12 the LSP builds `documentSymbol` from the extracted definitions and
 `foldingRange` from the syntax tree (`engine/src/lsp/syntax.cpp`), not from
 `outline` or `folds`. Leave them out of a new plugin: nothing reads them.

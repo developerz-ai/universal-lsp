@@ -40,6 +40,8 @@ inline constexpr std::uint8_t test = 1U << 1U;
 /// Vendored or generated: third_party/, vendor/, node_modules/, *.generated.*, *.pb.*.
 inline constexpr std::uint8_t vendored = 1U << 2U;
 inline constexpr std::uint8_t exported = 1U << 3U;
+/// Of a program that a string of its file quotes (extract::FileFacts::quoted_at).
+inline constexpr std::uint8_t quoted = 1U << 4U;
 } // namespace symbol_flags
 
 /// The rows of one file: contiguous, in definition order.

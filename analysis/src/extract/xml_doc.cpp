@@ -175,7 +175,10 @@ constexpr std::string_view kPlain[]{"summary", "remarks", "inheritdoc",
                                     "returns", "value",   "example"};
 constexpr std::string_view kNaming[]{"param",      "typeparam", "exception",
                                      "permission", "seealso",   "include"};
-/// The elements inside of them that begin a line; `<c>` and `<see>` stand in one.
+/// The elements that stand in a sentence and name something: with one of them a comment is XML
+/// too, though it has no `<summary>`.
+constexpr std::string_view kInline[]{"<see ", "<paramref ", "<typeparamref "};
+/// The elements inside of a paragraph that begin a line.
 constexpr std::string_view kBlocks[]{"para", "br",   "list",        "item",
                                      "term", "code", "description", "listheader"};
 
@@ -183,6 +186,13 @@ constexpr std::string_view kBlocks[]{"para", "br",   "list",        "item",
 
 bool is_xml_doc(std::string_view text) {
     text.remove_prefix(std::min(text.find_first_not_of(kSpace), text.size()));
+    for (const auto open : kInline) {
+        const auto at = text.find(open);
+        const auto tag = at == std::string_view::npos ? std::nullopt : tag_at(text.substr(at));
+        if (tag && tag->attributes.find('=') != std::string_view::npos) {
+            return true;
+        }
+    }
     const auto tag = text.starts_with('<') ? tag_at(text) : std::nullopt;
     if (!tag || tag->closes) {
         return false;
@@ -222,7 +232,8 @@ std::string xml_doc_text(std::string_view text) {
             text.remove_prefix(size);
             continue;
         }
-        const bool is_top = depth <= (tag->closes ? 1U : 0U);
+        const bool is_top = depth <= (tag->closes ? 1U : 0U) &&
+                            (is_one_of(kPlain, tag->name) || is_one_of(kNaming, tag->name));
         if (is_top) {
             out.break_line(Prose::kParagraph);
         } else if (is_one_of(kBlocks, tag->name)) {

@@ -73,6 +73,17 @@ TEST(XmlDoc, KeepsAnAngleBracketThatOpensNoTag) {
     });
 }
 
+TEST(XmlDoc, IsKnownByAnElementInASentenceToo) {
+    expect_said({
+        {"/// Skips <see langword=\"null\"/> (or nothing).", "Skips null (or nothing)."},
+        {"/// <code language=\"csharp\">x</code>\n/// Returns a <see cref=\"Foo\"/>.",
+         "x\nReturns a Foo."},
+        {"/// <param name=\"path\"><see langword=\"null\"/> to skip.</param>",
+         "path: null to skip."},
+        {"/// see <see> and <see for=\"x>", "see <see> and <see for=\"x>"},
+    });
+}
+
 // A placeholder in the usage line of a script, HTML in Javadoc, Rust's generics, a
 // TypeScript directive: none of them begins as an XML documentation does.
 TEST(XmlDoc, IsNoCommentThatOnlyHasAngleBrackets) {

@@ -156,6 +156,7 @@ add_library(ulsp_analysis
     src/resolve/imports_native.cpp
     src/resolve/imports_swift.cpp
     src/resolve/inherited_types.cpp
+    src/resolve/import_namespaces.cpp
     src/resolve/import_readers.cpp
     src/resolve/invalidation.cpp
     src/resolve/path_readers.cpp

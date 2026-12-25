@@ -114,6 +114,48 @@ const std::vector<test::Save> kReached{
     {"ByTheLastNameOfAChain",
      among({{"src/use.ts", "function f(p: any) {\n  p.depot.run();\n}\n"}}),
      {{"src/new.ts", "export const depot = { run() {} };\n"}}},
+    // What a callback is given is named in the file of the function that takes it.
+    {"ByWhatAParameterTakesInAScopeWhoseImportMoves",
+     among({{"src/item.ts", kItems},
+            {"src/other.ts", kItems},
+            {"src/give.ts", "import { Item } from './item';\n"
+                            "export function each(then: (item: Item) => void) {}\n"},
+            {"src/far.ts", "import { each } from './give';\neach((item) => item.run());\n"}}),
+     {{"src/give.ts", "import { Item } from './other';\n"
+                      "export function each(then: (item: Item) => void) {}\n"}}},
+    {"ThroughAModuleHandedOnWhole",
+     among({{"src/item.ts", kItems},
+            {"src/all.ts", "export * as api from './item';\n"},
+            {"src/use.ts", "import { api } from './all';\napi.run();\n"}}),
+     {{"src/item.ts", kItems + "export function run() {}\n"}}},
+    {"ThroughAValueThatIsAModule",
+     among({{"src/item.ts", kItems},
+            {"src/held.ts", "export const api = await import('./item');\n"},
+            {"src/use.ts", "import { api } from './held';\napi.run();\n"}}),
+     {{"src/item.ts", kItems + "export function run() {}\n"}}},
+    {"ThroughAValueThatIsAModuleWhichIsAnotherFileNow",
+     among({{"src/shape/index.ts", "export function run() {}\n"},
+            {"src/held.ts", "export const api = await import('./shape');\n"},
+            {"src/use.ts", "import { api } from './held';\napi.run();\n"}}),
+     {{"src/shape.ts", "export function run() {}\n"}}},
+    {"AsAKeyOfWhatIsTakenApart",
+     among({{"src/deps.ts", "export interface Deps {\n  held: number;\n}\n"
+                            "export function make(): Deps {\n  throw 0;\n}\n"},
+            {"src/use.ts", "import { make } from './deps';\nconst { run } = make();\nrun();\n"}}),
+     {{"src/deps.ts", "export interface Deps {\n  held: number;\n  run(): void;\n}\n"
+                      "export function make(): Deps {\n  throw 0;\n}\n"}}},
+    {"AsAMethodOfALiteralWrittenForIt",
+     among({{"src/deps.ts", "export interface Deps {\n  held: number;\n}\n"
+                            "export function boot(name: string, deps: Deps) {}\n"},
+            {"src/use.ts", "import { boot } from './deps';\nboot('', { held: 1, run() {} });\n"}}),
+     {{"src/deps.ts", "export interface Deps {\n  held: number;\n  run(): void;\n}\n"
+                      "export function boot(name: string, deps: Deps) {}\n"}}},
+    // Which of two a name means is one of these alone while no other `Item` may have it too.
+    {"AsASecondPlaceOfTheClassAround",
+     among({{"src/item.ts", "function run(n: number): void;\nfunction run(s: string): void;\n"
+                            "function run(a: any) {}\nexport class Lone {\n  go() {\n"
+                            "    run(1);\n  }\n}\n"}}),
+     {{"src/new.ts", "export class Lone {}\n"}}},
 };
 
 class CrowdedNamesReached : public testing::TestWithParam<test::Save> {};
@@ -192,6 +234,18 @@ test::Project project() {
         {"src/writes.ts", "function h(b: any) {\n  b.id = 3;\n  b.name = 2;\n  b.get = 1;\n}\n"},
         {"src/twin.ts", "export namespace store {\n  export function run() {}\n  run();\n}\n"
                         "store.run();\n"},
+        {"src/whole.ts", "import { Item } from './item';\nexport * as api from './other';\n"
+                         "export const loaded = await import('./item');\n"
+                         "export function each(then: (item: Item) => void) {}\n"
+                         "export interface Deps {\n  get(): Item;\n  held: Item;\n"
+                         "  run: (item: Item) => void;\n}\n"
+                         "export function deps(): Deps {\n  throw 0;\n}\n"},
+        {"src/wholly.ts", "import { api, loaded, each, deps, type Deps } from './whole';\n"
+                          "api.run();\nnew api.Item().get();\nloaded.run();\n"
+                          "loaded.state.get();\nnew loaded.Item().run().id;\n"
+                          "each((item) => item.run());\nconst { get, held } = deps();\n"
+                          "get().id;\nheld.run();\n"
+                          "const own: Deps = { get, held, run(item) {\n  item.run();\n} };\n"},
         {"src/script.ts", "const state = 1;\nfunction run() {}\nrun();\nstate;\n"},
         {"src/plain.ts", "run();\nstate;\nstate.id;\nstore.run();\n"},
     };

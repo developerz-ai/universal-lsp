@@ -130,9 +130,16 @@ public:
 
 private:
     // ruby_constants.cpp
-    /// Whether `owner`, a class of this file, may have a constant `name` from any class or module
-    /// called like one it is built on, however far up.
-    bool any_may_hold(SymRef owner, std::string_view name);
+    /// The classes and modules called like one that a class is built on, however far up, itself
+    /// first; `anything`: past these it may be built on one that nothing here has read.
+    struct MayBeBuiltOn {
+        std::vector<SymRef> classes;
+        bool anything = false;
+    };
+
+    const MayBeBuiltOn& may_be_built_on(std::uint32_t owner);
+    /// Whether `owner`, a class of this file, may have a constant `name` from one of those.
+    bool any_may_hold(std::uint32_t owner, std::string_view name);
     /// A base of `owner` that the workspace has a class of its name for, but none proven, may be
     /// one that holds the constant.
     bool unproven_base_may_hold(SymRef owner, std::string_view name);
@@ -245,6 +252,7 @@ private:
     std::set<Question> open_;               // a guarded base's only: may be none
     StringMap<std::vector<SymRef>> top_;    // past a guarded base: what a name finds
     FlatMap<std::uint32_t, bool> unpinned_; // a class of this file -> a base may hold any name
+    std::map<std::uint32_t, MayBeBuiltOn> built_on_;         // a class of this file ->
     std::map<std::pair<std::uint32_t, Sid>, bool> may_hold_; // any_may_hold(), by class and name
 };
 

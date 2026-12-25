@@ -78,22 +78,22 @@ bool RubyLookup::may_be_base(SymRef value, const BaseRef& base, FileId file) con
     return at != extract::kNone;
 }
 
-bool RubyLookup::any_may_hold(SymRef owner, std::string_view name) {
+const RubyLookup::MayBeBuiltOn& RubyLookup::may_be_built_on(std::uint32_t owner) {
     constexpr std::size_t most_classes = 256; // of a base called `Base`: too many to look at
-    const std::pair key{owner.def, lookup_.consult(name)};
-    const auto [known, fresh] = may_hold_.try_emplace(key, true);
+    const auto [known, fresh] = built_on_.try_emplace(owner);
+    auto& [classes, anything] = known->second;
     if (!fresh) {
         return known->second;
     }
-    std::vector<SymRef> classes{owner};
+    anything = true; // until every one of them is known
+    classes.push_back({lookup_.file_, owner});
     std::set<Sid> qnames;                                  // theirs
     std::set<std::pair<Sid, std::string_view>> bases_seen; // by name, and what it is written in
     std::vector<Sid> holders;                              // of a constant a bare base may be
     for (std::size_t i = 0; i < classes.size(); ++i) {     // grows on the way
         const auto cls = classes[i];
-        if (classes.size() > most_classes ||
-            !lookup_.direct_members(cls, name, RefContext::constant, false).empty()) {
-            return true;
+        if (classes.size() > most_classes) {
+            return known->second;
         }
         qnames.insert(rec(cls.file).def_qname[cls.def]);
         for (const auto& mixins : mixed_into(cls, false)) {
@@ -113,7 +113,7 @@ bool RubyLookup::any_may_hold(SymRef owner, std::string_view name) {
                         continue;
                     }
                     if (may_be_base(e.ref, base, mixins.file)) {
-                        return true;
+                        return known->second;
                     }
                     if (base.receiver.empty()) { // or one of them hands it on
                         const auto& record = rec(e.ref.file);
@@ -124,8 +124,20 @@ bool RubyLookup::any_may_hold(SymRef owner, std::string_view name) {
             }
         }
     }
-    return may_hold_[key] =
-               std::ranges::any_of(holders, [&](Sid holder) { return qnames.contains(holder); });
+    anything = std::ranges::any_of(holders, [&](Sid holder) { return qnames.contains(holder); });
+    return known->second;
+}
+
+bool RubyLookup::any_may_hold(std::uint32_t owner, std::string_view name) {
+    const auto [known, fresh] = may_hold_.try_emplace({owner, lookup_.consult(name)}, true);
+    if (fresh) {
+        const auto& [classes, anything] = may_be_built_on(owner);
+        known->second =
+            anything || std::ranges::any_of(classes, [&](SymRef cls) {
+                return !lookup_.direct_members(cls, name, RefContext::constant, false).empty();
+            });
+    }
+    return known->second;
 }
 
 bool RubyLookup::unproven_base_may_hold(SymRef owner, std::string_view name) {
@@ -149,7 +161,7 @@ bool RubyLookup::unproven_base_may_hold(SymRef owner, std::string_view name) {
         }
         unpinned_[owner.def] = any;
     }
-    return any && any_may_hold(owner, name);
+    return any && any_may_hold(owner.def, name);
 }
 
 Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view name,

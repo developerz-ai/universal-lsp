@@ -1256,10 +1256,10 @@ examples:
 
 ### Exit codes
 
-| Code | `status` | Meaning |
-| ---- | -------- | ------- |
-| 0 | `ok` | it did it, or the answer is yes |
-| 1 | `false` | it ran, and the answer is no: `ulsp <command> --help` says to what |
-| 2 | `usage` | the command line, a file it names, a client's config or an environment variable is wrong |
-| 3 | `unusable` | the repository is not ready: no index, a broken one, one behind the files on disk, or a wrong `ulsp.toml` or `ulsp.lock` |
-| 4 | `error` | it failed: a file, the network, or a bug (`ulsp report`) |
+| Code | `status`   | Meaning                                                                                                                  |
+| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 0    | `ok`       | it did it, or the answer is yes                                                                                          |
+| 1    | `false`    | it ran, and the answer is no: `ulsp <command> --help` says to what                                                       |
+| 2    | `usage`    | the command line, a file it names, a client's config or an environment variable is wrong                                 |
+| 3    | `unusable` | the repository is not ready: no index, a broken one, one behind the files on disk, or a wrong `ulsp.toml` or `ulsp.lock` |
+| 4    | `error`    | it failed: a file, the network, or a bug (`ulsp report`)                                                                 |

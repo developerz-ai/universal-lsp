@@ -76,8 +76,7 @@ const MethodReads& reads_of(std::string_view method) {
             return row;
         }
     }
-    throw core::InvariantError("lsp::reads_of",
-                               std::string(method) + " does not say what it reads",
+    throw core::InvariantError("lsp::reads_of", std::string(method) + " does not say what it reads",
                                "add it to method_reads (lsp/method_reads.hpp)");
 }
 

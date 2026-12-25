@@ -453,6 +453,7 @@ add_library(ulsp_index
     src/mcp/tools/map.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp
+    src/mcp/tools/relations_walk.cpp
     src/mcp/tools/rename.cpp
     src/mcp/tools/rename_accessors.cpp
     src/mcp/tools/rename_family.cpp

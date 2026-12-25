@@ -8,14 +8,12 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/use_lines.hpp"
-#include "engine/index/whole_sets.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/choices.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/relations_walk.hpp"
 
 #include <algorithm>
-#include <deque>
-#include <iterator>
 #include <map>
 #include <ranges>
 #include <set>
@@ -26,44 +24,8 @@
 namespace ulsp::mcp {
 namespace {
 
-using analysis::graph::EdgeKind;
-
 /// How many unexplained uses beside a zero are worth finding.
 constexpr std::size_t scan_limit = 20;
-
-struct Reached {
-    std::uint32_t node = 0;
-    std::uint32_t depth = 0;
-    indexer::QueryEdge edge;
-    /// No route of certain edges reaches it within the depth.
-    bool uncertain = false;
-    /// `overrides` goes both ways: this one is overridden, by the one it is reached from.
-    bool base = false;
-    std::uint32_t from = 0; // the node it is reached from
-};
-
-bool wanted(std::string_view direction, EdgeKind kind) {
-    if (direction == "callers" || direction == "callees") {
-        return analysis::graph::is_call(kind); // a trait implemented or a type named is no call
-    }
-    if (direction == "references" || direction == "tests") {
-        return indexer::is_dependency(kind) && kind != EdgeKind::imports &&
-               kind != EdgeKind::exports;
-    }
-    if (direction == "implementations") {
-        return kind == EdgeKind::implements || kind == EdgeKind::extends ||
-               kind == EdgeKind::extends_candidate;
-    }
-    if (direction == "overrides") {
-        return kind == EdgeKind::overrides;
-    }
-    return kind == EdgeKind::imports; // imports / importers
-}
-
-bool incoming(std::string_view direction) {
-    return direction == "callers" || direction == "references" || direction == "implementations" ||
-           direction == "tests" || direction == "importers";
-}
 
 /// The directions whose empty answer says a symbol is not used.
 bool claims_unused(std::string_view direction) {
@@ -72,7 +34,7 @@ bool claims_unused(std::string_view direction) {
 
 /// `; 4 other uses (3 reads, 1 references); +1 uncertain other use`: what `callers` leaves out.
 std::string other_uses(const indexer::IndexSnapshot& snap, indexer::SymbolNodes symbol) {
-    std::map<EdgeKind, std::size_t> kinds;
+    std::map<analysis::graph::EdgeKind, std::size_t> kinds;
     std::size_t total = 0;
     std::size_t guessed = 0;
     for (const auto& e : indexer::uses_of(snap, symbol)) {
@@ -96,86 +58,6 @@ std::string other_uses(const indexer::IndexSnapshot& snap, indexer::SymbolNodes 
               ")";
     }
     return out + (guessed == 0 ? "" : "; " + render::uncertain_others(guessed));
-}
-
-/// Breadth-first over the wanted edges; each node once, at its first depth.
-struct Walk {
-    std::vector<Reached> reached;
-    /// `certain_only`: nodes only an uncertain edge reaches (not walked).
-    std::size_t uncertain = 0;
-};
-
-/// `start`: the subject, with every place of a container. `group`: the definitions that the
-/// question names together, `start` among them. What can mean each of them and nothing else uses
-/// `start` for certain.
-Walk walk(const indexer::IndexSnapshot& snap, indexer::SymbolNodes start,
-          std::span<const std::uint32_t> group, std::string_view direction, std::uint32_t depth,
-          bool certain_only) {
-    const auto& g = snap.graph();
-    std::vector<Reached> out;
-    std::set<std::uint32_t> guessed;
-    std::vector<bool> seen(g.size(), false);
-    // A C/C++ function's nodes are one: seen together.
-    const auto mark = [&](std::uint32_t node) {
-        for (const auto twin : g.entity(node)) {
-            seen[twin] = true;
-        }
-    };
-    std::deque<std::pair<std::uint32_t, std::uint32_t>> queue;
-    for (const auto node : start) {
-        mark(node);
-        queue.emplace_back(node, 0);
-    }
-    if (direction == "tests") { // one of what overrides a method is of what that promises
-        for (const auto& e : indexer::overriders_of(snap, start.front())) {
-            if (certain_only && !indexer::certain(e)) {
-                guessed.insert(e.node);
-                continue;
-            }
-            mark(e.node);
-            out.push_back({e.node, 1, e, false, false, start.front()});
-            queue.emplace_back(e.node, 1);
-        }
-    }
-    const bool in = incoming(direction);
-    indexer::UsesWalk uses(snap);
-    while (!queue.empty()) {
-        const auto [n, d] = queue.front();
-        queue.pop_front();
-        if (d == depth) {
-            continue;
-        }
-        const bool both = direction == "overrides";
-        auto edges = in || both ? uses.uses_of(n) : g.entity_out(n);
-        if (in && d == 0) {
-            indexer::settle_together(snap, group, edges);
-        }
-        const std::size_t ins = edges.size();
-        if (both) {
-            const auto outgoing = g.entity_out(n);
-            edges.insert(edges.end(), outgoing.begin(), outgoing.end());
-        }
-        for (std::size_t i = 0; i < edges.size(); ++i) {
-            const auto& e = edges[i];
-            if (!wanted(direction, e.kind) || seen[e.node]) {
-                continue;
-            }
-            if (certain_only && !indexer::certain(e)) {
-                guessed.insert(e.node);
-                continue;
-            }
-            mark(e.node);
-            out.push_back({e.node, d + 1, e, false, both && i >= ins, n});
-            queue.emplace_back(e.node, d + 1);
-        }
-    }
-    std::set<std::uint32_t> unseen;
-    for (const auto n : guessed) {
-        if (!seen[n]) {
-            unseen.insert(g.canonical(n));
-        }
-    }
-    return {std::move(out), unseen.size()};
 }
 
 /// What the line of `r` says it is to the one it is reached from.

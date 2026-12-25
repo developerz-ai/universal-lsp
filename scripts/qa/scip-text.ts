@@ -21,6 +21,8 @@ export interface GraphEdge {
   to: number;
   kind: string;
   provenance: string;
+  /** How many definitions the use may mean: 0 where the engine picked one. */
+  candidates: number;
   certain: boolean;
 }
 export interface Graph {

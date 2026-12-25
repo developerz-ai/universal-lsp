@@ -41,7 +41,7 @@ it('splits each source once, however often its lines are read', () => {
 it('reads nodes and edges from the JSONL export', () => {
   const g = parseGraph(
     `${JSON.stringify({ type: 'node', ...node('class', 1, 3), name: 'C' })}\n` +
-      `${JSON.stringify({ type: 'edge', from: 0, to: 1, kind: 'calls', provenance: 'resolved', certain: true })}\n`,
+      `${JSON.stringify({ type: 'edge', from: 0, to: 1, kind: 'calls', provenance: 'resolved', candidates: 0, certain: true })}\n`,
   );
   expect(g.nodes.get(0)?.name).toBe('C');
   expect(g.edges).toHaveLength(1);

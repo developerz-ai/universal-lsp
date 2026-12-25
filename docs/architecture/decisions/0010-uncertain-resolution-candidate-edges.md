@@ -61,3 +61,28 @@ by, twenty in an answer (`indexer::guessed_uses`, `render::open_lines`). In ever
 reports such a zero: `relations`, `impact`, `symbol`, `trace`. The zero stays a zero: the counts,
 `callers`, the walk and the exit code are of certain edges, `allow_heuristic` still decides
 whether a guess is followed, and beside one proven caller the guesses are a count.
+
+## Amendment, 2026-12-25
+
+Does a guess with one candidate belong among the callers by default? In one Ruby repository all 11
+of 5 methods were right, and `impact` had only counted them. Measured on rack (`bin/qa scip rack`,
+against scip-ruby), of the guessed edges that SCIP can judge:
+
+| guessed edges to                                             | judged | right | precision |
+| ------------------------------------------------------------ | ------ | ----- | --------- |
+| any definition                                               | 815    | 62    | 7.6%      |
+| the only definition here that has the name                   | 191    | 35    | 18.3%     |
+| that, and Ruby's core has a method of the name too           | 109    | 6     | 5.5%      |
+| that, and Ruby's core has none                               | 82     | 29    | 35.4%     |
+| the same, with those SCIP says nothing of read in the source | 82     | 77    | 94%       |
+
+**No.** That a name has one definition in the repository says nothing of the libraries: `x.size` is
+the `size` of a String far more often than that of the one class here which defines it. So guesses
+stay a count beside a proven caller, whatever their number of candidates.
+
+What tells them apart is the name. "Ruby's core" is every method `ObjectSpace` of Ruby 4.0 shows,
+and the 5 wrong ones of the last row are `port`, `level=` and `rfc2822`, of its standard library.
+39 of those 82 edges are three methods of one class (`get_header`); without them 38 of 43 are right.
+A rule "one candidate, and no method of the language's own library has the name" could list them as
+likely callers, still marked as guesses. It needs the names of that library from the plugin, which is
+a key of the schema and a decision of its own, and a second repository to measure it on.

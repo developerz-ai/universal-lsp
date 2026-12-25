@@ -183,8 +183,7 @@ private:
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
-    /// What stands in a class body; of an intersection, whose named parts become the bases of
-    /// `sym`, what its object types hold (intersections.cpp).
+    /// intersections.cpp: what stands in a body; the parts `A & B` names become bases of `sym`.
     std::vector<TSNode> own_members_of(TSNode body, Sym sym, int depth);
     /// `class App(val repo: Repo)`: the members its header declares.
     void header_members(TSNode n, const NodeRule& r, Sym sym, TermId self, int depth);
@@ -246,7 +245,7 @@ private:
     void new_variable(TSNode target, TermId x, bool declares, bool global);
     /// The names of a pattern, each a new one.
     void declare_unknown(TSNode pattern);
-    /// The names of one, by the value of `type` that it takes apart (destructuring.cpp).
+    // destructuring.cpp: the names of one that takes a value of `type` apart.
     void take_apart(TSNode pattern, TermId type, int depth);
     void take_member(TSNode part, TermId type, int depth);
     void declare_part(TSNode name, TermId type);
@@ -322,12 +321,13 @@ private:
     std::optional<Implemented> expected(TSNode n, int depth);
     /// The parameter of a call that `n`, in the list `arguments`, is given to.
     std::optional<Implemented> taken_by(TSNode arguments, TSNode n);
+    /// What the type of the object literal around `function` hands to its parameter `at`.
+    TermId handed_to(TSNode function, std::size_t at, int depth);
     TermId operation(TSNode n, int depth);
     /// The part of `type` that `part` names, for the value of `n`.
     TermId narrowed(TermId type, Narrow part, TSNode n, std::string_view rule);
-    /// `type`, read through `object` by the `member` or `call` node `n`: null
-    /// too when the object may be and `n` says so (`a?.b`), and so is whatever
-    /// the rest of the chain reads of that.
+    /// `type`, read through `object` by the `member` or `call` node `n`: null too when the object
+    /// may be and `n` says so (`a?.b`), and so is what the rest of the chain reads of that.
     TermId read_through(TSNode n, const NodeRule& r, TermId object, TermId type);
     /// The row is `optional`, and where it names tokens `n` has one of them.
     bool optional(TSNode n, const NodeRule& r);

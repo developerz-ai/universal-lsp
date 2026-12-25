@@ -127,6 +127,10 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         return true;
     }
     case TermKind::nominal: {
+        if (store_.name(c.member).ends_with(')')) { // `run(0)`: what its `run` takes
+            read_elsewhere(obj, c, index);
+            return true;
+        }
         bool local = false;
         Sym owner = kNoId;
         const auto klass = real(term.name);

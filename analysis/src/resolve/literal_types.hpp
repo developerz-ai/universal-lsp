@@ -23,6 +23,9 @@ public:
     /// What parameter `parameter` of `target` takes, as its file says it (Defs::parameters).
     std::optional<TypeIn> taken(SymRef target, std::uint32_t parameter) const;
 
+    /// What a path starts from at a call: what `boot()` or `boot` returns, what `boot(1)` takes.
+    std::optional<TypeIn> at_call(std::string_view base, std::uint32_t enclosing);
+
     /// What an `Array<Rule>` holds.
     static std::optional<TypeIn> element(TypeIn in);
 

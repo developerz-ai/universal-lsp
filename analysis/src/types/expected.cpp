@@ -157,6 +157,47 @@ std::optional<Implemented> Generator::taken_by(TSNode arguments, TSNode n) {
                        .path = step(text(field(callee, cr->property)))};
 }
 
+TermId Generator::handed_to(TSNode function, std::size_t at, int depth) {
+    if (!script() || ts_node_is_null(function)) {
+        return kNoId;
+    }
+    auto name = field(function, "name"); // `{ run(ctx) {} }`
+    auto object = parse::parent_of(function);
+    if (!ts_node_is_null(object) && std::string_view(ts_node_type(object)) == "pair") {
+        name = field(object, "key"); // `{ run: (ctx) => {} }`
+        object = parse::parent_of(object);
+    }
+    const auto* r = ts_node_is_null(object) ? nullptr : rule(object);
+    if (r == nullptr || r->role != Role::record || ts_node_is_null(name) ||
+        std::string_view(ts_node_type(name)) != "property_identifier") {
+        return kNoId;
+    }
+    const auto as = expected(object, depth);
+    if (!as) {
+        return kNoId;
+    }
+    std::string_view path = as->path;
+    const auto next = [&] {
+        const auto step = path.substr(0, path.find(' '));
+        path.remove_prefix(std::min(path.size(), step.size() + 1));
+        return step;
+    };
+    const auto read = [&](TermId of, std::string_view step) {
+        if (step == extract::kElement) {
+            return element_of(of, function);
+        }
+        const auto out = store_.fresh_var(solver_.level());
+        solver_.add_read(of, store_.intern(step), out, why(function, "handed"));
+        return out;
+    };
+    auto type = as->type == kNoId ? store_.nominal(store_.intern(next()))
+                                  : narrowed(as->type, Narrow::present, function, "handed");
+    while (!path.empty()) {
+        type = read(type, next());
+    }
+    return read(type, std::string(text(name)) + '(' + std::to_string(at) + ')');
+}
+
 } // namespace detail
 
 TermId FileTypes::unwrapped(TermId type) const {

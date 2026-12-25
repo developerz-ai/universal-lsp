@@ -73,4 +73,53 @@ INSTANTIATE_TEST_SUITE_P(
             "api.js:Tree.load",
             "none"}));
 
+// `{ run(ctx) { ... } }` written for a type whose `run` takes a `Deps`: `ctx` is one.
+class Handed : public ::testing::TestWithParam<EdgeCase> {};
+
+TEST_P(Handed, AParameterHasTheTypeItsLiteralIsWrittenFor) {
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+}
+
+EdgeCase handed(const char* what, const std::string& text, const std::string& in,
+                const std::string& expected = "certain") {
+    return {what,
+            {{"store.ts", "export class Store { find(id: string) { return id; } }\n"},
+             {"tool.ts", "import { Store } from './store';\n"
+                         "export interface Deps { store: Store }\n"
+                         "export interface Tool { run(name: string, deps: Deps): void;\n"
+                         "  stop: (deps: Deps) => void; parts: Tool[] }\n"
+                         "export function boot(tool: Tool) {}\n"},
+             {"use.ts", "import { boot, type Deps, type Tool } from './tool';\n" + text}},
+            "use.ts:" + in,
+            kFind,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    TypeScript, Handed,
+    ::testing::Values(
+        handed("a method",
+               "export const t: Tool = { run(name, deps) { deps.store.find(name); } };\n", "t.run"),
+        handed("a function in a field",
+               "export const t: Tool = { stop: (deps) => { deps.store.find('x'); } };\n", "t.stop"),
+        handed("without parentheses",
+               "export const t: Tool = { stop: deps => { deps.store.find('x'); } };\n", "t.stop"),
+        handed("taken apart",
+               "export const t: Tool = { stop: ({ store }) => { store.find('x'); } };\n", "t.stop"),
+        handed("given to a function",
+               "export function go() { boot({ stop(deps) { deps.store.find('x'); } }); }\n",
+               "go.stop"),
+        handed("one of a list",
+               "export const t: Tool = { parts: [{ stop(deps) { deps.store.find('x'); } }] };\n",
+               "t.stop"),
+        handed("a type of the same file",
+               "interface Own { go(deps: Deps): void }\n"
+               "export const t: Own = { go(deps) { deps.store.find('x'); } };\n",
+               "t.go"),
+        handed("the wrong parameter",
+               "export const t: Tool = { run(deps) { deps.store.find('x'); } };\n", "t.run",
+               "none"),
+        handed("of no type", "export const t = { stop(deps) { deps.store.find('x'); } };\n",
+               "t.stop", "candidate")));
+
 } // namespace

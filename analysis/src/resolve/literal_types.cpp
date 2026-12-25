@@ -47,19 +47,23 @@ std::optional<TypeIn> LiteralTypes::taken(SymRef target, std::uint32_t parameter
     }
 }
 
+std::optional<TypeIn> LiteralTypes::at_call(std::string_view base, std::uint32_t enclosing) {
+    const auto [taker, parameter] = extract::taken(base);
+    const auto name = taker.empty() ? base.substr(0, base.find("()")) : taker;
+    const auto callee = lookup_->by_name(name, RefContext::call, enclosing);
+    if (!callee.certain() || callee.provenance != Provenance::resolved) {
+        return std::nullopt;
+    }
+    const auto target = callee.targets.front();
+    return taker.empty() ? lookup_->type_of(target) : taken(target, parameter);
+}
+
 std::optional<SymRef> LiteralTypes::of(std::string_view hint, std::uint32_t enclosing) {
     const auto space = hint.find(' ');
     const auto base = hint.substr(0, space);
     std::optional<TypeIn> at;
-    if (const auto [taker, parameter] = extract::taken(base);
-        !taker.empty() || base.ends_with("()")) {
-        const auto name = taker.empty() ? base.substr(0, base.size() - 2) : taker;
-        const auto callee = lookup_->by_name(name, RefContext::call, enclosing);
-        if (!callee.certain() || callee.provenance != Provenance::resolved) {
-            return std::nullopt;
-        }
-        const auto target = callee.targets.front();
-        at = taker.empty() ? lookup_->type_of(target) : taken(target, parameter);
+    if (base.ends_with(')')) {
+        at = at_call(base, enclosing);
     } else {
         at = TypeIn{
             .type = base, .file = lookup_->file_, .enclosing = enclosing, .at = lookup_->at_};

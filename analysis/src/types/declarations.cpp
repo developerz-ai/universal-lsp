@@ -201,7 +201,8 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         const auto* cr = rule(c);
         if (cr != nullptr && cr->role == Role::identifier && !ts_node_eq(c, field(n, r.name)) &&
             !ts_node_eq(c, field(n, r.body)) && !ts_node_eq(c, list)) {
-            declare_unknown(c);
+            const auto handed = handed_to(n, 0, depth); // `{ run: ctx => ctx.db }`
+            handed == kNoId ? declare_unknown(c) : declare_part(c, handed);
             ++counted.min;
             ++counted.max;
         }

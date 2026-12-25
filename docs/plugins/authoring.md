@@ -470,9 +470,16 @@ receivers = {
                                    -- no bare name reaches a member (TS, Python, Go)
   directory_package = true,        -- a directory's files share one namespace (Go, JVM)
   members_only = true,             -- `x.f()` is never a free function (C, C++)
+  callable_fields = true,          -- `deps.load()` may call the function that a field holds
+  globals = { "JSON", "Array" },   -- the language's own: a member read of one is nobody's here
   unseen_names = "module",         -- what a bare name the file never shows can mean
 },
 ```
+
+`callable_fields` is asked last: a method of the name comes first, and only a field that can hold
+a function is an answer. What fills the field is one `overrides` edge further. A name of
+`globals` that a file declares, imports or binds itself is not the language's there, nor is one
+that a `declare global` of the workspace has.
 
 `unseen_names` decides what one definition of a name is worth to a file that
 neither declares nor imports that name. State what the language does:

@@ -448,18 +448,11 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     // types from other files, each hop certain or the whole path unknown.
     auto path = hint.text;
     const auto space = path.find(' ');
-    auto base = path.substr(0, space);
+    const auto base = path.substr(0, space);
     path = space == std::string_view::npos ? std::string_view{} : path.substr(space + 1);
     std::optional<TypeIn> at;
-    if (hint.via == extract::TypeVia::call_result || base.ends_with("()")) {
-        if (base.ends_with("()")) {
-            base.remove_suffix(2);
-        }
-        const auto callee = by_name(base, RefContext::call, enclosing);
-        if (!callee.certain() || callee.provenance != Provenance::resolved) {
-            return {};
-        }
-        at = type_of(callee.targets.front());
+    if (hint.via == extract::TypeVia::call_result || base.ends_with(')')) {
+        at = LiteralTypes(*this).at_call(base, enclosing);
     } else if (path.starts_with(extract::kClassItself) &&
                variable_named(extract::untagged(base), enclosing)) {
         return {}; // `Repo.create()` where a variable is called Repo: not the class

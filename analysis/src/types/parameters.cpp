@@ -134,7 +134,12 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
                     typed_by_default = rules_.closed_classes; // TypeScript `r = new Repo()`
                 }
             }
-            if (annotated == kNoId && !typed_by_default) {
+            const auto handed = annotated == kNoId && ts_node_is_null(field(c, r->value))
+                                    ? handed_to(function, out.size() - 1, depth)
+                                    : kNoId;
+            if (handed != kNoId) {
+                equal(p, handed, c, "parameter");
+            } else if (annotated == kNoId && !typed_by_default) {
                 solver_.open_parameter(p);
             }
             const bool optional = r->optional || !ts_node_is_null(field(c, r->value));

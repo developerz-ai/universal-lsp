@@ -172,7 +172,8 @@ file again, and the first that fits comes after one that says how many are missi
   questions asked about (`ReadPlaces`, at most 4 MiB). A reader of another process's cache goes live
   at its first own edit only.
 - **Demand indexing.** A request integrates the files it needs first: named paths,
-  files whose name or content holds a query token, then their imports two hops deep.
+  files whose name or content holds a query token, those that define it before the rest
+  ([mcp.md](mcp.md#the-index-behind-the-tools)), then their imports two hops deep.
   The rest integrates in priority-ordered chunks (doubling from 64 to 2048 files), each
   preemptible by the next request. Every answer's `index:` line counts the files
   still pending (`epoch N · pending K files`); `settle` waits for zero.

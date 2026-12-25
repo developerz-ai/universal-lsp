@@ -104,6 +104,7 @@ public:
         for (const WorkspaceFolder& folder : added) {
             service_.folders().add(folder);
         }
+        service_.show_problems();
     }
 
     void opened(std::string_view uri, std::string_view language_id, std::int64_t version,

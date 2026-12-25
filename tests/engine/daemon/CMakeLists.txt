@@ -41,6 +41,10 @@ ulsp_add_test(engine_daemon_server_test
     ISOLATED "its tests raise SIGTERM and set the thread limit")
 target_include_directories(engine_daemon_server_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
+ulsp_add_test(engine_daemon_demand_test
+    SOURCES demand_test.cpp
+    LINK    ulsp::daemon)
+
 ulsp_add_test(engine_daemon_units_test
     SOURCES units_test.cpp
     LINK    ulsp::daemon)

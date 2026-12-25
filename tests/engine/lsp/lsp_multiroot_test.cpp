@@ -98,6 +98,76 @@ TEST_F(LspMultiRoot, AFolderThatDoesNotOpenIsItsOwnProblem) {
     EXPECT_EQ(symbol_files("mended").count(uri("lib/mended.py", broken)), 1U);
 }
 
+// An editor's user reads no `ulsp/status`: what is wrong with a folder is shown to them.
+class LspProblems : public LspFixture {
+protected:
+    /// The `window/showMessage` of `type` so far whose text has `part`.
+    std::size_t shown(std::string_view part, std::int64_t type) {
+        return log_.count([&](const rpc::JsonValue& m) {
+            const auto method = m.field("method");
+            return method.present() && method.as_string() == "window/showMessage" &&
+                   m.require("params").require("type").as_int() == type &&
+                   m.require("params").require("message").as_string().find(part) !=
+                       std::string_view::npos;
+        });
+    }
+
+    /// The first request has the disk read; what is wrong then is shown before the second.
+    void look_twice() {
+        looks_.fetch_add(1);
+        (void)request("ulsp/settle", "{}");
+        (void)request("ulsp/settle", "{}");
+    }
+
+    std::size_t shown() { return shown("ulsp: ", error) + shown("ulsp: ", warning); }
+
+    static constexpr std::int64_t error = 1;
+    static constexpr std::int64_t warning = 2;
+};
+
+TEST_F(LspProblems, ABrokenUlspTomlIsShownOnceForEachEditOfIt) {
+    start();
+    settle_index();
+    EXPECT_EQ(shown(), 0U);
+    const fs::path settings = repo() / "ulsp.toml";
+    const std::string broken = "[index]\nexclude = \"dist\"\n";
+    spit(settings, broken);
+    look_twice();
+    EXPECT_EQ(shown("ulsp.toml", warning), 1U) << "the settings before it still hold";
+    EXPECT_EQ(shown("(fix: ", warning), 1U);
+
+    spit(settings, "[nonsense]\n");
+    look_twice();
+    EXPECT_EQ(shown("nonsense", warning), 1U);
+    spit(settings, "[index]\nexclude = [\"dist\"]\n");
+    look_twice();
+    EXPECT_EQ(shown(), 2U) << "it is right now";
+    spit(settings, broken);
+    look_twice();
+    EXPECT_EQ(shown(), 3U) << "broken again, the same way";
+}
+
+TEST_F(LspProblems, AFolderThatCannotBeOpenedSaysSoAtOnceAndNotWithEveryRequest) {
+    spit(repo() / "ulsp.toml", "[nonsense]\n");
+    start();
+    (void)request("ulsp/status", "{}"); // answered after the folders are open
+    (void)request("workspace/symbol", R"({"query":"parseConfig"})");
+    (void)request("ulsp/status", "{}");
+    EXPECT_EQ(shown("nonsense", error), 1U);
+    EXPECT_EQ(shown(), 1U);
+}
+
+TEST_F(LspProblems, ALoadThatFailsAgainAndAgainIsShownOnce) {
+    spit(repo() / "ulsp.lock", "garbage ][\n");
+    start();
+    for (int i = 0; i < 4; ++i) {
+        (void)request("ulsp/settle", "{}"); // each tries again, and has failed when answered
+    }
+    (void)request("ulsp/status", "{}");
+    EXPECT_EQ(shown("ulsp.lock", error), 1U);
+    EXPECT_EQ(shown(), 1U);
+}
+
 // Its workspace is another client's then, or nobody's, and that one is unloaded.
 TEST_F(LspMultiRoot, AFolderThatIsRemovedLetsGoOfItsWorkspace) {
     const auto host = registry_->find(other());

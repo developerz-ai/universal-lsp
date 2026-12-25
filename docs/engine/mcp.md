@@ -75,8 +75,13 @@ checkpointing as the cache's single writer.
 **There is no init step.** A cold repository is indexed on demand: before answering,
 the host integrates the files the call's arguments name (symbols, words, paths,
 a diff's files) and their imports, two hops deep; the rest follows in background
-chunks. The frame's `index:` line says how many files are still pending, and
-`settle` waits for them.
+chunks. Of the files a word stands in, 48 are taken: those that define it, those that have it as a
+word of its own, those that have it within a longer one. Which file defines it is asked only when
+more than 48 have the word, of the lines a definition could be on, each parsed alone and put to the
+queries of the language's plugin (`engine/src/session/demand_scan.cpp`). At most 32 lines a file
+and 2,048 a question are, the rarest word first; past that, and for a definition that is none
+without the lines around it (PHP, Lua), the file with the shorter path goes first. The frame's
+`index:` line says how many files are still pending, and `settle` waits for them.
 
 **While files are pending no answer is `ok` or `not_found`.** What a call finds then is right, but
 nobody knows yet that something is not there, or that a list has everything: 0 dependents may be

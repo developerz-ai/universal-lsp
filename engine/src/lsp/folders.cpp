@@ -16,6 +16,10 @@ indexer::SnapshotPtr Folder::peek() const {
     return host != nullptr ? host->latest() : nullptr;
 }
 
+std::string Folder::trouble() const {
+    return host != nullptr ? host->status().problem : problem;
+}
+
 indexer::SnapshotPtr Folder::snapshot(const std::stop_token& stop) const {
     if (host == nullptr) {
         return nullptr;
@@ -64,7 +68,7 @@ std::string Folder::lacks(const indexer::SnapshotPtr& snap) const {
         return problem;
     }
     if (snap == nullptr) {
-        const std::string failed = host->status().problem;
+        const std::string failed = trouble();
         return failed.empty() ? "the index is still being loaded" : failed;
     }
     const indexer::IndexStatus& status = snap->status();

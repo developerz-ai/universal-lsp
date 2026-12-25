@@ -256,8 +256,7 @@ rpc::MutVal status(Service& service, rpc::RequestContext& context) {
         out.set(entry, "uri", out.string(folder->uri));
         out.set(entry, "root", out.string(core::path_to_utf8(folder->root)));
         const indexer::SnapshotPtr snap = folder->peek();
-        const std::string problem =
-            folder->host == nullptr ? folder->problem : folder->host->status().problem;
+        const std::string problem = folder->trouble();
         const bool complete = snap && snap->status().whole();
         const bool evicted =
             folder->host != nullptr && folder->host->state() == session::HostState::evicted;

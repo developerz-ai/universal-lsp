@@ -130,6 +130,34 @@ Languages Service::languages_of(const std::optional<std::filesystem::path>& path
     return official_;
 }
 
+void Service::show_problems() {
+    const std::scoped_lock lock(shown_mutex_);
+    std::map<std::string, std::string> shown;
+    for (const FolderPtr& folder : folders_.all()) {
+        const auto before = shown_.find(folder->uri);
+        std::string last = before == shown_.end() ? "" : before->second;
+        const bool answers = folder->peek() != nullptr;
+        std::string problem = folder->trouble();
+        if (!problem.empty() && problem != last) {
+            constexpr std::int64_t error = 1;
+            constexpr std::int64_t warning = 2;
+            rpc::MutDoc out;
+            rpc::MutVal params = out.object();
+            out.set(params, "type", out.integer(answers ? warning : error));
+            out.set(params, "message", out.string("ulsp: " + problem));
+            server().notify("window/showMessage", out, params);
+        }
+        // Nothing wrong is said by a workspace that answers, not by one that tries again.
+        if (problem.empty() && !answers) {
+            problem = std::move(last);
+        }
+        if (!problem.empty()) {
+            shown.emplace(folder->uri, std::move(problem));
+        }
+    }
+    shown_ = std::move(shown);
+}
+
 std::string Service::uri_for(const Folder& folder, std::string_view relative) const {
     const std::filesystem::path path = folder.root / core::path_from_utf8(relative);
     if (const ViewPtr open = documents_.find_path(path)) {
@@ -165,6 +193,7 @@ void Service::begin(const std::string& method, const rpc::RequestContext& contex
     }
     context.throw_if_cancelled();
     folders_.retry_failed();
+    show_problems();
 }
 
 Service::Subject Service::subject_at(const ViewPtr& view, std::uint32_t offset,

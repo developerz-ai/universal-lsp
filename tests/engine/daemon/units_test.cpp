@@ -1,6 +1,7 @@
 // The pure parts of slice 16: demand selection, the memory budget, the
 // daemon handshake, federation's manifest and import matching.
 #include "../core/temp_dir.hpp"
+#include "analysis/parse/language_registry.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "engine/session/demand.hpp"
@@ -34,14 +35,16 @@ TEST(EngineDaemonUnits, SeedTakesNamedPathsThenFileNamesThenContents) {
     const std::vector<std::string> live = {"lib/named.ts", "src/config.ts", "src/none.ts",
                                            "src/other.ts"};
     core::BackgroundPool pool(2);
+    const auto& languages = analysis::parse::LanguageRegistry::builtin();
     const session::Demand demand{{"named.ts:12"}, "Config ParseConfig"};
-    const auto seed =
-        session::select_seed(live, dir.path(), demand, session::DemandLimits{}, pool, {});
+    const auto seed = session::select_seed(live, dir.path(), demand, session::DemandLimits{},
+                                           languages, pool, {});
     EXPECT_EQ(seed, (session::PathSet{"lib/named.ts", "src/config.ts", "src/other.ts"}));
 
     session::DemandLimits one;
     one.max_files = 1;
-    const auto capped = session::select_seed(live, dir.path(), {{}, "config"}, one, pool, {});
+    const auto capped =
+        session::select_seed(live, dir.path(), {{}, "config"}, one, languages, pool, {});
     EXPECT_EQ(capped.size(), 1U);
 }
 

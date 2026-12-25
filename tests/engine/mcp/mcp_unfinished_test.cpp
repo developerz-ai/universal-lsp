@@ -149,6 +149,22 @@ TEST_F(EngineMcpUnfinished, TheFileASymbolIsNamedInIsIndexedFirst) {
     EXPECT_NE(r.text.find("function slug (deep/nested/text.py:1"), std::string::npos) << r.text;
 }
 
+// The first question about a big repository is about one of its names, and what is asked for
+// is its definition: not only the many files that use it, which are nearer to the root.
+TEST_F(EngineMcpUnfinished, TheFirstAnswerHasTheDefinitionOfWhatItIsAskedFor) {
+    for (int i = 0; i < 200; ++i) {
+        ulsp::test::spit(repo() / ("u" + std::to_string(i) + ".py"),
+                         "from shop import RowSet\n\nrows = RowSet()\n");
+    }
+    ulsp::test::spit(repo() / "shop/storage/backends/tables/reading.py",
+                     "class RowSet:\n    def first(self):\n        return None\n");
+    start_cold();
+    const auto r = call("explore", R"({"query":"RowSet"})");
+    EXPECT_EQ(line(r.text, "status"), "status: partial") << r.text;
+    EXPECT_NE(r.text.find("shop/storage/backends/tables/reading.py:1"), std::string::npos)
+        << r.text;
+}
+
 // Nothing says that no use is left while files with uses may be waiting.
 TEST_F(EngineMcpUnfinished, NoDefinitionIsDeletedOnTheWordOfAnUnfinishedIndex) {
     ulsp::test::spit(repo() / "pkg/lone.py", "def lone():\n    return 1\n");

@@ -193,8 +193,9 @@ Answered as one, and may be two: Ruby classes of one name in two scripts of one 
 no method and name no two bases; a C++ project whose build files are not indexed. The answer lists
 every place, so that is seen.
 
-A use of such a container is often a guess, for the resolver takes its places for candidates
-of one another.
+A use of such a container is proven where something says that its places are of one program: a
+project file, a gem, a Rails application, a `require` of the one by the other. In a bare directory of
+Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 
 ## What has no edge
 

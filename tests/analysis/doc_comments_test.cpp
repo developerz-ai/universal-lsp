@@ -175,6 +175,10 @@ TEST(DocText, IsWhatACommentSaysWithoutItsMarks) {
         {"/// <summary>Opens the <see cref=\"Store\"/> file.</summary>\n"
          "/// <param name=\"path\">where</param>",
          "Opens the Store file.\npath where"},
+        {"/// <param name=\"path\"><see langword=\"null\"/> to skip.</param>",
+         "path null to skip."},
+        {"/// Skips <see langword=\"null\"/> (or nothing).", "Skips null (or nothing)."},
+        {"/// <paramref name=\"id\"/><see langword=\"null\"/>", "id null"},
         {"///<summary>A lid.</summary>", "A lid."},
         {"/// <summary>\n/// Opens it.\n/// </summary>", "Opens it."},
         {"/// <summary>\n/// Opens the <see cref=\"Store\"/> file.\n/// </summary>\n"

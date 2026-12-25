@@ -121,9 +121,20 @@ std::string attribute_values(std::string_view tag) {
     return out;
 }
 
+/// Add a word separator between an attribute value's word and what follows.
+/// Whitespace and punctuation need none; another value, `(`, or a word does.
+bool separates(const std::string& out, std::string_view after) {
+    if (out.empty() || after.empty()) {
+        return false;
+    }
+    const auto c = static_cast<unsigned char>(after.front());
+    return std::isalnum(c) != 0 || c >= 0x80U || c == '<' || c == '(';
+}
+
 /// C# XML doc markup contributes its text, not its element and attribute names.
 std::string without_xml_tags(std::string_view text) {
     std::string out;
+    bool pending_space = false;
     while (!text.empty()) {
         auto at = text.find('<');
         auto end = tag_end(text, at);
@@ -132,18 +143,29 @@ std::string without_xml_tags(std::string_view text) {
             end = tag_end(text, at);
         }
         if (end == std::string_view::npos) {
+            if (pending_space && separates(out, text)) {
+                out.push_back(' ');
+            }
             out.append(text);
             break;
         }
         const auto tag = text.substr(at + 1, end - at - 2);
-        out.append(text.substr(0, at));
+        const auto before = text.substr(0, at);
+        if (!before.empty()) {
+            if (pending_space && separates(out, before)) {
+                out.push_back(' ');
+            }
+            out.append(before);
+            pending_space = false;
+        }
         if (!tag.starts_with('/')) {
             const auto value = attribute_values(tag);
-            out.append(value);
-            const auto after = text.substr(end);
-            if (!value.empty() && !after.empty() &&
-                (std::isalnum(static_cast<unsigned char>(after.front())) != 0)) {
-                out.push_back(' ');
+            if (!value.empty()) {
+                if (pending_space && separates(out, value)) {
+                    out.push_back(' ');
+                }
+                out.append(value);
+                pending_space = true;
             }
         }
         text.remove_prefix(end);

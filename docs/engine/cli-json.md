@@ -44,14 +44,17 @@ runs every command and fails on a field without a row, a row without a field, or
 
 ### related
 
-| Field              | Type     | Meaning                                                                 |
-| ------------------ | -------- | ----------------------------------------------------------------------- |
-| `path`, `kind`     | string   | as in [symbol](#symbol)                                                 |
-| `name`, `handle`   | string?  | as in [symbol](#symbol)                                                 |
-| `line`, `end_line` | integer? | as in [symbol](#symbol)                                                 |
-| `edge`             | string   | `calls`, `references`, `imports`, ...                                   |
-| `provenance`       | string   | how it was found: `resolved`, `name_unique`, `heuristic`, `synthesized` |
-| `candidates`       | integer  | how many symbols the name may mean; 0 when it means this one            |
+| Field              | Type     | Meaning                                                                                              |
+| ------------------ | -------- | ---------------------------------------------------------------------------------------------------- |
+| `path`, `kind`     | string   | as in [symbol](#symbol)                                                                              |
+| `name`, `handle`   | string?  | as in [symbol](#symbol)                                                                              |
+| `line`, `end_line` | integer? | as in [symbol](#symbol)                                                                              |
+| `edge`             | string   | `calls`, `references`, `imports`, ...                                                                |
+| `provenance`       | string   | how it was found: `resolved`, `name_unique`, `heuristic`, `synthesized`                              |
+| `candidates`       | integer  | how many symbols the name may mean; 0 when it means this one                                         |
+| `proven_by`        | string?  | `every_candidate`: the use can mean `candidates` definitions, and the question is about each of them |
+| `use_lines`        | array?   | in `relations`, where the one uses the other, 1-based, in the file of the one that does              |
+| `use_lines[]`      | integer  | a line                                                                                               |
 
 ### unexplained
 
@@ -66,6 +69,8 @@ where no edge says why, or whose files were not all read.
 | `uses[]`             | [use](#use)         | -                                                                                                                                                                |
 | `aliases`            | array               | imports that give it another name, at most 20                                                                                                                    |
 | `aliases[]`          | [use](#use)         | -                                                                                                                                                                |
+| `imports`            | array               | import and export lines that are proven to be of it, in files that do no more with it: `export { open } from './a'`, `__all__`                                   |
+| `imports[]`          | [use](#use)         | -                                                                                                                                                                |
 | `strings`            | array               | strings that spell it: a framework may look it up by one                                                                                                         |
 | `strings[]`          | [use](#use)         | -                                                                                                                                                                |
 | `through_overridden` | integer             | how many use a method that it overrides, and may run this one; those among the guesses too                                                                       |
@@ -242,6 +247,8 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | `dependents[].depth`       | integer                     | hops from the change                                                                                                   |
 | `dependents[].via`         | string                      | the edge that led there                                                                                                |
 | `dependents[].heuristic`   | boolean                     | a guessed edge is on the way                                                                                           |
+| `dependents[].candidates`  | integer?                    | how many definitions the use that proves it can mean, with `proven_by`                                                 |
+| `dependents[].proven_by`   | string?                     | `every_candidate`: each of those is changed, or depends on the change                                                  |
 | `files`                    | array                       | every file with one of either                                                                                          |
 | `files[]`                  | string                      | a path                                                                                                                 |
 | `tests`                    | array                       | every test file among them, and the proven ones past the depth. Empty is "none found", never "none": see `tests_known` |

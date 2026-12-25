@@ -6,6 +6,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/index/test_evidence.hpp"
+#include "engine/index/whole_sets.hpp"
 #include "index/test_files.hpp"
 
 #include <algorithm>
@@ -24,8 +25,9 @@ using analysis::graph::EdgeKind;
 using analysis::graph::Provenance;
 
 /// Breadth-first over the uses of `seeds` (callers.hpp). `certain_only`: an edge that
-/// is not certain is not followed; the nodes only such edges reach are
-/// `guesses`, counted in `uncertain`. Ends early, `cut`, once `stop` says so.
+/// is not certain is not followed, unless what it can mean was all reached (whole_sets.hpp);
+/// the nodes only such edges reach are `guesses`, counted in `uncertain`. Ends early, `cut`,
+/// once `stop` says so.
 void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& seeds,
                   std::uint32_t depth, bool certain_only, const std::function<bool()>& stop,
                   Impact& out) {
@@ -34,6 +36,9 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
     std::deque<std::uint32_t> queue;
     std::set<std::uint32_t> guessed;
     UsesWalk uses(snap);
+    std::uint32_t at_depth = 0; // of the node the walk is at: what is further is not reached yet
+    WholeSets sets(
+        snap, [&](std::uint32_t node) { return seen[node] != kNoIndex && seen[node] <= at_depth; });
     // A C/C++ function's nodes are one: reached together.
     const auto mark = [&](std::uint32_t node, std::uint32_t at) {
         for (const auto twin : g.entity(node)) {
@@ -55,7 +60,7 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
                 guessed.insert(e.node);
             } else {
                 mark(e.node, 1);
-                out.items.push_back({e.node, 1, e.kind, false});
+                out.items.push_back({.node = e.node, .depth = 1, .via = e.kind});
                 queue.push_back(e.node);
             }
         }
@@ -67,7 +72,12 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
         }
         const std::uint32_t n = queue.front();
         queue.pop_front();
-        for (const QueryEdge& e : uses.uses_of(n)) {
+        auto edges = uses.uses_of(n);
+        if (certain_only) {
+            at_depth = seen[n];
+            sets.settle(n, edges);
+        }
+        for (const QueryEdge& e : edges) {
             if (!is_dependency(e.kind) || seen[e.node] != kNoIndex) {
                 continue;
             }
@@ -82,7 +92,10 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
                 break;
             }
             mark(e.node, seen[n] + 1);
-            out.items.push_back({e.node, seen[e.node], e.kind, false});
+            out.items.push_back({.node = e.node,
+                                 .depth = seen[e.node],
+                                 .via = e.kind,
+                                 .whole_set = certain(e) ? e.candidates : std::uint16_t{0}});
             queue.push_back(e.node);
         }
     }
@@ -343,7 +356,7 @@ std::string Risk::describe() const {
 }
 
 bool certain(const QueryEdge& edge) noexcept {
-    return edge.candidates == 0 && !analysis::graph::is_candidate(edge.kind) &&
+    return !analysis::graph::is_candidate(edge.kind) &&
            (edge.provenance == Provenance::resolved || edge.provenance == Provenance::name_unique);
 }
 

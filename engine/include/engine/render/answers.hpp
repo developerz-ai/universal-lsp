@@ -34,9 +34,23 @@ struct JsonOut {
     rpc::MutVal data;
 };
 
-/// What an edge is short of proven by, ` (candidate 1 of 3)` or ` (heuristic)`;
-/// empty for a resolved one.
+/// What an edge is short of proven by, ` (candidate 1 of 3)` or ` (heuristic)`; whole_set() of one
+/// that is proven by a whole set; empty for a resolved one.
 std::string provenance(const indexer::QueryEdge& edge);
+
+/// ` (any of its 3)` after a use that is proven because all it can mean was asked about
+/// (index/whole_sets.hpp); "" for 0.
+std::string whole_set(std::size_t candidates);
+
+/// Whether `e` is proven for that: it can mean several definitions, all asked about.
+bool by_whole_set(const indexer::QueryEdge& e);
+
+/// What the words above mean, for an answer about one of several definitions.
+inline constexpr std::string_view whole_group_note =
+    "any of its N: the use can mean each of the N definitions of the name, and nothing else\n";
+
+/// The line that says what that means, "" where no dependent is proven so.
+std::string whole_set_note(const indexer::Impact& impact);
 
 /// The symbols beside the first of `rows` that `spec` names as well, a line each
 /// under a line that says so; empty when it names one symbol. An answer about one
@@ -49,7 +63,8 @@ rpc::MutVal node_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std:
 /// The same of a node seen before, `handle` being its symbol's.
 rpc::MutVal node_json(rpc::MutDoc& doc, const indexer::NodeView& view, std::string_view handle);
 
-/// The node at the other end of `edge`, with what the edge is: {edge, provenance, candidates}.
+/// The node at the other end of `edge`, with what the edge is: {edge, provenance, candidates}, and
+/// `proven_by` where a whole set proves it.
 rpc::MutVal edge_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std::uint32_t node,
                       const indexer::QueryEdge& edge);
 
@@ -63,6 +78,10 @@ Rendered search(const indexer::IndexSnapshot& snap, std::string_view query,
 Rendered symbols(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
                  std::string_view spec, std::vector<indexer::Row> rows, std::size_t limit,
                  JsonOut out, const indexer::History* history = nullptr);
+
+/// `  at lines 9, 14`: where the user of a listed edge uses the other end (indexer::use_lines), in
+/// the user's file, which `of_the_subject` is the subject's; "" for none.
+std::string use_lines(const std::vector<std::uint32_t>& lines, bool of_the_subject);
 
 /// At most `limit` edges each way; the totals count every one.
 Rendered relations(const indexer::IndexSnapshot& snap, const indexer::Relations& rel,

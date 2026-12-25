@@ -1,5 +1,6 @@
 // What a module re-exports (`export * from`, `export { a } from`), and the
 // walk through it.
+#include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
@@ -131,7 +132,9 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         }
     }
     if (!barrel) {
-        return Outcome::of(std::move(found), Provenance::resolved);
+        auto o = Outcome::of(std::move(found), Provenance::resolved);
+        ClosedSets(*this).of_module(o);
+        return o;
     }
     // A barrel (`export * from`): the walk is shared by every lookup of this
     // batch; the stems of what it followed are replayed into this file's.
@@ -155,6 +158,7 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         }
     }
     auto o = Outcome::of(std::move(found), Provenance::resolved);
+    ClosedSets(*this).of_module(o);
     if (walk.guessed) {
         o.demote();
     }

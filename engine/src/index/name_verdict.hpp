@@ -39,6 +39,7 @@ enum class NameVerdict : std::uint8_t {
     quoted,    // a string that spells it
     along,     // the symbol by another definition: a constructor, or one more of its own
     again,     // a definition that may be the symbol's too, or a use of that one
+    taken,     // an import statement that takes it, proven, and no edge says so
     open,
 };
 
@@ -72,6 +73,13 @@ public:
 private:
     std::size_t left_;
 };
+
+/// `./load`, `pkg.load`, `a::load` names the file `load` or `load/index`.
+bool spec_names(std::string_view spec, std::string_view path);
+
+/// What an import whose text is `spec` binds to `bound`, where the path says it: `open` of
+/// Kotlin's `till.open` and of Rust's `till::{open as start, shut}`.
+std::string_view taken_from(std::string_view spec, std::string_view bound);
 
 class FileNames {
 public:
@@ -221,6 +229,10 @@ private:
     std::optional<std::uint32_t> import_at(std::uint32_t begin, std::uint32_t end) const;
     /// What the subject's name in import statement `import` means, where it stands for itself.
     NameVerdict by_import(const NameSubject& subject, std::uint32_t import);
+    /// Whether the place at bytes [begin, end) is in an import statement proven to take the
+    /// subject, or in the `__all__` that hands it on (name_handed_on.cpp).
+    bool takes(const NameSubject& subject, const Place& place, std::uint32_t begin,
+               std::uint32_t end);
     /// Whether import statement `import` may bring `subject` in.
     bool brings(const NameSubject& subject, std::uint32_t import);
     /// The files import statement `import` may name; `sure`: only those its

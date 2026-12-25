@@ -1,4 +1,5 @@
 // Resolve members through proven types, lexical bindings, or qualified paths.
+#include "closed_sets.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "lookup.hpp"
@@ -236,8 +237,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
             ++ws_.typed_receivers;
             return o;
-        } else if (o.found() && (self_.language == "kotlin" || self_.language == "csharp")) {
-            return o; // the type's member, and the extensions the value may take
+        } else if (o.found() &&
+                   (o.closed || self_.language == "kotlin" || self_.language == "csharp")) {
+            return o; // one of the type's overloads, or an extension the value may take
         }
     }
     if (hint.via == extract::TypeVia::type && external_type(hint.text, enclosing)) {
@@ -250,8 +252,12 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     if (receiver == extract::kOwnAttribute) {
         const auto owner = owner_of(enclosing);
-        return owner ? Outcome::of(member_of(*owner, name, context, 0), Provenance::resolved)
-                     : Outcome{};
+        if (!owner) {
+            return {};
+        }
+        auto o = Outcome::of(member_of(*owner, name, context, 0), Provenance::resolved);
+        ClosedSets(*this).of_members(o, *owner);
+        return o;
     }
     if (rust && path && receiver != "Self") {
         return rust_path(receiver, name, context, enclosing);
@@ -320,11 +326,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             }
             if (!found.empty()) {
                 auto o = with(std::move(found), Provenance::resolved);
+                ClosedSets(*this).of_members(o, *owner);
                 const bool is_enum =
                     rec(owner->file).surface().defs.kind[owner->def] == DefKind::enum_;
-                if (late && o.certain() && !is_enum && !is_final(rec(owner->file), owner->def) &&
-                    !is_final(rec(o.targets.front().file), o.targets.front().def)) {
-                    o.demote();
+                if (late && !is_enum && !is_final(rec(owner->file), owner->def)) {
+                    o.demote_if([&](SymRef t) { return !is_final(rec(t.file), t.def); });
                 }
                 return o;
             }
@@ -356,7 +362,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
             // In Java and Kotlin a class stands there behind its package alone (PackagePaths).
             if (o.certain() &&
-                (self_.language == "java" || self_.language == "kotlin" || unimported(o) ||
+                (self_.language == "java" || self_.language == "kotlin" ||
+                 unimported(o.targets.front()) ||
                  held_in_function(receiver.substr(0, receiver.find_first_of(".-?!&")),
                                   enclosing))) {
                 o.demote();
@@ -462,8 +469,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (!rust) {
         auto o = qualified(receiver, name, context, enclosing);
         o = path ? std::move(o) : members(std::move(o));
-        if (o.certain() && unimported(o) && self_.imports_by_name.find(receiver_sid).empty()) {
-            o.demote();
+        ClosedSets(*this).of_path(o);
+        if (self_.imports_by_name.find(receiver_sid).empty()) {
+            o.demote_if([&](SymRef t) { return unimported(t); });
         }
         if (o.kind != Outcome::Kind::none) {
             return o;

@@ -3,6 +3,7 @@
 // never a file.
 #include "analysis/resolve/jvm_source_roots.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
@@ -102,7 +103,9 @@ Outcome Lookup::jvm_package(Sid name, extract::RefContext context) {
     }
     jvm_source_roots(ws_.files.path(file_), self_.language, ws_.languages)
         .restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
-    return Outcome::of(std::move(found), graph::Provenance::resolved);
+    auto o = Outcome::of(std::move(found), graph::Provenance::resolved);
+    ClosedSets(*this).of_places(o); // Kotlin's `expect` and `actual`
+    return o;
 }
 
 std::string Lookup::php_whole(std::string_view text, std::uint32_t enclosing) {
@@ -137,6 +140,7 @@ Outcome Lookup::php_named(std::string_view text, RefContext context, std::uint32
     auto o = qualified(cut == std::string::npos ? std::string_view{}
                                                 : std::string_view(whole).substr(0, cut),
                        name, context, extract::kNone);
+    ClosedSets(*this).of_places(o);
     if (o.kind == Outcome::Kind::none) {
         o.kind = Outcome::Kind::parked; // that class or none, whatever is called so elsewhere
     }

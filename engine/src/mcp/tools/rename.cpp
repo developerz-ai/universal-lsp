@@ -4,14 +4,16 @@
 // also uses another symbol of the name), and a use of the name no edge explains
 // (index/name_uses.hpp) — either one renamed wrongly or left behind breaks the
 // code. So does another definition that may be the symbol's too (index/symbol_parts.hpp):
-// a C# partial class is not renamed by halves. The caller reads the listed lines and says which are
-// which: `allow_heuristic` renames them, `keep` leaves them. A use through an accessor of another
-// language (`cart.getSize()` of Kotlin's `size`) is proven and not the name: `keep` alone passes
-// it.
+// a C# partial class is not renamed by halves. A method is renamed with what it overrides and
+// what overrides it (index/name_family.hpp), and a base that is not indexed and may declare it
+// stops it. The caller reads the listed lines and says which are which: `allow_heuristic` renames
+// them, `keep` leaves them. A use through an accessor of another language (`cart.getSize()` of
+// Kotlin's `size`) is proven and not the name: `keep` alone passes it.
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/index/symbol_parts.hpp"
@@ -19,12 +21,14 @@
 #include "engine/session/workspace_host.hpp"
 #include "index/accessor_uses.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/rename_family.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <map>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::mcp {
 namespace {
@@ -102,8 +106,10 @@ public:
         const std::size_t pending = snap_.status().pending;
         const bool unread = !uses_.complete || uses_.more || pending != 0;
         const bool blocked =
-            !accessors_.empty() || (!p_.allow_heuristic && (!open.empty() || unread));
-        std::string notes;
+            !accessors_.empty() ||
+            (!p_.allow_heuristic && (!open.empty() || unread || !family_.outside.empty()));
+        std::string notes = detail::renamed_with_it(snap_, family_) +
+                            detail::outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
         if (!accessors_.empty()) {
             notes += "used from another language as an accessor, which is named after it (" +
                      std::to_string(accessors_.size()) + "):\n" +
@@ -173,16 +179,19 @@ private:
     /// Every site with its text checked. False: a file drifted, `f` says so.
     bool collect(render::Frame& f) {
         std::map<std::pair<std::uint32_t, std::uint32_t>, Site> found;
-        for (const auto twin : snap_.graph().entity(node_)) {
-            const auto row = snap_.graph().ref(twin).row;
-            const auto file = snap_.row_file(row);
-            const auto& defs = snap_.files()[file]->extracted->facts().defs;
-            const auto& name = defs.name_range[snap_.row_def(row)];
-            found[{file, name.bytes.begin}] = {
-                file, name.bytes.begin, name.start_line + 1, Site::Kind::proven, {}};
+        family_ = indexer::name_family(snap_, node_, detail::name_scan(env_, scan_limit));
+        for (const auto each : family_.nodes) {
+            for (const auto twin : snap_.graph().entity(each)) {
+                const auto row = snap_.graph().ref(twin).row;
+                const auto file = snap_.row_file(row);
+                const auto& defs = snap_.files()[file]->extracted->facts().defs;
+                const auto& name = defs.name_range[snap_.row_def(row)];
+                found[{file, name.bytes.begin}] = {
+                    file, name.bytes.begin, name.start_line + 1, Site::Kind::proven, {}};
+            }
         }
         for (const auto& s :
-             indexer::settled_sites(snap_, node_, detail::name_scan(env_, scan_limit))) {
+             indexer::family_sites(snap_, family_, detail::name_scan(env_, scan_limit))) {
             const auto* text = text_of(s.file, f);
             if (text == nullptr) {
                 return false;
@@ -216,23 +225,29 @@ private:
         }
         auto scan = detail::name_scan_to_write(env_, scan_limit);
         scan.again = true;
-        uses_ = indexer::unexplained_uses(snap_, node_, scan);
+        uses_ = indexer::family_uses(snap_, family_, scan);
         indexer::drop_explained(snap_, node_, uses_.aliases);
-        const auto given = indexer::given_names(snap_, row_);
+        std::set<std::string> given; // what another language calls any of them
+        for (const auto node : family_.nodes) {
+            const auto names = indexer::given_names(snap_, snap_.graph().ref(node).row);
+            given.insert(names.begin(), names.end());
+        }
         for (const auto& use : uses_.elsewhere) {
             const auto* text = text_of(use.file, f);
             if (text == nullptr) {
                 return false;
             }
             const auto spelled = text->substr(use.begin, use.end - use.begin);
-            if (std::ranges::find(given, spelled) == given.end() &&
+            if (!given.contains(std::string(spelled)) &&
                 !p_.keep.covers(snap_.files()[use.file]->path, use.line + 1)) {
                 accessors_.push_back(use);
             }
         }
-        for (const auto& use : uses_.along) {
-            found[{use.file, use.begin}] = {
-                use.file, use.begin, use.line + 1, Site::Kind::proven, {}};
+        for (const auto* proven : {&uses_.along, &uses_.taken}) {
+            for (const auto& use : *proven) {
+                found[{use.file, use.begin}] = {
+                    use.file, use.begin, use.line + 1, Site::Kind::proven, {}};
+            }
         }
         for (const auto& use : uses_.unexplained) {
             found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
@@ -323,6 +338,9 @@ private:
                    (definitions == 1 ? " place is" : " places are") +
                    " of another definition that may be this symbol's";
         }
+        if (const auto base = detail::outside_reason(snap_, family_); !base.empty()) {
+            out += (out.empty() ? "" : " and ") + base;
+        }
         if (!out.empty()) {
             return out;
         }
@@ -343,10 +361,12 @@ private:
                 continue;
             }
             out += std::string(title) + " (" + std::to_string(count) + "):\n";
-            std::size_t shown = 0;
+            std::size_t shown = 0; // lines: what is on one is read, and kept, together
+            std::string last;
             for (const Site* s : open) {
-                if (s->kind == kind && shown++ < uses_listed) {
-                    out += "- " + place(*s) + "  " + s->code + "\n";
+                if (s->kind == kind && std::exchange(last, place(*s)) != place(*s) &&
+                    shown++ < uses_listed) {
+                    out += "- " + last + "  " + s->code + "\n";
                 }
             }
             if (shown > uses_listed) {
@@ -389,7 +409,9 @@ private:
             std::vector<std::string> places;
             places.reserve(listed);
             for (const Site* s : open) {
-                places.push_back(place(*s));
+                if (places.empty() || places.back() != place(*s)) {
+                    places.push_back(place(*s));
+                }
             }
             for (const auto& use : accessors_) {
                 places.push_back(snap_.files()[use.file]->path + ":" +
@@ -404,6 +426,7 @@ private:
     const RenameParams& p_;
     indexer::Row row_;
     std::uint32_t node_;
+    indexer::NameFamily family_;
     std::string old_name_;
     std::string target_;
     std::map<std::uint32_t, std::string> texts_;
@@ -471,8 +494,9 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
 ToolSpec rename_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "rename",
-        .description = "Renames a symbol at its definition and at every use proved to be of it. A "
-                       "use that is not proven stops it and is listed: `keep` leaves it, "
+        .description = "Renames a symbol at its definition and at every use proved to be of it, a "
+                       "method with its overrides. A use that is not proven stops it and is "
+                       "listed: `keep` leaves it, "
                        "allow_heuristic renames it. Returns the diff, and writes it only with "
                        "apply:true. Refuses an edit that adds a parse error.",
         .arguments = {detail::handle_argument(), arg::required(arg::text("new_name", {}, max_name)),

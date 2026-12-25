@@ -121,8 +121,10 @@ the behaviour changes, so that change updates it and this page.
 ## What overrides what
 
 Where no `overrides` edge is made, `impact` of the base's method does not reach the other one, and
-a rename of one does not refuse for it:
+a rename of one neither takes the other along nor refuses for it:
 
+- **An Elixir function that answers a `@callback`, or one of a protocol**, in a module with
+  `@behaviour` or a `defimpl`: a rename of the callback leaves `EFake.step` as it is.
 - **A method that a class inherits implements no interface.** `class Fake : Base, IPort` with
   `Step` in Base: Base's `Step` runs for `port.Step()`, and Base names no `IPort`. The same of a Go
   type that gets a method from an embedded one, a mixin of Scala or a prepended Ruby module.
@@ -134,6 +136,10 @@ a rename of one does not refuse for it:
   `Save(User)` without `override`) are guesses. Which `T` stands for what is not worked out.
 - **PHP's names in another case** (`function STEP()`), a Go interface among more than 256 that ask
   for the method, and Dart's `_name` across the files of one library.
+
+A base that is not indexed and may declare the method stops a rename that would be right, too: of
+390 methods of four Python packages, 11 were stopped by one and 6 of these wrongly, 4 for
+`Exception` (2026-12-25; Python alone, and 11 cases are few). `allow_heuristic` goes past it.
 
 ## What has no edge
 

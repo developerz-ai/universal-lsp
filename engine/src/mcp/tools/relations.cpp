@@ -6,14 +6,19 @@
 // answer: a count of it beside a zero reads as a zero.
 #include "engine/core/count.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/use_lines.hpp"
+#include "engine/index/whole_sets.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/choices.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
 #include <deque>
+#include <iterator>
 #include <map>
+#include <ranges>
 #include <set>
+#include <span>
 #include <tuple>
 #include <utility>
 
@@ -33,6 +38,7 @@ struct Reached {
     bool uncertain = false;
     /// `overrides` goes both ways: this one is overridden, by the one it is reached from.
     bool base = false;
+    std::uint32_t from = 0; // the node it is reached from
 };
 
 bool wanted(std::string_view direction, EdgeKind kind) {
@@ -98,8 +104,11 @@ struct Walk {
     std::size_t uncertain = 0;
 };
 
-Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_view direction,
-          std::uint32_t depth, bool certain_only) {
+/// `group`: the definitions that the question names together, `start` first. What can mean each of
+/// them and nothing else uses `start` for certain.
+Walk walk(const indexer::IndexSnapshot& snap, std::span<const std::uint32_t> group,
+          std::string_view direction, std::uint32_t depth, bool certain_only) {
+    const std::uint32_t start = group.front();
     const auto& g = snap.graph();
     std::vector<Reached> out;
     std::set<std::uint32_t> guessed;
@@ -119,7 +128,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
                 continue;
             }
             mark(e.node);
-            out.push_back({e.node, 1, e, false});
+            out.push_back({e.node, 1, e, false, false, start});
             queue.emplace_back(e.node, 1);
         }
     }
@@ -133,6 +142,9 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
         }
         const bool both = direction == "overrides";
         auto edges = in || both ? uses.uses_of(n) : g.entity_out(n);
+        if (in && d == 0) {
+            indexer::settle_together(snap, group, edges);
+        }
         const std::size_t ins = edges.size();
         if (both) {
             const auto outgoing = g.entity_out(n);
@@ -148,7 +160,7 @@ Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_v
                 continue;
             }
             mark(e.node);
-            out.push_back({e.node, d + 1, e, false, both && i >= ins});
+            out.push_back({e.node, d + 1, e, false, both && i >= ins, n});
             queue.emplace_back(e.node, d + 1);
         }
     }
@@ -239,6 +251,32 @@ std::vector<std::vector<std::size_t>> lines_of(const indexer::IndexSnapshot& sna
     return lines;
 }
 
+/// `  at lines 9, 14` for each of `lines`: where the listed symbol uses the one it is reached
+/// from, or the subject uses it. An agent opens that next. "" where the use is of a hop between
+/// two others, or a line tells of several.
+std::vector<std::string> where_used(const ToolEnv& env, std::uint32_t start,
+                                    std::string_view direction, const std::vector<Reached>& reached,
+                                    std::span<const std::vector<std::size_t>> lines) {
+    const bool in = incoming(direction);
+    std::vector<std::string> out(lines.size());
+    std::vector<indexer::UseEdge> edges;
+    std::vector<std::size_t> at;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const Reached& r = reached[lines[i].front()];
+        if (lines[i].size() == 1 && indexer::is_dependency(r.edge.kind) &&
+            (in || r.from == start)) {
+            edges.push_back(in ? indexer::UseEdge{r.node, r.from}
+                               : indexer::UseEdge{r.from, r.node});
+            at.push_back(i);
+        }
+    }
+    const auto used = indexer::use_lines(*env.snap, edges, detail::name_scan(env, 1));
+    for (std::size_t k = 0; k < at.size(); ++k) {
+        out[at[k]] = render::use_lines(used[k], !in);
+    }
+    return out;
+}
+
 struct RelationsParams {
     std::string spec;
     std::string direction = "callers";
@@ -263,7 +301,12 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     }
     // Certain first: a node a certain route reaches keeps that route's depth
     // and edge; with allow_heuristic the wider walk adds the rest, uncertain.
-    auto [reached, heuristic] = walk(snap, start, p.direction, p.depth, true);
+    std::vector<std::uint32_t> group{start};
+    if (snap.graph().ref(start).row != indexer::kNoIndex) {
+        std::ranges::transform(rows | std::views::drop(1), std::back_inserter(group),
+                               [&](indexer::Row each) { return snap.row_node(each); });
+    }
+    auto [reached, heuristic] = walk(snap, group, p.direction, p.depth, true);
     const auto keep_tests = [&] {
         if (p.direction == "tests") {
             std::erase_if(reached, [&](const Reached& r) {
@@ -281,7 +324,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     const bool far = p.depth == 1 || p.direction == "tests";
     if (p.allow_heuristic || guessing) {
         const auto depth = p.allow_heuristic || far ? p.depth : 1;
-        for (auto r : walk(snap, start, p.direction, depth, false).reached) {
+        for (auto r : walk(snap, group, p.direction, depth, false).reached) {
             if (!proven.contains(r.node)) {
                 r.uncertain = true;
                 reached.push_back(r);
@@ -340,6 +383,8 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     for (const auto& r : reached) {
         uncertain += r.uncertain ? 1U : 0U;
     }
+    const auto used_at = where_used(env, start, p.direction, reached,
+                                    std::span(lines).subspan(pg.begin, pg.end - pg.begin));
     for (std::size_t i = pg.begin; i < pg.end; ++i) {
         const auto& r = reached[lines[i].front()];
         const bool alone = lines[i].size() == 1;
@@ -354,12 +399,17 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
             relation(p.direction, r) + "  " +
             (alone ? detail::node_line(snap, r.node) : render::guess_line(snap, nodes)) +
             render::provenance(r.edge) +
-            (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") + "\n";
+            (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") +
+            used_at[i - pg.begin] + "\n";
         if (!pg.takes(i, f, line)) {
             break;
         }
         current = path;
         f.body += line;
+    }
+    if (std::ranges::any_of(reached,
+                            [](const Reached& r) { return render::by_whole_set(r.edge); })) {
+        f.body += render::whole_group_note;
     }
     f.body += (unexplained.empty() || reached.empty() ? "" : "\n") + unexplained;
     const std::string hops =

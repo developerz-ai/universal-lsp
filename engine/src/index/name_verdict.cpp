@@ -208,21 +208,28 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             facts_->str(facts_->defs.name[d]) == subject.name + "=") {
             return NameVerdict::open;
         }
-        // An override answers for the method it overrides, and the other way round; not
-        // every language's are edges.
+        // An override answers for the method it overrides, and the other way round, and every
+        // answer tells of a proven one by its edge. Not every language's are edges.
+        bool guessed = false;
         const auto overrides = [&](std::uint32_t from, auto&& to) {
             return std::ranges::any_of(snap_.graph().out(from), [&](const QueryEdge& e) {
-                return e.kind == EdgeKind::overrides && to(e.node);
+                const bool one = e.kind == EdgeKind::overrides && to(e.node);
+                guessed = guessed || (one && !certain(e));
+                return one && certain(e);
             });
         };
-        const auto* other = subject.namesake(rows_[d]);
-        const bool inherits = subject.member && other != nullptr && !other->second.empty() &&
-                              other->second != subject.owner && related(other->second, subject);
-        const bool linked =
-            inherits || overrides(node, [&](std::uint32_t to) { return subject.has_node(to); }) ||
+        const bool proven =
+            overrides(node, [&](std::uint32_t to) { return subject.has_node(to); }) ||
             std::ranges::any_of(subject.nodes, [&](std::uint32_t from) {
                 return overrides(from, [&](std::uint32_t to) { return to == node; });
             });
+        if (proven) {
+            return NameVerdict::explained;
+        }
+        const auto* other = subject.namesake(rows_[d]);
+        const bool inherits = subject.member && other != nullptr && !other->second.empty() &&
+                              other->second != subject.owner && related(other->second, subject);
+        const bool linked = inherits || guessed;
         // The method in `class Till { shut() {} }` stands behind a `{` too.
         const auto kind = facts_->defs.kind[d];
         if (!linked && (kind == DefKind::constant || kind == DefKind::variable) &&
@@ -367,6 +374,9 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
         return NameVerdict::explained;
     }
     const auto verdict = by_place(subject, place, begin, end);
+    if (verdict == NameVerdict::open && takes(subject, place, begin, end)) {
+        return NameVerdict::taken;
+    }
     return verdict == NameVerdict::open && place.kind == Place::Kind::plain &&
                    in_own_body(subject, begin)
                ? NameVerdict::along

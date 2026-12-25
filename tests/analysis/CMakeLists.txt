@@ -122,7 +122,7 @@ ulsp_add_test(analysis_routes_budget_test
     ISOLATED "a test asks for the most memory its process has held")
 
 ulsp_add_test(analysis_resolve_test
-    SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
+    SOURCES resolve_test.cpp closed_sets_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
             resolve_cpp_using_test.cpp resolve_cpp_using_extra_test.cpp resolve_cpp_lookup_test.cpp
             resolve_cpp_overloads_test.cpp resolve_cpp_entity_test.cpp
             resolve_cpp_class_names_test.cpp resolve_cpp_classes_test.cpp

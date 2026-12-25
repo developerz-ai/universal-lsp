@@ -6,8 +6,13 @@
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
+#include <algorithm>
+#include <cstddef>
+
 namespace ulsp::mcp {
 namespace {
+
+constexpr std::size_t most_hops = 12;
 
 /// "" for a path over certain edges only.
 std::string uncertain_note(const indexer::DependencyPath& path) {
@@ -36,6 +41,19 @@ std::string chain(const indexer::IndexSnapshot& snap, detail::SourceCache& sourc
         }
     }
     return out;
+}
+
+/// The question that finds `route`, which is longer than the one asked allows: with more hops, or
+/// as far as the most that may be asked for, to a symbol on the way.
+render::Call within_reach(const ToolEnv& env, const indexer::DependencyPath& route) {
+    auto call = env.call.with("max_hops", std::to_string(std::min(route.edges.size(), most_hops)));
+    for (std::size_t at = std::min(most_hops, route.nodes.size() - 1);
+         route.edges.size() > most_hops && at != 0; --at) {
+        if (const auto row = env.snap->graph().ref(route.nodes[at]).row; row != indexer::kNoIndex) {
+            return call.with("to", render::quote(indexer::symbol_handle(*env.snap, row)));
+        }
+    }
+    return call;
 }
 
 } // namespace
@@ -69,9 +87,13 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
         }
         f.status = "not_found";
         if (const auto& shortest = result.shortest_beyond) {
-            f.summary = "the shortest path is " + std::to_string(shortest->edges.size()) +
-                        " hops, over max_hops " + std::to_string(p.max_hops);
-        } else if (result.uncertain_exists) {
+            const std::size_t hops = shortest->edges.size();
+            f.summary = "the shortest path is " + std::to_string(hops) + " hops, over max_hops " +
+                        std::to_string(p.max_hops);
+            f.next.push_back(within_reach(env, *shortest));
+            return f; // there is a way: the one back is not what was asked for
+        }
+        if (result.uncertain_exists) {
             f.summary = "no certain dependency path from " + p.from + " to " + p.to +
                         "; one exists through heuristic or candidate edges";
             f.next.push_back(env.call.with("allow_heuristic", "true"));
@@ -130,7 +152,7 @@ ToolSpec path_tool(const ToolContext& ctx) {
             "each hop's source line. k > 1 adds the next-best routes through other symbols. "
             "Guessed edges are left out unless allow_heuristic.",
         .arguments = {detail::handle_argument("from"), detail::handle_argument("to"),
-                      arg::integer("max_hops", 1, 12, 6),
+                      arg::integer("max_hops", 1, most_hops, 6),
                       arg::integer("k", 1, PathParams::max_k, 1, "Routes, best first"),
                       detail::heuristic_argument()},
         .read_only = true,

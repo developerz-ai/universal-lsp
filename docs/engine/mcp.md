@@ -321,6 +321,24 @@ The other way round the edge is certain: `impact` of `Port.step` reaches `Fake.s
 calls that, and `impact` of `Fake.step` says `overrides Port.step (…): a call of that may run
 this one`. `relations` with `overrides` lists both, `overrides` and `overridden_by`.
 
+### One use, several definitions
+
+A call of an overloaded function can mean any of its definitions: a C++ method and its `const`
+twin, the overload signatures of a TypeScript function, the clauses of an Elixir one. Where the
+resolver proved that it means one of them and nothing else, and the question is about them all, the
+use is proven whichever it means:
+
+```text
+dependents (1 certain; depth ≤ 3):
+  1 calls  function readCell (row.cpp:5) #77f3b0 (any of its 2)
+any of its N: the use can mean N definitions, and each of them is changed or depends on the change, so it is proven whichever it means
+```
+
+`impact` of a name starts from every definition it has, and of a diff from those it touches: one
+twin changed alone leaves the call a guess. So does a set that is only what the index knows of a
+name: a library may have another `Client`
+([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md#amendment-2026-12-25-closed-sets)).
+
 ### What a zero says
 
 An edge is a use the index recorded and resolved. "0 callers" is therefore a claim about
@@ -335,6 +353,7 @@ local variable and no name from outside the workspace
 unexplained: 3 uses of the name: app/a.py:3, app/b.py:9, app/c.py:4
 unexplained: 2 imports under another name: src/app.js:1, src/boot.js:1
 unexplained: none found in the indexed files
+unexplained: none, but 1 import or export of it: src/index.ts:1
 unexplained: none, but 1 string spells the name: app/conf.py:1
 unexplained: unknown, the deadline stopped the search for the name: 312 files were not read
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
@@ -343,8 +362,11 @@ unexplained: it overrides a method that is not indexed, and may be called throug
 ```
 
 An import of the name is no line of its own where a proven edge from the same file is: that use
-tells of it. Where the file only imports it, hands it on, or has a guessed use alone, the import is
-listed. `rename` and `edit_symbol` go by every import.
+tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,
+is no unexplained use and is told as `1 import or export of it`: `export { open } from './a'`,
+`from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`.
+An import that may take it from somewhere else is listed as unexplained.
+`rename` and `edit_symbol` go by every import.
 
 Asked again in the session, the search goes on where the deadline stopped it: the files judged
 are not judged again. A `rename` whose time went into the search is `refused` and says so; the
@@ -395,7 +417,13 @@ use found in the indexed files`. `relations` pages the guesses as its list, one 
 Every answer has one order: what is proven, what may be, what no edge explains; and each place
 once: one with a guessed edge is not unexplained. A list ends early enough to leave room for the
 lines after it. `impact` has the dependents before the tests and the files, and each of those has
-its share of the answer: what does not fit is counted, with the call that has it.
+its share of the answer: what does not fit is counted, with the call that has it. More than 20
+dependents are by file, each path once: first how many each file has, then
+`  1 calls  function go :12 #…` under the path and that count.
+
+`relations` ends the line of a user with where the use is, `at line 9` or `at lines 9, 14`, in the
+user's file; for `callees`, `at line 9 of the subject`. A name written twice on one line is one
+place: `app/a.py:3 (2 uses)`.
 
 In a file whose extraction failed, or that takes over 2 s of processor time to judge, every
 place that spells the name is unexplained.
@@ -409,9 +437,8 @@ spells the old one, and the search finds it.
 
 A string is no use, but a framework may look the name up by it. "None found" is
 the strongest: each place that spells the name was read and is something else, and no file
-left closed has it (a stat shows that it is still the one whose words were indexed). Where
-source that git tracks is left out of the index, a "none" ends with it:
-`; 1 source file git tracks is not indexed: vendor/`. `map` with
+left closed has it (a stat shows that it is still the one whose words were indexed). It is not
+about the source that is left out of the index: the `index:` line counts that. `map` with
 `mode: unreferenced` lists only definitions that earn it, and none of a document: an
 example in Markdown is there to be read. It is still a reading of the
 code, not a proof. A receiver is ruled out only by a type that is known all the way, never
@@ -427,7 +454,18 @@ apart by what stands before it. A shorthand is written as a pair, `{ run }` as
 `{ run: start }`, so the object keeps its key. A type takes along what other definitions
 call the same: its constructors in Java, C#, Dart and C++, its destructor, and the type
 before a C++ member that stands outside it (`int Gate::run() {}`). A handle of one of them
-renames the type: none is renamed alone. With a candidate
+renames the type: none is renamed alone. An import statement that is proven to take the symbol is
+written too, also where its file only hands the name on: `export { open as start } from './a'`
+keeps `start`.
+
+A method is renamed with what it overrides and what overrides it (`overrides` edges), which the
+answer lists as `renamed with it`. A base that is not indexed and may declare the method stops the
+rename and is named: a library calls it by the name it has there. That is any such base of a class
+in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
+a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
+base declares no such method; `keep` is about places and says nothing of it.
+
+With a candidate
 reference, an unexplained use, another definition that may be the symbol's, files still
 pending, or a search the deadline cut, `apply` is `refused` and nothing is written; a preview
 shows the diff and the same list, each line as `- path:line  <its text>`. The caller reads
@@ -594,7 +632,9 @@ Found N symbols across M files.
 ````
 
 Callers exclude test files: those are the `tests:` segment, behind the `;`. A symbol only
-tests call reads `0 callers proven outside tests, unexplained: …`. What the deadline cuts
+tests call reads `0 callers proven outside tests, unexplained: …`. A type has its references beside
+its callers, who make one: `1 caller in `pathA`, 2 references in `pathB``, and `0 references proven`
+where it has neither. What the deadline cuts
 makes the answer `partial` and is named where it is missing: in the tests segment
 ([what it says](#what-is-known-of-the-tests)), and a line in place of the uses that were not read.
 
@@ -739,6 +779,9 @@ less (`; the route with the fewest uncertain hops is N hops, over max_hops M`, `
 fits; with `allow_heuristic`, when that route is too long, a guessed route that fits is
 shown instead of `not_found`.
 
+When the shortest route is longer than `max_hops` allows, `next:` has the call with as many hops as
+it takes; past 12, the most there are, the call for the first 12, to the symbol there.
+
 The summary accounts for every route asked for: `; no other path within M hops` when
 fewer than `k` fit. Every walk polls the deadline as it runs. A search for routes it
 cut is `status: partial` with `retry_after`, also when no route was found yet — an
@@ -749,6 +792,13 @@ finished and only the probe for a guessed route was cut, `no certain dependency 
 …; deadline reached before guessed routes were looked for`. Certain edges only unless `allow_heuristic`, as for one
 path. The CLI's `ulsp path` answers one path, and
 with `--k N` this.
+
+### `structural_search` patterns
+
+A pattern is one statement, expression, definition or class member. It is read as each in turn, so
+`foo($$$)` finds calls in C, C++, Java, C# and PHP too, where a call alone is no statement; PHP
+needs no `<?php`. A pattern that is none of them is an error, and so is one with a metavariable
+inside of a token, which nothing could match: never an answer of 0 matches.
 
 ### `structural_search` rules
 

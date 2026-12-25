@@ -67,6 +67,39 @@ TEST(EngineStructural, GoStatementsAreWrappedInAFunction) {
     EXPECT_EQ(m[0].bindings[0].text, "\"hi\"");
 }
 
+TEST(EngineStructural, AnExpressionIsOneWhereItsLanguageHasNone) {
+    struct Case {
+        std::string_view language;
+        std::string_view pattern;
+        std::string_view text;
+        std::size_t matches;
+    };
+
+    for (const Case& c : {
+             Case{"c", "foo($$$)", "int foo(int);\nint bar() {\n  foo(1);\n  return foo(2);\n}\n",
+                  2},
+             Case{"cpp", "make($$$)", "Row make();\nvoid a() {\n  auto r = make();\n}\n", 1},
+             Case{"cpp", "$X.grade()", "void a(Row r) {\n  r.grade();\n  s.other();\n}\n", 1},
+             Case{"java", "$X.grade()", "class A {\n  void a() {\n    r.grade();\n  }\n}\n", 1},
+             Case{"csharp", "Make($$$)", "class A {\n  void B() {\n    var r = Make(1);\n  }\n}\n",
+                  1},
+             Case{"php", "app($$$)", "<?php\nfunction h() {\n  return app(1)->go();\n}\n", 1},
+             Case{"php", "$x = 1;", "<?php\n$x = 1;\n", 1},
+             Case{"c", "foo($X);", "int bar() {\n  foo(1);\n  return foo(2);\n}\n", 1},
+             Case{"java", "int size() { return 1; }", "class A {\n  int size() { return 1; }\n}\n",
+                  1},
+         }) {
+        EXPECT_EQ(find(c.language, c.pattern, c.text).size(), c.matches)
+            << c.language << ": " << c.pattern;
+    }
+}
+
+TEST(EngineStructural, WhatNothingCanMatchIsRefused) {
+    // All of it is text to the template's grammar, so `$X` is no node of it.
+    EXPECT_THROW(find("vue", "foo($X)", "<template>foo(1)</template>\n"), PatternError);
+    EXPECT_THROW(find("php", "foo($$$", "<?php foo(1);\n"), PatternError);
+}
+
 TEST(EngineStructural, TheQueryIsShownForDebugging) {
     const StructuralPattern p(lang("typescript"), "foo($X)");
     EXPECT_EQ(p.root_type(), "call_expression");
@@ -362,7 +395,7 @@ TEST(EngineStructuralRules, OneParseAnswersWhatAParsePerRuleDid) {
     }
 
     struct Slot {
-        std::string StructuralRuleSpec::*field;
+        std::string StructuralRuleSpec::* field;
         bool within;
         bool negated;
     };

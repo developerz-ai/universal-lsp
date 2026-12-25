@@ -199,6 +199,6 @@ target_include_directories(engine_exports_history_test PRIVATE ${PROJECT_SOURCE_
 
 # Who uses a definition, where the graph has no edge that says it.
 ulsp_add_test(engine_callers_test
-    SOURCES callers_test.cpp
+    SOURCES callers_test.cpp whole_sets_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_callers_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")

@@ -1,6 +1,7 @@
 // What an import binds in the file that writes it: the definition behind an
 // imported name, and behind a member of an imported module. Which files a
 // spec means is imports.cpp's.
+#include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
@@ -266,7 +267,9 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         }
     }
     if (self_.language == "csharp") {
-        return detail::csharp_visible_type(ws_, self_, text, context, enclosing);
+        auto o = detail::csharp_visible_type(ws_, self_, text, context, enclosing);
+        ClosedSets(*this).of_places(o);
+        return o;
     }
     const auto named_members = members.size();
     // What the package itself declares, no import on demand hides (JLS 6.4.1). In Kotlin one may

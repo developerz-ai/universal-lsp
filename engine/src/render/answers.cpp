@@ -37,6 +37,9 @@ std::string pad(std::string s, std::size_t width) {
     return s;
 }
 
+/// `proven_by` of a use that can mean several definitions, all of them asked about.
+constexpr std::string_view whole_set_name = "every_candidate";
+
 /// `kind  name  path:line  #handle`
 std::string node_line(const IndexSnapshot& snap, std::uint32_t node) {
     const NodeView v = view(snap, node);
@@ -63,7 +66,15 @@ rpc::MutVal edges_json(rpc::MutDoc& doc, const IndexSnapshot& snap,
                        const std::vector<indexer::Related>& related, std::size_t limit) {
     const auto arr = doc.array();
     for (const auto& r : related | std::views::take(as_count(limit))) {
-        doc.push(arr, edge_json(doc, snap, r.node, r.edge));
+        const auto item = edge_json(doc, snap, r.node, r.edge);
+        if (!r.lines.empty()) {
+            const auto lines = doc.array();
+            for (const auto line : r.lines) {
+                doc.push(lines, doc.integer(line));
+            }
+            doc.set(item, "use_lines", lines);
+        }
+        doc.push(arr, item);
     }
     return arr;
 }
@@ -90,8 +101,19 @@ void set_total(JsonOut out, std::size_t total, std::size_t limit) {
 
 } // namespace
 
+bool by_whole_set(const indexer::QueryEdge& e) {
+    return e.candidates != 0 && !analysis::graph::is_candidate(e.kind);
+}
+
+std::string whole_set(std::size_t candidates) {
+    return candidates == 0 ? "" : " (any of its " + std::to_string(candidates) + ")";
+}
+
 std::string provenance(const indexer::QueryEdge& edge) {
     using analysis::graph::Provenance;
+    if (by_whole_set(edge)) {
+        return whole_set(edge.candidates);
+    }
     if (edge.candidates != 0 || analysis::graph::is_candidate(edge.kind)) {
         return " (candidate" +
                (edge.candidates != 0 ? " 1 of " + std::to_string(edge.candidates) : "") + ")";
@@ -99,6 +121,14 @@ std::string provenance(const indexer::QueryEdge& edge) {
     return edge.provenance == Provenance::resolved
                ? ""
                : " (" + std::string(analysis::graph::to_string(edge.provenance)) + ")";
+}
+
+std::string whole_set_note(const indexer::Impact& impact) {
+    const bool any = std::ranges::any_of(
+        impact.items, [](const indexer::ImpactItem& item) { return item.whole_set != 0; });
+    return any ? "any of its N: the use can mean N definitions, and each of them is changed or "
+                 "depends on the change, so it is proven whichever it means\n"
+               : "";
 }
 
 std::string other_matches(const IndexSnapshot& snap, std::string_view spec,
@@ -149,8 +179,13 @@ rpc::MutVal edge_json(rpc::MutDoc& doc, const IndexSnapshot& snap, std::uint32_t
                       const indexer::QueryEdge& edge) {
     const auto item = node_json(doc, snap, node);
     doc.set(item, "edge", doc.string(analysis::graph::to_string(edge.kind)));
-    doc.set(item, "provenance", doc.string(analysis::graph::to_string(edge.provenance)));
+    doc.set(item, "provenance",
+            doc.string(analysis::graph::to_string(
+                analysis::graph::told_provenance(edge.kind, edge.provenance))));
     doc.set(item, "candidates", doc.integer(edge.candidates));
+    if (by_whole_set(edge)) {
+        doc.set(item, "proven_by", doc.string(whole_set_name));
+    }
     return item;
 }
 
@@ -241,6 +276,19 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
     return r;
 }
 
+std::string use_lines(const std::vector<std::uint32_t>& lines, bool of_the_subject) {
+    constexpr std::size_t shown = 5;
+    if (lines.empty()) {
+        return {};
+    }
+    std::string out = lines.size() == 1 ? "  at line " : "  at lines ";
+    for (std::size_t i = 0; i < std::min(lines.size(), shown); ++i) {
+        out += (i == 0 ? "" : ", ") + std::to_string(lines[i]);
+    }
+    out += lines.size() > shown ? ", +" + std::to_string(lines.size() - shown) + " more" : "";
+    return of_the_subject ? out + " of the subject" : out;
+}
+
 Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std::size_t limit,
                    JsonOut out) {
     Rendered r;
@@ -273,9 +321,12 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
                 nodes.push_back((*list)[at].node);
             }
             told += nodes.size();
-            body += "  " + pad(edge_label((*list)[line.front()].edge), 22) + " " +
-                    (nodes.size() == 1 ? node_line(snap, nodes.front()) : guess_line(snap, nodes)) +
-                    "\n";
+            body +=
+                "  " + pad(edge_label((*list)[line.front()].edge), 22) + " " +
+                (nodes.size() == 1 ? node_line(snap, nodes.front()) : guess_line(snap, nodes)) +
+                (nodes.size() == 1 ? use_lines((*list)[line.front()].lines, list == &rel.outgoing)
+                                   : "") +
+                "\n";
         }
         r.text += std::string(title) + " (" + shown_of(list->size(), told) +
                   more(uncertain, *list) + ")\n" + body;
@@ -330,13 +381,19 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im,
     for (const auto& item : im.items | std::views::take(as_count(limit))) {
         r.text += "  " + std::to_string(item.depth) + " " +
                   pad(std::string(analysis::graph::to_string(item.via)), 22) + " " +
-                  node_line(snap, item.node) + (item.heuristic ? "  (uncertain)" : "") + "\n";
+                  node_line(snap, item.node) + (item.heuristic ? "  (uncertain)" : "") +
+                  whole_set(item.whole_set) + "\n";
         const auto obj = node_json(out.doc, snap, item.node);
         out.doc.set(obj, "depth", out.doc.integer(item.depth));
         out.doc.set(obj, "via", out.doc.string(analysis::graph::to_string(item.via)));
         out.doc.set(obj, "heuristic", out.doc.boolean(item.heuristic));
+        if (item.whole_set != 0) {
+            out.doc.set(obj, "proven_by", out.doc.string(whole_set_name));
+            out.doc.set(obj, "candidates", out.doc.integer(item.whole_set));
+        }
         out.doc.push(items, obj);
     }
+    r.text += whole_set_note(im);
     const auto strings = [&](const std::vector<std::string>& list) {
         const auto arr = out.doc.array();
         for (const auto& s : list) {
@@ -384,7 +441,8 @@ std::string route(const IndexSnapshot& snap, const indexer::DependencyPath& path
             label = edge_label(e);
             out.doc.set(item, "edge", out.doc.string(analysis::graph::to_string(e.kind)));
             out.doc.set(item, "provenance",
-                        out.doc.string(analysis::graph::to_string(e.provenance)));
+                        out.doc.string(analysis::graph::to_string(
+                            analysis::graph::told_provenance(e.kind, e.provenance))));
             out.doc.set(item, "candidates", out.doc.integer(e.candidates));
             out.doc.set(item, "certain", out.doc.boolean(indexer::certain(e)));
         }

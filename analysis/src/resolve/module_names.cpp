@@ -20,8 +20,7 @@ bool Lookup::sees_by_import() const {
            self_.unseen_names == extract::UnseenNames::es_module;
 }
 
-bool Lookup::unimported(const Outcome& o) const {
-    const auto target = o.targets.front();
+bool Lookup::unimported(SymRef target) const {
     if (target.file == file_ || target.def == extract::kNone) {
         return sees_by_import() && target.file != file_;
     }

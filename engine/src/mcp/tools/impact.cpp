@@ -3,12 +3,14 @@
 // reverse BFS) over certain edges, the others counted (`+K`), listed under a symbol that
 // nothing certain leads to, and followed only with allow_heuristic (ADR 0010), then the tests,
 // the nearest first, those that only may run the change too (index/test_evidence.hpp), and a risk
-// class. The dependents are paged; what they come to is on the first page. Each list of that page
-// has a share of the answer, and says how many more there are: a hundred tests must not take the
-// room of what the question was about.
+// class. The dependents are paged; what they come to is on the first page. A long list of them is
+// by file, each path once, after how many each file has. Each list of that page has a share of the
+// answer, and says how many more there are: a hundred tests must not take the room of what the
+// question was about.
 //
 // `list: "tests"` answers with the test files to run instead (mcp/tools/impact_tests.hpp).
 #include "engine/index/test_evidence.hpp"
+#include "engine/index/whole_sets.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/tests.hpp"
 #include "mcp/tools/common.hpp"
@@ -16,9 +18,13 @@
 
 #include <algorithm>
 #include <charconv>
+#include <functional>
+#include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
+#include <utility>
 
 namespace ulsp::mcp {
 namespace {
@@ -26,6 +32,9 @@ namespace {
 constexpr std::size_t max_diff = std::size_t{8} << 20;
 /// Possible tests that are listed; the others are counted.
 constexpr std::size_t possible_shown = 20;
+
+/// A list longer than this is told by file: a hub's names each path dozens of times.
+constexpr std::size_t by_file_from = 20;
 
 struct ImpactParams {
     std::vector<std::string> handles;
@@ -72,7 +81,8 @@ std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::
     const auto seeds = std::span(im.seeds).first(std::min(im.seeds.size(), symbols));
     std::size_t named = 0;
     std::string out;
-    auto zeroes = indexer::unproven_zeroes(*env.snap, seeds, false, detail::name_scan(env, wanted));
+    auto zeroes = indexer::unproven_zeroes(*env.snap, indexer::unproven_together(*env.snap, seeds),
+                                           false, detail::name_scan(env, wanted));
     if (std::ranges::any_of(im.items, &indexer::ImpactItem::heuristic)) {
         for (auto& zero : zeroes) {
             zero.guesses.clear(); // among the dependents, marked
@@ -158,6 +168,84 @@ std::string some_of(const Items& items, std::size_t room, const std::string& res
     return out;
 }
 
+/// The files of the change and of what depends on it, in `room` bytes. Of a long list those with
+/// the most dependents come first, with how many each has.
+std::string file_lines(const indexer::IndexSnapshot& snap, const indexer::Impact& im,
+                       std::size_t room) {
+    const std::string head = "\nfiles (" + std::to_string(im.files.size()) + "):\n";
+    if (im.items.size() <= by_file_from) {
+        return head + some_of(im.files, room, "", [](const std::string& path) { return path; });
+    }
+    std::map<std::string_view, std::size_t> dependents;
+    for (const auto& item : im.items) {
+        ++dependents[snap.files()[snap.graph().ref(item.node).file]->path];
+    }
+    std::vector<std::pair<std::string_view, std::size_t>> most(dependents.begin(),
+                                                               dependents.end());
+    std::ranges::stable_sort(most, std::greater<>{}, [](const auto& file) { return file.second; });
+    return head + some_of(most, room, "", [](const auto& file) {
+               return std::string(file.first) + " (" + std::to_string(file.second) + ")";
+           });
+}
+
+/// The dependents as the answer lists them, the certain ones first.
+class Dependents {
+public:
+    Dependents(const indexer::IndexSnapshot& snap, const indexer::Impact& im)
+        : snap_(snap), items_(im.items), by_file_(im.items.size() > by_file_from) {
+        const auto guesses = std::ranges::stable_partition(
+            items_, [](const indexer::ImpactItem& item) { return !item.heuristic; });
+        certain_ = items_.size() - guesses.size();
+        if (by_file_) {
+            // A file stands where its nearest dependent does.
+            std::map<std::pair<bool, std::uint32_t>, std::size_t> place;
+            for (const auto& item : items_) {
+                place.try_emplace(group(item), place.size());
+                ++count_[group(item)];
+            }
+            std::ranges::stable_sort(items_, {},
+                                     [&](const auto& item) { return place[group(item)]; });
+        }
+    }
+
+    std::size_t size() const noexcept { return items_.size(); }
+
+    std::size_t certain() const noexcept { return certain_; }
+
+    /// The line of item `at`, on a page that starts at `begin`.
+    std::string line(std::size_t at, std::size_t begin) const {
+        const auto& item = items_[at];
+        const std::string end =
+            (item.heuristic ? " (uncertain)" : "") + render::whole_set(item.whole_set) + "\n";
+        const std::string start = "  " + std::to_string(item.depth) + " " +
+                                  std::string(analysis::graph::to_string(item.via)) + "  ";
+        if (!by_file_) {
+            return start + detail::node_line(snap_, item.node) + end;
+        }
+        const auto v = indexer::view(snap_, item.node);
+        const std::string head =
+            at == begin || group(items_[at - 1]) != group(item)
+                ? v.path + " (" + std::to_string(count_.at(group(item))) + ")\n"
+                : "";
+        return head + start +
+               (v.row ? v.kind + " " + v.name + " :" + std::to_string(v.line) + " " +
+                            indexer::symbol_handle(snap_, *v.row)
+                      : "file") +
+               end;
+    }
+
+private:
+    std::pair<bool, std::uint32_t> group(const indexer::ImpactItem& item) const {
+        return {item.heuristic, snap_.graph().ref(item.node).file};
+    }
+
+    const indexer::IndexSnapshot& snap_;
+    std::vector<indexer::ImpactItem> items_;
+    bool by_file_;
+    std::size_t certain_ = 0;
+    std::map<std::pair<bool, std::uint32_t>, std::size_t> count_;
+};
+
 /// What stands before the dependents: the changed symbols, and the risk.
 std::string change(const ToolEnv& env, const indexer::Impact& im,
                    const indexer::TestEvidence& tests, const std::string& several,
@@ -188,8 +276,7 @@ std::string reached(const ToolEnv& env, const indexer::Impact& im,
                       some_of(tests.proven, cap / 6, std::string(all_tests), as_it_is) +
                       render::test_lines(*env.snap, tests, "- ", possible_shown);
     unproven = add_unexplained(env, im, cap / 8, out);
-    out += "\nfiles (" + std::to_string(im.files.size()) + "):\n" +
-           some_of(im.files, cap / 12, "", as_it_is);
+    out += file_lines(*env.snap, im, cap / 12);
     if (!unknown.empty()) {
         out += "not indexed (" + std::to_string(unknown.size()) + "):\n" +
                some_of(unknown, cap / 12, "", as_it_is);
@@ -274,10 +361,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         f.retry_after_s = 1;
     }
     const auto tests = indexer::test_evidence(snap, im, detail::name_scan(env, 0));
-    // The certain ones first; each keeps the walk's order.
-    auto items = im.items;
-    const auto guesses = std::ranges::stable_partition(
-        items, [](const indexer::ImpactItem& item) { return !item.heuristic; });
+    const Dependents items(snap, im);
     std::size_t unproven = 0;
     std::string after;
     if (!p.offset) {
@@ -287,23 +371,20 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     auto pg = detail::page(items.size(), p.offset.value_or(0), p.limit);
     pg.after = after.size(); // the list ends where the rest still has its room
     f.body +=
-        std::string(p.offset ? "" : "\n") + "dependents (" +
-        std::to_string(items.size() - guesses.size()) + " certain" +
-        (p.allow_heuristic   ? ", " + std::to_string(guesses.size()) + " uncertain"
+        std::string(p.offset ? "" : "\n") + "dependents (" + std::to_string(items.certain()) +
+        " certain" +
+        (p.allow_heuristic   ? ", " + std::to_string(items.size() - items.certain()) + " uncertain"
          : im.uncertain != 0 ? ", +" + std::to_string(im.uncertain) + " uncertain not followed"
                              : "") +
         "; depth ≤ " + std::to_string(p.depth) + "):\n";
     for (std::size_t i = pg.begin; i < pg.end; ++i) {
-        const auto& item = items[i];
-        const std::string line = "  " + std::to_string(item.depth) + " " +
-                                 std::string(analysis::graph::to_string(item.via)) + "  " +
-                                 detail::node_line(snap, item.node) +
-                                 (item.heuristic ? " (uncertain)" : "") + "\n";
+        const std::string line = items.line(i, pg.begin);
         if (!pg.takes(i, f, line)) {
             break;
         }
         f.body += line;
     }
+    f.body += p.offset ? "" : render::whole_set_note(im);
     const std::size_t listed = pg.end - pg.begin;
     std::optional<render::Call> rest;
     if (const auto cursor = pg.next_cursor) {

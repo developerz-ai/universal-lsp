@@ -387,7 +387,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                         misses.left(i, file);
                         return;
                     }
-                    std::vector<NameUse> NameUses::*list = nullptr;
+                    std::vector<NameUse> NameUses::* list = nullptr;
                     if (*told == NameVerdict::open) {
                         list = &NameUses::unexplained;
                     } else if (*told == NameVerdict::quoted && out[i].quoted.size() < scan.limit) {
@@ -396,6 +396,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                         list = &NameUses::along;
                     } else if (*told == NameVerdict::again && scan.again) {
                         list = &NameUses::again;
+                    } else if (*told == NameVerdict::taken) {
+                        list = &NameUses::taken;
                     }
                     if (list != nullptr) {
                         use = use ? use : lines.use(file, begin, length);
@@ -475,6 +477,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::ranges::sort(uses.quoted, by_place);
         std::ranges::sort(uses.along, by_place);
         std::ranges::sort(uses.again, by_place);
+        std::ranges::sort(uses.taken, by_place);
         std::ranges::sort(uses.aliases, by_place);
     }
     return out;

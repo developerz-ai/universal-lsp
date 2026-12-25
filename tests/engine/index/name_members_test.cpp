@@ -101,8 +101,9 @@ TEST_F(NameMembers, PythonNamesAFileExports) {
     load({{"till.py", "__all__ = [\"shut\"]\n\n\ndef shut():\n    return 1\n\n\n"
                       "HOOKS = [\"shut\"]\n"}});
     const auto uses = scan("till.py:shut");
-    ASSERT_EQ(uses.unexplained.size(), 1U);
-    EXPECT_EQ(at(uses.unexplained[0].file, uses.unexplained[0].line), "till.py:1");
+    EXPECT_TRUE(uses.unexplained.empty()) << "the file has no other `shut`";
+    ASSERT_EQ(uses.taken.size(), 1U);
+    EXPECT_EQ(at(uses.taken[0].file, uses.taken[0].line), "till.py:1");
     ASSERT_EQ(uses.quoted.size(), 1U);
     EXPECT_EQ(at(uses.quoted[0].file, uses.quoted[0].line), "till.py:8");
 }

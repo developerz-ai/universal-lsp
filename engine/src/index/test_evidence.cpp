@@ -178,6 +178,7 @@ void add_uses(const NameUses& uses, Found& found, TestEvidence& out) {
     found.add_places(uses.unexplained, TestClue::unexplained_use);
     found.add_places(uses.aliases, TestClue::unexplained_use);
     found.add_places(uses.elsewhere, TestClue::unexplained_use);
+    found.add_places(uses.taken, TestClue::unexplained_use);
     out.unread = std::max(out.unread, uses.unread);
     out.more = out.more || uses.more;
 }

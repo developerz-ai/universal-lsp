@@ -15,7 +15,6 @@
 #include <ranges>
 #include <set>
 #include <tuple>
-#include <utility>
 
 namespace ulsp::indexer {
 namespace {

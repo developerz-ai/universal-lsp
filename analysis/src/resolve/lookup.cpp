@@ -1,5 +1,6 @@
 #include "lookup.hpp"
 
+#include "closed_sets.hpp"
 #include "constructors.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
@@ -77,7 +78,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         passed_ = arity.passed[static_cast<std::size_t>(call - arity.call.begin())];
     }
     auto o = c_family(self_.language) ? cpp_given(ref) : resolve_reference(ref);
-    if (o.certain() && !takes_arguments(o.targets.front())) {
+    if (o.found() &&
+        std::ranges::none_of(o.targets, [&](SymRef t) { return takes_arguments(t); })) {
         o.demote(); // some overload this lookup did not see
     }
     if (self_.language == "cpp" && facts_.refs.context[ref] == RefContext::type) {
@@ -97,21 +99,21 @@ Outcome Lookup::resolve(std::uint32_t ref) {
                 o.demote();
             }
         }
-        if (o.certain() && at_ != extract::kNone && !cpp_leads(ref, o.targets.front())) {
-            o.demote();
+        if (at_ != extract::kNone) {
+            o.demote_if([&](SymRef t) { return !cpp_leads(ref, t); });
         }
     }
     if (self_.language == "rust" && (facts_.refs.guarded[ref] != 0 || !rust_handed_on(o))) {
         o.demote(); // a macro decides what becomes of the name
     }
-    if (!facts_.snippets.empty() && o.certain() && o.targets.front().file != file_) {
-        o.demote(); // two documents are not one program
+    if (!facts_.snippets.empty()) { // two documents are not one program
+        o.demote_if([&](SymRef t) { return t.file != file_; });
     }
     if (self_.language == "swift") {
         limit_to_seen(o);
     }
     if (self_.language == "kotlin") {
-        kotlin_unseen_extension(o);
+        o.demote_if([&](SymRef e) { return kotlin_unseen_extension(e); });
     }
     return o;
 }
@@ -376,7 +378,9 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
             best.push_back({file_, d});
         }
     }
-    return Outcome::of(std::move(best), Provenance::resolved);
+    auto o = Outcome::of(std::move(best), Provenance::resolved);
+    ClosedSets(*this).of_scope(o, enclosing);
+    return o;
 }
 
 Outcome Lookup::same_module(Sid name, RefContext context) {

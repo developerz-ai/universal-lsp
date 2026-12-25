@@ -126,6 +126,7 @@ Outcome Constructors::made_by(SymRef cls, std::optional<unsigned> passed, SymRef
     });
     const bool none = fit.empty();
     auto o = Outcome::of(std::move(none ? all : fit), graph::Provenance::resolved);
+    o.closed = o.kind == Outcome::Kind::candidates; // the class declares each one it has
     if (none) {
         o.demote(); // none takes that many: the code is being written, or read wrong
     }

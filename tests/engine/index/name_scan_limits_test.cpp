@@ -131,6 +131,38 @@ TEST_F(NameUses, AScanAskedAgainGoesOnWhereItStopped) {
     EXPECT_EQ(std::ranges::count(changed.unexplained, file, &indexer::NameUse::file), 1);
 }
 
+// A rename asks of a method and of what overrides it in one scan, which goes on as well.
+TEST_F(NameUses, AScanOfAFamilyGoesOnWhereItStopped) {
+    Files files{{"app/box.py", "class Box:\n    def error(self):\n        return 1\n\n\n"
+                               "class Tin(Box):\n    def error(self):\n        return 2\n"}};
+    for (int i = 0; i < 12; ++i) {
+        files.emplace_back("app/f" + std::to_string(i) + ".py",
+                           "def g(x):\n    return x.error\n\n\nHOOK = 'error'\n");
+    }
+    load(files);
+    const std::vector<std::uint32_t> family{node("Box.error"), node("Tin.error")};
+    const auto all = indexer::unexplained_uses(*snap_, family, {.root = repo(), .again = true});
+    indexer::ScanProgress progress;
+    std::vector<indexer::NameUses> uses;
+    int calls = 0;
+    do {
+        const auto had = progress.files();
+        uses = indexer::unexplained_uses(*snap_, family,
+                                         {.root = repo(),
+                                          .expired = [&] { return progress.files() >= had + 3; },
+                                          .again = true,
+                                          .progress = &progress});
+        ASSERT_TRUE(uses.front().complete || progress.files() > had) << calls << " calls";
+    } while (!uses.front().complete && ++calls < 50);
+    EXPECT_GT(calls, 1);
+    ASSERT_EQ(uses.size(), 2U);
+    for (std::size_t i = 0; i < uses.size(); ++i) {
+        EXPECT_FALSE(all[i].quoted.empty());
+        EXPECT_EQ(uses[i].unexplained, all[i].unexplained);
+        EXPECT_EQ(uses[i].quoted, all[i].quoted);
+    }
+}
+
 // `map` asks for all that nothing uses at once, and in a large repository that is more than one
 // answer too.
 TEST_F(NameUses, AScanForManySymbolsGoesOnWhereItStopped) {

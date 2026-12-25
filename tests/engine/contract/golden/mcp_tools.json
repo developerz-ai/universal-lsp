@@ -551,7 +551,7 @@
     },
     {
       "name": "rename",
-      "description": "Renames a symbol at its definition and at every use proved to be of it. A use that is not proven stops it and is listed: `keep` leaves it, allow_heuristic renames it. Returns the diff, and writes it only with apply:true. Refuses an edit that adds a parse error.",
+      "description": "Renames a symbol at its definition and at every use proved to be of it, a method with its overrides. A use that is not proven stops it and is listed: `keep` leaves it, allow_heuristic renames it. Returns the diff, and writes it only with apply:true. Refuses an edit that adds a parse error.",
       "inputSchema": {
         "type": "object",
         "properties": {

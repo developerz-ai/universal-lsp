@@ -95,21 +95,6 @@ Row type_called(const IndexSnapshot& snap, std::string_view qualified, std::stri
     return found.size() == 1 ? found.front() : SymbolTable::kNoRow;
 }
 
-/// What an import whose text is `spec` binds to `bound`, where the path says it: `open` of
-/// Kotlin's `till.open` and of Rust's `till::{open as start, shut}`.
-std::string_view taken_from(std::string_view spec, std::string_view bound) {
-    constexpr std::string_view renames = " as ";
-    for (auto at = spec.find(renames); at != std::string_view::npos;
-         at = spec.find(renames, at + 1)) {
-        const auto rest = spec.substr(at + renames.size());
-        if (rest.starts_with(bound) && whole_word(rest, 0, bound.size())) {
-            return last_part(spec.substr(0, at).substr(spec.substr(0, at).find_last_of("{, ") +
-                                                       1)); // npos + 1 is 0
-        }
-    }
-    return spec.find('{') == std::string_view::npos ? last_part(spec) : bound;
-}
-
 /// The names imports give one symbol, file by file.
 class Aliases {
 public:

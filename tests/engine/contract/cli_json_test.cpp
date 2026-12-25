@@ -130,6 +130,17 @@ void CliJson::question_commands() {
         answers(command, {command, "Store.get"}); // `guesses`
     }
     answers("relations", {"relations", "native/put.cpp:put"}); // `overloads`
+    // `proven_by`: a call of any of the clauses. `imports`: a file that only hands a name on.
+    spit(repo() / "lib/area.ex", "defmodule Area do\n  def of(0), do: 0\n  def of(n), do: n\nend\n"
+                                 "defmodule Plot do\n  def go(n), do: Area.of(n)\nend\n");
+    spit(repo() / "web/names.ts", "export function given() {}\n");
+    spit(repo() / "web/index.ts", "export { given } from './names';\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    answers("relations", {"relations", "Area.of"});
+    answers("impact", {"impact", "Area.of"});
+    answers("relations", {"relations", "given"});
+    answers("impact", {"impact", "given"});
+    answers("symbol", {"symbol", "given"});
     const std::string diff = "diff --git a/src/config.ts b/src/config.ts\n"
                              "--- a/src/config.ts\n+++ b/src/config.ts\n"
                              "@@ -2,1 +2,1 @@\n-x\n+y\n"

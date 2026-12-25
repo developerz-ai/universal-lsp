@@ -9,6 +9,7 @@
 //   unexplained: 3 uses of the name: app/a.py:3, app/b.py:9, app/c.py:4
 //   unexplained: 2 imports under another name: src/app.js:1, src/boot.js:1
 //   unexplained: none found in the indexed files
+//   unexplained: none, but 1 import or export of it: src/index.ts:1
 //   unexplained: none, but 1 string spells the name: app/conf.py:1
 //   unexplained: unknown, the deadline stopped the search for the name: 312 files were not read
 //   unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the
@@ -32,9 +33,8 @@
 // A zero with uncertain edges is never their number alone: they are listed under it (`guesses`),
 // in every answer but `explore`, whose blast radius counts and names them among the callers.
 //
-// A "none" also names the source git tracks that is not indexed (render/left_out.hpp):
-//
-//   unexplained: none found in the indexed files; 1 source file git tracks is not indexed: vendor/
+// It is not about the source git tracks that is not indexed: each front end says so once an
+// answer (render/left_out.hpp), beside how fresh the index is.
 #ifndef ULSP_ENGINE_RENDER_USES_HPP
 #define ULSP_ENGINE_RENDER_USES_HPP
 

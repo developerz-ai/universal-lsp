@@ -12,6 +12,8 @@
 #include "engine/index/history.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/test_evidence.hpp"
+#include "engine/index/use_lines.hpp"
+#include "engine/index/whole_sets.hpp"
 #include "engine/mcp/tool_env.hpp"
 #include "engine/render/answers.hpp"
 #include "engine/render/choices.hpp"
@@ -219,14 +221,27 @@ Answer verb_relations(Session& s) {
     auto q = open(s);
     const auto [rows, others] = one_symbol(s, *q.snap, 0);
     const std::uint32_t node = q.snap->row_node(rows.front());
-    auto r = render::relations(*q.snap,
-                               indexer::relations(*q.snap, node, s.args().has("--allow-heuristic")),
-                               s.args().number("--limit"), q.out);
     const auto scan = name_scan(s);
-    render::add_unexplained(
-        r, *q.snap,
-        beside(s, indexer::open_uses(*q.snap, std::span(&node, 1), true, scan, scan.most_parsed)),
-        q.out);
+    const auto limit = s.args().number("--limit");
+    std::vector<std::uint32_t> group;
+    for (const auto row : rows) {
+        group.push_back(q.snap->row_node(row));
+    }
+    auto rel = indexer::relations(*q.snap, node, s.args().has("--allow-heuristic"), group);
+    indexer::tell_lines(*q.snap, rel, limit, scan);
+    auto r = render::relations(*q.snap, rel, limit, q.out);
+    auto open =
+        beside(s, indexer::open_uses(*q.snap, std::span(&node, 1), true, scan, scan.most_parsed));
+    if (std::ranges::any_of(rel.incoming,
+                            [](const auto& e) { return render::by_whole_set(e.edge); })) {
+        // Guesses for one of them alone, and proven for them all: they are among the edges.
+        std::erase_if(open, [](indexer::Unproven& each) {
+            each.guesses.clear();
+            return each.uses.none() && each.uses.complete;
+        });
+        r.text += std::string(render::whole_group_note);
+    }
+    render::add_unexplained(r, *q.snap, open, q.out);
     // Edges are one definition's: the other overloads of its name are named beside it.
     const auto& spec = s.args().positional.front();
     r.text = render::passed_over(*q.snap, spec, others) + r.text +
@@ -278,7 +293,9 @@ Answer verb_impact(Session& s) {
     const auto scan = name_scan(s);
     auto r = render::impact(*q.snap, im, indexer::test_evidence(*q.snap, im, scan), depth,
                             args.number("--limit"), q.out);
-    const auto zeroes = beside(s, indexer::unproven_zeroes(*q.snap, im.seeds, false, scan));
+    const auto zeroes =
+        beside(s, indexer::unproven_zeroes(*q.snap, indexer::unproven_together(*q.snap, im.seeds),
+                                           false, scan));
     render::add_unexplained(r, *q.snap, zeroes, q.out);
     const std::size_t unchecked = indexer::symbols_among(*q.snap, im.seeds) - zeroes.size();
     r.text += render::not_looked_for(unchecked, !zeroes.empty());

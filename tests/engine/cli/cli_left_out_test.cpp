@@ -58,14 +58,15 @@ TEST_F(CliLeftOut, AZeroSaysHowMuchSourceItIsNotAbout) {
 
     const auto relations = run({"relations", "helper"});
     EXPECT_NE(relations.out.find("incoming (0)"), std::string::npos) << relations.out;
-    EXPECT_NE(relations.out.find("unexplained: none found in the indexed files; 1 source file git "
-                                 "tracks is not indexed: node_modules/\n"),
+    EXPECT_NE(relations.out.find("unexplained: none found in the indexed files\n"),
               std::string::npos)
         << relations.out;
     EXPECT_TRUE(
         relations.out.ends_with("note: 1 source file git tracks is not indexed: node_modules/ "
                                 "(`ulsp status` says why)\n"))
         << relations.out;
+    EXPECT_EQ(relations.out.find("git tracks"), relations.out.rfind("git tracks"))
+        << "said once: " << relations.out;
     const auto status = run({"status"});
     EXPECT_NE(status.out.find("  node_modules/ (1 tracked file, 1 source): exclude = "),
               std::string::npos)

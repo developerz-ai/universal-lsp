@@ -23,6 +23,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_set>
 
 namespace ulsp::analysis::types::detail {
 
@@ -182,6 +183,15 @@ private:
     /// `self`: the instance type members see (`Box<T>` in `class Box<T>`).
     void class_member(TSNode m, Sym klass, TermId self, int depth);
     void find_metatable_classes(TSNode root);
+
+    // macro_tokens.cpp
+    void macro(TSNode n, const NodeRule& r, int depth);
+    /// The uses of variables around it in a macro's tokens, `own` being those it binds.
+    void read_tokens(TSNode tree, std::unordered_set<std::string_view>& own, int depth);
+    /// `r.near()?.total` from token `at` on, which it moves behind the chain.
+    TermId token_chain(std::span<const Child> tokens, std::size_t& at, int depth);
+    /// What the pattern of a `matches!` binds, into `own`.
+    void pattern_names(TSNode tree, std::unordered_set<std::string_view>& own);
 
     // patterns.cpp
     /// What `value` hands on by `step`, a syntax or a pattern's name (extract::kSyntaxStep).

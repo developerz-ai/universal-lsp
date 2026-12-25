@@ -335,6 +335,7 @@ return {
       { node = "field_expression", role = "member", object = "value", property = "field" },
       { node = "scoped_identifier", role = "member", object = "path", property = "name", constant = true },
       { node = "generic_function", role = "transparent", value = "function" },
+      { node = "macro_invocation", role = "tokens", callee = "macro", arguments = "token_tree" },
       { node = "await_expression", role = "await" },
       { node = "try_expression", role = "unwrap", type = "?" },
       { node = "index_expression", role = "index", object = "*", alternatives = { "range_expression" } },

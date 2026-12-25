@@ -357,6 +357,9 @@ void Generator::visit(TSNode n, int depth) {
     case Role::declarator: // read by the declaration around it
     case Role::pattern:
         return;
+    case Role::tokens:
+        macro(n, *r, depth);
+        return;
     case Role::literal:
     case Role::member:
     case Role::call:

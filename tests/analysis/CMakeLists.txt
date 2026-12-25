@@ -258,6 +258,7 @@ ulsp_add_test(analysis_types_receiver_test
             types/static_receivers_test.cpp types/doubts_test.cpp
             types/open_members_test.cpp types/returned_values_test.cpp
             types/wrappers_test.cpp types/wrapper_tables_test.cpp
+            types/macro_tokens_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"

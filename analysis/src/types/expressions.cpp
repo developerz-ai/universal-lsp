@@ -161,6 +161,9 @@ TermId Generator::expr(TSNode n, int depth) {
         return inner.empty() ? store_.unknown()
                              : unwrap(expr(inner.front(), depth + 1), r->type, n);
     }
+    case Role::tokens:
+        macro(n, *r, depth); // what it gives is unknown
+        return store_.unknown();
     case Role::pattern:
     case Role::annotation:
     case Role::parameter:

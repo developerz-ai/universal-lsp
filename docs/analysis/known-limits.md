@@ -344,7 +344,11 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 - **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
   definition, so a use of it has no answer. In a macro the engine does not know, every use is a
   candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions
-  are listed in `extract/rust_macro_names.cpp`.
+  are listed in `extract/rust_macro_names.cpp`. In those a variable has its type, so
+  `assert_eq!(row.near().grade(), 1)` is certain, but not where the tokens bind a name of their
+  own, declare anything (`let`, `fn`), or a chain goes on behind a turbofish or a `(..)`. A macro
+  of the workspace is not among them, though its rules may say `$row:expr`. Pinned:
+  `MacroTokens`.
 - **An item a macro is given** (`cfg_net! { pub fn connect() {} }`) is a definition where all of the
   call's text parses as items, which it does not in `cfg_if! { if #[cfg(unix)] { .. } }`, `mock!` or
   `bitflags!`, nor in a call in a function's body, nor in the fifth of five calls one in another. It

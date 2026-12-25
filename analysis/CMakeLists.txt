@@ -219,6 +219,7 @@ add_library(ulsp_analysis
     src/types/hoist.cpp
     src/types/infer.cpp
     src/types/literals.cpp
+    src/types/macro_tokens.cpp
     src/types/members.cpp
     src/types/members_gen.cpp
     src/types/parameters.cpp

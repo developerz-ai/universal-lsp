@@ -3,15 +3,13 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-
+import { scratchDir } from '../../lib/scratch.ts';
 import { reportDir } from '../lib/paths.ts';
 import {
   gradingInputs,
@@ -213,7 +211,7 @@ describe('the LLM judge', () => {
     ],
   ] as const) {
     it(`refuses ${what} before touching judged.json`, async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-empty-'));
+      const dir = scratchDir('ulsp-judge-empty-').dir;
       try {
         writeFileSync(join(dir, 'evals.json'), JSON.stringify(rows));
         writeFileSync(join(dir, 'judged.json'), 'previous verdict\n');
@@ -239,7 +237,7 @@ describe('judgeMain against the checked-in suites', () => {
   };
   const record = { answer: 'engine/src/cli/, code 3', isError: false };
   it('refuses checkout report directories redirected outside the checkout', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-report-dir-'));
+    const dir = scratchDir('ulsp-judge-report-dir-').dir;
     try {
       const checkout = join(dir, 'checkout');
       const elsewhere = join(dir, 'elsewhere');
@@ -274,7 +272,7 @@ describe('judgeMain against the checked-in suites', () => {
 
   // A rubric changed under the LAST row must stop the run before any judge call.
   it('checks every row before the first judge call', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-plan-'));
+    const dir = scratchDir('ulsp-judge-plan-').dir;
     try {
       writeFileSync(
         join(dir, 'evals.json'),
@@ -300,7 +298,7 @@ describe('judgeMain against the checked-in suites', () => {
   });
 
   it('refuses changed corpus revisions or inconsistent source snapshots before grading', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-revision-'));
+    const dir = scratchDir('ulsp-judge-revision-').dir;
     try {
       const input = join(dir, 'evals.json');
       const original = await row('ulsp');
@@ -328,7 +326,7 @@ describe('judgeMain against the checked-in suites', () => {
   });
 
   it('rejects a successful run with no answer before the first judge call', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-noanswer-'));
+    const dir = scratchDir('ulsp-judge-noanswer-').dir;
     try {
       const broken = { ...(await row('codegraph')), record: { isError: false, answer: null } };
       writeFileSync(join(dir, 'evals.json'), JSON.stringify([await row('ulsp'), broken]));
@@ -352,7 +350,7 @@ describe('judgeMain against the checked-in suites', () => {
   });
 
   it('refuses to grade the report it would overwrite', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-self-'));
+    const dir = scratchDir('ulsp-judge-self-').dir;
     try {
       const prior = JSON.stringify([{ ...(await row('ulsp')), score: 3, max: 3, why: 'ok' }]);
       writeFileSync(join(dir, 'judged.json'), prior);
@@ -377,7 +375,7 @@ describe('judgeMain against the checked-in suites', () => {
   });
 
   it('rejects duplicate case and arm rows before making judge calls', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-duplicate-'));
+    const dir = scratchDir('ulsp-judge-duplicate-').dir;
     try {
       const first = await row('ulsp');
       const input = join(dir, 'evals.json');
@@ -402,7 +400,7 @@ describe('judgeMain against the checked-in suites', () => {
   });
 
   it('refuses an input hard-linked to its output', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-hardlink-'));
+    const dir = scratchDir('ulsp-judge-hardlink-').dir;
     try {
       const input = join(dir, 'evals.json');
       const prior = JSON.stringify([await row('ulsp')]);
@@ -423,7 +421,7 @@ describe('judgeMain against the checked-in suites', () => {
   });
 
   it('replaces the output symlink without writing through it', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-symlink-'));
+    const dir = scratchDir('ulsp-judge-symlink-').dir;
     try {
       const input = join(dir, 'evals.json');
       const previous = join(dir, 'previous.json');
@@ -446,7 +444,7 @@ describe('judgeMain against the checked-in suites', () => {
 
   // The input may sit in another checkout: a `judged.json` beside it is never written.
   it('writes the verdicts to its own report dir, never beside the input', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-out-'));
+    const dir = scratchDir('ulsp-judge-out-').dir;
     try {
       const input = join(dir, 'in');
       const out = join(dir, 'out');

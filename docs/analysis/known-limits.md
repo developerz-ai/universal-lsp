@@ -152,7 +152,6 @@ and paths. What it cannot find, seen on tokio in 2026-12:
 - **A header right above the first definition is taken for its doc.** `-- Orders schema.` on
   the line above the first `CREATE TABLE`, `# CI pipeline.` above `name:`: only a blank line,
   a licence or Rust's `//!` tells a comment on the file from one on what follows.
-- **C#'s XML tags are part of a doc.** `<summary>` is shown by hover and indexed as a word.
 - **Of a doc comment, the first 160 characters are searched** (`doc_head_of`). All of it
   would make django's index 1.3 % larger, and no measured question found more by it.
 - **What a Rust macro wraps is not defined here.** Of `cfg_x! { fn f() {} }`, tokio's way to

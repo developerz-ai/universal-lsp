@@ -1,14 +1,14 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { fixture } from '../lib/fixture.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 import { parseSums, render, renderManifests } from './manifests.ts';
 import { TARGETS } from './package.ts';
 
-const work = mkdtempSync(join(tmpdir(), 'ulsp-manifests-'));
+const work = scratchDir('ulsp-manifests-').dir;
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 const ASSETS = [...TARGETS.map((t) => `ulsp-${t}.tar.gz`), 'ulsp-windows-x64.zip'];

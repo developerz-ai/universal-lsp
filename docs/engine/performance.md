@@ -62,11 +62,14 @@ What runs today:
 - **Micro (PR gate)**: `.github/workflows/micro.yml` runs `scripts/perf/micro.ts`: each
   kernel of `tests/engine/perf/micro_kernels.cpp` (`position`: UTF-16 ↔ byte offsets;
   `interner`: the read model's string store; `search_build` / `search_query`: symbol
-  search over 20k symbols; `types_python`: type inference over a 2k-line module) in its own
+  search over 20k symbols; `types_python`: type inference over a 2k-line module;
+  `load_<plugin>`, one for each official plugin: its rules and the queries an index run uses,
+  as the first file of its language needs them) in its own
   `engine_micro_bench` process under
   `valgrind --tool=callgrind --toggle-collect='*micro_kernel_measured*'`, so only the
   measured frame counts. Instructions are pinned at ±3%, heap allocations (calls and bytes,
-  counted by a replaced global allocator) at ±2%, in `bench/baselines/micro.json`. The
+  counted by a replaced global allocator) at ±2%, in `bench/baselines/micro.json`; all of a
+  `load_` kernel's at ±25%, room for a plugin to gain patterns and none for a slow one. The
   counts are exact run to run (`engine_micro_kernels_test` pins that every kernel is
   deterministic), so a count that moves either way fails: an improvement is re-pinned in the PR
   that made it (the failing log prints the block), and a regression fixed. One that pays for
@@ -76,7 +79,8 @@ What runs today:
   belong to a compiler: the baseline names its toolchain and another is refused, not
   compared — run it where CI does, or `--record` for a local before/after. On a PR it runs
   when the diff reaches a kernel's sources, and then only the kernels it reaches
-  (`KERNEL_SOURCES`); at every engine release, all of them. `bin/check` estimates the
+  (`KERNEL_SOURCES`; a kernel found running a file that is not listed for it fails the run,
+  `scripts/perf/measured-code.ts`); at every engine release, all of them. `bin/check` estimates the
   verdict before a push (`scripts/perf/micro-estimate.ts`): it measures those kernels here at
   the merge base and now, and moves each pin by the same ratio.
   A kernel without a pin reads `no baseline` and fails, with the JSON block to commit.
@@ -876,8 +880,9 @@ taken.
   session, and most sessions never ask about most repositories: 600 MB and 7 s of CPU are not
   spent on a guess.
 - **The first save of a process costs about 0.7 s more than the next**, live or not: 0.5 s
-  compiles the language's queries, whatever the size of the repository, and 0.2 s builds the
-  map of the read model's strings, which does grow with it.
+  compiled the language's queries, whatever the size of the repository
+  ([since then the build analyzes them](#measured-the-first-file-of-a-language-2026-12-25)), and
+  0.2 s builds the map of the read model's strings, which does grow with it.
 - **Each version copies the list of files, and a file added or removed renumbers those sorted
   after it**: 40 to 130 bytes a file for each save, which `engine_save_growth_test` bounds.
 
@@ -913,8 +918,9 @@ The limit set for 1.0.0 was 1.5 times the CPU of 0.7.0.
   repository took between 0.2 and 17 s of it. The next section says of what.
 - **Some of it is more work done.** The graph of django has 49% more edges, and this repository's
   index has 20% more symbols.
-- **Compiling the languages' queries is a fixed cost**, about 8 of 39 s of CPU on this
-  repository, which has many languages, and nearly the same before.
+- **Compiling the languages' queries was a fixed cost**, about 8 of 39 s of CPU on this
+  repository, which has many languages, and nearly the same before
+  ([gone since](#measured-the-first-file-of-a-language-2026-12-25)).
 
 ## Measured: large repositories (2026-12-24)
 
@@ -995,3 +1001,41 @@ waits until a place needs it. What is left is
 
 Guards: `FactsCodec.ASurfaceKeepsTheTextItNamesAndNoOther`, `ShortList`, `AnImportOfTheName`,
 `LanguageRegistry.WhatOtherLanguageATextIsCompilesNoScopes`, and the gate itself.
+
+## Measured: the first file of a language (2026-12-25)
+
+`ulsp init --no-marker` on a repository of one small file with an empty cache: user and system CPU
+in ms, the best of three, on a box at a load of 45 (#433). One `perf` build, linked with the table
+of `parse/analyzed_queries` and with an empty one. The last columns are the instructions of the
+Micro gate's `load_` kernel, in millions.
+
+| Language    | Before | After | Kernel before | After |
+| ----------- | ------ | ----- | ------------- | ----- |
+| Swift       | 462    | 20    | 4,251         | 12.8  |
+| Elixir      | 177    | 13    | 1,430         | 6.4   |
+| C++         | 166    | 14    | 1,208         | 9.9   |
+| Ruby        | 158    | 16    | 1,582         | 11.7  |
+| TypeScript  | 117    | 15    | 1,678         | 22.0  |
+| C#          | 106    | 18    | 1,076         | 18.3  |
+| Kotlin      | 104    | 13    | —             | 11.2  |
+| PHP         | 94     | 16    | —             | 19.4  |
+| Rust        | 50     | 15    | 1,224         | 14.8  |
+| Python      | 49     | 15    | 542           | 9.9   |
+| a text file | 9      | 12    | —             | —     |
+
+- **It was one thing.** Compiling a query is parsing it, 0.4 ms for all of Swift's, and tree-sitter's
+  analysis of it, 515 ms: a simulated parse for each node of a pattern that has children, to learn
+  which of them can fail. For 97 of the 260 in Swift's queries it runs into its own limit, 256
+  rounds, and concludes nothing. No single pattern was to blame, and none is written another way.
+- **The build does it now**, for every query of the official plugins, and a process reads the result
+  (32 KB in the binary): 11 ms for the queries of all 53 languages, where it was 2.5 s
+  ([ADR 0021](../architecture/decisions/0021-official-plugins-load-on-first-use.md)).
+- **A cold index of this repository, which has many languages**, took 24.3 s of CPU and takes 20.5,
+  one run of each.
+- **What still pays**: the first file of an installed plugin's language, and a structural search,
+  whose pattern nobody knows before.
+- **What is left** of the 22 M for TypeScript: half looks up node names in the grammar, one after
+  the other, and a fifth loads the plugin. 7 ms in all.
+
+Guards: `AnalyzedQueries` (each query a process compiles is in the table), `LanguageLoadSteps` (a
+process uses what is there), and the `load_` kernels.

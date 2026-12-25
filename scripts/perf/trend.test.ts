@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
+import { scratchDir } from '../lib/scratch.ts';
 import { commandText, markdownTrend, readHistory, trend } from './trend.ts';
 
 const history = [
@@ -49,7 +48,7 @@ describe('perf trend', () => {
   });
 
   it('reads the runs that carry this corpus and skips the rest', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'trend-'));
+    const dir = scratchDir('trend-').dir;
     try {
       mkdirSync(join(dir, '2026-12-01_aaa'));
       writeFileSync(

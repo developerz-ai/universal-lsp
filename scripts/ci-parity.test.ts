@@ -173,11 +173,13 @@ describe('CI parity', () => {
     const jobs = [...jobsBlock.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]);
     const needed = [ciJobs.ci?.needs ?? []].flat();
 
-    // Every job except the aggregate itself must be in its needs list, but `fill`: filling
-    // main's caches is no verdict on the commit, so the required check never waits for it.
-    const noVerdict = ['ci', 'fill'];
+    // Every job except the aggregate itself must be in its needs list, but the two that
+    // save main's caches: no verdict on the commit, so the required check never waits for them.
+    const caches = ['fill', 'tidy-cache'];
+    const noVerdict = ['ci', ...caches];
     expect(jobs.filter((j) => !noVerdict.includes(j) && !needed.includes(j))).toEqual([]);
-    expect(ciJobs.fill?.['continue-on-error']).toBe(true);
+    for (const id of caches)
+      expect({ id, may: ciJobs[id]?.['continue-on-error'] }).toEqual({ id, may: true });
   });
 
   it('caches are restored on every run and saved only by a push to main', () => {
@@ -188,13 +190,15 @@ describe('CI parity', () => {
 
     const saves = ciSteps.filter((s) => s.uses?.startsWith('actions/cache/save@'));
     expect(saves.length).toBeGreaterThan(0);
-    for (const save of saves) {
-      // BOTH, joined by &&: `push || main` would let a manual run on main save.
-      expect(save.if).toStartWith(
-        "github.event_name == 'push' && github.ref == 'refs/heads/main' && ",
-      );
-      expect(save.if).not.toContain('||');
-    }
+    for (const job of Object.values(ciJobs))
+      for (const save of job.steps.filter((s) => saves.includes(s))) {
+        // BOTH, joined by &&: `push || main` would let a manual run on main save. Of the job, or
+        // of the step.
+        const when = [job.if ?? '', save.if ?? ''];
+        const onMain = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
+        expect(when.some((text) => text === onMain || text.startsWith(`${onMain} && `))).toBe(true);
+        expect(when.join()).not.toContain('||');
+      }
 
     const restored = ciSteps
       .filter((s) => s.uses?.startsWith('actions/cache/restore@'))
@@ -429,7 +433,7 @@ describe('CI parity', () => {
     expect(restore).toBeLessThan(tidy);
     expect(steps[restore]?.with?.['restore-keys']).toBe('tidy-$' + '{{ runner.os }}-');
 
-    // A shard keeps only its own files' entries; the aggregate merges them. A shard
+    // A shard keeps only its own files' entries; `tidy-cache` merges them. A shard
     // that saved by itself would publish a cache holding a sixth of the files.
     expect(steps.filter((s) => isCache(s, 'save'))).toEqual([]);
     const upload = steps.find((s) => s.with?.name === 'tidy-cache-$' + '{{ strategy.job-index }}');
@@ -438,16 +442,16 @@ describe('CI parity', () => {
     expect(upload?.with?.path).toBe(TIDY_SHARD_EXPORT_DIR);
     expect(steps.indexOf(upload as Step)).toBeGreaterThan(tidy);
 
-    const aggregate = ciJobs.ci?.steps ?? [];
-    const onMainClean =
-      "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tidy.result == 'success'";
-    const download = aggregate.find((s) => s.uses?.startsWith('actions/download-artifact@'));
-    expect(download?.if).toBe(onMainClean);
+    // Once every shard was clean, and no later: for as long as another lane of main ran, each
+    // run that started linted again what this one had.
+    const saver = ciJobs['tidy-cache'];
+    expect(saver?.needs).toBe('tidy');
+    expect(saver?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
+    const [download, save] = saver?.steps ?? [];
+    expect(download?.uses).toStartWith('actions/download-artifact@');
     expect(download?.with).toEqual({ pattern: 'tidy-cache-*', path: dir, 'merge-multiple': true });
-    const save = aggregate.find((s) => isCache(s, 'save'));
-    expect(save?.if).toBe(onMainClean);
+    expect(isCache(save as Step, 'save')).toBe(true);
     expect(save?.with?.key).toBe(steps[restore]?.with?.key);
-    expect(aggregate.indexOf(save as Step)).toBeGreaterThan(aggregate.indexOf(download as Step));
   });
 
   it('no checkout leaves the token in the git config', () => {

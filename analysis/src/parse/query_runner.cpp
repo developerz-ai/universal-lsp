@@ -1,11 +1,15 @@
 #include "analysis/parse/query_runner.hpp"
 
+#include "analysis/grammars.hpp"
+#include "analysis/parse/analyzed_queries.hpp"
 #include "analysis/parse/leading_runs.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/query_analysis.h"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/hash.hpp"
 #include "query_predicates.hpp"
 
 #include <algorithm>
@@ -36,6 +40,16 @@ std::string_view query_error_name(TSQueryError error) {
         break;
     }
     return "error";
+}
+
+/// What the build found out about this query; empty when it did not see it (an installed
+/// plugin's, a structural search): tree-sitter then analyzes it here and now.
+std::string_view known_analysis(const TSLanguage* language, std::string_view text) {
+    const auto all = analyzed_queries();
+    const auto it = std::ranges::find_if(all, [&, hash = core::hash64(text)](const auto& query) {
+        return query.text == hash && find_grammar(query.grammar)->language == language;
+    });
+    return it == all.end() ? std::string_view{} : it->analysis;
 }
 
 bool is_word(char c) {
@@ -135,9 +149,10 @@ CompiledQuery::CompiledQuery(const TSLanguage* language, std::string_view source
     const auto lifted = lift_leading_runs(source, language);
     std::uint32_t error_offset = 0;
     TSQueryError error = TSQueryErrorNone;
-    query_.reset(ts_query_new(language, lifted.text.data(),
-                              static_cast<std::uint32_t>(lifted.text.size()), &error_offset,
-                              &error));
+    const auto known = known_analysis(language, lifted.text);
+    query_.reset(ts_query_new_analyzed(
+        language, lifted.text.data(), static_cast<std::uint32_t>(lifted.text.size()), known.data(),
+        static_cast<std::uint32_t>(known.size()), &error_offset, &error));
     if (query_ == nullptr) {
         const auto line_start = source.rfind('\n', error_offset);
         const auto context =

@@ -1,16 +1,15 @@
-# The published `ulsp` binary and the image that carries it.
+# The published `ulsp` binary for Linux.
 #
-#   docker build -f docker/release.Dockerfile -t ulsp .                    the image
-#   docker build -f docker/release.Dockerfile --target artifact -o out .   out/ulsp + out/ulsp.debug
+#   docker build -f docker/release.Dockerfile -o out .     out/ulsp, out/ulsp.debug, out/licenses
 #
-# One recipe for both: the release tarballs (release.yml) and the GHCR image
-# (images.yml) ship the same bytes. musl + a fully static link, so the binary
+# release-build.yml packs it into the release's tarballs, and docker/image.Dockerfile makes the
+# container image of those. musl + a fully static link, so the binary
 # runs on any distro and in `scratch`. Third-party sources are fetched at
 # configure time, pinned by sha256 in third_party/manifest.json, into the CPM cache
 # mount below; the binary itself never touches the network.
 #
-# Every COPY source below is an input to the image's build hash
-# (scripts/release/build-hash.ts reads this file), so list directories, never `.`.
+# The build context is .dockerignore's list, and that is every COPY source below
+# (scripts/release/build-hash.test.ts): list directories, never `.`.
 #
 # Base images are pinned by digest; the tag is there for the reader.
 
@@ -59,20 +58,7 @@ RUN mkdir /out \
       echo "error: /out/ulsp is dynamically linked; the release binary must be static" >&2; exit 1; \
     fi
 
-# `--target artifact -o <dir>`: the binary, its symbols and the third-party
-# license notices it must ship with, for the tarballs.
-FROM scratch AS artifact
+# The binary, its symbols and the third-party license notices it must ship with, for the tarballs.
+FROM scratch
 COPY --from=build /out/ulsp /out/ulsp.debug /
 COPY --from=build /out/licenses /licenses
-
-FROM scratch
-LABEL org.opencontainers.image.title="ulsp" \
-      org.opencontainers.image.description="Code intelligence for agents (MCP) and editors (LSP) from one native binary." \
-      org.opencontainers.image.vendor="developerz.ai" \
-      org.opencontainers.image.url="https://www.developerz.ai" \
-      org.opencontainers.image.source="https://github.com/developerz-ai/universal-lsp" \
-      org.opencontainers.image.licenses="Apache-2.0"
-COPY --from=build /out/ulsp /ulsp
-# MCP over stdio, in this process: no daemon to outlive the container. The
-# workspace is the working directory: `docker run -i -v "$PWD:/work" -w /work`.
-ENTRYPOINT ["/ulsp", "serve", "--mcp", "--no-daemon"]

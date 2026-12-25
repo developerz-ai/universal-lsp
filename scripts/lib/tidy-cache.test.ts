@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtemp, readdir, rm, symlink, unlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, rm, symlink, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-
+import { scratchDir } from './scratch.ts';
 import {
   cacheConfig,
   compileDirectory,
@@ -21,7 +20,7 @@ import {
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'ulsp-tidy-cache-'));
+  root = scratchDir('ulsp-tidy-cache-').dir;
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
@@ -87,6 +86,18 @@ describe('the rules every verdict was made by', () => {
     const option = `${files['CMakeLists.txt']}add_compile_options(-O1)\n`;
     expect(changed('CMakeLists.txt', option)).not.toBe(rulesOf(files));
     expect(changed('.clang-tidy', 'Checks: b\n')).not.toBe(rulesOf(files));
+  });
+
+  it('stay when a release bumps the version: it says nothing of how the code is built', () => {
+    // Read as a rule, every run after a release planned six shards and the wide split of every
+    // suite, for 22 files to lint (#458's run, after 1.2.0).
+    const at = (version: string, standard = '20') =>
+      changed(
+        'CMakeLists.txt',
+        `project(\n    x\n    VERSION ${version} # x-release-please-version\n)\nset(STD ${standard})\n`,
+      );
+    expect(at('1.2.0')).toBe(at('1.10.0'));
+    expect(at('1.2.0', '23')).not.toBe(at('1.2.0'));
   });
 
   it('are read from the build files, never from a suite of tests', () => {

@@ -16,9 +16,9 @@
 
 import { expect, setDefaultTimeout, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { scratchDir } from './lib/scratch.ts';
 
 // A hang guard, not a speed check: these start real processes, and 5 s is not enough
 // for them on a machine with a build in every core.
@@ -246,7 +246,7 @@ test("every rule's firing sample passes the git grep filter", () => {
     `a ${['RUNNER', 'DZ'].reverse().join('_')} box`,
     'runs on QUIM.tel',
   ];
-  const dir = mkdtempSync(join(tmpdir(), 'public-tree-'));
+  const dir = scratchDir('public-tree-').dir;
   try {
     samples.forEach((text, i) => {
       writeFileSync(join(dir, `${i}.txt`), `${text}\n`);

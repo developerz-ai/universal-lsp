@@ -321,7 +321,8 @@ else:
   that touched every file held them all a second time. `engine_daemon_returned_memory_test`
   counts the bytes. Once nothing is loaded, sessions or not, the compiled queries go.
   Going at rest drops every compiled tree-sitter query
-  (`LanguageRegistry::drop_queries`: the next parse compiles them again), then calls
+  (`LanguageRegistry::drop_queries`: the next parse compiles them again, in a millisecond or
+  two a language), then calls
   `mi_collect(true)` (mimalloc, the release allocator) and `malloc_trim(0)` (glibc).
   The release allocator runs without transparent huge pages (`cli/CMakeLists.txt`): a
   freed page inside one stays resident.

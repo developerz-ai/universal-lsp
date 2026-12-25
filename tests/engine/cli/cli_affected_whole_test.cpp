@@ -286,9 +286,16 @@ TEST_F(CliAffectedWhole, AClassNothingNamesBoundsNothing) {
 }
 
 // pytest hands `one` to every test with a parameter called so.
-TEST_F(CliAffectedWhole, AFixtureBoundsNothing) {
+TEST_F(CliAffectedWhole, AFixtureLeadsToTheTestsThatTakeIt) {
     Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
     files.emplace_back("tests/test_one.py", "def test_one(one):\n    assert one\n");
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/conftest.py\ntests/test_one.py\n");
+}
+
+// Nobody is seen to take it: a plugin of pytest's may.
+TEST_F(CliAffectedWhole, AFixtureNobodyTakesBoundsNothing) {
+    Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
+    files.emplace_back("tests/test_one.py", "def test_one(two):\n    assert two\n");
     for (const std::string changed : {"pkg/leaf.py", "tests/conftest.py"}) {
         SCOPED_TRACE(changed);
         expect_every(affected(files, changed),

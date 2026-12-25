@@ -359,6 +359,13 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     }
     auto& d = facts.defs;
     const bool c = facts.language == "c";
+    std::vector<std::uint32_t> providers;
+    for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
+        if (extract::provides(facts.tests.kind[t])) {
+            providers.push_back(facts.tests.def[t]);
+        }
+    }
+    std::ranges::sort(providers);
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
         if (it == defs.end() || types.null_answers(it->second->type)) {
@@ -384,6 +391,10 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         } else if (const auto local = c ? std::string{} : locals.hint(types, type);
                    !local.empty()) {
             d.type[i] = add(held(*it->second, local));
+        } else if (const auto callee = types.external_callee(type);
+                   !callee.empty() && std::ranges::binary_search(providers, i)) {
+            // `return Store()`: nobody calls a provider, so only it can be asked.
+            d.type[i] = add(held(*it->second, std::string(callee) + "()"));
         } else if (auto path = types.foreign_path(type); !path.empty()) {
             // Another file's members: the resolver walks them.
             say(i, *it->second, seen(std::move(path)));

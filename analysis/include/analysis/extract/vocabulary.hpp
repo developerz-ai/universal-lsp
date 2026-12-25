@@ -91,7 +91,13 @@ enum class RefContext : std::uint8_t {
 
 /// `named`: only the name of the definition says that it is a test, so it is one where the path of
 /// its file says so too (index::path_flags).
-enum class TestKind : std::uint8_t { test, suite, named };
+/// `provider`: no test, a function whose result a framework hands to whoever takes its name
+/// (pytest's fixtures); `everywhere`: also to those that do not (`autouse=True`).
+enum class TestKind : std::uint8_t { test, suite, named, provider, everywhere };
+
+constexpr bool provides(TestKind kind) noexcept {
+    return kind == TestKind::provider || kind == TestKind::everywhere;
+}
 
 /// `@route.<part>`: what a route is made of (rules.hpp).
 inline constexpr std::array<std::string_view, 19> route_captures{

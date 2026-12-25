@@ -76,7 +76,8 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
         }
     }
     site(name, SiteKind::name, decorated ? f : x); // the hover of the definition itself
-    site(name, SiteKind::def_type, decorated ? store_.unknown() : result);
+    site(name, SiteKind::def_type,
+         decorated && !provided_.provider(name) ? store_.unknown() : result);
 }
 
 bool Generator::yields(TSNode body) {
@@ -238,6 +239,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const bool adopt_promise =
         wrap_async && rules_.promise_type == "Promise"; // `return p` waits for it
     const bool spelled_promise = adopt_promise || (wrap_async && rules_.style == Style::csharp);
+    auto given = ret; // what a framework hands on of it, if it does
     if (annotated) {
         auto declared = said != kNoId ? said : annotation(note, depth + 1);
         if (index_.wrapping_declarators()) { // C `int (*f(void))(int)`: what `f` gives
@@ -252,12 +254,16 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
             wrap_async = false; // C# `async ValueTask<T>`: what it says
         }
         equal(ret, declared, said != kNoId ? n : note, "result");
+        given = declared;
     }
+    const bool provides = provided_.provider(field(n, r.name));
+    const auto yielded = provides && yielding ? store_.fresh_var(solver_.level()) : kNoId;
     fns_.push_back({.result = ret,
                     .annotated = annotated,
                     .adopt_promise = adopt_promise,
                     .ignore_returns = yielding,
-                    .defined_at = ts_node_start_byte(n)});
+                    .defined_at = ts_node_start_byte(n),
+                    .yielded = yielded});
     const auto* br = rule(body);
     if (const auto only = br == nullptr ? TSNode{} : field(body, br->value);
         br != nullptr && br->role == Role::scope && !ts_node_is_null(only)) {
@@ -286,7 +292,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         out = promise == kNoId ? store_.unknown() : store_.nominal(promise, value);
     }
     if (result != nullptr) {
-        *result = out;
+        *result = provides ? provided_.handed_on(given, yielded, annotated) : out;
     }
     last_arity_ = counted;
     return method ? solver_.method(params, out, type_params) : store_.function(params, out);

@@ -29,3 +29,9 @@ defmodule Shop.Item do # defs: module Shop.Item
     def describe(item), do: item.sku # defs: function Shop.Describable.Shop.Item.describe
   end
 end
+
+defmodule ShopTest do # defs: module ShopTest
+  test "keeps an item" do # defs: function ShopTest.keeps an item
+    assert true
+  end
+end

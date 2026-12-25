@@ -145,6 +145,11 @@ public:
     /// `found` as a resolver outcome; kind `none` when nothing was found.
     Outcome outcome(CppFound found, extract::RefContext context) const;
 
+    // cpp_fixtures.cpp
+    /// The fixture of `test`, whose members `this` has in its body; empty when it is not
+    /// certain which class that is.
+    std::optional<SymRef> fixture_class(std::uint32_t test);
+
     // cpp_macros.cpp
     CppMacros macros(Sid name, extract::RefContext context, Site site) const {
         return macros_at(name, context, from(site));
@@ -268,9 +273,20 @@ private:
 
     /// Empty when `alias` is none, or not told.
     std::optional<Spelled> spelled(SymRef alias, const From& at) const;
-    /// `name` in a class or an enum, or in the one an alias `type` stands for.
+    /// The class or enum that an alias `type` stands for, itself when it is none; empty when
+    /// that is not told. `name`: what is looked for in it.
+    std::optional<SymRef> unaliased(SymRef type, std::string_view name, const From& at,
+                                    bool& uncertain);
+    /// `name` in it.
     CppFound in_type(SymRef type, std::string_view name, extract::RefContext context,
                      const From& at);
+
+    // cpp_fixtures.cpp
+    /// What the fixture of `test` (Defs::receiver) names where the test stands; none for most.
+    Scopes fixture(std::uint32_t test);
+    /// `name` in it: the body of `test` is a member function of a class derived from it.
+    CppFound fixture_level(std::uint32_t test, std::string_view name, extract::RefContext context,
+                           const From& at);
 
     // cpp_associated.cpp
     /// The namespaces the arguments of a call associate.

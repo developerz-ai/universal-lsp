@@ -167,6 +167,10 @@ private:
     /// defined outside them: `ns::Gate::Gate(int n)`.
     std::optional<NameVerdict> by_head(const NameSubject& subject, std::uint32_t begin);
     std::optional<NameVerdict> by_reference(const NameSubject& subject, std::uint32_t ref);
+    // name_bodies.cpp
+    /// What the parameter or string at `begin` means, by which a framework hands on what a
+    /// function gives (`def test_total(store)`); nothing where none does.
+    std::optional<NameVerdict> by_provided(const NameSubject& subject, std::uint32_t begin);
     NameVerdict by_place(const NameSubject& subject, const Place& place, std::uint32_t begin,
                          std::uint32_t end);
     /// Whether no fact of this file is about the subject: it is of another language, or a
@@ -209,8 +213,14 @@ private:
     /// spelling names.
     std::vector<std::uint32_t> targets(std::uint32_t import, bool sure = false) const;
     bool outside(std::string_view spec);
-    /// The types around `offset`, innermost first: a C++ out-of-line method's too.
+    // name_bodies.cpp
+    /// The types around `offset`, innermost first: a C++ out-of-line method's too, and the
+    /// fixture of a test, whose members its body has.
     std::vector<std::string_view> types_around(std::uint32_t offset) const;
+    /// `CASE(Till, opens) { ... }`: C++ has no function without a return type outside a class,
+    /// so a macro writes the head, and the body may be a member of any class. `told`: also a
+    /// test's, whose class the plugin tells.
+    bool in_a_macros_body(std::uint32_t offset, bool told = false) const;
     /// The type the facts give a reference's receiver, "" for none.
     std::string_view receiver_type(std::uint32_t ref) const;
     /// The same where nothing says that the receiver may be something else too.

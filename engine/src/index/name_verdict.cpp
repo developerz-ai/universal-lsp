@@ -193,7 +193,11 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
                                                     std::uint32_t begin) {
     if (!names_) {
         const auto& defs = facts_->defs;
-        names_.emplace(defs.size(), [&](std::uint32_t d) { return defs.name_range[d].bytes; });
+        names_.emplace(defs.size(), [&](std::uint32_t d) {
+            const auto name = defs.name_range[d].bytes;
+            const bool text = analysis::extract::titled(defs, d) && !name_byte(text_[name.begin]);
+            return text ? analysis::extract::Span{} : name; // `it("shuts", ...)` spells it
+        });
     }
     if (const auto named = names_->at(begin); !named.empty()) {
         const auto d = named.front();
@@ -357,6 +361,9 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
         return std::nullopt;
     }
     if (const auto verdict = by_head(subject, begin)) {
+        return verdict;
+    }
+    if (const auto verdict = by_provided(subject, begin)) {
         return verdict;
     }
     if (const auto verdict = by_definition(subject, begin)) {

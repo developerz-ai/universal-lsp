@@ -121,6 +121,7 @@ void synthesize_tests(Workspace& ws, FileId file, Lookup& lookup, std::vector<Re
     for (std::uint32_t t = 0; t < tests.size(); ++t) {
         const auto def = tests.def[t];
         if (def == extract::kNone || tests.kind[t] == extract::TestKind::suite ||
+            extract::provides(tests.kind[t]) || extract::titled(r.surface().defs, def) ||
             (tests.kind[t] == extract::TestKind::named && !test_file)) {
             continue;
         }

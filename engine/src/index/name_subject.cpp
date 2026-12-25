@@ -164,6 +164,12 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
     const auto visibility = facts.defs.visibility[snap.row_def(row)];
     file_only = visibility == analysis::extract::Visibility::file;
+    titled = analysis::extract::titled(facts.defs, snap.row_def(row));
+    for (std::uint32_t i = 0; i < facts.tests.size(); ++i) {
+        provider = provider || (facts.tests.def[i] == snap.row_def(row) &&
+                                analysis::extract::provides(facts.tests.kind[i]) &&
+                                facts.str(facts.tests.name[i]) == name);
+    }
     lexical =
         language == "lua" && (file_only || visibility == analysis::extract::Visibility::private_);
     if (visibility == analysis::extract::Visibility::private_ && enforces_private(language)) {

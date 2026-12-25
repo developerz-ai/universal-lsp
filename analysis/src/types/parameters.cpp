@@ -170,6 +170,8 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
             const auto said = documented(function, "param", depth, text(c));
             if (said != kNoId) {
                 equal(p, said, c, "parameter");
+            } else if (const auto filled = provided_.fills(c); filled != kNoId) {
+                equal(p, filled, c, "parameter");
             } else {
                 solver_.open_parameter(p);
             }

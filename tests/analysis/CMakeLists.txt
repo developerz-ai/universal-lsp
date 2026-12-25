@@ -159,6 +159,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_imported_values_test.cpp resolve_nested_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
+            resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 
 # Every object of the library in one link: a second definition of any function

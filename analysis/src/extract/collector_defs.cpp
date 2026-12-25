@@ -301,7 +301,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         while (d.member && parent != kNone && !owns_members(defs.kind[parent])) {
             parent = defs.parent[parent];
         }
-        std::string name_text(parse::node_text(d.name, source_).substr(d.name_at));
+        std::string name_text =
+            d.titled ? title(d.title, d.name, source_)
+                     : std::string(parse::node_text(d.name, source_).substr(d.name_at));
         if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
             names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
             rows.emitted_count.push_back(1);
@@ -434,9 +436,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::inert);
             }
-            if (d.handed) {
-                defs.modifiers.back() =
-                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::handed);
+            if (d.handed || d.titled) {
+                defs.modifiers.back() = static_cast<std::uint16_t>(
+                    defs.modifiers.back() | (d.handed ? modifier::handed : modifier::titled));
             }
             if (f.language == "c" && names_type(kind) && kind != DefKind::type &&
                 c_typedef_name(d.node, name_text, source_)) {

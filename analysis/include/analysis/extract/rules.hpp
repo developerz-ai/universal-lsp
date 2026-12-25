@@ -131,6 +131,28 @@
 //   @test.named [+ @name]                 in place of @test, and over one on the
 //                                         same node: only its name says so, and it
 //                                         is one where its file's path agrees
+//   @test + @test.title...                the test is a definition, a `function` named by
+//                                         its titles joined by `.`, in place of any other
+//                                         at its node (gtest's `TEST(Till, Opens)` is
+//                                         `Till.Opens`). A @test at no definition, whose
+//                                         @name is its title, is one by itself
+//                                         (`it("opens", ...)`). modifier::titled
+//   @test + @test.fixture                 the type whose members the body of the test has
+//                                         as its own: it is a member function of a class
+//                                         derived from it (gtest's `TEST_F(Till, Opens)`).
+//                                         Defs::receiver
+//   @provider [+ @provider.name]          a function whose result a framework hands to who
+//                                         names it: by its own name, or by the string a
+//                                         pattern captures (pytest's `@fixture(name="till")`)
+//   @provider.everywhere                  the same, to every test that sees it, whether it
+//                                         names it or not (`autouse=True`)
+//   @reference.provided + @name           names such a function where no code calls it: a
+//                                         parameter of a test, `usefixtures("till")`. One in
+//                                         a decorator is the decorated definition's.
+//                                         kProvided
+//   @reference.provided.not               a string on a definition with the names, comma
+//                                         separated, that something else hands to it
+//                                         (`parametrize("till,cash", ...)`)
 //   @scope.file                           a region whose definitions are seen
 //                                         by this file alone (C++ anonymous
 //                                         namespace, `static` function):
@@ -216,6 +238,9 @@ inline constexpr std::uint16_t handed = 1U << (count + 4U);
 /// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
 inline constexpr std::uint16_t typedef_ = 1U << (count + 5U);
+/// A test named by its title (@test.title): text for whoever reads it, and nothing code
+/// can name, so no reference ever means it.
+inline constexpr std::uint16_t titled = 1U << (count + 6U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.
@@ -311,6 +336,9 @@ struct ExtractionRules {
     /// Parent node types whose head tokens belong to the definition they wrap
     /// (`export_statement`, `decorated_definition`).
     std::vector<std::string> wrappers;
+    /// Base names of the files whose `@provider`s every file of their directory and below it
+    /// is handed (`conftest.py`); of any other file, those that import them.
+    std::vector<std::string> provider_files;
     NameVisibility name_visibility = NameVisibility::none;
     ReceiverRules receivers;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;

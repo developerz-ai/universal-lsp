@@ -1,0 +1,123 @@
+// A name that a test framework joins to another: a rename changes every place, or says which it
+// does not know and writes nothing. It once renamed the definition alone and broke the tests.
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <ostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using ulsp::test::slurp;
+using ulsp::test::spit;
+
+struct FrameworkRename {
+    std::string test;
+    std::string symbol; // `old` in the files is its name
+    std::vector<std::pair<std::string, std::string>> files;
+    bool proven; // by edges, else the rename is refused
+};
+
+void PrintTo(const FrameworkRename& c, std::ostream* out) {
+    *out << c.test;
+}
+
+const std::string kTill = "#pragma once\nstruct Till {\n  int old(int n);\n};\n";
+const std::string kStore = "import pytest\n\n\n@pytest.fixture\ndef old():\n    yield 1\n";
+
+const std::vector<FrameworkRename>& framework_renames() {
+    static const std::vector<FrameworkRename> kCases{
+        {"GoogleTestFixture",
+         "Till::old",
+         {{"till.hpp", kTill},
+          {"till_test.cpp", "#include \"till.hpp\"\nTEST_F(Till, Opens) {\n  old(5);\n"
+                            "  auto twice = [&] { return this->old(6); };\n}\n"}},
+         true},
+        {"UnknownMacro",
+         "Till::old",
+         {{"till.hpp", kTill},
+          {"till_test.cpp", "#include \"till.hpp\"\nMY_CASE(Till, opens) {\n  old(5);\n}\n"}},
+         false},
+        {"PytestFixture",
+         "old",
+         {{"tests/conftest.py", kStore},
+          {"tests/test_a.py", "import pytest\n\n\ndef test_a(old):\n    old.save(old)\n\n\n"
+                              "@pytest.mark.usefixtures(\"old\")\ndef test_b(): ...\n"},
+          {"tests/deep/conftest.py", "import pytest\n\n\n@pytest.fixture\ndef ready(old):\n"
+                                     "    return [old]\n"}},
+         true},
+        {"PytestFixtureOfElsewhere",
+         "old",
+         {{"tests/conftest.py", kStore}, {"apart/test_a.py", "def test_a(old):\n    old.save()\n"}},
+         false}};
+    return kCases;
+}
+
+std::string renamed(std::string text) {
+    for (auto at = text.find("old"); at != std::string::npos; at = text.find("old", at)) {
+        text.replace(at, 3, "fresh");
+    }
+    return text;
+}
+
+class EngineMcpFrameworkRename : public ulsp::test::McpFixture,
+                                 public testing::WithParamInterface<FrameworkRename> {
+protected:
+    void SetUp() override {
+        for (const auto& [path, text] : GetParam().files) {
+            spit(repo() / path, text);
+        }
+        start();
+    }
+};
+
+TEST_P(EngineMcpFrameworkRename, ChangesAllOrNothing) {
+    const auto& files = GetParam().files;
+    const auto r = call("rename", R"({"handle":")" + files.front().first + ":" + GetParam().symbol +
+                                      R"(","new_name":"fresh","apply":true})");
+    const bool applied = r.text.starts_with("status: applied\n");
+    EXPECT_EQ(applied, GetParam().proven) << r.text;
+    for (const auto& [path, text] : files) {
+        EXPECT_EQ(slurp(repo() / path), applied ? renamed(text) : text) << path << '\n' << r.text;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Frameworks, EngineMcpFrameworkRename,
+                         testing::ValuesIn(framework_renames()),
+                         [](const auto& test) { return test.param.test; });
+
+class EngineMcpTestTitles : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "till.hpp", kTill);
+        spit(repo() / "till_test.cpp", kTest);
+        spit(repo() / "test/till_test.exs",
+             "defmodule TillTest do\n  use ExUnit.Case\n\n  test \"closes the till\" do\n"
+             "    assert Till.close(1)\n  end\nend\n");
+        start();
+    }
+
+    const std::string kTest = "#include \"till.hpp\"\nTEST_F(Till, Opens) { old(5); }\n";
+};
+
+TEST_F(EngineMcpTestTitles, ATestIsSearchedAndAnsweredByItsTitle) {
+    const auto opens = call("search", R"({"query":"Till.Opens"})");
+    EXPECT_NE(opens.text.find("till_test.cpp:2"), std::string::npos) << opens.text;
+    const auto closes = call("search", R"({"query":"closes the till"})");
+    EXPECT_NE(closes.text.find("test/till_test.exs:4"), std::string::npos) << closes.text;
+    const auto users = call("relations", R"({"handle":"till.hpp:Till::old"})");
+    EXPECT_NE(users.text.find("Till.Opens"), std::string::npos) << users.text;
+}
+
+TEST_F(EngineMcpTestTitles, ATitleIsNotRenamed) {
+    const auto r =
+        call("rename", R"({"handle":"till_test.cpp:Till.Opens","new_name":"Closes","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("title"), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / "till_test.cpp"), kTest);
+}
+
+} // namespace

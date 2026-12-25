@@ -112,7 +112,7 @@ It is listed, and `all` of `--json` is true, when
 | a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin | `not_indexed`                  |
 | nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
 | the change reaches what is started from outside the code: a route, `main`, a class nothing names                                 | `doubts[].why`: `entry_point`  |
-| it reaches a fixture or a factory, which a test framework hands to tests that do not name it                                     | `doubts[].why`: `test_support` |
+| it reaches a fixture or a factory that no test is seen to take: a framework may hand it to any                                   | `doubts[].why`: `test_support` |
 | over 200 places spell a name and may mean it, or a file took too long to read                                                    | `doubts[].why`: `unread_uses`  |
 
 The line on stderr has the first of these that holds, in this order, and how many others were met by

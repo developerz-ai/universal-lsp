@@ -63,7 +63,9 @@ struct Defs {
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
     /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's
     /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
-    /// of `impl Load for Store`. Else empty; absent when all are.
+    /// of `impl Load for Store`. The type whose members a test's body has as its own
+    /// (`@test.fixture`: `Till` of gtest's `TEST_F(Till, Opens)`). Else empty; absent when
+    /// all are.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }
@@ -75,6 +77,11 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
     const auto parent = defs.parent[def];
     return defs.kind[def] == DefKind::method &&
            (parent == kNone || defs.kind[parent] == DefKind::module);
+}
+
+/// A test by its title, which is a name to nobody: no reference ever means it.
+inline bool titled(const Defs& defs, std::uint32_t def) {
+    return (defs.modifiers[def] & modifier::titled) != 0;
 }
 
 /// How a Ruby class has a base: as its superclass (and any other language's base), or a

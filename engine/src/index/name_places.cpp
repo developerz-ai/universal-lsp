@@ -182,19 +182,6 @@ bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin, s
            (text_[next] != '.' && !text_.substr(next).starts_with("::"));
 }
 
-std::vector<std::string_view> FileNames::types_around(std::uint32_t offset) const {
-    std::vector<std::string_view> out;
-    const auto& defs = facts_->defs;
-    for (auto d = enclosing(offset); d != kNone; d = defs.parent[d]) {
-        if (names_type(defs.kind[d])) {
-            out.push_back(facts_->str(defs.name[d]));
-        } else if (defs.kind[d] == DefKind::method && defs.parent[d] == kNone) {
-            out.push_back(owner_part(facts_->str(defs.qualified_name[d])));
-        }
-    }
-    return out;
-}
-
 bool FileNames::declares(std::string_view name) {
     const auto named = [&](const std::vector<analysis::extract::StrRef>& column) {
         return std::ranges::any_of(
@@ -256,6 +243,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
         const bool type_like = !root.empty() && root.front() >= 'A' && root.front() <= 'Z';
         if ((path || type_like) && type_parameter(text_, root)) {
             return NameVerdict::open; // `T::run()`
+        }
+        if (path && type_like && in_a_macros_body(begin, true)) {
+            return NameVerdict::open; // gtest's `TestFixture::run()`: the macro declares it
         }
         // `console`, `string`: a language that has values of its own. In Rust and C a
         // value nothing declares stands in a macro, which no tree describes.
@@ -324,7 +314,8 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
             // Ruby evaluates a block for another object (`configure { run 1 }`), as Kotlin does
             // (`till.apply { run(1) }`, `fun Till.more() = run(1)`), and Scala imports an
             // object's members (`import shop.Till.{run => go}`).
-            return spoken.id() == "ruby" || spoken.id() == "kotlin" || spoken.id() == "scala"
+            return spoken.id() == "ruby" || spoken.id() == "kotlin" || spoken.id() == "scala" ||
+                           in_a_macros_body(begin)
                        ? NameVerdict::open
                        : NameVerdict::explained;
         }
@@ -400,6 +391,10 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
     case Place::Kind::quoted:
         return NameVerdict::quoted;
     case Place::Kind::local:
+        // `store.save()` in `def test_total(store)`: renamed with the fixture, or it is broken.
+        if (const auto handed = by_provided(subject, place.declared)) {
+            return *handed == NameVerdict::known ? NameVerdict::along : *handed;
+        }
         // A function or constant of a callback is a symbol and a local at once.
         for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
             const auto name = facts_->defs.name_range[d].bytes;

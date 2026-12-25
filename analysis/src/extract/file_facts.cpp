@@ -110,6 +110,27 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     }
 }
 
+/// Which names Tier 3 has to know a framework by.
+types::Provided provided_in(const FileFacts& facts) {
+    types::Provided out;
+    if (facts.tests.size() == 0) {
+        return out; // no test of a framework, and nothing a test is handed
+    }
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.str(facts.refs.receiver[r]) == kProvided) {
+            out.parameters.push_back(facts.refs.range[r].bytes.begin);
+        }
+    }
+    for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
+        if (provides(facts.tests.kind[t]) && facts.tests.def[t] != kNone) {
+            out.providers.push_back(facts.defs.name_range[facts.tests.def[t]].bytes.begin);
+        }
+    }
+    std::ranges::sort(out.parameters);
+    std::ranges::sort(out.providers);
+    return out;
+}
+
 void snippets_into(FileFacts& facts, std::vector<std::pair<Span, std::string_view>> snippets) {
     std::ranges::sort(snippets, {}, [](const auto& s) { return s.first.begin; });
     std::map<std::string_view, StrRef> ids;
@@ -210,7 +231,9 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* index = language.type_rules()) {
         const auto inferred = types::infer(*index, root, bytes,
-                                           {.budget = types::kDefaultBudget, .stop = context.stop});
+                                           {.budget = types::kDefaultBudget,
+                                            .stop = context.stop,
+                                            .provided = provided_in(facts)});
         if (context.stop.stop_requested() || parse::TimeLimit::reached()) {
             return core::fail(cancelled());
         }

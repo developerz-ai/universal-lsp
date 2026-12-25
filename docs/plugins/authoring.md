@@ -507,13 +507,28 @@ entrypoints = { files = { "main.lua", "bin/*.lua" }, functions = { "main" } },
 `map` reads `entrypoints` to say where a program starts and to leave those definitions out of
 `unreferenced` (`engine/src/index/architecture.cpp`).
 
+A definition under a decorator, an annotation or an attribute (`@reference.decorate`) may be run by
+whoever that hands it to: a command line's `@app.command()`, a validator, a job queue. No list of
+libraries says which do. `entrypoints.private_decorators` has the few that do not, the language's
+own (`property`, `Override`, `derive`), and a definition under any other is not reported as
+unreferenced, nor are the members of a class under one.
+
 Tests and the strings that name something outside the code are captures in `facts`:
 
 | Capture                                       | Says                                                                                                                                                                                                  |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@test`, `@test.suite`, with `@name`          | this definition or call is a test. Without one, only the path says so (`test/`, `*_spec.lua`): add it where a test has a form of its own                                                              |
 | `@test.named`, with `@name`                   | only the name of this definition says that it is a test: it is one in a file whose path says so too. It wins over a `@test` on the same node. `def test_connection` in a class of the program is none |
+| `@test.title`, once or more, with `@test`     | the words the test is known by, instead of `@name`: `TEST_F(Till, Opens)` is `Till.Opens`                                                                                                                 |
+| `@test.fixture`, with `@test`                 | the class whose members the body of the test has with nothing in front of them                                                                                                                       |
+| `@provider`, `@provider.name`                 | this function is run by a framework, which hands its result to who names it: by the function's name, or by that string. `@provider.everywhere`: to every test that sees it, too                       |
+| `@reference.provided`, with `@name`           | names such a function: a parameter, a string. What `@reference.provided.not` holds, names with commas between, something else hands to the function under that decorator                            |
 | `@literal.env_var`, `@literal.sql_table`, ... | this string is the name of an environment variable, a table: searchable, and its users linked                                                                                                         |
+
+A `@test` whose `@name` is no definition is one itself, a `function` called by its title: `search`
+finds `test "closes the till" do`, and what the test calls is called by it. No code uses a title,
+so a rename of one is refused. The files whose providers every file below them is handed are named
+in `extraction.provider_files` (`conftest.py`).
 
 ## Routes
 

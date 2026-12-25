@@ -175,11 +175,23 @@
 ((linkage_specification value: (string_literal (string_content) @_c)) @scope.global
   (#eq? @_c "C"))
 
-; GoogleTest: TEST(Suite, Name) parses as a function definition named TEST.
+; GoogleTest: TEST(Suite, Name) parses as a function definition named TEST. It is the test
+; `Suite.Name`, as the runner calls it.
 (function_definition
   declarator: (function_declarator
-    declarator: (identifier) @_m (#any-of? @_m "TEST" "TEST_F" "TEST_P"
-      "TEST_CASE" "TEST_CASE_FIXTURE" "TEST_CASE_METHOD" "TEST_CASE_TEMPLATE" "TEMPLATE_TEST_CASE" "SCENARIO")
+    declarator: (identifier) @_m (#eq? @_m "TEST")
+    parameters: (parameter_list
+      . (parameter_declaration) @test.title . (parameter_declaration) @test.title .))) @test
+; Of these the body is a member function of a class derived from the fixture, `Suite`.
+(function_definition
+  declarator: (function_declarator
+    declarator: (identifier) @_m (#any-of? @_m "TEST_F" "TEST_P" "TYPED_TEST" "TYPED_TEST_P")
+    parameters: (parameter_list
+      . (parameter_declaration) @test.title @test.fixture
+      . (parameter_declaration) @test.title .))) @test
+(function_definition
+  declarator: (function_declarator
+    declarator: (identifier) @_m (#any-of? @_m "TEST_CASE" "TEST_CASE_FIXTURE" "TEST_CASE_METHOD" "TEST_CASE_TEMPLATE" "TEMPLATE_TEST_CASE" "SCENARIO")
     parameters: (parameter_list) @name)) @test
 ; What the head names parses as parameter types. A fixture is one, a suite's
 ; and a test's name is not.

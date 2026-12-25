@@ -159,6 +159,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             }
         }
         synthesize_tests(ws, file, lookup, edges);
+        synthesize_provided(facts, lookup, edges);
         synthesize_routes(file, facts, lookup, edges);
         Overrides(ws, file, lookup, edges).add();
     } catch (const core::Cancelled&) { // parse::TimeLimit, in a lookup or between two

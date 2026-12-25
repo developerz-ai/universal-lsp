@@ -38,6 +38,9 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         if (extract::owns_members(defs.kind[p])) {
             return SymRef{file_, p};
         }
+        if (self_.language == "cpp" && !facts_.receiver_of(p).empty()) {
+            return cpp().fixture_class(p);
+        }
         // A Swift extension's computed property, a Kotlin extension function, and all an
         // `impl` has in Rust: `const ALL: [Self; 1] = [Self::A];`.
         if (!is_member(facts_, p) && defs.kind[p] != DefKind::function &&

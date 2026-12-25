@@ -32,6 +32,9 @@ the behaviour changes, so that change updates it and this page.
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is
   the name in the macro itself, which declares the other one: a wrong edge of its own (`:143`).
   Pinned: `PinnedAMemberAMacroMakesIsNotSeen`, `resolve_cpp_overloads_test.cpp`.
+- **C++: a declaration and its definition stay two where each writes another path** (`shop::Row`,
+  `app::shop::Row`; an alias of a namespace that a header makes), and where a macro that is no
+  attribute stands in one alone. Every use is a candidate of both then.
 - **C++: a member with a `const` twin is a candidate.** Of `Row& row();` and
   `const Row& row() const;` the object's own `const` decides, and a type here is kept without
   it (`extract/cpp_types.hpp`). It is the most frequent reason for a guess in application code:
@@ -124,13 +127,23 @@ a rename of one does not refuse for it:
 - **Ruby: `SyncJob.perform_later` is no call of `SyncJob#perform`**, nor `perform_now` or
   `perform_async`. A plugin has no way yet to say that one method of a class runs another.
 
+- **pytest: a fixture that a plugin brings is a guess.** `pytest_plugins`, `-p` and a package's
+  entry points are not read, so a parameter that no `conftest.py`, class or import explains is a
+  candidate of each fixture of its name outside of test files. A name put together at run time
+  (`getfixturevalue(kind + "_store")`) is seen by nobody.
+- **C++: the body of a macro the plugin does not know may be in any class.** `MY_TEST(Till, opens)
+  { open_till(5); }` gives no edge to a member of that name: it is `unexplained`, and a rename
+  refuses. `TEST_F`, `TEST_P` and `TYPED_TEST` are known, and the fixture is the class their first
+  argument names; what a fixture of a template's parameter has is not found.
+
 ## `affected`
 
 - **A test that starts the program or sends a request is not tied to what runs.** For a change that
   reaches a route or `main` (`entry_point`) every test file is listed, not that test: nothing says
   yet which they are.
-- **A fixture that a test framework hands to tests is not tied to them** (`conftest.py`, a factory):
-  every test file is listed, not those below its directory.
+- **A factory that a test framework loads is not tied to the tests that name it by a symbol**
+  (`create(:till)`), nor is a pytest fixture that nobody here is seen to take: every test file is
+  listed.
 - **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.
 - **A Ruby or Python test that nothing but its name calls one is not listed** outside of the paths of
   tests: a `def test_it` in `checks/till.rb` whose class is `TillCheck < Base`. A class with `Test`,

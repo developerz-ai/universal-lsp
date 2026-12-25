@@ -55,3 +55,4 @@ module.exports = {
   open() {}, // defs: function open
   close: () => {}, // defs: function close
 };
+it("opens", () => {}); // defs: function opens

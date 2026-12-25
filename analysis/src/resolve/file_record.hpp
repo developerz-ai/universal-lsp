@@ -236,6 +236,10 @@ struct FileRecord : Resolved {
     };
 
     std::vector<Folded> folded;
+
+    /// A definition row and what it is asked for by beside its name: what a framework hands its
+    /// result under (`@fixture(name="till")`), kEverywhere where it asks nobody.
+    std::vector<std::pair<std::uint32_t, Sid>> provided_as;
     /// Every definition, by name: local-scope lookup.
     Index by_name;
     /// Top-level definitions, by name: the module's export table.

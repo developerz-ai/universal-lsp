@@ -3,6 +3,7 @@
 #include "cpp_paths.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
+#include "providers.hpp"
 #include "ruby_lookup.hpp"
 
 #include <algorithm>
@@ -218,6 +219,13 @@ std::uint32_t Lookup::c_place(SymRef def) const {
     return outside(facts_, at_); // no struct of the function around `at_`
 }
 
+/// The function `name` calls from `enclosing`, or whose result a framework hands under it.
+static Outcome called(Lookup& from, std::string_view name, std::uint32_t enclosing) {
+    return name.starts_with(extract::kProvidedType)
+               ? Providers(from).handed(name.substr(extract::kProvidedType.size()), enclosing)
+               : from.by_name(name, RefContext::call, enclosing);
+}
+
 std::optional<TypeIn> Lookup::type_of(SymRef target) {
     if (target.def == extract::kNone) {
         return std::nullopt;
@@ -250,7 +258,15 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
                         ? TypeIn{.type = type, .file = file_, .at = c_place(target)}
                         : TypeIn{.type = type, .file = target.file, .enclosing = target.def};
     if (type.find(' ') == std::string_view::npos) {
-        return in;
+        if (!type.ends_with("()")) {
+            return in;
+        }
+        // What a provider gives is what it called: `return Store()`.
+        Lookup there(ws_, target.file, facts, consulted_, stems_);
+        there.walks_ = walks_ + 1;
+        const auto callee = called(there, type.substr(0, type.size() - 2), target.def);
+        const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
+        return certain && walks_ < kMaxWalks ? there.type_of(callee.targets.front()) : std::nullopt;
     }
     // `Shop::Cache . new()~.`: what another file's members give, walked from
     // where the definition is.
@@ -404,7 +420,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         if (base.ends_with("()")) {
             base.remove_suffix(2);
         }
-        const auto callee = by_name(base, RefContext::call, enclosing);
+        const auto callee = called(*this, base, enclosing);
         if (!callee.certain() || callee.provenance != Provenance::resolved) {
             return {};
         }

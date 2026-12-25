@@ -334,6 +334,7 @@ add_library(ulsp_index
     src/index/live_index.cpp
     src/index/meant_symbol.cpp
     src/index/name_answers.cpp
+    src/index/name_bodies.cpp
     src/index/name_exports.cpp
     src/index/name_pages.cpp
     src/index/name_places.cpp

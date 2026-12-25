@@ -68,7 +68,8 @@ std::string array_text(const std::vector<std::string>& items, bool multiline, st
     }
     std::string out = "[";
     for (std::size_t i = 0; i < items.size(); ++i) {
-        out += (i == 0 ? "" : ",") + std::string(nl) + indent + unit + json_quote(items[i]);
+        out.append(i == 0 ? "" : ",").append(nl).append(indent).append(unit);
+        out += json_quote(items[i]);
     }
     return out + std::string(nl) + indent + "]";
 }

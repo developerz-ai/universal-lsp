@@ -267,6 +267,7 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
         std::size_t told = 0;
         for (const auto& line : lines | std::views::take(as_count(limit))) {
             std::vector<std::uint32_t> nodes;
+            nodes.reserve(line.size());
             for (const auto at : line) {
                 nodes.push_back((*list)[at].node);
             }

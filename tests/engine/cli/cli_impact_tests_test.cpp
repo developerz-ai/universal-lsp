@@ -32,7 +32,7 @@ protected:
     }
 };
 
-const std::string kTest =
+constexpr const char* kTest =
     "def test_it(crew):\n    assert crew._aid()\n    assert crew._aid() == 1\n";
 
 TEST_F(CliImpactTests, APossibleTestIsToldWithItsPlacesAndNeverAsZero) {

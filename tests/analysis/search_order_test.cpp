@@ -27,7 +27,8 @@ protected:
     void define(const std::vector<std::pair<std::string, std::string>>& holder_and_name,
                 const std::string& directory = "lib/") {
         for (const auto& [holder, name] : holder_and_name) {
-            const auto text = "class " + holder + "\n  def " + name + "\n    1\n  end\nend\n";
+            std::string text = "class ";
+            text.append(holder).append("\n  def ").append(name).append("\n    1\n  end\nend\n");
             table_.add_file(directory + "f" + std::to_string(++files_) + ".rb",
                             test::extract("ruby", text), text);
         }

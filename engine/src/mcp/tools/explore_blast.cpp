@@ -90,6 +90,7 @@ std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& t
         "tests: " + (tests.proven.empty() ? "none proven" : backticked(tests.proven, tests_shown));
     if (!tests.possible.empty()) {
         std::vector<std::string> places;
+        places.reserve(tests.possible.size());
         for (const auto& test : tests.possible) {
             places.push_back(render::possible_test(snap, test));
         }

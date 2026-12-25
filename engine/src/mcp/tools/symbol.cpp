@@ -167,6 +167,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
                 const auto& r = called[line.front()];
                 if (line.size() > 1) {
                     std::vector<std::uint32_t> named;
+                    named.reserve(line.size());
                     for (const auto at : line) {
                         named.push_back(called[at].node);
                     }

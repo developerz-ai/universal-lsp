@@ -24,10 +24,15 @@ namespace {
 using State = cli::ProjectEntry::State;
 
 constexpr std::string_view kPackage = "@developerz.ai/ulsp";
-const std::array<std::string, 2> kEntry{"mcpServers", "ulsp"};
+
+/// Where the entry is in the file.
+std::array<std::string, 2> entry_path() {
+    return {"mcpServers", "ulsp"};
+}
 
 FileEdit entry_edit(const fs::path& root) {
-    return {root / ".mcp.json", JsonEdit{{kEntry[0]}, kEntry[1], shared_entry()}};
+    const auto [servers, ulsp] = entry_path();
+    return {root / ".mcp.json", JsonEdit{{servers}, ulsp, shared_entry()}};
 }
 
 core::ConfigError wrong(const fs::path& file, const std::string& problem, std::string fix) {
@@ -101,7 +106,7 @@ core::Result<std::string> with_entry(const FileEdit& edit, std::string_view text
     for (const detail::Member& member : members.value().objects.front().members) {
         if (out && std::ranges::find(ours, member.key, &Field::key) == ours.end()) {
             out = insert_member(
-                out.value(), kEntry, member.key,
+                out.value(), entry_path(), member.key,
                 RawJson{older->substr(member.value_begin, member.value_end - member.value_begin)});
         }
     }
@@ -110,8 +115,9 @@ core::Result<std::string> with_entry(const FileEdit& edit, std::string_view text
 
 /// Nothing but an empty `mcpServers` is left in `text`.
 bool holds_nothing(std::string_view text) {
-    const auto rest = remove_member(text, {}, kEntry[0]);
-    const auto empty = is_empty_object(text, std::span(kEntry).first(1));
+    const auto path = entry_path();
+    const auto rest = remove_member(text, {}, path[0]);
+    const auto empty = is_empty_object(text, std::span(path).first(1));
     if (!rest || !empty || !empty.value()) {
         return false;
     }

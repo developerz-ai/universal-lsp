@@ -102,8 +102,8 @@ protected:
     }
 };
 
-const std::string kDiff = "--- a/pkg/crew.py\\n+++ b/pkg/crew.py\\n@@ -3 +3 @@\\n"
-                          "-        return 1\\n+        return 2\\n";
+constexpr const char* kDiff = "--- a/pkg/crew.py\\n+++ b/pkg/crew.py\\n@@ -3 +3 @@\\n"
+                              "-        return 1\\n+        return 2\\n";
 
 // Three lines of a test call it, and no edge says so: the headline and the risk said "0 tests",
 // and an agent changed the method without running the one file that tests it.
@@ -111,7 +111,7 @@ TEST_F(EngineMcpImpactTests, ATestThatOnlyWritesTheNameIsPossibleInEveryAnswer) 
     index({{"tests/test_crew.py", "def test_it(crew):\n    assert crew._aid()\n\n\n"
                                   "def test_more(crew):\n    assert crew._aid() == 1\n"}});
     for (const auto& answer : {call("impact", R"({"handles":["Crew._aid"]})"),
-                               call("impact", R"({"diff":")" + kDiff + R"("})"),
+                               call("impact", std::string(R"({"diff":")") + kDiff + R"("})"),
                                call("impact", R"({"files_ranges":["pkg/crew.py:3"]})")}) {
         const auto summary = answer.text.substr(0, answer.text.find("\nindex:"));
         EXPECT_NE(summary.find("; tests: none proven, 1 possible"), std::string::npos)

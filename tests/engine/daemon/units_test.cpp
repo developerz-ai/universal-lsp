@@ -56,7 +56,8 @@ TEST(EngineDaemonUnits, SeedOfATraceIsTheFilesItsFramesAreIn) {
     const auto seed = [&](const std::string& path) {
         const session::Demand demand{
             .paths = {}, .query = {}, .trace = "Error: x\n    at f (" + path + ":2:3)\n"};
-        return session::select_seed(live, dir.path(), demand, {}, pool, {});
+        return session::select_seed(live, dir.path(), demand, {},
+                                    analysis::parse::LanguageRegistry::builtin(), pool, {});
     };
     using session::PathSet;
     EXPECT_EQ(seed(core::path_to_utf8(dir.path() / "b/src/main.ts")), PathSet{"b/src/main.ts"});

@@ -20,19 +20,46 @@
 
 1. **What is saved is read where a change comes by it** (`resolve::Saved`, `graph::SavedGraph`).
    A file's record, its names, who consulted a name, a node and its edges are in the resolver and
-   the graph when somebody asks for them, not before. The format of the cache is as it was: the
-   read model and RESOLVE have all of it.
+   the graph when somebody asks for them, not before. The cache has all of it in the read model
+   and RESOLVE, but for three bits: two in the summary of a file's facts, one in a row's flags.
 2. **A checkpoint copies what did not change**, RESOLVE a file at a time and the graph's edges a
    node at a time, and renumbers where files came or went.
 3. **A question takes in what changed first**, for its own answer, and writes nothing. Past 256
    files it takes in those that have a word of the question, or that a frame of the trace is in.
-4. **A name not found while files are pending is `partial`.** `ok` and `not_found` speak of the
-   files as they are.
+4. **An answer while files are pending is `partial`**, whichever tool gives it
+   (`render::qualify`). `ok` and `not_found` speak of the files as they are: one of the pending
+   may have the name that was not found, or use the one that was.
 5. **Only those that could have got to a definition resolve again for it**, in ECMAScript: through
    the class or the object it is in, or an import of its file. A name with more definitions than
    are looked through is found by no other way, so one more changes nothing. Where that is not
    certain it is everyone who asked for the name, as before
    (`analysis/src/resolve/definition_readers.hpp` has the argument, case by case).
+
+6. **What one file reads of another is found from what is saved, or the file is read at the
+   start.** The table below has each way there is. A new one gets a row, and a project in
+   `tests/analysis/random_saves_test.cpp`.
+
+## What one file reads of another
+
+By the way it gets there, and how a saved file is found for it. "At the start" is every file of
+the languages that `joins()` names, whatever changes.
+
+| What is read | By | How a saved file gets in |
+| ------------ | -- | ------------------------ |
+| A definition, by its name or its whole name: a global name, an autoloaded constant, the class of an association, every body of a class that is opened in several files, a second place that keeps a candidate set open | `QualifiedNames::by_name`, `by_qname` | the rows of the symbol table under that name, when it is asked for |
+| What no other file has a name for: a method of an example group, a test by its title, a program in a string | `FileRecord::is_confined` | it is not: `symbol_flags::confined` leaves it out of those rows |
+| Who includes or inherits a class (Ruby, Python), and who writes a member of it | `Workspace::included`, `mixed_into`, `member_writes` | the files whose words have the name (`Saved::may_have`) |
+| Where constants are autoloaded from: a root, what is ignored below it, an acronym, a library, which any file may set | `Autoload` | `FactsSummary::sets_autoload`, read at the start; a file that sets one is one in thousands |
+| Which program a file is of, where its application and its parts are, which directories hold providers (`conftest.py`) | `FileSet` | it has every path from the start |
+| What a test framework hands on, by its own name, by another one, or to every test | `Workspace::providers` | `FactsSummary::provides`: all of them when a test first asks |
+| Two languages in one package: the class of a file, whether both are there at all, accessors | `QualifiedNames::file_class`, `mixed` | at the start |
+| The macros that items are given to, and what a macro writes (Rust, C, C++) | `RustPaths`, `CppNames` | at the start |
+| The class a C++ test runs in, a module's callbacks and structs (Elixir), an extension, a package | the tables of those | at the start |
+| Another file's scope: the type of a definition there, what its parameters take, its bases | `Lookup` on that file's record | the record, when the lookup gets there; who resolves again when an import there moves, `each_mention` says |
+| A module that a file hands on whole: `export * as api from`, a value with the type of `await import()` | `Lookup::in_exports` | the same; `pass_on` counts all of that module's exports as shown |
+
+A saved file that has one of the marks above in its facts, and was not saved with it, throws when
+it is read (`check_joins`).
 
 ## Consequences
 

@@ -342,7 +342,7 @@ indexer::WorkspaceIndex& Session::open_for_question(const session::Demand& asked
     session::PathSet wanted = index_->pending();
     if (wanted.size() > taken_in_at_once) {
         const std::vector<std::string> pending(wanted.begin(), wanted.end());
-        wanted = session::select_seed(pending, root_, asked, {}, *pool_, {});
+        wanted = session::select_seed(pending, root_, asked, {}, *languages(), *pool_, {});
     }
     if (!wanted.empty()) {
         index_->integrate_unsaved(wanted);

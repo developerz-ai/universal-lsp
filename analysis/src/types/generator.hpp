@@ -414,13 +414,7 @@ private:
 
     bool cancelled();
 
-    /// The walk may not go a level further: `depth` is past the cap, or the
-    /// stack used since run() is (whichever way the stack grows).
-    bool too_deep(int depth) const noexcept {
-        const auto here = stack_mark();
-        const auto used = here < stack_base_ ? stack_base_ - here : here - stack_base_;
-        return depth > kMaxNodeDepth || used > kMaxWalkStack;
-    }
+    bool too_deep(int depth) const noexcept { return walk_.over(depth); }
 
     /// The type `self` has in `function T:m()`: the class instance when `T`
     /// is a metatable class, else `T` itself.
@@ -444,7 +438,7 @@ private:
     /// The arity of the function `function()` generated last.
     Arity last_arity_;
     bool cancelled_ = false;
-    std::uintptr_t stack_base_ = 0; // stack_mark() of run()
+    WalkDepth walk_; // since run()
     std::uint32_t visited_ = 0;
 
     /// The one named() and all() step with: one allocation per file. A caller

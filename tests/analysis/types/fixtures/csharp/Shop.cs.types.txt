@@ -23,6 +23,7 @@ types csharp
 21:23-21:28 def Count: int  <- member@43:21 class.field@21:19
 23:24-23:30 name Create: () => Repo
 23:24-23:30 def Create: Repo  <- call@38:20 result@23:19
+23:40-23:44 name Repo: Repo
 25:18-25:22 name Find: (string) => Store
 25:18-25:22 def Find: Store  <- result@25:12
 25:30-25:32 name id: string  <- parameter@25:23

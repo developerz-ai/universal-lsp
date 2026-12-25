@@ -5,8 +5,8 @@
 #include "analysis/parse/time_limit.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
-#include "engine/plugin/official.hpp"
 #include "local_captures.hpp"
+#include "official_sources.hpp"
 
 #include <algorithm>
 #include <array>
@@ -158,14 +158,7 @@ Language::Language(const OfficialRow& row, OfficialLoader load)
                                        "', which is no grammar of this binary",
                                    "build the language table and the grammars from one checkout");
     }
-    const auto file = [&row](std::string_view path) {
-        return path.empty() ? std::string_view{} : plugin::official_file(row.dir, path);
-    };
-    sources_ = {.tags = row.tags.empty() ? grammar_->tags_query : file(row.tags),
-                .facts = file(row.facts),
-                .locals = file(row.locals),
-                .injections = file(row.injections),
-                .highlights = file(row.highlights)};
+    sources_ = official_sources(row, *grammar_);
     constructors_.assign(row.constructors.begin(), row.constructors.end());
     extractor_version_ = parse::extractor_version(id_, *grammar_, sources_, row.rules);
 }

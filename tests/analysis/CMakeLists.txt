@@ -342,7 +342,7 @@ ulsp_add_test(analysis_cancellation_test
 # Two suites: what resolving a call costs is lost among the steps of parsing its file.
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
-        SOURCES route_patterns_steps_test.cpp stop_steps_test.cpp
+        SOURCES language_load_steps_test.cpp route_patterns_steps_test.cpp stop_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis
         src/extract/collector.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp

@@ -56,6 +56,7 @@ add_library(ulsp_engine
     src/core/nearest.cpp
     src/core/owned_dir_posix.cpp
     src/core/owned_dir_win.cpp
+    src/core/move_file.cpp
     src/core/owned_file.cpp
     src/core/stdio.cpp
     src/core/strand.cpp

@@ -3,6 +3,7 @@
 #include "engine/cache/byte_codec.hpp"
 #include "engine/core/handles.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/core/move_file.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,15 +12,7 @@
 #include <system_error>
 #include <utility>
 
-#if defined(_WIN32)
-#include <chrono>
-#include <thread>
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
+#if !defined(_WIN32)
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -258,19 +251,7 @@ void AtomicWriter::commit(const FaultHook& fault) {
     }
 #endif
     step("rename");
-    std::error_code ec;
-    fs::rename(tmp_, path_, ec);
-#if defined(_WIN32)
-    // A reader, or a virus scanner, that has the old file open forbids this for a moment.
-    const auto in_use = [&] {
-        return ec.value() == ERROR_ACCESS_DENIED || ec.value() == ERROR_SHARING_VIOLATION;
-    };
-    for (auto wait = std::chrono::milliseconds{1}; in_use() && wait.count() <= 512; wait *= 2) {
-        step("rename blocked");
-        std::this_thread::sleep_for(wait);
-        fs::rename(tmp_, path_, ec);
-    }
-#endif
+    const auto ec = core::move_file(tmp_, path_, [&] { step("rename blocked"); });
     if (ec) {
         throw core::IoError("cache::AtomicWriter",
                             "rename '" + tmp_.string() + "' -> '" + path_.string() +

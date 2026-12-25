@@ -147,6 +147,16 @@ _(2026-12)_
 
 ---
 
+### Only Windows fails now and then with `cannot replace`: Access is denied
+
+**Cause:** Windows refuses to rename a file, or to replace one, while anybody has it open: a
+reader of ours, `ulsp doctor`, a virus scanner that looks at what was just written. It lasts for
+milliseconds, so a test fails once in a few hundred runs and passes alone.
+**Fix:** `core::move_file`, or `core::when_free` around another call that replaces
+(`engine/include/engine/core/move_file.hpp`): both try again for a second.
+`scripts/lint/file-moves.ts` bans a bare rename.
+_(2026-12)_
+
 ### Only Windows fails to link a test: `/failifmismatch: mismatch detected for '_ITERATOR_DEBUG_LEVEL'`
 
 **Cause:** the objects of one program were compiled for two ABIs of the standard library.

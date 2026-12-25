@@ -18,6 +18,10 @@ ulsp_add_test(engine_utf8_test
     SOURCES utf8_test.cpp
     LINK    ulsp::engine)
 
+ulsp_add_test(engine_move_file_test
+    SOURCES move_file_test.cpp
+    LINK    ulsp::engine)
+
 ulsp_add_test(engine_owned_file_test
     SOURCES owned_file_test.cpp
     LINK    ulsp::engine)

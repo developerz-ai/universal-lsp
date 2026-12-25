@@ -33,14 +33,16 @@ export function suitesOf(database: string): Suite[] {
   );
 }
 
-/** A suite rewrites its expected files when it, or a fixture header beside it, reads the variable. */
-function writesGoldens(path: string, text: string): boolean {
-  const beside = [...text.matchAll(/^#include "([^"]+)"/gm)]
+/** A suite rewrites its expected files when it, or a fixture header it reaches, reads the variable. */
+function writesGoldens(path: string, text: string, seen = new Set<string>()): boolean {
+  if (text.includes('"ULSP_UPDATE_GOLDEN"')) return true;
+  const headers = [...text.matchAll(/^#include "([^"]+)"/gm)]
     .map((m) => resolve(dirname(path), m[1] ?? ''))
-    .filter((header) => existsSync(header));
-  return [text, ...beside.map((header) => readFileSync(header, 'utf8'))].some((source) =>
-    source.includes('"ULSP_UPDATE_GOLDEN"'),
-  );
+    .filter((header) => !seen.has(header) && existsSync(header));
+  return headers.some((header) => {
+    seen.add(header);
+    return writesGoldens(header, readFileSync(header, 'utf8'), seen);
+  });
 }
 
 /** Tests registered by a bare add_test: they run whatever binary they name. */

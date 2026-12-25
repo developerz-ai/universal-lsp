@@ -1,56 +1,38 @@
 name: Images
 
-# Two images on GHCR (docs/engine/releasing.md):
+# The toolchain image on GHCR (docs/engine/releasing.md): ghcr.io/<owner>/ulsp-ci, everything
+# `bin/check` needs, tagged by content hash. The image of `ulsp` itself is made of the release's
+# own binaries, by release.yml.
 #
-#   ghcr.io/<owner>/ulsp      scratch + the static binary. Multi-arch (amd64, arm64).
-#   ghcr.io/<owner>/ulsp-ci   the CI/devcontainer toolchain. Tagged by content hash.
-#
-# Tags on `ulsp` mean three different things, deliberately kept apart:
-#
-#   src-<build hash>   identity: the content of everything the Dockerfile bakes in
-#   sha-<commit>       the image of a release's commit, published or not
-#   vX.Y.Z             a published release; it never moves, so nothing here creates it before
-#   latest             the channel: the newest stable release
-#
-# The last two are placed by scripts/release/promote-latest.sh, once release.yml has published.
-#
-# `ulsp` is built at a release and nowhere else: every engine merge changes its inputs, so
-# an image per merge was two cold static builds that nobody pulled. BUILD? is still "does an
-# image with this build hash exist", never "did this commit change it": a failed build is
-# retried by the next run.
+# What decides is "does an image with this build hash exist", never "did this commit change it":
+# a failed build is made good by the next run.
 
 on:
-  # The toolchain image, when its Dockerfile changes.
   push:
     branches: [main]
     paths:
       - docker/ci.Dockerfile
-  # A release: release-please.yml dispatches this at each new vX.Y.Z tag, since a
-  # tag created with GITHUB_TOKEN fires no push event. `plan` ignores any other ref.
+  # Again by hand, on main, when a run failed.
   workflow_dispatch:
 
-# Nothing is granted here. `packages: write` appears only on the jobs that push.
+# Nothing is granted here. `packages: write` appears only on the job that pushes.
 permissions:
   contents: read
 
-# No workflow-level concurrency: every run has a verdict to deliver. Only the
-# promotion is serialized, in its own group.
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  plan:
-    name: Plan (what must be built)
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v'))
+  # The file copies nothing from the repository, so its content is its whole build hash.
+  ci-image:
+    name: Toolchain image (ulsp-ci)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       contents: read
-      packages: read
-    outputs:
-      registry: ${{ steps.plan.outputs.registry }}
-      ulsp_hash: ${{ steps.plan.outputs.ulsp_hash }}
-      ulsp_build: ${{ steps.plan.outputs.ulsp_build }}
-      ci_hash: ${{ steps.plan.outputs.ci_hash }}
-      ci_build: ${{ steps.plan.outputs.ci_build }}
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,178 +49,19 @@ jobs:
         run: |
           set -euo pipefail
           # An image reference is lowercase; an owner name need not be.
-          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
-          ulsp_hash=$(bun run scripts/release/build-hash.ts docker/release.Dockerfile)
-          ci_hash=$(bun run scripts/release/build-hash.ts docker/ci.Dockerfile)
-          # FAILS CLOSED: any failure to see the image (absent, registry error,
-          # auth) means build. The wrong guess costs minutes; the other wrong
-          # guess is a change that never ships.
-          needs_build() {
-            if docker buildx imagetools inspect "$1" >/dev/null 2>&1; then echo false; else echo true; fi
-          }
-          ulsp_build=false
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            ulsp_build=$(needs_build "$registry/ulsp:src-$ulsp_hash")
-          fi
-          {
-            echo "registry=$registry"
-            echo "ulsp_hash=$ulsp_hash"
-            echo "ulsp_build=$ulsp_build"
-            echo "ci_hash=$ci_hash"
-            echo "ci_build=$(needs_build "$registry/ulsp-ci:$ci_hash")"
-          } | tee -a "$GITHUB_OUTPUT"
-
-  # Rebuilt only when docker/ci.Dockerfile changes: the file copies nothing from
-  # the repository, so its content is its whole build hash.
-  ci-image:
-    name: Toolchain image (ulsp-ci)
-    needs: plan
-    if: needs.plan.outputs.ci_build == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ulsp-ci:$(bun run scripts/release/build-hash.ts docker/ci.Dockerfile)"
+          # Any failure to see it (absent, a registry error, auth) means build: that costs
+          # minutes, and the other wrong guess is a change that never ships.
+          build=true
+          if docker buildx imagetools inspect "$image" > /dev/null 2>&1; then build=false; fi
+          printf 'image=%s\nbuild=%s\n' "$image" "$build" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.build == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: steps.plan.outputs.build == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: docker
           file: docker/ci.Dockerfile
           platforms: linux/amd64
           push: true
-          tags: ${{ needs.plan.outputs.registry }}/ulsp-ci:${{ needs.plan.outputs.ci_hash }}
-
-  # One cell per architecture, each on its own CPU: emulating the compiler is
-  # ~10x slower than a second runner. Each cell smoke-tests what it built BEFORE
-  # pushing it, so no tag ever names an image that does not start.
-  build:
-    name: Build ulsp (${{ matrix.arch }})
-    needs: plan
-    if: needs.plan.outputs.ulsp_build == 'true'
-    runs-on: ${{ matrix.runner }}
-    # Took 25 minutes at 0.7.0, with four fifths of today's source.
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    env:
-      IMAGE: ${{ needs.plan.outputs.registry }}/ulsp:src-${{ needs.plan.outputs.ulsp_hash }}-${{ matrix.arch }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      # No layer cache: this job runs only when the image's inputs changed, which
-      # is exactly when a cache of the compile would miss.
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: docker/release.Dockerfile
-          build-args: ULSP_COMMIT=${{ github.sha }}
-          platforms: linux/${{ matrix.arch }}
-          load: true
-          # A plain single-platform manifest, so the two can be joined into one list.
-          provenance: false
-          tags: ${{ env.IMAGE }}
-      - name: Smoke test
-        run: docker/smoke.sh "$IMAGE"
-      - name: Push
-        run: docker push "$IMAGE"
-
-  publish:
-    name: Publish ulsp tags
-    needs: [plan, build]
-    # At a tag, when the build succeeded or was skipped because the image exists.
-    if: >-
-      ${{ !cancelled() && github.ref_type == 'tag' && needs.plan.result == 'success' && (
-        needs.build.result == 'success' ||
-        (needs.build.result == 'skipped' && needs.plan.outputs.ulsp_build == 'false')
-      ) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: write
-    env:
-      IMAGE: ${{ needs.plan.outputs.registry }}/ulsp
-      HASH: ${{ needs.plan.outputs.ulsp_hash }}
-      BUILT: ${{ needs.build.result == 'success' }}
-    steps:
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Join the architectures under the build hash
-        if: env.BUILT == 'true'
-        run: docker buildx imagetools create -t "$IMAGE:src-$HASH" "$IMAGE:src-$HASH-amd64" "$IMAGE:src-$HASH-arm64"
-      - name: Tag the commit
-        run: |
-          set -euo pipefail
-          # The image is found by content, so prove it is this version before the commit
-          # that will be this release names it. The version itself waits for the release.
-          version=$(docker run --rm --network none --entrypoint /ulsp "$IMAGE:src-$HASH" --version)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::the image prints $version but the tag is $GITHUB_REF_NAME; bump the engine version before tagging"
-            exit 1
-          fi
-          docker buildx imagetools create -t "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:src-$HASH"
-
-  # `vX.Y.Z` and `latest` follow release.yml, not CI: a release whose verification failed (CI,
-  # the Rust ground truth) stays a draft, and its image must carry neither. The same
-  # promotion runs at the end of release.yml; whichever of the two finishes last promotes
-  # (scripts/release/promote-latest.sh). `latest` never goes "to this run's tag": a re-run of
-  # an old release that takes a newer one's place in the lock promotes the newer one.
-  promote:
-    name: Promote the published release
-    needs: publish
-    if: ${{ !cancelled() && needs.publish.result == 'success' && !contains(github.ref_name, '-') }}
-    concurrency:
-      group: promote-ulsp-latest
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
-      packages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Name the published release, and move latest to the newest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/release/promote-latest.sh
+          tags: ${{ steps.plan.outputs.image }}

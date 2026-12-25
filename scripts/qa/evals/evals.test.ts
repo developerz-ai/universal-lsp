@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
+import { scratchDir } from '../../lib/scratch.ts';
 import type { CorpusRepo } from '../corpus-manifest.ts';
 import { latestEvals } from './judge.ts';
 import { armSetup, loadSuites, snapshotGrading } from './run.ts';
@@ -130,7 +129,7 @@ describe('the checked-in suites', () => {
 });
 
 it('discovers the latest dated eval report alongside unrelated files', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ulsp-eval-discovery-'));
+  const dir = scratchDir('ulsp-eval-discovery-').dir;
   try {
     writeFileSync(join(dir, 'README.md'), 'notes');
     const day = join(dir, '2026-12-08');

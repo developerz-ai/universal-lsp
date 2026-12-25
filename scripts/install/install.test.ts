@@ -3,17 +3,16 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { has, run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 
 /**
  * install.sh against a local release server: the happy path, the refusals, and
@@ -23,7 +22,7 @@ import { REPO_ROOT } from '../lib/git.ts';
 setDefaultTimeout(60_000);
 
 const SCRIPT = join(REPO_ROOT, 'scripts/install/install.sh');
-const work = mkdtempSync(join(tmpdir(), 'ulsp-install-'));
+const work = scratchDir('ulsp-install-').dir;
 
 const os = { linux: 'linux', darwin: 'darwin' }[process.platform as string];
 const arch = { x64: 'x64', arm64: 'arm64' }[process.arch as string];
@@ -74,7 +73,7 @@ const base = `http://127.0.0.1:${server.port}/releases`;
 
 /** A PATH directory holding these commands, each a line of sh. */
 function fakeCommands(commands: Record<string, string>): string {
-  const dir = mkdtempSync(join(work, 'fakebin-'));
+  const dir = scratchDir('fakebin-', work).dir;
   for (const [name, body] of Object.entries(commands)) {
     writeFileSync(join(dir, name), `#!/bin/sh\n${body.replaceAll('$DIR', dir)}\n`);
     chmodSync(join(dir, name), 0o755);

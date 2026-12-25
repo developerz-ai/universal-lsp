@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 
 interface Step {
   id?: string;
@@ -21,7 +21,7 @@ interface Step {
  * apt index that knows `known`: the command strings being there proves no control flow.
  */
 async function install(opts: { cached?: string; dpkg?: number; lacks?: string; known: string[] }) {
-  const temp = mkdtempSync(join(tmpdir(), 'ulsp-apt-'));
+  const temp = scratchDir('ulsp-apt-').dir;
   const log = join(temp, 'sudo.log');
   try {
     const stub = async (name: string, body: string) => {

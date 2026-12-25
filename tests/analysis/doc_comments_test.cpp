@@ -69,7 +69,7 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"csharp",
              "/// <summary>A lid.</summary>\n[Serializable]\npublic class Lid {\n"
              "  // Opens it.\n  [Obsolete]\n  public void Open() {}\n}\n",
-             "Lid=<summary>A lid.</summary>|Open=Opens it."},
+             "Lid=A lid.|Open=Opens it."},
         Case{"php",
              "<?php\n/** A lid. */\n#[Attribute]\nfinal class Lid {\n  /** Opens it. */\n"
              "  public function open() {}\n}\n",
@@ -155,8 +155,7 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"ruby", "# Lids: how they open.\nclass Lid\nend\n", "Lid=Lids: how they open."},
         Case{"cpp", "struct Lid {\n  int up;\n  ///< Said of up.\n  int down;\n};\n",
              "Lid|up|down"},
-        Case{"csharp", "///<summary>A lid.</summary>\nclass Lid {}\n",
-             "Lid=<summary>A lid.</summary>"}));
+        Case{"csharp", "///<summary>A lid.</summary>\nclass Lid {}\n", "Lid=A lid."}));
 
 TEST(DocText, IsWhatACommentSaysWithoutItsMarks) {
     const std::vector<std::pair<std::string_view, std::string_view>> cases{

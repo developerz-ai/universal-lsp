@@ -216,8 +216,8 @@ export function parseTidyLog(log: string): TidyCosts {
  * Summed per-file seconds one shard is planned to hold: ~5 minutes of a 4-core runner's wall
  * time with `--enforced` (~0.23 s of wall per second of cost), beside ~45 s of setup: as long
  * as the shortest ASan shard, so fewer of them would not end the run sooner. A full
- * run is ~9 000 s, so 6 shards — the most the CI job budget allows: every shard is a runner
- * slot the org's other runs queue for.
+ * run is ~16 000 s, more than 6 shards hold in that time, and 6 is the most the CI job budget
+ * allows: every shard is a runner slot the org's other runs queue for.
  */
 const SHARD_BUDGET_SECONDS = 1300;
 export const MAX_TIDY_SHARDS = 6;

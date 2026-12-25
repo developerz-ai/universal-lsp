@@ -51,7 +51,8 @@ struct Defs {
     std::vector<StrRef> type;
     /// What tells a definition from another of its name by how it is called. A method's
     /// parameter types as spelled, `(int,String)`: Java (erased), C#, Kotlin, Swift with its
-    /// labels, Go with its results behind them. Of a Rust method how it takes `self`, `(&self)`.
+    /// labels, Go with its results behind them. Of a Rust method how it takes `self`, `(&self)`,
+    /// of a Rust macro what it makes of the items it is given (extract/rust_macro_names.hpp).
     /// In Java, C# and Kotlin, of a constructor how many arguments it takes (`1-2`, `1-` with no
     /// most), of a type the same of the one its head declares, of a Java enum's constant how
     /// many it passes. Empty when that is not plainly said; absent when it is for all.
@@ -190,9 +191,12 @@ struct Imports {
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
     std::vector<std::uint8_t> reexport;
-    /// 1 when an attribute may leave the statement out of the build (Rust
-    /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds.
+    /// kConditional when an attribute may leave the statement out of the build (Rust
+    /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds. kGiven when a
+    /// macro is given it (FileFacts::given), which may do so too.
     std::vector<std::uint8_t> conditional;
+    static constexpr std::uint8_t kConditional = 1;
+    static constexpr std::uint8_t kGiven = 2;
     /// The module a restricted re-export shows its names in, as a Rust path:
     /// `super` for `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty
     /// for any other statement, `pub(self) use` too (a private one).
@@ -252,6 +256,25 @@ struct Routes {
     std::size_t size() const noexcept { return def.size(); }
 };
 
+/// Rust: the calls of a macro that are given items, `cfg_net! { pub fn connect() {} }`, where
+/// an item may stand. What they hold is defined in the file as its other items are; those the
+/// macro is given itself have modifier::given (an `impl` has, its methods have not). What the
+/// macro makes of them its rules say (rust_hands_on), and it may be another file's. In
+/// document order.
+struct GivenItems {
+    /// Between the brackets of the call.
+    std::vector<Span> text;
+    /// The macro as written: `cfg_net`, `loom::thread_local`.
+    std::vector<StrRef> macro;
+    /// The call this one is an item of, or kNone.
+    std::vector<std::uint32_t> outer;
+
+    std::size_t size() const noexcept { return text.size(); }
+
+    /// The innermost call around byte `at`, or kNone.
+    std::uint32_t around(std::uint32_t at) const;
+};
+
 struct TestMarkers {
     std::vector<TestKind> kind;
     std::vector<StrRef> name;
@@ -288,6 +311,7 @@ struct FileFacts {
     /// The name of the macro called, when it may write no item: a standard one's
     /// (`println`), or a bare one's given no word that declares one; empty for any other.
     std::vector<StrRef> macro_names;
+    OnDemand<GivenItems> given;
     /// A document's code: each fence of Markdown in a language ulsp reads, in document
     /// order, and that language. A name of one is nothing in another's. Absent for code.
     std::vector<Span> snippets;

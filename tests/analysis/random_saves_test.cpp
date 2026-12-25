@@ -147,6 +147,23 @@ const test::Project kRustCrates{
     {"app/src/lib.rs", "use my_core::{step, Kind};\nuse my_core::kind as make;\npub fn go() {\n"
                        "    step(); make(); f(Kind::Bare);\n    my_core::seq::step();\n}\n"},
     {"app/tests/it.rs", "use app::go;\nuse my_core::*;\nfn it() { go(); step(); show!(); }\n"}};
+// Items that a macro is given: a macro in the file, in another one and by a `use`, that hands
+// them on, that hides them behind an `#[cfg]`, that drops them, and one nobody has.
+const test::Project kGivenRust{
+    {"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::{dial, Socket};\n"
+                   "macro_rules! near { ($($t:tt)*) => { $($t)* } }\n"
+                   "near! {\n    mod user;\n    fn close() { dial(); }\n}\n"
+                   "fn run(s: &Socket) { s.send(); close(); dial(); user::go(); }\n"},
+    {"src/rules.rs", "macro_rules! on { ($($i:item)*) => { $($i)* } }\n"
+                     "macro_rules! when { ($($i:item)*) => { $( #[cfg(unix)] $i )* } }\n"
+                     "macro_rules! off { ($($i:item)*) => {} }\npub(crate) use on as given;\n"},
+    {"src/net.rs", "use crate::rules::given;\non! {\n    pub struct Socket { pub fd: u8 }\n"
+                   "    pub fn dial() { helper(); }\n}\n"
+                   "when! {\n    impl Socket { pub fn send(&self) { helper(); } }\n}\n"
+                   "given! {\n    fn helper() {}\n    other! { fn more() { helper(); } }\n}\n"
+                   "off! { fn helper() {} }\n"},
+    {"src/user.rs", "use crate::net::*;\npub fn go() { dial(); let s = Socket { fd: 1 }; "
+                    "s.send(); s.fd; crate::close(); }\n"}};
 const test::Project kScopedPython{
     {"a.py", "def f(): ...\nclass T:\n    def go(self): ...\n"},
     {"b.py", "from a import f as g\nfrom a import T\ndef f(): ...\ndef make() -> T: ...\n"},
@@ -307,6 +324,7 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomSaves,
 const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes", &kScopedRust},
                                                             {"autoloads", &kAutoloads},
                                                             {"crates", &kRustCrates},
+                                                            {"given_items", &kGivenRust},
                                                             {"headers", &kHeaders},
                                                             {"macros", &kMacros},
                                                             {"open_imports", &kOpenImports},
@@ -338,6 +356,12 @@ INSTANTIATE_TEST_SUITE_P(Scopes, RandomSavesOfProjects,
 
 INSTANTIATE_TEST_SUITE_P(Crates, RandomSavesOfProjects,
                          testing::Combine(testing::Values("crates"), testing::Values(1U, 3U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+INSTANTIATE_TEST_SUITE_P(GivenItems, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("given_items"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 

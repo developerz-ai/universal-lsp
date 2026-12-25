@@ -42,6 +42,9 @@ struct RustUse {
     std::string restriction = {};
     /// Under an `#[cfg]`: some builds leave it out, and what it hides is meant.
     bool conditional = false;
+    /// A macro is given it (FileFacts::given), and nothing else makes it conditional:
+    /// RustPaths::conditional asks whether the macro does.
+    bool given = false;
     /// `extern crate a as b;`: `a` is a crate, whatever module is called that.
     bool of_crate = false;
 };

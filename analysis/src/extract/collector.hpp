@@ -109,6 +109,11 @@ public:
     /// import are its names. Before find_locals.
     void join_import_parts();
 
+    /// A call of the macro `name` that the tree has not.
+    void add_macro_call(TSNode name) {
+        refs_.push_back({.context = RefContext::macro, .name = name});
+    }
+
     /// Some use added since find_locals may mean a local variable, or a
     /// router's name a variable of its own.
     bool asks_for_locals() const { return !maybe_local_.empty() || routes_.names_routers(); }

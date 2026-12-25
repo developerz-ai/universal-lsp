@@ -11,6 +11,7 @@ import { TARGETS } from './release/package.ts';
  */
 interface Step {
   name?: string;
+  if?: string;
   uses?: string;
   run?: string;
   with?: Record<string, string>;
@@ -70,10 +71,41 @@ describe('release-build.yml', () => {
     const uploaded = jobs.installers?.steps?.at(-1)?.with?.path?.trim().split('\n') ?? [];
     // What those read that is the release's alone: the image's context, the preset, its flags.
     // Not the version: every push to main writes it anew into the release pull request.
-    const read = '.dockerignore CMakePresets.json cmake/BuildSpeed.cmake cmake/ReleaseStatic.cmake';
+    // And what image.ts reads.
+    const read =
+      '.dockerignore CMakePresets.json cmake/BuildSpeed.cmake cmake/ReleaseStatic.cmake ' +
+      'docker/image.Dockerfile docker/smoke.sh';
     expect(on.pull_request?.paths?.sort()).toEqual(
       [...new Set([FILE, ...named, ...uploaded, ...read.split(' ')])].sort(),
     );
+  });
+
+  it('is rehearsed once for each recipe on a pull request, and never skipped at a release', () => {
+    // Three of ten green rehearsals in two days repeated the last one's recipe, 105 machine
+    // minutes each; one held the macOS machines that the required checks waited 14 minutes for.
+    const { plan, rehearsed, ...rest } = jobs;
+    const [checkout, mark] = plan?.steps ?? [];
+    // Elsewhere no step runs, so `rehearsed` is empty and all is built.
+    for (const step of [checkout, mark])
+      expect(step?.if).toBe("github.event_name == 'pull_request'");
+    // Looked up by the content of what starts it: a list of its own could miss a file.
+    const key = mark?.with?.key ?? '';
+    const hashed = [...key.matchAll(/'([^']+)'/g)].map(([, path = '']) => path);
+    expect(hashed.sort()).toEqual(on.pull_request?.paths?.sort() ?? []);
+    expect(key).toStartWith('rehearsed-$' + '{{ hashFiles(');
+    // An exact key: a neighbour's mark proves nothing.
+    expect(mark?.with?.['restore-keys']).toBeUndefined();
+    const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
+    for (const [id, job] of Object.entries(rest))
+      expect({ id, gated: job.if === "needs.plan.outputs.rehearsed != 'true'" }).toEqual({
+        id,
+        gated: needsOf(job).includes('plan'),
+      });
+    expect(Object.values(rest).filter((job) => needsOf(job).length === 0)).toEqual([]);
+    // Marked when all of it was green, by default of an `if` that asks for no status.
+    expect(needsOf(rehearsed).sort()).toEqual(['plan', ...Object.keys(rest)].sort());
+    expect(rehearsed?.if).toBe("github.event_name == 'pull_request'");
+    expect(rehearsed?.steps?.at(-1)?.with?.key).toBe('$' + '{{ needs.plan.outputs.mark }}');
   });
 
   it('takes its version from the tree, which `verify` has compared with the tag', () => {
@@ -137,6 +169,21 @@ describe('release-build.yml', () => {
     expect([jobs.install?.needs].flat().sort()).toEqual(
       ['linux', 'native', 'windows-zip', 'linux-packages'].sort(),
     );
+  });
+
+  it('makes the image of its tarballs on both CPUs, by the script that will publish it', () => {
+    // #447: a release compiled each Linux binary a second time, for the image alone.
+    expect(cellsOf(jobs.image)).toEqual(cellsOf(jobs.linux));
+    expect(jobs.image?.needs).toBe('linux');
+    const made = runsOf(jobs.image).at(-1) ?? '';
+    const placed = runsOf(release.image).at(-1) ?? '';
+    for (const run of [made, placed])
+      expect(run).toContain('bun run scripts/release/image.ts --dist dist');
+    // To a registry that goes with the job. The release's own gets its tags from release.yml alone.
+    expect(made).toContain('--image localhost:5000/ulsp');
+    expect(text).not.toContain('ghcr.io');
+    const compiles = [text, releaseText].flatMap((body) => body.match(/-f docker\/\S+/g) ?? []);
+    expect(compiles).toEqual(['-f docker/release.Dockerfile']);
   });
 
   it('nfpm is a pinned release whose checksum is verified before it runs', () => {

@@ -462,7 +462,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             auto called = kind == DefKind::method ? parameters_of(f.language, d.node, source_)
                                                   : std::string{};
             if (called.empty()) {
-                called = arguments_told(f.language, d.node);
+                called = f.language == "rust" && kind == DefKind::macro
+                             ? std::string(rust_hands_on(d.node, source_))
+                             : arguments_told(f.language, d.node);
             }
             defs.parameters.push_back(intern(called));
         };

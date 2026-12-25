@@ -41,6 +41,7 @@ L111 fn abs
 L112 static errno
 L115 pub unsafe extern "C" fn exported
 L119 pub fn pick
+L125 macro_rules! cfg_net
 
 ## facts
 language rust
@@ -83,6 +84,10 @@ def function abs @111:5-111:31 name@111:8-111:11 sig="fn abs(input: i32) -> i32;
 def constant errno @112:5-112:23 name@112:12-112:17 sig="static errno: i32;"
 def function exported @115:1-117:2 name@115:26-115:34 vis=public sig="pub unsafe extern \"C\" fn exported(value: i32) -> i32"
 def function pick @119:1-123:2 name@119:8-119:12 vis=public sig="pub fn pick(n: u32) -> u32"
+def macro cfg_net @125:1-129:2 name@125:14-125:21 mods=inert sig="macro_rules! cfg_net {"
+def function connect @133:5-135:6 name@133:12-133:19 vis=public mods=given type=Socket sig="pub fn connect(addr: &str) -> Socket" doc="/// Opens a socket."
+def struct Socket @137:5-139:6 name@137:16-137:22 vis=public mods=given sig="pub struct Socket"
+  def field Socket::fd @138:9-138:18 name@138:9-138:11 sig="fd: usize"
 ref import alloc @2:14-2:19
 ref import collections @4:10-4:21 recv=std
 ref import Map @4:41-4:44
@@ -140,6 +145,11 @@ ref read Started @105:52-105:59 in=load recv=Event
 ref read None @106:9-106:13 in=load
 ref read None @106:17-106:21 in=load
 ref call abs @116:5-116:8 in=exported
+ref macro cfg_net @131:1-131:8
+ref type Socket @133:35-133:41 in=connect
+ref instantiate Socket @134:9-134:15 in=connect
+ref write fd @134:18-134:20 in=connect recv=Socket
+ref call len @134:27-134:30 in=connect recv=addr
 bind T: Clone
 bind T: Default
 bind S: Area in=total
@@ -152,12 +162,16 @@ reexport "self::shapes::Shape" @7:1-7:29 names=Shape
 import "crate::geo::{circles::{self, Circle}}" @8:1-8:43 names=circles,Circle
 
 ## edges
+constructs.rs -calls[resolved]-> constructs.rs:cfg_net
 constructs.rs -references[resolved]-> constructs.rs:Pair
 constructs.rs -references[resolved]-> constructs.rs:shapes::Shape
 constructs.rs:Area::describe -calls[resolved]-> constructs.rs:Area::area
 constructs.rs:Pair::default -calls[resolved]-> constructs.rs:Pair
 constructs.rs:Pair::swap -calls[resolved]-> constructs.rs:Pair
 constructs.rs:Pair::swap -references[resolved]-> constructs.rs:Pair
+constructs.rs:connect -instantiates_candidate[heuristic of 1]-> constructs.rs:Socket
+constructs.rs:connect -references_candidate[heuristic of 1]-> constructs.rs:Socket
+constructs.rs:connect -writes_candidate[heuristic of 1]-> constructs.rs:Socket::fd
 constructs.rs:exported -calls[resolved]-> constructs.rs:abs
 constructs.rs:load -reads[resolved]-> constructs.rs:Event::Named
 constructs.rs:load -reads[resolved]-> constructs.rs:Event::Started

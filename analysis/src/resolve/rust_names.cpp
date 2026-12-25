@@ -247,11 +247,11 @@ RustFound Lookup::rust_macro(std::string_view text, std::uint32_t enclosing) {
     return found;
 }
 
-Outcome Lookup::rust_outcome(RustFound found) const {
+Outcome Lookup::rust_outcome(RustFound found) {
     auto o = Outcome::of(std::move(found.refs), graph::Provenance::resolved);
     if (o.kind == Outcome::Kind::none) {
         o.kind = found.external ? Outcome::Kind::external : Outcome::Kind::parked;
-    } else if (found.doubt) {
+    } else if (found.doubt || !rust_handed_on(o)) {
         o.demote();
     }
     return o;

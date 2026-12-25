@@ -335,6 +335,18 @@ INSTANTIATE_TEST_SUITE_P(
              "} }\n",
              "class U { void f() { UtilKt.other(); }\n  void g() { Kay.Factory.make(); } }\n",
              {"U.g -references[resolved]-> p/util.kt:Kay"}),
+        // `top` is a method of the class around, or of a base that is not here.
+        Shared{"files beside each other that say no package",
+               {{"U.java", "class U extends org.far.Base {\n  void f() { top(); }\n"
+                           "  void g() { UtilKt.top(); }\n  void h() { new Kay(); }\n}\n"},
+                {"util.kt", "fun top() {}\nclass Kay\n"}},
+               "U.java",
+               {"U.g -calls[resolved]-> util.kt:top", "U.h -instantiates[resolved]-> util.kt:Kay"}},
+        Shared{"a private function of the file beside it, which says no package",
+               {{"U.kt", "fun f() { own() }\nfun g() { top() }\n"},
+                {"util.kt", "private fun own() {}\nfun top() {}\n"}},
+               "U.kt",
+               {"g -calls[resolved]-> util.kt:top"}},
         java("a value whose type is not told", kKay,
              "class U { void f() { any().getSize(); any().setName(\"\"); }\n"
              "  void g() { any().getOwn(); any().twice(); any().top(); } }\n",

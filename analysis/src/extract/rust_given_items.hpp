@@ -24,7 +24,7 @@ class RustGivenItems {
 public:
     /// Of the file `root` is the tree of; that tree must outlive this. A call in a function's
     /// body is left alone. So is one whose text is no plain list of items, such as
-    /// `lazy_static! { static ref A: u8 = 1; }` and `mock! { Foo {} }`, or holds one its
+    /// `cfg_if! { if #[cfg(unix)] { .. } }` and `mock! { Foo {} }`, or holds one its
     /// place has none of (a `fn f(&self)` in no `impl`): it is a language of the macro's own.
     /// Fails with `Cancelled` on stop.
     static core::Result<RustGivenItems> read(const TSLanguage* language, TSNode root,

@@ -17,6 +17,7 @@
  *   resolves as an include path (`engine/cache/x.hpp` → `engine/include/engine/
  *   cache/x.hpp`) or relative to the doc that names it.
  * And CLAUDE.md stays under ROOT_CHARS: every session and most subagents load it whole.
+ * biome.json leaves it unformatted: a quarter of it was spaces that line up table columns.
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { Glob } from 'bun';

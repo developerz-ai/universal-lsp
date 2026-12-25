@@ -74,15 +74,15 @@ the full gate runs before the merge.
 
 ## Stack
 
-| Layer | Choice | The non-obvious constraint |
-| --- | --- | --- |
-| Language | C++20 | No Boost; Asio standalone (ADR 0011). Everything else: stdlib + the pinned set in ADR 0011, fetched at configure time. |
-| Build | CMake ≥ 3.24 + Ninja, presets only | `dev` · `dev-lite` · `asan` · `tsan` · `fuzz` · `trace` · `bench` · `release`. Never hand-roll a `cmake` invocation that a preset covers. |
-| Tests | GoogleTest + CTest | System GTest if present, pinned fetch otherwise. |
-| Memory | arena / `std::pmr` on hot paths | Which is exactly why ASan + UBSan run on every PR, not after the first mystery crash. |
-| Parsing | tree-sitter (C) | Grammars are authored in JS and compiled to C — a plugin-author build step, not a runtime dependency. |
-| Plugins | Lua | Declarative rule tables + small pure callbacks. Callbacks get an instruction/time budget; a runaway one must not hang the daemon. |
-| Tooling | Bun + TypeScript under `scripts/` | Repo automation only. Ships in no binary. |
+| Layer    | Choice                             | The non-obvious constraint                                                                                                                |
+| -------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Language | C++20                              | No Boost; Asio standalone (ADR 0011). Everything else: stdlib + the pinned set in ADR 0011, fetched at configure time.                    |
+| Build    | CMake ≥ 3.24 + Ninja, presets only | `dev` · `dev-lite` · `asan` · `tsan` · `fuzz` · `trace` · `bench` · `release`. Never hand-roll a `cmake` invocation that a preset covers. |
+| Tests    | GoogleTest + CTest                 | System GTest if present, pinned fetch otherwise.                                                                                          |
+| Memory   | arena / `std::pmr` on hot paths    | Which is exactly why ASan + UBSan run on every PR, not after the first mystery crash.                                                     |
+| Parsing  | tree-sitter (C)                    | Grammars are authored in JS and compiled to C — a plugin-author build step, not a runtime dependency.                                     |
+| Plugins  | Lua                                | Declarative rule tables + small pure callbacks. Callbacks get an instruction/time budget; a runaway one must not hang the daemon.         |
+| Tooling  | Bun + TypeScript under `scripts/`  | Repo automation only. Ships in no binary.                                                                                                 |
 
 ## Code patterns
 
@@ -125,12 +125,12 @@ the full gate runs before the merge.
 
 ## What NOT to build
 
-| Rejected | Why |
-| --- | --- |
-| Proxying to an existing language server | Deleting that dependency IS the product. A "temporary" proxy would become the architecture. |
-| A query language for graph-lite (Cypher/SQL/Datalog) | Not until real usage says which queries matter. A programmatic traversal API first. |
-| SQL recursive CTEs for traversal | Benchmarked 100×+ slower — relational engines cannot keep visited-set state across iterations. Traversal stays native. |
-| TCP/socket LSP transport as a first-class feature | stdio is what every editor and agent harness actually spawns. |
-| Cross-session priority/per-session scheduling | Priorities and per-session shares stay rejected. Per-workspace fair queueing is built ([ADR 0023](../architecture/decisions/0023-per-workspace-fair-queueing.md)): the soak showed head-of-line blocking behind an indexing workspace, not an aggressive session, is what delays others. |
-| Distributed / clustered / server-mode graph-lite | Embedded, in-process, forever. |
-| Feature flags | N flags = 2^N states nobody has run. Use a config record with a schema and an owner, or ship one path. |
+| Rejected                                             | Why                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Proxying to an existing language server              | Deleting that dependency IS the product. A "temporary" proxy would become the architecture.                                                                                                                                                                                              |
+| A query language for graph-lite (Cypher/SQL/Datalog) | Not until real usage says which queries matter. A programmatic traversal API first.                                                                                                                                                                                                      |
+| SQL recursive CTEs for traversal                     | Benchmarked 100×+ slower — relational engines cannot keep visited-set state across iterations. Traversal stays native.                                                                                                                                                                   |
+| TCP/socket LSP transport as a first-class feature    | stdio is what every editor and agent harness actually spawns.                                                                                                                                                                                                                            |
+| Cross-session priority/per-session scheduling        | Priorities and per-session shares stay rejected. Per-workspace fair queueing is built ([ADR 0023](../architecture/decisions/0023-per-workspace-fair-queueing.md)): the soak showed head-of-line blocking behind an indexing workspace, not an aggressive session, is what delays others. |
+| Distributed / clustered / server-mode graph-lite     | Embedded, in-process, forever.                                                                                                                                                                                                                                                           |
+| Feature flags                                        | N flags = 2^N states nobody has run. Use a config record with a schema and an owner, or ship one path.                                                                                                                                                                                   |

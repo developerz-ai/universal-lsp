@@ -181,6 +181,14 @@ INSTANTIATE_TEST_SUITE_P(
                 "g -references[resolved]-> q/Jay.java:Jay",
                 "g -reads_candidate[heuristic of 2]-> q/Jay.java:Jay.size",
                 "g -calls_candidate[heuristic of 2]-> q/Jay.java:Jay.getSize"}},
+        // `Kit` of another package is none of this one's: nothing says that it is meant.
+        Shared{
+            "a static of a class of another package",
+            {{"q/Kit.java", "package q;\npublic class Kit { public static int go() { return 1; } "
+                            "}\n"},
+             {"p/U.kt", "package p\nfun f(): Int { return Kit.go() }\n"}},
+            "p/U.kt",
+            {"f -calls_candidate[heuristic of 1]-> q/Kit.java:Kit.go"}},
         // `pick(String)` is another method than `pick(int)`, and `fill` one whatever `T` is.
         kotlin("methods of the same names and other parameters",
                "public class Jay<T> {\n  public void pick(int n) { }\n"

@@ -294,6 +294,38 @@ INSTANTIATE_TEST_SUITE_P(
                "p2/V.kt:V.c -references[resolved]-> p1/Base.java:Base",
                "p2/V.kt:V.c -calls[resolved]-> p1/Base.java:Base.make"}}));
 
+/// `Kit.go()` in `p2/V`, and the one `Kit` of the repository in `p1`: which class it means the
+/// imports say, and not that no other is called so.
+Paths kit(std::string what, const std::string& ext, const std::string& code, bool certain) {
+    return {std::move(what),
+            {{"p1/Kit." + ext,
+              ext == "java" ? "package p1;\npublic class Kit { public static void go() { } }\n"
+                            : "package p1\nobject Kit { fun go() {} }\n"},
+             {"p2/V." + ext, code}},
+            "p2/V." + ext,
+            certain ? std::vector<std::string>{"p2/V." + ext + ":V.f -calls[resolved]-> p1/Kit." +
+                                                   ext + ":Kit.go",
+                                               "p2/V." + ext + ":V.f -references[resolved]-> " +
+                                                   "p1/Kit." + ext + ":Kit"}
+                    : std::vector<std::string>{"p2/V." + ext +
+                                               ":V.f -calls_candidate[heuristic of 1]-> p1/Kit." +
+                                               ext + ":Kit.go"}};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ByImport, PackagePaths,
+    ::testing::Values(
+        kit("Java, no import", "java", "package p2;\nclass V { void f() { Kit.go(); } }\n", false),
+        kit("Java, by name", "java",
+            "package p2;\nimport p1.Kit;\nclass V { void f() { Kit.go(); } }\n", true),
+        kit("Java, on demand", "java",
+            "package p2;\nimport p1.*;\nclass V { void f() { Kit.go(); } }\n", true),
+        kit("Kotlin, no import", "kt", "package p2\nclass V { fun f() { Kit.go() } }\n", false),
+        kit("Kotlin, by name", "kt",
+            "package p2\nimport p1.Kit\nclass V { fun f() { Kit.go() } }\n", true),
+        kit("Kotlin, on demand", "kt",
+            "package p2\nimport p1.*\nclass V { fun f() { Kit.go() } }\n", true)));
+
 /// `Cert` of the packages `a` and `a.b`, used in `a.b` behind `import a.*`: the package's own is
 /// meant (JLS 6.4.1), which no import on demand hides, and the import's where it has none.
 Paths on_demand(std::string what, const std::string& ext, const std::string& own,

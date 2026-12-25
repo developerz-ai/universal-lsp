@@ -543,7 +543,8 @@ associations = {
 What `@reference.association` captures (`belongs_to :bar`, `class_name: "Foo::Bar"`) is looked up as
 Rails does, by the name of the model from the inside out, and gives a `type_of` edge: the class of
 a member. `@reference.association.many` captures a name of several (`has_many :bars`), which
-`singular` turns into that of one.
+`singular` turns into that of one. A word that `@literal.acronym` has is looked up in its spelling
+too: `has_one :http_log` finds `HTTPLog` where a file says `inflect.acronym "HTTP"`.
 
 ### `receivers`
 

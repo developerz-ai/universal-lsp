@@ -85,6 +85,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         f.retry_after_s = 1;
     }
     std::vector<std::uint32_t> nodes;
+    nodes.reserve(rows.size());
     for (const auto row : rows) {
         nodes.push_back(snap.row_node(row));
     }

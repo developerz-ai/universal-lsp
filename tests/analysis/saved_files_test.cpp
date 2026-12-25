@@ -224,7 +224,7 @@ TEST(SavedFiles, AMethodOfAnExampleGroupIsNewsToNoOtherFile) {
 // What a test is handed no import says: the files that hand something on, all of them at once.
 TEST(SavedFiles, ATestReadsTheFilesThatProvideAndNoOtherTest) {
     Opened opened(framework());
-    EXPECT_EQ(opened.read_by("py/test_7.py", "def test_7(till):\n    assert till + 1\n"),
+    EXPECT_EQ(opened.read_by("py/test_7.py", "def test_7(till):\n    till.shut()\n"),
               (std::set<std::string>{"config/application.rb", "py/conftest.py", "py/far.py",
                                      "py/test_7.py"}));
 }

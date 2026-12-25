@@ -37,6 +37,7 @@ test::Project among(test::Project files) {
 }
 
 const std::string kItems = "export class Item {\n  run() {}\n}\n";
+const std::string kDeps = "export interface Deps {\n  held: number;\n  run(): void;\n}\n";
 /// JavaScript declares no field: what `this.held` is rests on who else may write one.
 const std::string kHolder =
     "import { Item } from './item';\nclass Box {\n  constructor() {\n"
@@ -114,15 +115,15 @@ const std::vector<test::Save> kReached{
     {"ByTheLastNameOfAChain",
      among({{"src/use.ts", "function f(p: any) {\n  p.depot.run();\n}\n"}}),
      {{"src/new.ts", "export const depot = { run() {} };\n"}}},
-    // What a callback is given is named in the file of the function that takes it.
+    // What an object is written for is named in the file of the function that takes it.
     {"ByWhatAParameterTakesInAScopeWhoseImportMoves",
-     among({{"src/item.ts", kItems},
-            {"src/other.ts", kItems},
-            {"src/give.ts", "import { Item } from './item';\n"
-                            "export function each(then: (item: Item) => void) {}\n"},
-            {"src/far.ts", "import { each } from './give';\neach((item) => item.run());\n"}}),
-     {{"src/give.ts", "import { Item } from './other';\n"
-                      "export function each(then: (item: Item) => void) {}\n"}}},
+     among({{"src/deps.ts", kDeps},
+            {"src/other.ts", kDeps},
+            {"src/give.ts", "import { Deps } from './deps';\n"
+                            "export function boot(name: string, deps: Deps) {}\n"},
+            {"src/use.ts", "import { boot } from './give';\nboot('', { held: 1, run() {} });\n"}}),
+     {{"src/give.ts", "import { Deps } from './other';\n"
+                      "export function boot(name: string, deps: Deps) {}\n"}}},
     {"ThroughAModuleHandedOnWhole",
      among({{"src/item.ts", kItems},
             {"src/all.ts", "export * as api from './item';\n"},
@@ -234,6 +235,16 @@ test::Project project() {
         {"src/writes.ts", "function h(b: any) {\n  b.id = 3;\n  b.name = 2;\n  b.get = 1;\n}\n"},
         {"src/twin.ts", "export namespace store {\n  export function run() {}\n  run();\n}\n"
                         "store.run();\n"},
+        {"src/script.ts", "const state = 1;\nfunction run() {}\nrun();\nstate;\n"},
+        {"src/plain.ts", "run();\nstate;\nstate.id;\nstore.run();\n"},
+    };
+}
+
+/// The same, and modules that a file hands on whole. Through them others may look for any name, so
+/// an edit of a crowded one concerns whoever asked for it.
+test::Project project_of_whole_modules() {
+    auto files = project();
+    files.insert({
         {"src/whole.ts", "import { Item } from './item';\nexport * as api from './other';\n"
                          "export const loaded = await import('./item');\n"
                          "export function each(then: (item: Item) => void) {}\n"
@@ -246,9 +257,8 @@ test::Project project() {
                           "each((item) => item.run());\nconst { get, held } = deps();\n"
                           "get().id;\nheld.run();\n"
                           "const own: Deps = { get, held, run(item) {\n  item.run();\n} };\n"},
-        {"src/script.ts", "const state = 1;\nfunction run() {}\nrun();\nstate;\n"},
-        {"src/plain.ts", "run();\nstate;\nstate.id;\nstore.run();\n"},
-    };
+    });
+    return files;
 }
 
 using SeedStart = std::tuple<std::uint32_t, std::string>;
@@ -257,7 +267,7 @@ class CrowdedNames : public testing::TestWithParam<SeedStart> {};
 
 TEST_P(CrowdedNames, LeaveWhatAFreshGraphSays) {
     const auto& [seed, start] = GetParam();
-    test::RandomSaves saves(project(), seed,
+    test::RandomSaves saves(seed % 2 == 0 ? project() : project_of_whole_modules(), seed,
                             start == "restored" ? test::Start::restored : test::Start::extracted);
     for (int edit = 0; edit < 30; ++edit) {
         // Sometimes several files at once: who imports one of them may be another of them.

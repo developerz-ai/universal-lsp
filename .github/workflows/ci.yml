@@ -19,6 +19,10 @@ env:
   # in third_party/manifest.json. Outside the checkout, so no formatter or guard
   # scans it.
   CPM_SOURCE_CACHE: ~/.cache/CPM
+  # A fetch that says nothing for 30 s fails, and actions/checkout tries it again. One hung for
+  # the five minutes `detect` has: main was red, and the release of 1.2.0 stopped.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
 
 concurrency:
   # A superseded run cancels, on a pull request and on any branch run by hand. A `main`

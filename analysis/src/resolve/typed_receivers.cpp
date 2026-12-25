@@ -304,15 +304,18 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     if (member.starts_with(extract::kSyntaxStep)) {
         // Of a type of the workspace what it does by it is not read, but that JavaScript's
-        // `await` of what has no `then` gives the very thing.
+        // `await` of what has no `then`, in any base of it, gives the very thing.
+        if (member != extract::kAwaitStep || family(rec(in.file).language) != "js") {
+            return std::nullopt;
+        }
         Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
         there.at_ = in.at;
         auto proven = Provenance::resolved;
-        const bool plain =
-            member == extract::kAwaitStep && family(rec(in.file).language) == "js" &&
-            there.type_named(in.type, in.enclosing, proven) && proven == Provenance::resolved &&
-            !there.member_of_type(in.type, "then", RefContext::read, in.enclosing).found();
-        return plain ? std::optional(in) : std::nullopt;
+        const auto type = there.type_named(in.type, in.enclosing, proven);
+        const auto then = type && proven == Provenance::resolved
+                              ? find_member(*type, "then", RefContext::read, 0)
+                              : std::nullopt;
+        return then && then->empty() ? std::optional(in) : std::nullopt;
     }
     // `apply()~`, `store~IStore`: the member, or where the type has none the
     // object itself, or that type; `new()~.` an instance of the class it is

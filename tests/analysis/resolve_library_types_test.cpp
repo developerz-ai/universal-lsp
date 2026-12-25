@@ -23,14 +23,15 @@ const std::string kRows =
     "export async function open() { return new Row(null!); }\n"
     "export function all(): Row[] { return []; }\n"
     "export function frozen(): readonly Row[] { return []; }\n"
-    "export function late(): Promise<Row[]> { throw 0; }\n";
+    "export function late(): Promise<Row[]> { throw 0; }\n"
+    "export class Lazy extends Row { then(f: (n: number) => void) { f(1); } }\n";
 
 EdgeCase ts(const char* what, const std::string& body, const std::string& parameters = {},
             const std::string& expected = "certain", const std::string& before = {}) {
     return {what,
             {{"rows.ts", kRows},
              {"use.ts",
-              "import { all, frozen, late, load, open, Row, type Shelf } from './rows';\n" +
+              "import { all, frozen, late, Lazy, load, open, Row, type Shelf } from './rows';\n" +
                   before + "export async function run(" + parameters + ") { " + body + " }\n"}},
             "use.ts:run",
             "rows.ts:Row.grade",
@@ -39,18 +40,19 @@ EdgeCase ts(const char* what, const std::string& body, const std::string& parame
 
 INSTANTIATE_TEST_SUITE_P(
     Await, LibraryTypes,
-    ::testing::Values(ts("a call", "const r = await load(); r.grade();"),
-                      ts("in a chain", "(await load()).grade();"),
-                      ts("a result that is not written", "const r = await open(); r.grade();"),
-                      ts("a method's", "const r = await s.next(); r.grade();", "s: Shelf"),
-                      ts("a parameter", "const r = await p; r.grade();", "p: Promise<Row>"),
-                      ts("what is no promise", "const r = await p; r.grade();", "p: Row"),
-                      ts("then", "load().then((r) => r.grade());"),
-                      ts("a list that is awaited", "for (const r of await late()) r.grade();"),
-                      ts("one of a list that is awaited", "(await late())[0].grade();"),
-                      ts("a member of what is awaited",
-                         "const { near } = await load(); near.grade();"),
-                      ts("a promise is no row", "load().grade();", "", "none")));
+    ::testing::Values(
+        ts("a call", "const r = await load(); r.grade();"),
+        ts("in a chain", "(await load()).grade();"),
+        ts("a result that is not written", "const r = await open(); r.grade();"),
+        ts("a method's", "const r = await s.next(); r.grade();", "s: Shelf"),
+        ts("a parameter", "const r = await p; r.grade();", "p: Promise<Row>"),
+        ts("what is no promise", "const r = await p; r.grade();", "p: Row"),
+        ts("what has a then of its own", "const r = await p; r.grade();", "p: Lazy", "candidate"),
+        ts("then", "load().then((r) => r.grade());"),
+        ts("a list that is awaited", "for (const r of await late()) r.grade();"),
+        ts("one of a list that is awaited", "(await late())[0].grade();"),
+        ts("a member of what is awaited", "const { near } = await load(); near.grade();"),
+        ts("a promise is no row", "load().grade();", "", "none")));
 
 INSTANTIATE_TEST_SUITE_P(
     Lists, LibraryTypes,

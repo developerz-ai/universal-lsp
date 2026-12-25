@@ -83,6 +83,8 @@ TEST_F(EngineMcpExplore, TheNameTwoWordsSpellComesFirst) {
         EXPECT_TRUE(leads_or_stands_alone(r, "- `SessionManager` (app/session_manager.py:1)",
                                           "- `Request"));
         EXPECT_TRUE(has(r, "1\tclass SessionManager:")) << r.text;
+        // The exact name's source comes first: several weak fields must not outrank it.
+        EXPECT_TRUE(leads(r, "**`app/session_manager.py`**", "**`app/request.py`**")) << r.text;
     }
     EXPECT_TRUE(leads(call("explore", R"({"query":"worker pool"})"), "- `worker_pool` (",
                       "**Source Code**"));

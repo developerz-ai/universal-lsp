@@ -80,7 +80,10 @@ struct FileGroup {
     std::uint32_t file = 0;
     /// Holds code the query is about: before a document that only explains it.
     bool code = false;
-    double score = 0;
+    /// The best match in this file: whether it answers the query, not how many weak ones.
+    double best = 0;
+    /// Sum of every match, a tie-break between files whose best match is equal.
+    double total = 0;
     std::vector<std::size_t> symbols; // indices into the ranking
 };
 
@@ -154,7 +157,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         const auto file = snap.row_file(ranking.symbols[i].row);
         auto& g = groups[file];
         g.file = file;
-        g.score += ranking.symbols[i].score;
+        g.best = std::max(g.best, ranking.symbols[i].score);
+        g.total += ranking.symbols[i].score;
         g.code = g.code || (ranking.symbols[i].named && !ranking.symbols[i].beside);
         g.symbols.push_back(i);
     }
@@ -164,7 +168,13 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         files.push_back(std::move(g));
     }
     std::stable_sort(files.begin(), files.end(), [](const FileGroup& a, const FileGroup& b) {
-        return a.code != b.code ? a.code : a.score > b.score;
+        if (a.code != b.code) {
+            return a.code;
+        }
+        if (a.best != b.best) {
+            return a.best > b.best;
+        }
+        return a.total > b.total;
     });
 
     std::string head = "**Exploration: " + params.query.substr(0, params.query.find('\n')) +

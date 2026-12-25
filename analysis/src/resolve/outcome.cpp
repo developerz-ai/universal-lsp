@@ -12,6 +12,7 @@ using graph::Provenance;
 
 void Outcome::demote() {
     closed = false;
+    in_doubt = true;
     if (kind == Kind::resolved) {
         kind = Kind::candidates;
         provenance = Provenance::heuristic;

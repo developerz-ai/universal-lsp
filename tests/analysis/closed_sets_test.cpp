@@ -80,6 +80,15 @@ TEST(ClosedSets, TypesOfTwoNamespacesAreNoPlacesOfOne) {
     EXPECT_EQ(sets(files, "u.cs:Use.Run", "Till"), (Sets{.closed = 0, .open = 2}));
 }
 
+// Of a module the file does not import, `Shape` is most likely another's: one candidate, which
+// the reference may not mean.
+TEST(ClosedSets, ATypeThatIsDoubtedIsNotTheOnlyOne) {
+    const Files swift{
+        {"Sources/Geometry/Shape.swift", "public struct Shape { public struct Kind {} }\n"},
+        {"Sources/App/main.swift", "func use() { Shape.Kind() }\n"}};
+    EXPECT_EQ(sets(swift, "Sources/App/main.swift:use", "Kind"), (Sets{.closed = 0, .open = 1}));
+}
+
 TEST(ClosedSets, PlacesOfAContainerNamedInsideItAre) {
     const Files files{{"lib/a.rb", "module Banks\n  class Client\n    def go; end\n  end\nend\n"},
                       {"lib/b.rb", "module Banks\n  class Client\n    def stop; end\n  end\nend\n"},

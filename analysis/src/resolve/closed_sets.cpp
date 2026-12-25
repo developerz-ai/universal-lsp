@@ -24,8 +24,9 @@ bool first_scope_decides(std::string_view language) {
     return std::ranges::find(languages, language) != languages.end();
 }
 
+/// One that was certain and is no more is a candidate too, and may be none (Outcome::demote).
 bool several(const Outcome& o) {
-    return o.kind == Outcome::Kind::candidates;
+    return o.kind == Outcome::Kind::candidates && !o.in_doubt;
 }
 
 } // namespace

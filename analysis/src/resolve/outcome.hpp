@@ -57,6 +57,8 @@ struct Outcome {
     /// Of candidates: the reference is proven to mean one of them, whichever
     /// (closed_sets.cpp). Else they are what has the name, and it may mean none of them.
     bool closed = false;
+    /// demote() was called: nothing closes them after that.
+    bool in_doubt = false;
     std::vector<SymRef> targets;
     std::uint32_t count = 0;
 

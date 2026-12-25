@@ -167,10 +167,10 @@ const std::vector<Save> kSaves{
      {{"src/m.rs", "macro_rules! def { () => { fn step() {} } }\n"}}},
     // Whose macros are in scope in a file is the business of the `mod`s above it.
     {"RustAMacroUseGoes",
-     {{"src/lib.rs", "#[macro_use]\nmod m;\nmod a;\n"},
+     {{"src/lib.rs", "macro_rules! own { () => {} }\n#[macro_use]\nmod m;\nmod a;\n"},
       {"src/m.rs", "macro_rules! twice { ($e:expr) => { $e + $e } }\n"},
       {"src/a.rs", "fn run() { twice!(1); }\n"}},
-     {{"src/lib.rs", "mod m;\nmod a;\n"}}},
+     {{"src/lib.rs", "macro_rules! own { () => {} }\nmod m;\nmod a;\n"}}},
     {"RustAMacroUseMoves",
      {{"src/lib.rs", "#[macro_use]\nmod m;\nmod a;\n"},
       {"src/m.rs", "macro_rules! twice { ($e:expr) => { $e + $e } }\n"},

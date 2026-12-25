@@ -229,11 +229,12 @@ return {
       },
       -- Extractors of Axum: `State(repo): State<Repo>`. Bevy has a `Query` too, with methods.
       {
-        types = { "State", "Json", "Path", "Extension", "Form" },
+        types = { "State", "Json", "Extension", "Form" },
         through = true,
-        gives = { "State", "Json", "Path", "Extension", "Form", "0" },
+        gives = { "State", "Json", "Extension", "Form", "0" },
         keeps = { "clone()" },
       },
+      { types = { "Path" }, through = true, gives = { "Path", "0" } }, -- it has no `clone` of its own
       { types = { "Query" }, gives = { "Query", "0" } },
     },
     nodes = {

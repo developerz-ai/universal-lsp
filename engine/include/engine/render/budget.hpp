@@ -41,6 +41,10 @@ struct Candidate {
 /// smaller one may still fit. Returned in input order.
 std::vector<std::size_t> greedy_fill(const std::vector<Candidate>& items, std::size_t capacity);
 
+/// Indices of `items`, the best scored first until `capacity` chars are used: the best one even
+/// when it alone is more, of the others those that fit. Returned in input order.
+std::vector<std::size_t> best_fill(const std::vector<Candidate>& items, std::size_t capacity);
+
 /// `text` when it fits `cap`; otherwise cut at a line end with a marker line
 /// saying how much was dropped, the whole result within `cap`.
 std::string enforce_cap(std::string text, std::size_t cap);

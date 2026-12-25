@@ -11,6 +11,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace ulsp::analysis::search {
@@ -18,6 +19,14 @@ namespace {
 
 /// Code of the tests or of someone else.
 constexpr auto kElsewhere = index::symbol_flags::test | index::symbol_flags::vendored;
+
+/// A class or an id of a style sheet: how something looks, not what the code does.
+bool selector(const index::SymbolTable& table, index::Row row) {
+    const auto kind = table.kind[row];
+    const auto language = table.language(row);
+    return (kind == graph::NodeKind::class_ || kind == graph::NodeKind::constant) &&
+           (language == "css" || language == "scss");
+}
 
 /// A type, a module or something that runs: what two words of a question may name, where
 /// a field or a variable called like them is chance.
@@ -58,6 +67,13 @@ bool SymbolSearch::mentions(std::string_view stemmed) const {
     return found && stemmed.size() >= 2;
 }
 
+bool SymbolSearch::by_chance(const ParsedQuery& query, std::string_view name) const {
+    const auto rows = exact(name);
+    return !query.tests && !rows.empty() && std::ranges::all_of(rows, [&](index::Row r) {
+        return table_.name(r) != name && (table_.flags[r] & kElsewhere) != 0;
+    });
+}
+
 ParsedQuery SymbolSearch::read(std::string_view query) const {
     auto q = parse_query(query);
     const auto lower_case = [](std::string_view word) {
@@ -69,12 +85,58 @@ ParsedQuery SymbolSearch::read(std::string_view query) const {
                   !std::ranges::all_of(q.words, [&](const auto& w) { return names_code(w); });
         q.question = q.topic;
     }
+    if (q.question) {
+        for (const auto& name : q.names) {
+            if (std::ranges::find(q.words, name) == q.words.end() && by_chance(q, name)) {
+                q.words.push_back(name);
+            }
+        }
+    }
     return q;
 }
 
-std::vector<SymbolSearch::Joined> SymbolSearch::joined(const ParsedQuery& query) const {
+SymbolSearch::Place SymbolSearch::place(const ParsedQuery& query, index::Row row, bool question,
+                                        const RankedLower& lower) const {
+    Place out;
+    const auto path = table_.path(row);
+    const bool vendored = (table_.flags[row] & index::symbol_flags::vendored) != 0;
+    if ((vendored || index::beside_code(table_, row) || (question && selector(table_, row))) &&
+        query.path.empty() && !names_file(query.terms, table_, row)) {
+        out.unasked = true;
+        out.penalty = question ? rank::kBelow : rank::kBeside;
+    } else if (!query.tests && (table_.flags[row] & index::symbol_flags::test) != 0) {
+        out.penalty = question ? rank::kTestAnswer : rank::kBeside;
+    }
+    if (lower && lower(path) &&
+        (query.path.empty() || path.find(query.path) == std::string_view::npos)) {
+        out.lowered = true;
+        out.penalty *= question ? rank::kLoweredAnswer : rank::kLowered;
+    }
+    return out;
+}
+
+void SymbolSearch::best_first(const ParsedQuery& query, std::vector<index::Row>& rows,
+                              const RankedLower& lower) const {
+    std::ranges::sort(rows, {}, [&](index::Row r) {
+        const Place at = place(query, r, false, lower);
+        rank::Features f;
+        f.name = 1.0F;
+        f.kind = table_.kind[r];
+        f.pagerank = table_.pr_score[r];
+        f.symbol_count = static_cast<std::uint32_t>(table_.size());
+        f.penalty = at.penalty;
+        // By place, not by row: a file saved again has other rows.
+        return std::tuple(at.lowered, -rank::score(f), table_.path(r), table_.start_line[r]);
+    });
+}
+
+std::vector<SymbolSearch::Joined> SymbolSearch::joined(const ParsedQuery& query,
+                                                       const RankedLower& lower) const {
     constexpr std::size_t most = 8;
-    std::vector<Joined> out;
+    std::vector<Joined> out = routes(query, lower);
+    if (out.size() > most) {
+        out.resize(most);
+    }
     for (const auto& [name, whole] : query.joined) {
         auto rows = exact(name);
         std::erase_if(rows, [&](index::Row r) {
@@ -82,14 +144,7 @@ std::vector<SymbolSearch::Joined> SymbolSearch::joined(const ParsedQuery& query)
                    (!whole && !type_or_function(table_.kind[r])) ||
                    std::ranges::find(out, r, &Joined::row) != out.end();
         });
-        std::ranges::sort(rows, {}, [&](index::Row r) {
-            rank::Features f;
-            f.name = 1.0F;
-            f.kind = table_.kind[r];
-            f.pagerank = table_.pr_score[r];
-            f.symbol_count = static_cast<std::uint32_t>(table_.size());
-            return std::pair(-rank::score(f), r);
-        });
+        best_first(query, rows, lower);
         for (const auto r : rows | std::views::take(most - out.size())) {
             out.push_back({r, whole});
         }

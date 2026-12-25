@@ -216,6 +216,12 @@ RowRange SymbolTable::rows_of(std::string_view path) const {
                                 : RowRange(it->second.first, it->second.first + it->second.count);
 }
 
+bool SymbolTable::has_path_with(std::string_view part) const {
+    return !part.empty() && std::ranges::any_of(by_file_, [&](const auto& entry) {
+        return entry.first.find(part) != std::string_view::npos;
+    });
+}
+
 std::vector<SymbolTable::FileRows> SymbolTable::file_rows() const {
     std::vector<FileRows> out;
     out.reserve(by_file_.size());

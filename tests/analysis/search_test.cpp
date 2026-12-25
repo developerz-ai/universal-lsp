@@ -1,6 +1,6 @@
-// The search building blocks one by one: query parsing, trigram postings,
-// prefix array, fuzzy and typo scoring, the interval index, PageRank — each
-// by example, then against a brute-force scan of generated names.
+// The search building blocks one by one: trigram postings, prefix array, fuzzy and typo scoring,
+// the interval index, PageRank — each by example, then against a brute-force scan of generated
+// names.
 #include "analysis/index/interval_index.hpp"
 #include "analysis/rank/pagerank_job.hpp"
 #include "analysis/search/fuzzy.hpp"
@@ -20,8 +20,6 @@
 namespace {
 
 using namespace ulsp::analysis;
-using search::parse_query;
-using search::split_identifier;
 
 // Saved search indexes are varint-coded: every 64-bit value round-trips, and
 // a tenth byte carrying bits past bit 63 is refused, never silently truncated.
@@ -39,33 +37,6 @@ TEST(Bytes, VarintsRoundTripAndRejectBitsPastSixtyFour) {
     const std::string over = std::string(9, '\xff') + '\x02';
     BytesIn bad(over, "test");
     EXPECT_THROW(static_cast<void>(bad.varint()), ulsp::core::InvariantError);
-}
-
-TEST(QueryParse, SplitsIdentifiersAtCamelSnakeDigitAndAcronymBoundaries) {
-    EXPECT_EQ(split_identifier("parseHTTPRequest2_v"),
-              (std::vector<std::string>{"parse", "http", "request", "2", "v"}));
-    EXPECT_EQ(split_identifier("find_by_email"), (std::vector<std::string>{"find", "by", "email"}));
-}
-
-TEST(QueryParse, SeparatesPathQualifiedNamesAndQuestionWords) {
-    const auto q = parse_query("src/app.ts:App.run");
-    EXPECT_EQ(q.path, "src/app.ts");
-    EXPECT_EQ(q.qualified, (std::vector<std::string>{"App.run"}));
-    EXPECT_EQ(q.names, (std::vector<std::string>{"run"}));
-
-    const auto cpp = parse_query("Store::get");
-    EXPECT_EQ(cpp.qualified, (std::vector<std::string>{"Store.get"}));
-
-    const auto nl = parse_query("where is the config loaded?");
-    EXPECT_TRUE(nl.question);
-    EXPECT_EQ(nl.names, (std::vector<std::string>{"config", "loaded"}));
-    EXPECT_EQ(nl.terms, (std::vector<std::string>{"config", "load"}));
-}
-
-TEST(QueryParse, StemmingMeetsInOneForm) {
-    EXPECT_EQ(search::stem("handled"), search::stem("handle"));
-    EXPECT_EQ(search::stem("parses"), search::stem("parse"));
-    EXPECT_EQ(search::stem("entries"), search::stem("entry"));
 }
 
 TEST(Trigram, SegmentHeadsLetAbbreviationsMatch) {

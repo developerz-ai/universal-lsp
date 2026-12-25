@@ -340,8 +340,10 @@ IndexStatus WorkspaceIndex::status() {
                 return language != nullptr && records_calls(*language);
             }));
     }
-    return {epoch_, pending_.size(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0,
-            left_out_};
+    IndexStatus now{epoch_, pending_.size(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0,
+                    left_out_};
+    now.config = ws_ ? ws_->shared_config() : nullptr;
+    return now;
 }
 
 void WorkspaceIndex::publish(bool rebuilt) {
@@ -437,7 +439,8 @@ void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
 }
 
 void WorkspaceIndex::publish_since(workspace::Epoch before) {
-    if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_) {
+    if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_ ||
+        snapshot()->status().config != ws_->shared_config()) {
         publish(false);
     }
 }

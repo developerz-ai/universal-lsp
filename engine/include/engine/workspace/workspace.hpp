@@ -132,6 +132,9 @@ public:
 
     const Config& config() const noexcept { return *config_; }
 
+    /// Another pointer once the settings on disk are others.
+    const std::shared_ptr<const Config>& shared_config() const noexcept { return config_; }
+
     const FileTable& files() const noexcept { return table_; }
 
     const WorkspaceStatus& status() const noexcept { return status_; }

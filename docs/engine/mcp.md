@@ -567,15 +567,34 @@ Names typed are answered in this order, in `search`, `explore` and the LSP's `wo
 the name as spelled (`let`), the same but for case and marks (`Let`, `let!`), what starts with it
 (`letterify`), what has it from one of its words on (`NOTE_LETTERS`), what has it anywhere
 (`delete`), and last what has its letters, or a typo of it. How much a definition is used, what kind
-it is and whether it is a test's order those that match alike. Given a holder or a file too
-(`Cart#total`, `cart.rb:total`), what is elsewhere counts two steps less. Headings and config keys
-come after all code that matches by a word of its name or better.
+it is, whether it is a test's and whether its owner ranks it lower
+([`index.rank_lower`](config.md#ranked-lower)) order those that match alike. Given a holder or a
+file too (`Cart#total`, `cart.rb:total`), what is elsewhere counts two steps less. Headings and
+config keys come after all code that matches by a word of its name or better.
+
+`explore` shows the source in the order of its list: a file stands where its best match does, however
+many weak ones another has, and the sum of the matches decides only between files whose best is
+alike. Where one name is all that is asked, its definitions come in `search`'s order; beside other
+names, the one nearest to those comes first. Of `lib/till.py open`, or `lib/ open`, only the `open`
+in that file or directory is meant, when it has one. A name written as code (`watch.max_wait`,
+`open_till`) comes before a plain word beside it (`below`), a config key too when it is written whole.
+
+A route is found by its path, with its method or without: `POST /api/queues/mail/pause` is the route
+`POST /api/queues/:name/pause`. A value fits a parameter of any spelling (`:name`, `{name}`,
+`<name>`), and a prefix that only one of the two has (where the server is mounted) is no difference.
+A file of that very path comes first.
+
+Of a name or path nothing here is called (`ULSP_MAX_THREADS`, `textDocument/hover`), the words are
+asked for as a question's are: the definition whose comment speaks of it leads.
 
 A query is a bag of names or a **question**: from three plain words on, more than one word and a
 `?`, and two
 lower-case words that are not each a type's or a function's name here (`certificate
 pinning`; two the code uses neither of are names spelled wrong). A name in it means the symbol; a plain word of a question does not (`letters` is
-what it is about, not the YAML key of that name). Words that spell a name when joined are
+what it is about, not the YAML key of that name), nor does `Node`, which may be a product, nor
+a name spelled otherwise than the definition (`PayBridge`, of `paybridge`): those are among the
+things asked for, and what answers most of the question comes first. `openPool`, `open_pool` and
+`Pool.open` are code and mean the symbol. Words that spell a name when joined are
 that name: `session manager` leads with `SessionManager`, `session_manager` or
 `sessionManager`; in a longer question such a type or function is among the first. A
 question that names no symbol is answered by the
@@ -586,9 +605,12 @@ counts nearly as a name: its first sentence finds its definition. A word counts 
 definitions have it and how few comments say it (`up` is in few names, but people write it
 all the time). A field, and a function of one line, come after what does the work. Of a
 topic of two words, `search` lists what has one of them in its name, or both in what holds
-it and its comment; a file's path alone is no match unless nothing else is. Tests, vendored and generated
-code, the keys of data files and what a document holds, its headings and its examples,
-rank below code unless the question names them or their file. When code matches too, by
+it and its comment; a file's path alone is no match unless nothing else is. `function` after `which` or
+`what` is what is looked for, not a word to find, and `too`, `many` or `all` count little. The
+words of a list (`Node, Deno or Bun`) are examples of one thing and count as one word together.
+Tests, vendored and generated code, the keys of data files, the classes of a style sheet and
+what a document holds, its headings and its examples, rank below code unless the question names
+them or their file. When code matches too, by
 name or by its doc comment, no heading or config key is among the best of the answer, and
 code has the first files and the first of the source budget (`authentication`: the
 classes, then the heading).
@@ -602,7 +624,12 @@ Two shapes. **Focused** — a query term names a symbol exactly, or the query is
 uses (each site's line, as grep shows it) and callees replace the neighbours'
 bodies, and only the named symbols' source is shown (at most 3 per name; a body over
 60 lines shows its first 40 and its last, split by a gap); walked neighbours get a
-quarter of the source budget, and only for a question or when some term named nothing. **Otherwise** a
+quarter of the source budget, and only for a question or when some term named nothing. The source
+asked for is the last thing a budget cuts: it has half of it if it needs that, best match first,
+and the best one is shown up to where the budget ends. Of the uses
+what fits is listed, those of the best match first; a list that is cut ends in a line that says so
+(``- cut to the budget: `relations` with direction references has all 20``), and symbols whose
+uses have no room at all are named. A blast radius that is cut ends in `- +3 more`. **Otherwise** a
 `**Relationships**` section (`**calls:**` / `- A → B`, resolved edges only — candidate
 edges are guesses) and source chosen by score per character. Namespaces and modules
 span whole files: their source is never shown, and the ranking walk does not spread

@@ -76,7 +76,10 @@ std::optional<TextSet> literal_alternatives(std::string_view re) {
 // first compile, leaves every later call a read.
 void fill_narrow_cache() {
     static const bool filled = [] {
-        const auto& ctype = std::use_facet<std::ctype<char>>(std::locale());
+        // Keep the locale alive: use_facet's reference is owned by it, and the
+        // temporary in use_facet(...) would leave it dangling under GCC 13.
+        const std::locale loc;
+        const auto& ctype = std::use_facet<std::ctype<char>>(loc);
         for (int c = 1; c <= std::numeric_limits<unsigned char>::max(); ++c) {
             (void)ctype.narrow(static_cast<char>(c), '\0');
         }

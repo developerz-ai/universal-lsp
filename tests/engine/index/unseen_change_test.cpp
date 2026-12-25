@@ -138,6 +138,22 @@ TEST_F(UnseenChange, NoneInAWorkspaceThatWasTouchedIsReadAgainOnlyOnce) {
     EXPECT_EQ(unproven(), 0U);
 }
 
+// `touch -d tomorrow`: each process reads them, and none has learned anything worth saving.
+TEST_F(UnseenChange, ThatStaysUnprovenDoesNotWriteTheIndexAgainAndAgain) {
+    for (int i = 0; i < 300; ++i) {
+        const fs::path of_tomorrow = repo() / ("many/m" + std::to_string(i) + ".py");
+        spit(of_tomorrow, "x = " + std::to_string(i) + "\n");
+        fs::last_write_time(of_tomorrow, fs::file_time_type::clock::now() + 24h);
+    }
+    wall_.pass(1h);
+    EXPECT_EQ(sync().changed, 302U);
+    ASSERT_EQ(unproven(), 300U);
+    const auto saved = slurp(cache() / cache::index_file);
+    wall_.pass(1h);
+    EXPECT_EQ(sync().changed, 0U);
+    EXPECT_EQ(slurp(cache() / cache::index_file), saved);
+}
+
 TEST_F(UnseenChange, DuringALongIndexIsInWhatItLeaves) {
     std::atomic<bool> written = false;
     const auto report = sync([&](std::size_t, std::size_t) {

@@ -57,6 +57,72 @@ manage software; the channel decides how you update.
   ([releasing.md](releasing.md#what-only-the-owner-can-do)). A binary found in a Homebrew
   prefix is left to `brew upgrade`.
 
+## For everyone who works on your repository
+
+A repository can bring ulsp along: an entry in the `.mcp.json` at its root, committed. Agents that
+read that file, as Claude Code does, start it for whoever opens the repository, people who have
+never heard of ulsp included.
+
+```json
+{
+  "mcpServers": {
+    "ulsp": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "command -v ulsp >/dev/null && exec ulsp serve --mcp; exec $(command -v bunx >/dev/null && echo bunx || echo npx -y) @developerz.ai/ulsp@latest serve --mcp"
+      ]
+    }
+  }
+}
+```
+
+```bash
+ulsp install --project              # writes it; --dry-run shows the diff
+ulsp uninstall --project            # takes it out again
+ulsp doctor                         # says whether the entry works for people without ulsp
+```
+
+What it starts, and the time until the server answers `initialize`, measured on one Linux machine:
+
+| The machine has           | What starts                            | Time                        |
+| ------------------------- | -------------------------------------- | --------------------------- |
+| `ulsp` on the `PATH`      | that one; no network is needed         | 3 ms                        |
+| Bun                       | the newest release from npm, by `bunx` | 0.1 to 0.6 s                |
+| Node 18 or later, no Bun  | the same, by `npx`                     | 2.6 s at first, then 0.35 s |
+| none of these             | nothing: `npx: not found`, exit 127    | [install ulsp](#channels)   |
+| no `ulsp`, and no network | nothing: `bunx` fails, `npx` waits     | [install ulsp](#channels)   |
+
+- **`ulsp` alone as the command** fails for everyone who has not installed it, with nothing said
+  about what it is. **`npx` alone** asks the network at each start, also where ulsp is installed,
+  and refuses to run in a project whose `package.json` asks for Bun (`devEngines`). `doctor` warns
+  of both.
+- `install --project` adds the entry last and leaves every other byte of the file. It replaces an
+  older one in its place, and keeps what else that holds (`env`): `ulsp` or a path to it, `npx` or
+  `bunx` with the package by its bare name or `@latest`, an earlier wording. An entry that starts
+  something else, a pinned version or a container, is left alone: the command says so and exits 2.
+- `uninstall --project` removes any of those entries, and the file when nothing else is in it.
+- Neither keeps a record as [`--client`](#registering-with-an-agent-or-editor) does: git has the
+  file's history.
+- Claude Code asks each person whether to start the servers of a `.mcp.json`. An entry there goes
+  before one of the same name in the person's user configuration.
+- Cursor reads the same entry from `mcp.json` in `.cursor/`; VS Code from `mcp.json` in `.vscode/`,
+  under `servers`. `install --project` writes neither.
+
+### Windows
+
+The entry needs `sh`. Git Bash and WSL have it; an agent started from PowerShell or `cmd` finds none
+and the server does not start. On such a machine, once:
+
+```powershell
+irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 | iex
+claude mcp add --scope local ulsp -- ulsp serve --mcp
+```
+
+The second line, run in the repository, is that person's own entry for it. Claude Code takes the
+`local` one before the one in `.mcp.json`, which stays as it is.
+
 ## Registering with an agent or editor
 
 ```bash

@@ -212,8 +212,17 @@ describe('README', () => {
     expect(shown.filter((verb) => !verbs.includes(`usage: ulsp ${verb} `))).toEqual([]);
   });
 
-  it('leads with a first answer, install, the transcript, the numbers and the comparison, in that order', () => {
+  it('says on the first screen what ulsp is, what the repository is called, and one thing to paste', () => {
+    const screen = readme.split('\n').slice(0, 45).join('\n');
+    expect(screen).toContain('`ulsp` is a program that');
+    expect(screen).toContain('Universal LSP (`universal-lsp`) is this repository');
+    expect(screen.match(/^```/gm)).toHaveLength(2);
+    expect(screen).not.toContain('img.shields.io');
+  });
+
+  it('leads with the entry to share, a first answer, install, the transcript, the numbers and the comparison, in that order', () => {
     const order = [
+      '## For everyone who works on your repository',
       '## A first answer in under a minute',
       '## Install',
       '## What it answers',

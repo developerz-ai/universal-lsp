@@ -5,54 +5,49 @@
   </picture>
 </p>
 
-<h1 align="center">Universal LSP</h1>
+<h1 align="center">ulsp</h1>
 
-<p align="center"><strong>One static binary. Code intelligence for 53 languages. For editors over LSP, for agents over MCP.</strong></p>
+<p align="center"><strong>Where is this defined, what uses it, what breaks if I change it: answered from an index of your code.</strong></p>
 
-<p align="center">Maintained by <a href="https://www.developerz.ai">developerz.ai</a></p>
+`ulsp` is a program that indexes a repository into a graph of its symbols and the calls, imports
+and references between them, and keeps it current as files change. Coding agents ask it over MCP,
+editors over LSP, people and CI on the command line. It is one file that reads 53 languages by
+itself: no language server to install, and your code stays on your machine.
 
-<p align="center">
-  <a href="docs/spec.md">spec</a> ·
-  <a href="docs/README.md">docs</a> ·
-  <a href="docs/engine/stability.md">what 1.x promises</a> ·
-  <a href="docs/plugins/languages.md">languages</a> ·
-  <a href="docs/graph-lite/README.md">graph-lite</a> ·
-  <a href="docs/plugins/authoring.md">write a plugin</a> ·
-  <a href="CHANGELOG.md">changelog</a> ·
-  <a href="CONTRIBUTING.md">contributing</a>
-</p>
+**`ulsp` is the program. Universal LSP (`universal-lsp`) is this repository, where it is made.**
 
-<p align="center">
-  <a href="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/developerz-ai/universal-lsp/releases/latest"><img alt="ulsp release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=v*&label=ulsp"></a>
-  <a href="https://github.com/developerz-ai/universal-lsp/releases?q=graph-lite"><img alt="graph-lite release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=graph-lite-v*&label=graph-lite"></a>
-  <a href="https://www.npmjs.com/package/@developerz.ai/ulsp"><img alt="npm version" src="https://img.shields.io/npm/v/%40developerz.ai%2Fulsp"></a>
-  <a href="https://github.com/developerz-ai/universal-lsp/pkgs/container/ulsp"><img alt="Container image on GHCR" src="https://img.shields.io/badge/ghcr.io-developerz--ai%2Fulsp-blue?logo=docker&logoColor=white"></a>
-  <a href="docs/plugins/languages.md"><img alt="53 languages" src="https://img.shields.io/badge/languages-53-blue"></a>
-  <a href="LICENSE"><img alt="Engine license: Apache-2.0" src="https://img.shields.io/badge/engine-Apache--2.0-green"></a>
-  <a href="graph-lite/LICENSE"><img alt="graph-lite license: MIT" src="https://img.shields.io/badge/graph--lite-MIT-green"></a>
-  <a href="https://www.developerz.ai"><img alt="Maintained by developerz.ai" src="https://img.shields.io/badge/maintained%20by-developerz.ai-blue"></a>
-</p>
+## For everyone who works on your repository
 
----
+Put this into `.mcp.json` at the root of your repository and commit it. `ulsp install --project`
+writes it for you.
 
-`ulsp` indexes a repository into a graph of its symbols and the calls, imports
-and references between them, keeps that graph current as files change on disk,
-and answers from it: where is this defined, what uses it, what breaks if I change
-it. Editors ask over **LSP**, agents over **MCP**, CI over a **batch CLI**.
+```json
+{
+  "mcpServers": {
+    "ulsp": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "command -v ulsp >/dev/null && exec ulsp serve --mcp; exec $(command -v bunx >/dev/null && echo bunx || echo npx -y) @developerz.ai/ulsp@latest serve --mcp"
+      ]
+    }
+  }
+}
+```
 
-It is one process and one file. Each language is a set of declarative Lua rules
-over a tree-sitter grammar, compiled into the binary; it never spawns, proxies to
-or depends on rust-analyzer, pyright, clangd or any other server. A language with
-thin rules gives fewer answers, never a "not installed" error.
+An agent that reads `.mcp.json`, as Claude Code does, then starts ulsp for whoever opens the
+repository. What that takes on their machine:
 
-- **Already have language servers?** Each serves its own language. ulsp is one process for
-  all of them, needs none installed, reads edits straight from disk with no editor open, and
-  answers for the whole repository: what a change reaches, which tests cover it. Where a
-  compiler-grade answer matters, theirs is [the more precise](#how-it-compares).
-- **Another code-graph MCP server?** One static binary with no runtime and no telemetry. It
-  indexes on the first call, says `partial` when an answer is, and marks what it only guessed.
-  [Compared](#how-it-compares) · [coming from CodeGraph](docs/engine/coming-from-codegraph.md).
+| They have            | What happens                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| ulsp                 | it starts in milliseconds, without a network                                          |
+| Bun, or Node 18      | the newest release is fetched from npm and started: under 1 s with Bun, 3 s with Node |
+| none of them         | it does not start (`npx: not found`): [install ulsp](#install), which needs neither   |
+| Windows without `sh` | it does not start: [what to do](docs/engine/distribution.md#windows)                  |
+
+The first question builds the index. The tool to start with is `explore`: a question or symbol
+names in; definitions, callers, tests and source out.
 
 ## A first answer in under a minute
 
@@ -61,28 +56,18 @@ curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/downlo
 cd your-project
 ulsp init                                 # indexes it, into ~/.cache/ulsp
 ulsp explore "a name, or a question"      # definitions, callers, tests and source in one answer
-ulsp install --client claude              # and your agent asks it from now on; restart the agent
+ulsp install --client claude              # your own agent asks it in every project; restart it
 ```
 
 The script puts one checksum-verified file in `~/.local/bin`, without sudo, and says so if that
 is not on your `PATH`. `--client` is `claude`, `codex`, `cursor`, `opencode`, `zed` or `vscode`;
-`--dry-run` shows the diff, `ulsp uninstall --client claude` takes it out again.
+`--dry-run` shows the diff, `ulsp uninstall --client claude` takes it out again. By hand, a client's
+command is `ulsp serve --mcp`, an editor's `ulsp serve --lsp` ([setup per editor](docs/engine/lsp.md)).
+Instructions to paste into `CLAUDE.md` or `AGENTS.md`: [packaging/agents](packaging/agents/README.md).
 
-**You are an agent, or configure one by hand?** This is the whole MCP entry, with nothing
-installed first but Node 18:
-
-```json
-{
-  "mcpServers": {
-    "ulsp": { "command": "npx", "args": ["-y", "@developerz.ai/ulsp@latest", "serve", "--mcp"] }
-  }
-}
-```
-
-Call `explore` with a question or symbol names. It indexes the workspace on first use, answers
-from what is ready, and says what is still pending. The instructions to paste into `CLAUDE.md`
-or `AGENTS.md`: [packaging/agents](packaging/agents/README.md). Your editor speaks LSP: its
-command is `ulsp serve --lsp` ([setup per editor](docs/engine/lsp.md)).
+More: [docs](docs/README.md) · [what 1.x promises](docs/engine/stability.md) ·
+[languages](docs/plugins/languages.md) · [write a plugin](docs/plugins/authoring.md) ·
+[graph-lite](docs/graph-lite/README.md) · [spec](docs/spec.md) · [changelog](CHANGELOG.md)
 
 ## Install
 
@@ -180,7 +165,18 @@ measured against. Method, larger repositories and the gaps:
 
 ## How it compares
 
-|                   | Universal LSP                                                   | [codegraph](https://github.com/colbymchenry/codegraph) | [Serena](https://github.com/oraios/serena)         | [Universal Ctags](https://github.com/universal-ctags/ctags) |
+- **With language servers:** each serves its own language. ulsp is one process for all of them,
+  needs none installed, reads edits straight from disk with no editor open, and answers for the
+  whole repository. Where a compiler-grade answer matters, theirs is the more precise.
+- **With another code graph over MCP:** one static binary with no runtime and no telemetry. It says
+  `partial` when an answer is, and marks what it only guessed.
+  [Coming from CodeGraph](docs/engine/coming-from-codegraph.md).
+
+It never spawns, proxies to or depends on another server: each language is a set of declarative Lua
+rules over a tree-sitter grammar, compiled into the binary. A language with thin rules gives fewer
+answers, never a "not installed" error.
+
+|                   | ulsp                                                            | [codegraph](https://github.com/colbymchenry/codegraph) | [Serena](https://github.com/oraios/serena)         | [Universal Ctags](https://github.com/universal-ctags/ctags) |
 | ----------------- | --------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------- |
 | Ships as          | one static C++ binary                                           | TypeScript on a bundled Node, Rust parsing kernel      | an MCP server that drives language servers         | one C binary                                                |
 | Needs at run time | nothing                                                         | `git` (it shells out to list files)                    | a language server per language                     | nothing                                                     |
@@ -267,6 +263,18 @@ Files, imports and queries of each one: [docs/plugins/languages.md](docs/plugins
 An uncertain reference is kept as a candidate and marked `(heuristic)`, never passed off as
 certain. Adding a language is a grammar pin, a `plugin.lua` and query files, no C++:
 [docs/plugins/authoring.md](docs/plugins/authoring.md).
+
+<p align="center">
+  <a href="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/developerz-ai/universal-lsp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/developerz-ai/universal-lsp/releases/latest"><img alt="ulsp release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=v*&label=ulsp"></a>
+  <a href="https://github.com/developerz-ai/universal-lsp/releases?q=graph-lite"><img alt="graph-lite release" src="https://img.shields.io/github/v/release/developerz-ai/universal-lsp?filter=graph-lite-v*&label=graph-lite"></a>
+  <a href="https://www.npmjs.com/package/@developerz.ai/ulsp"><img alt="npm version" src="https://img.shields.io/npm/v/%40developerz.ai%2Fulsp"></a>
+  <a href="https://github.com/developerz-ai/universal-lsp/pkgs/container/ulsp"><img alt="Container image on GHCR" src="https://img.shields.io/badge/ghcr.io-developerz--ai%2Fulsp-blue?logo=docker&logoColor=white"></a>
+  <a href="docs/plugins/languages.md"><img alt="53 languages" src="https://img.shields.io/badge/languages-53-blue"></a>
+  <a href="LICENSE"><img alt="Engine license: Apache-2.0" src="https://img.shields.io/badge/engine-Apache--2.0-green"></a>
+  <a href="graph-lite/LICENSE"><img alt="graph-lite license: MIT" src="https://img.shields.io/badge/graph--lite-MIT-green"></a>
+  <a href="https://www.developerz.ai"><img alt="Maintained by developerz.ai" src="https://img.shields.io/badge/maintained%20by-developerz.ai-blue"></a>
+</p>
 
 ## Contributing
 

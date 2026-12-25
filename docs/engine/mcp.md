@@ -3,7 +3,9 @@
 The agent surface ([ADR 0012](../architecture/decisions/0012-agent-surface-mcp-tools.md)).
 Code: `engine/src/mcp/`, over the shared JSON-RPC layer in `engine/src/rpc/` and
 `engine/src/transport/`. Run it: `ulsp serve --mcp` (through the shared daemon; `--no-daemon` for one process per session,
-[ADR 0013](../architecture/decisions/0013-process-modes-daemon-and-runner.md)).
+[ADR 0013](../architecture/decisions/0013-process-modes-daemon-and-runner.md)). The entry for a
+client's configuration: [your own](distribution.md#registering-with-an-agent-or-editor), or one
+[for everyone who works on a repository](distribution.md#for-everyone-who-works-on-your-repository).
 
 ## Protocol versions
 

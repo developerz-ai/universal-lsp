@@ -10,6 +10,7 @@
 #include "python_super.hpp"
 #include "records.hpp"
 #include "ruby_lookup.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <array>
@@ -214,8 +215,12 @@ bool Lookup::same_language(SymRef target) const {
     if (there.snippets.empty() || at_ == extract::kNone) {
         return true;
     }
-    return family(facts_.language_at(at_)) ==
-           family(there.language_at(there.defs.name_range[target.def].bytes.begin));
+    const auto here = facts_.language_at(at_);
+    const auto its = there.language_at(there.defs.name_range[target.def].bytes.begin);
+    // What shares packages is none in a page: it shows one program in Java, then in Kotlin.
+    return here == its ||
+           (ws_.languages.family(here) == ws_.languages.family(its) &&
+            rules_of(ws_, here).receivers.unseen_names != extract::UnseenNames::package);
 }
 
 bool Lookup::reachable(const NameEntry& e) {
@@ -401,7 +406,11 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
                        std::uint32_t enclosing) {
     const auto entries = ws_.names.by_name(name);
     Outcome o;
-    if (entries.empty()) {
+    std::vector<SymRef> found;
+    if (member) {
+        SharedPackages(*this).guess(ws_.strings.str(name), context, found);
+    }
+    if (entries.empty() && found.empty()) {
         o.kind = Outcome::Kind::parked;
         return o;
     }
@@ -414,7 +423,6 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
     }
     // C has no methods: `s->get(s)` calls what the field `get` points to.
     const bool pointer = member && context == RefContext::call && self_.language == "c";
-    std::vector<SymRef> found;
     bool certain = true;
     for (const auto& e : entries) {
         ++ws_.candidates_examined;
@@ -425,7 +433,8 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
             !(pointer ? e.kind == DefKind::field : accepts(context, e.kind)) || !same_language(e)) {
             continue;
         }
-        if (constructor_unmeant(rec(e.ref.file), e.ref.def, context)) {
+        if (constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
+            (member && !SharedPackages(*this).may_reach(e))) {
             continue;
         }
         if (is_member(rec(e.ref.file).surface(), e.ref.def) != member &&

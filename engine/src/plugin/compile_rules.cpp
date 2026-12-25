@@ -130,6 +130,29 @@ std::uint8_t mask_of(const std::array<std::string_view, N>& names,
     return out;
 }
 
+Elsewhere elsewhere(const Table& receivers, std::string_view source) {
+    Elsewhere out;
+    const Table* table = table_at(receivers, "elsewhere");
+    if (table == nullptr) {
+        return out;
+    }
+    if (string_at(receivers, "family") == nullptr) {
+        fail_at(source, "receivers.elsewhere", "says what a family sees, and there is no family",
+                "add receivers.family, or remove receivers.elsewhere");
+    }
+    if (const std::string* c = string_at(*table, "file_class")) {
+        out.file_class = *c;
+    }
+    if (const Tree* b = table->find("accessors")) {
+        out.accessors = std::get<bool>(b->value);
+    }
+    out.instances = strings_at(*table, "instances");
+    for (const Table* t : tables_at(*table, "types")) {
+        out.types.push_back({.name = *string_at(*t, "name"), .names = strings_at(*t, "names")});
+    }
+    return out;
+}
+
 ReceiverTable receivers(const Table& root, std::string_view source) {
     ReceiverTable out;
     const Table* table = table_at(root, "receivers");
@@ -162,6 +185,10 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
     if (const std::string* u = string_at(*table, "unseen_names")) {
         out.unseen_names = index_of(unseen_names_names, *u);
     }
+    if (const std::string* f = string_at(*table, "family")) {
+        out.family = *f;
+    }
+    out.elsewhere = elsewhere(*table, source);
     return out;
 }
 

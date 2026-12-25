@@ -47,6 +47,7 @@ struct NamespaceDirectives {
 /// with the target `0 N::T`, the number of the parameter first.
 /// TypeScript and JavaScript: a name an export clause without a source gives another
 /// (`export { make as open };`: `open`, whose target is `make`) or the same.
+/// Kotlin: the class `@file:JvmName("Util")` puts the file's functions in, with no target.
 struct NamespaceAliases {
     std::vector<StrRef> name;
     std::vector<StrRef> target;

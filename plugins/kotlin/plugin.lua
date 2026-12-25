@@ -42,6 +42,37 @@ return {
   receivers = {
     constructors = { "constructor" },
     constructions = { "type_call" }, implicit_self = true, directory_package = true, unseen_names = "package",
+    -- One package holds both a Java file's classes and these: each is seen as the class file
+    -- it becomes.
+    family = "jvm",
+    elsewhere = {
+      file_class = "Kt",
+      accessors = true,
+      instances = { "INSTANCE", "Companion" },
+      types = {
+        { name = "Any", names = { "Object" } },
+        { name = "Boolean", names = { "boolean", "Boolean" } },
+        { name = "Byte", names = { "byte", "Byte" } },
+        { name = "Char", names = { "char", "Character" } },
+        { name = "Short", names = { "short", "Short" } },
+        { name = "Int", names = { "int", "Integer" } },
+        { name = "Long", names = { "long", "Long" } },
+        { name = "Float", names = { "float", "Float" } },
+        { name = "Double", names = { "double", "Double" } },
+        { name = "BooleanArray", names = { "boolean[]" } },
+        { name = "ByteArray", names = { "byte[]" } },
+        { name = "CharArray", names = { "char[]" } },
+        { name = "IntArray", names = { "int[]" } },
+        { name = "LongArray", names = { "long[]" } },
+        { name = "FloatArray", names = { "float[]" } },
+        { name = "DoubleArray", names = { "double[]" } },
+        { name = "MutableIterable", names = { "Iterable" } },
+        { name = "MutableCollection", names = { "Collection" } },
+        { name = "MutableList", names = { "List" } },
+        { name = "MutableSet", names = { "Set" } },
+        { name = "MutableMap", names = { "Map" } },
+      },
+    },
   },
 
   entrypoints = { functions = { "main" } },

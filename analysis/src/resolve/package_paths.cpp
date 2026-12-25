@@ -3,6 +3,7 @@
 #include "analysis/resolve/jvm_source_roots.hpp"
 #include "analysis/resolve/project_config.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -14,11 +15,6 @@ namespace {
 
 using extract::RefContext;
 using graph::Provenance;
-
-/// Whose packages are one: a Kotlin file names a class of Java as its own.
-bool of_jvm(std::string_view language) {
-    return language == "java" || language == "kotlin";
-}
 
 bool lower(char c) {
     return c >= 'a' && c <= 'z';
@@ -70,9 +66,10 @@ Outcome PackagePaths::declared(std::string_view package, std::string_view name,
         ++ws.candidates_examined;
         const auto& there = in_.rec(ref.file);
         const auto& defs = there.surface().defs;
-        if (there.live && there.package == *space && of_jvm(there.language) &&
-            defs.parent[ref.def] == extract::kNone && there.def_qname[ref.def] == sid &&
-            !is_member(there.surface(), ref.def) && accepts(context, defs.kind[ref.def]) &&
+        if (there.live && there.package == *space && there.family == in_.self_.family &&
+            seen_bare(in_.self_, there, ref.def) && defs.parent[ref.def] == extract::kNone &&
+            there.def_qname[ref.def] == sid && !is_member(there.surface(), ref.def) &&
+            accepts(context, defs.kind[ref.def]) &&
             (defs.modifiers[ref.def] & extract::modifier::receiver) == 0 &&
             (defs.visibility[ref.def] != extract::Visibility::private_ || ref.file == in_.file_)) {
             found.push_back(ref);
@@ -93,7 +90,7 @@ Outcome PackagePaths::declared(std::string_view package, std::string_view name,
         unknown.kind = Outcome::Kind::over_cap;
         return unknown;
     }
-    jvm_source_roots(ws.files.path(in_.file_))
+    jvm_source_roots(ws.files.path(in_.file_), in_.self_.language, ws.languages)
         .restrict(found, [&](SymRef ref) { return ws.files.path(ref.file); }, true);
     return Outcome::of(std::move(found), Provenance::resolved);
 }
@@ -130,7 +127,7 @@ bool PackagePaths::in_view(std::string_view root, RefContext context, std::uint3
 
 Outcome PackagePaths::member(std::string_view path, std::string_view name, RefContext context,
                              std::uint32_t enclosing) {
-    if (!of_jvm(in_.self_.language)) {
+    if (in_.self_.unseen_names != extract::UnseenNames::package) {
         return {};
     }
     const auto root = first_of(path);

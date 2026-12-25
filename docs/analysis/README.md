@@ -265,7 +265,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   where `pkg/__init__.py` has `from .store import Repo`); Rust: see _Rust paths_ below; Go `go.mod`
   module path → package directory (no `_test.go`), bound under the name its package clause says
   (`chi` of `.../chi/v5`); Java package path → class file, `.*` → directory, a Kotlin
-  `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
+  `a.b.X` → a Kotlin or Java file declaring that qualified name, and in Java `a.b.UtilKt` → the
+  Kotlin file whose class that is (_Languages that share packages_ below). The resolver
   probes package directories and class owners under the importer's
   visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
   its nearest ancestor holding the name); PHP
@@ -292,6 +293,20 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `over_cap` without inspecting the bucket, so work per reference is bounded.
   Matching is by name only: no arity or signature, so overloads and Elixir's
   `f/0` vs `f/1` share one name (several of them ⇒ candidates). C++ counts.
+- <a id="languages-that-share-packages"></a>**Languages that share packages**
+  (`resolve/shared_packages.cpp`, from the plugins' `receivers.family` and `elsewhere`): a Java and
+  a Kotlin file of one package see each other's types without an import, in the source sets each
+  sees. The rest of what one has the other sees as the class file has it. Kotlin's `fun run()` of
+  `util.kt` is Java's `UtilKt.run()`, or `Tools.run()` under `@file:JvmName("Tools")`; its property
+  `size` is `getSize()` and `setSize(v)` (a `reads` and a `writes` edge to the property), and
+  `isOpen` is `isOpen()` and `setOpen(v)`; a companion's member is `Cart.make()` and
+  `Cart.Companion.make()`, an object's `One.INSTANCE.go()`. Java's `getName()` and `setName(v)` are
+  Kotlin's `user.name` (a `calls` edge to the method) where no field of the name is in sight. By
+  what a value may be alone, each is a candidate. Private members, a bare function of a Kotlin file,
+  an alias and an extension as a method are not seen from Java. A method overrides one of the other
+  language where the parameters are the same types by the names `elsewhere.types` gives, and
+  Java's `getSize()` overrides the property `size`. A workspace with files of one of the languages
+  only asks none of this (`QualifiedNames::mixed`).
 - **Reads of a name** (`@reference.read` with `@reference.local`): a constant, a module's
   variable, an enum's member, a class's attribute or a function used as a value resolves as any
   other name does, by the scopes and imports around it, in every deep language. A parameter or a

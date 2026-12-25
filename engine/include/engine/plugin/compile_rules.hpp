@@ -7,6 +7,7 @@
 #ifndef ULSP_ENGINE_PLUGIN_COMPILE_RULES_HPP
 #define ULSP_ENGINE_PLUGIN_COMPILE_RULES_HPP
 
+#include "engine/plugin/elsewhere.hpp"
 #include "engine/plugin/schema.hpp"
 
 #include <array>
@@ -103,6 +104,8 @@ struct ReceiverTable {
     bool directory_package = false;
     bool members_only = false;
     std::optional<std::uint8_t> unseen_names; // index into unseen_names_names
+    std::string family;                       // empty: the language alone
+    Elsewhere elsewhere;
 };
 
 struct ExtractionTable {

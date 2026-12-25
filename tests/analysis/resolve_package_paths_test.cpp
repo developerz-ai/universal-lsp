@@ -282,11 +282,10 @@ INSTANTIATE_TEST_SUITE_P(
                 "p2/V.kt:V.g -calls_candidate[heuristic of 2]-> p3/Base.kt:make",
                 "p2/V.kt:V.i -calls_candidate[heuristic of 2]-> p1/Base.kt:make",
                 "p2/V.kt:V.i -calls_candidate[heuristic of 2]-> p3/Base.kt:make"}),
-        // PINNED (known-limits.md): one package, two languages, and no import.
         Paths{"a class of Java beside it",
               {{"p1/Base.java", kBase}, {"p1/V.kt", "package p1\nclass V : Base()\n"}},
               "p1/V.kt",
-              {}},
+              {"p1/V.kt:V -extends[resolved]-> p1/Base.java:Base"}},
         Paths{"a class of Java",
               {{"p1/Base.java", kBase},
                {"p2/V.kt", "package p2\nclass V : p1.Base() { fun c() = p1.Base.make() }\n"}},

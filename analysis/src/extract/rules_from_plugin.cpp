@@ -80,7 +80,9 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                    .directory_package = rt.directory_package,
                    .members_only = rt.members_only,
                    .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0)),
-                   .agreeing_writes = plugin.rules.types && plugin.rules.types->agreeing_writes};
+                   .agreeing_writes = plugin.rules.types && plugin.rules.types->agreeing_writes,
+                   .family = rt.family,
+                   .elsewhere = rt.elsewhere};
     return r;
 }
 
@@ -138,8 +140,10 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     static_cast<void>(injections);
     const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, constructors,
                  declarations, implicit_self, directory_package, members_only, unseen_names,
-                 agreeing_writes] = receivers;
+                 agreeing_writes, family, elsewhere] = receivers;
     static_cast<void>(constructors); // no fact of a file depends on them
+    static_cast<void>(family);
+    static_cast<void>(elsewhere);
     Fingerprint out;
     out.add(qualifier);
     out.add(module_qualifier);

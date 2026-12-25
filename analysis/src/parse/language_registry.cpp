@@ -140,6 +140,7 @@ Language::Language(LanguageSpec given)
                 .injections = rules.injections_query,
                 .highlights = spec_->highlights};
     constructors_ = rules.receivers.constructors;
+    family_ = rules.receivers.family.empty() ? id_ : rules.receivers.family;
     const auto& types = spec_->types;
     std::string fingerprint = extract::rules_fingerprint(
         rules, types == nullptr ? "" : types::fingerprint(types->rules()));
@@ -167,6 +168,7 @@ Language::Language(const OfficialRow& row, OfficialLoader load)
                 .injections = file(row.injections),
                 .highlights = file(row.highlights)};
     constructors_.assign(row.constructors.begin(), row.constructors.end());
+    family_ = row.family.empty() ? row.id : row.family;
     extractor_version_ = parse::extractor_version(id_, *grammar_, sources_, row.rules);
 }
 

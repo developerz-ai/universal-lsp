@@ -2,6 +2,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25,17 +26,12 @@ bool interface_member(const FileRecord& record, std::uint32_t member) {
 // not see, nor an interface's static method.
 bool inherits_jvm(const FileRecord& derived, const FileRecord& declaring, std::uint32_t member) {
     const auto& defs = declaring.surface().defs;
-    if (declaring.language != "java") {
-        return defs.visibility[member] != Visibility::private_;
-    }
-    const bool from_interface = interface_member(declaring, member);
-    if (from_interface && defs.kind[member] == DefKind::method && declaring.is_static(member)) {
+    if (declaring.language == "java" && interface_member(declaring, member) &&
+        defs.kind[member] == DefKind::method && declaring.is_static(member)) {
         return false;
     }
-    const auto visibility = defs.visibility[member];
-    return visibility == Visibility::public_ || visibility == Visibility::protected_ ||
-           (visibility == Visibility::unspecified &&
-            (from_interface || derived.package == declaring.package));
+    return defs.visibility[member] != Visibility::private_ &&
+           (!package_only(declaring, member) || derived.package == declaring.package);
 }
 
 // C# record parameters: an inherited member stands for the positional property
@@ -77,13 +73,17 @@ std::string_view take_parameter(std::string_view& parameters) {
 
 } // namespace
 
+bool package_only(const FileRecord& r, std::uint32_t def) {
+    return r.language == "java" && r.surface().defs.visibility[def] == Visibility::unspecified &&
+           !interface_member(r, def);
+}
+
 bool Lookup::java_static_import_visible(SymRef member) const {
     const auto& declaring = rec(member.file);
     const auto visibility = declaring.surface().defs.visibility[member.def];
-    return visibility == Visibility::public_ ||
-           (visibility == Visibility::unspecified && interface_member(declaring, member.def)) ||
-           (self_.package == declaring.package &&
-            (visibility == Visibility::unspecified || visibility == Visibility::protected_));
+    return visibility != Visibility::private_ &&
+           (self_.package == declaring.package ||
+            (visibility != Visibility::protected_ && !package_only(declaring, member.def)));
 }
 
 std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
@@ -116,6 +116,8 @@ std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
             }
         }
     }
+    const auto of_files = SharedPackages(*this).of_file_classes(files, type, name, context);
+    found.insert(found.end(), of_files.begin(), of_files.end());
     return found;
 }
 
@@ -204,15 +206,19 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     const auto& o = rec(owner.file);
     const auto& defs = o.surface().defs;
     std::vector<SymRef> local;
-    if (o.language == "java" || o.language == "kotlin" || (static_only && o.language == "csharp")) {
+    if (o.unseen_names == extract::UnseenNames::package ||
+        (static_only && o.language == "csharp")) {
+        const bool elsewhere = shares_packages(rec(ws_.speaker), o);
+        const bool any = !static_only || (elsewhere && !marks_statics(o.language));
         for (const auto row : o.by_name.find(consult(name))) {
             ++ws_.candidates_examined;
             if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
-                !constructor_unmeant(o, row, context) && (!static_only || o.is_static(row))) {
+                !constructor_unmeant(o, row, context) && (any || o.is_static(row))) {
                 local.push_back({owner.file, row});
             }
         }
-        return local;
+        return elsewhere ? SharedPackages(*this).members(owner, name, context, std::move(local))
+                         : local;
     }
     std::string q(o.surface().str(defs.qualified_name[owner.def]));
     q += defs.kind[owner.def] == DefKind::module ? o.module_sep : o.sep;
@@ -323,9 +329,9 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
     // Kotlin: the extensions written on exactly this class are of its table too, beside
-    // the member it declares or inherits, which they never hide.
+    // the member it declares or inherits, which they never hide; for Kotlin code alone.
     std::vector<SymRef> extended;
-    if (o.language == "kotlin" && !static_only) {
+    if (rec(ws_.speaker).language == "kotlin" && !static_only) {
         auto own = receiver_members(owner, name, context);
         if (!own) {
             return std::nullopt;
@@ -373,7 +379,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             }
             return std::nullopt;
         }
-        if (o.language == "java" || o.language == "kotlin") {
+        if (o.unseen_names == extract::UnseenNames::package) {
             std::erase_if(*inherited, [&](SymRef member) {
                 return !inherits_jvm(o, rec(member.file), member.def);
             });

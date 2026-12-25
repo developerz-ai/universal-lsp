@@ -126,6 +126,8 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
     EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only);
 
+    EXPECT_TRUE(r.family.empty() && !r.elsewhere.file_class && !r.elsewhere.accessors);
+
     const Plugin go = plugin_from({{"plugin.lua", R"lua(return {
   name = "x", version = "0.1.0", engine = ">=1.0",
   languages = { { id = "x", extensions = { ".x" } } },
@@ -177,8 +179,8 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
                wrappers, names, receivers, limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
         auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, order, self,
-               package, members, unseen, agreeing] = receivers;
-        static_cast<void>(constructors); // no extraction reads them
+               package, members, unseen, agreeing, family, elsewhere] = receivers;
+        static_cast<void>(std::tie(constructors, family, elsewhere)); // no extraction reads them
         const auto all = std::tie(qualifier, module_qualifier, setter, keywords, wrappers, names,
                                   limit, arrow, colon, type_call, literal, any_case, new_method,
                                   order, self, package, members, unseen, agreeing);

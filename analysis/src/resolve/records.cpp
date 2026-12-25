@@ -3,6 +3,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "cpp_names.hpp"
 #include "paths.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -139,7 +140,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     FileRecord r;
     r.live = true;
     r.language = program_of(facts->surface().language);
-    r.family = ws.strings.intern(family(r.language));
+    r.family = ws.strings.intern(ws.languages.family(r.language));
     const auto& rules = rules_of(ws, r.language);
     r.sep = rules.qualifier;
     r.module_sep = rules.joint(extract::DefKind::module);
@@ -150,6 +151,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.constructors_as_type = std::ranges::find(rules.receivers.constructors, "@type") !=
                              rules.receivers.constructors.end();
     r.unseen_names = rules.receivers.unseen_names;
+    r.elsewhere = &rules.receivers.elsewhere;
     r.script = r.unseen_names == extract::UnseenNames::es_module &&
                facts->surface().imports.size() == 0 &&
                facts->surface().namespace_aliases->size() == 0 &&
@@ -159,6 +161,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.header = paths::c_header(path);
     r.source = std::move(facts);
     r.package = ws.strings.intern(r.surface().package);
+    if (const auto held = file_class(r, path); !held.empty()) {
+        r.file_class = ws.strings.intern(held);
+    }
     const auto& defs = r.surface().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     std::vector<std::pair<Sid, std::uint32_t>> exports;
@@ -251,6 +256,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         for (std::uint32_t i = 0; i < aliases.size(); ++i) {
             const auto name = r.surface().str(aliases.name[i]);
             const auto sid = ws.strings.intern(name);
+            if (r.unseen_names == extract::UnseenNames::package) {
+                break; // what the file is called, no definition of it
+            }
             if (name != r.surface().str(aliases.target[i]) || r.exports.find(sid).empty()) {
                 given.emplace_back(sid, i);
             }

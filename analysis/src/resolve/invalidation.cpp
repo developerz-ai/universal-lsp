@@ -148,7 +148,8 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
                 includes_headers(record) ? include_signature(ws.strings, record, ws.files) : 0,
             .project_usings = project_usings(facts),
             .member_writes = record.member_writes,
-            .class_bases = record.class_bases};
+            .class_bases = record.class_bases,
+            .file_class = record.file_class};
 }
 
 void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty) {
@@ -339,6 +340,13 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
         extension_names(facts, names);
         for (const auto name : names) {
             dirty_readers(name);
+        }
+    }
+    if (before.file_class != after.file_class) {
+        for (const auto called : {before.file_class, after.file_class}) {
+            if (called) {
+                ws.reverse.dependents_of_name(*called, dirty);
+            }
         }
     }
     // A class whose bases changed answers member lookups differently:

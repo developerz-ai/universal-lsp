@@ -98,6 +98,9 @@ struct Workspace {
     std::uint64_t base_cycles = 0;
     /// The file whose references are being resolved, whichever file's scope is asked in.
     FileId asking = kNoFile;
+    /// The file whose text spells the member being looked up, in whose language it is meant:
+    /// `asking`, or one whose own text says what a definition of it holds (Lookup::type_of).
+    FileId speaker = kNoFile;
     /// Classes being asked for a member, one inside another (OpenClass).
     int classes_open = 0;
     /// What each base reference was proven to name, in Java by the depth of the member lookup

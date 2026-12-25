@@ -278,6 +278,26 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomSaves,
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
+// Two languages in one package: a use in the one hangs on the other's accessor, on the name its
+// file's class is given, and on there being a file of the other at all.
+const test::Project kSharedPackages{
+    {"p/Jay.java",
+     "package p;\npublic class Jay extends Kay {\n  private String name;\n"
+     "  public String getName() { return name; }\n  public void setName(String n) { }\n"
+     "  @Override public int getSize() { return 2; }\n"
+     "  int f(Kay k) { return k.getSize() + UtilKt.top() + Tools.far(); }\n"
+     "  void g() { any().getSize(); Kay.Companion.make().run(1); }\n}\n"},
+    {"q/Use.java", "package q;\nimport p.*;\nimport static p.UtilKt.top;\n"
+                   "class Use { int h(Jay j) { return top() + j.getSize(); } }\n"},
+    {"p/Kay.kt",
+     "package p\nopen class Kay {\n  open val size: Int = 1\n"
+     "  open fun run(n: Int) {}\n  companion object { fun make(): Kay { return Kay() } }\n"
+     "}\n"},
+    {"p/util.kt",
+     "package p\nfun top(): Int { return 1 }\nfun f(j: Jay): String { return j.name }\n"},
+    {"p/more.kt", "@file:JvmName(\"Tools\")\npackage p\nfun far(): Int { return 1 }\n"
+                  "class Low : Jay() { override fun run(n: Int) { name = getName() } }\n"}};
+
 const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes", &kScopedRust},
                                                             {"crates", &kRustCrates},
                                                             {"headers", &kHeaders},
@@ -286,7 +306,8 @@ const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes"
                                                             {"overrides", &kOverrides},
                                                             {"php_scopes", &kScopedPhp},
                                                             {"python_scopes", &kScopedPython},
-                                                            {"routes", &kRoutes}};
+                                                            {"routes", &kRoutes},
+                                                            {"shared_packages", &kSharedPackages}};
 
 /// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
 /// which keeps a test under the per-test budget.
@@ -322,6 +343,12 @@ INSTANTIATE_TEST_SUITE_P(Overrides, RandomSavesOfProjects,
 
 INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
                          testing::Combine(testing::Values("open_imports"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+INSTANTIATE_TEST_SUITE_P(SharedPackages, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("shared_packages"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);

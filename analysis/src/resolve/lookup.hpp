@@ -9,10 +9,9 @@
 // out. Every name a lookup touches is recorded in `consulted`, which is what
 // lets the reverse index re-resolve exactly the files a change can affect.
 //
-// Here: that order, what a receiver is, and what any step asks of one language and
-// forgets. Part of a language's lookup that keeps answers from one reference to the
-// next is a class of its own, made at its first use: cpp_lookup.hpp, ruby_lookup.hpp.
-// What a lookup says, and what it may land on, is outcome.hpp.
+// Here: that order, what a receiver is, and what any step asks of one language and forgets.
+// What keeps answers from one reference to the next is a class of its own, made at its first
+// use: cpp_lookup.hpp, ruby_lookup.hpp. What a lookup says and may land on is outcome.hpp.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
@@ -466,6 +465,7 @@ private:
     friend class Constructors;
     friend class InheritedTypes;
     friend class PackagePaths;
+    friend class SharedPackages;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }

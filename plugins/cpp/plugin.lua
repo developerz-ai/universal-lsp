@@ -66,6 +66,7 @@ return {
     implicit_self = true,
     members_only = true,
     unseen_names = "linker",
+    family = "c",
   },
 
   entrypoints = { functions = { "main", "wmain", "WinMain" } },

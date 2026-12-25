@@ -124,6 +124,8 @@ add_library(ulsp_analysis
     src/resolve/file_set.cpp
     src/resolve/go_interfaces.cpp
     src/resolve/imported_names.cpp
+    src/resolve/accessors.cpp
+    src/resolve/shared_packages.cpp
     src/resolve/imports.cpp
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
@@ -155,6 +157,7 @@ add_library(ulsp_analysis
     src/resolve/module_names.cpp
     src/resolve/override_rules.cpp
     src/resolve/overrides.cpp
+    src/resolve/overrides_across.cpp
     src/resolve/proven_bases.cpp
     src/resolve/python_super.cpp
     src/resolve/receiver_members.cpp

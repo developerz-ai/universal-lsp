@@ -29,7 +29,7 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { constructors = { "constructor" }, unseen_names = "es_module" },
+  receivers = { constructors = { "constructor" }, unseen_names = "es_module", family = "javascript" },
 
   extraction = {
     keywords = {

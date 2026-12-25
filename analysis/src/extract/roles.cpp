@@ -74,6 +74,12 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                                                                       : "";
         } else if (name == "file.package") {
             r.kind = RoleKind::package;
+        } else if (name == "file.class") {
+            r.kind = RoleKind::file_class;
+        } else if (name == "name.elsewhere") {
+            r.kind = RoleKind::name_elsewhere;
+        } else if (name == "name.here") {
+            r.kind = RoleKind::name_here;
         } else if (name == "import") {
             r.kind = RoleKind::import;
         } else if (name == "import.part") {

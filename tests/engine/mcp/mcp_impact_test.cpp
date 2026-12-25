@@ -215,7 +215,7 @@ protected:
         }
         spit(repo() / "test/zz_nearest.test.ts",
              "import { base } from '../src/base';\nit('works', () => {\n  base();\n});\n");
-        ulsp::test::age(repo());
+        clock_.pass(std::chrono::hours{1});
         start();
     }
 
@@ -292,7 +292,7 @@ protected:
             spit(repo() / ("test/number_" + std::to_string(100 + i) + ".test.ts"),
                  "import { base } from '../src/base';\nit('works', () => {\n  base();\n});\n");
         }
-        ulsp::test::age(repo());
+        clock_.pass(std::chrono::hours{1});
         start();
     }
 };

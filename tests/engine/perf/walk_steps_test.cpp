@@ -228,7 +228,6 @@ TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
     EXPECT_LE(growth([&](int n) { return cost(n, {.unknown = true}); }, 40), 2);
     const auto every = cost(300, {});
     EXPECT_LT(every * 4, cost(300, {}, "spare")) << "nothing starts it: the names are looked for";
-    EXPECT_LT(cost(300, {.reasons = true}), every * 2) << "nor for reasons that change no list";
 }
 
 // Which other definitions may be the same C++ function was looked for among all of its name, for

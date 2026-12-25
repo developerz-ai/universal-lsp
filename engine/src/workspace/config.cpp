@@ -27,6 +27,7 @@ struct Known {
 const std::vector<Known>& schema() {
     static const std::vector<Known> known = {
         {"", {}},
+        {"affected", {"outside"}},
         {"index", {"include", "exclude", "extensions"}},
         {"languages", {}},
         {"watch", {"quiet", "max_wait"}},
@@ -60,12 +61,12 @@ public:
                                             [&](const Known& k) { return k.table == name; });
             if (known == schema().end()) {
                 error(table.line, "unknown table [" + name + "]",
-                      "use one of [index], [languages], [watch], [layers.<name>]");
+                      "use one of [affected], [index], [languages], [watch], [layers.<name>]");
             }
             if (name.empty() && !table.entries.empty()) {
                 error(table.entries.front().second.line,
                       "key '" + table.entries.front().first + "' is outside any table",
-                      "put it under [index], [languages] or [watch]");
+                      "put it under [affected], [index], [languages] or [watch]");
             }
             if (!known->keys.empty()) {
                 check_keys(name, table, known->keys);
@@ -316,6 +317,22 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
             }
             config.languages_.emplace_back(std::move(*pattern), *id);
         }
+    }
+    if (reader.find("affected", "outside") != nullptr) {
+        const auto* outside = reader.get<std::vector<std::string>>("affected", "outside");
+        std::vector<PathPattern> patterns;
+        for (const std::string& text : *outside) {
+            auto pattern = PathPattern::parse(text, prefix);
+            if (!pattern || pattern->negated()) {
+                reader.error(reader.line("affected", "outside"),
+                             "affected.outside entry '" + text + "' is not a positive pattern",
+                             "use gitignore syntax without '!' or '#'; an empty pattern names "
+                             "no test");
+            }
+            patterns.push_back(std::move(*pattern));
+            config.affected_outside_text_.push_back(text);
+        }
+        config.affected_outside_ = std::move(patterns);
     }
     config.layers_ = read_layers(reader);
     config.debounce_.max_wait = window(reader, "max_wait", config.debounce_.max_wait);

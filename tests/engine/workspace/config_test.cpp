@@ -224,6 +224,39 @@ TEST(EngineConfig, LeftOutByNameBelowTheGitRootIsSpelledFromTheWorkspace) {
     EXPECT_EQ(verdict(back, "apps/web/vendor", true), Verdict::take);
 }
 
+TEST(EngineConfig, AffectedOutsideIsAbsentEmptyOrDeclared) {
+    EXPECT_FALSE(Config::parse("", "ulsp.toml", "").affected_outside().has_value());
+    EXPECT_FALSE(
+        Config::parse("[watch]\nquiet = \"1s\"\n", "ulsp.toml", "").affected_outside().has_value());
+    const auto empty = Config::parse("[affected]\noutside = []\n", "ulsp.toml", "");
+    ASSERT_TRUE(empty.affected_outside().has_value());
+    EXPECT_TRUE(empty.affected_outside()->empty());
+
+    const Config config =
+        Config::parse("[affected]\noutside = [\"tests/e2e/*.py\", \"spec/**/feature_*.rb\"]\n",
+                      "ulsp.toml", "pkg/");
+    ASSERT_TRUE(config.affected_outside().has_value());
+    ASSERT_EQ(config.affected_outside()->size(), 2U);
+    EXPECT_TRUE(config.affected_outside()->at(0).matches("pkg/tests/e2e/test_flow.py", false));
+    EXPECT_FALSE(config.affected_outside()->at(0).matches("e2e/test_flow.py", false));
+    EXPECT_TRUE(config.affected_outside()->at(1).matches("pkg/spec/a/feature_x.rb", false));
+}
+
+TEST(EngineConfig, AffectedOutsideErrorsNameTheKeyAndTheValue) {
+    const std::string unknown = error_of("[affected]\noutsideee = []\n");
+    EXPECT_NE(unknown.find("unknown key 'affected.outsideee'"), std::string::npos) << unknown;
+    EXPECT_NE(unknown.find("known keys in [affected]: outside"), std::string::npos) << unknown;
+    EXPECT_NE(unknown.find("docs/engine/config.md"), std::string::npos) << unknown;
+    EXPECT_NE(error_of("[affected]\noutside = \"tests/e2e\"\n")
+                  .find("affected.outside is string, expected an array of strings"),
+              std::string::npos);
+    for (const std::string pattern : {"\"!tests/e2e/*.py\"", "\"#a comment\"", "\"\""}) {
+        const std::string error = error_of("[affected]\noutside = [" + pattern + "]\n");
+        EXPECT_NE(error.find("affected.outside entry"), std::string::npos) << error;
+        EXPECT_NE(error.find("not a positive pattern"), std::string::npos) << error;
+    }
+}
+
 TEST(EngineConfig, LoadReadsGitattributes) {
     const ulsp::test::TempDir dir;
     dir.write(".gitattributes", "blob/** linguist-vendored\n");

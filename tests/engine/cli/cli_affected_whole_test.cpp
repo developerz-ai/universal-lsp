@@ -15,20 +15,39 @@ using Files = std::vector<std::pair<std::string, std::string>>;
 
 class CliAffectedWhole : public CliFixture {
 protected:
-    /// What `affected changed` answers in a repository of `files` alone.
-    CliRun affected(const Files& files, const std::string& changed) {
+    /// What `affected changed` answers in a repository of `files` and optional settings.
+    CliRun affected(const Files& files, const std::string& changed,
+                    const std::string& config_text = {}) {
         fs::remove_all(repo());
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);
+        }
+        if (!config_text.empty()) {
+            spit(repo() / "ulsp.toml", config_text);
         }
         EXPECT_EQ(run({"init"}).exit, Exit::ok);
         return run({"affected", changed});
     }
 
-    static void expect_whole(const CliRun& r, const std::string& tests) {
+    /// The same repository, with a declared set of outside starters. The settings are written
+    /// before `init`: the index knows only what existed when it was built.
+    CliRun affected_outside(const Files& files, const std::string& changed,
+                            const std::string& pattern) {
+        return affected(files, changed, "[affected]\noutside = [\"" + pattern + "\"]\n");
+    }
+
+    static void expect_whole(const CliRun& r, const std::string& tests,
+                             const std::string& reason = {}) {
         EXPECT_EQ(r.out, tests);
         EXPECT_EQ(r.exit, Exit::ok) << r.err;
-        EXPECT_EQ(r.err, "");
+        if (reason.empty()) {
+            EXPECT_EQ(r.err, "");
+        } else {
+            EXPECT_NE(r.err.find("[affected] outside names the tests to run for"),
+                      std::string::npos)
+                << r.err;
+            EXPECT_NE(r.err.find(reason), std::string::npos) << r.err;
+        }
     }
 
     /// Nothing bounds the change, for `reason`: `tests` are all there are.
@@ -243,6 +262,23 @@ TEST_F(CliAffectedWhole, ARouteBoundsNothing) {
     EXPECT_EQ(doubts[0].require("path").as_string(), "pkg/web.py");
 }
 
+// With [affected] outside the same route adds the declared test and no others.
+TEST_F(CliAffectedWhole, ADeclaredOutsideTestBoundsARoute) {
+    const Files files = python("pkg/web.py", "from flask import Flask\n\n"
+                                             "app = Flask(__name__)\n\n\n"
+                                             "@app.route(\"/size\")\ndef size():\n"
+                                             "    return leaf()\n");
+    const auto r = affected_outside(files, "pkg/leaf.py", "tests/test_other.py");
+    expect_whole(r, "tests/test_other.py\n", "route GET /size (pkg/web.py:9)");
+    const auto json = run({"affected", "pkg/leaf.py", "--json"}).json();
+    const auto& data = json.root().require("data");
+    EXPECT_FALSE(data.require("all").as_bool());
+    const auto doubts = data.require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
+    EXPECT_EQ(doubts[0].require("why").as_string(), "entry_point");
+    EXPECT_EQ(doubts[0].require("path").as_string(), "pkg/web.py");
+}
+
 // Once every test file is the answer, another reason changes nothing: `--json` read each name of a
 // repository for hundreds of them, ten seconds where the plain list took a tenth of one.
 TEST_F(CliAffectedWhole, TheReasonsOfTheJsonAreThoseThePlainListStopsAt) {
@@ -272,6 +308,15 @@ TEST_F(CliAffectedWhole, WhereTheProgramStartsBoundsNothing) {
                        "from pkg.cli import main\n\n\ndef test_cli():\n    assert main()\n");
     const auto r = affected(files, "pkg/leaf.py");
     expect_every(r, "tests/test_cli.py\ntests/test_other.py\n", "function main (pkg/cli.py:4)");
+
+    const auto bounded = affected_outside(files, "pkg/leaf.py", "tests/test_other.py");
+    expect_whole(bounded, "tests/test_cli.py\ntests/test_other.py\n",
+                 "function main (pkg/cli.py:4)");
+    const auto json = run({"affected", "pkg/leaf.py", "--json"}).json();
+    EXPECT_FALSE(json.root().require("data").require("all").as_bool());
+    const auto doubts = json.root().require("data").require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
+    EXPECT_EQ(doubts[0].require("why").as_string(), "entry_point");
 }
 
 TEST_F(CliAffectedWhole, AClassNothingNamesBoundsNothing) {
@@ -283,6 +328,14 @@ TEST_F(CliAffectedWhole, AClassNothingNamesBoundsNothing) {
                        "    assert 1 + 1\n  end\nend\n"}};
     expect_every(affected(files, "app/dep.rb"), "test/other_test.rb\n",
                  "class AdminPolicy (app/admin_policy.rb:1)");
+
+    const auto bounded = affected_outside(files, "app/dep.rb", "test/other_test.rb");
+    expect_whole(bounded, "test/other_test.rb\n", "class AdminPolicy (app/admin_policy.rb:1)");
+    const auto json = run({"affected", "app/dep.rb", "--json"}).json();
+    EXPECT_FALSE(json.root().require("data").require("all").as_bool());
+    const auto doubts = json.root().require("data").require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
+    EXPECT_EQ(doubts[0].require("why").as_string(), "entry_point");
 }
 
 // pytest hands `one` to every test with a parameter called so.
@@ -293,6 +346,22 @@ TEST_F(CliAffectedWhole, AFixtureBoundsNothing) {
         SCOPED_TRACE(changed);
         expect_every(affected(files, changed),
                      "tests/conftest.py\ntests/test_one.py\ntests/test_other.py\n",
+                     "function one (tests/conftest.py:5), which a test framework loads");
+    }
+}
+
+// The key bounds what outside starts, not what a framework loads beside the tests. A
+// test_support doubt still lists every test: declaring the key never shortens the list.
+TEST_F(CliAffectedWhole, ADeclaredOutsideKeepsWhatATestFrameworkLoads) {
+    Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
+    files.emplace_back("tests/test_one.py", "def test_one(one):\n    assert one\n");
+    const std::string every = "tests/conftest.py\ntests/test_one.py\ntests/test_other.py\n";
+    for (const std::string changed : {"pkg/leaf.py", "tests/conftest.py"}) {
+        SCOPED_TRACE(changed);
+        expect_every(affected(files, changed), every,
+                     "function one (tests/conftest.py:5), which a test framework loads");
+        const auto bounded = affected_outside(files, changed, "tests/test_one.py");
+        expect_every(bounded, every,
                      "function one (tests/conftest.py:5), which a test framework loads");
     }
 }
@@ -327,6 +396,34 @@ TEST_F(CliAffectedWhole, SeveralChangedDocumentsAreOneLine) {
               "ulsp: a test that reads README.md or 2 other changed documents is not looked for\n");
     EXPECT_EQ(run({"affected", "docs/a.md", "docs/c.md"}).err,
               "ulsp: a test that reads docs/a.md or 1 other changed document is not looked for\n");
+}
+
+TEST_F(CliAffectedWhole, AnUndeclaredOutsidePatternIsAConfigError) {
+    const Files files = python("pkg/web.py", "from flask import Flask\n\n"
+                                             "app = Flask(__name__)\n\n\n"
+                                             "@app.route(\"/size\")\ndef size():\n"
+                                             "    return leaf()\n");
+    const auto r = affected_outside(files, "pkg/leaf.py", "tests/gone/*.py");
+    EXPECT_EQ(r.exit, Exit::unusable);
+    EXPECT_EQ(r.out, "");
+    EXPECT_NE(r.err.find("pattern 'tests/gone/*.py' matches no indexed test file"),
+              std::string::npos)
+        << r.err;
+}
+
+TEST_F(CliAffectedWhole, AnEmptyDeclaredOutsideAddsNoTest) {
+    const Files files = python("pkg/web.py", "from flask import Flask\n\n"
+                                             "app = Flask(__name__)\n\n\n"
+                                             "@app.route(\"/size\")\ndef size():\n"
+                                             "    return leaf()\n");
+    static_cast<void>(affected(files, "pkg/leaf.py", "[affected]\noutside = []\n"));
+    const auto r = run({"affected", "pkg/leaf.py"});
+    EXPECT_EQ(r.out, ""); // no pattern names a test: no test is added, none is listed
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    const auto json = run({"affected", "pkg/leaf.py", "--json"}).json();
+    EXPECT_FALSE(json.root().require("data").require("all").as_bool());
+    const auto listed = json.root().require("data").require("paths").elements();
+    EXPECT_TRUE(listed.empty());
 }
 
 // The one zero that is proven: no code here has the name of what the change reaches.

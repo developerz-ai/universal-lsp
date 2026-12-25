@@ -4,6 +4,9 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
+#include "index/affected_answers.hpp"
+#include "index/affected_doubts.hpp"
+#include "index/affected_outside.hpp"
 #include "index/innermost_rows.hpp"
 #include "index/name_subject.hpp"
 #include "index/program_starts.hpp"
@@ -19,7 +22,6 @@
 #include <map>
 #include <ranges>
 #include <set>
-#include <tuple>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -50,6 +52,7 @@ public:
         AffectedTests out;
         out.all = ask_.unknown;
         walk(changed, out);
+        out.files = list(bounded_outside_);
         if (out.all) {
             out.files = tests_.all();
         }
@@ -58,6 +61,9 @@ public:
 
 private:
     void walk(std::span<const std::uint32_t> changed, AffectedTests& out) {
+        if (ask_.outside_declared) {
+            bounded_outside_ = outside_tests(snap_, tests_, ask_);
+        }
         for (const auto node : changed) {
             if (node != kNoIndex) {
                 reach(node, 0);
@@ -70,23 +76,37 @@ private:
         do {
             const auto from = reached_.size();
             follow();
-            out.files = list();
+            list(bounded_outside_);
             whole = every_test_is_listed();
-            if (whole && !out.all) {
+            if (whole && !out.all && (!ask_.outside_declared || bounded_outside_all_listed())) {
                 return; // nothing can be missing from that
             }
             // Whatever is found from here on, somebody starts it: every test file it is. The names
             // are not looked for then, which reads the whole repository for reasons more.
-            out.doubts = among_reached(from, [&](std::uint32_t node) { return starts(node); });
-            out.all = out.all || !out.doubts.empty();
+            add_start_doubts(
+                from, ask_.outside_declared,
+                indexer::among_reached(snap_, starts_, tests_, reached_, from, guessed_,
+                                       [&](std::uint32_t node) { return starts(node); }),
+                out);
             if (out.all) {
                 out.deeper = deeper_;
                 return;
             }
         } while (!whole && read_names());
         out.deeper = deeper_;
-        out.doubts = doubts(changed);
-        out.all = out.all || !out.doubts.empty();
+        finish_doubts(ask_.outside_declared,
+                      indexer::all_doubts(snap_, starts_, tests_, reached_, changed, used_, left_,
+                                          guessed_, unread_names_),
+                      out);
+    }
+
+    /// By file index: an indexed test declared as an outside starter.
+    std::vector<bool> bounded_outside_;
+
+    /// With the key declared, an early return would drop the entry-point doubt that explains the
+    /// added tests. Only stop early when no outside test was added.
+    bool bounded_outside_all_listed() const {
+        return std::ranges::none_of(bounded_outside_, [](bool added) { return added; });
     }
 
     /// `node` runs, or may, what was changed.
@@ -290,23 +310,6 @@ private:
         return row ? snap_.row_node(*row) : snap_.file_node(file);
     }
 
-    /// Whether a place outside a changed file, reached or not, may use a member of it.
-    bool leaves(std::uint32_t file) {
-        std::vector<std::uint32_t> members;
-        for (const auto node : reached_) {
-            const NodeRef& ref = g_.ref(node);
-            if (ref.file == file && ref.row != kNoIndex && is_member(ref.row)) {
-                members.push_back(node);
-            }
-        }
-        const auto uses = unexplained_uses(
-            snap_, members, {.root = root_, .limit = most_uses, .indexed_words = true});
-        return std::ranges::any_of(uses, [&](const NameUses& each) {
-            return std::ranges::any_of(each.unexplained,
-                                       [&](const NameUse& use) { return use.file != file; });
-        });
-    }
-
     bool of_a_test(std::uint32_t node) const {
         const auto file = g_.ref(node).file;
         return tests_.by_path(file) && tests_.has(file);
@@ -319,13 +322,16 @@ private:
         });
     }
 
-    std::vector<std::string> list() {
+    std::vector<std::string> list(const std::vector<bool>& outside) {
         listed_.assign(touched_.size(), false);
         std::vector<std::string> out;
         for (std::uint32_t file = 0; file < touched_.size(); ++file) { // in the order of paths
             listed_[file] = touched_[file] && tests_.reached(file, [&](std::uint32_t test) {
                 return seen_[test] != kNoIndex;
             });
+            if (file < outside.size() && outside[file]) {
+                listed_[file] = true; // declared: add, never remove a listed test
+            }
             if (listed_[file]) {
                 out.push_back(snap_.files()[file]->path);
             }
@@ -377,63 +383,6 @@ private:
                !is_a_test(ref.row);
     }
 
-    /// A doubt for each node reached, from the `from`th on, that `doubted` holds for. A file by
-    /// itself is one more only where no definition in it is.
-    std::vector<Doubt> among_reached(std::size_t from,
-                                     const std::function<bool(std::uint32_t)>& doubted) const {
-        std::vector<Doubt> out;
-        std::set<std::uint32_t> files;
-        for (const bool file_nodes : {false, true}) {
-            for (const auto node : reached_ | std::views::drop(from)) {
-                const NodeRef ref = g_.ref(node);
-                const bool beside_tests = tests_.by_path(ref.file);
-                if ((ref.row == kNoIndex) != file_nodes ||
-                    (file_nodes && files.contains(ref.file)) ||
-                    (beside_tests && tests_.has(ref.file)) || // a runner starts what is in it
-                    !doubted(node)) {
-                    continue;
-                }
-                files.insert(ref.file);
-                out.push_back(
-                    {.node = node,
-                     .kind = beside_tests ? DoubtKind::test_support : DoubtKind::entry_point,
-                     .guessed = guessed_[node]});
-            }
-        }
-        sort(out);
-        return out;
-    }
-
-    void sort(std::vector<Doubt>& doubts) const {
-        std::ranges::sort(doubts, {}, [&](const Doubt& doubt) {
-            const NodeRef& ref = g_.ref(doubt.node);
-            return std::tuple(ref.file, ref.row == kNoIndex ? 0U : t_.start_line[ref.row] + 1,
-                              doubt.kind, doubt.node);
-        });
-    }
-
-    /// Everything that keeps the list from being whole, once the walk is at its end.
-    std::vector<Doubt> doubts(std::span<const std::uint32_t> changed) {
-        auto out = among_reached(0, [&](std::uint32_t node) { return started_outside(node); });
-        std::set<std::uint32_t> doubted;
-        for (const Doubt& doubt : out) {
-            doubted.insert(g_.ref(doubt.node).file);
-        }
-        for (const auto node : changed) {
-            const auto file = node == kNoIndex ? kNoIndex : g_.ref(node).file;
-            if (file == kNoIndex || doubted.contains(file) || left_[file] || tests_.has(file) ||
-                analysis::index::is_document(snap_.files()[file]->language()) || leaves(file)) {
-                continue;
-            }
-            doubted.insert(file);
-            out.push_back({snap_.file_node(file), tests_.by_path(file) ? DoubtKind::test_support
-                                                                       : DoubtKind::unused_file});
-        }
-        out.insert(out.end(), unread_names_.begin(), unread_names_.end());
-        sort(out);
-        return out;
-    }
-
     const IndexSnapshot& snap_;
     const QueryGraph& g_;
     const SymbolTable& t_;
@@ -461,20 +410,6 @@ private:
 
 } // namespace
 
-std::string_view to_string(DoubtKind kind) noexcept {
-    switch (kind) {
-    case DoubtKind::entry_point:
-        return "entry_point";
-    case DoubtKind::test_support:
-        return "test_support";
-    case DoubtKind::unused_file:
-        return "unused_file";
-    case DoubtKind::unread_uses:
-        return "unread_uses";
-    }
-    return "";
-}
-
 AffectedTests affected_tests(const IndexSnapshot& snap, std::span<const std::uint32_t> changed,
                              const std::filesystem::path& root, const AffectedAsk& ask) {
     AffectedTests out;
@@ -485,6 +420,11 @@ AffectedTests affected_tests(const IndexSnapshot& snap, std::span<const std::uin
     }
     out = AffectedWalk(snap, root, ask).run(changed);
     if (!ask.reasons && out.doubts.empty()) {
+        return out;
+    }
+    // An entry-point doubt kept by [affected] outside is a reason even when the list is bounded:
+    // the CLI names the key when it explains why those tests were added. Already proven above.
+    if (!ask.reasons && ask.outside_declared) {
         return out;
     }
     const auto hops = proven_hops(snap, changed, ask.depth);

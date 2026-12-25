@@ -117,6 +117,19 @@ public:
     /// the other path arguments: layers classify indexed files. Null: none.
     const Layer* layer_of(std::string_view path) const;
 
+    /// `[affected] outside`: test files that can start the program even though
+    /// no code edge reaches them. Null: the key is absent (the default walk);
+    /// present and empty: `outside = []`; otherwise, the declared patterns.
+    const std::optional<std::vector<PathPattern>>& affected_outside() const noexcept {
+        return affected_outside_;
+    }
+
+    /// The declared spellings of `affected_outside()` entries, in the same order. An error that
+    /// names an unmatched pattern must print what the user wrote, not a parsed glob.
+    const std::vector<std::string>& affected_outside_text() const noexcept {
+        return affected_outside_text_;
+    }
+
 private:
     /// A `.gitattributes` line that speaks of vendored or generated files.
     struct Declared {
@@ -141,6 +154,8 @@ private:
     std::vector<std::pair<PathPattern, std::string>> languages_;
     DebounceConfig debounce_;
     std::vector<Layer> layers_;
+    std::optional<std::vector<PathPattern>> affected_outside_;
+    std::vector<std::string> affected_outside_text_;
     std::string root_prefix_;
 };
 

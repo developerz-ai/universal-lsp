@@ -8,12 +8,14 @@
 #include "engine/core/count.hpp"
 #include "engine/index/affected.hpp"
 #include "engine/render/answers.hpp"
+#include "engine/workspace/config.hpp"
 #include "index/test_files.hpp"
 
 #include <algorithm>
 #include <iterator>
 #include <set>
 #include <span>
+#include <sstream>
 #include <tuple>
 
 namespace ulsp::cli {
@@ -44,7 +46,7 @@ std::string guessed(const IndexSnapshot& snap, const Doubt& doubt) {
     return v.row ? std::move(v.name) : std::move(v.path);
 }
 
-std::string why(const IndexSnapshot& snap, const Doubt& doubt) {
+std::string why(const IndexSnapshot& snap, const Doubt& doubt, bool outside_declared) {
     const std::string at = place(snap, doubt.node);
     std::string reaches =
         "the change " + std::string(proven(doubt) ? "reaches " : "may reach ") + at;
@@ -55,7 +57,9 @@ std::string why(const IndexSnapshot& snap, const Doubt& doubt) {
     case DoubtKind::unused_file:
         return "nothing indexed uses the changed " + at;
     case DoubtKind::entry_point:
-        return reaches + ", which a request, a process or a framework may start";
+        return reaches + (outside_declared
+                              ? ", which [affected] outside names the tests to run for"
+                              : ", which a request, a process or a framework may start");
     case DoubtKind::test_support:
         return reaches + ", which a test framework loads and no test names";
     case DoubtKind::unread_uses:
@@ -68,7 +72,7 @@ std::string why(const IndexSnapshot& snap, const Doubt& doubt) {
 /// First what was changed itself, then what it leads to: what is proven, the nearest of that, and
 /// then what a guess leads to, which most of a program is.
 std::string reason(const IndexSnapshot& snap, const std::vector<std::string>& unknown,
-                   const std::vector<Doubt>& doubts) {
+                   const std::vector<Doubt>& doubts, bool outside_declared) {
     const auto rank = [](const Doubt& doubt) {
         const int kind = doubt.kind == DoubtKind::unused_file    ? 0
                          : doubt.kind == DoubtKind::entry_point  ? 1
@@ -77,7 +81,7 @@ std::string reason(const IndexSnapshot& snap, const std::vector<std::string>& un
         return std::tuple(kind == 3, !proven(doubt), kind, doubt.hops);
     };
     const std::string first =
-        unknown.empty() ? why(snap, *std::ranges::min_element(doubts, {}, rank))
+        unknown.empty() ? why(snap, *std::ranges::min_element(doubts, {}, rank), outside_declared)
                         : unknown.front() + " is not indexed, so what depends on it is unknown";
     const auto others = unknown.size() + doubts.size() - 1;
     return first + (others == 0 ? "" : " (and " + core::counted(others, "more reason") + ")");
@@ -156,6 +160,31 @@ Answer verb_affected(Session& s) {
     }
     ask.unknown = !unknown.empty();
     ask.reasons = args.has("--json");
+    const auto config = workspace::Config::load(s.root(), "");
+    if (const auto& outside = config.affected_outside()) {
+        ask.outside_declared = true;
+        ask.outside = *outside;
+        const auto& outside_text = config.affected_outside_text();
+        const auto indexed = indexer::TestFiles(*snap).all();
+        if (!ask.outside.empty() && std::ranges::none_of(indexed, [&](const std::string& path) {
+                return std::ranges::any_of(ask.outside, [&](const workspace::PathPattern& pattern) {
+                    return pattern.matches(path, false);
+                });
+            })) {
+            std::ostringstream patterns;
+            for (const auto& pattern : outside_text) {
+                if (!patterns.str().empty()) {
+                    patterns << ", ";
+                }
+                patterns << pattern;
+            }
+            throw VerbFailure(
+                Exit::unusable,
+                "[affected] outside pattern '" + patterns.str() + "' matches no indexed test file",
+                "name a directory of test files that exists, or rename the directory to the "
+                "pattern");
+        }
+    }
     const auto tests = indexer::affected_tests(*snap, seeds, s.root(), ask);
     const std::size_t limit = args.number("--limit");
     Answer a;
@@ -167,9 +196,13 @@ Answer verb_affected(Session& s) {
     a.summary = list.summary;
     auto& err = s.env().err;
     if (tests.all) {
-        const auto because = reason(*snap, unknown, tests.doubts);
+        const auto because = reason(*snap, unknown, tests.doubts, ask.outside_declared);
         a.summary += ": " + because;
         err << "ulsp: every test file is listed: " << because << '\n';
+    } else if (ask.outside_declared && !tests.doubts.empty()) {
+        const auto because = reason(*snap, unknown, tests.doubts, ask.outside_declared);
+        a.summary += ": " + because;
+        err << "ulsp: " << because << '\n';
     }
     const auto read = documents(*snap, seeds);
     if (!tests.all && !read.empty()) {

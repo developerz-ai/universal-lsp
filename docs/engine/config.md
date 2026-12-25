@@ -62,6 +62,11 @@ extensions = [".c", ".h", ".py"]
 "*.h" = "cpp"
 "src/legacy/*.h" = "c"
 
+[affected]
+# Tests that can start the program although no code edge reaches them.
+# gitignore syntax, anchored at the workspace root; positive patterns only.
+outside = ["tests/e2e/*.py", "spec/**/feature_*.rb"]
+
 [watch]
 quiet = "2500ms"     # a burst ends after this much silence
 max_wait = "10s"     # never wait longer than this from a batch's first event
@@ -71,6 +76,7 @@ max_wait = "10s"     # never wait longer than this from a batch's first event
 
 | Key                     | Type             | Default  | Notes                                                      |
 | ----------------------- | ---------------- | -------- | ---------------------------------------------------------- |
+| `affected.outside`      | array of strings | absent   | positive patterns, [Outside starters](#outside-starters)   |
 | `index.exclude`         | array of strings | `[]`     | `!` allowed; empty strings and comments are not            |
 | `index.include`         | array of strings | `[]`     | positive patterns only                                     |
 | `index.extensions`      | array of strings | `[]`     | each starts with `.`, no `/`                               |
@@ -109,6 +115,36 @@ dependency (call, import, reference, extends ... — not `contains`) from a file
 layer to a file in another that `may_use` does not list is a violation; files in no
 layer are unconstrained, and a layer always may use itself. Only certain edges count:
 a guessed edge never fails the gate. `[layers]` itself takes no keys.
+
+### Outside starters
+
+Optional, checked by `ulsp affected`: tests that can start the program themselves even
+though no indexed edge reaches them, because a request, a process or a framework names
+them. `outside` takes gitignore-style positive patterns anchored at the workspace root,
+as in `[layers.<name>] paths`; `!`, comments and empty strings are refused.
+
+```toml
+[affected]
+outside = ["tests/e2e/*.py", "spec/**/feature_*.rb"]
+```
+
+When a change reaches such a place (a route, `main`, a framework-named class), only the
+indexed test files matching these patterns are added to `ulsp affected`. `all` stays false
+for that doubt, and the entry point stays in `--json` `doubts`, so the reason for the added
+tests is visible. Tests found from code edges are still listed: the list only grows.
+
+- **Key absent**: today's behaviour, every test file is listed for such a doubt, and when an
+  entry point is the first reason the stderr line names `[affected] outside` as the way to bound
+  it.
+- **`outside = []`**: declares that no test starts the program from outside; adds none.
+- **A pattern matching no indexed test file**: `ulsp affected` fails with exit 2
+  (unusable), naming the pattern as written. Fix the pattern or point it at a test
+  directory that exists. A malformed pattern (a `!`, a comment, an empty string) or a wrong
+  type fails while the config is read, as [above](#ulsptoml) describes.
+
+`[affected]` itself takes no keys. The patterns are checked when `affected` runs, against
+the tests in the current index, not when the file is parsed; a config edit while a
+workspace is open is picked up as [above](#edited-while-it-is-open).
 
 ### TOML subset
 

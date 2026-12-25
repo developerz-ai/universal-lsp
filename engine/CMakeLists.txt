@@ -311,6 +311,10 @@ add_library(ulsp_index
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
     src/index/affected.cpp
+    src/index/affected_outside.cpp
+    src/index/affected_kinds.cpp
+    src/index/affected_answers.cpp
+    src/index/affected_doubts.cpp
     src/index/architecture.cpp
     src/index/candidate_sets.cpp
     src/index/changed_seeds.cpp

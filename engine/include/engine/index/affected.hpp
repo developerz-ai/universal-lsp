@@ -16,11 +16,14 @@
 // What a test file defines leads to other tests alone, and the method of a class in it to who names
 // that class, but by a proven edge: `x.run` is a test's `run` where somebody has one of it.
 // Where a route leaves the code (a request, a process, a runner that loads a file) no walk goes
-// on: that is a Doubt, and with one doubt the list is every test file.
+// on: that is a Doubt, and with one doubt the list is every test file. A repository may declare
+// such starters as `outside` tests (AffectedAsk::outside_declared): the doubt stays in
+// AffectedTests::doubts, but only the declared tests are added to the list; `all` stays false.
 #ifndef ULSP_ENGINE_INDEX_AFFECTED_HPP
 #define ULSP_ENGINE_INDEX_AFFECTED_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "engine/workspace/gitignore.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -66,6 +69,11 @@ struct AffectedAsk {
     bool unknown = false;
     /// AffectedTests::sure is wanted, and doubts where `unknown` alone decides the list.
     bool reasons = false;
+    /// `[affected] outside` was declared: an entry-point doubt adds only the matching
+    /// indexed tests below instead of making `all` true. The doubts stay in the answer.
+    bool outside_declared = false;
+    /// Indexed test files that can start the program; workspace-relative gitignore patterns.
+    std::vector<workspace::PathPattern> outside;
 };
 
 struct AffectedTests {

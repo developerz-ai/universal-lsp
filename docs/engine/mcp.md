@@ -266,6 +266,10 @@ What these arguments leave out is left out before anything is ranked or cut, so 
 that only their path or their comment matches. A `structural_search` that says
 `297 matches listed` had no room for more: narrow it with `paths`.
 
+A frame of `trace_to_symbols` and `ulsp trace` has the path the program was started by. When it
+leads into the workspace by symbolic links (`/tmp` and `/var` on macOS, a linked checkout) it is of
+that file and no namesake, also when the file is gone; on Windows links are not followed for it.
+
 ### Naming a symbol
 
 Wherever a tool takes a `handle` it also takes a name, best fit first

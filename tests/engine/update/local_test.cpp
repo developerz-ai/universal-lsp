@@ -186,7 +186,7 @@ TEST(EngineUpdateReplace, ADirectoryThatCannotBeSyncedIsNoFailure) {
     fs::permissions(bin, fs::perms::owner_write | fs::perms::owner_exec);
     EXPECT_TRUE(ulsp::update::replace_binary(target, "new", any));
     EXPECT_EQ(slurp(target), "new");
-    EXPECT_TRUE(ulsp::update::rollback_binary(target));
+    EXPECT_TRUE(ulsp::update::rollback_binary(target, any));
     EXPECT_EQ(slurp(target), "old");
     fs::permissions(bin, fs::perms::owner_all);
 }
@@ -235,18 +235,35 @@ TEST(EngineUpdateReplace, RollbackSwapsAndASecondRollbackUndoesIt) {
     const fs::path target = dir.path() / "ulsp";
     spit(target, "v1");
     ASSERT_TRUE(ulsp::update::replace_binary(target, "v2", any));
-    ASSERT_TRUE(ulsp::update::rollback_binary(target));
+    ASSERT_TRUE(ulsp::update::rollback_binary(target, any));
     EXPECT_EQ(slurp(target), "v1");
     EXPECT_EQ(slurp(ulsp::update::previous_path(target)), "v2");
-    ASSERT_TRUE(ulsp::update::rollback_binary(target));
+    ASSERT_TRUE(ulsp::update::rollback_binary(target, any));
     EXPECT_EQ(slurp(target), "v2");
+}
+
+TEST(EngineUpdateReplace, APreviousBinaryThatIsRefusedReplacesNothing) {
+    const ulsp::test::TempDir dir;
+    const fs::path target = dir.path() / "ulsp";
+    spit(target, "v1");
+    ASSERT_TRUE(ulsp::update::replace_binary(target, "v2", any));
+    fs::path asked;
+    const auto result = ulsp::update::rollback_binary(target, [&](const fs::path& previous) {
+        asked = previous;
+        return ulsp::core::Result<std::monostate>(
+            ulsp::core::fail(ulsp::core::IoError("test", "it does not start", "none")));
+    });
+    ASSERT_FALSE(result);
+    EXPECT_EQ(asked, ulsp::update::previous_path(target));
+    EXPECT_EQ(slurp(target), "v2");
+    EXPECT_EQ(slurp(asked), "v1");
 }
 
 TEST(EngineUpdateReplace, RollbackWithoutAPreviousIsAnError) {
     const ulsp::test::TempDir dir;
     const fs::path target = dir.path() / "ulsp";
     spit(target, "only");
-    const auto result = ulsp::update::rollback_binary(target);
+    const auto result = ulsp::update::rollback_binary(target, any);
     ASSERT_FALSE(result);
     EXPECT_EQ(slurp(target), "only");
 }

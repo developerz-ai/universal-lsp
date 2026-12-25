@@ -54,6 +54,10 @@ struct IndexStatus {
     /// where no stat can show that it still has them. Null while files are pending, or before
     /// the disk was walked.
     std::shared_ptr<const std::vector<std::uint64_t>> signatures = nullptr;
+
+    /// It has every file as it is on disk. Only then may an answer say that something is not
+    /// there, or that a list has everything (render::qualify; the LSP's lsp/method_reads.hpp).
+    bool whole() const noexcept { return reconciled && pending == 0; }
 };
 
 class IndexSnapshot {

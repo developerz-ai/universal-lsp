@@ -27,7 +27,10 @@ with `2025-11-25`). Adding a revision means reading its changelog for MUSTs firs
 
 stdio, one JSON-RPC message per line (`\n`, a trailing `\r` tolerated, blank lines
 skipped). A line over 64 MiB ends the session: the stream cannot be resynchronised.
-stdout carries only protocol messages; logs go to stderr as JSON lines. The process
+stdout carries only protocol messages; logs go to stderr as JSON lines. A batch holds at most
+256 messages: a larger one is answered with one `InvalidRequest` (-32600) that says so, and none of
+it runs. A client that asks and does not read its answers is not read either, until it does
+([daemon.md](daemon.md#a-client-that-does-not-read)). The process
 the client spawned (the shim, or the runner with `--no-daemon`) exits on stdin EOF after
 answering what is still in flight, on SIGTERM / SIGINT / SIGHUP, and on parent death
 (Linux `PR_SET_PDEATHSIG`; macOS kqueue `NOTE_EXIT`). The shared daemon behind a shim
@@ -72,15 +75,35 @@ checkpointing as the cache's single writer.
 the host integrates the files the call's arguments name (symbols, words, paths,
 a diff's files) and their imports, two hops deep; the rest follows in background
 chunks. The frame's `index:` line says how many files are still pending, and
-`settle` waits for them. Tool calls never block on indexing for longer than the
+`settle` waits for them.
+
+**While files are pending no answer is `ok` or `not_found`.** What a call finds then is right, but
+nobody knows yet that something is not there, or that a list has everything: 0 dependents may be
+six. Such an answer is `status: partial` with `retry_after: 1s`, its summary ends in
+`(3544 files not indexed yet)`, and its first `next:` is `settle`. A `refused` and a `preview`
+keep their status and say the same, and `edit_symbol` takes no definition away on the word of
+such an index. One function decides it for every tool (`render::qualify`, called by `run_tool`), and
+`tests/engine/mcp/mcp_unfinished_test.cpp` asks every registered tool. Up to 256 changed files are
+no backlog: a call takes them in before it answers.
+
+Tool calls never block on indexing for longer than the
 deadline (8 s, under dz's 10 s). Past it, a workspace with no snapshot yet answers
-`isError` with `retry_after: 2s`; one whose snapshot lacks the call's files answers
-from it as `status: partial` with `retry_after: 1s` — never `ok` or `not_found`. That
-answer says what it waited for ("cut short: indexing 1 file"), counts the files that
+`isError` with `retry_after: 2s`; one whose snapshot lacks the call's files is `partial` as above,
+and says what it waited for ("cut short: indexing 1 file"), counts the files that
 changed on disk and are not in it, and names the first ten; if time ran out before the
 disk was read for this call, its `index:` line says `not reconciled with the disk yet`,
 because then nobody has counted. A
-`projectPath` that is not a directory is `isError` naming the fix.
+`projectPath` that is not a directory is `isError` naming the fix. So is a home directory, the
+root of the filesystem or a system directory without a sign that it is a project
+([which are](cli.md#which-repository)): a client opened in `~` starts and lists the tools, a call
+with a `projectPath` works, and one without is told to name it. Nothing below `~` is read.
+
+**Nothing is loaded before the first call**, with one exception. Clients start their servers in every
+directory they are opened in, and most sessions never ask: an index begun at `initialized` would cost
+each of them 18 s of CPU and 220 MiB for an hour (django, 3,500 files, 1.2.0), against a first answer
+in about a second either way. The exception is a repository that had an index until ulsp was updated
+([cache.md](cache.md#after-an-update)): it is used, so the background builds the new one from
+`initialized` on.
 
 `search` and `symbol` take `federated: true` (ADR 0015): `search` asks every other
 workspace the process has loaded, and what one of them has is found (`status: ok`, the summary
@@ -100,6 +123,7 @@ status: ok | partial | not_found | refused | preview | applied | error
 summary: <one line>
 index: epoch 12 · pending 3 files
 root: /srv/repo
+problem: ulsp.toml: … (fix: …)
 retry_after: 1s
 
 <the tool's body>
@@ -113,9 +137,12 @@ The `index:` line carries counts only — a pending path there would read as a
 citation to dz's `FILE_REF_RE`. While ulsp itself leaves source out that git tracks, it ends
 in ` · 23 tracked source files left out, see status`: a "0 callers" is not about those
 ([config.md](config.md#what-is-left-out)). `root:` appears only when the client started below
-the workspace and named no `projectPath`. `retry_after:` appears only when a deadline cut the
-answer short, in one of two shapes: `status: partial` with `retry_after: 1s` (a
-snapshot exists but lacks the call's files), or an `isError` error frame with
+the workspace and named no `projectPath`. `problem:` appears when the workspace does not follow the
+disk, and says why and how to fix it: an `ulsp.toml` that was broken under a running daemon leaves
+the settings before in force ([config.md](config.md#edited-while-it-is-open)), and the answer is by
+those. `retry_after:` appears when there is more to know in a moment, in one of two shapes:
+`status: partial` with `retry_after: 1s` (files are pending, or the deadline cut the
+answer short), or an `isError` error frame with
 `retry_after: 2s` (no snapshot yet: a cold repo or a cache still being read). A
 client retries both; neither is an answer.
 

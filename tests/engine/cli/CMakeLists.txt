@@ -82,6 +82,14 @@ target_compile_definitions(engine_cli_doctor_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
+# The first command after an update: the index there is the version before's.
+ulsp_add_test(engine_cli_update_test
+    SOURCES cli_update_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_update_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
 # What the index leaves out by itself, in every command that could mislead without it.
 ulsp_add_test(engine_cli_left_out_test
     SOURCES cli_left_out_test.cpp

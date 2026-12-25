@@ -127,6 +127,9 @@ protected:
         options.host.watcher = [queue = events_](const fs::path& root) {
             return std::make_unique<ScriptedWatcher>(queue, root);
         };
+        if (tune_host_) {
+            tune_host_(options.host);
+        }
         registry_.emplace(std::move(options));
         session_.emplace(*registry_, cwd_.empty() ? repo() : cwd_, process_);
         if (index) {
@@ -210,6 +213,8 @@ protected:
 
     /// Where the client started; empty: in the repository's root. Set before `start`.
     fs::path cwd_;
+    /// What a test hosts its workspaces with instead. Set before `start`.
+    std::function<void(session::HostOptions&)> tune_host_;
     /// Called for each file that is parsed, on the thread that does. Set before the call.
     std::function<void()> on_extract_;
     /// Closed, no file gets parsed.

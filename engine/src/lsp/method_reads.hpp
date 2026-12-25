@@ -1,4 +1,6 @@
-// What each request reads of the documents the client has open: which text the client
+// What each request reads, and what its answer says when the index is not complete.
+//
+// Of the documents the client has open: which text the client
 // sent before it must be in place when it starts. Its own document is always right (one
 // serial, `document_lane`). A request that reads others' waits, on no worker, for every
 // didOpen, didChange, didSave and didClose that came before it (rpc::Shared::reads):
@@ -23,50 +25,68 @@ enum class Reads : std::uint8_t {
     every,
 };
 
+/// What an answer says of the workspace. While files wait to be indexed only the first may be
+/// given as it is; `Service` answers with an error in place of what nobody knows yet, for LSP
+/// has no other way to say it (docs/engine/lsp.md, "While the index is not complete").
+enum class Claims : std::uint8_t {
+    /// Nothing: it is about its document, or says itself how far the index is.
+    nothing,
+    /// What it finds is there; finding nothing says that nothing is.
+    what_it_finds,
+    /// It is read as all there is: the references, the callers, the edits of a rename.
+    all_there_is,
+};
+
 struct MethodReads {
     std::string_view method;
     Reads reads;
+    Claims claims;
 };
 
 /// Every request the backend answers. By what its handler looks at: `Documents::find_path`
 /// and `all`, and what is built on them (`Service::uri_for`, `open_view`, `Places`,
 /// `resolve`), make it `every`.
 inline constexpr std::array method_reads{
-    MethodReads{"textDocument/documentSymbol", Reads::its_own},
-    MethodReads{"textDocument/foldingRange", Reads::its_own},
-    MethodReads{"textDocument/selectionRange", Reads::its_own},
-    MethodReads{"textDocument/semanticTokens/full", Reads::its_own},
-    MethodReads{"textDocument/semanticTokens/full/delta", Reads::its_own},
-    MethodReads{"textDocument/semanticTokens/range", Reads::its_own},
-    MethodReads{"textDocument/inlayHint", Reads::its_own},
-    MethodReads{"textDocument/documentHighlight", Reads::its_own},
-    MethodReads{"textDocument/codeLens", Reads::its_own}, // its counts are the index's
-    MethodReads{"textDocument/hover", Reads::every},
-    MethodReads{"textDocument/signatureHelp", Reads::every},
-    MethodReads{"textDocument/completion", Reads::every}, // members other files declare
-    MethodReads{"textDocument/definition", Reads::every},
-    MethodReads{"textDocument/declaration", Reads::every},
-    MethodReads{"textDocument/typeDefinition", Reads::every},
-    MethodReads{"textDocument/implementation", Reads::every},
-    MethodReads{"textDocument/references", Reads::every},
-    MethodReads{"textDocument/prepareRename", Reads::every},
-    MethodReads{"textDocument/rename", Reads::every},
-    MethodReads{"textDocument/documentLink", Reads::every}, // a target as the client spells it
-    MethodReads{"textDocument/prepareCallHierarchy", Reads::every},
-    MethodReads{"callHierarchy/incomingCalls", Reads::every},
-    MethodReads{"callHierarchy/outgoingCalls", Reads::every},
-    MethodReads{"textDocument/prepareTypeHierarchy", Reads::every},
-    MethodReads{"typeHierarchy/supertypes", Reads::every},
-    MethodReads{"typeHierarchy/subtypes", Reads::every},
-    MethodReads{"workspace/symbol", Reads::every},
-    MethodReads{"ulsp/impact", Reads::every},
-    MethodReads{"ulsp/status", Reads::every}, // it lists them
-    MethodReads{"ulsp/settle", Reads::its_own},
-    MethodReads{"ulsp/explore", Reads::its_own},
+    MethodReads{"textDocument/documentSymbol", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/foldingRange", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/selectionRange", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/semanticTokens/full", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/semanticTokens/full/delta", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/semanticTokens/range", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/inlayHint", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/documentHighlight", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/codeLens", Reads::its_own,
+                Claims::nothing}, // no count while files are missing
+    MethodReads{"textDocument/hover", Reads::every, Claims::what_it_finds},
+    MethodReads{"textDocument/signatureHelp", Reads::every, Claims::what_it_finds},
+    MethodReads{"textDocument/completion", Reads::every,
+                Claims::what_it_finds}, // members other files declare
+    MethodReads{"textDocument/definition", Reads::every, Claims::what_it_finds},
+    MethodReads{"textDocument/declaration", Reads::every, Claims::what_it_finds},
+    MethodReads{"textDocument/typeDefinition", Reads::every, Claims::what_it_finds},
+    MethodReads{"textDocument/implementation", Reads::every, Claims::all_there_is},
+    MethodReads{"textDocument/references", Reads::every, Claims::all_there_is},
+    MethodReads{"textDocument/prepareRename", Reads::every, Claims::nothing},
+    MethodReads{"textDocument/rename", Reads::every, Claims::all_there_is},
+    MethodReads{"textDocument/documentLink", Reads::every,
+                Claims::nothing}, // a target as the client spells it
+    MethodReads{"textDocument/prepareCallHierarchy", Reads::every, Claims::what_it_finds},
+    MethodReads{"callHierarchy/incomingCalls", Reads::every, Claims::all_there_is},
+    MethodReads{"callHierarchy/outgoingCalls", Reads::every, Claims::all_there_is},
+    MethodReads{"textDocument/prepareTypeHierarchy", Reads::every, Claims::what_it_finds},
+    MethodReads{"typeHierarchy/supertypes", Reads::every, Claims::all_there_is},
+    MethodReads{"typeHierarchy/subtypes", Reads::every, Claims::all_there_is},
+    MethodReads{"workspace/symbol", Reads::every, Claims::what_it_finds},
+    MethodReads{"ulsp/impact", Reads::every, Claims::all_there_is},
+    MethodReads{"ulsp/status", Reads::every, Claims::nothing}, // it lists them
+    MethodReads{"ulsp/settle", Reads::its_own, Claims::nothing},
+    MethodReads{"ulsp/explore", Reads::its_own, Claims::nothing},
 };
 
-/// How `method` is run, `serial` its lane. Throws InvariantError when the table has no
-/// row for it.
+/// The row of `method`. Throws InvariantError when the table has none.
+const MethodReads& reads_of(std::string_view method);
+
+/// How `method` is run, `serial` its lane.
 rpc::MethodOptions options_of(std::string_view method, rpc::SerialKey serial);
 
 } // namespace ulsp::lsp::detail

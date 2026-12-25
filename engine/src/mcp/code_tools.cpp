@@ -1,6 +1,7 @@
 #include "engine/mcp/code_tools.hpp"
 
 #include "engine/cache/byte_codec.hpp"
+#include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/session/workspace_host.hpp"
 
@@ -31,6 +32,14 @@ void strings_of(const rpc::JsonValue& value, std::vector<std::string>& out) {
     }
 }
 
+/// Where the file of `path:name` ends, 0 for a symbol named without one (`A::b`, `a.b`).
+std::size_t file_part(std::string_view spec) {
+    const auto colon = spec.find(':');
+    const bool file = colon != std::string_view::npos && !spec.substr(colon).starts_with("::") &&
+                      spec.substr(0, colon).find_first_of("./\\") != std::string_view::npos;
+    return file ? colon : 0;
+}
+
 /// What a call names, for demand indexing on a workspace not fully indexed
 /// yet (ADR 0015): the symbols and words it asks about, the files it names.
 session::Demand demand_of(const ToolArgs& args) {
@@ -40,8 +49,16 @@ session::Demand demand_of(const ToolArgs& args) {
         return demand;
     }
     std::vector<std::string> words;
-    for (const std::string_view key :
-         {"query", "handle", "handles", "from", "to", "focus", "pattern", "diff"}) {
+    for (const std::string_view key : {"handle", "handles", "from", "to"}) {
+        strings_of(call.field(key), words);
+    }
+    for (std::string& word : words) { // a path is one file, not the words it is made of
+        if (const auto end = file_part(word); end != 0) {
+            demand.paths.push_back(word.substr(0, end));
+            word.erase(0, end + 1);
+        }
+    }
+    for (const std::string_view key : {"query", "focus", "pattern", "diff"}) {
         strings_of(call.field(key), words);
     }
     for (const auto& word : words) {
@@ -53,20 +70,14 @@ session::Demand demand_of(const ToolArgs& args) {
     return demand;
 }
 
-/// An answer from a snapshot the deadline cut short of what the call needed
-/// is partial, never success-shaped (dz contract #3): `not_found` may only be
-/// "not indexed yet". It says what it waited for, and which files it does not hold.
-void mark_cut_short(render::Frame& frame, const session::Answerable& cut) {
-    if (frame.status != "ok" && frame.status != "not_found" && frame.status != "partial") {
-        return;
+/// What kept a request that the deadline cut short, and before the body the files its
+/// snapshot does not hold. "" when nothing cut it.
+std::string say_cut(render::Frame& frame, const session::Answerable& answer) {
+    if (!answer.timed_out) {
+        return {};
     }
-    frame.status = "partial";
-    frame.retry_after_s = 1;
-    frame.summary += " (cut short: " +
-                     (cut.backlog.doing.empty() ? "the workspace is busy" : cut.backlog.doing) +
-                     ")";
-    const std::size_t pending = cut.snapshot->status().pending;
-    const auto& files = cut.backlog.files;
+    const std::size_t pending = answer.snapshot->status().pending;
+    const auto& files = answer.backlog.files;
     std::string missing;
     if (!files.empty()) {
         missing = "Changed on disk, not in this answer (" + std::to_string(pending) + "):\n";
@@ -78,9 +89,7 @@ void mark_cut_short(render::Frame& frame, const session::Answerable& cut) {
         }
     }
     frame.body = missing + (missing.empty() || frame.body.empty() ? "" : "\n") + frame.body;
-    const render::Call settle{"settle", {}};
-    std::erase(frame.next, settle);
-    frame.next.insert(frame.next.begin(), settle);
+    return answer.backlog.doing.empty() ? "the workspace is busy" : answer.backlog.doing;
 }
 
 /// The call as a `next:` line repeats it: what the client passed.
@@ -164,12 +173,12 @@ ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestCo
                           &host,
                           core::path_from_utf8(host.status().cache_dir),
                           std::move(before),
-                          ready.timed_out,
+                          ready.timed_out || !snap->status().whole(),
                           repeated(args)};
         render::Frame frame = answer(env);
-        if (ready.timed_out) {
-            mark_cut_short(frame, ready);
-        }
+        const std::string cut = say_cut(frame, ready);
+        render::qualify(frame, snap->status(), cut);
+        frame.problem = host.status().problem;
         if (frame.freshness.empty()) {
             frame.freshness = render::freshness(snap->status());
         }
@@ -219,22 +228,26 @@ void federate(const ToolContext& ctx, const ToolArgs& args, rpc::RequestContext&
                               : host->prepare_if_loaded(demand, request.stop(), left);
         const std::string root = core::path_text(host->root());
         frame.body += "\n## workspace " + root + "\n";
-        late = late || !other.snapshot || other.timed_out;
+        late = late || !other.snapshot || other.timed_out || !other.snapshot->status().whole();
         if (!other.snapshot) {
             frame.body +=
                 left.count() == 0 ? "(not asked: the deadline passed)\n" : "(still loading)\n";
             continue;
         }
+        const auto status = host->status();
         const ToolEnv env{
             .snap = other.snapshot,
             .root = host->root(),
             .deadline = own.deadline,
             .host = host.get(),
-            .cache_dir = core::path_from_utf8(host->status().cache_dir),
+            .cache_dir = core::path_from_utf8(status.cache_dir),
             .call = own.call.without("federated").with("projectPath", render::quote(root))};
         render::Frame part = answer(env);
-        frame.body += "index: " + render::freshness(other.snapshot->status()) + "\n" +
-                      (part.body.empty() ? part.summary + "\n" : part.body);
+        frame.body += "index: " + render::freshness(other.snapshot->status()) + "\n";
+        if (!status.problem.empty()) {
+            frame.body += "problem: " + core::one_line(status.problem) + "\n";
+        }
+        frame.body += part.body.empty() ? part.summary + "\n" : part.body;
         if (part.status == "not_found") {
             continue;
         }

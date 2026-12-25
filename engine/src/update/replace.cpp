@@ -200,7 +200,7 @@ core::Result<std::monostate> replace_binary(const fs::path& target, std::string_
     return std::monostate{};
 }
 
-core::Result<std::monostate> rollback_binary(const fs::path& target) {
+core::Result<std::monostate> rollback_binary(const fs::path& target, const Accept& accept) {
     const fs::path previous = previous_path(target);
     std::error_code error;
     if (!fs::is_regular_file(previous, error)) {
@@ -208,6 +208,9 @@ core::Result<std::monostate> rollback_binary(const fs::path& target) {
             "update::rollback", "no previous binary at " + previous.string(),
             "rollback restores the binary `ulsp update` replaced; there has been no update "
             "from this location yet"));
+    }
+    if (core::Result<std::monostate> accepted = accept(previous); !accepted) {
+        return accepted;
     }
     const fs::path swap = sibling(target, ".ulsp.swap-" + pid_suffix());
     if (core::Result<std::monostate> kept = keep_copy(target, swap); !kept) {

@@ -1,5 +1,6 @@
 #include "lsp/folders.hpp"
 
+#include "engine/core/count.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/lsp/uri.hpp"
 #include "engine/mcp/tool_env.hpp"
@@ -45,6 +46,10 @@ Folder::published_or(const std::function<session::Answerable()>& prepare) const 
             return published; // what is indexed so far, rather than waiting for a chunk
         }
     }
+    return caught_up(prepare);
+}
+
+indexer::SnapshotPtr Folder::caught_up(const std::function<session::Answerable()>& prepare) const {
     try {
         return prepare().snapshot;
     } catch (const core::Cancelled&) {
@@ -52,6 +57,36 @@ Folder::published_or(const std::function<session::Answerable()>& prepare) const 
     } catch (const core::Error&) {
         return host->latest(); // the host logged it and ulsp/status shows it as the problem
     }
+}
+
+std::string Folder::lacks(const indexer::SnapshotPtr& snap) const {
+    if (host == nullptr) {
+        return problem;
+    }
+    if (snap == nullptr) {
+        const std::string failed = host->status().problem;
+        return failed.empty() ? "the index is still being loaded" : failed;
+    }
+    const indexer::IndexStatus& status = snap->status();
+    return status.whole()      ? ""
+           : status.reconciled ? core::counted(status.pending, "file") + " not indexed yet"
+                               : "the disk is still being read";
+}
+
+std::string Folder::lacks() const {
+    const auto snap = peek();
+    const bool asleep =
+        snap == nullptr && host != nullptr && host->state() == session::HostState::evicted;
+    return asleep ? "" : lacks(snap);
+}
+
+std::string Folder::lacks_after_catching_up(const std::stop_token& stop) const {
+    auto snap = snapshot(stop);
+    if (snap != nullptr && !snap->status().whole() &&
+        snap->status().pending <= indexer::WorkspaceIndex::bulk_batch) {
+        snap = caught_up([&] { return host->prepare({}, stop, mcp::default_deadline); });
+    }
+    return lacks(snap);
 }
 
 FolderPtr Folders::open(const std::string& uri) const {

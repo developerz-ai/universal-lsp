@@ -66,7 +66,8 @@ try {
 
   $bin = Join-Path $Prefix 'bin'
   New-Item -ItemType Directory -Force -Path $bin | Out-Null
-  $staged = Join-Path $bin '.ulsp.new.exe'
+  # A name of its own: two installs at once must not write into one file.
+  $staged = Join-Path $bin ('.ulsp.install-' + [Guid]::NewGuid() + '.exe')
   Copy-Item -Force $exe $staged
   # Before the rename: a binary this machine cannot run must not replace one that works.
   $installed = & $staged --version

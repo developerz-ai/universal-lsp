@@ -53,9 +53,20 @@ struct Folder {
     /// The newest published snapshot as it is: no use, no reload, no wait.
     indexer::SnapshotPtr peek() const;
 
+    /// What the index is short of, for the answer that was just given from it; "" when it has
+    /// every file, or was not asked because it is evicted.
+    std::string lacks() const;
+
+    /// The same for an answer that is about to be read as complete: a few files that changed
+    /// are taken in first. It never waits for a whole index.
+    std::string lacks_after_catching_up(const std::stop_token& stop) const;
+
 private:
+    std::string lacks(const indexer::SnapshotPtr& snap) const;
     /// What `prepare` gives, or the published snapshot while that would wait for indexing.
     indexer::SnapshotPtr published_or(const std::function<session::Answerable()>& prepare) const;
+    /// What `prepare` gives, or the published snapshot when it fails.
+    indexer::SnapshotPtr caught_up(const std::function<session::Answerable()>& prepare) const;
 };
 
 using FolderPtr = std::shared_ptr<const Folder>;

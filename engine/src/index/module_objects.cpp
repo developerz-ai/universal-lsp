@@ -129,7 +129,7 @@ bool is_module(TSNode place, TSNode root, std::string_view text, bool lua) {
     if (!lua && handed_out(written, false) == whole_module) {
         return true;
     }
-    return written.find_first_of(".,[( \n") == std::string_view::npos &&
+    return !written.empty() && written.find_first_of(".,[( \n") == std::string_view::npos &&
            is_handed_out(root, written, text, lua);
 }
 

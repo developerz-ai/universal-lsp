@@ -445,6 +445,7 @@ add_library(ulsp_index
     src/session/cache_writer.cpp
     src/session/change_log.cpp
     src/session/demand.cpp
+    src/session/demand_scan.cpp
     src/session/federation.cpp
     src/session/host_publish.cpp
     src/session/host_requests.cpp

@@ -206,6 +206,22 @@ TEST(EnginePluginSchema, CallbackResolverNeedsItsFunction) {
                "is \"relative\" (fix: remove fn, or set kind = \"callback\")"));
 }
 
+// One row says what a library type hands on: of two, the first would hold and the other lie.
+TEST(EnginePluginSchema, ALibraryTypeHasOneRowAndMakesOneThatHasOne) {
+    const auto wrappers = [](std::string_view rows) {
+        return load_error(manifest("x", "  types = { style = 'rust', nodes = {}, wrappers = { " +
+                                            std::string(rows) + " } },\n"));
+    };
+    EXPECT_EQ(wrappers("{ types = { 'Option' }, gives = { '?' } }, "
+                       "{ types = { 'Result', 'Option' }, gives = { '?' } }"),
+              expect("key 'types.wrappers[1].types' names \"Option\", which another row names too "
+                     "(fix: give each type one row)"));
+    EXPECT_EQ(
+        wrappers("{ types = { 'Vec' }, makes = { { type = 'Option', by = { 'first()' } } } }"),
+        expect("key 'types.wrappers[1].makes[].type' is \"Option\", which no row of "
+               "types.wrappers names (fix: add a row for it, or drop this one)"));
+}
+
 TEST(EnginePluginSchema, ArgumentsAreLuaPositions) {
     EXPECT_EQ(load_error(manifest("x", "  types = { style = 'lua', nodes = {}, metatables = "
                                        "{ { call = 'setmetatable', argument = 0 } } },\n")),

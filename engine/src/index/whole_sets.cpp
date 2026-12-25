@@ -1,6 +1,7 @@
 #include "engine/index/whole_sets.hpp"
 
 #include "engine/index/callers.hpp"
+#include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 
 #include <algorithm>
@@ -113,15 +114,17 @@ void settle_together(const IndexSnapshot& snap, std::span<const std::uint32_t> n
 
 std::vector<std::uint32_t> unproven_together(const IndexSnapshot& snap,
                                              std::span<const std::uint32_t> nodes) {
-    std::vector<std::uint32_t> out;
-    for (const auto node : nodes) {
+    const auto unproven = [&](std::uint32_t node) {
         auto uses = uses_of(snap, node);
         settle_together(snap, nodes, uses);
-        const auto by_all = [&](const QueryEdge& e) {
+        return std::ranges::none_of(uses, [&](const QueryEdge& e) {
             return e.candidates != 0 && is_dependency(e.kind) && certain(e) && e.node != node;
-        };
-        if (std::ranges::none_of(uses, by_all)) {
-            out.push_back(node);
+        });
+    };
+    std::vector<std::uint32_t> out;
+    for (const auto& symbol : by_symbol(snap, nodes)) { // a use of one place is one of them all
+        if (std::ranges::all_of(symbol, unproven)) {
+            out.insert(out.end(), symbol.begin(), symbol.end());
         }
     }
     return out;

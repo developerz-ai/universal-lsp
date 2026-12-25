@@ -60,8 +60,9 @@ private:
 void settle_together(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                      std::vector<QueryEdge>& uses);
 
-/// Those of `nodes` that have no use proven by all of them together. For a claim about each that
-/// nothing uses it, in an answer about them all.
+/// Those of `nodes` that have no use proven by all of them together, and of a symbol with several
+/// places (by_symbol) all or none. For a claim about each that nothing uses it, in an answer
+/// about them all.
 std::vector<std::uint32_t> unproven_together(const IndexSnapshot& snap,
                                              std::span<const std::uint32_t> nodes);
 

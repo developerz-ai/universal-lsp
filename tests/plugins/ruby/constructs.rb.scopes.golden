@@ -1,4 +1,4 @@
-program 1:1-174:1
+program 1:1-196:1
   module 13:1-153:4
     do_block 15:30-19:6
       method 16:5-18:8
@@ -82,3 +82,13 @@ program 1:1-174:1
     module 170:3-170:34
     class 171:3-171:45
     class 172:3-172:21
+  class 176:1-182:4
+    method 177:3-178:6
+    method 180:3-181:6
+      bind sides @180:17
+  class 184:1-190:4
+    method 185:3-185:25
+    singleton_class 187:3-189:6
+      method 188:5-188:29
+  module 192:1-195:4
+    method 193:3-194:6

@@ -158,6 +158,15 @@ TEST_F(CliAffectedWhole, AFileOfShouldaTestsIsATestFile) {
     expect_whole(run({"affected", "test/till_test.rb"}), "test/till_test.rb\n");
 }
 
+// In the program a `test_it` is no test, but this file's path says that a runner starts it: it is
+// no fixture that any other may be given.
+TEST_F(CliAffectedWhole, AMethodCalledLikeATestIsOneBesideTheTests) {
+    const std::string test_it = "\n  def test_it\n    assert 1\n  end\nend\n";
+    const Files files{{"test/probe.rb", "class Probe" + test_it},
+                      {"test/other_test.rb", "class OtherTest < Minitest::Test" + test_it}};
+    expect_whole(affected(files, "test/probe.rb"), "test/probe.rb\n");
+}
+
 TEST_F(CliAffectedWhole, AFunctionOfATestFileLeadsToTheTestsThatWriteItsName) {
     const Files files{{"tests/test_make.py", "def make():\n    return 1\n\n\n"
                                              "def test_make():\n    assert make()\n"},

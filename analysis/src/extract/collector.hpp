@@ -68,6 +68,7 @@ enum class RoleKind : std::uint8_t {
     import_wildcard,
     test,
     test_suite,
+    test_named,
     literal,
     file_scope,
     global_scope,

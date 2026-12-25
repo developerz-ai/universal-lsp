@@ -89,7 +89,9 @@ enum class RefContext : std::uint8_t {
     macro,
 };
 
-enum class TestKind : std::uint8_t { test, suite };
+/// `named`: only the name of the definition says that it is a test, so it is one where the path of
+/// its file says so too (index::path_flags).
+enum class TestKind : std::uint8_t { test, suite, named };
 
 /// `@route.<part>`: what a route is made of (rules.hpp).
 inline constexpr std::array<std::string_view, 19> route_captures{

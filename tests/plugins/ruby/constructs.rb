@@ -171,3 +171,25 @@ module Outer
   class ::Rooted::One::Two::Three::Four; end
   class ::Alone; end
 end
+
+# A test by its name and its class, and what only its name calls one.
+class AreaTest < Minitest::Test
+  def test_sides
+  end
+
+  def test_with(sides)
+  end
+end
+
+class Probe
+  def test_sides? = true
+
+  class << self
+    def test_order = :random
+  end
+end
+
+module Checks
+  def test_shared
+  end
+end

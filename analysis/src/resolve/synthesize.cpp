@@ -1,5 +1,6 @@
 #include "synthesize.hpp"
 
+#include "analysis/index/symbol_table.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -115,9 +116,12 @@ void synthesize_tests(Workspace& ws, FileId file, Lookup& lookup, std::vector<Re
         }
     }
     const auto& tests = r.surface().tests;
+    const bool test_file =
+        (index::path_flags(ws.files.path(file)) & index::symbol_flags::test) != 0;
     for (std::uint32_t t = 0; t < tests.size(); ++t) {
         const auto def = tests.def[t];
-        if (def == extract::kNone || tests.kind[t] != extract::TestKind::test) {
+        if (def == extract::kNone || tests.kind[t] == extract::TestKind::suite ||
+            (tests.kind[t] == extract::TestKind::named && !test_file)) {
             continue;
         }
         for (const auto& name : subject_names(r.surface().str(r.surface().defs.name[def]))) {

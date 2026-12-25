@@ -227,6 +227,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             break;
         case RoleKind::test:
         case RoleKind::test_suite:
+        case RoleKind::test_named:
             test = c.node;
             test_role = role;
             break;
@@ -305,8 +306,10 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                          ref_role.label.ends_with(".guarded"), bare_read});
     }
     if (!ts_node_is_null(test)) {
-        tests_.push_back({test_role.kind == RoleKind::test_suite ? TestKind::suite : TestKind::test,
-                          test, name});
+        const auto kind = test_role.kind == RoleKind::test_suite   ? TestKind::suite
+                          : test_role.kind == RoleKind::test_named ? TestKind::named
+                                                                   : TestKind::test;
+        tests_.push_back({kind, test, name});
     }
     if (!ts_node_is_null(part) && !ts_node_is_null(statement)) {
         import_parts_.insert_or_assign(part.id, statement);
@@ -406,6 +409,16 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     // A test matches once per attribute that marks it (`[TestCase(1)] [TestCase(2)]`).
     const auto repeated = std::ranges::unique(tests_, {}, marker);
     tests_.erase(repeated.begin(), repeated.end());
+    // What a narrower pattern says is a test by its name alone, a wider one has called a test.
+    std::vector<std::uint64_t> named; // sorted, as they are
+    for (const auto& t : tests_) {
+        if (t.kind == TestKind::named) {
+            named.push_back(span_key(t.node));
+        }
+    }
+    std::erase_if(tests_, [&](const RawTest& t) {
+        return t.kind == TestKind::test && std::ranges::binary_search(named, span_key(t.node));
+    });
     for (const auto& t : tests_) {
         auto def = kNone;
         if (const auto it = rows.by_node_span.find(span_key(t.node));

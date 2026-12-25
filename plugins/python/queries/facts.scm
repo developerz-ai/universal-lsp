@@ -113,6 +113,16 @@
 ; pytest / unittest naming.
 ((function_definition name: (identifier) @name) @test (#match? @name "^test"))
 ((class_definition name: (identifier) @name) @test.suite (#match? @name "^Test"))
+; A method of a class that is built on nothing and is not called Test...: neither of them has one
+; there (`def test_connection(self)` of a database).
+(class_definition
+  name: (identifier) @_c (#not-match? @_c "^Test")
+  !superclasses
+  body: (block [
+    (function_definition name: (identifier) @name) @test.named
+    (decorated_definition definition:
+      (function_definition name: (identifier) @name) @test.named)
+  ] (#match? @name "^test")))
 
 ; Environment variables: os.getenv("X"), os.environ["X"], os.environ.get("X").
 (call

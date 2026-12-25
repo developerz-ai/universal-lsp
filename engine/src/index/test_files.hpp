@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_TEST_FILES_HPP
 #define ULSP_ENGINE_SRC_INDEX_TEST_FILES_HPP
 
+#include "analysis/index/beside_code.hpp"
 #include "engine/index/index_snapshot.hpp"
 
 #include <algorithm>
@@ -29,29 +30,39 @@ public:
     template <class Fn>
     bool any(std::uint32_t file, const Fn& fn) const {
         const auto& record = *snap_.files()[file];
-        if (record.is_config()) {
-            return false;
+        if (record.is_config() || analysis::index::is_document(record.language())) {
+            return false; // a page shows how to write one
         }
         const auto& tests = record.extracted->surface().tests;
-        return std::ranges::any_of(tests.def, [&](std::uint32_t def) {
-            return fn(def == analysis::extract::kNone
-                          ? kNoIndex
-                          : snap_.row_node(snap_.rows_of_file(file)[def]));
-        });
+        const bool named = by_path(file); // of what only its name calls one
+        for (std::size_t i = 0; i < tests.size(); ++i) {
+            const auto def = tests.def[i];
+            if ((named || tests.kind[i] != analysis::extract::TestKind::named) &&
+                fn(def == analysis::extract::kNone
+                       ? kNoIndex
+                       : snap_.row_node(snap_.rows_of_file(file)[def]))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// Whether a test stands in it: Rust's `mod tests`, whatever its path says. The index has it
     /// beside the facts, and nothing is decoded for it.
     bool has(std::uint32_t file) const {
         const auto& record = *snap_.files()[file];
-        return !record.is_config() && record.extracted->summary().tests;
+        if (record.is_config() || analysis::index::is_document(record.language())) {
+            return false;
+        }
+        const auto& in = record.extracted->summary();
+        return in.tests || (in.named_tests && by_path(file));
     }
 
     /// A test, or what helps one.
     bool either(std::uint32_t file) const { return by_path(file) || has(file); }
 
     /// Whether a runner may be given it: a test is in it, or its path says so and its language
-    /// can have one. `tests/users.yml` is none, and a runner stops at it.
+    /// can have one. `tests/users.yml` is none, nor is `tests/app/Gemfile`: a runner stops at it.
     bool runs(std::uint32_t file) const;
 
     /// The half of it that the path tells.
@@ -90,6 +101,9 @@ private:
     enum class Rule : std::uint8_t { has, none, no_code };
 
     Rule rule(std::string_view language) const;
+
+    /// `Gemfile`, `Rakefile`: a file its whole name makes what it is, a tool's and no runner's.
+    bool built_with(std::string_view language, std::string_view path) const;
 
     const IndexSnapshot& snap_;
     mutable std::map<std::string, Rule, std::less<>> rules_;

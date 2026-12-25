@@ -1,0 +1,28 @@
+## outline
+L4 class Probe
+L5 def test_connection
+L9 def test_port
+L13 class ProbeCase
+L14 def test_port
+L18 def test_probe
+
+## facts
+language python
+def class Probe @4:1-10:17 name@4:7-4:12 sig="class Probe:"
+  def method Probe.test_connection @5:5-6:20 name@5:9-5:24 sig="def test_connection(self):"
+  def method Probe.test_port @9:5-10:17 name@9:9-9:18 mods=static sig="def test_port():"
+def class ProbeCase @13:1-15:13 name@13:7-13:16 sig="class ProbeCase(TestCase):"
+  def method ProbeCase.test_port @14:5-15:13 name@14:9-14:18 sig="def test_port(self):"
+def function test_probe @18:1-19:19 name@18:5-18:15 sig="def test_probe():"
+param Probe.test_connection self @102-106 keyword
+param ProbeCase.test_port self @233-237 keyword
+ref decorate staticmethod @8:6-8:18 in=Probe
+ref inherit TestCase @13:17-13:25 in=ProbeCase
+ref call Probe @19:12-19:17 in=test_probe
+test named "test_connection" @5:5-6:20 def=Probe.test_connection
+test named "test_port" @9:5-10:17 def=Probe.test_port
+test test "test_port" @14:5-15:13 def=ProbeCase.test_port
+test test "test_probe" @18:1-19:19 def=test_probe
+
+## edges
+probes.py:test_probe -calls[resolved]-> probes.py:Probe

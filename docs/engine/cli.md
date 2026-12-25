@@ -101,7 +101,9 @@ that class: a `run` of its own is no `x.run` of the program.
 its language's plugin (Rust's `mod tests`, `it "adds" do`), and a file of code with the path of a
 test (`tests/`, `spec/`, `test_x.py`, `x.test.ts`), its helpers too. A test of a language whose
 plugin has no such rule is known by its path alone: `no_test_rule` of `--json` names those that have
-files here (Bash, C). Fixtures in YAML, JSON or HTML are never listed.
+files here (Bash, C). Never listed are fixtures in YAML, JSON or HTML, a page that shows how to write
+a test, a tool's file (`test/dummy/Gemfile`, `Rakefile`), and a method that is only called like a
+test: a `def test_connection` outside of `test/`, in a class that is none of tests.
 
 It is listed, and `all` of `--json` is true, when
 

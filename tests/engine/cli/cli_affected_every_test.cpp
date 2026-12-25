@@ -64,6 +64,34 @@ TEST_F(CliAffectedEvery, OnlyWhatMayBeATestIsListed) {
     EXPECT_EQ(field("no_test_rule", {"bun.lock"}), "bash\n");
 }
 
+// A name is not enough: a program has a `test_file?` and a `test_connection`, and a page shows how
+// to write a test. A runner that is given such a file stops, or runs the program.
+TEST_F(CliAffectedEvery, WhatOnlyLooksLikeATestIsNot) {
+    const std::string test = "class TillTest < Minitest::Test\n  def test_it\n  end\nend\n";
+    index({{"lib/suite.rb", "class Suite\n  def test_file?(name) = name\nend\n"},
+           {"lib/order.rb", "class Order\n  class << self\n    def test_order = 1\n  end\nend\n"},
+           {"app/page_actions.rb", "module PageActions\n  def test_webhook\n  end\nend\n"},
+           {"app/hooks_controller.rb",
+            "class HooksController < ApplicationController\n  def test_delivery\n  end\nend\n"},
+           {"lib/tester.rb", "class SpecDriver\n  def test_on(thread) = thread\nend\n"},
+           {"pkg/db.py", "class Db:\n    def test_connection(self):\n        return 1\n"},
+           {"skills/jobs.md", "# Jobs\n\n```ruby\n" + test + "```\n"},
+           {"test/dummy/Gemfile", "gem 'rails'\n"},
+           {"test/dummy/Rakefile", "task :one\n"},
+           {"test/dummy/config.ru", "run App\n"},
+           // And these are tests wherever they stand.
+           {"checks/till.rb", test},
+           {"checks/anonymous.rb", "Class.new(Minitest::Test) do\n  def test_it\n  end\nend\n"},
+           {"polls/tests.py", "class PollTests(TestCase):\n    def test_it(self):\n        pass\n"},
+           {"polls/plain.py", "def test_it():\n    assert 1\n"},
+           // A module of tests that others include, and a helper: their path says so.
+           {"test/shared.rb", "module Shared\n  def test_shared\n  end\nend\n"},
+           {"test/helper.rb", "def help = 1\n"}});
+    EXPECT_EQ(run({"affected", "bun.lock"}).out,
+              "checks/anonymous.rb\nchecks/till.rb\npolls/plain.py\npolls/tests.py\n"
+              "test/helper.rb\ntest/shared.rb\n");
+}
+
 // The index knows every test but this one, and it is what was changed.
 TEST_F(CliAffectedEvery, AChangedTestTheIndexDoesNotHaveIsExitOne) {
     index(leaf());

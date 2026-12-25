@@ -87,11 +87,15 @@ ref call json @24:5-24:9 in=ShopWeb.UserController.show
 ref call describe @24:16-24:24 in=ShopWeb.UserController.show
 ref call get @27:32-27:35 in=ShopWeb.UserController.load recv=Shop.Repo
 ref type Shop.User @27:36-27:45 in=ShopWeb.UserController.load
+ref read name @29:33-29:37 in=ShopWeb.UserController.describe recv=user
 ref inherit String.Chars @32:9-32:21
+ref read name @33:33-33:37 in=String.Chars.Shop.User.to_string recv=user
 ref inherit String.Chars @36:9-36:21
+ref read id @37:35-37:37 in=String.Chars.Shop.Order.to_string recv=order
 ref call node @41:30-41:34 in=Shop.Report.node_name recv=erlang
 ref call describe @43:16-43:24 in=Shop.Report.run
 ref inherit String.Chars @49:11-49:23 in=Helpers
+ref read host @50:33-50:37 in=String.Chars.URI.to_string recv=uri
 ref inherit Inspect @53:11-53:18 in=Helpers
 ref inherit Enumerable @57:11-57:21 in=Helpers
 ref inherit Enumerable @62:13-62:23 in=Helpers.Nested

@@ -23,8 +23,6 @@ typedef NS_ERROR_ENUM(OrderErrorDomain, OrderError) {
     OrderErrorLocked
 };
 
-NS_ENUM(NSInteger) { OrderLimit = 100 };
-
 static OrderState StateOf(BOOL paid) {
     return paid ? OrderStatePaid : OrderStateOpen;
 }

@@ -23,6 +23,8 @@ def module Shop.Pricer @1:1-5:4 name@1:11-1:22 sig="defmodule Shop.Pricer do"
   def function Shop.Pricer.price @3:3-3:41 name@3:13-3:18 sig="@callback price(item :: term) :: money"
   def function Shop.Pricer.label @4:3-4:56 name@4:13-4:18 sig="@callback label(value) :: String.t() when value: term"
 def module Shop.Item @7:1-9:4 name@7:11-7:20 sig="defmodule Shop.Item do"
+  def field Shop.Item.sku @8:14-8:18 name@8:15-8:18 sig=":sku"
+  def field Shop.Item.price @8:20-8:26 name@8:21-8:26 sig=":price"
 def module Shop.Catalog @11:1-32:4 name@11:11-11:23 sig="defmodule Shop.Catalog do"
   def type Shop.Catalog.index @14:3-14:45 name@14:10-14:15 sig="@typep index :: %{String.t() => Shop.Item}"
   def function Shop.Catalog.lookup @18:3-18:52 name@18:15-18:21 sig="defdelegate lookup(sku), to: Shop.Store, as: :get"
@@ -39,14 +41,17 @@ ref call plug @16:3-16:7 in=Shop.Catalog
 ref type Shop.Auth @16:8-16:17 in=Shop.Catalog
 ref read Shop.Store @18:32-18:42 in=Shop.Catalog.lookup
 ref type Shop.Item @20:14-20:23 in=Shop.Catalog.price
+ref read price @20:24-20:29 in=Shop.Catalog.price recv=Shop.Item
 ref call map @26:13-26:16 in=Shop.Catalog.list recv=Enum
 ref call label @26:18-26:23 in=Shop.Catalog.list
 ref call map @27:13-27:16 in=Shop.Catalog.list recv=Enum
 ref call get @27:29-27:32 in=Shop.Catalog.list recv=Shop.Store
 ref call filter @28:13-28:19 in=Shop.Catalog.list recv=Enum
+ref read price @28:25-28:30 in=Shop.Catalog.list recv=?
 ref call child_spec @31:34-31:44 in=Shop.Catalog.child_spec recv=Supervisor
 ref type Shop.Store @31:45-31:55 in=Shop.Catalog.child_spec
 ref type Shop.Item @35:22-35:31 in=Shop.Store.get
+ref write sku @35:32-35:35 in=Shop.Store.get recv=Shop.Item
 
 ## edges
 catalog.ex:Shop.Catalog -extends[resolved]-> catalog.ex:Shop.Pricer
@@ -54,6 +59,9 @@ catalog.ex:Shop.Catalog -references[resolved]-> catalog.ex:Shop.Auth
 catalog.ex:Shop.Catalog.child_spec -references[resolved]-> catalog.ex:Shop.Store
 catalog.ex:Shop.Catalog.list -calls[resolved]-> catalog.ex:Shop.Catalog.label
 catalog.ex:Shop.Catalog.list -calls[resolved]-> catalog.ex:Shop.Store.get
+catalog.ex:Shop.Catalog.list -reads_candidate[heuristic of 1]-> catalog.ex:Shop.Item.price
 catalog.ex:Shop.Catalog.lookup -reads[resolved]-> catalog.ex:Shop.Store
+catalog.ex:Shop.Catalog.price -reads[resolved]-> catalog.ex:Shop.Item.price
 catalog.ex:Shop.Catalog.price -references[resolved]-> catalog.ex:Shop.Item
 catalog.ex:Shop.Store.get -references[resolved]-> catalog.ex:Shop.Item
+catalog.ex:Shop.Store.get -writes[resolved]-> catalog.ex:Shop.Item.sku

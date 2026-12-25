@@ -195,7 +195,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.nodes[].alternatives[]", string, false, "A field name, or a child node type.", {}},
     {"types.nodes[].isolated", boolean, false, "`function`, `class`: its body does not see the local names around it, only classes and constants (a Ruby `def`, a PHP function).", {}},
     {"types.nodes[].constant", boolean, false, "`member`: a path to a module or a type (Rust's `db::load`), no member of a value. `identifier`: names a class or a constant: seen from `isolated` bodies, and the class of that name when the file declares none (Ruby `constant`).", {}},
-    {"types.nodes[].mixin", boolean, false, "`class`: a module or trait other classes include: what `self` is in its methods is not known.", {}},
+    {"types.nodes[].mixin", boolean, false, "`class`: a module or trait other classes include: what `self` is in its methods is not known, nor which type `types.self_type` is.", {}},
     {"types.nodes[].block", boolean, false, "`sequence`, `branch`: the names declared in it end with it (Kotlin).", {}},
     {"types.nodes[].key", string, false, "`record`, `table`: field of an entry holding its key.", {}},
     {"types.nodes[].shorthand", string, false, "`record`: child node type of a `{ a }` entry.", {}},
@@ -275,7 +275,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.static_receivers", boolean, false, "A receiver no name of the file is (`Repo.Create()`) may be a type of another file: what its static members return is looked for there.", {}},
     {"types.bare_members", boolean, false, "A class's methods read its fields and properties without `this` (C#, Kotlin).", {}},
     {"types.self_name", string, false, "How a variable that is the instance a method runs on is spelled (PHP `$this`). In a class `self` and `static` are then the class and the one called, and what a method returns of the instance is its receiver.", {}},
-    {"types.self_type", string, false, "How a type is spelled in its own body, e.g. `Self`. In a `class` row without `operators` it is that type; with them only behind one of those tokens (Swift's `struct`): any other class may be one that extends it, so unknown.", {}},
+    {"types.self_type", string, false, "How a type is spelled in its own body, e.g. `Self`. In a `class` row without `operators` it is that type, in one that is a `mixin` the type a method is called on; with `operators` only behind one of those tokens (Swift's `struct`): any other class may be one that extends it, so unknown.", {}},
     {"types.properties_apart", boolean, false, "A class may have a property and a method of one name, each read its own way (PHP `$repo->store`, `$repo->store()`).", {}},
     {"types.doc_types", boolean, false, "A doc comment's `@type {T}`, `@param {T} name` and `@returns {T}` are read as annotations (JSDoc).", {}},
 });

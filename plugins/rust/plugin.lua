@@ -339,7 +339,8 @@ return {
       { node = "struct_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
       { node = "enum_item", role = "class", name = "name", type_parameters = "type_parameters" },
       { node = "type_item", role = "class", name = "name", body = "type", type_parameters = "type_parameters" },
-      { node = "trait_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
+      -- `mixin`: `Self` in it is whoever implements it.
+      { node = "trait_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters", mixin = true },
       {
         node = "impl_item",
         role = "class",

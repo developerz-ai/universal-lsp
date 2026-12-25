@@ -326,6 +326,29 @@ TEST(Wrappers, TheClonesOfAnArcAreNotOfWhatItHolds) {
         << found;
 }
 
+// What a trait's method gives of `Self` is of the type it is called on, not the trait.
+TEST(Wrappers, SelfInATraitIsTheTypeItIsCalledOn) {
+    const auto found =
+        edges({{"Cargo.toml", kManifest},
+               {"src/lib.rs", "pub mod shapes;\npub mod circle;\n"},
+               {"src/shapes.rs", "pub trait Shape: Sized {\n    fn draw(&self) {}\n"
+                                 "    fn scaled(self) -> Self { self }\n"
+                                 "    fn maybe(self) -> Option<Self> { None }\n"
+                                 "    fn both(&self, other: Self) { other.draw(); }\n}\n"},
+               {"src/circle.rs", "use crate::shapes::Shape;\npub struct Circle;\n"
+                                 "impl Shape for Circle { fn draw(&self) {} }\n"},
+               {"src/main.rs", "use shop::circle::Circle;\nuse shop::shapes::Shape;\n"
+                               "fn one(c: Circle) { c.scaled().draw(); }\n"
+                               "fn two(c: Circle) { c.maybe().unwrap().draw(); }\n"}});
+    const std::string of_trait = " -calls[resolved]-> src/shapes.rs:Shape::draw\n";
+    EXPECT_NE(found.find("src/main.rs:one -calls[resolved]-> src/circle.rs:Circle::draw\n"),
+              std::string::npos)
+        << found;
+    EXPECT_EQ(found.find("src/main.rs:one" + of_trait), std::string::npos) << found;
+    EXPECT_EQ(found.find("src/main.rs:two" + of_trait), std::string::npos) << found;
+    EXPECT_NE(found.find("src/shapes.rs:Shape::both" + of_trait), std::string::npos) << found;
+}
+
 TEST(Wrappers, ACycleOfAliasesEnds) {
     EXPECT_EQ(calls("fn caller(a: A<Row>) { a.unwrap().grade(); }\n",
                     "type A<T> = B<T>;\ntype B<T> = A<T>;\n")

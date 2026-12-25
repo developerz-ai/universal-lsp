@@ -991,7 +991,8 @@ first argument unless the entry says another (`map_or:2`):
 
 `self_type` names a class's own type in its body: `Self`. Where a class may be extended (Swift),
 `operators` on the `class` row lists the tokens of those that cannot (`struct`, `enum`): `Self` is
-that type there, and unknown elsewhere.
+that type there, and unknown elsewhere. In a `mixin`, Rust's `trait`, it is no type of its own:
+what a method gives of it is of the type it is called on, so `circle.scaled()` is a `Circle`.
 
 Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key
 that takes a field also takes a path of steps joined by `/`. A step is a field,

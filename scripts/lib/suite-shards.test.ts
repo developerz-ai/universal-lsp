@@ -1,13 +1,12 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 import { LANE_JOBS } from '../suite-costs.ts';
 import { run } from './cmd.ts';
 import { listedTests } from './ctest-list.ts';
 import { GATE_STEPS } from './gate.ts';
 import { REPO_ROOT, trackedFiles } from './git.ts';
+import { scratchDir } from './scratch.ts';
 import {
   discoveredTargets,
   listingProblems,
@@ -175,7 +174,7 @@ describe('the shard plan', () => {
       // As a suite another shard builds is registered in this one.
       'b_test_NOT_BUILT',
     ];
-    const root = await mkdtemp(join(tmpdir(), 'ulsp-suite-shards-'));
+    const root = scratchDir('ulsp-suite-shards-').dir;
     try {
       await Bun.write(
         `${root}/src/CMakeLists.txt`,

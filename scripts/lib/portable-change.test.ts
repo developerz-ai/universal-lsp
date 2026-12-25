@@ -54,7 +54,7 @@ describe('the files of a change a macOS or Windows cell can see', () => {
       return yaml.replace(from, to);
     };
     expect(seen(CI, yaml, edit('name: Release build smoke', 'name: Smoke'))).toEqual([]);
-    expect(seen(CI, yaml, edit('CCACHE_MAXSIZE: 1200M', 'CCACHE_MAXSIZE: 900M'))).toEqual([CI]);
+    expect(seen(CI, yaml, edit('--windows-dev', '--windows-other'))).toEqual([CI]);
     expect(seen(CI, yaml, edit('CPM_SOURCE_CACHE: ~/.cache/CPM', 'CPM_SOURCE_CACHE: /c'))).toEqual([
       CI,
     ]);

@@ -4,7 +4,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -13,7 +12,6 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { buildTrees, isBuildTree, treeUsed } from './build-trees.ts';
@@ -28,6 +26,7 @@ import {
   removeFile,
   removeIfEmpty,
 } from './clean.ts';
+import { scratchDir } from './scratch.ts';
 import { finishRun, startRun } from './test-run.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
@@ -47,7 +46,7 @@ const tree = (path: string) => write(`${path}/CMakeCache.txt`, cache(path));
 
 /** Two checkouts side by side, each with a configured `dev` tree. */
 beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), 'ulsp-clean-'));
+  base = scratchDir('ulsp-clean-').dir;
   mine = `${base}/mine`;
   other = `${base}/other`;
   for (const root of [mine, other]) tree(`${root}/build/dev`);

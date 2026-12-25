@@ -1,0 +1,8 @@
+# What runs before any script or test started at the repo root, as every bin/ command does.
+
+# "This repository needs Bun X", before a script fails somewhere inside for it.
+preload = ["./scripts/lib/bun-version.ts"]
+
+[test]
+# `bun test` reads these and not the line above.
+preload = ["./scripts/lib/bun-version.ts", "./scripts/lib/scratch-preload.ts"]

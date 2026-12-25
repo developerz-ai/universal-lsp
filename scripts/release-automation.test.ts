@@ -1,9 +1,9 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPO_ROOT } from './lib/git.ts';
+import { scratchDir } from './lib/scratch.ts';
 
 /**
  * How a release is cut, end to end, asserted because it runs unattended and a
@@ -85,7 +85,7 @@ describe('release PR workflow', () => {
     expect(await read('.github/workflows/release-please.yml')).not.toContain('secrets.');
   });
 
-  it('starts what GITHUB_TOKEN cannot: release.yml and images.yml at each tag', () => {
+  it('starts what GITHUB_TOKEN cannot: release.yml at each tag, and what it waits for', () => {
     // A tag made by GITHUB_TOKEN fires no workflow; a dispatch is the documented
     // exception. Without these the tag never becomes a release.
     expect(dispatch?.steps.every((s) => s.uses === undefined)).toBe(true);
@@ -94,7 +94,6 @@ describe('release PR workflow', () => {
     // not the PR's. The PR's own pull_request run is the one, approved below.
     expect(run).not.toContain('gh workflow run ci.yml');
     expect(run).toContain('gh workflow run release.yml --ref "$tag" -f tag="$tag"');
-    expect(run).toContain('gh workflow run images.yml --ref "$ULSP_TAG"');
     expect(run).toContain('gh workflow run rust-truth.yml --ref "$ULSP_TAG"');
     expect(run).toContain('for bench in micro.yml perf.yml; do');
     expect(run).toContain('gh workflow run "$bench" --ref "$ULSP_TAG"');
@@ -103,7 +102,7 @@ describe('release PR workflow', () => {
   });
 
   it('dispatch targets exist: each accepts workflow_dispatch', async () => {
-    const started = ['release.yml', 'images.yml', 'micro.yml', 'perf.yml'];
+    const started = ['release.yml', 'micro.yml', 'perf.yml'];
     for (const file of [...started, 'rust-truth.yml']) {
       expect(Object.keys((await workflow(file)).on)).toContain('workflow_dispatch');
     }
@@ -184,7 +183,7 @@ describe('publishing', () => {
    * and every `gh` call. `there`: the SHA256SUMS of the release on GitHub, if it has one.
    */
   async function run(tag: string, view: 'draft' | 'published' | 'missing', there?: string) {
-    const dir = mkdtempSync(join(tmpdir(), 'ulsp-publish-'));
+    const dir = scratchDir('ulsp-publish-').dir;
     const log = join(dir, 'gh.log');
     const viewed = { draft: 'echo true', published: 'echo false', missing: 'exit 1' }[view];
     writeFileSync(

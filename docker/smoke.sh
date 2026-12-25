@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Smoke test for the `ulsp` image, run by images.yml on each architecture before
-# anything is pushed, and by hand:
+# Smoke test for the `ulsp` image, run by scripts/release/image.ts before any tag names it,
+# on each architecture, and by hand:
 #
 #   docker/smoke.sh <image> [expected-version]
 #

@@ -6,8 +6,8 @@ name: Release build
 # what it uploaded.
 #
 # On its own it is the rehearsal of that. The release preset (LTO, musl, a static CRT, a
-# deployment target, no precompiled header) is compiled nowhere else, and a tag that does not
-# build is a version nobody gets. So a pull request that changes the recipe runs it, and anyone
+# deployment target) is compiled nowhere else, and a tag that does not build is a version
+# nobody gets. So a pull request that changes the recipe runs it, and anyone
 # may, on any branch: `gh workflow run release-build.yml --ref <branch>`. It needs no secret,
 # writes nothing and publishes nothing. No schedule: a run is about 110 machine minutes.
 #

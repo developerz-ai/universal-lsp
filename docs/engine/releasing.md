@@ -327,7 +327,7 @@ rather than shipping a partial one.
 
 ### The rehearsal
 
-The release preset (LTO, musl, a static CRT, a deployment target, no precompiled header) is
+The release preset (LTO, musl, a static CRT, a deployment target) is
 compiled by no other lane, and a tag that does not build is a version nobody gets. So the build is
 a workflow of its own, `release-build.yml`: `release.yml` calls it, and a pull request that changes
 the recipe runs the very same jobs. Its `paths` are the files its steps name, the presets, and the

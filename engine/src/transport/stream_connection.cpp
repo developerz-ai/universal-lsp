@@ -45,33 +45,67 @@ void StreamConnection::on_read(const std::error_code& error, std::size_t bytes) 
         }
         return; // close() cancelled the read
     }
-    if (bytes > 0) {
-        try {
-            decoder_.feed(std::string_view{buffer_.data(), bytes});
-            while (auto body = decoder_.next()) {
-                on_message_(*body);
-                if (input_ended_) {
-                    return; // the message closed the connection (LSP `exit`)
-                }
-            }
-        } catch (const std::exception& e) { // of any kind: nobody reads on after it
-            log_.log(core::LogLevel::error, e.what());
-            protocol_failed_ = true;
-            end_input();
-            return;
-        }
+    if (error && error != asio::error::eof && error != asio::error::broken_pipe) {
+        log_.log(core::LogLevel::warn, "input read failed: " + error.message());
     }
-    if (error || bytes == 0) {
-        if (error && error != asio::error::eof && error != asio::error::broken_pipe) {
-            log_.log(core::LogLevel::warn, "input read failed: " + error.message());
+    read_all_ = error || bytes == 0;
+    take_messages({buffer_.data(), bytes});
+}
+
+bool StreamConnection::held() const {
+    return unsent_ > max_unsent || (full_ && full_());
+}
+
+/// Hands on what the decoder holds, with what was just read, then reads on; or stops
+/// in between.
+void StreamConnection::take_messages(std::string_view read) {
+    // The I/O thread is every session's: one that sends thousands at a time lets the
+    // others in between.
+    constexpr int per_turn = 64;
+    paused_ = false;
+    try {
+        decoder_.feed(read);
+        for (int taken = 0;; ++taken) {
+            if (held() || taken == per_turn) {
+                paused_ = true;
+                if (taken == per_turn) {
+                    resume();
+                }
+                return;
+            }
+            const auto body = decoder_.next();
+            if (!body) {
+                break;
+            }
+            on_message_(*body);
+            if (input_ended_) {
+                return; // the message closed the connection (LSP `exit`)
+            }
         }
-        if (decoder_.has_partial()) {
-            log_.log(core::LogLevel::warn, "input ended inside a message; the fragment is dropped");
-        }
+    } catch (const std::exception& e) { // of any kind: nobody reads on after it
+        log_.log(core::LogLevel::error, e.what());
+        protocol_failed_ = true;
         end_input();
         return;
     }
-    read_next();
+    if (!read_all_) {
+        read_next();
+        return;
+    }
+    if (decoder_.has_partial()) {
+        log_.log(core::LogLevel::warn, "input ended inside a message; the fragment is dropped");
+    }
+    end_input();
+}
+
+void StreamConnection::take_on() {
+    if (paused_ && !input_ended_ && !held()) {
+        take_messages({});
+    }
+}
+
+void StreamConnection::resume() {
+    asio::post(io_, [this] { take_on(); });
 }
 
 void StreamConnection::end_input() {
@@ -89,12 +123,13 @@ void StreamConnection::end_input() {
 }
 
 void StreamConnection::send(std::string body) {
+    unsent_ += body.size(); // now: a message may be answered before this thread's next turn
     asio::post(io_, [this, body = std::move(body)]() mutable {
         if (finished_) {
             log_.log(core::LogLevel::debug, "dropped a message sent after close");
             return;
         }
-        writes_.push_back(encode_frame(decoder_.framing(), body));
+        writes_.push_back({encode_frame(decoder_.framing(), body), body.size()});
         if (!writing_) {
             write_next();
         }
@@ -135,7 +170,7 @@ void StreamConnection::abort() {
 
 void StreamConnection::write_next() {
     if (writes_.empty() && !last_.empty()) {
-        writes_.push_back(std::exchange(last_, {}));
+        writes_.push_back({std::exchange(last_, {}), 0});
     }
     if (writes_.empty()) {
         writing_ = false;
@@ -145,8 +180,9 @@ void StreamConnection::write_next() {
         return;
     }
     writing_ = true;
-    asio::async_write(output(), asio::buffer(writes_.front()),
+    asio::async_write(output(), asio::buffer(writes_.front().frame),
                       [this](const std::error_code& error, std::size_t /*bytes*/) {
+                          unsent_ -= writes_.front().body;
                           writes_.pop_front();
                           if (error) {
                               // The reader is gone; nothing queued can reach it.
@@ -160,6 +196,7 @@ void StreamConnection::write_next() {
                               finish();
                               return;
                           }
+                          take_on(); // first: the last write may end with this destroyed
                           write_next();
                       });
 }

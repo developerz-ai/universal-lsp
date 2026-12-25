@@ -183,10 +183,16 @@ TEST_F(EngineMcpOverrides, ABaseThatIsNotIndexedStopsTheRename) {
     EXPECT_TRUE(has(said, "status: refused")) << said.text;
     EXPECT_TRUE(has(said,
                     "`Source`, a base of Listener.heard (jvm/Listener.java:6), is not indexed "
-                    "and declares it; nothing was written"))
+                    "and declares `heard`; nothing was written"))
         << said.text;
     const auto may = call("rename", R"({"handle":"Listener.spare","new_name":"extra"})");
-    EXPECT_TRUE(has(may, "is not indexed and may declare it, so apply is refused")) << may.text;
+    EXPECT_TRUE(has(may, "is not indexed and may declare `spare`, so apply is refused"))
+        << may.text;
+    EXPECT_TRUE(has(may, "\nnot indexed, and may declare `spare` (1):\n- `Source`, a base of "
+                         "Listener.spare (jvm/Listener.java:"))
+        << may.text;
+    EXPECT_TRUE(has(may, "Where the base declares no `spare`, allow_heuristic:true renames it\n"))
+        << may.text;
     ASSERT_EQ(may.next().size(), 1U) << may.text;
     const auto told = call("rename", may.next().front().arguments);
     EXPECT_TRUE(has(told, "status: preview")) << told.text;

@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace ulsp::mcp::detail {
 namespace {
@@ -21,11 +24,19 @@ std::string list(std::string_view title, std::size_t count, const Line& line) {
     return count <= listed ? out : out + "- +" + std::to_string(count - listed) + " more\n";
 }
 
+using Outside = indexer::NameFamily::Outside;
+
 /// `` `Port`, a base of Fake.step (src/fake.ts:3) ``.
-std::string base_of(const indexer::IndexSnapshot& snap, const indexer::NameFamily::Outside& each) {
+std::string base_of(const indexer::IndexSnapshot& snap, const Outside& each) {
     const auto v = indexer::view(snap, each.node);
     return (each.base.empty() ? "a base" : "`" + each.base + "`, a base") + " of " + v.name + " (" +
            v.path + ":" + std::to_string(v.line) + ")";
+}
+
+/// What all of the family are called.
+std::string method_of(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family) {
+    const auto row = snap.graph().ref(family.nodes.front()).row;
+    return "`" + std::string(snap.symbols().name(row)) + "`";
 }
 
 } // namespace
@@ -42,22 +53,38 @@ std::string outside_lines(const indexer::IndexSnapshot& snap, const indexer::Nam
     if (family.outside.empty()) {
         return {};
     }
+    // Many of one family have one base: it is told once, with the first of them.
+    std::vector<std::pair<const Outside*, std::size_t>> bases;
+    for (const Outside& each : family.outside) {
+        const auto same = std::ranges::find_if(bases, [&](const auto& base) {
+            return !each.base.empty() && base.first->base == each.base &&
+                   base.first->said == each.said;
+        });
+        if (same == bases.end()) {
+            bases.emplace_back(&each, 0);
+        } else {
+            ++same->second;
+        }
+    }
     const auto line = [&](std::size_t i) {
-        const auto& each = family.outside[i];
-        return base_of(snap, each) + (each.said ? ", and this overrides it" : "");
+        const auto& [each, others] = bases[i];
+        return base_of(snap, *each) + (each->said ? ", which overrides it" : "") +
+               (others == 0 ? "" : ", and of " + std::to_string(others) + " more of them");
     };
-    return list("not indexed, and may declare it", family.outside.size(), line) +
-           (blocked
-                ? "fix: a library calls the method by the name its base has: where none of these "
-                  "declares it, allow_heuristic:true renames it\n"
-                : "");
+    const auto method = method_of(snap, family);
+    return list("not indexed, and may declare " + method, bases.size(), line) +
+           (blocked ? "fix: a library calls " + method +
+                          " by the name such a base has for it. Where the base declares no " +
+                          method + ", allow_heuristic:true renames it\n"
+                    : "");
 }
 
 std::string outside_reason(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family) {
     return family.outside.empty()
                ? std::string()
                : base_of(snap, family.outside.front()) + ", is not indexed and " +
-                     (family.outside.front().said ? "declares it" : "may declare it");
+                     (family.outside.front().said ? "declares " : "may declare ") +
+                     method_of(snap, family);
 }
 
 } // namespace ulsp::mcp::detail

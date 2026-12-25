@@ -34,7 +34,11 @@ struct Case {
 
 void check(const std::vector<Case>& cases) {
     for (const auto& c : cases) {
-        SCOPED_TRACE(c.want + "\n" + c.files.at("src/lib.rs"));
+        std::string trace = c.want;
+        for (const auto& [path, text] : c.files) {
+            trace += "\n--- " + path + "\n" + text;
+        }
+        SCOPED_TRACE(trace);
         const auto found = edges(c.files);
         if (c.want.starts_with("!")) {
             EXPECT_EQ(found.find(c.want.substr(1)), std::string::npos) << found;

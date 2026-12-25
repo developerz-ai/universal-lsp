@@ -54,7 +54,12 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
                     out.push_back("given " + std::string(facts.str(given.macro[call])));
                 }
                 if (shows(d) || facts.defs.kind[d] == extract::DefKind::module) {
-                    out.push_back("macro " + std::string(facts.str(facts.defs.name[d])));
+                    // `#[macro_use]` and `#[cfg]` on it say what is in scope below.
+                    namespace m = extract::modifier;
+                    const auto how =
+                        facts.defs.modifiers[d] & (m::exported | m::conditional | m::given);
+                    out.push_back("macro " + std::to_string(how) + ' ' +
+                                  std::string(facts.str(facts.defs.name[d])));
                 }
             }
         }

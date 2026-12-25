@@ -144,7 +144,7 @@ private:
     OverrideRule rule_;
     std::map<Key, Bases> bases_;
     std::map<Key, Tri> virtual_;
-    std::map<std::uint32_t, std::vector<SymRef>> used_; // by module
+    std::map<std::uint32_t, std::vector<SymRef>> used_;                    // by module
     std::map<std::tuple<std::string, FileId, std::uint32_t>, Tri> go_has_; // type, interface
 };
 

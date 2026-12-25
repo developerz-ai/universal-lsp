@@ -91,6 +91,19 @@ bool http_method(std::string_view token) {
     return std::ranges::find(methods, token) != methods.end();
 }
 
+/// `(Node` and `Workers)` of a remark in brackets, without them; `run()` and Go's
+/// `(*Store).Get` are written so.
+std::string_view without_brackets(std::string_view token) {
+    while (token.size() > 1 && token.front() == '(' && token[1] != '*') {
+        token.remove_prefix(1);
+    }
+    while (token.ends_with(')') &&
+           std::ranges::count(token, ')') > std::ranges::count(token, '(')) {
+        token.remove_suffix(1);
+    }
+    return token;
+}
+
 void add_terms(std::string_view text, std::vector<std::string>& terms) {
     for (const auto& w : split_identifier(text)) {
         if (!stopword(w)) {
@@ -271,6 +284,7 @@ ParsedQuery parse_query(std::string_view query) {
         while (!token.empty() && (token.back() == '.' || (token.back() == '!' && !one_word))) {
             token.remove_suffix(1);
         }
+        token = without_brackets(token);
         if (token.empty()) {
             continue;
         }

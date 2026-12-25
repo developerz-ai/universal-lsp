@@ -100,7 +100,8 @@ that is checked in, a tree kept for one customer, examples. Its files keep every
 - Of definitions a name fits equally well, those in such a file come last.
 - **An exact name still finds them**, before anything that is only like it. So does their path
   (`legacy/pricing.py quote_price`).
-- In answer to a question they come after the rest, as vendored code does.
+- In answer to a question they rank below the rest: at 0.3 of the score they would have, where
+  vendored code has 0.15. One of them that answers far more of the question still leads.
 
 Patterns are gitignore syntax, relative to the workspace; `!` is refused. An edit is in the next
 answer and parses nothing: no row of the index holds it.

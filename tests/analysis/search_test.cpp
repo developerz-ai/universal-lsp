@@ -72,6 +72,15 @@ TEST(QueryParse, AMethodBeforeAPathIsTheRoutes) {
     EXPECT_EQ(name.names, (std::vector<std::string>{"POST", "queue"}));
 }
 
+TEST(QueryParse, ABracketAroundAWordIsNoCode) {
+    const auto q = search::parse_query("what tells the runtime (Node, Cloudflare Workers) apart");
+    EXPECT_EQ(q.words, (std::vector<std::string>{"tells", "runtime", "Node", "Cloudflare",
+                                                 "Workers", "apart"}));
+    EXPECT_EQ(search::parse_query("(Node)").names, std::vector<std::string>{"Node"});
+    EXPECT_EQ(search::parse_query("run()").names, std::vector<std::string>{"run"});
+    EXPECT_EQ(search::parse_query("(*Store).Get").names, std::vector<std::string>{"Get"});
+}
+
 // `which function opens it`: a function is looked for, not something about functions.
 TEST(QueryParse, TheKindAskedForIsNoWordToFind) {
     using Terms = std::vector<std::string>;

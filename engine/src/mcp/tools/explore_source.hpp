@@ -56,7 +56,8 @@ public:
     SourceChoice(const ToolEnv& env, const indexer::ExploreRanking& ranking,
                  std::vector<FileGroup> files, const std::set<std::size_t>& focus);
 
-    /// Characters the source of everything the query names takes.
+    /// About how many characters the source of everything the query names takes, with the line
+    /// and the fence around each file's.
     std::size_t wanted() const noexcept { return wanted_; }
 
     /// Chooses within `budget` characters. Focused, the named symbols come first, the best of

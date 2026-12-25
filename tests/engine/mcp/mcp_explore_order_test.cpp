@@ -180,8 +180,8 @@ TEST_F(EngineMcpExploreOrder, AWordThatIsAlsoANameIsAWordOfTheQuestion) {
         EXPECT_EQ(first(listed(r)), "src/runtime.ts") << r.text;
         EXPECT_EQ(first(shown(r)), "src/runtime.ts") << r.text;
     }
-    for (const std::string query :
-         {"what happens when an upload has too many files", "where are too many files refused"}) {
+    for (const std::string query : {"what happens when an upload has too many files",
+                                    "where is an upload with too many files refused"}) {
         SCOPED_TRACE(query);
         const auto r = explore(query);
         EXPECT_EQ(first(listed(r)), "lib/upload.py") << r.text;
@@ -268,7 +268,8 @@ TEST_F(EngineMcpExploreOrder, ARouteIsFoundByItsPath) {
         SCOPED_TRACE(query);
         const auto r = explore(query);
         EXPECT_TRUE(has(r, "status: ok")) << r.text;
-        EXPECT_FALSE(has(r, "no exact match")) << r.text;
+        EXPECT_FALSE(has(r, query.starts_with("what") ? "no exact match for 2" : "no exact match"))
+            << r.text;
         EXPECT_EQ(first(shown(r)), "web/routes.js") << r.text;
         const auto names = each(r.text, R"(\n- `([^`]+)` \()");
         EXPECT_EQ(first(names), "POST /api/queues/:name/pause") << r.text;

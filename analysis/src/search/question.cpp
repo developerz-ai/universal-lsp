@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <ranges>
 
 namespace ulsp::analysis::search {
 namespace {
@@ -74,16 +75,74 @@ float same_word(std::string_view asked, std::string_view word) noexcept {
     return 0.5F + 0.4F * static_cast<float>(shorter.size()) / static_cast<float>(longer.size());
 }
 
-Question::Question(const std::vector<std::string>& terms, std::span<const Bm25Index::Part> index,
-                   const index::SymbolTable& table)
+std::vector<std::pair<std::string, std::size_t>> listed(std::string_view query) {
+    constexpr std::size_t least = 3;        // `open, close` are two things
+    constexpr std::size_t words_of_one = 2; // `Cloudflare Workers`
+    using Item = std::vector<std::string_view>;
+    std::vector<std::pair<std::string, std::size_t>> out;
+    std::vector<Item> items(1);
+    bool comma = false;
+    const auto end_list = [&] {
+        std::erase_if(items, [](const Item& item) { return item.empty(); });
+        const auto one = [](const Item& item) { return item.size() <= words_of_one; };
+        // The sentence goes on before the first and after the last.
+        if (comma && items.size() >= least &&
+            std::ranges::all_of(items | std::views::drop(1) | std::views::take(items.size() - 2),
+                                one)) {
+            if (!one(items.front())) {
+                items.front() = {items.front().back()};
+            }
+            if (!one(items.back())) {
+                items.back() = {items.back().front()};
+            }
+            for (const auto word : items | std::views::join) {
+                for (const auto& part : split_identifier(word)) {
+                    out.emplace_back(stem(part), items.size());
+                }
+            }
+        }
+        items.assign(1, {});
+        comma = false;
+    };
+    for (std::size_t at = 0; at < query.size();) {
+        const auto end = std::min(query.find_first_of(" \t\n,;?()", at), query.size());
+        auto word = query.substr(at, end - at);
+        const bool ends = word.ends_with(':') || word.ends_with('.'); // `runtimes: Node, Deno`
+        word = word.substr(0, word.size() - (ends ? 1 : 0));
+        if (word == "or" || word == "and") {
+            items.emplace_back();
+        } else if (!word.empty()) {
+            items.back().push_back(word);
+        }
+        const char after = end < query.size() ? query[end] : ' ';
+        if (after == ',') {
+            comma = true;
+            items.emplace_back();
+        } else if (ends || (after != ' ' && after != '\t' && after != '\n')) {
+            end_list();
+        }
+        at = end + 1;
+    }
+    end_list();
+    return out;
+}
+
+Question::Question(std::string_view query, const std::vector<std::string>& terms,
+                   std::span<const Bm25Index::Part> index, const index::SymbolTable& table)
     : table_(table), docs_(table) {
     float total = 0;
+    const auto examples = listed(query);
     for (const auto& term : terms) {
         std::string r = root(term);
         if (std::ranges::find(roots_, r) == roots_.end()) {
             roots_.push_back(std::move(r));
             constexpr float little = 0.25F;
-            weights_.push_back(Bm25Index::rarity(index, term) * (of_degree(term) ? little : 1.0F));
+            const auto item =
+                std::ranges::find(examples, term, &std::pair<std::string, std::size_t>::first);
+            const float of_list =
+                item == examples.end() ? 1.0F : 1.0F / static_cast<float>(item->second);
+            weights_.push_back(Bm25Index::rarity(index, term) * of_list *
+                               (of_degree(term) ? little : 1.0F));
             total += weights_.back();
         }
     }

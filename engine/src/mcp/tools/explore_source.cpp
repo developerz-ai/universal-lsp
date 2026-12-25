@@ -117,7 +117,9 @@ SourceChoice::SourceChoice(const ToolEnv& env, const indexer::ExploreRanking& ra
     const auto& t = env.snap->symbols();
     const bool code_named = std::ranges::any_of(files_, &FileGroup::code);
     sources_.reserve(files_.size());
+    constexpr std::size_t file_frame = 64; // **`path`** — name(kind), fences, line ends
     for (std::size_t s = 0; s < files_.size(); ++s) {
+        std::size_t named = 0;
         sources_.push_back(render::SourceFile::read(env.root, *env.snap->files()[files_[s].file]));
         for (const std::size_t i : files_[s].symbols) {
             const RankedSymbol& symbol = ranking.symbols[i];
@@ -135,8 +137,10 @@ SourceChoice::SourceChoice(const ToolEnv& env, const indexer::ExploreRanking& ra
                                                         : named_;
             pool.candidates.push_back({symbol.score, chars});
             pool.owner.emplace_back(s, i);
-            wanted_ += &pool == &walked_ ? 0 : chars;
+            named += &pool == &walked_ ? 0 : chars + t.qualified_name(symbol.row).size() + 12;
         }
+        wanted_ +=
+            named == 0 ? 0 : named + env.snap->files()[files_[s].file]->path.size() + file_frame;
     }
 }
 

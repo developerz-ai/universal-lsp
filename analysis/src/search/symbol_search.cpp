@@ -329,7 +329,7 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     const auto texts = std::span<const Bm25Index::Part>(parts).first(used);
     std::optional<Question> question;
     if (q.question && !q.terms.empty()) {
-        question.emplace(q.terms, texts, table_);
+        question.emplace(query, q.terms, texts, table_);
     }
     for (const auto& token : q.names) {
         // In a question a plain word is one of the things asked for, below.
@@ -341,7 +341,7 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     // that path, so what is wanted is what speaks of it. Its words are a question.
     if (!question && names.empty() && joined_rows.empty() && q.terms.size() >= 2 &&
         !table_.has_path_with(q.path)) {
-        question.emplace(q.terms, texts, table_);
+        question.emplace(query, q.terms, texts, table_);
     }
     if (question) {
         question_candidates(q, *question, only, names);

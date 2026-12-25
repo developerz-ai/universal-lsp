@@ -158,7 +158,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     // The source asked for is the answer: what is said about it gets what that leaves, and
     // half of the budget at least.
     const std::size_t room = budget - reserve_chars(budget);
-    const std::size_t about = room - std::min(choice.wanted(), room / 2);
+    const std::size_t about = room - std::min(choice.wanted() * 10 / 9, room / 2);
     bool partial = false;
     head += detail::blast_radius(env, blast, about / 2, partial);
     head += "\n";

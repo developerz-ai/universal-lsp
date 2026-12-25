@@ -200,6 +200,7 @@ ulsp_add_test(analysis_search_test
     SOURCES search_test.cpp search_question_test.cpp search_evidence_test.cpp search_only_test.cpp
             search_order_test.cpp symbol_path_test.cpp
     LINK    ulsp::analysis)
+target_include_directories(analysis_search_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 
 ulsp_add_test(analysis_search_load_test
     SOURCES search_load_test.cpp

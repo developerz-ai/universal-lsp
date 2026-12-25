@@ -10,7 +10,8 @@
 // BM25      normalized to [0, 1] over the candidate set;
 // penalty   tests, vendored and generated code, and the keys of data files × 0.6
 //           unless the query asks for tests, or names the file; the last two × 0.15
-//           in answer to a question, where they come after code.
+//           in answer to a question, where they come after code; what the owner of the code
+//           ranks lower × 0.001, × 0.3 in answer to a question.
 //
 // That is the whole score of an answer to a question. Of names typed it orders what matches
 // alike: how a name holds what was typed comes first (in_tier), so that no amount of use
@@ -48,9 +49,12 @@ inline constexpr float kTestAnswer = 0.3F;
 /// Vendored code and data files, for a question.
 inline constexpr float kBelow = 0.15F;
 
-/// Files their owner ranks lower (`index.rank_lower`), for a name typed and for a question.
-inline constexpr float kLowered = 0.6F;
-inline constexpr float kLoweredAnswer = 0.15F;
+/// Files their owner ranks lower (`index.rank_lower`), for a name typed: no use of one lifts it
+/// over what matches alike elsewhere (30 callers against none do, with 0.6).
+inline constexpr float kLowered = 0.001F;
+/// The same for a question. Weaker than kBelow: with 0.3 as with 0.15 such a file never kept
+/// the first place in the evals' questions, and an answer that is in one was shown more often.
+inline constexpr float kLoweredAnswer = 0.3F;
 
 float kind_prior(graph::NodeKind kind) noexcept;
 float proximity(std::string_view focus, std::string_view path) noexcept;

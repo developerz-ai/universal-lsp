@@ -575,7 +575,8 @@ definitions have it and how few comments say it (`up` is in few names, but peopl
 all the time). A field, and a function of one line, come after what does the work. Of a
 topic of two words, `search` lists what has one of them in its name, or both in what holds
 it and its comment; a file's path alone is no match unless nothing else is. `function` after `which` or
-`what` is what is looked for, not a word to find, and `too`, `many` or `all` count little.
+`what` is what is looked for, not a word to find, and `too`, `many` or `all` count little. The
+words of a list (`Node, Deno or Bun`) are examples of one thing and count as one word together.
 Tests, vendored and generated code, the keys of data files, the classes of a style sheet and
 what a document holds, its headings and its examples, rank below code unless the question names
 them or their file. When code matches too, by

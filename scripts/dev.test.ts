@@ -95,6 +95,12 @@ describe('a fresh checkout', () => {
     return { ...result, calls: calls.map((call) => call.replace(/ \[.*/, '')), levels: calls };
   }
 
+  it('lists its commands when it is given none, and builds nothing', async () => {
+    const bare = await command(['bin/dev']);
+    expect(bare).toMatchObject({ code: 0, calls: [] });
+    expect(bare.stdout).toContain('bin/dev build [preset]');
+  });
+
   it('gives ninja only what a command asks for: a load limit starves it on a busy machine', async () => {
     for (const [argv, ninja] of [
       [['tidy'], ' --target ulsp_generated -- --quiet'],

@@ -11,14 +11,21 @@ Read [`CLAUDE.md`](CLAUDE.md) before your first change. It is the contract.
 
 ## Prerequisites
 
-| Tool                       | Why                                          |
-| -------------------------- | -------------------------------------------- |
-| CMake ≥ 3.24               | presets                                      |
-| Ninja                      | the generator every preset uses              |
-| A C++20 compiler           | GCC 13+ or Clang 18+                         |
-| clang-format-18            | the format gate; no other major is accepted  |
-| [Bun](https://bun.sh)      | the repo automation under `scripts/`         |
-| clang-tidy-18 _(optional)_ | a step of `bin/check`; CI runs it regardless |
+| Tool                       | Why                                                   |
+| -------------------------- | ----------------------------------------------------- |
+| [Bun](https://bun.sh)      | the repo automation under `scripts/`                  |
+| git                        | what changed, for every scoped check                  |
+| CMake ≥ 3.24               | presets                                               |
+| Ninja                      | the generator every preset uses                       |
+| g++ 13+                    | the C++20 compiler of the dev build                   |
+| clang and clang++          | the `asan` and `fuzz` presets                         |
+| clang-format-18            | the format gate; no other major is accepted           |
+| valgrind _(Linux)_         | the query-cost step of `bin/check`; `bin/dev profile` |
+| clang-tidy-18 _(optional)_ | a step of `bin/check`; CI runs it regardless          |
+| ccache, mold _(optional)_  | faster rebuilds and links                             |
+
+`bin/setup` checks each of them; where `sudo` asks for no password and there is `apt`, it installs
+the ones that are missing.
 
 ## Getting started
 

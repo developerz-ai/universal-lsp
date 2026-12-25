@@ -334,7 +334,8 @@ TEST(Wrappers, SelfInATraitIsTheTypeItIsCalledOn) {
                {"src/shapes.rs", "pub trait Shape: Sized {\n    fn draw(&self) {}\n"
                                  "    fn scaled(self) -> Self { self }\n"
                                  "    fn maybe(self) -> Option<Self> { None }\n"
-                                 "    fn both(&self, other: Self) { other.draw(); }\n}\n"},
+                                 "    fn both(&self, other: Self) { other.draw(); }\n"
+                                 "    fn again(&self) { self.draw(); }\n}\n"},
                {"src/circle.rs", "use crate::shapes::Shape;\npub struct Circle;\n"
                                  "impl Shape for Circle { fn draw(&self) {} }\n"},
                {"src/main.rs", "use shop::circle::Circle;\nuse shop::shapes::Shape;\n"
@@ -347,6 +348,7 @@ TEST(Wrappers, SelfInATraitIsTheTypeItIsCalledOn) {
     EXPECT_EQ(found.find("src/main.rs:one" + of_trait), std::string::npos) << found;
     EXPECT_EQ(found.find("src/main.rs:two" + of_trait), std::string::npos) << found;
     EXPECT_NE(found.find("src/shapes.rs:Shape::both" + of_trait), std::string::npos) << found;
+    EXPECT_NE(found.find("src/shapes.rs:Shape::again" + of_trait), std::string::npos) << found;
 }
 
 TEST(Wrappers, ACycleOfAliasesEnds) {

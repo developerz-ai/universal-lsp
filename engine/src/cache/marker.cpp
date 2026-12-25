@@ -9,6 +9,7 @@
 #include <random>
 #include <stdexcept>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::cache {
 
@@ -34,13 +35,10 @@ std::string detail::marker_temp_name(const fs::path& path, const MarkerHooks& ho
     }
 }
 
-void detail::marker_io_error(std::string_view action, const fs::path& path, std::error_code error) {
-    throw core::IoError("cache::write_marker",
-                        std::string(action) + " '" + path.string() + "': " + error.message(),
-                        "use a writable real .ulsp directory, or run with --no-marker");
-}
+namespace {
 
-std::string marker_refused(const fs::path& root) {
+/// What the marker would be written into, when it cannot be: "'/w' cannot be written to (...)".
+std::string unwritable(const fs::path& root) {
     const fs::path own = marker_path(root).parent_path();
     std::error_code ec;
     const bool there = fs::is_directory(fs::symlink_status(own, ec));
@@ -49,7 +47,24 @@ std::string marker_refused(const fs::path& root) {
     return refused ? "'" + at.string() + "' cannot be written to (" + refused.message() + ")" : "";
 }
 
+constexpr const char* seam = "cache::write_marker";
+constexpr const char* fix = "use a writable real .ulsp directory, or run with --no-marker";
+
+} // namespace
+
+void detail::marker_io_error(std::string_view action, const fs::path& path, std::error_code error) {
+    std::string problem = std::string(action) + " '" + path.string() + "': " + error.message();
+    if (error == std::errc::permission_denied || error == std::errc::operation_not_permitted ||
+        error == std::errc::read_only_file_system) {
+        throw MarkerRefused(seam, std::move(problem), fix);
+    }
+    throw core::IoError(seam, std::move(problem), fix);
+}
+
 void write_marker(const fs::path& root, const Marker& marker) {
+    if (auto refused = unwritable(root); !refused.empty()) {
+        throw MarkerRefused(seam, std::move(refused), fix);
+    }
     rpc::MutDoc doc;
     const auto obj = doc.object();
     doc.set(obj, "format", doc.integer(marker.format));
@@ -66,7 +81,7 @@ MarkerRead read_marker(const fs::path& root) {
     // The repository's to write, too: nothing that is no plain file is opened to read.
     const auto text = core::read_regular_file(path, max_marker, core::Part::head);
     if (!text) {
-        const auto refused = marker_refused(root);
+        const auto refused = unwritable(root);
         return {std::nullopt, "no index marker at " + path.string() +
                                   (refused.empty() ? " (run `ulsp init`)" : ": " + refused)};
     }

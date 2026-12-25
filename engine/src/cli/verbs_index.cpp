@@ -48,17 +48,17 @@ Answer update(Session& s, Mode mode) {
     const auto report = index.settle();
     const auto written = index.checkpoint();
     const bool complete = index.complete();
-    const bool wanted = mode != Mode::settle && !s.args().has("--no-marker");
-    const std::string refused = wanted ? cache::marker_refused(s.root()) : "";
-    const bool marker = wanted && refused.empty();
-    if (!refused.empty()) { // the index is whole all the same, and answers
-        s.env().err << "note: no marker was written, which only `ulsp status --strict` and tools "
-                       "that look for one need: "
-                    << refused << "; --no-marker asks for none\n";
-    }
-    if (marker) {
-        cache::write_marker(s.root(), {cache::marker_format, std::string(version_string()),
-                                       s.cache_dir().string(), index.epoch(), complete});
+    bool marker = false;
+    if (mode != Mode::settle && !s.args().has("--no-marker")) {
+        try {
+            cache::write_marker(s.root(), {cache::marker_format, std::string(version_string()),
+                                           s.cache_dir().string(), index.epoch(), complete});
+            marker = true;
+        } catch (const cache::MarkerRefused& e) { // the index is whole all the same, and answers
+            s.env().err << "note: no marker was written, which only `ulsp status --strict` and "
+                           "tools that look for one need: "
+                        << e.problem() << "; --no-marker asks for none\n";
+        }
     }
     // init and rebuild report what the index holds, which needs its body; a
     // no-op sync must stay cheap and never decodes it.

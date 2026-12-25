@@ -84,10 +84,12 @@ evicted workspace costs wake-ups and memory forever for nothing.
 | Priority          | Background pool: nice +10 relative and I/O best-effort level 7 — not `SCHED_IDLE` or the idle I/O class, because demand indexing for a waiting request runs on that pool and would starve under a build.                                                                                        |
 
 **Consequences.** Idle exit and activation compose: the daemon exits when idle, the
-manager keeps the socket, the next connect starts it again. A version hand-off under
-activation cannot start the successor early — the manager starts it only after the old
-daemon exits, so a new-version client waits for the old daemon's sessions to end
-(`systemctl --user restart ulsp.service` after an upgrade avoids the wait).
+manager keeps the socket, the next connect starts it again. Under activation the manager
+starts a successor only after the old daemon exits, but the shim reconnects to it and
+replays the client's original `initialize` and `notifications/initialized`, suppressing
+the replay's initialize answer. MCP sessions therefore survive a restart or upgrade with
+no client reconnect and exactly one initialize reply; a call already written to the old
+daemon gets `retry_after` instead of being replayed ([daemon.md, "Running as a service"](../../engine/daemon.md#running-as-a-service)).
 
 **Rejected.** A watchdog or keep-alive ping (a wake-up by design); libsystemd (a
 dependency for two datagrams and one environment check); `PrivateTmp=` in the unit

@@ -39,7 +39,6 @@ using namespace ulsp;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 using test::field;
-
 #if !defined(_WIN32)
 TEST(DaemonProcess, ProcessPipeFailurePreservesDescriptors) {
     for (int available : {0, 2}) {
@@ -115,24 +114,49 @@ TEST_F(DaemonProcessTest, AClientOfAnotherVersionMakesTheDaemonHandOffAndDrain) 
     test::make_chain_repo(repo("a"), "alpha", 5);
     auto old_session = mcp(repo("a"));
     const std::string old_pid = field(old_session.client->tool("status"), "pid");
-
     const auto reply = daemon::parse_reply(hello_as(socket(), "0.0.0-other"));
     ASSERT_TRUE(reply);
     EXPECT_FALSE(reply.value().ok);
     EXPECT_EQ(std::to_string(reply.value().pid), old_pid);
-
     // Its own sessions keep working while a successor takes the socket.
     auto fresh = mcp(repo("a"));
     const std::string new_pid = field(fresh.client->tool("status"), "pid");
     EXPECT_NE(new_pid, old_pid);
     EXPECT_EQ(field(old_session.client->tool("status"), "pid"), old_pid);
-
     old_session.process->close_input();
     EXPECT_EQ(old_session.process->wait(), 0)
         << why_running(*old_session.process, std::stoll(old_pid)); // not the successor
     EXPECT_TRUE(test::wait_until([&] {
         return !alive(static_cast<ProcessId>(std::stoll(old_pid)));
     })) << "the old daemon exits once its last session ended";
+}
+
+// A dropped daemon is not the end of an MCP session: the shim reconnects and
+// replays the handshake with no client action and no second `initialize` reply.
+// See docs/engine/daemon.md (session reconnect on daemon restart/upgrade).
+TEST_F(DaemonProcessTest, ASessionSurvivesItsDaemonBeingRestarted) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    auto session = mcp(repo("a"));
+    const auto first = daemon_pid();
+    ASSERT_GT(first, 0);
+    ASSERT_EQ(field(session.client->tool("status"), "mode"), "daemon");
+    ASSERT_TRUE(terminate(first));
+    ASSERT_TRUE(test::wait_until([&] { return !alive(first); }));
+
+    // No re-initialize. The bounded call fails if the shim exits instead of
+    // reconnecting; a duplicate replayed `initialize` reply would break its id.
+    const auto replied =
+        session.client->call_raw("tools/call", R"({"name":"status","arguments":{}})", "900", 5s);
+    ASSERT_FALSE(replied.empty()) << "the shim did not reconnect: "
+                                  << why_running(*session.process, first);
+    const auto status = session.client->tool("status");
+    EXPECT_EQ(field(status, "mode"), "daemon") << status;
+    EXPECT_NE(field(status, "pid"), std::to_string(first)) << status;
+    const auto found = session.client->tool("search", R"({"query":"alphaFn3"})");
+    EXPECT_NE(found.find("alphaFn3"), std::string::npos) << found;
+    EXPECT_TRUE(session.process->running()) << why_running(*session.process);
+    session.process->close_input();
+    EXPECT_EQ(session.process->wait(), 0) << why_running(*session.process);
 }
 
 TEST_F(DaemonProcessTest, AShimMeetingAnOldDaemonReplacesItTransparently) {
@@ -280,24 +304,19 @@ TEST_F(DaemonProcessTest, TheControlCommandsAnswerTheirDocumentedJson) {
 
 // A 0.x name that is still set stops the shim itself: not a daemon that refuses it where
 // nobody looks. What it says is in core's units_test.
-TEST_F(DaemonProcessTest, ARenamedVariableIsRefusedBeforeADaemonStarts) {
-    extra_env_["ULSP_DAEMON_IDLE_EXIT_MS"] = "60000";
-    const auto shim = ulsp({"serve", "--mcp"}, home());
-    EXPECT_EQ(shim->wait(10s), 2);
-    EXPECT_FALSE(daemon::connect_local(socket()));
+TEST_F(DaemonProcessTest, BadVariablesAreRefusedBeforeADaemonStarts) {
+    for (const auto& [name, value] :
+         {std::pair<const char*, const char*>{"ULSP_DAEMON_IDLE_EXIT_MS", "60000"},
+          {"ULSP_MAX_THREADS", "abc"}}) {
+        extra_env_[name] = value;
+        const auto shim = ulsp({"serve", "--mcp"}, home());
+        EXPECT_EQ(shim->wait(10s), 2) << name;
+        EXPECT_FALSE(daemon::connect_local(socket())) << name;
+        extra_env_.clear();
+    }
 }
 
-// The daemon would take the client and end at its first session, without a word to it.
-TEST_F(DaemonProcessTest, AMalformedVariableIsRefusedBeforeADaemonStarts) {
-    extra_env_["ULSP_MAX_THREADS"] = "abc";
-    const auto shim = ulsp({"serve", "--mcp"}, home());
-    EXPECT_EQ(shim->wait(10s), 2);
-    EXPECT_FALSE(daemon::connect_local(socket()));
-}
-
-// Agents keep a session open for days: an idle project leaves memory under it,
-// and the session goes on as if it had not.
-TEST_F(DaemonProcessTest, AnIdleWorkspaceIsOffloadedUnderAnAttachedSessionAndComesBack) {
+TEST_F(DaemonProcessTest, AnIdleWorkspaceIsOffloadedAndComesBack) {
     extra_env_["ULSP_WORKSPACE_IDLE"] = "50ms";
     test::make_chain_repo(repo("a"), "alpha", 5);
     auto session = mcp(repo("a"));
@@ -307,7 +326,6 @@ TEST_F(DaemonProcessTest, AnIdleWorkspaceIsOffloadedUnderAnAttachedSessionAndCom
     std::smatch handle;
     ASSERT_TRUE(std::regex_search(first, handle, handle_shape)) << first;
     const ProcessId pid = daemon_pid();
-    // Asking the status tool, over and over, is not the project in use.
     const auto evicted = [&] {
         const std::string status = session.client->tool("status");
         return field(status, "state") == "evicted" && field(status, "sessions") == "1";
@@ -315,13 +333,14 @@ TEST_F(DaemonProcessTest, AnIdleWorkspaceIsOffloadedUnderAnAttachedSessionAndCom
     ASSERT_TRUE(test::wait_until(evicted)) << session.client->tool("status");
 
     test::write_file(repo("a") / "src/new.ts", "export function freshOne(): void {}\n");
-    // The first answer is the one that counts, unless it ran into its deadline (a
-    // sanitizer build on a busy machine): then it is the one after the catch-up.
+    // A call bounded by the tool's own deadline may answer `partial`; the next
+    // picks up its work (docs/engine/mcp.md). Only wait on the catch-up when the
+    // deadline, not the content, cut it short.
     const auto answers = [&](const char* tool, const std::string& args, const char* expected) {
+        const auto asked = std::chrono::steady_clock::now();
         const auto found = [&] {
             return session.client->tool(tool, args).find(expected) != std::string::npos;
         };
-        const auto asked = std::chrono::steady_clock::now();
         return found() || (std::chrono::steady_clock::now() - asked >= mcp::default_deadline &&
                            test::wait_until(found));
     };
@@ -420,23 +439,20 @@ TEST_F(DaemonProcessTest, LspClientsGetTheirWorkspaceFoldersOnTheFirstRequest) {
     };
     const auto read_frame = [&]() -> std::string {
         const auto header = shim->read_until("\r\n\r\n", 30s);
-        if (!header) {
-            return {};
-        }
-        const auto length = std::stoul(header->substr(header->find(':') + 1));
-        return shim->read_bytes(length, 30s).value_or("");
+        const auto length = header ? std::stoul(header->substr(header->find(':') + 1)) : 0;
+        return header ? shim->read_bytes(length, 30s).value_or("") : std::string();
     };
-    const std::string uri = lsp::path_to_uri(repo("a"));
-    shim->write(frame(
-        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":")" +
-        uri + R"(","name":"a"}],"capabilities":{}}})"));
+    const auto uri = lsp::path_to_uri(repo("a"));
+    const auto init =
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{},"workspaceFolders":[{"name":"a","uri":")" +
+        uri + R"("}]}})";
+    shim->write(frame(init));
     EXPECT_NE(read_frame().find(R"("id":1)"), std::string::npos);
     shim->write(frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})"));
     // Under read_frame's 30 s: a slow settle answers `settled: false` itself.
     shim->write(
         frame(R"({"jsonrpc":"2.0","id":2,"method":"ulsp/settle","params":{"timeoutMs":20000}})"));
-    const std::string settled = read_frame();
-    EXPECT_NE(settled.find(R"("settled":true)"), std::string::npos) << settled;
+    EXPECT_NE(read_frame().find(R"("settled":true)"), std::string::npos);
     shim->write(frame(R"({"jsonrpc":"2.0","id":3,"method":"ulsp/status","params":{}})"));
     const std::string status = read_frame();
     EXPECT_NE(status.find(R"("state":"ready")"), std::string::npos) << status;
@@ -454,7 +470,8 @@ TEST_F(DaemonProcessTest, ADaemonSweepsUnusedCachesWhenItStarts) {
     const cache::CacheEnv env{cache().string(), home().string(), std::nullopt};
     const fs::path stale = cache::cache_dir_for(old_root, env);
     cache::ensure_private_dir(stale);
-    cache::write_usage(stale, fs::canonical(old_root), *cache::root_identity(old_root),
+    const auto identity = cache::root_identity(old_root);
+    cache::write_usage(stale, fs::canonical(old_root), *identity,
                        std::chrono::system_clock::now() - std::chrono::days{30});
     test::make_chain_repo(repo("a"), "alpha", 2);
     const auto session = mcp(repo("a"));

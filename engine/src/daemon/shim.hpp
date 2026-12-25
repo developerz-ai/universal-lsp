@@ -3,6 +3,9 @@
 // the per-user daemon (spawning it under the spawn lock when absent, so 16
 // shims started at once start one daemon), says hello, and forwards bytes
 // both ways. A daemon of another version hands off and the shim spawns its own.
+// A daemon that leaves under a live session is replaced the same way: the shim
+// reconnects, replays the client's original initialize, and drops the replay's
+// answer, so the client sees one session with one initialize reply.
 #ifndef ULSP_ENGINE_SRC_DAEMON_SHIM_HPP
 #define ULSP_ENGINE_SRC_DAEMON_SHIM_HPP
 
@@ -19,7 +22,9 @@
 namespace ulsp::daemon {
 
 /// Serves stdin/stdout through the daemon until it ends the session; the exit code.
-/// `opened`: called once, when the daemon has taken the session.
+/// A daemon disconnect while the client is still connected re-opens a handshaken
+/// session and replays the initialize handshake, at most once per disconnect.
+/// `opened`: called once, when the first daemon has taken the session.
 int run_shim(rpc::Protocol protocol, const std::filesystem::path& cwd,
              const std::function<void()>& opened);
 

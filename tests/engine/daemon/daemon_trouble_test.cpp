@@ -69,13 +69,33 @@ TEST_F(DaemonTrouble, AnEditorGetsTheExitCodeItWouldWithoutADaemon) {
     }
 }
 
-TEST_F(DaemonTrouble, ADaemonThatDiesUnderASessionIsAFailureOfTheServer) {
+// A daemon dying under a session is no longer the client's failure: the shim
+// reconnects and replays the handshake (docs/engine/daemon.md). The session
+// stays live; only the client's own EOF ends it, with the ordinary exit code.
+TEST_F(DaemonTrouble, ADaemonThatDiesUnderASessionKeepsTheSessionAlive) {
     test::make_chain_repo(repo("a"), "alpha", 2);
     const auto session = mcp(repo("a"));
     const auto pid = daemon_pid();
     ASSERT_GT(pid, 0);
     ASSERT_TRUE(terminate(pid));
-    EXPECT_EQ(session.process->wait(), 4);
+    ASSERT_TRUE(test::wait_until([&] { return !alive(pid); }));
+
+    // No client re-initialize: the shim replayed it, and dropped its answer.
+    // The bounded call fails if the shim exits instead of reconnecting; a
+    // duplicate replayed initialize reply would break the request's id.
+    const auto replied = session.client->call_raw(
+        "tools/call", R"({"name":"status","arguments":{}})", std::nullopt, 5s);
+    ASSERT_FALSE(replied.empty()) << "the shim did not reconnect"
+                                  << why_running(*session.process, pid);
+    const auto status = session.client->tool("status");
+    EXPECT_EQ(field(status, "mode"), "daemon") << status;
+    EXPECT_NE(field(status, "pid"), std::to_string(pid)) << status;
+    const auto found = session.client->tool("search", R"({"query":"alphaFn1"})");
+    EXPECT_NE(found.find("alphaFn1"), std::string::npos) << found;
+    EXPECT_TRUE(session.process->running()) << why_running(*session.process);
+
+    session.process->close_input();
+    EXPECT_EQ(session.process->wait(), 0) << why_running(*session.process);
 }
 
 #if defined(__linux__)

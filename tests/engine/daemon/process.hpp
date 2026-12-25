@@ -324,18 +324,21 @@ public:
         return text;
     }
 
-    /// The raw response line to a request.
-    std::string call_raw(const std::string& method, const std::string& params) {
-        const int id = ++next_id_;
-        process_.write(R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":")" +
-                       method + R"(","params":)" + params + "}\n");
+    /// The raw response line to a request. `id_override` lets a caller keep
+    /// using the same ids when it retries a call across a daemon restart.
+    /// `timeout` bounds the wait: an empty answer means no answer came.
+    std::string call_raw(const std::string& method, const std::string& params,
+                         const std::optional<std::string>& id_override = std::nullopt,
+                         std::chrono::milliseconds timeout = std::chrono::seconds{60}) {
+        const std::string id = id_override.value_or(std::to_string(++next_id_));
+        process_.write(R"({"jsonrpc":"2.0","id":)" + id + R"(,"method":")" + method +
+                       R"(","params":)" + params + "}\n");
         for (;;) {
-            const auto line = process_.read_line();
+            const auto line = process_.read_line(timeout);
             if (!line) {
-                ADD_FAILURE() << "no response to " << method;
                 return {};
             }
-            if (line->find(R"("id":)" + std::to_string(id) + ",") != std::string::npos) {
+            if (line->find(R"("id":)" + id + ",") != std::string::npos) {
                 return *line;
             }
         }

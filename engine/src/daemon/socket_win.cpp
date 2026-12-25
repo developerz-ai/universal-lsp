@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -385,42 +386,69 @@ void close_write(NativeHandle stream) {
     (void)blocking_io(stream, true, &none, 0, error);
 }
 
-std::optional<int> forward_stdio(NativeHandle stream) {
+PumpResult forward_stdio(NativeHandle stream, std::function<OwnedHandle()> on_reconnect,
+                         std::function<void(std::string_view)> on_input, IoFilter on_output) {
     transport::WindowsStreamIo in(::GetStdHandle(STD_INPUT_HANDLE));
     transport::WindowsOutputWriter out(::GetStdHandle(STD_OUTPUT_HANDLE), stdout_write_timeout);
-    // A separate reader also supports a synchronous console or pipe.
-    std::jthread pump([&in, stream](std::stop_token stop) {
-        std::array<char, transport::read_chunk> buffer{};
-        while (!stop.stop_requested()) {
-            const auto got = in.read(buffer, stop);
-            if (got == 0) {
-                break; // EOF, or cancelled
+    OwnedHandle current(stream);
+    std::atomic<bool> input_open{true};
+    // A separate reader also supports a synchronous console or pipe. It is
+    // restarted on the new daemon stream: a dead pipe takes its writer with it.
+    const auto start_pump = [&](NativeHandle target) {
+        return std::jthread([&in, &on_input, &input_open, target](std::stop_token stop) {
+            std::array<char, transport::read_chunk> buffer{};
+            while (!stop.stop_requested()) {
+                const auto got = in.read(buffer, stop);
+                if (got == 0) {
+                    break; // EOF, or cancelled
+                }
+                if (stop.stop_requested()) {
+                    return;
+                }
+                on_input(std::string_view(buffer.data(), got));
+                if (!write_all(target, std::string_view(buffer.data(), got))) {
+                    return;
+                }
             }
-            if (stop.stop_requested() || !write_all(stream, std::string_view(buffer.data(), got))) {
-                return;
+            if (!stop.stop_requested()) {
+                input_open = false;
+                close_write(target); // the peer may still have responses in flight
             }
-        }
-        if (!stop.stop_requested()) {
-            close_write(stream); // the peer may still have responses in flight
-        }
-    });
-    std::optional<int> code;
+        });
+    };
+    auto pump = start_pump(current.get());
     SessionEnd end;
     std::array<char, transport::read_chunk> buffer{};
     for (;;) {
-        const std::size_t got = read_some(stream, buffer);
+        const std::size_t got = read_some(current.get(), buffer);
         if (got == 0) {
-            code = end.exit_code();
-            break;
+            // A graceful ending is the session's, not a restart. A drop while
+            // the client can still write is the daemon leaving under the session.
+            if (const auto code = end.exit_code()) {
+                transport::stop_io_worker(pump, current.get());
+                return {*code, PumpEnd::ended};
+            }
+            if (!input_open.load()) {
+                transport::stop_io_worker(pump, current.get());
+                return {0, PumpEnd::ended};
+            }
+            transport::stop_io_worker(pump, current.get());
+            OwnedHandle fresh = on_reconnect();
+            if (fresh.get() == no_handle) {
+                return {1, PumpEnd::client_gone};
+            }
+            current = std::move(fresh);
+            input_open = true;
+            end = SessionEnd{};
+            pump = start_pump(current.get());
+            continue;
         }
         const std::string_view text = end.take(std::string_view(buffer.data(), got));
-        if (!text.empty() && !out.write(text)) {
-            code = 1; // stdout closed or stopped making progress
-            break;
+        if (!text.empty() && !out.write(on_output(text))) {
+            transport::stop_io_worker(pump, current.get());
+            return {1, PumpEnd::client_gone}; // stdout closed or stopped making progress
         }
     }
-    transport::stop_io_worker(pump, stream);
-    return code;
 }
 
 } // namespace ulsp::daemon

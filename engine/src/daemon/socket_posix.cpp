@@ -243,7 +243,8 @@ void close_write(NativeHandle stream) {
     ::shutdown(stream, SHUT_WR);
 }
 
-std::optional<int> forward_stdio(NativeHandle stream) {
+PumpResult forward_stdio(NativeHandle stream, std::function<OwnedHandle()> on_reconnect,
+                         std::function<void(std::string_view)> on_input, IoFilter on_output) {
     std::array<char, transport::read_chunk> buffer{};
     SessionEnd end;
     bool input_open = true;
@@ -254,7 +255,7 @@ std::optional<int> forward_stdio(NativeHandle stream) {
             if (errno == EINTR) {
                 continue;
             }
-            return 1;
+            return {1, PumpEnd::client_gone};
         }
         if ((fds[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
             const ssize_t got = ::read(stream, buffer.data(), buffer.size());
@@ -262,11 +263,25 @@ std::optional<int> forward_stdio(NativeHandle stream) {
                 continue;
             }
             if (got <= 0) {
-                return end.exit_code();
+                // A closing write half with a pending SessionEnd is a session that
+                // ended on purpose. Only a drop under an open client is a restart.
+                const auto code = end.exit_code();
+                if (code || !input_open) {
+                    return {code.value_or(0), PumpEnd::ended};
+                }
+                auto fresh = on_reconnect();
+                if (fresh.get() == no_handle) {
+                    return {1, PumpEnd::client_gone};
+                }
+                OwnedHandle old(stream); // close the dead stream at the end of the block
+                stream = fresh.release();
+                end = SessionEnd{};
+                continue;
             }
-            if (!write_all(STDOUT_FILENO, end.take(std::string_view(
-                                              buffer.data(), static_cast<std::size_t>(got))))) {
-                return 1; // the client is gone
+            const std::string_view received =
+                end.take(std::string_view(buffer.data(), static_cast<std::size_t>(got)));
+            if (!received.empty() && !write_all(STDOUT_FILENO, on_output(received))) {
+                return {1, PumpEnd::client_gone}; // the client is gone
             }
         }
         if (input_open && (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
@@ -279,9 +294,10 @@ std::optional<int> forward_stdio(NativeHandle stream) {
                 close_write(stream); // EOF: the daemon answers what is in flight, then closes
                 continue;
             }
+            const std::string_view chunk(buffer.data(), static_cast<std::size_t>(got));
+            on_input(chunk);
             // A daemon that closed takes nothing; what it said last is still to be read.
-            input_open =
-                write_all(stream, std::string_view(buffer.data(), static_cast<std::size_t>(got)));
+            input_open = write_all(stream, chunk);
         }
     }
 }

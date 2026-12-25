@@ -24,6 +24,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -117,11 +118,34 @@ void limit_waits(NativeHandle stream, std::chrono::milliseconds patience);
 /// read its answers.
 void close_write(NativeHandle stream);
 
-/// The shim's pump: stdin -> stream (then `close_write`), stream -> stdout,
-/// until the daemon ends the session. The exit code: the one it ended it with
-/// (`SessionEnd`), 1 when the client is gone first; nullopt when the daemon closed
-/// without one.
-std::optional<int> forward_stdio(NativeHandle stream);
+/// Why the shim's pump stopped. Only `reconnect` may start another session:
+/// ending with `SessionEnd` is the daemon closing a session on purpose, and a
+/// client that closed its stdin is gone for good.
+enum class PumpEnd : std::uint8_t { client_gone, ended, reconnect };
+
+struct PumpResult {
+    /// The daemon's `SessionEnd` exit code; set only for `ended`. The shim exits
+    /// with it, not the client.
+    int exit_code = 0;
+    PumpEnd reason = PumpEnd::reconnect;
+
+    bool is_reconnect() const noexcept { return reason == PumpEnd::reconnect; }
+};
+
+/// The shim's pump: stdin -> stream (then `close_write`), stream -> stdout.
+/// `on_reconnect` opens a fresh handshaken daemon stream when one drops while
+/// the client is still connected; nullopt ends the session. It runs on the
+/// pump thread, after the dead stream has been closed and before any buffered
+/// client bytes are sent, so a client handshake captured by `on_input` reaches
+/// exactly one daemon.
+/// `on_input` sees each chunk read from stdin, before it is written to the
+/// daemon; the shim uses it to remember the first `initialize` request and its
+/// `notifications/initialized`. `on_output` filters each chunk on its way to
+/// stdout; the shim drops the replayed `initialize` reply there. All callbacks
+/// are always set.
+using IoFilter = std::function<std::string_view(std::string_view)>;
+PumpResult forward_stdio(NativeHandle stream, std::function<OwnedHandle()> on_reconnect,
+                         std::function<void(std::string_view)> on_input, IoFilter on_output);
 
 /// Pure: the Windows pipe name for the rendezvous `path` of user `user` (a
 /// SID string): `ulsp-<16 hex digits>`, a stable hash of both, so a shim and

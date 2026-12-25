@@ -52,9 +52,14 @@ ordinary server start.
 The daemon ends a session with a NUL byte and the exit code runner mode would have ended with
 (`encode_ending`), which the shim takes for its own: 1 for an LSP client that left without
 `shutdown`. JSON has no NUL in it, so the shim holds back nothing to look for one. A stream that
-ends without it is a daemon that died, or [left](#how-it-stops), under the session: the shim says
-so on stderr and exits 4. Only equal versions get past the first line, so this part of the
-protocol may change with any release.
+ends without it while the client is still writing is a daemon that died, or
+[left](#how-it-stops), under the session: the shim reconnects to the daemon that is listening
+(or spawns one under the spawn lock), replays the client's original `initialize` and
+`notifications/initialized`, and drops the replay's initialize answer. The client keeps its
+one session and sees one initialize reply; the reconnect happens at most once per drop. A
+client that has closed its stdin, or a daemon that sent an ending, is not reconnected: the
+shim exits with that session's code. Only equal versions get past the first line, so this part
+of the protocol may change with any release.
 
 | Lifecycle        | Behaviour                                                                                                                                                                                                                 |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -335,7 +340,11 @@ reads any repository and writes only its cache and runtime directory —
 `NoNewPrivileges`, `MemoryDenyWriteExecute`, `RestrictNamespaces`. No `PrivateTmp=`: a
 repository under `/tmp` must stay visible.
 
-**Upgrades under activation.** A client of a new version makes the old daemon hand off,
-but the manager starts the successor only once the old daemon exits, so that client
-waits for the old sessions to end. After installing a new binary, run
-`systemctl --user restart ulsp.service`.
+**Upgrades under activation (reconnect).** A client of a new version makes the old daemon hand off,
+but the manager starts the successor only once the old daemon exits. The shim reconnects when
+the old daemon closes the session, replays the client's original `initialize` and
+`notifications/initialized` to the successor, and suppresses the replay's initialize answer,
+so MCP sessions survive the switch without a client reconnect and with one initialize reply.
+The same path covers a restart or a daemon that dies under a session. A call that was already
+written to the dead daemon is not replayed: the shim replays only the handshake, so a call is
+never sent twice.

@@ -3,8 +3,12 @@
  * test burns (test-cpu.ts), for script-test-budget.ts. One test at a time per process: what a
  * process burns while two tests overlap (`test.concurrent`) belongs to neither alone, so an
  * overlapping test fails here instead of being judged by a share of its cost.
+ *
+ * Naming a test needs `expect.getState()`, added in Bun 1.5 and pinned in .bun-version. On an
+ * older runner refuse once, at preload, with that fact: unnamed CPU records cannot be judged.
  */
 import { afterEach, beforeEach, expect } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { REPO_ROOT } from './git.ts';
@@ -15,6 +19,17 @@ import {
   TestCpuError,
   writeRecord,
 } from './test-cpu.ts';
+
+type TestState = { testPath?: string; currentTestName?: string };
+const state = (expect as typeof expect & { getState?: () => TestState }).getState;
+if (!state) {
+  const pinned = readFileSync(join(REPO_ROOT, '.bun-version'), 'utf8').trim();
+  throw new TestCpuError(
+    `Bun ${Bun.version} has no expect.getState(): run the gate's script-tests step with ` +
+      `Bun ${pinned} (.bun-version), which names tests in its JUnit report`,
+  );
+}
+const getState = state.bind(expect);
 
 const run = process.env[RUN_ENV];
 if (!run)
@@ -27,10 +42,7 @@ let current: { name: string; cpu: number } | undefined;
 
 /** The running test's file and full name, as bun names it. */
 function running(): { testPath: string; currentTestName: string } {
-  const { testPath, currentTestName } = expect.getState() as {
-    testPath?: string;
-    currentTestName?: string;
-  };
+  const { testPath, currentTestName } = getState();
   if (!testPath || !currentTestName)
     throw new TestCpuError(
       `bun names no running test (${testPath ?? '?'}): test.concurrent runs tests side by ` +

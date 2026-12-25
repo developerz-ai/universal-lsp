@@ -120,7 +120,10 @@ std::string guess_line(const IndexSnapshot& snap, std::span<const std::uint32_t>
     std::string out = std::string(analysis::graph::to_string(t.kind[first])) + " " +
                       (one ? whole : std::string(t.name(first))) + ": " +
                       std::to_string(nodes.size()) + " definitions";
-    for (const auto node : nodes | std::views::take(shown)) {
+    // Name the view: GCC's -Wdangling-reference misreads the range-for's
+    // temporary adaptor as the iterated range's owner.
+    const auto picked = nodes | std::views::take(static_cast<std::ptrdiff_t>(shown));
+    for (const auto node : picked) {
         const auto v = indexer::view(snap, node);
         out += ", " + v.path + ":" + std::to_string(v.line) + " " +
                indexer::symbol_handle(snap, snap.graph().ref(node).row);

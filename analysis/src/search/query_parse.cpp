@@ -234,12 +234,22 @@ ParsedQuery parse_query(std::string_view query) {
         tokens.size() < 3 && std::ranges::all_of(tokens, [](std::string_view token) {
             return stopword(normalize(token));
         });
+    // `empty?`, `save!`: one word is a name, and the mark is part of it. After others it ends
+    // the sentence.
+    const bool one_word = tokens.size() == 1;
+    if (one_word) {
+        auto& token = tokens.front();
+        const auto after = static_cast<std::size_t>(token.data() - query.data()) + token.size();
+        if (token.back() != '.' && query.substr(after).starts_with('?')) {
+            token = query.substr(after - token.size(), token.size() + 1);
+        }
+    }
     std::size_t plain_words = 0;
     std::vector<std::vector<std::string>> runs(1);
     std::vector<std::string> spoken;
     bool words_only = true;
     for (auto token : tokens) {
-        while (!token.empty() && (token.back() == '.' || token.back() == '!')) {
+        while (!token.empty() && (token.back() == '.' || (token.back() == '!' && !one_word))) {
             token.remove_suffix(1);
         }
         if (token.empty()) {
@@ -289,7 +299,7 @@ ParsedQuery parse_query(std::string_view query) {
     }
     std::erase_if(runs, [](const auto& run) { return run.empty(); });
     q.joined = joined_names(runs, words_only ? spoken : std::vector<std::string>{});
-    q.question = plain_words >= 3 || query.find('?') != std::string_view::npos;
+    q.question = plain_words >= 3 || (!one_word && query.find('?') != std::string_view::npos);
     return q;
 }
 

@@ -30,13 +30,18 @@ std::vector<Hit> Best::sorted() && {
     return std::move(hits_);
 }
 
-std::vector<Hit> code_first(std::vector<Hit> code, std::vector<Hit> beside) {
+std::vector<Hit> code_first(std::vector<Hit> code, std::vector<Hit> beside,
+                            std::optional<float> counts) {
     constexpr float trace = 0.3F;
     constexpr float half = 0.5F;
-    if (!code.empty() && !beside.empty() && code.front().score >= trace * beside.front().score) {
-        const float down = std::min(1.0F, half * code.front().score / beside.front().score);
-        for (Hit& hit : beside) {
-            hit.score *= down;
+    if (!code.empty() && !beside.empty()) {
+        const float best = beside.front().score;
+        const float top = code.front().score;
+        if (top >= counts.value_or(trace * best)) {
+            const float down = std::min(1.0F, (counts ? 0.95F * *counts : half * top) / best);
+            for (Hit& hit : beside) {
+                hit.score *= down;
+            }
         }
     }
     code.insert(code.end(), beside.begin(), beside.end());

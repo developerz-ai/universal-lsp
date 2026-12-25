@@ -15,18 +15,34 @@
 #ifndef ULSP_ANALYSIS_SEARCH_FUZZY_HPP
 #define ULSP_ANALYSIS_SEARCH_FUZZY_HPP
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
 
 namespace ulsp::analysis::search {
 
+/// How a name holds what was typed, worst to best.
+enum class Match : std::uint8_t {
+    letters, // its letters, in order: `leads_to` for `let`; or a typo of it
+    inside,  // `delete`
+    word,    // from one of the name's words on: `NOTE_LETTERS`
+    start,   // `letterify`
+    same,    // but for case and marks: `Let`, `let!`
+    typed,   // `let`
+};
+
 class FuzzyPattern {
 public:
     explicit FuzzyPattern(std::string_view pattern);
 
+    struct Found {
+        float score = 0;
+        Match how = Match::letters; // `same` at best: the pattern as typed is not kept
+    };
+
     /// Score against `name`; nullopt when the pattern is not a subsequence.
-    std::optional<float> match(std::string_view name) const;
+    std::optional<Found> match(std::string_view name) const;
     /// Similarity when the edit distance is small (<= 1, or <= 2 for 8+
     /// chars); nullopt otherwise.
     std::optional<float> typo(std::string_view name) const;
@@ -35,7 +51,7 @@ private:
     std::string norm_;
 };
 
-/// FuzzyPattern(pattern).match(name), for a single pair.
+/// The score of FuzzyPattern(pattern).match(name), for a single pair.
 std::optional<float> fuzzy_match(std::string_view pattern, std::string_view name);
 /// FuzzyPattern(pattern).typo(name), for a single pair.
 std::optional<float> typo_match(std::string_view pattern, std::string_view name);

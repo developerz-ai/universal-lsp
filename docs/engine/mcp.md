@@ -482,7 +482,16 @@ guessed ends its place with `(uncertain)`. A use by the name an import gives
 `src/till.py:open_till` is the one in that file; when it has none, the file is shown and the
 summary counts the name among those not found.
 
-A query is a bag of names or a **question**: from three plain words or a `?` on, and two
+Names typed are answered in this order, in `search`, `explore` and the LSP's `workspace/symbol`:
+the name as spelled (`let`), the same but for case and marks (`Let`, `let!`), what starts with it
+(`letterify`), what has it from one of its words on (`NOTE_LETTERS`), what has it anywhere
+(`delete`), and last what has its letters, or a typo of it. How much a definition is used, what kind
+it is and whether it is a test's order those that match alike. Given a holder or a file too
+(`Cart#total`, `cart.rb:total`), what is elsewhere counts two steps less. Headings and config keys
+come after all code that matches by a word of its name or better.
+
+A query is a bag of names or a **question**: from three plain words on, more than one word and a
+`?`, and two
 lower-case words that are not each a type's or a function's name here (`certificate
 pinning`; two the code uses neither of are names spelled wrong). A name in it means the symbol; a plain word of a question does not (`letters` is
 what it is about, not the YAML key of that name). Words that spell a name when joined are

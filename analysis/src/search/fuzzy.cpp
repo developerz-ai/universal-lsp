@@ -83,6 +83,24 @@ void shape(std::string_view name, Word& w, bool positions) {
     }
 }
 
+/// `pattern`, normalized, in the name `w`: the best of the places it stands at.
+Match held(std::string_view pattern, const Word& w) {
+    const std::string_view name(w.chars.data(), w.size);
+    auto at = name.find(pattern);
+    if (at == std::string_view::npos) {
+        return Match::letters;
+    }
+    if (at == 0) {
+        return Match::start;
+    }
+    for (; at != std::string_view::npos; at = name.find(pattern, at + 1)) {
+        if (((w.heads >> at) & 1U) != 0) {
+            return Match::word;
+        }
+    }
+    return Match::inside;
+}
+
 // Optimal-string-alignment distance (Damerau-Levenshtein with adjacent
 // transpositions) of `a` to each prefix of `b`, where it is at most `k`:
 // out[j] is the distance to b[0, j), or k + 1 for anything larger. Only the
@@ -141,7 +159,7 @@ FuzzyPattern::FuzzyPattern(std::string_view pattern) : norm_(normalize(pattern))
 // that very letter can hold a score. Each row is kept as the list of those
 // positions, read off the letter's bit set, and a row is built by one walk
 // along the previous row's list. The scores are the dense table's, bit for bit.
-std::optional<float> FuzzyPattern::match(std::string_view name) const {
+std::optional<FuzzyPattern::Found> FuzzyPattern::match(std::string_view name) const {
     const auto p = std::string_view(norm_).substr(0, kMaxPattern);
     Word w;
     shape(name, w, true);
@@ -151,7 +169,7 @@ std::optional<float> FuzzyPattern::match(std::string_view name) const {
         return std::nullopt;
     }
     if (m == n && std::equal(p.begin(), p.end(), w.chars.begin())) {
-        return 1.0F;
+        return Found{1.0F, Match::same};
     }
 
     struct Cell {
@@ -208,7 +226,7 @@ std::optional<float> FuzzyPattern::match(std::string_view name) const {
     const float ideal = mf * (kBase + kConsecutiveBonus) + kHeadBonus + kStartBonus;
     const float quality = std::clamp(raw / ideal, 0.0F, 1.0F);
     const float coverage = 0.6F + 0.4F * mf / static_cast<float>(n);
-    return std::min(0.99F, quality * coverage);
+    return Found{std::min(0.99F, quality * coverage), held(norm_, w)};
 }
 
 std::optional<float> FuzzyPattern::typo(std::string_view name) const {
@@ -238,7 +256,8 @@ std::optional<float> FuzzyPattern::typo(std::string_view name) const {
 }
 
 std::optional<float> fuzzy_match(std::string_view pattern, std::string_view name) {
-    return FuzzyPattern(pattern).match(name);
+    const auto found = FuzzyPattern(pattern).match(name);
+    return found ? std::optional(found->score) : std::nullopt;
 }
 
 std::optional<float> typo_match(std::string_view pattern, std::string_view name) {

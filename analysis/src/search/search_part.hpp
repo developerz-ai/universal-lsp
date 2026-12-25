@@ -3,6 +3,7 @@
 #ifndef ULSP_ANALYSIS_SRC_SEARCH_SEARCH_PART_HPP
 #define ULSP_ANALYSIS_SRC_SEARCH_SEARCH_PART_HPP
 
+#include "analysis/search/fuzzy.hpp"
 #include "analysis/search/symbol_search.hpp"
 
 #include <cstddef>
@@ -13,6 +14,12 @@ namespace ulsp::analysis::search {
 // 2-3 character token can match a large share of a big workspace, and the
 // prefix array already serves those best.
 inline constexpr std::size_t kMaxFuzzyCandidates = 4000;
+
+/// What a row's name has of the names typed, the best of each on its own.
+struct Named {
+    float score = 0; // of rank::score; in answer to a question, how much of it
+    Match how = Match::letters;
+};
 
 /// An index of the live rows [first, end); inside, a row counts from `first`.
 struct SymbolSearch::Part {

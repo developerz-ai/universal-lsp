@@ -43,7 +43,7 @@ loadConfigFixture	tests/config_loader.test.ts:loadConfigFixture
 s	src/jobs/scheduler.go:Scheduler	src/db/user_repository.py:UserRepository.save	src/http/server.ts:HttpServer.stop	src/http/server.ts:HttpServer.start	src/util/strings.lua:M.split	src/payments/stripe_client.rb:Payments::StripeClient	src/auth/session.ts:SessionManager	src/jobs/scheduler.go:Scheduler.Schedule	src/payments/InvoiceService.java:InvoiceService.sendInvoiceEmail
 se	src/auth/session.ts:SessionManager	src/payments/InvoiceService.java:InvoiceService.sendInvoiceEmail
 get	src/cache/lru.rs:LruCache::get
-config	src/config/loader.ts:Config	src/config/loader.ts:loadConfig	src/config/loader.ts:parseConfig	src/config/loader.ts:ConfigValidator	tests/config_loader.test.ts:loadConfigFixture
+config	src/config/loader.ts:Config	src/config/loader.ts:ConfigValidator	src/config/loader.ts:loadConfig	src/config/loader.ts:parseConfig	tests/config_loader.test.ts:loadConfigFixture
 handle	src/http/handlers.ts:handleError	src/http/server.ts:HttpServer.handleRequest	src/http/handlers.ts:handleNotFound
 cache	src/cache/lru.rs:LruCache
 user	src/db/user_repository.py:UserRepository	src/db/user_repository.py:UserRepository.delete_user

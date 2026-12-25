@@ -12,8 +12,8 @@
 namespace ulsp::analysis::search {
 
 struct ParsedQuery {
-    /// Identifier-shaped tokens, as typed: `parseConfig`, `get`, `run`. The
-    /// last segment of a qualified token lands here too.
+    /// Identifier-shaped tokens, as typed: `parseConfig`, `get`, `run`, and `empty?` when it
+    /// is all there is. The last segment of a qualified token lands here too.
     std::vector<std::string> names;
     /// The names that are plain words (`pool`, not `openPool`): in a question,
     /// English first and a name second.

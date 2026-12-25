@@ -53,9 +53,9 @@ the behaviour changes, so that change updates it and this page.
   `import static lib.Holder.*` of one, may declare a field `Repo` nothing here can
   see, and the call is still read as the class's.
   Pinned: `PinnedAFieldAnExternalBaseMayDeclareIsNotSeen`.
-- **A type written by a path in Java, C#, Kotlin and Swift gives guesses.** `Outer.Inner s`
+- **A type written by a path in Java, Kotlin and Swift gives guesses.** `Outer.Inner s`
   or `p1.Base s`, then `s.run()`: the type is certain, the member is not, for Tier 3 reads the one
-  name of a type, not a path of them. `Inner s`, in
+  name of a type there, not a path of them, as it does in C#. `Inner s`, in
   `Outer` where the name means it, is certain, and so is what a method that returns it
   gives, in any file. Two nested types of one qualified name in a file (the parts of a
   partial class, two local classes of one method) are told apart by nothing. Pinned:

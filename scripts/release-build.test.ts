@@ -99,14 +99,16 @@ describe('release-build.yml', () => {
     }
   });
 
-  it('installs what it made of every target, on the runner that built it', () => {
+  it('installs what it made of every target, on a machine that has its CPU', () => {
     const cells = cellsOf(jobs.install);
     const runners = (list: Array<Record<string, string>>) =>
       Object.fromEntries(list.map(({ target, runner }) => [target, runner]));
     expect(cells.map(({ target }) => target ?? '')).toEqual([...TARGETS]);
-    expect(runners(cells)).toEqual(
-      runners([jobs.linux, jobs.native].flatMap((job) => cellsOf(job))),
-    );
+    // darwin-x64 is built on arm64, where Rosetta runs it: this is the one time an Intel Mac does.
+    expect(runners(cells)).toEqual({
+      ...runners([jobs.linux, jobs.native].flatMap((job) => cellsOf(job))),
+      'darwin-x64': 'macos-15-intel',
+    });
     // Each cell takes its own target's files. A pattern that matches nothing is no error of the
     // download's: install-smoke.ts then finds no tarball.
     const made = new Set(

@@ -43,11 +43,21 @@ import { expectWholeThrows } from '../lib/windows-throws.ts';
 export const NATIVE_TARGETS = ['darwin-arm64', 'darwin-x64', 'windows-x64'] as const;
 export type NativeTarget = (typeof NATIVE_TARGETS)[number];
 
-/** The host each target must be built on: these are native builds, not cross-compiles. */
+/**
+ * The host each target is built on. Apple's clang compiles for both of its CPUs, and Rosetta runs
+ * what it made for the other: an Intel runner takes 30 minutes where an arm64 one takes 11. The
+ * install job runs the files on an Intel Mac.
+ */
 const HOST: Record<NativeTarget, { platform: NodeJS.Platform; arch: string }> = {
   'darwin-arm64': { platform: 'darwin', arch: 'arm64' },
-  'darwin-x64': { platform: 'darwin', arch: 'x64' },
+  'darwin-x64': { platform: 'darwin', arch: 'arm64' },
   'windows-x64': { platform: 'win32', arch: 'x64' },
+};
+
+/** The CPU of a macOS binary, as `lipo` and CMake name it. Said, so it is never the host's. */
+export const DARWIN_CPU: Partial<Record<NativeTarget, string>> = {
+  'darwin-arm64': 'arm64',
+  'darwin-x64': 'x86_64',
 };
 
 /** Visual Studio components the Windows build needs: the MSVC toolset and its bundled clang. */
@@ -105,7 +115,7 @@ export function hostProblem(
 ): string | undefined {
   const want = HOST[target];
   if (want.platform === platform && want.arch === arch) return undefined;
-  return `${target} builds natively on ${want.platform}/${want.arch}; this host is ${platform}/${arch}`;
+  return `${target} is built on ${want.platform}/${want.arch}; this host is ${platform}/${arch}`;
 }
 
 /**
@@ -236,10 +246,15 @@ async function buildTarget(target: NativeTarget): Promise<void> {
   const env = await toolchain();
   // The commit a crash file names; Actions sets GITHUB_SHA.
   const commit = `-DULSP_COMMIT=${env.GITHUB_SHA ?? 'unknown'}`;
-  await stream(['cmake', '--preset', 'release-static', commit], env);
+  const cpu = DARWIN_CPU[target];
+  const options = cpu ? [commit, `-DCMAKE_OSX_ARCHITECTURES=${cpu}`] : [commit];
+  await stream(['cmake', '--preset', 'release-static', ...options], env);
   // -k 0: one run names every file that does not compile. A second one costs half an hour.
   await stream(['cmake', '--build', '--preset', 'release-static', '--', '-k', '0'], env);
   const staged = await stage(target, env);
+  // Rosetta runs either, so nothing below would tell the wrong one under the right name.
+  const built = cpu && (await capture(['lipo', '-archs', join(REPO_ROOT, staged.binary)])).trim();
+  if (built !== cpu) throw new Error(`${staged.binary} is for ${built}; ${target} is ${cpu}`);
 
   // Byte-exact, as the release checks it: a Windows text-mode "\r\n" fails here.
   await stream(['bun', 'run', 'scripts/release/version-check.ts', '--binary', staged.binary], env);

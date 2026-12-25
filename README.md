@@ -52,12 +52,12 @@ writes it for you.
 An agent that reads `.mcp.json`, as Claude Code does, then starts ulsp for whoever opens the
 repository. What that takes on their machine:
 
-| They have            | What happens                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------- |
-| ulsp                 | it starts in milliseconds, without a network                                          |
-| Bun, or Node 18      | the newest release is fetched from npm and started: under 1 s with Bun, 3 s with Node |
-| none of them         | it does not start (`npx: not found`): [install ulsp](#install), which needs neither   |
-| Windows without `sh` | it does not start: [what to do](docs/engine/distribution.md#windows)                  |
+| They have            | What happens                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| ulsp                 | it starts in milliseconds, without a network                                               |
+| Bun, or Node 18      | the newest release is fetched from npm and started: about 1 s with Bun, 3 to 5 s with Node |
+| none of them         | it does not start (`npx: not found`): [install ulsp](#install), which needs neither        |
+| Windows without `sh` | it does not start: [what to do](docs/engine/distribution.md#windows)                       |
 
 The first question builds the index. The tool to start with is `explore`: a question or symbol
 names in; definitions, callers, tests and source out.

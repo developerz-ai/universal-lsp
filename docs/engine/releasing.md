@@ -338,8 +338,8 @@ required check, since a path filter leaves it absent elsewhere: read it before y
 gh workflow run release-build.yml --ref main     # before the release PR, after a big change
 ```
 
-It needs no secret and publishes nothing. It costs about 110 machine minutes, 25 to 30 on the
-clock: at 0.7.0 the five builds took 80, with four fifths of today's source. No compiler cache, as
+It needs no secret and publishes nothing. It costs about 70 machine minutes, 20 to 25 on the
+clock: the five builds took 66 on 2026-12-25, where those of 1.1.0 took 105. No compiler cache, as
 at the tag.
 
 `install` runs on all five systems: `install.sh` or `install.ps1` from a local server over the

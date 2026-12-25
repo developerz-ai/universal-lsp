@@ -13,12 +13,14 @@
 #include "engine/render/text_frame.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <mutex>
 #include <set>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::session {
@@ -56,10 +58,20 @@ private:
 /// workers, so it locks; every critical section is a set or vector update.
 class SessionState {
 public:
+    /// `resumed`: the session began at another daemon, whose answers this one does not know.
+    explicit SessionState(bool resumed = false) : resumed_(resumed) {}
+
     /// Whether all of the source `key` names was in an answer to this session.
     bool sent(const std::string& key) const;
     /// Records the sources that `answer`, as it goes out, holds whole.
     void note_sent(const std::vector<render::ShownSource>& sources, std::string_view answer);
+
+    /// `epoch` of the workspace `root` goes out with an answer to this session.
+    void note_epoch(const std::filesystem::path& root, std::uint64_t epoch);
+    /// Whether `epoch` can be this process's own, as the client has it. A daemon that was
+    /// killed takes the epochs since its last checkpoint with it, and the next one gives
+    /// their numbers to other changes: compared with those, what changed would read as nothing.
+    bool knows_epoch(const std::filesystem::path& root, std::uint64_t epoch) const;
 
     /// Paths and handles the session asked about, newest last (bounded).
     void note_focus(const std::vector<std::string>& items);
@@ -71,8 +83,10 @@ public:
 private:
     static constexpr std::size_t max_focus = 32;
 
+    const bool resumed_;
     mutable std::mutex mutex_;
     std::set<std::string, std::less<>> sent_;
+    std::set<std::pair<std::filesystem::path, std::uint64_t>> epochs_; // resumed: told since
     std::vector<std::string> focus_;
     indexer::ScanProgress scanned_;
 };

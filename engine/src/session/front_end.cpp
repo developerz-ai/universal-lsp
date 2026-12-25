@@ -49,9 +49,9 @@ public:
             dispatcher.set_queue_key([this](std::string_view method, const rpc::JsonValue& params) {
                 return queue_of(session_.named_root(project_path_of(method, params)));
             });
-            mcp_.emplace(
-                dispatcher,
-                mcp::code_tools(session_, clock, mcp::CodeToolsOptions{context_.answer_deadline}));
+            mcp_.emplace(dispatcher, mcp::code_tools(session_, clock,
+                                                     mcp::CodeToolsOptions{context_.answer_deadline,
+                                                                           context_.resumed}));
             return;
         case rpc::Protocol::lsp: {
             // One queue for the session, taken when it is first needed, once

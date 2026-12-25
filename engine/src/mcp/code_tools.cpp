@@ -182,6 +182,7 @@ ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestCo
         }
         std::string text = render::render(frame);
         ctx.session->note_sent(frame.sources, text);
+        ctx.session->note_epoch(host.root(), snap->status().epoch);
         return ToolResult{std::move(text), frame.status == "error"};
     } catch (const core::Cancelled&) {
         throw;
@@ -267,7 +268,7 @@ ToolRegistry code_tools(session::Session& workspaces, const core::Clock& clock,
                         CodeToolsOptions options) {
     ToolContext ctx;
     ctx.workspaces = &workspaces;
-    ctx.session = std::make_shared<SessionState>();
+    ctx.session = std::make_shared<SessionState>(options.resumed);
     ctx.clock = &clock;
     ctx.deadline = options.deadline;
 

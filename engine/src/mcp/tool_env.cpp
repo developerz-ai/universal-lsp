@@ -20,6 +20,18 @@ void SessionState::note_sent(const std::vector<render::ShownSource>& sources,
     }
 }
 
+void SessionState::note_epoch(const std::filesystem::path& root, std::uint64_t epoch) {
+    if (resumed_) {
+        const std::scoped_lock lock(mutex_);
+        epochs_.emplace(root, epoch);
+    }
+}
+
+bool SessionState::knows_epoch(const std::filesystem::path& root, std::uint64_t epoch) const {
+    const std::scoped_lock lock(mutex_);
+    return !resumed_ || epochs_.contains({root, epoch});
+}
+
 void SessionState::note_focus(const std::vector<std::string>& items) {
     const std::scoped_lock lock(mutex_);
     for (const auto& item : items) {

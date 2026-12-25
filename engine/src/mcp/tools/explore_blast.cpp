@@ -128,8 +128,7 @@ std::string blast_line(const IndexSnapshot& snap, Row row, const Callers& caller
 
 } // namespace
 
-std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, std::size_t room,
-                         bool& cut) {
+std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool& cut) {
     const IndexSnapshot& snap = *env.snap;
     std::vector<Callers> callers;
     std::vector<std::uint32_t> nodes;
@@ -148,11 +147,7 @@ std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, std::
         if (!callers[i].nodes.empty()) {
             indexer::drop_explained(snap, nodes[i], uses[i].aliases);
         }
-        const std::string line = blast_line(snap, rows[i], callers[i], uses[i], tests[i]);
-        if (i != 0 && out.size() + line.size() > room) {
-            return out + "- +" + std::to_string(rows.size() - i) + " more\n";
-        }
-        out += line;
+        out += blast_line(snap, rows[i], callers[i], uses[i], tests[i]);
         cut = cut || tests[i].cut;
     }
     return out;

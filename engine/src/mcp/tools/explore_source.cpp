@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -14,6 +15,59 @@ using indexer::Row;
 /// A body longer than this shows its head and its last line.
 constexpr std::uint32_t max_body_lines = 60;
 constexpr std::uint32_t body_head_lines = 40;
+
+/// One "**Uses of `name`** (N; ...)" of call_sites.
+struct UseSection {
+    std::string_view name;    // as the heading has it
+    std::string_view heading; // with the empty line after it
+    std::vector<std::string_view> places;
+    std::string_view whole; // what the list ends with: that it is all, and what no edge explains
+    std::string cut;        // the same of a list that is not
+};
+
+struct UseSections {
+    std::vector<UseSection> sections;
+    std::string rest; // what is no section: the deadline ended them
+};
+
+/// `whole`, of a list of which some was left out: "- that is all 20; unexplained: none" is not
+/// so any more, but what it says of the unexplained is.
+std::string cut_line(std::string_view heading, std::string_view whole) {
+    const auto count = heading.rfind(" (") + 2;
+    const auto unexplained = whole.find("; unexplained: ");
+    return "- cut to the budget: `relations` with direction references has all " +
+           std::string(
+               heading.substr(count, heading.find_first_not_of("0123456789", count) - count)) +
+           (unexplained == whole.npos ? "\n" : std::string(whole.substr(unexplained)));
+}
+
+UseSections sections_of(std::string_view uses) {
+    constexpr std::string_view opens = "**Uses of ";
+    UseSections out;
+    while (!uses.empty()) {
+        const auto next =
+            uses.starts_with(opens) ? uses.find("\n\n", uses.find("\n\n") + 2) : uses.find("\n\n");
+        const auto text = uses.substr(0, next == uses.npos ? next : next + 1);
+        uses.remove_prefix(std::min(uses.size(), text.size() + 1));
+        if (!text.starts_with(opens)) {
+            out.rest.append(text).append("\n");
+            continue;
+        }
+        UseSection section;
+        section.heading = text.substr(0, text.find("\n\n") + 2);
+        section.name = text.substr(opens.size(), text.find("**", opens.size()) - opens.size());
+        for (auto lines = text.substr(section.heading.size()); !lines.empty();) {
+            const auto line = lines.substr(0, lines.find('\n') + 1);
+            lines.remove_prefix(line.size());
+            const bool last = lines.empty() && (line.starts_with("- that is ") ||
+                                                line.find(" listed: `relations`") != line.npos);
+            (last ? section.whole : section.places.emplace_back()) = line;
+        }
+        section.cut = cut_line(section.heading, section.whole);
+        out.sections.push_back(std::move(section));
+    }
+    return out;
+}
 
 } // namespace
 
@@ -38,45 +92,61 @@ std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t, Ro
     return {{first, first + body_head_lines - 1}, {last, last}};
 }
 
+std::string fit_blast(const std::string& blast, std::size_t room) {
+    if (blast.size() <= room) {
+        return blast;
+    }
+    const auto first = blast.find("\n- ");
+    std::size_t end = first == blast.npos ? blast.size() : blast.find('\n', first + 1) + 1;
+    while (end < blast.size()) {
+        const auto next = blast.find('\n', end) + 1;
+        if (next == 0 || next > room) {
+            break;
+        }
+        end = next;
+    }
+    const auto left =
+        std::count(blast.begin() + static_cast<std::ptrdiff_t>(end), blast.end(), '\n');
+    return blast.substr(0, end) + (left == 0 ? "" : "- +" + std::to_string(left) + " more\n");
+}
+
 std::string fit_uses(const std::string& uses, std::size_t room) {
-    constexpr std::string_view heading = "**Uses of ";
     constexpr std::size_t named = 3;
     if (uses.size() <= room) {
         return uses;
     }
+    const UseSections of = sections_of(uses);
+    // Later sections take half of the room at most from the first one's places.
+    std::size_t frames = 0;
+    std::size_t framed = 0;
+    for (const UseSection& section : of.sections) {
+        const std::size_t frame =
+            section.heading.size() + std::max(section.whole.size(), section.cut.size()) + 1;
+        if (framed != 0 && frames + frame > room / 2) {
+            break;
+        }
+        frames += frame;
+        ++framed;
+    }
+    std::size_t spare = room > frames ? room - frames : 0;
     std::string out;
-    std::string kept; // what is no section: the deadline cut them short
-    std::vector<std::string> cut;
-    std::string_view rest = uses;
-    while (!rest.empty()) {
-        const auto next = rest.find(std::string("\n\n").append(heading));
-        const auto section = rest.substr(0, next == rest.npos ? next : next + 2);
-        rest.remove_prefix(section.size());
-        if (!section.starts_with(heading)) {
-            kept += section;
-            continue;
+    for (const UseSection& section : of.sections | std::views::take(framed)) {
+        out += section.heading;
+        std::size_t listed = 0;
+        for (; listed < section.places.size() && section.places[listed].size() <= spare; ++listed) {
+            out += section.places[listed];
+            spare -= section.places[listed].size();
         }
-        // The heading, an empty line, and a line for each place.
-        const auto first = section.find('\n', section.find("\n\n") + 2);
-        auto lines = section;
-        while (out.size() + lines.size() + 1 > room && lines.size() > first + 1) {
-            lines = lines.substr(0, lines.rfind('\n', lines.size() - 2) + 1);
-        }
-        if (lines.size() + 1 < section.size()) { // more than the empty line at its end
-            const auto name = section.substr(heading.size());
-            cut.emplace_back(name.substr(0, name.find("**")));
-        }
-        if (out.size() + lines.size() + 1 <= room) {
-            out.append(lines).append(lines.ends_with("\n\n") ? "" : "\n");
-        }
+        out.append(listed == section.places.size() ? section.whole : section.cut).append("\n");
     }
-    for (std::size_t i = 0; i < cut.size() && i < named; ++i) {
-        out += (i == 0 ? "The budget cuts the uses of " : ", ") + cut[i];
+    for (std::size_t i = framed; i < of.sections.size() && i < framed + named; ++i) {
+        out += i == framed ? "The budget leaves out the uses of " : ", ";
+        out += of.sections[i].name;
     }
-    if (cut.size() > named) {
-        out += " +" + std::to_string(cut.size() - named) + " more";
+    if (of.sections.size() > framed + named) {
+        out += " +" + std::to_string(of.sections.size() - framed - named) + " more";
     }
-    return out + (cut.empty() ? "" : ": `relations` lists them.\n\n") + kept;
+    return out + (of.sections.size() > framed ? ": `relations` has them.\n\n" : "") + of.rest;
 }
 
 std::string fit_lines(const std::string& text, std::size_t room) {

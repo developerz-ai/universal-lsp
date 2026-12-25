@@ -239,13 +239,13 @@ TEST_F(EngineMcpExploreOrder, UsesLeftOutForTheBudgetAreSaid) {
     const auto whole = explore("prime drain");
     EXPECT_TRUE(has(whole, "**Uses of `prime`** (12)")) << whole.text;
     EXPECT_TRUE(has(whole, "**Uses of `drain`** (12)")) << whole.text;
-    EXPECT_FALSE(has(whole, "The budget cuts")) << whole.text;
+    EXPECT_FALSE(has(whole, "budget")) << whole.text;
     const auto cut = explore("prime drain", R"(,"budget_chars":3500)");
     EXPECT_TRUE(has(cut, "1\tdef prime():")) << cut.text;
     EXPECT_TRUE(has(cut, "5\tdef drain():")) << cut.text;
     EXPECT_TRUE(has(cut, "**Uses of `prime`** (12)")) << cut.text;
-    EXPECT_TRUE(has(cut, "`: `relations` lists them.\n\n")) << cut.text;
-    EXPECT_TRUE(has(cut, "\nThe budget cuts the uses of `")) << cut.text;
+    EXPECT_TRUE(has(cut, "\n- cut to the budget: `relations` with direction references has all 12"))
+        << cut.text;
 }
 
 // A route is asked for as a client writes it: with its method or without, with a value where

@@ -595,9 +595,10 @@ bodies, and only the named symbols' source is shown (at most 3 per name; a body 
 60 lines shows its first 40 and its last, split by a gap); walked neighbours get a
 quarter of the source budget, and only for a question or when some term named nothing. The source
 asked for is the last thing a budget cuts: it has half of it if it needs that, best match first,
-and the best one is shown up to where the budget ends. Of the uses what fits is listed, and a line
-names the symbols whose uses did not (``The budget cuts the uses of `drain` ``); a list
-of the blast radius that is cut ends in `- +3 more`. **Otherwise** a
+and the best one is shown up to where the budget ends. Of the uses
+what fits is listed, those of the best match first; a list that is cut ends in a line that says so
+(``- cut to the budget: `relations` with direction references has all 20``), and symbols whose
+uses have no room at all are named. A blast radius that is cut ends in `- +3 more`. **Otherwise** a
 `**Relationships**` section (`**calls:**` / `- A → B`, resolved edges only — candidate
 edges are guesses) and source chosen by score per character. Namespaces and modules
 span whole files: their source is never shown, and the ranking walk does not spread

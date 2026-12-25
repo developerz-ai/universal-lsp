@@ -42,8 +42,15 @@ struct FileGroup {
 std::vector<FileGroup> files_of(const indexer::IndexSnapshot& snap,
                                 const std::vector<indexer::RankedSymbol>& ranked);
 
-/// The sections of call_sites (explore_sites.hpp) that `room` characters hold, whole lines from
-/// the top; a line at the end names the symbols whose uses are cut.
+/// blast_radius (explore_blast.hpp) within `room` characters: the heading, the first symbol's line
+/// whatever it takes, the others that fit, and `- +3 more` for those that do not.
+std::string fit_blast(const std::string& blast, std::size_t room);
+
+/// The sections of call_sites (explore_sites.hpp) within `room` characters: of each its heading and
+/// its last line, and of the places between them those that fit, the first section's first. A
+/// last line that says the list is whole is not left under one that is cut: it says that then.
+/// The symbols whose sections have no room are named at the end. The first section's two lines
+/// are there whatever the room.
 std::string fit_uses(const std::string& uses, std::size_t room);
 
 /// The lines of `text` that `room` characters hold, from the top.

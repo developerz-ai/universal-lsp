@@ -160,7 +160,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     const std::size_t room = budget - reserve_chars(budget);
     const std::size_t about = room - std::min(choice.wanted() * 10 / 9, room / 2);
     bool partial = false;
-    head += detail::blast_radius(env, blast, about / 2, partial);
+    head += detail::fit_blast(detail::blast_radius(env, blast, partial), about / 2);
     head += "\n";
     if (focused) {
         const auto rest = [&] { return about > head.size() ? about - head.size() : 0; };

@@ -21,6 +21,7 @@ foreach(suite guesses tools explore explore_order rank_lower conformance budget 
         ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 endforeach()
 target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_budget_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # ADR 0023 end to end: sessions built by the daemon's own front-end, so each
 # call is queued under the workspace it names.

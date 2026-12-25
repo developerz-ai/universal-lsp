@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { basename, } from 'node:path';
+import { basename } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';

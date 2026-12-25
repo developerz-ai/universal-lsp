@@ -70,7 +70,10 @@ describe('release-build.yml', () => {
     const uploaded = jobs.installers?.steps?.at(-1)?.with?.path?.trim().split('\n') ?? [];
     // What those read that is the release's alone: the image's context, the preset, its flags.
     // Not the version: every push to main writes it anew into the release pull request.
-    const read = '.dockerignore CMakePresets.json cmake/BuildSpeed.cmake cmake/ReleaseStatic.cmake';
+    // And what image.ts reads.
+    const read =
+      '.dockerignore CMakePresets.json cmake/BuildSpeed.cmake cmake/ReleaseStatic.cmake ' +
+      'docker/image.Dockerfile docker/smoke.sh';
     expect(on.pull_request?.paths?.sort()).toEqual(
       [...new Set([FILE, ...named, ...uploaded, ...read.split(' ')])].sort(),
     );
@@ -137,6 +140,21 @@ describe('release-build.yml', () => {
     expect([jobs.install?.needs].flat().sort()).toEqual(
       ['linux', 'native', 'windows-zip', 'linux-packages'].sort(),
     );
+  });
+
+  it('makes the image of its tarballs on both CPUs, by the script that will publish it', () => {
+    // #447: a release compiled each Linux binary a second time, for the image alone.
+    expect(cellsOf(jobs.image)).toEqual(cellsOf(jobs.linux));
+    expect(jobs.image?.needs).toBe('linux');
+    const made = runsOf(jobs.image).at(-1) ?? '';
+    const placed = runsOf(release.image).at(-1) ?? '';
+    for (const run of [made, placed])
+      expect(run).toContain('bun run scripts/release/image.ts --dist dist');
+    // To a registry that goes with the job. The release's own gets its tags from release.yml alone.
+    expect(made).toContain('--image localhost:5000/ulsp');
+    expect(text).not.toContain('ghcr.io');
+    const compiles = [text, releaseText].flatMap((body) => body.match(/-f docker\/\S+/g) ?? []);
+    expect(compiles).toEqual(['-f docker/release.Dockerfile']);
   });
 
   it('nfpm is a pinned release whose checksum is verified before it runs', () => {

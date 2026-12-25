@@ -231,6 +231,12 @@
 (call
   method: (identifier) @_m (#any-of? @_m "it" "specify" "test" "should")
   arguments: (argument_list . (string) @name)) @test
+; An example without a title: `it { is_expected.to be_open }`.
+(call
+  !receiver
+  method: (identifier) @name (#any-of? @name "it" "specify")
+  !arguments
+  block: (_)) @test
 ((method name: (identifier) @name) @test (#match? @name "^test_"))
 ; And a method of a program that is only called so (`def test_file?(name)`), or one of a module of
 ; tests that others include: in a module, on a class, in a class that neither its name nor its
@@ -396,3 +402,74 @@
   method: (identifier) @_n (#eq? @_n "namespace")
   arguments: (argument_list . (comment)* . (string . (string_content) @route.path (#match? @route.path "^/")))
   block: (_) @route.prefix)
+
+; Methods that a call defines.
+; `Point = Struct.new(:x, :y)`, `class Point < Data.define(:x, :y)`: a reader of each member. A
+; Struct's writers are none here: nobody wrote one, and nobody can take it out.
+((assignment
+  left: (constant)
+  right: (call
+    receiver: [(constant) (scope_resolution !scope name: (constant))] @_base
+      (#any-of? @_base "Struct" "::Struct" "Data" "::Data")
+    method: (identifier) @_new (#any-of? @_new "new" "define")
+    arguments: (argument_list (simple_symbol) @name @definition.method)))
+  (#strip! @name "^:"))
+((class superclass: (superclass (call
+  receiver: [(constant) (scope_resolution !scope name: (constant))] @_base
+    (#any-of? @_base "Struct" "::Struct" "Data" "::Data")
+  method: (identifier) @_new (#any-of? @_new "new" "define")
+  arguments: (argument_list (simple_symbol) @name @definition.method))))
+  (#strip! @name "^:"))
+
+; Rails: `scope :open, -> { where(closed_at: nil) }` is a method of the model itself. In routes
+; a `scope :admin, module: "admin"` has options there, or nothing.
+((call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "scope")
+  arguments: (argument_list
+    . (simple_symbol) @name
+    . [(lambda) (call) (constant) (scope_resolution)])) @definition.method.static
+  (#strip! @name "^:"))
+
+; RSpec: `let(:till) { ... }` and `subject(:till) { ... }` are methods of their example group
+; (analysis/extract/block_scopes.hpp), and either `subject` is one called so.
+((call
+  !receiver
+  method: (identifier) @_m
+    (#any-of? @_m "let" "let!" "let_it_be" "let_it_be!" "subject" "subject!")
+  arguments: (argument_list . [(simple_symbol) @name (string . (string_content) @name .)])
+  block: (_)) @definition.method
+  (#strip! @name "^:"))
+(call
+  !receiver
+  method: (identifier) @name (#eq? @name "subject")
+  block: (_)) @definition.method
+
+; Titled parts, which no name in code leads to: shared examples, FactoryBot's factories, tasks
+; of Rake (`task :sweep, [:days] => :environment do`).
+((call
+  method: (identifier) @_m
+    (#any-of? @_m "shared_examples" "shared_examples_for" "shared_context")
+  arguments: (argument_list . [(simple_symbol) @name (string . (string_content) @name .)])
+  block: (_)) @definition.section.title
+  (#strip! @name "^:"))
+((call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "factory")
+  arguments: (argument_list . [(simple_symbol) @name (string . (string_content) @name .)]))
+  @definition.section.title
+  (#strip! @name "^:"))
+((call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "task" "multitask")
+  arguments: (argument_list . [
+    (simple_symbol) @name
+    (string . (string_content) @name .)
+    (pair key: [
+      (hash_key_symbol) @name
+      (simple_symbol) @name
+      (string . (string_content) @name .)
+    ])
+  ])
+  block: (_)) @definition.section.title
+  (#strip! @name "^:"))

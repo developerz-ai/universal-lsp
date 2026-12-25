@@ -73,6 +73,9 @@ Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
+    if (quoted_ && of_a_whole_file(match, roles)) {
+        return;
+    }
     TSNode name{};
     parse::Cut name_cut;
     parse::Cut qualifier_cut;
@@ -332,6 +335,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             defs_.back().handed = parameter == RecordParameter::handed;
             defs_.back().positional = parameter != RecordParameter::none;
             defs_.back().until = def_role.label == ".until";
+            defs_.back().on_class = def_role.label == ".static";
+            defs_.back().heading = def_role.label == ".title";
             defs_.back().extension = extension;
             defs_.back().receiver = receiver;
             defs_.back().qualifier_end = qualifier_end;
@@ -431,6 +436,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                               std::span<const parse::MacroSpan> macros, DefExtents* extents) && {
     FileFacts f;
     f.language = std::move(language);
+    add_snippets(f);
     Interner intern(f.strings, scratch_);
     if (!ts_node_is_null(package_)) {
         for (const auto part : named_leaves(package_, scratch_)) {
@@ -491,6 +497,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     type_parameters_.index();
     add_refs(f, intern, receivers, rows);
+    if (f.language == "ruby") {
+        name_described(f, described());
+    }
     limit_bindings(f, rows.def_nodes, rows.ref_nodes,
                    bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes,
                                  rows.receivers_at, intern));

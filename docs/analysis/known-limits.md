@@ -118,6 +118,26 @@ the behaviour changes, so that change updates it and this page.
   Support's own (`plugins/ruby/plugin.lua`): what an initializer adds with `inflect.irregular` is
   not read, and such an association has no edge most likely. `factory :invoice` in a test has none.
 
+- **What a string defines is used in that string alone** (`<<~RUBY`, `R"cpp(...)cpp"`,
+  ``gql`...` ``): `class_eval <<~RUBY` does define methods of the class, and a fragment of GraphQL may
+  be used by the template of another file. Neither has an edge; the text that calls such a method is
+  an unexplained use of any other of the name. Two strings of one file are two programs, but for the
+  templates of one tag, which are one. In a string of C or C++, or of another language than its file,
+  only a name without a receiver is looked up.
+- **Ruby: a method of an example group is used in that group alone.** A `def`, a `let` or a
+  `subject` in `describe` and `context` is what a bare call there means, the innermost first, and no
+  other file has an edge to it. Shared examples run with what includes them: a name in one is an
+  unexplained use of such a method, and one of a `shared_context` has no edge from the groups that
+  include it. A helper of a group has two candidates where a nested group has another `let` of a
+  name. A Rake `namespace` is no such group, as Ruby has it: its `def` is one of the whole file.
+- **Ruby: `described_class` is the constant of the nearest `describe` or `context` that has one**,
+  and a `subject` that the file does not define an instance of it. A `let` or a `subject` has a type
+  where its block ends in `Till.new`; `create(:till)` and `build(:till)` give none.
+- **Ruby: `x.total` is no candidate for a private `total`**, where `private` is said in the body of
+  its class. Not read: one said in a condition or a block (`included do`), `private(*NAMES)`, and
+  `private_class_method`; nor a `public :total` in another file.
+- **Ruby: a member of a `Struct` has a reader alone.** `point.x = 1` has no edge.
+
 ## Bases
 
 - **A member more than 64 classes up is a guess** (`kDeepestBase`, `resolve/asked.hpp`). Each

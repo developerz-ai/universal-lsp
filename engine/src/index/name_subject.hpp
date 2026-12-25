@@ -161,6 +161,8 @@ struct NameSubject {
 
     std::string name;
     std::string qualified;
+    /// What code calls Ruby's setter `total=` by (`till.total = 1`, `update(total: 1)`): `total`.
+    std::string attribute;
     std::string language;
     std::vector<std::uint32_t> nodes; // one, or a C/C++ function's declarations
     std::vector<std::uint32_t> files; // theirs
@@ -181,6 +183,12 @@ struct NameSubject {
     /// The function a function or type is declared in, and the only code that can name
     /// it: kNoRow for none, and where a nested one is visible outside (Ruby, PHP).
     analysis::index::Row enclosing = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where it is of a program that a string of its file quotes
+    /// (analysis::extract::FileFacts::quoted_at), which alone can name it; else kNoRow.
+    analysis::index::Row quoted = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where it is a method of an example group of Ruby
+    /// (analysis::extract::BlockScopes), which alone can name it, and what that includes.
+    analysis::index::Row grouped = analysis::index::SymbolTable::kNoRow;
     /// A private member's outermost type, whose code alone can name it; "" for any other
     /// and where the language does not see to it (Python, Ruby, a C++ friend).
     std::string confined;

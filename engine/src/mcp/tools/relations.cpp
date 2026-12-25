@@ -227,12 +227,14 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         keep_tests();
     }
 
-    // Certain edges first, then by file and line: what to trust leads. Keys
+    // Certain edges first, then by file and line, a guess that needs app code to call a test's
+    // last: what to trust leads. Keys
     // are built once per node, not per comparison: a depth-5 caller set on a
     // hub is thousands of nodes (440 ms on django when built per comparison).
     struct Key {
         bool uncertain;
         std::uint32_t depth;
+        bool unlikely; // indexer::app_uses_test
         std::string_view path;
         std::uint32_t line;
         std::size_t at;
@@ -243,12 +245,16 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     const auto& t = snap.symbols();
     for (std::size_t i = 0; i < reached.size(); ++i) {
         const auto& ref = snap.graph().ref(reached[i].node);
-        keys.push_back({reached[i].uncertain, reached[i].depth, snap.files()[ref.file]->path,
+        const auto [user, used] = incoming(p.direction) ? std::pair(reached[i].node, start)
+                                                        : std::pair(start, reached[i].node);
+        const bool unlikely = reached[i].uncertain && indexer::app_uses_test(snap, user, used);
+        keys.push_back({reached[i].uncertain, reached[i].depth, unlikely,
+                        snap.files()[ref.file]->path,
                         ref.row == indexer::kNoIndex ? 0U : t.start_line[ref.row] + 1, i});
     }
     std::ranges::sort(keys, [](const Key& a, const Key& b) {
-        return std::tie(a.uncertain, a.depth, a.path, a.line, a.at) <
-               std::tie(b.uncertain, b.depth, b.path, b.line, b.at);
+        return std::tie(a.uncertain, a.depth, a.unlikely, a.path, a.line, a.at) <
+               std::tie(b.uncertain, b.depth, b.unlikely, b.path, b.line, b.at);
     });
     std::vector<Reached> ordered;
     ordered.reserve(reached.size());

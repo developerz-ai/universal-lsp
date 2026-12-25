@@ -43,6 +43,10 @@ add_library(ulsp_analysis
     src/extract/collector_tests.cpp
     src/extract/associations.cpp
     src/extract/global_paths.cpp
+    src/extract/block_scopes.cpp
+    src/extract/collector_snippets.cpp
+    src/extract/ruby_examples.cpp
+    src/extract/ruby_visibility.cpp
     src/extract/constructors.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
@@ -176,6 +180,7 @@ add_library(ulsp_analysis
     src/resolve/proven_bases.cpp
     src/resolve/providers.cpp
     src/resolve/python_super.cpp
+    src/resolve/quoted_programs.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
     src/resolve/reexports.cpp
@@ -189,6 +194,7 @@ add_library(ulsp_analysis
     src/resolve/ruby_autoload.cpp
     src/resolve/ruby_constants.cpp
     src/resolve/routes.cpp
+    src/resolve/ruby_blocks.cpp
     src/resolve/ruby_methods.cpp
     src/resolve/rust_given.cpp
     src/resolve/rust_kinds.cpp

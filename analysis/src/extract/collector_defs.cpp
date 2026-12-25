@@ -12,7 +12,7 @@
 #include "doc_comments.hpp"
 #include "engine/core/one_line.hpp"
 #include "interner.hpp"
-#include "ruby_functions.hpp"
+#include "ruby_visibility.hpp"
 #include "rust_attributes.hpp"
 #include "rust_macro_items.hpp"
 #include "signatures.hpp"
@@ -248,9 +248,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     std::pmr::vector<std::uint32_t> stack(scratch_);
     auto& ordinals = rows.ordinals;
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
-    std::pmr::unordered_set<std::uint32_t> module_functions(scratch_); // Ruby: where each starts
+    RubyMethods ruby_methods(source_, other_self_, scratch_);
     CppAccess access(source_);
     ItemBlocks item_blocks;
+    const auto groups = f.language == "ruby" ? described() : std::vector<Described>{};
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
     const DocContext context = doc_context(rows);
@@ -305,7 +306,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             rows.emitted.push_back(around);
             continue;
         }
-        if (!d.member && !alias) {
+        if (!d.member && !alias && !d.heading) {
             stack.push_back(i); // what is written in a member's declaration stays around's
         }
         const bool of_a_type = d.kind == DefKind::function && parent != kNone &&
@@ -360,12 +361,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             }
         }
         if (f.language == "ruby") {
-            if (d.kind == DefKind::module) {
-                ruby_module_functions(d.node, source_, module_functions);
-            } else if (d.kind == DefKind::method &&
-                       module_functions.contains(ts_node_start_byte(d.node))) {
-                head.modifiers |= modifier::static_;
-            }
+            ruby_methods.read(d.kind, d.node, d.on_class, parent == kNone, head);
         }
         const bool look = d.doc.empty() && !d.positional;
         if (look && span_key(d.node) != asked) {
@@ -408,8 +404,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
-            const auto aliased = rust_aliased(d.node, source_);
-            defs.type.push_back(aliased.empty() ? StrRef{} : intern(aliased)); // else Tier 3's
+            const auto told = f.language == "ruby"
+                                  ? std::string(made_by_block(d.node, source_, groups))
+                                  : std::string(rust_aliased(d.node, source_));
+            defs.type.push_back(told.empty() ? StrRef{} : intern(told)); // else Tier 3's
             if (f.language == "rust" && rust_conditional(d.node, source_)) {
                 defs.modifiers.back() |= modifier::conditional;
             }

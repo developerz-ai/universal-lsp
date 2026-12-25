@@ -60,6 +60,15 @@ rpc::MutVal list(rpc::MutDoc& doc, const IndexSnapshot& snap, const std::vector<
     return out;
 }
 
+/// ` of erb, html and ruby`: where files of other languages are indexed, and were not searched.
+std::string looked_in(const std::vector<std::string>& languages) {
+    std::string out;
+    for (std::size_t i = 0; i < languages.size(); ++i) {
+        out += (i == 0 ? " of " : i + 1 == languages.size() ? " and " : ", ") + languages[i];
+    }
+    return out;
+}
+
 /// What code writes of the name, for unexplained().
 std::string spelled(const IndexSnapshot& snap, const indexer::NameUses& uses, std::size_t shown) {
     std::vector<std::string> told;
@@ -83,8 +92,9 @@ std::string spelled(const IndexSnapshot& snap, const indexer::NameUses& uses, st
     }
     if (told.empty()) {
         return !uses.complete ? "unknown, " + cut_short(uses)
-               : uses.guessed ? "no other use found in the indexed files"
-                              : "none found in the indexed files";
+                              : (uses.guessed ? "no other use found in the indexed files"
+                                              : "none found in the indexed files") +
+                                    looked_in(uses.languages);
     }
     std::string out = open ? "" : uses.complete ? "none, but " : "unknown, but ";
     for (std::size_t i = 0; i < told.size(); ++i) {

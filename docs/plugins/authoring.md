@@ -136,6 +136,14 @@ the Zed/Helix conventions, so existing query files port as they are.
 An `injections` query whose every pattern has a `#set! injection.text "~H|~L"` is run only on a
 file with one of the texts: a language that seldom holds another says so.
 
+Say whose the embedded text is. The `<script>` of a page and the C of LuaJIT's `ffi.cdef` are parts
+of the program around them. A string is not: a pattern for one (`<<~RUBY`, `R"sql(...)sql"`,
+``gql`...` ``) has `#set! injection.apart`. What the string defines is then found by `search` and
+seen in the outline, and only the string itself uses it: a stub that a test writes to a file is no
+class of the program. What it imports, and a test or a route in it, is not the file's. A name it uses
+and does not define may still be the program's, where both are one language. Guard:
+`QuotedPrograms.EveryLanguageSaysWhatItsEmbeddedTextIs`.
+
 As of 2026-12 the LSP builds `documentSymbol` from the extracted definitions and
 `foldingRange` from the syntax tree (`engine/src/lsp/syntax.cpp`), not from
 `outline` or `folds`. Leave them out of a new plugin: nothing reads them.
@@ -254,6 +262,11 @@ These captures say what a shape alone does not:
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
   promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
   declaration refers to still belongs to the function.
+- `@definition.section.title`: a part of a program that is found by a title and that no name in code
+  means (Ruby's `task :sweep do`, `shared_examples "a sum" do`). It is no owner: a class written in it
+  has the name it would have beside it.
+- `@definition.method.static`: a method of the class itself that no word of its own says is one
+  (Rails' `scope :open, -> { ... }`).
 - `@definition.<kind>.until`: a definition only up to the first `@definition.until` of the file: PHP's
   `define('X', 1)` declares a global constant until a `namespace` statement stands before it. Say
   "none after that statement" this way: an optional sibling in front of what is wanted

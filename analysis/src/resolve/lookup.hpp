@@ -438,8 +438,7 @@ private:
     bool rust_handed_on(const Outcome& o); // rust_given.cpp
     void rust_depend(RustTrace trace);
 
-    /// A workspace-table entry this file may land on: not another file's
-    /// internal-linkage definition, unless it is a header this file includes.
+    /// Whether this file may land on it: an internal name of another only in a header it includes.
     bool reachable(const NameEntry& e);
 
     /// In a document each snippet has a language: Go's `abs` is not what Python calls.
@@ -467,6 +466,7 @@ private:
     friend class Wrappers;
     friend class Providers;
     friend class SharedPackages;
+    friend class QuotedPrograms;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }

@@ -36,6 +36,10 @@ AskedName::AskedName(const IndexSnapshot& snap, std::string_view text)
 
 void AskedName::add(std::size_t symbol, const NameSubject& subject) {
     symbols_.push_back(symbol);
+    if (subject.name != text_) {
+        by_attribute_.push_back(symbol);
+        return;
+    }
     crowded_ = crowded_ || subject.crowded;
     types_ = types_ || subject.type;
     special_ = special_ || subject.page_name != PageName::none || subject.qualified.ends_with('>');
@@ -54,7 +58,7 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
     if (special_) {
         return std::nullopt;
     }
-    Symbols out;
+    Symbols out = by_attribute_;
     for (const Row row : place.rows) {
         const auto node = snap_.row_node(row);
         const Row type = types_ ? member_of(snap_, row) : SymbolTable::kNoRow;

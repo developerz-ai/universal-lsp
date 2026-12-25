@@ -3,6 +3,7 @@
 // self is whatever includes the module.
 #include "closed_sets.hpp"
 #include "lookup.hpp"
+#include "quoted_programs.hpp"
 #include "records.hpp"
 #include "ruby_lookup.hpp"
 
@@ -88,6 +89,7 @@ void RubyLookup::ask(std::uint32_t ref) {
     const auto& defs = lookup_.facts_.defs;
     const auto receiver = lookup_.facts_.str(refs.receiver[ref]);
     on_class_.reset();
+    on_a_value_ = !receiver.empty() && receiver != "self" && receiver != "super";
     if (refs.context[ref] != RefContext::call) {
         return;
     }
@@ -98,7 +100,7 @@ void RubyLookup::ask(std::uint32_t ref) {
     if (!receiver.empty() && receiver != "self") {
         return; // a value: its type tells (ask_of), if any does
     }
-    auto def = refs.enclosing[ref];
+    auto def = scope_of(lookup_.facts_, ref);
     while (def != extract::kNone && defs.kind[def] != DefKind::method &&
            !extract::owns_members(defs.kind[def])) {
         def = defs.parent[def];

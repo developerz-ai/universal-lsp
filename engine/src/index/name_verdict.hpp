@@ -8,6 +8,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 #define ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
@@ -119,6 +120,9 @@ public:
     /// The same for a place by_facts() says nothing of. Parses the file, once.
     NameVerdict by_syntax(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
+    /// Whether the place at `begin` spells NameSubject::attribute, not the whole name.
+    bool is_attribute(const NameSubject& subject, std::uint32_t begin);
+
     /// NameScan::imports_told of the place at `begin`.
     bool told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
@@ -208,7 +212,19 @@ private:
     std::optional<NameVerdict> in_markup(const NameSubject& subject, const Place& place,
                                          std::uint32_t begin, std::uint32_t end);
     bool imports_a_file_of(const NameSubject& subject) const;
-    bool out_of_scope(const NameSubject& subject, std::uint32_t begin) const;
+    // name_attributes.cpp
+    /// by_facts() and by_syntax() of a place that is_attribute().
+    std::optional<NameVerdict> attribute_by_facts(const NameSubject& subject, std::uint32_t begin);
+    NameVerdict attribute_by_syntax(std::uint32_t begin, std::uint32_t end);
+    // name_bindings.cpp
+    /// What `click->chat#send` says of a method `send` of a script; nothing for any other place.
+    std::optional<NameVerdict> by_binding(const NameSubject& subject, std::uint32_t begin,
+                                          std::uint32_t end);
+    /// What a YAML file says of a class.
+    NameVerdict by_setting(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
+    bool out_of_scope(const NameSubject& subject, std::uint32_t begin);
+    /// The same of a method of an example group (NameSubject::grouped).
+    bool out_of_group(const NameSubject& subject, std::uint32_t begin);
     /// The subject is private to a type `begin` is not in.
     bool out_of_reach(const NameSubject& subject, const Place& place, std::uint32_t begin) const;
     bool proves(const NameSubject& subject, const Place& place, std::uint32_t begin);
@@ -284,6 +300,7 @@ private:
     const analysis::parse::Language* language_ = nullptr;
     std::shared_ptr<const analysis::extract::FileFacts> facts_;
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
+    std::optional<analysis::extract::BlockScopes> blocks_; // out_of_group()'s, once asked
     std::stop_token stop_;
     bool unread_ = false;
     bool paid_ = false; // the budget has had its bytes

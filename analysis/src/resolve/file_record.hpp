@@ -183,6 +183,21 @@ struct FileRecord : Resolved {
                 .listed = refs.mixin_listed(row)};
     }
 
+    /// The rows called `name` that stand where `def` does: in its quoted program, or in none.
+    std::span<const std::uint32_t> named_beside(std::uint32_t def, Sid name) const {
+        return (is_quoted(def) ? *quoted : by_name).find(name);
+    }
+
+    /// No other file can name `def`.
+    bool is_confined(std::uint32_t def) const {
+        return is_quoted(def) || std::ranges::binary_search(*of_blocks, def);
+    }
+
+    bool is_quoted(std::uint32_t def) const {
+        return quoted.allocated() &&
+               surface().quoted_at(surface().defs.name_range[def].bytes.begin) != extract::kNone;
+    }
+
     bool is_static(std::uint32_t row) const {
         return (surface().defs.modifiers[row] & extract::modifier::static_) != 0;
     }
@@ -255,8 +270,14 @@ struct FileRecord : Resolved {
     /// A definition row and what it is asked for by beside its name: what a framework hands its
     /// result under (`@fixture(name="till")`), kEverywhere where it asks nobody.
     std::vector<std::pair<std::uint32_t, Sid>> provided_as;
-    /// Every definition, by name: local-scope lookup.
+    /// Every definition, by name: local-scope lookup. Not those of `quoted`.
     Index by_name;
+    /// The definitions of the programs quoted in strings of the file (FileFacts::quoted_at):
+    /// no name of another program means one, so they are in no other table.
+    OnDemand<Index> quoted;
+    /// Ruby: the methods of an example group (extract::BlockScopes), ascending. Its file alone
+    /// has a name for one.
+    OnDemand<std::vector<std::uint32_t>> of_blocks;
     /// Top-level definitions, by name: the module's export table.
     Index exports;
     /// Rust: every definition by its qualified name (`a::b::f`), which a path asks for.

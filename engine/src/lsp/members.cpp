@@ -389,6 +389,7 @@ std::vector<Member> members_at(Service& service, const ViewPtr& view, std::uint3
     }
     const auto& rules = view->language()->rules();
     const bool statics = marks_static(*view);
+    const bool ruby = view->language()->id() == "ruby";
     // Go: a lower-case name is its package's.
     const auto package_private = [&](const Declared& m) {
         return rules.name_visibility == analysis::extract::NameVisibility::capitalized_is_public &&
@@ -412,9 +413,13 @@ std::vector<Member> members_at(Service& service, const ViewPtr& view, std::uint3
             const auto declared = reader.owners().members(type);
             for (const auto& m : declared) {
                 const auto visibility = m.in.facts->defs.visibility[m.def];
-                const bool visible = visibility == Visibility::private_ ? here || package_private(m)
-                                     : visibility == Visibility::protected_ ? in_family
-                                                                            : true;
+                // Ruby: a subclass calls what is private in its class, as `self`.
+                const bool of_family = visibility == Visibility::protected_ ||
+                                       (visibility == Visibility::private_ && ruby);
+                const bool visible = of_family ? in_family
+                                     : visibility == Visibility::private_
+                                         ? here || package_private(m)
+                                         : true;
                 const bool reached = module || receiver.instance != of_the_type(m) ||
                                      (!receiver.instance && !statics);
                 if (visible && reached && !makes_instances(type, m)) {

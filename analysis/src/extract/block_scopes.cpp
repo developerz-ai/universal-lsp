@@ -1,0 +1,81 @@
+#include "analysis/extract/block_scopes.hpp"
+
+#include <algorithm>
+#include <tuple>
+#include <utility>
+
+namespace ulsp::analysis::extract {
+
+BlockScopes::BlockScopes(const FileFacts& facts) {
+    if (facts.language != "ruby") {
+        return;
+    }
+    std::vector<std::pair<Span, bool>> blocks;
+    for (std::size_t t = 0; t < facts.tests.size(); ++t) {
+        if (facts.tests.kind[t] == TestKind::suite) {
+            blocks.emplace_back(facts.tests.range[t].bytes, true);
+        }
+    }
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.defs.kind[d] == DefKind::section) {
+            blocks.emplace_back(facts.defs.range[d].bytes, false);
+        }
+    }
+    std::ranges::sort(blocks, {}, [](const auto& block) {
+        return std::tuple(block.first.begin, ~block.first.end);
+    });
+    std::vector<std::uint32_t> open;
+    for (const auto& [span, suite] : blocks) {
+        while (!open.empty() && spans_[open.back()].end <= span.begin) {
+            open.pop_back();
+        }
+        parents_.push_back(open.empty() ? kNone : open.back());
+        open.push_back(static_cast<std::uint32_t>(spans_.size()));
+        spans_.push_back(span);
+        suites_.push_back(suite);
+    }
+}
+
+std::uint32_t BlockScopes::at(std::uint32_t at) const {
+    const auto next = std::ranges::upper_bound(spans_, at, {}, &Span::begin);
+    auto scope =
+        next == spans_.begin() ? kNone : static_cast<std::uint32_t>(next - spans_.begin() - 1);
+    while (scope != kNone && spans_[scope].end <= at) {
+        scope = parents_[scope];
+    }
+    return scope;
+}
+
+bool BlockScopes::within(std::uint32_t inner, std::uint32_t outer) const {
+    while (inner != outer && inner != kNone) {
+        inner = parents_[inner];
+    }
+    return inner == outer;
+}
+
+bool BlockScopes::shared(std::uint32_t scope) const {
+    while (scope != kNone && suites_[scope]) {
+        scope = parents_[scope];
+    }
+    return scope != kNone;
+}
+
+std::uint32_t BlockScopes::depth(std::uint32_t scope) const {
+    std::uint32_t out = 0;
+    for (; scope != kNone; scope = parents_[scope]) {
+        ++out;
+    }
+    return out;
+}
+
+bool free_method(const FileFacts& facts, std::uint32_t def) {
+    const auto& defs = facts.defs;
+    // `def self.f` is of the one object, and `def till.f` of another: that one's qualified name
+    // is longer.
+    return facts.language == "ruby" && defs.kind[def] == DefKind::method &&
+           defs.parent[def] == kNone &&
+           (defs.modifiers[def] & (modifier::static_ | modifier::receiver)) == 0 &&
+           defs.qualified_name[def].length == defs.name[def].length;
+}
+
+} // namespace ulsp::analysis::extract

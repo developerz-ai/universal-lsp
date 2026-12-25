@@ -243,8 +243,8 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     ExtensionReceivers receivers(record.surface());
     const auto titles = extract::titled_tests(record.surface());
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
-        if (std::ranges::binary_search(titles, d)) {
-            continue; // nobody can name it
+        if (record.is_confined(d) || std::ranges::binary_search(titles, d)) {
+            continue; // nobody outside means it
         }
         add_entry(names_, record.def_name[d], entry(d));
         add_entry(qnames_, record.def_qname[d], entry(d));

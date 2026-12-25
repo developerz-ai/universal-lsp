@@ -304,16 +304,41 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     return std::nullopt;
 }
 
-bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) const {
-    if (subject.enclosing == analysis::index::SymbolTable::kNoRow) {
+bool FileNames::out_of_group(const NameSubject& subject, std::uint32_t begin) {
+    if (!blocks_) {
+        blocks_.emplace(*facts_);
+    }
+    const auto here = blocks_->at(begin);
+    if (blocks_->shared(here)) {
+        return false; // a shared example runs with the methods of who includes it
+    }
+    const auto def = std::ranges::find(rows_, subject.grouped) - rows_.begin();
+    if (static_cast<std::size_t>(def) == rows_.size()) {
+        return !subject.in_file(file_); // else renamed since it was indexed
+    }
+    const auto name = facts_->defs.name_range[static_cast<std::size_t>(def)].bytes;
+    return !blocks_->within(here, blocks_->at(name.begin));
+}
+
+bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) {
+    if (subject.grouped != analysis::index::SymbolTable::kNoRow) {
+        return out_of_group(subject, begin);
+    }
+    const bool quoted = subject.quoted != analysis::index::SymbolTable::kNoRow;
+    if (!quoted && subject.enclosing == analysis::index::SymbolTable::kNoRow) {
         return false;
     }
     if (!subject.in_file(file_)) {
         return true;
     }
-    const auto def = std::ranges::find(rows_, subject.enclosing) - rows_.begin();
+    const auto def =
+        std::ranges::find(rows_, quoted ? subject.quoted : subject.enclosing) - rows_.begin();
     if (static_cast<std::size_t>(def) == rows_.size()) {
         return false; // renamed since it was indexed
+    }
+    if (quoted) {
+        const auto name = facts_->defs.name_range[static_cast<std::size_t>(def)].bytes;
+        return facts_->quoted_at(begin) != facts_->quoted_at(name.begin);
     }
     const auto span = facts_->defs.range[static_cast<std::size_t>(def)].bytes;
     return begin < span.begin || begin >= span.end;
@@ -351,6 +376,9 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
     if (apart(subject)) {
         return std::nullopt;
     }
+    if (is_attribute(subject, begin)) {
+        return attribute_by_facts(subject, begin);
+    }
     if (const auto verdict = by_head(subject, begin)) {
         return verdict;
     }
@@ -368,6 +396,9 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
                                  std::uint32_t end) {
     if (apart(subject)) {
         return by_page(subject, begin, end);
+    }
+    if (is_attribute(subject, begin)) {
+        return attribute_by_syntax(begin, end);
     }
     const auto place = syntax().at(begin, end);
     if (const auto verdict = in_markup(subject, place, begin, end)) {

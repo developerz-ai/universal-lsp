@@ -1,5 +1,6 @@
 #include "index/name_subject.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/index/queries.hpp"
@@ -160,6 +161,10 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     member = kind == NodeKind::method || kind == NodeKind::field;
     nested = !member && !owner.empty();
     type = names_type(kind);
+    if (member && language == "ruby" && name.size() > 1 && name.ends_with('=') &&
+        analysis::extract::name_byte(name[name.size() - 2])) {
+        attribute = name.substr(0, name.size() - 1);
+    }
     page_name = page_name_of(t, row);
     if (!member && owner.empty() && owner_part(t.qualified_name(row)) != std::string_view{} &&
         t.parent[row] == analysis::index::SymbolTable::kNoRow) {
@@ -168,6 +173,9 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     }
     if (kind == NodeKind::function && !nested && speech(language) == speech("javascript")) {
         nested = assigned_to_an_object(all_parts.facts(snap.row_file(row)), snap.row_def(row));
+    }
+    if ((t.flags[row] & analysis::index::symbol_flags::quoted) != 0) {
+        quoted = row;
     }
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
                                           (kind == NodeKind::function || names_type(kind)) &&
@@ -184,6 +192,12 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
         provider = provider || (facts.tests.def[i] == snap.row_def(row) &&
                                 analysis::extract::provides(facts.tests.kind[i]) &&
                                 facts.str(facts.tests.name[i]) == name);
+    }
+    if (language == "ruby" && quoted != row &&
+        analysis::extract::free_method(facts, snap.row_def(row))) {
+        const analysis::extract::BlockScopes blocks(facts);
+        const auto at = facts.defs.name_range[snap.row_def(row)].bytes.begin;
+        grouped = blocks.confines(blocks.at(at)) ? row : grouped;
     }
     lexical =
         language == "lua" && (file_only || visibility == analysis::extract::Visibility::private_);

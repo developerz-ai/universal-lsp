@@ -122,6 +122,15 @@ std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterR
     return out;
 }
 
+/// Whether reference `i` is written `name`: `total` in `till.total = 1` is of Ruby's `total=`.
+static bool spells(const analysis::extract::FileFacts& facts, std::uint32_t i,
+                   std::string_view name) {
+    const auto written = facts.str(facts.refs.name[i]);
+    return written == name ||
+           (facts.refs.context[i] == RefContext::write && facts.refs.receiver[i].length != 0 &&
+            name.size() == written.size() + 1 && name.ends_with('=') && name.starts_with(written));
+}
+
 void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,
                      bool certain, std::vector<ReferenceSite>& out) {
     const NodeRef& ref = snap.graph().ref(source);
@@ -133,7 +142,7 @@ void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::strin
     const std::uint32_t scope = ref.row == kNoIndex ? kNone : snap.row_def(ref.row);
     for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
         // A keyword label names a parameter, never a symbol of its own name.
-        if (facts.str(facts.refs.name[i]) != name || facts.refs.keyword_owner(i) != nullptr ||
+        if (!spells(facts, i, name) || facts.refs.keyword_owner(i) != nullptr ||
             (facts.refs.enclosing[i] != scope && facts.refs.context[i] != RefContext::import)) {
             continue;
         }
@@ -195,7 +204,7 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
         const auto& facts = snap.files()[file]->extracted->facts();
         for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
             // A keyword label names a parameter, never a symbol of its own name.
-            if (facts.str(facts.refs.name[i]) != name || facts.refs.keyword_owner(i) != nullptr) {
+            if (!spells(facts, i, name) || facts.refs.keyword_owner(i) != nullptr) {
                 continue;
             }
             const bool import = facts.refs.context[i] == RefContext::import;

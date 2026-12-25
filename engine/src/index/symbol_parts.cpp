@@ -1,6 +1,7 @@
 #include "engine/index/symbol_parts.hpp"
 
 #include "analysis/extract/vocabulary.hpp"
+#include "analysis/index/beside_code.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/queries.hpp"
@@ -101,7 +102,7 @@ struct SymbolParts::Traits {
         part = (modifiers & modifier::partial) != 0;
         overloads = indexer::overloads(language);
         one_meaning = indexer::one_meaning(language);
-        example = !facts.snippets.empty();
+        example = analysis::index::in_document(t, row);
     }
 
     friend bool operator==(const Traits&, const Traits&) = default;
@@ -122,7 +123,7 @@ struct SymbolParts::Traits {
     bool part = false; // modifier::partial
     bool overloads = false;
     bool one_meaning = false;
-    bool example = false; // of a document
+    bool example = false; // of a document, or of a program quoted in a string
 };
 
 namespace {

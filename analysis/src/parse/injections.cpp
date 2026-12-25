@@ -53,15 +53,16 @@ InjectionScan find_injections(const CompiledQuery& injections, TSNode root, std:
         if (language.empty() || ranges.empty()) {
             return;
         }
+        const bool apart = injections.property(match.pattern, "injection.apart").has_value();
         if (injections.property(match.pattern, "injection.combined").has_value()) {
             const auto [it, inserted] = combined.try_emplace(language, scan.regions.size());
             if (inserted) {
-                scan.regions.push_back({language, {}});
+                scan.regions.push_back({language, {}, apart});
             }
             auto& target = scan.regions[it->second].ranges;
             target.insert(target.end(), ranges.begin(), ranges.end());
         } else {
-            scan.regions.push_back({std::move(language), std::move(ranges)});
+            scan.regions.push_back({std::move(language), std::move(ranges), apart});
         }
     });
 

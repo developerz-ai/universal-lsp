@@ -6,7 +6,9 @@ $verbose = false # defs: variable $verbose
 module Shop # defs: module Shop
   VERSION = "1.0" # defs: constant Shop::VERSION
 
-  Point = Struct.new(:x, :y) # defs: class Shop::Point
+  Point = Struct.new(:x, :y) # defs: class Shop::Point | method Shop::Point::x | method Shop::Point::y
+  Money = Data.define(:cents) # defs: class Shop::Money | method Shop::Money::cents
+  class Row < Struct.new(:id); end # defs: class Shop::Row | method Shop::Row::id
 
   module Area # defs: module Shop::Area
     def area # defs: method Shop::Area::area
@@ -41,4 +43,40 @@ end
 
 def top_level # defs: method top_level
   Shop::Shape.build
+end
+
+class Till # defs: class Till
+  scope :open, -> { where(closed_at: nil) } # defs: method Till::open
+end
+
+RSpec.describe Till do
+  let(:till) { Till.new } # defs: method till
+  let!(:other) { Till.new } # defs: method other
+  subject(:drawer) { till } # defs: method subject | method drawer
+
+  def pay # defs: method pay
+    till
+  end
+end
+
+RSpec.shared_examples "a closable thing" do # defs: section a closable thing
+  class Fake # defs: class Fake
+  end
+end
+
+FactoryBot.define do
+  factory :till do # defs: section till
+    factory :open_till, traits: [:open] # defs: section open_till
+  end
+end
+
+scope :admin, module: "admin" do
+end
+
+namespace :db do
+  task :sweep, [:days] => :environment do # defs: section sweep
+  end
+
+  task tidy: :environment do # defs: section tidy
+  end
 end

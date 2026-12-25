@@ -206,11 +206,12 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     const auto& o = rec(owner.file);
     const auto& defs = o.surface().defs;
     std::vector<SymRef> local;
+    const bool quoted = o.is_quoted(owner.def);
     if (o.unseen_names == extract::UnseenNames::package ||
-        (static_only && o.language == "csharp")) {
-        const bool elsewhere = shares_packages(rec(ws_.speaker), o);
+        (static_only && o.language == "csharp") || quoted) {
+        const bool elsewhere = !quoted && shares_packages(rec(ws_.speaker), o);
         const bool any = !static_only || (elsewhere && !marks_statics(o.language));
-        for (const auto row : o.by_name.find(consult(name))) {
+        for (const auto row : o.named_beside(owner.def, consult(name))) {
             ++ws_.candidates_examined;
             if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
                 !constructor_unmeant(o, row, context) && (any || o.is_static(row))) {
@@ -293,10 +294,12 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
 bool Lookup::ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
                                    std::span<const SymRef> inherited) const {
     return language != "python" || parent_count < 2 ||
-           std::ranges::all_of(inherited, [&](SymRef member) {
-               return member.file == base.file &&
-                      rec(member.file).surface().defs.parent[member.def] == base.def;
-           });
+           std::ranges::all_of(
+               inherited,
+               [&](SymRef member) {
+                   return member.file == base.file &&
+                          rec(member.file).surface().defs.parent[member.def] == base.def;
+               });
 }
 
 std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,

@@ -381,12 +381,20 @@ unexplained: 3 uses of the name: app/a.py:3, app/b.py:9, app/c.py:4
 unexplained: 2 imports under another name: src/app.js:1, src/boot.js:1
 unexplained: none found in the indexed files
 unexplained: none, but 1 import or export of it: src/index.ts:1
+unexplained: none found in the indexed files of erb, html, ruby and yaml
 unexplained: none, but 1 string spells the name: app/conf.py:1
 unexplained: unknown, the deadline stopped the search for the name: 312 files were not read
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
 unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
 unexplained: it overrides a method that is not indexed, and may be called through that
 ```
+
+A name is looked for where its language is written, and in what else can use one: a page and the
+helpers of Ruby use a script's (`onclick="go()"`, Stimulus' `click->chat#send`), a page and a YAML
+file a Ruby program's (`{{ total }}`, `class: SweepJob`). Where the workspace has files of other
+languages too, a "none" names those that were read, and says nothing of the others. Ruby's
+`total=` is looked for as `total` as well: `till.total = 1` and `update(total: 1)` are uses,
+`permit(:total)` a string. A word of `%i[open shut]` is a symbol, one of `%w[open shut]` a string.
 
 An import of the name is no line of its own where a proven edge from the same file is: that use
 tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,

@@ -7,6 +7,7 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_RUBY_LOOKUP_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_RUBY_LOOKUP_HPP
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/resolve/types.hpp"
 #include "autoload.hpp"
@@ -15,6 +16,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -103,6 +105,19 @@ public:
     /// Reference `ref`, of an association, to a class as Rails looks one up: by the whole name
     /// of the model, from the inside out, whatever is written around it.
     Outcome associated(std::uint32_t ref);
+
+    // ruby_blocks.cpp
+    /// The method `name` that is in no class and that a bare call at Lookup::at_ sees: the one of
+    /// the innermost example group around it, else of the file. Not certain where a nested
+    /// group has another that may run instead, or where the call is in a class.
+    Outcome of_a_block(Sid name, std::uint32_t enclosing);
+
+    /// `m` is private, and what is asked for is called on something: Ruby refuses it.
+    bool refuses(SymRef m) const {
+        const auto& defs = rec(m.file).surface().defs;
+        return on_a_value_ && defs.kind[m.def] == extract::DefKind::method &&
+               defs.visibility[m.def] == extract::Visibility::private_;
+    }
 
     // ruby_constants.cpp
     /// `found` in `owner`, and where an ancestor of it may not be there (`include M if x`),
@@ -219,6 +234,8 @@ private:
     Workspace& ws_;
     const FileRecord& self_;
     std::optional<bool> on_class_; // ask()
+    bool on_a_value_ = false;      // ask(): a receiver is written, and it is not `self`
+    std::unique_ptr<extract::BlockScopes> blocks_; // read when a bare call first asks
 
     // What this file's lookups have asked, and what each said.
     FlatMap<Question, std::optional<std::vector<SymRef>>> members_;

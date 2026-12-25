@@ -89,14 +89,15 @@ TEST_F(EngineMcpOverrides, AZeroOfAnOverrideNamesTheCallersOfItsBase) {
     EXPECT_FALSE(has(r, "none found")) << r.text;
     EXPECT_TRUE(has(r, "1 user of ")) << r.text;
     EXPECT_TRUE(has(r, "cpp/shape.cpp:2), which it overrides, may call it\n"
-                       "unexplained: no other use found in the indexed files\n"))
+                       "unexplained: no other use found in the indexed files of cpp\n"))
         << r.text;
     for (const auto& tool : {"symbol", "impact"}) {
         const auto one =
             call(tool, std::string(tool) == "symbol" ? R"({"handle":"Square::draw"})"
                                                      : R"({"handles":["Square::draw"]})");
         EXPECT_TRUE(has(one, "uncertain (1, none proven; 1 user of ")) << one.text;
-        EXPECT_TRUE(has(one, "unexplained: no other use found in the indexed files\n")) << one.text;
+        EXPECT_TRUE(has(one, "unexplained: no other use found in the indexed files of cpp\n"))
+            << one.text;
     }
     const auto open = call("explore", R"({"query":"Square::draw"})");
     EXPECT_TRUE(has(open, "1 caller in `cpp/shape.cpp` (1 uncertain; 1 user of ")) << open.text;

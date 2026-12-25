@@ -1,8 +1,10 @@
 #include "records.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "cpp_names.hpp"
 #include "paths.hpp"
+#include "quoted_programs.hpp"
 #include "shared_packages.hpp"
 
 #include <algorithm>
@@ -126,7 +128,8 @@ std::vector<Entry> entries(const FileRecord& r) {
     };
     const auto titles = extract::titled_tests(r.surface()); // names to nobody
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        if (!std::ranges::binary_search(titles, d)) {
+        // Else no other file asks for it.
+        if (!r.is_confined(d) && !std::ranges::binary_search(titles, d)) {
             entry(d, r.def_name[d], r.def_qname[d]);
         }
     }
@@ -197,7 +200,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         const auto& refs = r.surface().refs;
         const auto renamed = renamed_imports(r.surface());
         for (std::uint32_t i = 0; i < refs.size(); ++i) {
-            if (refs.context[i] != extract::RefContext::inherit) {
+            if (refs.context[i] != extract::RefContext::inherit ||
+                r.surface().quoted_at(refs.range[i].bytes.begin) != kNone) {
                 continue;
             }
             const auto written = r.surface().str(refs.name[i]);
@@ -219,11 +223,16 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.def_type.reserve(defs.size());
     by_name.reserve(defs.size());
     const auto titles = extract::titled_tests(r.surface()); // names to nobody
+    std::vector<std::pair<Sid, std::uint32_t>> quoted;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         const auto name = ws.strings.intern(r.surface().str(defs.name[d]));
         r.def_name.push_back(name);
         r.def_qname.push_back(ws.strings.intern(r.surface().str(defs.qualified_name[d])));
         r.def_type.push_back(ws.strings.intern(r.surface().str(defs.type[d])));
+        if (r.surface().quoted_at(defs.name_range[d].bytes.begin) != kNone) {
+            quoted.emplace_back(name, d);
+            continue;
+        }
         if (std::ranges::binary_search(titles, d)) {
             continue;
         }
@@ -258,6 +267,17 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         }
     }
     r.by_name = Index(std::move(by_name));
+    if (!quoted.empty()) {
+        r.quoted.edit() = Index(std::move(quoted));
+    }
+    if (const extract::BlockScopes blocks(r.surface()); !blocks.empty()) {
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            if (extract::free_method(r.surface(), d) &&
+                blocks.confines(blocks.at(defs.name_range[d].bytes.begin))) {
+                r.of_blocks.edit().push_back(d);
+            }
+        }
+    }
     r.exports = Index(std::move(exports));
     if (r.language == "rust") {
         std::vector<std::pair<Sid, std::uint32_t>> qualified;
@@ -326,8 +346,10 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         if (refs.context[i] != extract::RefContext::inherit) {
             continue;
         }
-        if (refs.enclosing[i] != kNone) {
+        if (scope_of(r.surface(), i) != kNone) {
             bases.emplace_back(refs.enclosing[i], BaseRow{i});
+        } else if (r.surface().quoted_at(refs.range[i].bytes.begin) != kNone) {
+            continue; // `include M` that stands alone in a string is of nothing outside it
         } else if (extract::of_singleton_class(refs.mixed(i)) &&
                    refs.receiver_type[i].length == 0) { // else `C.extend(M)`, wherever it stands
             if (const auto around = definition_at(r.surface(), refs.range[i].bytes.begin);

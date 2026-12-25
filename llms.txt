@@ -7,7 +7,7 @@
 - **Good at**: definitions, callers, references, what a change reaches, the tests that cover it, a map of unfamiliar code, code by its shape. It follows edits on disk by itself.
 - **Not for**: strings, comments, log messages, config values. Use grep. It is no type checker.
 - **How to read an answer**: `partial` means the index is still being built. `uncertain` and `candidate` mark guesses. "0 callers proven" is not "unused": read the `unexplained:` line below it.
-- **Tests**: `ulsp affected` prints the test files to run for a diff, all of them where nothing bounds the change. Exit 1 says that the list may miss one. A test that only reads a document is not looked for.
+- **Tests**: `ulsp affected` prints the test files to run for a diff, all of them where nothing bounds the change. Exit 1 says that the list may miss one. A test that only reads a document is not looked for. `impact` names the proven tests and the possible ones apart, and says `unknown` when it does not know.
 
 ## Set it up in the user's project
 

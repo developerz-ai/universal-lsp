@@ -128,18 +128,18 @@ $ ulsp search parse config
   function   parseConfig                  src/config.ts:2  #ca17fc
   interface  Config                       src/config.ts:10  #6439e3
 $ ulsp impact open_store
-impact of 1 changed symbol (depth 3): 2 dependents in 3 files, 1 test
+impact of 1 changed symbol (depth 3): 2 dependents in 3 files; tests: 1 proven
   changed  function   open_store                   pkg/store.py:6  #698d88
   1 calls                  function   serve                        pkg/service.py:4  #8491ac
   2 calls                  function   test_serve                   tests/test_service.py:4  #3059fb
-risk: low (fan-in 1, public API no, tests 1)
+risk: low (fan-in 1, public API no, tests 1 proven)
 files:
   pkg/service.py
   pkg/store.py
   tests/test_service.py
-tests:
+tests: 1 proven
   tests/test_service.py
-unexplained: not looked for, for 1 changed name: `relations` lists the uses no edge explains
+unexplained: looked for in tests alone, for 1 changed name: `relations` lists the other uses no edge explains
 $ ulsp path src/main.ts:main defaults
 2 hops from src/main.ts:main to defaults
                          function   main                         src/main.ts:4  #3fd5ab

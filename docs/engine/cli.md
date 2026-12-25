@@ -198,10 +198,21 @@ was read as and the one it is from here.
 
 ## A question and the files on disk
 
-Questions read the last checkpoint and compare it with the disk by stat. Files changed since are
-reported (`data.index.pending_files`, a `note:` line in text), not taken in: that is `sync`'s job
-and keeps a question read-only. The gates (`check-layers`, `check-docs`, `sg --rules`,
-`sg --rewrite`) answer about the code as it is now, so for them a changed file is exit 3.
+A question is about the code as it is when you ask. It reads the last checkpoint, compares it with
+the disk by stat, and takes in what changed since, for its own answer: it writes nothing, so the
+next one does it again until a `sync` saves it.
+
+Of more than 256 changed files (a branch switched) it takes in those whose path or text has a word
+of what you asked, 48 at most. The rest are reported: `data.index.pending_files`, a `note:` line in
+text. When `explore` does not find a name while files are pending, its status is `partial`, never `ok`
+or `not_found`, and the first command it offers next is `ulsp sync`.
+
+Whatever a script acts on is about the index as it was saved, and compares it with the disk:
+`status`, `affected`, `impact --diff`, `export`, `cycles`, and the gates (`check-layers`,
+`check-docs`, `sg --rules`, `sg --rewrite`), for which a changed file is exit 3. Run `ulsp sync`
+before them.
+
+What an answer offers next (`next:`, `next` in `--json`) is a command here, and a tool call over MCP.
 
 So a "0 callers", or a name that is not found, is about the files as they were at the last `sync`. While
 others have changed, the note says so in every form: under the text, at the end of `summary` with

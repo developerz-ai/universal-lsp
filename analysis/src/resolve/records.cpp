@@ -22,6 +22,12 @@ const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view l
     return language == nullptr ? none : language->rules();
 }
 
+void learn_autoload(Workspace& ws, std::string_view language) {
+    if (!ws.autoload.has_rules() && language == "ruby") {
+        ws.autoload.set_rules(ws.languages.find(language)->spec().autoload);
+    }
+}
+
 /// `Base as B`: what a file calls B its module calls Base. `class C(B)` is built on that.
 static std::multimap<std::string_view, std::string_view>
 renamed_imports(const extract::FileFacts& facts) {
@@ -79,9 +85,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                              rules.receivers.constructors.end();
     r.unseen_names = rules.receivers.unseen_names;
     r.elsewhere = &rules.receivers.elsewhere;
-    if (r.language == "ruby") {
-        ws.autoload.set_rules(ws.languages.find(r.language)->spec().autoload);
-    }
+    learn_autoload(ws, r.language);
     r.script = r.unseen_names == extract::UnseenNames::es_module && facts->surface().is_script();
     r.header = paths::c_header(path);
     r.source = std::move(facts);
@@ -166,13 +170,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     if (!quoted.empty()) {
         r.quoted.edit() = Index(std::move(quoted));
     }
-    if (const extract::BlockScopes blocks(r.surface()); !blocks.empty()) {
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            if (extract::free_method(r.surface(), d) &&
-                blocks.confines(blocks.at(defs.name_range[d].bytes.begin))) {
-                r.of_blocks.edit().push_back(d);
-            }
-        }
+    if (auto confined = extract::confined(r.surface()); !confined.empty()) {
+        r.confined.edit() = std::move(confined);
     }
     r.exports = Index(std::move(exports));
     if (r.language == "rust") {

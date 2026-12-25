@@ -83,7 +83,7 @@ Answer verb_path(Session& s) {
     if (args.has("--max-hops")) {
         asked.max_hops = args.number("--max-hops");
     }
-    const auto snap = s.open_for_query().snapshot();
+    const auto snap = s.open_for_question().snapshot();
     s.attach_index(*snap);
     const auto from = one_symbol(s, *snap, 0);
     const auto to = one_symbol(s, *snap, 1);

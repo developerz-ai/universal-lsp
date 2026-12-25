@@ -103,6 +103,17 @@ ulsp_add_test(analysis_random_saves_test
 target_compile_definitions(analysis_random_saves_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
+# What one change reads of a workspace a cache saved.
+ulsp_add_test(analysis_saved_files_test
+    SOURCES saved_files_test.cpp
+    LINK    ulsp::analysis)
+
+# The same of names that half of a repository defines, and what an edit of one costs.
+ulsp_add_test(analysis_crowded_names_test
+    LISTED_CASES
+    SOURCES crowded_names_test.cpp
+    LINK    ulsp::analysis)
+
 # What it once found, a row each.
 ulsp_add_test(analysis_invalidation_test
     LISTED_CASES

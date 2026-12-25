@@ -8,12 +8,51 @@
 #include "shared_packages.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <ranges>
 
 namespace ulsp::analysis::resolve {
 
 using extract::RefContext;
 using graph::Provenance;
+
+/// Import `i`, which its file re-exports, as reexports_of() has it.
+static std::string reexport_line(const extract::FileFacts& facts, std::uint32_t i) {
+    const auto& im = facts.imports;
+    std::string line(facts.str(im.spec[i]));
+    for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
+        line += '\x1f';
+        line += facts.str(im.bound_names[im.first_bound[i] + k]);
+        line += '=';
+        line += facts.str(im.exported_names[im.first_bound[i] + k]);
+    }
+    return line;
+}
+
+/// What its file exports under names of its own (`export { f as run }`), a line each.
+static std::vector<std::string> alias_lines(const extract::FileFacts& facts) {
+    std::vector<std::string> out;
+    const auto& im = facts.imports;
+    const auto& aliases = *facts.namespace_aliases;
+    std::vector<std::pair<std::string_view, std::uint32_t>> bound; // what it imports, by name
+    for (std::uint32_t k = 0; aliases.size() != 0 && k < im.bound_names.size(); ++k) {
+        if (im.exported_names[k].length != 0) {
+            bound.emplace_back(facts.str(im.bound_names[k]), k);
+        }
+    }
+    std::ranges::sort(bound);
+    for (std::uint32_t a = 0; a < aliases.size(); ++a) {
+        const auto target = facts.str(aliases.target[a]);
+        auto line = std::string(facts.str(aliases.name[a])) + '=' + std::string(target);
+        for (const auto& [_, k] : std::ranges::equal_range(
+                 bound, target, {}, &std::pair<std::string_view, std::uint32_t>::first)) {
+            line += '\x1f' + std::string(facts.str(im.spec[import_of(im, k)])) + '\x1f' +
+                    std::string(facts.str(im.exported_names[k]));
+        }
+        out.push_back(std::move(line));
+    }
+    return out;
+}
 
 std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFacts& facts) {
     std::vector<std::string> out;
@@ -68,39 +107,14 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
         return out;
     }
     for (std::uint32_t i = 0; i < im.size(); ++i) {
-        if (!exports_import(facts, i)) {
-            continue;
+        if (exports_import(facts, i)) {
+            out.push_back(reexport_line(facts, i));
         }
-        std::string line(facts.str(im.spec[i]));
-        for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-            line += '\x1f';
-            line += facts.str(im.bound_names[im.first_bound[i] + k]);
-            line += '=';
-            line += facts.str(im.exported_names[im.first_bound[i] + k]);
-        }
-        out.push_back(std::move(line));
     }
     if (c_family(facts.language)) {
         return out;
     }
-    const auto& aliases = *facts.namespace_aliases;
-    std::vector<std::pair<std::string_view, std::uint32_t>> bound; // what it imports, by name
-    for (std::uint32_t k = 0; aliases.size() != 0 && k < im.bound_names.size(); ++k) {
-        if (im.exported_names[k].length != 0) {
-            bound.emplace_back(facts.str(im.bound_names[k]), k);
-        }
-    }
-    std::ranges::sort(bound);
-    for (std::uint32_t a = 0; a < aliases.size(); ++a) {
-        const auto target = facts.str(aliases.target[a]);
-        auto line = std::string(facts.str(aliases.name[a])) + '=' + std::string(target);
-        for (const auto& [_, k] : std::ranges::equal_range(
-                 bound, target, {}, &std::pair<std::string_view, std::uint32_t>::first)) {
-            line += '\x1f' + std::string(facts.str(im.spec[import_of(im, k)])) + '\x1f' +
-                    std::string(facts.str(im.exported_names[k]));
-        }
-        out.push_back(std::move(line));
-    }
+    std::ranges::move(alias_lines(facts), std::back_inserter(out));
     return out;
 }
 
@@ -277,7 +291,8 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
 }
 
 void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
-                      const extract::FileFacts& facts, FlatSet<Sid>& out) {
+                      const extract::FileFacts& facts, FlatSet<Sid>& out,
+                      const std::vector<std::string>& but) {
     if (language == "rust") {
         out.insert(ws.strings.intern(rust_uses_of(importer)));
         // A file a `#[path]` names, or named before, has another place in the crate: it
@@ -294,8 +309,12 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
     }
     constexpr std::uint32_t max_reexport_depth = 8;
     if (!c_family(language)) {
-        for (const auto name : facts.namespace_aliases->name) {
-            out.insert(ws.strings.intern(facts.str(name)));
+        const auto& names = facts.namespace_aliases->name;
+        const auto lines = but.empty() ? std::vector<std::string>{} : alias_lines(facts);
+        for (std::uint32_t a = 0; a < names.size(); ++a) {
+            if (lines.empty() || !std::ranges::binary_search(but, lines[a])) {
+                out.insert(ws.strings.intern(facts.str(names[a])));
+            }
         }
     }
     std::vector<FileId> visited;
@@ -303,7 +322,8 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                           const extract::FileFacts& f, std::uint32_t depth) -> void {
         const auto& im = f.imports;
         for (std::uint32_t i = 0; i < im.size(); ++i) {
-            if (!exports_import(f, i)) {
+            if (!exports_import(f, i) || (depth == 0 && !but.empty() &&
+                                          std::ranges::binary_search(but, reexport_line(f, i)))) {
                 continue;
             }
             for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {

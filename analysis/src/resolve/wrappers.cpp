@@ -104,6 +104,7 @@ std::optional<Wrappers::Opened> Wrappers::open(TypeIn in) {
 bool Wrappers::extended(const TypeIn& in, std::string_view name) {
     const auto& record = lookup_.rec(in.file);
     const auto type = in.type.substr(in.type.find_last_of(":.") + 1);
+    lookup_.consult(type); // DefinitionReaders: who asks for a member of it asked for the type
     const auto whole =
         lookup_.ws_.strings.find(std::string(type) + std::string(record.sep) + std::string(name));
     // C#, Kotlin: an extension is written for any type, and which is not read here.

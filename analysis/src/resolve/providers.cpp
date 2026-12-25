@@ -65,7 +65,7 @@ std::vector<SymRef> Providers::imported(FileId file, std::span<const SymRef> pro
 }
 
 Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
-    const auto all = at_.ws_.names.providers(at_.self_.family, at_.consult(name));
+    const auto all = at_.ws_.providers(at_.self_.family, at_.consult(name));
     if (all.empty()) {
         return Outcome::park(); // the framework's own, or a plugin's
     }
@@ -126,7 +126,7 @@ std::vector<std::pair<std::uint32_t, SymRef>> Providers::to_all() {
     if (rules_of(at_.ws_, at_.self_.language).provider_files.empty()) {
         return out; // no framework of the language hands anything
     }
-    const auto all = at_.ws_.names.providers(at_.self_.family, at_.consult(kEverywhere));
+    const auto all = at_.ws_.providers(at_.self_.family, at_.consult(kEverywhere));
     auto files = shared_files();
     files.push_back(at_.file_);
     std::vector<SymRef> away; // what one of the files may import

@@ -50,6 +50,8 @@ public:
     /// The language's rules, once a file of it is here; nothing is autoloaded before.
     void set_rules(const plugin::AutoloadRules& rules) { rules_ = &rules; }
 
+    bool has_rules() const noexcept { return rules_ != nullptr; }
+
     /// What replacing a file's settings changes.
     struct Change {
         bool roots = false;                 // where any constant is loaded from, or its capitals

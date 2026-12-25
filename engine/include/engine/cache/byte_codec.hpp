@@ -33,6 +33,9 @@ public:
 
 class ByteWriter {
 public:
+    /// What str() writes beside the text, at most: the varint of a length under 4 GiB.
+    static constexpr std::size_t longest_length = 5;
+
     template <class T>
         requires std::is_trivially_copyable_v<T>
     void pod(const T& value) {
@@ -53,6 +56,9 @@ public:
         out_.append(s);
     }
 
+    /// Bytes a reader took from another section (ByteReader::since).
+    void copy(std::string_view encoded) { out_.append(encoded); }
+
     template <class T>
         requires std::is_trivially_copyable_v<T>
     void pods(const std::vector<T>& values) {
@@ -72,6 +78,9 @@ public:
         }
         out_.push_back(static_cast<char>(v));
     }
+
+    /// Room for `bytes` in all: a section of megabytes that grows is copied again and again.
+    void reserve(std::size_t bytes) { out_.reserve(bytes); }
 
     std::string take() { return std::move(out_); }
 
@@ -152,6 +161,32 @@ public:
             }
         }
     }
+
+    void skip(std::size_t n) {
+        need(n);
+        at_ += n;
+    }
+
+    /// Passes over the next `n` varints without reading them: the last byte of each is the one
+    /// whose high bit is clear.
+    void skip_varints(std::size_t n) {
+        constexpr std::uint64_t high = 0x8080808080808080ULL;
+        while (n >= sizeof(std::uint64_t) && bytes_.size() - at_ >= sizeof(std::uint64_t)) {
+            std::uint64_t word = 0;
+            std::memcpy(&word, bytes_.data() + at_, sizeof(word));
+            n -= static_cast<std::size_t>(std::popcount(~word & high));
+            at_ += sizeof(word);
+        }
+        for (; n != 0; ++at_) {
+            need(1);
+            n -= (static_cast<std::uint8_t>(bytes_[at_]) & 0x80U) == 0 ? 1U : 0U;
+        }
+    }
+
+    /// Where the reader is, and what it read since it was at `from`.
+    std::size_t at() const noexcept { return at_; }
+
+    std::string_view since(std::size_t from) const { return bytes_.substr(from, at_ - from); }
 
     /// A count that must fit in what is left, `min_bytes` per element.
     std::uint32_t count(std::size_t min_bytes) {

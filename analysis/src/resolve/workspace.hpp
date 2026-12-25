@@ -5,10 +5,12 @@
 
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "analysis/resolve/saved.hpp"
 #include "autoload.hpp"
 #include "cargo_crates.hpp"
 #include "cpp_names.hpp"
 #include "csharp_projects.hpp"
+#include "file_records.hpp"
 #include "file_set.hpp"
 #include "member_writes.hpp"
 #include "qualified_names.hpp"
@@ -20,7 +22,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -31,14 +35,51 @@ class CppFunctions;
 
 struct Workspace {
     Workspace(const parse::LanguageRegistry& registry, std::string root)
-        : languages(registry), config(std::move(root)), autoload(files), cargo(files), rust(*this) {
-    }
+        : languages(registry), config(std::move(root)), autoload(files), cargo(files),
+          records(*this), names(strings, registry), reverse(strings), rust(*this) {}
 
     Workspace(const Workspace&) = delete;
     Workspace& operator=(const Workspace&) = delete;
     Workspace(Workspace&&) = delete;
     Workspace& operator=(Workspace&&) = delete;
     ~Workspace() = default;
+
+    /// Starts out as `workspace`, which stays as it is and outlives this. Of a file of it
+    /// nothing is read before somebody asks for the file, for a name it has or for a file it
+    /// waits for. Only where no name leads to what a file adds to the tables below, its
+    /// language's rules being what they are, is it read at once.
+    void attach(std::shared_ptr<const Saved> workspace);
+
+    /// A saved file's part in the tables below that are not by the names of its definitions
+    /// (`names`): in them from now on.
+    void join(FileId file);
+    /// The same for every saved file that may write or inherit something called `name`:
+    /// before member_writes is asked for it.
+    void join_those_with(Sid name);
+    /// One of them, the next; nullopt when all are in.
+    std::optional<FileId> join_one_with(Sid name);
+
+    // What `names` has of files that no name of a definition leads to, each file that may have
+    // some of it joined first.
+
+    /// The references that include or inherit something called `name`, by the files of `family`.
+    std::span<const Inclusion> included(Sid family, Sid name);
+    /// The bases of what is called `name`, in all its bodies (FileRecord::mixed_into).
+    std::span<const Inclusion> mixed_into(Sid name);
+    /// The functions of a family's files whose result a framework hands on under `name`
+    /// (`@provider`); under kEverywhere, those it hands to every test.
+    std::span<const SymRef> providers(Sid family, Sid name);
+
+    /// FileRecord::language of a live file, which is not read for it.
+    std::string_view language(FileId file) const;
+
+    /// NameEntry::file_local.
+    bool file_local(const NameEntry& e) {
+        return e.file_local == Tri::maybe
+                   ? records[e.ref.file].surface().defs.visibility[e.ref.def] ==
+                         extract::Visibility::file
+                   : e.file_local == Tri::yes;
+    }
 
     /// The workspace's languages: a file's rules and import resolvers by its id.
     const parse::LanguageRegistry& languages;
@@ -51,11 +92,19 @@ struct Workspace {
     CSharpProjects csharp;
     /// The crates of the workspace, and what each one's code may name.
     CargoCrates cargo;
-    std::vector<FileRecord> records;
+    /// Null: every file there is was given here.
+    std::shared_ptr<const Saved> saved;
+    FileRecords records;
     QualifiedNames names;
     CppNames cpp_names;
     MemberWrites member_writes;
     ReverseNames reverse;
+    /// By saved file: its part is in the tables (join()). And by name asked about, the first
+    /// file not looked at.
+    std::vector<bool> joined;
+    FlatMap<Sid, FileId> joined_to;
+    /// The saved files not joined yet whose functions a framework hands to others.
+    std::vector<FileId> providing;
     WorkCount candidates_examined;
     /// References resolved through a Tier 3 receiver type (cumulative).
     std::uint64_t typed_receivers = 0;

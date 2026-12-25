@@ -17,7 +17,7 @@ using Mark = std::pair<std::uint32_t, std::uint32_t>;
 
 } // namespace
 
-TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
+TranslationUnit::TranslationUnit(Workspace& ws, FileId root) {
     struct Frame {
         FileId file;
         std::uint32_t visit;

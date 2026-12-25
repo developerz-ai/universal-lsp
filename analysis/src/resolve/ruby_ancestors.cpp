@@ -38,7 +38,7 @@ std::vector<RubyLookup::Mixins> RubyLookup::mixed_into(SymRef owner, bool single
     const auto qname = record.def_qname[owner.def];
     const auto name = lookup_.consult(record.surface().str(record.surface().defs.name[owner.def]));
     std::vector<Mixins> out{Mixins{.file = owner.file, .rows = {}}};
-    for (const auto& [file, row] : ws_.names.mixed_into(name)) {
+    for (const auto& [file, row] : ws_.mixed_into(name)) {
         ++ws_.candidates_examined;
         const auto& there = rec(file);
         const auto base = there.base(row);

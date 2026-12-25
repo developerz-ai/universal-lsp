@@ -1,0 +1,141 @@
+// A question asked right after a write is about the code as it is: the command takes in what
+// changed since the last sync, for its answer alone. What it cannot take in, its status says;
+// and the lines it offers next are commands a shell runs.
+#include "cli_fixture.hpp"
+#include "engine/cache/ulix.hpp"
+#include "engine/core/shell_word.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+class CliFreshTest : public CliFixture {
+protected:
+    CliFreshTest() {
+        age(repo());
+        EXPECT_EQ(run({"init"}).exit, cli::Exit::ok);
+    }
+
+    /// More files than a question takes in at once, each with a function of its own.
+    void write_many() const {
+        for (int i = 0; i < 300; ++i) {
+            const std::string n = std::to_string(i);
+            spit(repo() / ("burst/b" + n + ".ts"),
+                 "export function burstFn" + n + "(): number {\n  return " + n + ";\n}\n");
+        }
+    }
+
+    static std::vector<std::string> next_lines(const std::string& text) {
+        std::vector<std::string> out;
+        std::istringstream in(text);
+        for (std::string line; std::getline(in, line);) {
+            if (line.starts_with("next: ")) {
+                out.push_back(line.substr(6));
+            }
+        }
+        return out;
+    }
+
+    std::string stored_index() const { return slurp(cache_dir() / cache::index_file); }
+};
+
+TEST_F(CliFreshTest, EveryQuestionSeesAFunctionJustWritten) {
+    const auto before = stored_index();
+    spit(repo() / "src/fresh.ts",
+         "import { parseConfig } from './config';\nexport function justWritten(): void {\n"
+         "  parseConfig('x');\n}\n");
+    const auto explored = run({"explore", "justWritten"});
+    EXPECT_EQ(explored.exit, cli::Exit::ok);
+    EXPECT_TRUE(explored.out.starts_with("status: ok\n")) << explored.out;
+    EXPECT_NE(explored.out.find("pending 0 files"), std::string::npos) << explored.out;
+    EXPECT_NE(explored.out.find("export function justWritten(): void {"), std::string::npos)
+        << explored.out;
+    EXPECT_NE(run({"search", "justWritten"}).out.find("src/fresh.ts:2"), std::string::npos);
+    EXPECT_EQ(run({"symbol", "justWritten"}).exit, cli::Exit::ok);
+    const auto callers = run({"relations", "parseConfig"});
+    EXPECT_NE(callers.out.find("justWritten"), std::string::npos) << callers.out;
+    EXPECT_EQ(run({"path", "justWritten", "parseConfig"}).exit, cli::Exit::ok);
+    EXPECT_NE(run({"impact", "parseConfig"}).out.find("justWritten"), std::string::npos);
+    for (const auto* told : {"changed on disk", "ulsp sync"}) {
+        EXPECT_EQ((explored.out + callers.out).find(told), std::string::npos) << told;
+    }
+
+    fs::remove(repo() / "src/fresh.ts");
+    EXPECT_EQ(run({"symbol", "justWritten"}).exit, cli::Exit::verdict_false);
+    EXPECT_EQ(stored_index(), before) << "a question wrote to the index";
+}
+
+TEST_F(CliFreshTest, StatusIsAboutTheIndexAsItWasSaved) {
+    spit(repo() / "src/fresh.ts", "export function justWritten(): void {}\n");
+    ASSERT_EQ(run({"explore", "justWritten"}).exit, cli::Exit::ok);
+    const auto status = run({"status", "--strict"});
+    EXPECT_EQ(status.exit, cli::Exit::verdict_false);
+    EXPECT_NE(status.out.find("1 pending"), std::string::npos) << status.out;
+    EXPECT_EQ(run({"sync"}).out, "changed 1 files\n");
+    EXPECT_EQ(run({"status", "--strict"}).exit, cli::Exit::ok);
+}
+
+TEST_F(CliFreshTest, OfABurstItTakesInWhatItIsAskedAbout) {
+    write_many();
+    const auto r = run({"explore", "burstFn217"});
+    EXPECT_EQ(r.exit, cli::Exit::ok);
+    // There is what was asked for, and the files left out may call it.
+    EXPECT_TRUE(r.out.starts_with("status: partial\n")) << r.out;
+    EXPECT_NE(r.out.find("return 217;"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("299 files not indexed yet"), std::string::npos) << r.out;
+}
+
+TEST_F(CliFreshTest, WhatItDidNotTakeInMakesTheAnswerPartialNotOk) {
+    write_many();
+    // Close to names that are here, and called like none of them.
+    for (const auto* asked : {"parseConfigs", "zqxGoneFn"}) {
+        const auto r = run({"explore", asked});
+        EXPECT_TRUE(r.out.starts_with("status: partial\n")) << r.out;
+        EXPECT_NE(r.out.find("300 files not indexed yet"), std::string::npos) << r.out;
+        const auto next = next_lines(r.out);
+        ASSERT_FALSE(next.empty()) << r.out;
+        EXPECT_EQ(next.front(), "ulsp sync");
+    }
+    ASSERT_EQ(run({"sync"}).exit, cli::Exit::ok);
+    const auto synced = run({"explore", "zqxGoneFn"});
+    EXPECT_TRUE(synced.out.starts_with("status: not_found\n")) << synced.out;
+    EXPECT_EQ(synced.exit, cli::Exit::verdict_false);
+}
+
+TEST_F(CliFreshTest, WhatComesNextIsACommandOfTheShell) {
+    std::size_t offered = 0;
+    const std::string root = repo().string();
+    // For a POSIX shell (docs/engine/cli-json.md): quoted where a path has a `\`, as on Windows.
+    const std::string named = " --root=" + core::shell_word(root);
+    for (const auto& args : std::vector<std::vector<std::string_view>>{
+             {"explore", "parseConfig"},
+             {"explore", "how is the config parsed"},
+             {"explore", "zqxGoneFn"},
+             {"explore", "--root", root, "parseConfig"},
+             {"map"},
+             {"sg", "nothingLikeIt($X)", "--lang", "typescript"},
+             {"trace"}}) {
+        const auto r = run(args, "Error: x\n    at main (src/main.ts:5:3)\n");
+        for (const auto& line : next_lines(r.out)) {
+            ++offered;
+            EXPECT_TRUE(line.starts_with("ulsp ")) << line;
+            expect_runnable(line);
+            if (std::ranges::count(args, "--root") != 0) {
+                EXPECT_NE(line.find(named), std::string::npos) << line;
+            }
+        }
+        if (r.out.starts_with("status: not_found")) { // everything is in it: no sync helps
+            EXPECT_EQ(r.out.find("next: ulsp sync"), std::string::npos) << r.out;
+        }
+    }
+    EXPECT_GE(offered, 7U);
+}
+
+} // namespace
+} // namespace ulsp::test

@@ -2,10 +2,16 @@
 // name -> definitions, across every live file. Per-module export tables live
 // on the FileRecord; these are the "globally unique name" and "qualified
 // path" steps of lookup.
+//
+// Of a saved workspace (Saved), a name's definitions come in when the name is first asked for
+// or a file that has one changes; from then on what is here is all there is of it.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_QUALIFIED_NAMES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_QUALIFIED_NAMES_HPP
 
+#include "analysis/parse/language_registry.hpp"
+#include "analysis/resolve/saved.hpp"
 #include "file_record.hpp"
+#include "tri.hpp"
 
 #include <map>
 #include <memory>
@@ -15,14 +21,18 @@
 
 namespace ulsp::analysis::resolve {
 
+struct Workspace;
+
 struct NameEntry {
     SymRef ref;
     extract::DefKind kind = extract::DefKind::function;
     /// Not nested in a function or method: visible beyond its own body.
     bool global = false;
-    /// Internal linkage (Visibility::file): no other file's lookup lands on it.
-    bool file_local = false;
-    /// Its file has code snippets: what language it is of, that file says (language_at).
+    /// Internal linkage (Visibility::file): no other file's lookup lands on it. Of a saved
+    /// file maybe: its record says it (Workspace::file_local).
+    Tri file_local = Tri::no;
+    /// Its file has code snippets, or may have: what language it is of, that file says
+    /// (language_at).
     bool among_snippets = false;
     Sid family = 0;
 };
@@ -70,12 +80,23 @@ struct Inclusion {
 
 class QualifiedNames {
 public:
-    /// `strings` interns the receiver names of extensions.
-    void add(StringPool& strings, FileId file, const FileRecord& record);
-    void remove(StringPool& strings, FileId file, const FileRecord& record);
+    /// `strings` interns the receiver names of extensions, `languages` says which families there
+    /// are.
+    QualifiedNames(StringPool& strings, const parse::LanguageRegistry& languages)
+        : strings_(strings), languages_(languages) {}
 
-    std::span<const NameEntry> by_name(Sid name) const;
-    std::span<const NameEntry> by_qname(Sid qname) const;
+    /// Has the definitions of `saved`'s files too, each under its two names. It outlives this.
+    void attach(const Saved& saved) { saved_ = &saved; }
+
+    void add(FileId file, const FileRecord& record);
+    /// What is here of the file beside its definitions by their own names: all that a saved
+    /// file does not have under a name.
+    void add_beside(FileId file, const FileRecord& record);
+    void remove(FileId file, const FileRecord& record);
+
+    // What these give is good until a file is added or removed.
+    std::span<const NameEntry> by_name(Sid name);
+    std::span<const NameEntry> by_qname(Sid qname);
     std::span<const FileId> in_package(Sid package) const;
     /// The files whose class is called `name` (FileRecord::file_class).
     std::span<const FileId> file_class(Sid name) const;
@@ -83,28 +104,41 @@ public:
     bool mixed(Sid family) const;
     /// The constants called `name` of a family's files, not in a body: what a
     /// case label may read, without a row of another language's.
-    std::span<const SymRef> global_constants(Sid family, Sid name) const;
+    std::span<const SymRef> global_constants(Sid family, Sid name);
     /// The extensions called `name`, or null.
     const Extensions* extensions(Sid name) const;
-    /// Those of something called `name`, by the files of `family`.
-    std::span<const Inclusion> included(Sid family, Sid name) const;
-    /// The bases of what is called `name`, in all its bodies (FileRecord::mixed_into).
-    std::span<const Inclusion> mixed_into(Sid name) const;
     /// The methods called `name` that interfaces of a family's files ask for: Go's, whose
     /// types name no interface they implement.
     std::span<const SymRef> interface_methods(Sid family, Sid name) const;
-    /// The functions of a family's files whose result a framework hands on under `name`
-    /// (`@provider`); under kEverywhere, those it hands to every test.
-    std::span<const SymRef> providers(Sid family, Sid name) const;
     /// `qname` names a namespace and no class.
-    bool is_namespace(Sid qname) const;
+    bool is_namespace(Sid qname);
     /// The files of `family` with a project-wide import of `spec` (C# `global using`),
     /// once per such import.
     std::span<const FileId> project_usings(Sid family, Sid spec) const;
 
 private:
-    FlatMap<Sid, NameEntries> names_;
-    FlatMap<Sid, NameEntries> qnames_;
+    /// Has the three below, of all the files there are: a saved one is asked for first.
+    friend struct Workspace;
+    std::span<const Inclusion> included(Sid family, Sid name) const;
+    std::span<const Inclusion> mixed_into(Sid name) const;
+    std::span<const SymRef> providers(Sid family, Sid name) const;
+
+    /// An entry stays where it is while others come in: one name is asked for in the middle of
+    /// another's entries.
+    using Names = ankerl::unordered_dense::segmented_map<Sid, NameEntries>;
+
+    /// Brings in the saved definitions of a name, once.
+    void bring_name(Sid name);
+    void bring_qname(Sid qname);
+    NameEntry saved_entry(const Saved::Def& def);
+
+    StringPool& strings_;
+    const parse::LanguageRegistry& languages_;
+    const Saved* saved_ = nullptr;
+    FlatSet<Sid> brought_names_;
+    FlatSet<Sid> brought_qnames_;
+    Names names_;
+    Names qnames_;
     FlatMap<Sid, std::vector<FileId>> packages_;
     FlatMap<Sid, std::vector<FileId>> file_classes_;
     /// Family -> its languages that have packages, and how many files are of each.

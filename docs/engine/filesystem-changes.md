@@ -61,7 +61,14 @@ An agent writes ten files and asks about them in its next call. The answer holds
 ten: before a loaded workspace answers, its host reads what the kernel has queued,
 flushes the debouncer and integrates the batch (`WorkspaceIndex::catch_up`). More than
 256 changed files: the ones the request needs first, and the `index:` line counts the
-rest. MCP tools and LSP requests on an indexed folder take the same path.
+rest. MCP tools and LSP requests on an indexed folder take the same path. A question on the shell
+has no watcher and nothing loaded: it compares the whole tree with the file table and takes in what
+changed the same way, for its own answer
+([cli.md](cli.md#a-question-and-the-files-on-disk), `cli_fresh_test.cpp`).
+
+While files are still pending, one of those may have what it did not find, or use what it did: the
+answer is `partial`, not `ok` or `not_found`, and offers `settle` (`ulsp sync` on the shell) first
+(`render::qualify`, which every tool's answer passes).
 
 "Queued" is a fact on Linux: inotify queues an event inside the writing syscall. FSEvents
 delivers later, and `FSEventStreamFlushSync` only hands over what the system's daemon

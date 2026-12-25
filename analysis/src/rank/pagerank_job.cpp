@@ -92,30 +92,26 @@ std::vector<double> pagerank(const Csr& csr, std::span<const double> teleport,
 Csr PageRankJob::build(const graph::CodeGraph& g, std::vector<graph::GraphId>& ids) const {
     const auto& resolver = g.resolver();
     const auto& sink = g.sink();
-    FlatMap<graph::GraphId, std::uint32_t> dense;
     for (resolve::FileId f = 0; f < resolver.file_end(); ++f) {
-        if (!resolver.live(f)) {
-            continue;
+        if (resolver.live(f)) {
+            const auto nodes = g.materializer().nodes(f);
+            ids.insert(ids.end(), nodes.begin(), nodes.end());
         }
-        const auto defs = static_cast<std::uint32_t>(resolver.surface(f).defs.size());
-        for (std::uint32_t d = 0; d <= defs; ++d) {
-            const auto node = g.materializer().node({f, d == defs ? extract::kNone : d});
-            dense.emplace(node, static_cast<std::uint32_t>(ids.size()));
-            ids.push_back(node);
-        }
+    }
+    sink.bring(ids); // of a graph a cache saved, each would come in alone
+    FlatMap<graph::GraphId, std::uint32_t> dense;
+    dense.reserve(ids.size());
+    for (std::uint32_t u = 0; u < ids.size(); ++u) {
+        dense.emplace(ids[u], u);
     }
 
     // Calls land on a C/C++ declaration: what they confer is its definition's
     // too. (declaration, definition), sorted.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> defined;
-    for (resolve::FileId f = 0; f < resolver.file_end(); ++f) {
-        if (!resolver.live(f)) {
-            continue;
-        }
-        for (const auto& e : resolver.edges(f)) {
-            if (e.kind == EdgeKind::defines) {
-                defined.emplace_back(dense.at(g.materializer().node(e.to)),
-                                     dense.at(g.materializer().node({f, e.from_def})));
+    for (std::uint32_t u = 0; u < ids.size(); ++u) {
+        for (const auto e : sink.out_edges(ids[u])) {
+            if (const auto ends = sink.edge(e); ends.kind == EdgeKind::defines) {
+                defined.emplace_back(dense.at(ends.to), u);
             }
         }
     }

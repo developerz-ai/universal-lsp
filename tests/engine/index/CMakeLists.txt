@@ -126,6 +126,17 @@ ulsp_add_test(engine_candidate_sets_test
     SOURCES candidate_sets_test.cpp
     LINK    ulsp::index)
 
+# A checkpoint's resolutions, kept from the one before (docs/engine/cache.md).
+ulsp_add_test(engine_stored_resolutions_test
+    SOURCES stored_resolutions_test.cpp
+    LINK    ulsp::index)
+
+# A process that takes in one change and ends, again and again.
+ulsp_add_test(engine_one_change_test
+    SOURCES one_change_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_one_change_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
 ulsp_add_test(engine_read_model_test
     SOURCES read_model_test.cpp
     LINK    ulsp::index)

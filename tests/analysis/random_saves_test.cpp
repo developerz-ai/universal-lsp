@@ -36,10 +36,9 @@ TEST_P(RandomSaves, LeaveWhatAFreshGraphSays) {
     ASSERT_TRUE(saves.any()) << language << " has no source file";
     int resolved_nothing = 0;
     for (int edit = 0; edit < 60; ++edit) {
-        const auto before = saves.files_resolved();
         const auto wrong = saves.step();
         ASSERT_EQ(wrong, "") << "seed " << seed << ", edit " << edit;
-        resolved_nothing += saves.only_shifted() && saves.files_resolved() == before ? 1 : 0;
+        resolved_nothing += saves.only_shifted() && saves.files_resolved() == 0 ? 1 : 0;
     }
     // A shifted file resolves nothing, or the test no longer covers that path.
     // An edit that changed no text, or an import, does not show it.

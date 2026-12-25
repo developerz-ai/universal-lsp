@@ -36,7 +36,7 @@ std::uint16_t candidate_count(std::uint32_t count) {
 
 /// What a reference of kind `edge` to `to` is. Where a type is no value, a read of one
 /// (`Item` in `Item.Limit`) references it; a class may be one (Python), and a SQL table.
-EdgeKind edge_to(const Workspace& ws, const FileRecord& from, std::string_view name, EdgeKind edge,
+EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, EdgeKind edge,
                  SymRef to) {
     const std::string_view language = from.language;
     if (const auto other = through_accessor(from, ws.records[to.file], to.def, name, edge);
@@ -188,6 +188,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     ws.reverse.update_stems(file, rec.import_stems, stems);
     rec.import_stems = std::move(stems);
     rec.edges = PackedEdges(edges);
+    rec.anew = true;
 }
 
 } // namespace ulsp::analysis::resolve

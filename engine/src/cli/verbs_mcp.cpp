@@ -9,6 +9,7 @@
 #include <chrono>
 #include <initializer_list>
 #include <utility>
+#include <vector>
 
 namespace ulsp::cli {
 namespace {
@@ -39,7 +40,7 @@ render::Frame as_given(F&& fn) {
 /// `to_the_end`: however long it takes, and a person who waits sees how far it is.
 template <class F>
 Answer answer(Session& s, F&& fn, bool to_the_end = false) {
-    auto snap = s.open_for_query().snapshot();
+    auto snap = s.open_for_question().snapshot();
     s.attach_index(*snap);
     const auto time = to_the_end ? std::chrono::hours{24} : mcp::default_deadline;
     const mcp::ToolEnv env{
@@ -56,6 +57,9 @@ Answer answer(Session& s, F&& fn, bool to_the_end = false) {
     a.exit = frame.status == "not_found" ? Exit::verdict_false : Exit::ok;
     render::qualify(frame, snap->status());
     frame.retry_after_s.reset(); // nothing indexes meanwhile: `ulsp sync` does
+    if (snap->status().pending == 0) { // all that is on disk is in the answer
+        std::erase(frame.next, render::Call{"settle", {}});
+    }
     a.text = render::render(frame, env.written);
     for (const auto& call : frame.next) {
         if (auto command = env.written(call); !command.empty()) {
@@ -109,7 +113,8 @@ Answer verb_explore(Session& s) {
     p.query = joined(s.args().positional);
     p.max_files = optional_number(s, "--max-files");
     p.budget_chars = optional_number(s, "--budget");
-    return answer(s, [&](const mcp::ToolEnv& env) { return mcp::explore(env, p); });
+    return answer(s, {"explore", {{"query", render::quote(p.query)}}},
+                  [&](const mcp::ToolEnv& env) { return mcp::explore(env, p); });
 }
 
 Answer verb_map(Session& s) {
@@ -171,7 +176,7 @@ Answer verb_sg(Session& s) {
     if (s.args().has("--dry-run")) {
         throw UsageError("--dry-run without --rewrite", "add --rewrite '<template>'");
     }
-    return answer(s, [&](const mcp::ToolEnv& env) {
+    return answer(s, {"structural_search", {}}, [&](const mcp::ToolEnv& env) {
         auto found = mcp::structural_search(env, p);
         s.doc().set(s.data(), "truncated", s.doc().boolean(found.truncated));
         return std::move(found.frame);
@@ -181,14 +186,15 @@ Answer verb_sg(Session& s) {
 Answer verb_trace(Session& s) {
     const std::string input = s.args().positional.empty() ? "-" : s.args().positional.front();
     const std::string trace = s.read_input(input);
-    return answer(s, [&](const mcp::ToolEnv& env) { return mcp::trace_to_symbols(env, trace); });
+    return answer(s, {"trace_to_symbols", {}},
+                  [&](const mcp::ToolEnv& env) { return mcp::trace_to_symbols(env, trace); });
 }
 
 Answer verb_changes(Session& s) {
     const std::string since = s.args().text("--since");
     const auto baseline = s.open_baseline(since);
     const auto before = baseline->snapshot();
-    return answer(s, [&](const mcp::ToolEnv& env) {
+    return answer(s, {"changes_since", {}}, [&](const mcp::ToolEnv& env) {
         return mcp::symbol_changes(env, indexer::symbol_diff(*before, *env.snap), since, {});
     });
 }

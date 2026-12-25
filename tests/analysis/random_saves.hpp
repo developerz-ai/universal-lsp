@@ -50,12 +50,15 @@ public:
         for (int more = 1; more < edits; ++more) {
             what += ", " + edit();
         }
-        for (const auto file : graph_->settle()) {
+        const auto resolved = graph_->settle();
+        for (const auto file : resolved) {
             unlabelled_.erase(std::string(graph_->resolver().path(file)));
         }
+        resolved_ = resolved.size();
         const auto wrong = differs(*graph_, files_, unlabelled_, extracted_);
-        // Every init of the CLI starts so; a daemon goes on for some saves.
-        if (++steps_ % 5 == 0 || edits > 1) {
+        // Every command of the CLI starts so; a daemon goes on for some saves. To compare reads
+        // all of a graph: only the first save after a start meets one that is not read yet.
+        if (++steps_ % 3 != 0 || edits > 1) {
             start_again();
         }
         return wrong.empty() ? wrong : what + "\n" + wrong;
@@ -65,7 +68,8 @@ public:
 
     std::vector<std::string> edges() const { return graph_->dump_edges(); }
 
-    std::uint64_t files_resolved() const { return graph_->resolver().stats().files_resolved; }
+    /// By the last step.
+    std::size_t files_resolved() const { return resolved_; }
 
     /// The last edit put in a comment or a blank line and nothing else.
     bool only_shifted() const { return only_shifted_; }
@@ -370,6 +374,7 @@ private:
     std::optional<std::pair<std::string, std::string>> gone_;
     int added_ = 0;
     bool only_shifted_ = false;
+    std::size_t resolved_ = 0;
 };
 
 } // namespace ulsp::analysis::test

@@ -37,7 +37,17 @@ using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, std::uint32_t, bool, s
                          extract::Visibility, bool, std::uint64_t, bool, std::string_view,
                          std::uint32_t, std::uint64_t>;
 
-std::vector<Entry> entries(const FileRecord& r);
+/// The place in one of what says its file is a script.
+inline constexpr std::size_t kScript = 8;
+
+/// An entry, and the definition of the file it is of.
+struct PlacedEntry {
+    Entry entry;
+    std::uint32_t def = extract::kNone;
+};
+
+/// By entry.
+std::vector<PlacedEntry> entries(const FileRecord& r);
 
 /// The name by which a file with tests asks for what every test is handed (TestKind::everywhere).
 inline constexpr std::string_view kEverywhere = "?everywhere";
@@ -51,6 +61,9 @@ bool rust_associated(const FileRecord& r, std::uint32_t def);
 /// of its own (`mod a\n;`) reads as inline: such a module finds no file, never a
 /// wrong one.
 bool rust_out_of_line(const FileRecord& r, std::uint32_t def);
+
+/// Gives `ws` the autoload rules of the first file whose language has some.
+void learn_autoload(Workspace& ws, std::string_view language);
 
 FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path);

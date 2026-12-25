@@ -3,20 +3,25 @@ import { describe, expect, it } from 'bun:test';
 import { REPO_ROOT } from './lib/git.ts';
 
 /**
- * What may start a workflow. A clock may not: a scheduled run spends its minutes whether or
+ * What may start a workflow, and how long it keeps what it made. A clock may start none: a scheduled run spends its minutes whether or
  * not anything changed, and a red one is read by nobody. What needs a slow run has a place
  * that a person or a change starts: `bin/check --deep` before a release (scripts/lib/deep.ts),
  * a pull request's paths, or the release itself.
  */
 const dir = `${REPO_ROOT}/.github/workflows`;
 const files = [...new Bun.Glob('*.{yml,yaml}').scanSync(dir)].sort();
+interface Step {
+  uses?: string;
+  with?: Record<string, unknown>;
+}
 const workflows = await Promise.all(
   files.map(async (file) => {
-    const { on, concurrency } = Bun.YAML.parse(await Bun.file(`${dir}/${file}`).text()) as {
+    const { on, concurrency, jobs } = Bun.YAML.parse(await Bun.file(`${dir}/${file}`).text()) as {
       on: string | string[] | Record<string, unknown>;
       concurrency?: { group: string; 'cancel-in-progress': boolean | string };
+      jobs: Record<string, { steps?: Step[] }>;
     };
-    return { file, on, concurrency };
+    return { file, on, concurrency, steps: Object.values(jobs).flatMap((job) => job.steps ?? []) };
   }),
 );
 
@@ -81,5 +86,19 @@ describe('workflow triggers', () => {
     ])
       expect({ no, cancels: cancelsOnPulls(no) }).toEqual({ no, cancels: false });
     expect(cancelsOnPulls(true)).toBe(true);
+  });
+
+  it('keeps no artifact longer than somebody can use it', () => {
+    // GitHub's default is 90 days. A run can be run again, and so needs its files, for 30.
+    const kept = workflows.flatMap(({ file, steps }) =>
+      steps
+        .filter((step) => step.uses?.startsWith('actions/upload-artifact@'))
+        .map((step) => ({ file, name: step.with?.name, days: step.with?.['retention-days'] })),
+    );
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.filter(({ days }) => days === undefined)).toEqual([]);
+    // The bench's reports: the trend reads those of earlier releases, weeks apart.
+    const long = kept.filter(({ days }) => typeof days === 'number' && days > 30);
+    expect(long).toEqual([{ file: 'perf.yml', name: 'perf', days: 90 }]);
   });
 });

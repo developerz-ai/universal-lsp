@@ -5,7 +5,6 @@
  * memory this box may use (scripts/lib/mem-budget.ts).
  */
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { Glob } from 'bun';
 
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
@@ -66,15 +65,14 @@ async function ensureConfigured(preset: string, held: TreeLock) {
 }
 
 /**
- * Ninja starts no further job while the machine is busier than its cores (`-l`), and keeps
- * one running. Builds in other worktrees know nothing of each other: without this, five of
- * them on 8 cores ran 40 compilers at once and swapped.
+ * No load limit (`-l`): it counts the load of every other process too, and starved the build
+ * without a word. The memory budget (planWorkers) and `heavy` bound what a build takes.
  */
 const compile = (preset: string, held: TreeLock, targets: string[] = [], ninja: string[] = []) =>
   runOrThrow(
     [
       ...['cmake', '--build', '--preset', preset, ...targets],
-      ...['--', ...ninja, '-l', String(availableParallelism())],
+      ...(ninja.length > 0 ? ['--', ...ninja] : []),
     ],
     REPO_ROOT,
     held.fds,

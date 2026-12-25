@@ -16,7 +16,7 @@ const CREDITS: Record<string, string[]> = {
     `Publisher: ${NAME}\n`,
     `PublisherUrl: ${URL}\n`,
   ],
-  'docker/release.Dockerfile': [`image.vendor="${NAME}"`, `image.url="${URL}"`],
+  'docker/image.Dockerfile': [`image.vendor="${NAME}"`, `image.url="${URL}"`],
 };
 
 describe('maintainer credit', () => {

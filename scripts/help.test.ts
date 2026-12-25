@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { commandName, COMMANDS as DEV } from './dev.ts';
@@ -16,6 +7,7 @@ import { CATALOG } from './help.ts';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { runPool } from './lib/pool.ts';
+import { scratchDir } from './lib/scratch.ts';
 import { readReality } from './lint/agent-docs.ts';
 import { COMMANDS as PR } from './pr.ts';
 
@@ -61,7 +53,7 @@ describe('every command', () => {
   ];
   // Any program one of them would act through answers by failing the test.
   const guarded = async (argv: string[]) => {
-    const stubs = mkdtempSync(join(tmpdir(), 'ulsp-help-'));
+    const stubs = scratchDir('ulsp-help-').dir;
     try {
       const acted = join(stubs, 'acted');
       for (const tool of [

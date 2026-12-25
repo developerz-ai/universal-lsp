@@ -64,10 +64,12 @@ std::string_view strip_line(std::string_view t) {
     return t;
 }
 
-/// `Till#run`, as Ruby and Java write a method; `#12` and `todo#12` are none.
+/// `Till#run`, as Ruby and Java write a method; `#12` and `todo#12` are none, nor is one of a
+/// file (`src/till.rb:Till#run`), whose words say nothing alone.
 bool names_a_method(std::string_view t) {
     const auto hash = t.find('#');
     return hash != std::string_view::npos && hash != 0 && hash + 1 < t.size() &&
+           t.find('/') == std::string_view::npos &&
            t.find_first_of("#-", hash + 1) == std::string_view::npos &&
            t.substr(0, hash).find('-') == std::string_view::npos &&
            std::isdigit(static_cast<unsigned char>(t[hash + 1])) == 0;

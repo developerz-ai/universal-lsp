@@ -277,7 +277,9 @@ Answer verb_relations(Session& s) {
     const auto limit = s.args().number("--limit");
     const auto group = indexer::nodes_of(*q.snap, rows);
     auto rel = indexer::relations(*q.snap, nodes, s.args().has("--allow-heuristic"), group);
-    indexer::tell_lines(*q.snap, rel, limit, scan);
+    if (places.empty()) { // of several, which one a line uses is not told
+        indexer::tell_lines(*q.snap, rel, limit, scan);
+    }
     auto r = render::relations(*q.snap, rel, limit, q.out, places);
     auto open = beside(s, indexer::open_uses_of_one(*q.snap, nodes, true, scan, scan.most_parsed));
     if (std::ranges::any_of(rel.incoming,

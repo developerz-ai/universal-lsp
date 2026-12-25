@@ -7,6 +7,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+#include <sys/attr.h>
+#endif
+
 #include <cerrno>
 #include <cstring>
 #include <string>
@@ -43,78 +47,70 @@ EntryKind kind_of_mode(mode_t mode) {
 }
 
 #if defined(__APPLE__)
-// A volume may be case-insensitive without folding the bytes of a name to ASCII
-// lowercase (HFS+ and APFS normalize Unicode differently). Match a stale spelling
-// against the directory entry exactly as far as the name's own bytes go, then
-// require that `wanted` and `listed` differ only in ASCII letter case.
-bool same_leaf_ignoring_ascii_case(std::string_view wanted, std::string_view listed) {
-    if (wanted.size() != listed.size()) {
-        return false;
+// The stored name of the entry `name` in the directory `parent`. ATTR_CMN_NAME
+// returns it as a length-prefixed attrreference: one fixed-cost query, no shared
+// directory offset, and no Unicode folding (HFS+/APFS normalize names their own
+// way). Autofs and other filesystems may refuse the query; then the caller does
+// not know the stored spelling and fstatat's answer stands.
+bool stored_name_matches(int parent, const char* name, std::string_view wanted) {
+    struct AttrBuf {
+        std::uint32_t length;
+        attrreference_t ref;
+        char bytes[NAME_MAX + 1];
+    } buffer{};
+
+    attrlist attrs{};
+    attrs.bitmapcount = ATTR_BIT_MAP_COUNT;
+    attrs.commonattr = ATTR_CMN_NAME;
+    buffer.length = sizeof buffer;
+    if (::getattrlistat(parent, name, &attrs, &buffer, buffer.length, 0) != 0) {
+        return true;
     }
-    for (std::size_t i = 0; i < wanted.size(); ++i) {
-        const unsigned char a = static_cast<unsigned char>(wanted[i]);
-        const unsigned char b = static_cast<unsigned char>(listed[i]);
-        const unsigned char folded_a =
-            (a >= 'A' && a <= 'Z') ? static_cast<unsigned char>(a - 'A' + 'a') : a;
-        const unsigned char folded_b =
-            (b >= 'A' && b <= 'Z') ? static_cast<unsigned char>(b - 'A' + 'a') : b;
-        if (folded_a != folded_b) {
-            return false;
-        }
+    if (buffer.ref.attr_dataoffset < 0 || buffer.ref.attr_length < 0 ||
+        buffer.ref.attr_dataoffset + buffer.ref.attr_length > buffer.length) {
+        return true; // a malformed answer is no answer
     }
-    return true;
+    const char* stored = reinterpret_cast<const char*>(&buffer.ref) + buffer.ref.attr_dataoffset;
+    return wanted == std::string_view(stored, static_cast<std::size_t>(buffer.ref.attr_length));
 }
 
-// `fstatat` resolves the requested spelling even on a case-insensitive volume.
-// Readdir the parent so a stale leaf is reported as absent; intermediate
-// components are directory names that were already resolved on the way here.
-// If the parent cannot be opened or listed, fstatat's answer stands.
-// Only macOS needs this: Linux filesystems are case-sensitive, and scanning the
-// parent on every stat turns a fixed-cost query into one that grows per file.
-bool leaf_spelling_differs(int directory, const char* path) {
+// `fstatat` resolves a stale spelling on a case-insensitive volume. Walk every
+// component of the requested path and require each one to equal the spelling the
+// parent directory stores, so `src/a.c` goes stale with `src` -> `Src` too.
+// An absolute path has no open directory for its first component: ask the
+// filesystem by path there. If a component cannot be checked, fstatat stands.
+bool spelling_is_current(int directory, const char* path) {
     const std::string_view whole(path);
-    const std::size_t slash = whole.rfind('/');
-    const std::string_view leaf = whole.substr(slash == std::string_view::npos ? 0 : slash + 1);
-    if (leaf.empty() || leaf == "." || leaf == "..") {
-        return false;
+    std::size_t begin = 0;
+    int parent = directory;
+    core::UniqueFd opened;
+    if (!whole.empty() && whole.front() == '/') {
+        parent = ::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (parent < 0) {
+            return true;
+        }
+        opened = core::UniqueFd(parent);
+        begin = 1;
     }
-
-    core::UniqueFd parent;
-    if (slash == std::string_view::npos) {
-        parent = core::UniqueFd(::dup(directory));
-    } else {
-        const std::string dir(whole.substr(0, slash));
-        // stat_path also gets absolute paths (a workspace root joined to a
-        // relative one). open_beneath resolves names below a directory and
-        // cannot open an absolute one, so open that parent by its own name.
-        parent = dir.front() == '/'
-                     ? core::UniqueFd(::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC))
-                     : core::open_beneath(directory, dir, O_RDONLY | O_DIRECTORY);
-    }
-    if (!parent.valid()) {
-        return false; // fstatat reported the path; its parent may since have gone
-    }
-    DIR* stream = ::fdopendir(parent.get());
-    if (stream == nullptr) {
-        return false;
-    }
-    static_cast<void>(parent.release()); // the DIR owns it now
-    const DirHandle dir(stream);
-
-    bool mismatch = false;
     for (;;) {
-        errno = 0;
-        const dirent* ent = ::readdir(dir.get());
-        if (ent == nullptr) {
-            return mismatch;
+        const std::size_t slash = whole.find('/', begin);
+        const std::string_view part = whole.substr(begin, slash - begin);
+        if (part.empty() || part == "." || part == "..") {
+            return true; // not an index key; nothing to compare
         }
-        const std::string_view listed(ent->d_name);
-        if (leaf == listed) {
-            return false; // both spellings exist on a case-sensitive volume
+        const std::string name(part);
+        if (!stored_name_matches(parent, name.c_str(), part)) {
+            return false;
         }
-        if (same_leaf_ignoring_ascii_case(leaf, listed)) {
-            mismatch = true;
+        if (slash == std::string_view::npos) {
+            return true;
         }
+        opened = core::open_beneath(parent, name, O_RDONLY | O_DIRECTORY);
+        if (!opened.valid()) {
+            return true; // fstatat already resolved the path
+        }
+        parent = opened.get();
+        begin = slash + 1;
     }
 }
 #endif // __APPLE__
@@ -129,7 +125,7 @@ core::Result<std::optional<PathInfo>> stat_at(int directory, const char* path) {
         return core::fail(io_error("cannot stat", path, errno));
     }
 #if defined(__APPLE__)
-    if (leaf_spelling_differs(directory, path)) {
+    if (!spelling_is_current(directory, path)) {
         return std::optional<PathInfo>();
     }
 #endif

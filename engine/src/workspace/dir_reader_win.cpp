@@ -24,6 +24,12 @@ namespace {
 // 100 ns ticks between 1601-01-01 (FILETIME) and 1970-01-01 (Unix).
 constexpr std::int64_t epoch_delta_ticks = 116'444'736'000'000'000;
 
+namespace fs = std::filesystem;
+
+// A search handle is not a kernel object: core::WinSearchHandle owns one with
+// FindClose (engine/core/handles.hpp), so none leaks on an early return.
+using FindHandle = core::WinSearchHandle;
+
 core::IoError io_error(const std::string& what, const std::string& path, DWORD err) {
     return core::IoError("workspace::walk",
                          what + " '" + path +
@@ -40,30 +46,66 @@ std::int64_t unix_ns(FILETIME t) {
 } // namespace
 
 core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path) {
-    const std::wstring query = path.wstring();
-    // GetFileAttributesExW resolves a stale spelling on NTFS too. FindFirstFileExW
-    // gives back the leaf as it is spelled on disk; a case-only rename leaves the
-    // old name answering to an open or a stat until the volume is case-sensitive.
     // Wildcards must be refused: they would match a different file altogether.
-    if (query.find_first_of(L"*?") != std::wstring::npos) {
+    // Only the relative part is an index key: an extended-length path prefix
+    // (\\?\C:\) carries a '?' that is not a wildcard.
+    const std::wstring key = path.is_absolute() ? path.relative_path().wstring() : path.wstring();
+    if (key.find_first_of(L"*?") != std::wstring::npos) {
         return std::optional<PathInfo>();
     }
+    // FindFirstFileExW resolves a stale spelling on NTFS and returns the name as
+    // it is spelled on disk. Check every component: a case-only directory rename
+    // leaves the old subtree answering to an open or a stat too. The prefix of an
+    // extended-length path is not an index key; only the tail is checked here.
+    const std::wstring& search = path.native();
+    const std::wstring prefix_text =
+        search.size() >= 4 && search.compare(0, 4, L"\\\\?\\") == 0
+            ? search.substr(0, search.compare(4, 3, L"UNC") == 0 ? 8 : 4)
+            : std::wstring();
+    std::wstring_view tail(search);
+    if (!prefix_text.empty()) {
+        tail.remove_prefix(prefix_text.size());
+    }
+    fs::path prefix;
     WIN32_FIND_DATAW data{};
-    const core::WinHandle find = core::own_handle(
-        ::FindFirstFileExW(query.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
-                           FIND_FIRST_EX_LARGE_FETCH));
-    if (!find) {
-        const DWORD err = GetLastError();
-        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+    for (;;) {
+        const std::size_t slash = tail.find_first_of(L"\\/");
+        const std::wstring_view part = tail.substr(0, slash);
+        if (part.empty() || part == L"." || part == L"..") {
+            if (slash == std::wstring_view::npos) {
+                break;
+            }
+            tail.remove_prefix(slash + 1);
+            continue;
+        }
+        fs::path query_path = prefix / std::wstring(part);
+        if (prefix.empty() && !prefix_text.empty()) {
+            // FindFirstFileExW needs the extended prefix for long paths and
+            // UNC shares; it is not an index key and is never compared.
+            query_path = fs::path(prefix_text) / query_path;
+        }
+        const std::wstring query = query_path.wstring();
+        WIN32_FIND_DATAW found{};
+        const HANDLE raw =
+            ::FindFirstFileExW(query.c_str(), FindExInfoBasic, &found, FindExSearchNameMatch,
+                               nullptr, FIND_FIRST_EX_LARGE_FETCH);
+        FindHandle find(raw == INVALID_HANDLE_VALUE ? nullptr : raw);
+        if (!find) {
+            const DWORD err = GetLastError();
+            if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+                return std::optional<PathInfo>();
+            }
+            return core::fail(io_error("cannot stat", path.string(), err));
+        }
+        if (part != std::wstring_view(found.cFileName)) {
             return std::optional<PathInfo>();
         }
-        return core::fail(io_error("cannot stat", path.string(), err));
-    }
-    // Compare the leaf only: a parent spelled with the wrong case resolves the
-    // same way as any other path component on NTFS and is not a stale index key.
-    const std::wstring wanted = path.filename().wstring();
-    if (wanted != std::wstring_view(data.cFileName)) {
-        return std::optional<PathInfo>();
+        data = found;
+        prefix = query_path;
+        if (slash == std::wstring_view::npos) {
+            break;
+        }
+        tail.remove_prefix(slash + 1);
     }
 
     PathInfo info;

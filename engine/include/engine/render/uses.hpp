@@ -64,9 +64,9 @@ std::string overrides(const indexer::IndexSnapshot& snap, std::uint32_t node);
 /// answer tells of are some (indexer::NameUses::through_guessed); "" when that is not why.
 std::string guessed_through(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses);
 
-/// The line of an answer that did not look for the uses of `names` changed names, `other` than
-/// those it tells of; empty for none. `impact` answers in the time of a few reads of the index,
-/// and to look takes a stat of every file.
+/// The line of an answer that looked for the uses of `names` changed names, `other` than those it
+/// tells of, in tests alone (indexer::test_evidence); empty for none. `impact` answers in the time
+/// of a few reads of the index, and to look everywhere takes a stat of every file.
 std::string not_looked_for(std::size_t names, bool other);
 
 /// Of a search that is not `complete`: "the deadline stopped the search for the name: 312 files

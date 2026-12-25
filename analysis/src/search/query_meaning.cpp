@@ -126,8 +126,8 @@ bool SymbolSearch::known(std::string_view token) const {
     if (norm.size() < shortest_typo) {
         return false;
     }
-    FlatMap<index::Row, float> close;
-    name_candidates(token, false, close);
+    FlatMap<index::Row, Named> close;
+    name_candidates(token, false, true, close);
     return !close.empty();
 }
 

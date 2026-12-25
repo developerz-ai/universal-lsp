@@ -30,30 +30,37 @@ std::string_view vendored_directory(std::string_view path) {
     return {};
 }
 
+bool test_path(std::string_view path) {
+    using namespace std::string_view_literals;
+    for (auto slash = path.find('/'); slash != std::string_view::npos; slash = path.find('/')) {
+        const auto directory = path.substr(0, slash);
+        for (const auto name : {"test"sv, "tests"sv, "spec"sv, "__tests__"sv, "testdata"sv}) {
+            if (directory == name) {
+                return true;
+            }
+        }
+        path.remove_prefix(slash + 1);
+    }
+    // What is left is the file's name, and each of the marks ends in a dot.
+    for (auto dot = path.find('.'); dot != std::string_view::npos; dot = path.find('.', dot + 1)) {
+        const auto before = path.substr(0, dot);
+        for (const auto mark : {".test"sv, ".spec"sv, "_test"sv, "_spec"sv, "Test"sv, "Tests"sv}) {
+            if (before.ends_with(mark)) {
+                return true;
+            }
+        }
+    }
+    return path.starts_with("test_");
+}
+
 std::uint8_t path_flags(std::string_view path) {
-    std::uint8_t out = 0;
-    const std::string p = "/" + std::string(path);
-    for (const std::string_view seg :
-         {"/test/", "/tests/", "/spec/", "/__tests__/", "/testdata/"}) {
-        if (p.find(seg) != std::string::npos) {
-            out |= symbol_flags::test;
-        }
-    }
-    const auto base = p.substr(p.rfind('/') + 1);
-    for (const std::string_view mark :
-         {".test.", ".spec.", "_test.", "_spec.", "Test.", "Tests."}) {
-        if (base.find(mark) != std::string::npos) {
-            out |= symbol_flags::test;
-        }
-    }
-    if (base.starts_with("test_")) {
-        out |= symbol_flags::test;
-    }
+    std::uint8_t out = test_path(path) ? symbol_flags::test : 0;
+    const auto base = path.substr(path.rfind('/') + 1); // npos + 1 is 0
     if (!vendored_directory(path).empty()) {
         out |= symbol_flags::vendored;
     }
     for (const std::string_view mark : {".generated.", ".pb.", ".min.", "_pb2."}) {
-        if (base.find(mark) != std::string::npos) {
+        if (base.find(mark) != std::string_view::npos) {
             out |= symbol_flags::vendored;
         }
     }

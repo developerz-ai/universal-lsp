@@ -67,11 +67,18 @@ void load_names(PrefixIndex& names, BytesIn& in, const SavedHeader& header) {
     }
 }
 
-void keep_best(FlatMap<index::Row, float>& m, index::Row r, float s) {
-    auto [it, inserted] = m.try_emplace(r, s);
-    if (!inserted && it->second < s) {
-        it->second = s;
+void keep_best(FlatMap<index::Row, Named>& m, index::Row r, const Named& named) {
+    auto [it, inserted] = m.try_emplace(r, named);
+    if (!inserted && it->second < named) {
+        it->second = named;
     }
+}
+
+/// The tier (rank::in_tier) of what is held `how`, and of what is not where the query says.
+/// Two lower then: the very name elsewhere is worth what only starts with it here.
+unsigned tier(Match how, bool elsewhere = false) {
+    const auto held = static_cast<unsigned>(how);
+    return elsewhere ? held - std::min(held, 2U) : held;
 }
 
 /// Of `background tasks`: a member of a Tasks, a function in background_tasks.py. No word is
@@ -211,31 +218,34 @@ std::vector<index::Row> SymbolSearch::exact(std::string_view name) const {
     return out;
 }
 
-void SymbolSearch::name_candidates(std::string_view token, bool whole,
-                                   FlatMap<index::Row, float>& out) const {
+void SymbolSearch::name_candidates(std::string_view token, bool whole, bool asked,
+                                   FlatMap<index::Row, Named>& out) const {
     const FuzzyPattern pattern(token);
     const auto at_most = [&](std::size_t cap) { return whole ? table_.size() : cap; };
     std::size_t strong = 0;
-    auto consider = [&](index::Row r, float s) {
+    auto consider = [&](index::Row r, float s, Match how) {
         if (table_.live(r)) {
             strong += s >= 0.5F ? 1 : 0;
-            keep_best(out, r, s);
+            keep_best(out, r, {s, asked ? Match::letters : how});
         }
     };
     const auto norm = normalize(token);
     each_part([&](const Part& part) {
         for (const auto r : part.prefix.exact(token)) {
-            consider(part.first + r, 1.0F);
+            const auto row = part.first + r;
+            consider(row, 1.0F, table_.name(row) == token ? Match::typed : Match::same);
         }
         for (const auto r : part.prefix.prefix(token, at_most(kMaxPrefixCandidates))) {
             const auto row = part.first + r;
-            consider(row, pattern.match(table_.name(row)).value_or(0.9F));
+            const auto found = pattern.match(table_.name(row));
+            consider(row, found ? found->score : 0.9F,
+                     std::max(found ? found->how : Match::letters, Match::start));
         }
         if (norm.size() >= 2) {
             for (const auto r : part.trigrams.all_of(token, at_most(kMaxFuzzyCandidates))) {
                 const auto row = part.first + r;
-                if (const auto s = pattern.match(table_.name(row))) {
-                    consider(row, *s);
+                if (const auto found = pattern.match(table_.name(row))) {
+                    consider(row, found->score, found->how);
                 }
             }
         }
@@ -254,7 +264,7 @@ void SymbolSearch::name_candidates(std::string_view token, bool whole,
                                                   at_most(kMaxTypoCandidates))) {
             const auto row = part.first + r;
             if (const auto s = pattern.typo(table_.name(row))) {
-                consider(row, *s);
+                consider(row, *s, Match::letters);
             }
         }
     });
@@ -263,7 +273,7 @@ void SymbolSearch::name_candidates(std::string_view token, bool whole,
 // A word of the question no name has is a typo, or a fuzzy fragment of one.
 void SymbolSearch::question_candidates(const ParsedQuery& q, Question& question,
                                        const std::function<bool(index::Row)>& only,
-                                       FlatMap<index::Row, float>& out) const {
+                                       FlatMap<index::Row, Named>& out) const {
     const std::size_t most = only ? table_.size() : kMaxFuzzyCandidates;
     const auto each_named = [&](std::string_view asked, auto&& fn) {
         each_part([&](const Part& part) {
@@ -288,11 +298,11 @@ void SymbolSearch::question_candidates(const ParsedQuery& q, Question& question,
         if (known) {
             continue;
         }
-        FlatMap<index::Row, float> close;
-        name_candidates(word, only != nullptr, close);
+        FlatMap<index::Row, Named> close;
+        name_candidates(word, only != nullptr, true, close);
         const float share = question.share(root(stem(parts.front())));
-        for (const auto& [row, score] : close) {
-            found.try_emplace(row, 0.0F).first->second += share * score;
+        for (const auto& [row, named] : close) {
+            found.try_emplace(row, 0.0F).first->second += share * named.score();
         }
     }
     for (const auto& [row, close] : found) {
@@ -304,7 +314,7 @@ void SymbolSearch::question_candidates(const ParsedQuery& q, Question& question,
             continue;
         }
         const float covered = std::min(answer.covered + close, 1.0F);
-        keep_best(out, row, covered * covered);
+        keep_best(out, row, {covered * covered, Match::letters});
     }
 }
 
@@ -312,7 +322,7 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     const auto q = read(query);
     const auto& only = options.only;
     auto joined_rows = joined(q);
-    FlatMap<index::Row, float> names;
+    FlatMap<index::Row, Named> names;
     std::array<Bm25Index::Part, 2> parts;
     std::size_t used = 0;
     each_part([&](const Part& part) { parts.at(used++) = {&part.bm25, part.first}; });
@@ -324,30 +334,30 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     for (const auto& token : q.names) {
         // In a question a plain word is one of the things asked for, below.
         if (!question || std::ranges::find(q.words, token) == q.words.end()) {
-            name_candidates(token, only != nullptr, names);
+            name_candidates(token, only != nullptr, question.has_value(), names);
         }
     }
     if (question) {
         question_candidates(q, *question, only, names);
     } else {
         for (const auto& [r, whole] : joined_rows) {
-            keep_best(names, r, 1.0F);
+            keep_best(names, r, {1.0F, Match::same});
         }
     }
     // BM25 answers questions and rescues names that matched nothing well; a
     // code-shaped query that already hit code by name does not pay for it (a heading
     // called `Authentication` is no reason to miss the class that does it).
     const bool strong = std::ranges::any_of(names, [&](const auto& e) {
-        return e.second >= 0.5F && !index::beside_code(table_, e.first);
+        return e.second.score() >= 0.5F && !index::beside_code(table_, e.first);
     });
-    std::vector<index::Row> named;
-    named.reserve(names.size());
-    for (const auto& [r, s] : names) {
-        named.push_back(r);
+    std::vector<index::Row> named_rows;
+    named_rows.reserve(names.size());
+    for (const auto& [r, held] : names) {
+        named_rows.push_back(r);
     }
     Bm25Index::Scores bm;
     if (q.question || !strong) {
-        bm = Bm25Index::score(texts, q.terms, kMaxBm25Candidates, named, only);
+        bm = Bm25Index::score(texts, q.terms, kMaxBm25Candidates, named_rows, only);
     }
     const bool wants_tests =
         std::ranges::any_of(q.terms, [](const std::string& t) { return t.starts_with("test"); });
@@ -368,21 +378,30 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     Best stray(options.limit,
                candidates); // of a topic (beside_topic): for when nothing else matches
     const float most_boost = (qualified.empty() ? 1.0F : 2.0F) * (q.path.empty() ? 1.0F : 2.0F);
-    // `name` and `bm25` are the row's raw scores, 0 for the one it does not have.
-    auto score_row = [&](Best& list, index::Row r, float name, float bm25) {
+    // `named` and `bm25` are the row's raw scores, 0 for the one it does not have.
+    auto score_row = [&](Best& list, index::Row r, const Named& named, float bm25) {
+        // The next tier is above all of this one: most rows need no more to be turned away.
+        if (!question && list.turns_away(static_cast<float>(tier(named.how()) + 1))) {
+            return;
+        }
         if (only && !only(r)) {
             return;
         }
         rank::Features f;
-        f.name = bm25 > 0 && !question ? std::max(name, rank::kNameFloor) : name;
+        f.name = bm25 > 0 && !question ? std::max(named.score(), rank::kNameFloor) : named.score();
         if (bm25 > 0 && bm.max > 0) {
             f.bm25 = bm25 / bm.max;
         }
         f.pagerank = table_.pr_score[r];
         f.symbol_count = static_cast<std::uint32_t>(table_.size());
-        const float ceiling = rank::score_ceiling(f.name, f.bm25, f.pagerank, f.symbol_count,
-                                                  !options.focus_path.empty()) *
-                              most_boost;
+        // A question's answers are of one kind: how much of it each has is its score.
+        const auto placed = [&](float score, bool elsewhere) {
+            return question ? score : rank::in_tier(tier(named.how(), elsewhere), score);
+        };
+        const float ceiling = placed(rank::score_ceiling(f.name, f.bm25, f.pagerank, f.symbol_count,
+                                                         !options.focus_path.empty()) *
+                                         most_boost,
+                                     false);
         if (list.turns_away(ceiling)) {
             return;
         }
@@ -401,17 +420,24 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
             f.penalty *= doing(table_, r);
         }
         float boost = 1.0F;
+        bool elsewhere = false;
         if (!qualified.empty()) {
             const auto qn = dotted(table_.qualified_name(r));
             const bool match = std::ranges::any_of(
                 qualified, [&](const std::string& s) { return qn == s || qn.ends_with("." + s); });
             boost *= match ? 2.0F : 0.6F;
+            elsewhere = !match;
         }
         if (!q.path.empty()) {
-            const auto p = table_.path(r);
-            boost *= p.ends_with(q.path) || p.find(q.path) != std::string_view::npos ? 2.0F : 0.4F;
+            const bool match = table_.path(r).find(q.path) != std::string_view::npos;
+            boost *= match ? 2.0F : 0.4F;
+            elsewhere = elsewhere || !match;
         }
-        const Hit hit{r, rank::score(f) * boost};
+        const float score = rank::score(f) * boost;
+        if (score <= 0) {
+            return;
+        }
+        const Hit hit{r, placed(score, elsewhere)};
         if (hit.score > ceiling) {
             throw core::InvariantError(
                 "search::SymbolSearch::search",
@@ -419,26 +445,26 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
                     ", above its ceiling " + std::to_string(ceiling),
                 "rank::score_ceiling must bound rank::score: change them together");
         }
-        if (hit.score <= 0) {
-            return;
-        }
         (aside && unasked && &list != &stray ? beside : list).add(hit);
     };
-    std::size_t at = 0; // names iterates in the order `named` was filled
-    for (const auto& [r, s] : names) {
-        score_row(code, r, s, bm.of.empty() ? 0.0F : bm.of[at]);
+    std::size_t at = 0; // names iterates in the order `named_rows` was filled
+    for (const auto& [r, held] : names) {
+        score_row(code, r, held, bm.of.empty() ? 0.0F : bm.of[at]);
         ++at;
     }
     for (const auto& hit : bm.best) {
         if (table_.live(hit.row) && !names.contains(hit.row)) {
             const auto answer = question ? question->answer(hit.row) : Question::Answer{};
             score_row(beside_topic(q, answer) ? stray : code, hit.row,
-                      answer.covered * answer.covered, hit.score);
+                      {answer.covered * answer.covered, Match::letters}, hit.score);
         }
     }
     const bool only_stray = code.empty() && beside.empty();
-    auto hits =
-        code_first(std::move(only_stray ? stray : code).sorted(), std::move(beside).sorted());
+    // Below a word of its name code has the letters typed by chance (`delete`, of `let`).
+    const auto counts =
+        question ? std::nullopt : std::optional(rank::in_tier(tier(Match::word), 0));
+    auto hits = code_first(std::move(only_stray ? stray : code).sorted(),
+                           std::move(beside).sorted(), counts);
     std::erase_if(joined_rows, [&](const Joined& j) { return only && !only(j.row); });
     lead(joined_rows, hits);
     if (hits.size() > options.limit) {

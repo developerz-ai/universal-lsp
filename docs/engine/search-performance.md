@@ -117,3 +117,14 @@ figure. Peak RSS of the whole bench, which counts everything, fell 173 MB.
 - Property tests against brute-force scans: trigram AND and some-of, prefix and exact
   lookup, fuzzy = subsequence, typo distance against the full matrix, BM25 best-k, a
   smaller limit is a prefix of a larger one, ties in row order.
+
+## Later: names in the order they match
+
+As of 2026-12-25 names typed are ordered by how a definition's name holds them before anything
+else ([mcp.md](mcp.md#explore-layout-a-public-contract-adr-0012)), so five of the six hashes, all
+but the one of the questions, and one row of `golden_top10.tsv` are other ones than above.
+What it costs, on the `search_query` kernel of the [micro gate](performance.md) (300 names over 20k
+symbols; gcc 16, without the order and with it): 348.1 M instructions before and 347.8 M after,
+12.03 MB allocated in both. How a name holds the pattern is read off the bit sets the match has
+anyway, it is kept in the number that is the score, and a row below the tier of the worst hit kept
+is turned away before its score is worked out.

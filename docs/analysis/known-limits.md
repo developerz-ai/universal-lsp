@@ -116,7 +116,7 @@ a rename of one does not refuse for it:
 ## What has no edge
 
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
-`affected` follows them. `impact` counts edges alone and says that it did not look.
+`affected` follows them. `impact` looks for them in test files alone, and says so.
 
 - **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
   `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
@@ -138,8 +138,9 @@ a rename of one does not refuse for it:
   on after the first reason to list every test file, for all the reasons and for `sure`. On a Ruby
   repository with 572 test files, a commit of 9 files took 0.1 s and 14 s, one of 78 files 0.3 s
   and 14 s.
-- **`impact` and `explore` call a file a test by its path alone**; `affected` also when a test in it
-  is reached (Rust's `mod tests`, gtest's `size_unittest.cc`).
+- **`impact` and `explore` do not look for the names of what depends on a change**: a test that
+  writes the name of a caller, where no edge says what it means, is none of their possible tests.
+  `affected` follows it.
 
 ## What plain words miss
 

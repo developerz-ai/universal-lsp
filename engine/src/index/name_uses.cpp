@@ -147,6 +147,26 @@ std::string_view group_of(const NameSubject& subject) {
     return speech(subject.page_name == PageName::none ? std::string_view(subject.language) : "css");
 }
 
+/// The files that a scan goes through.
+class ScannedFiles {
+public:
+    ScannedFiles(const IndexSnapshot& snap, const NameScan& scan) : snap_(snap), only_(scan.only) {}
+
+    std::uint32_t size() const noexcept {
+        return static_cast<std::uint32_t>(only_ ? only_->size() : snap_.files().size());
+    }
+
+    std::uint32_t operator[](std::uint32_t at) const { return only_ ? (*only_)[at] : at; }
+
+    bool has(std::uint32_t file) const {
+        return !only_ || std::ranges::binary_search(*only_, file);
+    }
+
+private:
+    const IndexSnapshot& snap_;
+    std::optional<std::span<const std::uint32_t>> only_;
+};
+
 /// Whether `file` can spell a name of the languages `group`.
 bool can_spell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group) {
     const auto& record = *snap.files()[file];
@@ -172,7 +192,10 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
                   std::uint32_t file,
                   const std::vector<std::pair<const NameSubject*, NameUses*>>& asking,
                   ParseBudget& budget, Unread& unread) {
-    const auto from = importers(snap, file);
+    auto from = importers(snap, file);
+    std::erase_if(from, [files = ScannedFiles(snap, scan)](std::uint32_t importer) {
+        return !files.has(importer);
+    });
     const FileText held(scan, snap.files()[file]->path);
     if (from.empty() || !held.present() ||
         !may_hand_out_otherwise(held.view(), speech(snap.files()[file]->language()))) {
@@ -242,14 +265,14 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     NamesakeLists lists;
     SymbolParts parts(snap, scan);
     std::set<const void*> families;
-    const auto files = static_cast<std::uint32_t>(snap.files().size());
+    const ScannedFiles files(snap, scan);
     ParseBudget budget(scan.most_parsed);
     ResumedScan resumed(snap, nodes, scan);
     std::map<std::string_view, std::size_t> all; // the files of a group
     const auto files_of = [&](std::string_view group) {
         const auto [it, fresh] = all.try_emplace(group, 0);
-        for (std::uint32_t file = 0; fresh && file < files; ++file) {
-            it->second += can_spell(snap, file, group) ? 1U : 0U;
+        for (std::uint32_t at = 0; fresh && at < files.size(); ++at) {
+            it->second += can_spell(snap, files[at], group) ? 1U : 0U;
         }
         return it->second;
     };
@@ -285,8 +308,11 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         const auto may_have_one = [&](std::uint32_t file) {
             return !words_tell(snap, file, group) || known.may_have_one(file);
         };
-        const auto reads = [&](std::uint32_t file) {
-            return can_spell(snap, file, group) && may_have_one(file);
+        // The path of the one at `at`, where it is read.
+        const auto reads = [&](std::uint32_t at) -> const std::string* {
+            const auto file = files[at];
+            return can_spell(snap, file, group) && may_have_one(file) ? &snap.files()[file]->path
+                                                                      : nullptr;
         };
         std::size_t active = members.size();
         bool stopped = false;
@@ -299,8 +325,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         const auto expired = [&] { return stopped = stopped || (scan.expired && scan.expired()); };
         WorkspaceWords workspace(snap, scan.root, group);
         FilesAhead ahead(scan.root);
-        std::uint32_t file = 0;
-        for (; file < files && active != 0 && !stopped; ++file) {
+        std::uint32_t at = 0;
+        for (; at < files.size() && active != 0 && !stopped; ++at) {
+            const auto file = files[at];
             if (!can_spell(snap, file, group)) {
                 continue;
             }
@@ -311,7 +338,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             if (!may_have_one(file)) {
                 continue;
             }
-            ahead.before(file, snap, reads);
+            ahead.before(at, files.size(), reads);
             const FileText held(scan, snap.files()[file]->path);
             if (!held.present()) {
                 continue; // it names nothing any more
@@ -376,9 +403,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 resumed.leave(file, text, out.front());
             }
         }
-        for (; stopped && file < files; ++file) {
-            if (can_spell(snap, file, group)) { // not even asked of its words
-                late(file);
+        for (; stopped && at < files.size(); ++at) {
+            if (can_spell(snap, files[at], group)) { // not even asked of its words
+                late(files[at]);
             }
         }
         std::map<std::uint32_t, std::vector<std::pair<const NameSubject*, NameUses*>>> declared;
@@ -398,6 +425,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 find_aliases(snap, scan, workspace, declaring, asking, budget, missed);
             } else {
                 missed.late = importers(snap, declaring);
+                std::erase_if(missed.late,
+                              [&](std::uint32_t importer) { return !files.has(importer); });
             }
             for (const auto i : members) {
                 unread[i].late.insert(missed.late.begin(), missed.late.end());

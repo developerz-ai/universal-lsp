@@ -2,10 +2,36 @@
 
 Code intelligence for agents and editors from one native binary. `ulsp` indexes a repository into a
 graph of its symbols and the calls, imports and references between them, keeps it in step with the
-disk, and answers over **MCP** (agents), **LSP** (editors) and a **command line** (CI). It parses
-the code itself: no language server, compiler or network connection is needed to answer.
+disk, and answers over **MCP** (agents), **LSP** (editors) and a **command line** (CI): where is this
+defined, what uses it, what breaks if I change it. It parses the code itself: no language server,
+compiler or network connection is needed to answer. `ulsp` is the program; the repository it is made
+in is [universal-lsp](https://github.com/developerz-ai/universal-lsp).
 
-## With an agent
+## For everyone who works on your repository
+
+Put this into `.mcp.json` at its root and commit it, or let
+`npx -y @developerz.ai/ulsp@latest install --project` write it:
+
+```json
+{
+  "mcpServers": {
+    "ulsp": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "command -v ulsp >/dev/null && exec ulsp serve --mcp; exec $(command -v bunx >/dev/null && echo bunx || echo npx -y) @developerz.ai/ulsp@latest serve --mcp"
+      ]
+    }
+  }
+}
+```
+
+It starts the ulsp a person has installed, without a network, and fetches this package with bunx or
+npx for one who has none. Where there is no `sh`, on Windows outside Git Bash and WSL,
+[do this](https://github.com/developerz-ai/universal-lsp/blob/main/docs/engine/distribution.md#windows).
+
+## With your own agent
 
 Any MCP client, nothing installed first:
 

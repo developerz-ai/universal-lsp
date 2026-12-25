@@ -2076,7 +2076,7 @@
     {
       "name": "install",
       "summary": "register the MCP server with an agent or an editor",
-      "usage": "ulsp install --client <name> [--hooks] [--dry-run] [--json]",
+      "usage": "ulsp install --client <name> [--hooks] | --project [--root <dir>] [options]",
       "operands": [],
       "flags": [
         {
@@ -2093,7 +2093,7 @@
             "vscode"
           ],
           "env": "",
-          "required": true,
+          "required": false,
           "one_of": "",
           "repeatable": true
         },
@@ -2102,6 +2102,28 @@
           "help": "claude: also the Grep/Glob hook in ~/.claude/settings.json",
           "value": "",
           "default": "",
+          "choices": [],
+          "env": "",
+          "required": false,
+          "one_of": "",
+          "repeatable": false
+        },
+        {
+          "name": "--project",
+          "help": "the repository instead: .mcp.json, for all who work on it",
+          "value": "",
+          "default": "",
+          "choices": [],
+          "env": "",
+          "required": false,
+          "one_of": "",
+          "repeatable": false
+        },
+        {
+          "name": "--root",
+          "help": "with --project: the repository",
+          "value": "<dir>",
+          "default": "the one this directory is in",
           "choices": [],
           "env": "",
           "required": false,
@@ -2135,13 +2157,14 @@
       "mcp_tool": "",
       "examples": [
         "ulsp install --client claude --hooks",
-        "ulsp install --client codex --client zed --dry-run"
+        "ulsp install --client codex --client zed --dry-run",
+        "ulsp install --project"
       ]
     },
     {
       "name": "uninstall",
       "summary": "take the MCP server out of a client again",
-      "usage": "ulsp uninstall --client <name> [--dry-run] [--json]",
+      "usage": "ulsp uninstall --client <name> | --project [--root <dir>] [options]",
       "operands": [],
       "flags": [
         {
@@ -2158,9 +2181,31 @@
             "vscode"
           ],
           "env": "",
-          "required": true,
+          "required": false,
           "one_of": "",
           "repeatable": true
+        },
+        {
+          "name": "--project",
+          "help": "the repository instead: its .mcp.json",
+          "value": "",
+          "default": "",
+          "choices": [],
+          "env": "",
+          "required": false,
+          "one_of": "",
+          "repeatable": false
+        },
+        {
+          "name": "--root",
+          "help": "with --project: the repository",
+          "value": "<dir>",
+          "default": "the one this directory is in",
+          "choices": [],
+          "env": "",
+          "required": false,
+          "one_of": "",
+          "repeatable": false
         },
         {
           "name": "--dry-run",
@@ -2188,7 +2233,8 @@
       "exit_1": "",
       "mcp_tool": "",
       "examples": [
-        "ulsp uninstall --client claude"
+        "ulsp uninstall --client claude",
+        "ulsp uninstall --project"
       ]
     },
     {

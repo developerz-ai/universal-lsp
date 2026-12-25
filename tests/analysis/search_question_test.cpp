@@ -35,6 +35,11 @@ protected:
             {"src/letter_box.py", "class LetterBox:\n    \"\"\"Kept locked overnight.\"\"\"\n    "
                                   "letter = None\n    box = None\n\n\n"
                                   "class Parcel:\n    letter = None\n    mail_box = None\n"},
+            {"src/cfg.py",
+             "def load_cfg_remote_registry_plugins():\n"
+             "    \"\"\"Reads it once.\"\"\"\n    ask()\n    keep()\n    tell()\n\n\n"
+             "def read_remote_registry():\n"
+             "    \"\"\"Load the cfg of plugins.\"\"\"\n    ask()\n    keep()\n    tell()\n"},
             {"docs/box.md", "# Box\n\n## Letter box\n"},
         };
         test::load(graph_, files);
@@ -111,6 +116,14 @@ TEST_F(SearchQuestion, TwoWordsAreATopicUnlessEachNamesCode) {
     EXPECT_FALSE(search.read("drop_stale walk").question);
     EXPECT_FALSE(search.read("let bo").question) << "no words: a name begun, as an editor sends it";
     EXPECT_EQ(first("stale letters"), "src/mail/table.rs:drop_stale");
+}
+
+// How a name holds one that is typed orders names. In a question what counts is how much of it a
+// definition answers, and a name in it that only starts another is no less of an answer.
+TEST_F(SearchQuestion, ANameInAQuestionTakesNothingFromAnAnswer) {
+    EXPECT_EQ(ask("how does load_cfg read the remote registry of plugins"),
+              (std::vector<std::string>{"src/cfg.py:load_cfg_remote_registry_plugins",
+                                        "src/cfg.py:read_remote_registry"}));
 }
 
 TEST_F(SearchQuestion, WhatStandsBesideCodeComesAfterIt) {

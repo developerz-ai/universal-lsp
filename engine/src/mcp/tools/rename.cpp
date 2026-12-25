@@ -389,7 +389,7 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     std::ranges::transform(named, named.begin(),
                            [&](indexer::Row r) { return indexer::name_owner(snap, r); });
     const bool one = !named.empty() && are_one(env, named);
-    const auto row = one ? std::optional(named.front()) : detail::one_symbol(env, p.spec, f, true);
+    const auto row = one ? std::optional(named.front()) : detail::one_to_write(env, p.spec, f);
     if (!row) {
         return f;
     }

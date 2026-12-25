@@ -8,6 +8,7 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_diff.hpp"
+#include "engine/index/test_evidence.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/text_frame.hpp"
 #include "lsp/features.hpp"
@@ -155,6 +156,14 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     const rpc::JsonValue allow = params.field("allowHeuristic");
     const indexer::Impact result = indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
                                                    allow.present() && allow.as_bool());
+    const mcp::Deadline deadline(*service.options().clock, mcp::default_deadline, context.stop());
+    const indexer::TestEvidence tests =
+        indexer::test_evidence(*snap, result,
+                               {.root = folder->root,
+                                .expired = [&deadline] { return deadline.passed(); },
+                                .stop = context.stop(),
+                                .indexed_words = true,
+                                .imports_told = true});
     // It cuts the list, never what is counted.
     const std::size_t listed =
         std::min<std::size_t>(uint_param(params, "limit", 200), result.items.size());
@@ -179,11 +188,28 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
         }
         return array;
     };
+    rpc::MutVal possible = out.array();
+    for (const indexer::PossibleTest& test : tests.possible) {
+        rpc::MutVal entry = out.object();
+        out.set(entry, "path", out.string(snap->files()[test.file]->path));
+        rpc::MutVal lines = out.array();
+        for (const std::uint32_t line : test.lines) { // 0-based, as `items` has them
+            out.push(lines, out.integer(line));
+        }
+        out.set(entry, "lines", lines);
+        out.set(entry, "why", out.string(indexer::to_string(test.clue)));
+        out.push(possible, entry);
+    }
     rpc::MutVal answer = out.object();
     out.set(answer, "seeds", out.integer(static_cast<std::int64_t>(result.seeds.size())));
     out.set(answer, "items", items);
     out.set(answer, "files", strings(result.files));
     out.set(answer, "tests", strings(result.tests));
+    out.set(answer, "testsKnown", out.string(indexer::to_string(tests.known())));
+    out.set(answer, "possibleTests", possible);
+    out.set(answer, "testFilesUnread", out.integer(static_cast<std::int64_t>(tests.unread)));
+    out.set(answer, "testNamesNotChecked",
+            out.integer(static_cast<std::int64_t>(tests.names_left)));
     out.set(answer, "notIndexed", strings(unknown)); // files of the diff, not answered for
     out.set(answer, "total", out.integer(static_cast<std::int64_t>(result.items.size())));
     out.set(answer, "truncated", out.boolean(listed < result.items.size()));

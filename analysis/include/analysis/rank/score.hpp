@@ -11,6 +11,10 @@
 // penalty   tests, vendored and generated code, and the keys of data files × 0.6
 //           unless the query asks for tests, or names the file; the last two × 0.15
 //           in answer to a question, where they come after code.
+//
+// That is the whole score of an answer to a question. Of names typed it orders what matches
+// alike: how a name holds what was typed comes first (in_tier), so that no amount of use
+// lifts `delete` over `let`.
 #ifndef ULSP_ANALYSIS_RANK_SCORE_HPP
 #define ULSP_ANALYSIS_RANK_SCORE_HPP
 
@@ -53,6 +57,11 @@ float score(const Features& f) noexcept;
 /// the rest of its row; score() must never exceed it.
 float score_ceiling(float name, float bm25, float pagerank, std::uint32_t symbol_count,
                     bool focused) noexcept;
+
+/// `score` (0 or more) within `tier`: above whatever a lower tier holds, below whatever a
+/// higher one does, and in the order of the scores among its own. Every step of it keeps the
+/// order in floating point too: a bound of a score stays one.
+float in_tier(unsigned tier, float score) noexcept;
 
 } // namespace ulsp::analysis::rank
 

@@ -5,7 +5,6 @@
 #define ULSP_ENGINE_SRC_INDEX_FILES_AHEAD_HPP
 
 #include "engine/core/handles.hpp"
-#include "engine/index/index_snapshot.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -18,18 +17,18 @@ class FilesAhead {
 public:
     explicit FilesAhead(const std::filesystem::path& root);
 
-    /// Called for each file a scan reads, in order, before it does: tells of the next ones
-    /// that `reads(file)` says it will.
+    /// Called with the place of each file a scan reads, in order, before it does: tells of the
+    /// next ones, up to `end`, of which `reads(place)` gives the path. Null: not read.
     template <class Reads>
-    void before(std::uint32_t file, const IndexSnapshot& snap, Reads&& reads) {
-        if (file < told_) {
+    void before(std::uint32_t at, std::uint32_t end, Reads&& reads) {
+        if (at < told_) {
             --ahead_;
         } else {
-            told_ = file + 1; // read at once: nothing to tell
+            told_ = at + 1; // read at once: nothing to tell
         }
-        for (; ahead_ < window && told_ < snap.files().size(); ++told_) {
-            if (reads(told_)) {
-                fetch(snap.files()[told_]->path);
+        for (; ahead_ < window && told_ < end; ++told_) {
+            if (const std::string* path = reads(told_)) {
+                fetch(*path);
                 ++ahead_;
             }
         }

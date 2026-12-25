@@ -306,6 +306,7 @@ std::unique_ptr<const FileFacts> decode_surface(std::string_view encoded) {
 
 constexpr unsigned unparsed_bit = 1U;
 constexpr unsigned syntax_errors_bit = 2U;
+constexpr unsigned tests_bit = 4U;
 
 } // namespace
 
@@ -316,7 +317,8 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.str(s.language);
     out.u32(s.defs);
     out.u8(static_cast<std::uint8_t>((s.unparsed ? unparsed_bit : 0U) |
-                                     (s.syntax_errors ? syntax_errors_bit : 0U)));
+                                     (s.syntax_errors ? syntax_errors_bit : 0U) |
+                                     (s.tests ? tests_bit : 0U)));
     out.str(ex.failure);
     out.str(ex.beside().words); // as they are: a scan asks every file's
     out.str(ex.beside().docs);
@@ -338,11 +340,12 @@ decode_extracted(ByteReader& in, std::shared_ptr<const void> keep, indexer::Deco
     summary.language = std::string(in.str());
     summary.defs = in.u32();
     const auto bits = in.u8();
-    if ((bits & ~(unparsed_bit | syntax_errors_bit)) != 0) {
+    if ((bits & ~(unparsed_bit | syntax_errors_bit | tests_bit)) != 0) {
         in.fail("summary flags " + std::to_string(bits) + " hold stray bits");
     }
     summary.unparsed = (bits & unparsed_bit) != 0;
     summary.syntax_errors = (bits & syntax_errors_bit) != 0;
+    summary.tests = (bits & tests_bit) != 0;
     std::string failure(in.str());
     const indexer::Extracted::Beside beside{.words = in.str(), .docs = in.str()};
     const std::string_view body = in.str();

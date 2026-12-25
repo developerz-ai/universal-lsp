@@ -85,7 +85,7 @@ add_executable(engine_settle_bench settle_bench.cpp)
 target_link_libraries(engine_settle_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
 
 ulsp_add_test(engine_path_test
-    SOURCES path_test.cpp path_ends_test.cpp tests_reaching_test.cpp
+    SOURCES path_test.cpp path_ends_test.cpp tests_reaching_test.cpp test_evidence_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_path_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
@@ -151,7 +151,7 @@ target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTU
 # Which symbols a typed spec names, which files a typed path does, and which definitions a
 # diff changes.
 ulsp_add_test(engine_symbol_spec_test
-    SOURCES symbol_spec_test.cpp path_scope_test.cpp
+    SOURCES symbol_spec_test.cpp meant_symbol_test.cpp path_scope_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 

@@ -2,7 +2,9 @@
 
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
+#include "engine/render/choices.hpp"
 #include "engine/render/source_block.hpp"
+#include "engine/render/tests.hpp"
 #include "engine/render/uses.hpp"
 
 #include <algorithm>
@@ -20,6 +22,9 @@ namespace {
 
 using indexer::IndexSnapshot;
 using indexer::NodeView;
+
+/// Possible tests that the text lists; `--json` has them all.
+constexpr std::size_t possible_shown = 50;
 
 std::string location(const NodeView& v) {
     return v.line == 0 ? v.path : v.path + ":" + std::to_string(v.line);
@@ -69,6 +74,15 @@ std::string shown_of(std::size_t total, std::size_t limit) {
                          : std::to_string(total);
 }
 
+/// Each of `total` things on a line of its own.
+std::vector<std::vector<std::size_t>> singly(std::size_t total) {
+    std::vector<std::vector<std::size_t>> out(total);
+    for (std::size_t i = 0; i < total; ++i) {
+        out[i] = {i};
+    }
+    return out;
+}
+
 void set_total(JsonOut out, std::size_t total, std::size_t limit) {
     out.doc.set(out.data, "total", out.doc.integer(static_cast<std::int64_t>(total)));
     out.doc.set(out.data, "truncated", out.doc.boolean(total > limit));
@@ -115,6 +129,10 @@ std::string other_matches(const IndexSnapshot& snap, std::string_view spec,
 
 rpc::MutVal node_json(rpc::MutDoc& doc, const IndexSnapshot& snap, std::uint32_t node) {
     const NodeView v = view(snap, node);
+    return node_json(doc, v, v.row ? indexer::symbol_handle(snap, *v.row) : std::string());
+}
+
+rpc::MutVal node_json(rpc::MutDoc& doc, const NodeView& v, std::string_view handle) {
     const auto obj = doc.object();
     doc.set(obj, "path", doc.string(v.path));
     doc.set(obj, "kind", doc.string(v.kind));
@@ -122,7 +140,7 @@ rpc::MutVal node_json(rpc::MutDoc& doc, const IndexSnapshot& snap, std::uint32_t
         doc.set(obj, "name", doc.string(v.name));
         doc.set(obj, "line", doc.integer(v.line));
         doc.set(obj, "end_line", doc.integer(v.end_line));
-        doc.set(obj, "handle", doc.string(indexer::symbol_handle(snap, *v.row)));
+        doc.set(obj, "handle", doc.string(handle));
     }
     return obj;
 }
@@ -243,12 +261,23 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
     for (const auto& [title, list, uncertain] :
          {std::tuple{"incoming", &rel.incoming, rel.uncertain_incoming},
           std::tuple{"outgoing", &rel.outgoing, rel.uncertain_outgoing}}) {
-        r.text += std::string(title) + " (" + shown_of(list->size(), limit) +
-                  more(uncertain, *list) + ")\n";
-        for (const auto& related : *list | std::views::take(as_count(limit))) {
-            r.text += "  " + pad(edge_label(related.edge), 22) + " " +
-                      node_line(snap, related.node) + "\n";
+        // Each edge in is a user of its own; one guess out is an edge to all it may mean.
+        const auto lines = list == &rel.outgoing ? by_guess(snap, *list) : singly(list->size());
+        std::string body;
+        std::size_t told = 0;
+        for (const auto& line : lines | std::views::take(as_count(limit))) {
+            std::vector<std::uint32_t> nodes;
+            nodes.reserve(line.size());
+            for (const auto at : line) {
+                nodes.push_back((*list)[at].node);
+            }
+            told += nodes.size();
+            body += "  " + pad(edge_label((*list)[line.front()].edge), 22) + " " +
+                    (nodes.size() == 1 ? node_line(snap, nodes.front()) : guess_line(snap, nodes)) +
+                    "\n";
         }
+        r.text += std::string(title) + " (" + shown_of(list->size(), told) +
+                  more(uncertain, *list) + ")\n" + body;
     }
     out.doc.set(out.data, "subject", node_json(out.doc, snap, rel.subject));
     out.doc.set(out.data, "incoming", edges_json(out.doc, snap, rel.incoming, limit));
@@ -277,13 +306,14 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
     return r;
 }
 
-Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint32_t depth,
-                std::size_t limit, JsonOut out) {
+Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im,
+                const indexer::TestEvidence& tests, std::uint32_t depth, std::size_t limit,
+                JsonOut out) {
     Rendered r;
     r.summary =
         "impact of " + core::counted(im.seeds.size(), "changed symbol") + " (depth " +
         std::to_string(depth) + "): " + core::counted(im.items.size(), "dependent") + " in " +
-        core::counted(im.files.size(), "file") + ", " + core::counted(im.tests.size(), "test") +
+        core::counted(im.files.size(), "file") + "; tests: " + tests.describe() +
         (im.deeper ? "; deeper ones exist (--depth)" : "") +
         (im.items.size() > limit ? "; the first " + std::to_string(limit) + " listed" : "") +
         (im.uncertain == 0 ? ""
@@ -313,7 +343,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
         }
         return arr;
     };
-    const auto risk = indexer::risk(snap, im);
+    const auto risk = indexer::risk(snap, im, tests);
     r.text += "risk: " + risk.describe() + "\n";
     const auto risk_json = out.doc.object();
     out.doc.set(risk_json, "level", out.doc.string(risk.level));
@@ -325,15 +355,17 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
     for (const auto& f : im.files) {
         r.text += "  " + f + "\n";
     }
-    r.text += "tests:\n";
-    for (const auto& f : im.tests) {
+    r.text += "tests: " + tests.describe() + "\n";
+    for (const auto& f : tests.proven) {
         r.text += "  " + f + "\n";
     }
+    r.text += test_lines(snap, tests, "  ", possible_shown);
     out.doc.set(out.data, "depth", out.doc.integer(depth));
     out.doc.set(out.data, "changed", seeds);
     out.doc.set(out.data, "dependents", items);
     out.doc.set(out.data, "files", strings(im.files));
     out.doc.set(out.data, "tests", strings(im.tests));
+    add_tests(snap, tests, out);
     set_total(out, im.items.size(), limit);
     out.doc.set(out.data, "deeper", out.doc.boolean(im.deeper));
     out.doc.set(out.data, "uncertain", out.doc.integer(static_cast<std::int64_t>(im.uncertain)));

@@ -53,6 +53,27 @@ std::string_view newline_of(std::string_view text) {
     return text.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
 }
 
+/// `items` after `before` on their line, or, when that is too long, a line for each: as biome
+/// and prettier leave a file, so that neither rewrites what an install wrote.
+std::string array_text(const std::vector<std::string>& items, bool multiline, std::size_t before,
+                       const std::string& unit, const std::string& indent, std::string_view nl) {
+    constexpr std::size_t longest_line = 80;
+    std::string line = "[";
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        line += (i == 0 ? "" : ", ") + json_quote(items[i]);
+    }
+    line += "]";
+    if (!multiline || before + line.size() <= longest_line) {
+        return line;
+    }
+    std::string out = "[";
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        out.append(i == 0 ? "" : ",").append(nl).append(indent).append(unit);
+        out += json_quote(items[i]);
+    }
+    return out + std::string(nl) + indent + "]";
+}
+
 std::string render(const FlatObject& value, bool multiline, const std::string& unit,
                    const std::string& indent, std::string_view nl) {
     if (value.empty()) {
@@ -70,18 +91,16 @@ std::string render(const FlatObject& value, bool multiline, const std::string& u
         out += json_quote(value[i].key);
         out += ": ";
         std::visit(
-            [&out](const auto& v) {
+            [&](const auto& v) {
                 using T = std::decay_t<decltype(v)>;
                 if constexpr (std::is_same_v<T, std::string>) {
                     out += json_quote(v);
                 } else if constexpr (std::is_same_v<T, bool>) {
                     out += v ? "true" : "false";
                 } else {
-                    out += "[";
-                    for (std::size_t j = 0; j < v.size(); ++j) {
-                        out += (j == 0 ? "" : ", ") + json_quote(v[j]);
-                    }
-                    out += "]";
+                    const std::string inner = indent + unit;
+                    const std::size_t before = inner.size() + json_quote(value[i].key).size() + 2;
+                    out += array_text(v, multiline, before, unit, inner, nl);
                 }
             },
             value[i].value);

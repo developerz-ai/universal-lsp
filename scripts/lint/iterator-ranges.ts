@@ -12,6 +12,10 @@
  * two names is reported too, and wants one name.
  *
  * Fix: name the part, and ask that for both.
+ *
+ * And a place is not asked for by moving an iterator there: `at == all.begin() + 1` moves the
+ * begin of an empty vector, which is null. GCC's build answers as meant; UBSan and a debug
+ * build on Windows stop. The sizes say the same: `all.size() - rest.size() == 1`.
  */
 import { Glob } from 'bun';
 
@@ -28,8 +32,16 @@ const END = String.raw`(\.|->)c?r?end\(\)`;
 const COMPARED = new RegExp(String.raw`^\s*[=!]=\s*(${RANGE})${END}`);
 const COMPARED_BEFORE = new RegExp(String.raw`(${RANGE})${END}\s*[=!]=\s*$`);
 
+/** `== all.begin() + 1`, and the other way round. A computed step is mostly held to the size. */
+const MOVED = String.raw`(${RANGE})(\.|->)c?r?(?:begin|end)\(\)\s*[-+]\s*\d+`;
+const MOVED_TO_COMPARE = [
+  new RegExp(String.raw`[=!]=\s*${MOVED}`, 'g'),
+  new RegExp(String.raw`${MOVED}\s*[=!]=`, 'g'),
+];
+
 export const name = 'iterator-ranges';
-export const describe = "what is found in a range is compared with that range's end";
+export const describe =
+  "what is found in a range is compared with that range's end, and no iterator is moved for it";
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const findings: Finding[] = [];
@@ -43,6 +55,16 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
           `searches \`${searched}\` and compares with the end of \`${ended}\`: undefined, and ` +
           'a debug build on Windows stops there. Name the range once and use it for both. ' +
           'Guard: scripts/lint/iterator-ranges.ts',
+      });
+    }
+    for (const match of MOVED_TO_COMPARE.flatMap((moved) => [...code.matchAll(moved)])) {
+      findings.push({
+        file: rel,
+        line: code.slice(0, match.index).split('\n').length,
+        message:
+          `moves an iterator of \`${plain(match[1] as string)}\` to compare it: undefined where ` +
+          'that is empty, and the sanitizers and a debug build on Windows stop there. Compare ' +
+          'sizes. Guard: scripts/lint/iterator-ranges.ts',
       });
     }
   }

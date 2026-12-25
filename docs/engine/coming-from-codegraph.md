@@ -25,9 +25,9 @@ codegraph uninstall                      # choose global: agent configs, then th
 ulsp install --client claude --hooks     # --dry-run shows the diff; restart the agent
 ```
 
-- `install` writes user-level configuration only. For an entry committed with a project, copy
-  [`packaging/agents/claude-code/mcp.json`](../../packaging/agents/claude-code/mcp.json) to
-  `.mcp.json`.
+- `--client` writes user-level configuration. For an entry committed with a project, which works for
+  people without ulsp too: `ulsp install --project`
+  ([what it writes](distribution.md#for-everyone-who-works-on-your-repository)).
 - `--hooks` is refused while `settings.json` already has `hooks.PreToolUse`: add
   [`hooks.json`](../../packaging/agents/claude-code/hooks.json)'s entry by hand.
 - No permissions are written, so the agent asks before each tool. Allow the read tools you want
@@ -43,7 +43,7 @@ ulsp install --client claude --hooks     # --dry-run shows the diff; restart the
 | Unfinished answers   | `status: partial` with `retry_after`, never `ok` or `not_found` ([mcp.md](mcp.md#the-index-behind-the-tools))                |
 | Guessed edges        | marked, and `relations`, `impact` and `path` follow them only with `allow_heuristic` (`--allow-heuristic`)                   |
 | A zero               | says which uses of the name no edge explains ([mcp.md](mcp.md#what-a-zero-says))                                             |
-| A name of several    | `symbol`, `relations`, `path` refuse and list the `#handle`s (CLI: exit 2)                                                   |
+| A name of several    | `symbol`, `relations`, `path` take the only one outside tests, else refuse and list the `#handle`s (CLI: exit 2)             |
 | Telemetry            | none, and the server never connects. What asks for a new release: [SECURITY.md](../../SECURITY.md#the-network)               |
 | In the repository    | `.ulsp/index.json`, ignoring itself. The index is in `~/.cache/ulsp`. A leftover `.codegraph/` is never indexed              |
 | `vendor/`            | indexed when git tracks 1 to 200 files in it; CodeGraph skips it by default ([what is left out](config.md#what-is-left-out)) |
@@ -86,7 +86,7 @@ all of its tools. An argument it does not know is refused: `maxFiles` is now `ma
 | `files`                | `map --mode file_tree`                                        |
 | `serve --mcp`          | `serve --mcp`                                                 |
 | `daemon`               | `daemon status`, `daemon stop`                                |
-| `install`, `uninstall` | `install --client <name>`, `uninstall --client <name>`        |
+| `install`, `uninstall` | the same, with `--client <name>` or `--project`               |
 | `upgrade`, `version`   | by itself, or `update`; `--version`                           |
 | `unlock`               | no verb; `doctor` names what is wrong and the fix             |
 | `telemetry`            | none                                                          |
@@ -132,7 +132,7 @@ and mean something else.**
 | Routes for more than 20 frameworks and routers                                          | fewer; no file-based routes such as Next.js ([what is not read](../plugins/authoring.md#routes))                 |
 | Swift/Objective-C, React Native, Expo and Tauri bridges; `--cross-tier`                 | none                                                                                                             |
 | `affected --filter <glob>`                                                              | none: what counts as a test is not configurable                                                                  |
-| 19 agent targets, per-project install                                                   | `claude`, `codex`, `cursor`, `opencode`, `zed`, `vscode`, user-level                                             |
+| 19 agent targets, per-project install                                                   | `claude`, `codex`, `cursor`, `opencode`, `zed`, `vscode`, user-level; for a project, `.mcp.json`                 |
 | A TypeScript library API                                                                | none: CLI `--json`, MCP, LSP                                                                                     |
 
 Tier of each language: [languages.md](../plugins/languages.md).

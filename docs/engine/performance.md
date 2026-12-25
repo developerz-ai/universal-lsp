@@ -83,8 +83,10 @@ What runs today:
 - **Query cost (PR gate)**: `scripts/perf/query-growth.ts`, in `bin/check` and CI's release
   job. It runs `symbol`, `search`, `relations`, `impact` and `explore` on generated
   projects of 100 and 800 files under callgrind and bounds the instructions each further
-  file adds at 45k. Measured 22k to 32k; the `symbol` of #150, 30 times slower on a large
-  repository, 72k to 80k. The macro bench saw that one only after the merge.
+  file adds at 45k. Measured 22k to 36k; the `symbol` of #150, 30 times slower on a large
+  repository, 72k to 80k. The macro bench saw that one only after the merge. Nearly all of it is
+  opening the index and comparing it with the disk. That an answer about tests decodes no file
+  that has nothing to do with it is held in every suite, by `engine_steps_test` (`WalkSteps`).
 - **Trend (release dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
   run beside the last 14 successful runs at an engine tag (their `perf` artifacts, kept 90
   days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%
@@ -775,6 +777,10 @@ Where the time went, and what was done:
   15 ms for django's 6,824 files.
 - **Files parsed to tell what a common word means there.** `explore` parses 64 KiB of them and
   says how many it left; `relations` has no such bound.
+- **Every file's facts decoded to say that there is no test** (2026-12-25): of a project without one,
+  `impact` cost 86k instructions a file and `explore` 93k, where a question about the tests had just
+  been added. Whether a test is in a file stands beside its facts now, as the filter does, and the
+  names are looked for in the files it leaves: 26k and 34k, the same at 8,000 files as at 800.
 - **`impact` asked every definition of a file whether it is a class's constructor, for every
   subclass in the file**: 74% of the slowest call. Now once a file. A set of candidates is put
   back once a walk and not once a member.

@@ -8,6 +8,7 @@
 #include "index/name_pages.hpp"
 #include "index/workspace_words.hpp"
 
+#include <ranges>
 #include <system_error>
 
 namespace ulsp::indexer {
@@ -33,7 +34,7 @@ bool marks_tests(std::string_view query) {
 } // namespace
 
 bool TestFiles::by_path(std::string_view path) {
-    return (analysis::index::path_flags(path) & analysis::index::symbol_flags::test) != 0;
+    return analysis::index::test_path(path);
 }
 
 TestFiles::Rule TestFiles::rule(std::string_view language) const {
@@ -52,9 +53,39 @@ TestFiles::Rule TestFiles::rule(std::string_view language) const {
 }
 
 bool TestFiles::runs(std::uint32_t file) const {
+    return has(file) || runs_by_path(file);
+}
+
+bool TestFiles::runs_by_path(std::uint32_t file) const {
     const auto& record = *snap_.files()[file];
-    return !record.is_config() &&
-           (has(file) || (by_path(file) && rule(record.language()) != Rule::no_code));
+    return !record.is_config() && by_path(file) && rule(record.language()) != Rule::no_code;
+}
+
+bool TestFiles::covers(std::uint32_t file, analysis::index::Row row) const {
+    if (by_path(file)) {
+        return runs(file);
+    }
+    const auto& parent = snap_.symbols().parent;
+    return any(file, [&](std::uint32_t test) {
+        if (test == kNoIndex) {
+            return true;
+        }
+        const auto around = snap_.graph().ref(test).row;
+        for (auto at = row; at != kNoIndex; at = parent[at]) {
+            if (at == around) {
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
+bool TestFiles::any_runs() const {
+    const auto files =
+        std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(snap_.files().size()));
+    // What the index has of each is a bit; a path is some hundred steps, and the last resort.
+    return std::ranges::any_of(files, [&](std::uint32_t file) { return has(file); }) ||
+           std::ranges::any_of(files, [&](std::uint32_t file) { return runs_by_path(file); });
 }
 
 std::vector<std::string> TestFiles::all() const {

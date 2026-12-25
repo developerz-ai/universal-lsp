@@ -158,6 +158,17 @@ std::vector<QueryTerm> query_terms(std::string_view query) {
             classify(query.substr(start, i - start), raw);
         }
     }
+    // Of a query of one word, `let!` or `empty?`, the mark is part of the name.
+    if (raw.size() == 1 && raw.front().kind == QueryTerm::Kind::name) {
+        std::string& name = raw.front().text;
+        const auto begin = query.find_first_not_of(" `");
+        const auto mark = begin + name.size();
+        if (query.substr(begin).starts_with(name) && mark < query.size() &&
+            (query[mark] == '!' || query[mark] == '?') &&
+            query.find_first_not_of(" `", mark + 1) == std::string_view::npos) {
+            name += query[mark];
+        }
+    }
     std::vector<QueryTerm> out;
     std::set<std::string> seen;
     for (auto& t : raw) {

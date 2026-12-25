@@ -88,6 +88,21 @@ TEST_F(EngineMcpExplore, TheNameTwoWordsSpellComesFirst) {
                       "**Source Code**"));
 }
 
+// Ruby ends names with `!` and `?`. Beside other words a `?` ends the question.
+TEST_F(EngineMcpExplore, AMarkAtTheEndOfTheOnlyWordIsOfTheName) {
+    write_file("lib/helpers.rb", "module Helpers\n  def let(name)\n    name\n  end\n\n"
+                                 "  def let!(name)\n    let(name)\n  end\n\n"
+                                 "  def cart?\n    1\n  end\nend\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    EXPECT_TRUE(leads(call("explore", R"({"query":"let!"})"),
+                      "- `Helpers::let!` (lib/helpers.rb:6)", "- lib/helpers.rb: Helpers::let:2"));
+    EXPECT_TRUE(leads(call("explore", R"({"query":"let"})"), "- `Helpers::let` (lib/helpers.rb:2)",
+                      "- lib/helpers.rb: Helpers::let!:6"));
+    EXPECT_TRUE(has(call("explore", R"({"query":"cart?"})"), "- `Helpers::cart?` ("));
+    EXPECT_TRUE(leads(call("explore", R"({"query":"session manager?"})"),
+                      "- `SessionManager` (app/session_manager.py:1)", "**Source Code**"));
+}
+
 TEST_F(EngineMcpExplore, CodeComesBeforeItsDocumentsAndSettings) {
     for (const std::string query : {"authentication", "how does authentication work"}) {
         SCOPED_TRACE(query);
@@ -191,7 +206,9 @@ TEST_F(EngineMcpExplore, WhatTheDeadlineCutsIsSaid) {
     asked.query = "open_till";
     const auto f = ulsp::mcp::explore(env, asked);
     EXPECT_EQ(f.status, "partial");
-    EXPECT_NE(f.body.find("(the deadline stopped the search)"), std::string::npos) << f.body;
+    EXPECT_NE(f.body.find("; tests unknown: the deadline stopped the walk to them  #"),
+              std::string::npos)
+        << f.body;
     EXPECT_NE(f.body.find("The deadline stopped the uses of the symbols that follow."),
               std::string::npos)
         << f.body;

@@ -34,18 +34,28 @@ struct Answer {
 /// A command's way of saying "stop here with this exit code".
 class VerbFailure final : public core::Error {
 public:
+    /// What the one line cannot hold: whole lines for a person, and the same as `data`.
+    struct Details {
+        std::string text;
+        std::function<void(rpc::MutDoc&, rpc::MutVal)> fill;
+    };
+
     /// `next`: as in Answer.
-    VerbFailure(Exit exit, std::string problem, std::string fix, std::vector<std::string> next = {})
+    VerbFailure(Exit exit, std::string problem, std::string fix, std::vector<std::string> next = {},
+                Details details = {})
         : core::Error(core::ErrorCode::config, "ulsp", std::move(problem), std::move(fix)),
-          exit_(exit), next_(std::move(next)) {}
+          exit_(exit), next_(std::move(next)), details_(std::move(details)) {}
 
     Exit exit() const noexcept { return exit_; }
 
     const std::vector<std::string>& next() const noexcept { return next_; }
 
+    const Details& details() const noexcept { return details_; }
+
 private:
     Exit exit_;
     std::vector<std::string> next_;
+    Details details_;
 };
 
 /// Where a command writes while it runs, and the envelope's `data` it fills.

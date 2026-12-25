@@ -10,7 +10,7 @@ namespace ulsp::indexer {
 
 FactsSummary summarize(const analysis::extract::FileFacts& facts) {
     return {facts.language, static_cast<std::uint32_t>(facts.defs.size()), facts.unparsed,
-            facts.syntax_errors};
+            facts.syntax_errors, facts.tests.size() != 0};
 }
 
 Extracted::Extracted(analysis::extract::FactsKey key_, analysis::extract::FileFacts facts,

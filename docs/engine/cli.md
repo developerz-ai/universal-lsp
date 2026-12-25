@@ -52,9 +52,10 @@ What the MCP tools take ([mcp.md](mcp.md#naming-a-symbol)): a handle (`#a1b2c3`,
 [ADR 0009](../architecture/decisions/0009-symbol-key-and-wire-identity.md)), a name, a qualified
 name or the end of one (`Repo.find`, `A::b`, `A#b`), one led by its module or package
 (`store.New`), each also as `path:name`. Lookups never guess: an unknown name is exit 1 with a
-`ulsp search` to run. A name of several symbols is exit 2 for `symbol`, `relations` and `path`,
-with the handle of each and, in `next`, the same question about each. `impact` starts from them
-all and says so. The overloads of a name in one file, a declaration and its definition, and a type
+`ulsp search` to run. Of a name that several symbols have, `symbol`, `relations` and `path` take the
+only one that is outside tests and data files, and name the others first
+([when they do not](mcp.md#naming-a-symbol)). Else it is exit 2, with the handle of each, how often it
+is used and, in `next`, the same question about each. `impact` starts from them all and says so. The overloads of a name in one file, a declaration and its definition, and a type
 and its constructor are one symbol: `path` takes a route between any of them, `relations` is about
 the first and names the others.
 
@@ -152,8 +153,10 @@ where nothing certain is, and followed with
 Under them `relations`, `symbol` and `impact` print an `unexplained:` line for a symbol no proven
 call (for `impact`, dependency) reaches: a zero is checked against the text
 ([ADR 0028](../architecture/decisions/0028-a-zero-is-checked-against-the-text.md)). For one that has
-proven callers, `relations` and `symbol` print it when the code has more than those; `impact` says of
-how many it did not look.
+proven callers, `relations` and `symbol` print it when the code has more than those; `impact` looks for
+those in tests alone, and says so. How many tests `impact` found is never a bare zero: it says which
+are proven, which only may run the change, and `unknown` where it found none
+([mcp.md](mcp.md#what-is-known-of-the-tests)).
 That reads the files of the language for 8 s at most; past them the line says how many were not
 read. `affected` reads them all, however long it takes: a test left out is a red build nobody saw.
 `map --mode unreferenced` lists definitions nothing in the indexed files uses, by edge or by name,
@@ -1040,29 +1043,34 @@ examples:
 #### `install`
 
 ```text
-usage: ulsp install --client <name> [--hooks] [--dry-run] [--json]
+usage: ulsp install --client <name> [--hooks] | --project [--root <dir>] [options]
 
 register the MCP server with an agent or an editor
 
-Edits the client's own user configuration, and adds a short block to the
-instructions file of a client that has one. Again: updates an entry another
-version of ulsp wrote.
+--client edits that client's own user configuration, and adds a short block to
+the instructions file of one that has it. --project adds an entry to the
+repository's .mcp.json, to commit: it starts the ulsp a person has, and
+fetches it with bunx or npx for one who has none. Again: updates an entry
+another version of ulsp wrote.
 
   --client <name>  the client to set up; may be given again: claude, codex, cursor, opencode,
                    zed, vscode
   --hooks          claude: also the Grep/Glob hook in ~/.claude/settings.json
+  --project        the repository instead: .mcp.json, for all who work on it
+  --root <dir>     with --project: the repository (default: the one this directory is in)
   --dry-run        print the diff, write nothing
   --json           print the {status, summary, data, next} envelope
 
 examples:
   ulsp install --client claude --hooks
   ulsp install --client codex --client zed --dry-run
+  ulsp install --project
 ```
 
 #### `uninstall`
 
 ```text
-usage: ulsp uninstall --client <name> [--dry-run] [--json]
+usage: ulsp uninstall --client <name> | --project [--root <dir>] [options]
 
 take the MCP server out of a client again
 
@@ -1071,11 +1079,14 @@ ulsp's own entry otherwise.
 
   --client <name>  the client to clean; may be given again: claude, codex, cursor, opencode,
                    zed, vscode
+  --project        the repository instead: its .mcp.json
+  --root <dir>     with --project: the repository (default: the one this directory is in)
   --dry-run        print the diff, write nothing
   --json           print the {status, summary, data, next} envelope
 
 examples:
   ulsp uninstall --client claude
+  ulsp uninstall --project
 ```
 
 #### `plugin install`

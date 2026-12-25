@@ -225,7 +225,8 @@ TEST_F(CliAffected, OneCallerProvenHidesNoOtherUse) {
             << r.out;
     }
     const auto impact = run({"impact", "Crew.aid"});
-    EXPECT_NE(impact.out.find("unexplained: not looked for, for 1 changed name"), std::string::npos)
+    EXPECT_NE(impact.out.find("unexplained: looked for in tests alone, for 1 changed name"),
+              std::string::npos)
         << impact.out;
     const auto json = run({"impact", "Crew.aid", "--json"}).json();
     EXPECT_EQ(json.root().require("data").require("names_not_checked").as_int(), 1);

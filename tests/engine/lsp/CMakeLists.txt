@@ -26,7 +26,7 @@ target_sources(engine_lsp_locals_test PRIVATE
     lsp_type_rename_test.cpp)
 target_sources(engine_lsp_navigation_test PRIVATE
     lsp_completion_scope_test.cpp lsp_constructor_test.cpp lsp_hover_docs_test.cpp
-    lsp_member_completion_test.cpp lsp_pattern_definition_test.cpp
+    lsp_impact_test.cpp lsp_member_completion_test.cpp lsp_pattern_definition_test.cpp
     lsp_python_navigation_test.cpp lsp_type_definition_test.cpp
     lsp_typescript_navigation_test.cpp)
 target_sources(engine_lsp_syntax_test PRIVATE lsp_kinds_test.cpp)

@@ -3,6 +3,7 @@
 #include "cli/verbs.hpp"
 #include "engine/mcp/tool_env.hpp"
 #include "engine/render/answers.hpp"
+#include "engine/render/choices.hpp"
 
 #include <chrono>
 
@@ -31,11 +32,11 @@ struct Asked {
     std::string ends() const { return " from " + from + " to " + to; }
 };
 
-indexer::PathsResult find(const Session& s, const indexer::IndexSnapshot& snap,
-                          const Asked& asked) {
+indexer::PathsResult find(const indexer::IndexSnapshot& snap, const Asked& asked, const Session& s,
+                          const indexer::Meant& first, const indexer::Meant& last) {
     // From every overload of the one name to every overload of the other.
-    const indexer::RouteEnds from(snap, one_symbol(s, snap, 0));
-    const indexer::RouteEnds to(snap, one_symbol(s, snap, 1));
+    const indexer::RouteEnds from(snap, first.rows);
+    const indexer::RouteEnds to(snap, last.rows);
     if (asked.k == 1 && !asked.max_hops) {
         auto one = indexer::dependency_path(snap, from, to, asked.allow_heuristic);
         indexer::PathsResult out;
@@ -84,7 +85,13 @@ Answer verb_path(Session& s) {
     }
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
-    const auto found = find(s, *snap, asked);
+    const auto from = one_symbol(s, *snap, 0);
+    const auto to = one_symbol(s, *snap, 1);
+    const auto found = find(*snap, asked, s, from, to);
+    const std::string beside = render::passed_over(*snap, asked.from, from.others) +
+                               render::passed_over(*snap, asked.to, to.others);
+    auto others = from.others;
+    others.insert(others.end(), to.others.begin(), to.others.end());
 
     auto& d = s.doc();
     const auto list = d.array();
@@ -104,11 +111,13 @@ Answer verb_path(Session& s) {
     d.set(s.data(), "found", d.boolean(!found.paths.empty()));
     d.set(s.data(), "uncertain_exists", d.boolean(found.uncertain_exists));
     d.set(s.data(), "paths", list);
+    d.set(s.data(), "passed_over", render::symbols_json(d, *snap, others));
 
     Answer a;
     if (found.paths.empty()) {
         a.exit = Exit::verdict_false;
         a.summary = none(found, asked);
+        a.text = beside.empty() ? "" : beside + a.summary + "\n";
         return a;
     }
     if (asked.k == 1) {
@@ -121,7 +130,7 @@ Answer verb_path(Session& s) {
                          ? "; no other within " + hops(asked.max_hops.value_or(hops_of_several))
                          : "");
     }
-    a.text = a.summary + "\n" + text;
+    a.text = beside + a.summary + "\n" + text;
     return a;
 }
 

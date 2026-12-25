@@ -4,10 +4,12 @@
 #include "engine/index/affected.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/test_evidence.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -94,6 +96,56 @@ TEST_F(WalkSteps, CallersOfManyCandidatesArePutBackOnce) {
         return taken;
     };
     EXPECT_LE(growth(cost, 3), 2) << "the callers are the work, and there are as many";
+}
+
+// Of a file that has none of the names, what the index keeps beside its facts says all that is
+// asked of it: whether a test is in it, and which words it has. To say that there is no test at
+// all, the facts of each were decoded, and `impact` took three times as long for every further
+// file.
+TEST_F(WalkSteps, AFileWithoutTheNameIsNotReadWhereATestIsLookedFor) {
+    // What a file more adds to the question of `impact`, and to that of `explore`.
+    const auto per_file = [&](bool tests) {
+        const auto cost = [&](int files) {
+            fs::remove_all(repo());
+            for (int i = 0; i < files; ++i) {
+                const auto n = std::to_string(i);
+                spit(repo() / ("pkg/m" + n + ".py"), "def one" + n + "():\n    return 1\n");
+                if (tests) {
+                    spit(repo() / ("tests/test_m" + n + ".py"), "def test_it():\n    assert 1\n");
+                }
+            }
+            const auto snap = reopened("none" + std::to_string(files) + (tests ? "t" : ""));
+            const auto seeds = nodes(*snap, "one0");
+            const auto reached = indexer::impact(*snap, seeds, 3, false, {});
+            const indexer::NameScan scan{.root = repo()};
+            const std::array taken{
+                steps_of([&] {
+                    EXPECT_EQ(indexer::test_evidence(*snap, reached, scan).any_indexed, tests);
+                }),
+                steps_of([&] {
+                    EXPECT_EQ(indexer::test_evidence(*snap, seeds, 3, scan).front().any_indexed,
+                              tests);
+                })};
+            const auto decode = [&] {
+                for (const auto& record : snap->files()) {
+                    (void)record->extracted->surface();
+                }
+            };
+            const auto first = steps_of(decode);
+            EXPECT_GT(first, 3 * steps_of(decode)) << "a question had decoded them already";
+            return taken;
+        };
+        const auto few = cost(20);
+        const auto many = cost(220);
+        const std::uint64_t more = tests ? 400 : 200;
+        return std::array{(many[0] - few[0]) / more, (many[1] - few[1]) / more};
+    };
+    const auto none = per_file(false);
+    const auto with = per_file(true);
+    ASSERT_GT(none[0], 0U) << "nothing was counted";
+    // Only the files that have the name are gone through for what it means there.
+    EXPECT_LE(with[0], 2 * none[0]);
+    EXPECT_LE(with[1], 2 * none[1]);
 }
 
 // The same where each of the methods overrides another: a walk that comes by all of them asks

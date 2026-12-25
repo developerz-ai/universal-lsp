@@ -17,8 +17,39 @@ Flag client_flag(std::string_view help) {
             .type = Value::text,
             .value = "<name>",
             .choices = {"claude", "codex", "cursor", "opencode", "zed", "vscode"},
-            .required = true,
             .repeatable = true};
+}
+
+/// What --project is about, for `install` and `uninstall`.
+std::vector<Flag> shared_flags(std::string_view help) {
+    return {{.name = "--project", .help = help},
+            {.name = "--root",
+             .help = "with --project: the repository",
+             .type = Value::path,
+             .value = "<dir>",
+             .fallback = "the one this directory is in"}};
+}
+
+std::vector<Flag> install_flags() {
+    std::vector<Flag> flags{
+        client_flag("the client to set up; may be given again"),
+        {.name = "--hooks", .help = "claude: also the Grep/Glob hook in ~/.claude/settings.json"}};
+    for (Flag& flag : shared_flags("the repository instead: .mcp.json, for all who work on it")) {
+        flags.push_back(std::move(flag));
+    }
+    flags.push_back(dry_run_flag("print the diff, write nothing"));
+    flags.push_back(json_flag());
+    return flags;
+}
+
+std::vector<Flag> uninstall_flags() {
+    std::vector<Flag> flags{client_flag("the client to clean; may be given again")};
+    for (Flag& flag : shared_flags("the repository instead: its .mcp.json")) {
+        flags.push_back(std::move(flag));
+    }
+    flags.push_back(dry_run_flag("print the diff, write nothing"));
+    flags.push_back(json_flag());
+    return flags;
 }
 
 std::vector<Flag> project_flags() {
@@ -122,25 +153,26 @@ std::vector<Command> setup_commands() {
         {.verb = "install",
          .group = setup_group,
          .summary = "register the MCP server with an agent or an editor",
-         .details = "Edits the client's own user configuration, and adds a short block to the\n"
-                    "instructions file of a client that has one. Again: updates an entry another\n"
-                    "version of ulsp wrote.",
-         .flags = {client_flag("the client to set up; may be given again"),
-                   {.name = "--hooks",
-                    .help = "claude: also the Grep/Glob hook in ~/.claude/settings.json"},
-                   dry_run_flag("print the diff, write nothing"),
-                   json_flag()},
+         .details =
+             "--client edits that client's own user configuration, and adds a short block to\n"
+             "the instructions file of one that has it. --project adds an entry to the\n"
+             "repository's .mcp.json, to commit: it starts the ulsp a person has, and\n"
+             "fetches it with bunx or npx for one who has none. Again: updates an entry\n"
+             "another version of ulsp wrote.",
+         .flags = install_flags(),
+         .usage = "install --client <name> [--hooks] | --project [--root <dir>]",
          .examples = {"ulsp install --client claude --hooks",
-                      "ulsp install --client codex --client zed --dry-run"}},
+                      "ulsp install --client codex --client zed --dry-run",
+                      "ulsp install --project"}},
         {.verb = "uninstall",
          .group = setup_group,
          .summary = "take the MCP server out of a client again",
          .details =
              "Restores a file byte for byte when it is as `install` left it, and removes only\n"
              "ulsp's own entry otherwise.",
-         .flags = {client_flag("the client to clean; may be given again"),
-                   dry_run_flag("print the diff, write nothing"), json_flag()},
-         .examples = {"ulsp uninstall --client claude"}},
+         .flags = uninstall_flags(),
+         .usage = "uninstall --client <name> | --project [--root <dir>]",
+         .examples = {"ulsp uninstall --client claude", "ulsp uninstall --project"}},
         {.verb = "plugin",
          .sub = "install",
          .group = setup_group,

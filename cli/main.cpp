@@ -7,6 +7,7 @@
 #include "engine/daemon/entry.hpp"
 #include "engine/install/command.hpp"
 #include "engine/install/plugin_command.hpp"
+#include "engine/install/project_entry.hpp"
 #include "engine/update/auto_update.hpp"
 #include "engine/update/command.hpp"
 
@@ -26,6 +27,7 @@ int main(int argc, char** argv) {
     const std::vector<std::string_view> args(raw.begin() + 1, raw.end());
     ulsp::cli::Outside outside;
     outside.clients = [] { return ulsp::install::client_setups(); };
+    outside.project = ulsp::install::project_entry;
     outside.updates = [] { return ulsp::update::update_standing(ulsp::update::this_ulsp()); };
     outside.update_due = [] {
         return ulsp::update::automatic_update_due(ulsp::update::this_ulsp(),

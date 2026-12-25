@@ -1,9 +1,12 @@
 // `impact`: what breaks if this changes. The change is named by handles, a
 // unified diff, or file ranges; all seeds walk together (one multi-source
 // reverse BFS) over certain edges, the others counted (`+K`), listed under a symbol that
-// nothing certain leads to, and followed only with allow_heuristic (ADR 0010), then the affected
-// tests and a risk class. The dependents are paged; what they come to is on the first page.
+// nothing certain leads to, and followed only with allow_heuristic (ADR 0010), then the tests,
+// those that only may run the change too (index/test_evidence.hpp), and a risk class. The
+// dependents are paged; what they come to is on the first page.
+#include "engine/index/test_evidence.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/render/tests.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
@@ -16,6 +19,8 @@ namespace ulsp::mcp {
 namespace {
 
 constexpr std::size_t max_diff = std::size_t{8} << 20;
+/// Possible tests that are listed; the others are counted.
+constexpr std::size_t possible_shown = 20;
 
 struct ImpactParams {
     std::vector<std::string> handles;
@@ -80,8 +85,9 @@ std::size_t add_unexplained(const ToolEnv& env, const indexer::Impact& im, std::
     if (!out.empty()) {
         body += "\nunexplained (changed symbols with no proven dependents):\n" + out;
     }
-    body += render::not_looked_for(indexer::symbols_among(*env.snap, im.seeds) - zeroes.size(),
-                                   !zeroes.empty());
+    const auto others = render::not_looked_for(
+        indexer::symbols_among(*env.snap, im.seeds) - zeroes.size(), !zeroes.empty());
+    body += (out.empty() && !others.empty() ? "\n" : "") + others;
     return named;
 }
 
@@ -110,7 +116,8 @@ std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& 
 
 /// What the change comes to, before what depends on it: the changed symbols, the risk,
 /// `unproven` of them still named by code no edge explains, the tests and the files.
-std::string verdict(const ToolEnv& env, const indexer::Impact& im, const std::string& several,
+std::string verdict(const ToolEnv& env, const indexer::Impact& im,
+                    const indexer::TestEvidence& tests, const std::string& several,
                     const std::vector<std::string>& unknown, std::size_t cap,
                     std::size_t& unproven) {
     std::string out = "changed (" + std::to_string(im.seeds.size()) + "):\n";
@@ -118,12 +125,13 @@ std::string verdict(const ToolEnv& env, const indexer::Impact& im, const std::st
         out += "- " + detail::node_line(*env.snap, s) + "\n" + render::overrides(*env.snap, s);
     }
     out += several;
-    out += "\nrisk: " + indexer::risk(*env.snap, im).describe() + "\n";
-    unproven = add_unexplained(env, im, cap, out);
-    out += "\ntests (" + std::to_string(im.tests.size()) + "):\n";
-    for (const auto& t : im.tests) {
+    out += "\nrisk: " + indexer::risk(*env.snap, im, tests).describe() + "\n";
+    out += "\ntests (" + tests.describe() + "):\n";
+    for (const auto& t : tests.proven) {
         out += "- " + t + "\n";
     }
+    out += render::test_lines(*env.snap, tests, "- ", possible_shown);
+    unproven = add_unexplained(env, im, cap, out);
     out += "\nfiles (" + std::to_string(im.files.size()) + "):\n";
     for (const auto& file : im.files) {
         out += "- " + file + "\n";
@@ -188,6 +196,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         f.status = "partial";
         f.retry_after_s = 1;
     }
+    const auto tests = indexer::test_evidence(snap, im, detail::name_scan(env, 0));
     // The certain ones first; each keeps the walk's order.
     auto items = im.items;
     const auto guesses = std::ranges::stable_partition(
@@ -195,7 +204,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::size_t unproven = 0;
     if (!p.offset) {
         // Dependents last: a long list is what the size cap cuts, never the verdict.
-        f.body = verdict(env, im, several, unknown, f.cap, unproven);
+        f.body = verdict(env, im, tests, several, unknown, f.cap, unproven);
     }
     // A verdict that fills the answer leaves the dependents to the next page.
     const bool crowded = f.body.size() > f.cap / 2;
@@ -228,8 +237,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     f.summary =
         std::to_string(im.seeds.size()) + " changed → " + std::to_string(items.size()) +
-        " dependents in " + std::to_string(im.files.size()) + " files, " +
-        std::to_string(im.tests.size()) + " tests" +
+        " dependents in " + std::to_string(im.files.size()) + " files; tests: " + tests.describe() +
         (listed == items.size() ? ""
          : pg.begin == 0        ? " (" + std::to_string(listed) + " listed)"
          : listed == 0

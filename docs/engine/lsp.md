@@ -181,12 +181,16 @@ LSP only. Listed under `capabilities.experimental.ulsp.methods`.
 | Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch` |
-| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, notIndexed, total, truncated, deeper, uncertain}`                                                                                       |
+| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, testsKnown, possibleTests:[{path, lines, why}], testFilesUnread, testNamesNotChecked, notIndexed, total, truncated, deeper, uncertain}` |
 | `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                |
 | `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace |
 
 A field marked `?` in a result is left out when there is nothing to say: a folder that has no
 index yet has no `epoch`, `files` or `symbols`. `timeoutMs` is for all the folders together.
+
+`tests` of `ulsp/impact` empty is "none found", never "none": `testsKnown` (`proven`, `possible`,
+`unknown`, `none_indexed`) says what it is worth, as `tests_known` of
+[`--json`](cli-json.md#impact) does.
 
 `ulsp/impact` lines are 0-based and encoding-free (no columns). A request that
 needs an index while none is ready answers `ContentModified` with the fix.

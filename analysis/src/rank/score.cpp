@@ -75,4 +75,10 @@ float score_ceiling(float name, float bm25, float pagerank, std::uint32_t symbol
     return name * (1.0F + pr) * (focused ? kSameFile : 1.0F) * (1.0F + bm25) * kCeilingSlack;
 }
 
+float in_tier(unsigned tier, float score) noexcept {
+    // Near a straight line for the scores there are, so their proportions stay.
+    constexpr float half_way = 8.0F;
+    return static_cast<float>(tier) + (1.0F - 1.0F / (1.0F + score / half_way));
+}
+
 } // namespace ulsp::analysis::rank

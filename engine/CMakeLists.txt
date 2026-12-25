@@ -251,6 +251,7 @@ add_library(ulsp_install
     src/install/plugin_source.cpp
     src/install/plugin_stage.cpp
     src/install/plugin_tree.cpp
+    src/install/project_entry.cpp
     src/install/text_block.cpp
     src/install/uninstall.cpp)
 add_library(ulsp::install ALIAS ulsp_install)
@@ -330,6 +331,7 @@ add_library(ulsp_index
     src/index/index_stats.cpp
     src/index/held_files.cpp
     src/index/live_index.cpp
+    src/index/meant_symbol.cpp
     src/index/name_answers.cpp
     src/index/name_exports.cpp
     src/index/name_pages.cpp
@@ -367,6 +369,7 @@ add_library(ulsp_index
     src/index/symbol_spec.cpp
     src/index/syntax_answers.cpp
     src/index/syntax_text.cpp
+    src/index/test_evidence.cpp
     src/index/test_files.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp
@@ -426,9 +429,11 @@ add_library(ulsp_index
     src/mcp/tools/write_plan.cpp
     src/render/answers.cpp
     src/render/budget.cpp
+    src/render/choices.cpp
     src/render/left_out.cpp
     src/render/source_block.cpp
     src/render/stats.cpp
+    src/render/tests.cpp
     src/render/text_frame.cpp
     src/render/uses.cpp
     src/report/redactor.cpp

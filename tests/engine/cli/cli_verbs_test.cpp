@@ -177,7 +177,7 @@ TEST_F(CliVerbs, ImpactAndRelationsFollowGuessesOnlyWithAllowHeuristic) {
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
 
     const auto impact = run({"impact", "Alpha.fetch"});
-    EXPECT_NE(impact.out.find("0 dependents in 1 file, 0 tests, +1 uncertain dependent"),
+    EXPECT_NE(impact.out.find("0 dependents in 1 file; tests: unknown, +1 uncertain dependent"),
               std::string::npos)
         << impact.out;
     // Beside a zero they are listed, marked: only counted, they were read as "nobody".
@@ -349,6 +349,40 @@ TEST_F(CliVerbs, JsonEnvelopeOnEveryOutcome) {
     }
 }
 
+// Whoever reads why the server did not start may have met ulsp in a repository's .mcp.json.
+TEST_F(CliVerbs, AServerThatCannotStartSaysWhatItIsAndWhatNamesTheFix) {
+    const auto serve = [this](std::vector<std::string_view> args, const cli::Outside& outside) {
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        const auto exit =
+            cli::run(args, {repo(), cache_env(), in, out, err, clock_, outside, {home(), {}}});
+        EXPECT_NE(exit, Exit::ok);
+        EXPECT_EQ(out.str(), "") << "a client reads the protocol there";
+        return err.str();
+    };
+    const std::string_view introduction =
+        "\nulsp is the code index that agents and editors ask "
+        "(https://github.com/developerz-ai/universal-lsp); `ulsp doctor` names what ";
+    cli::Outside outside;
+    outside.handlers.emplace("serve", [](const auto&, auto&) -> cli::Answer {
+        throw core::ConfigError("the test", "ULSP_MAX_THREADS is \"many\"", "set it to a number");
+    });
+    const auto refused = serve({"serve", "--mcp"}, outside);
+    EXPECT_TRUE(refused.starts_with("ulsp: ULSP_MAX_THREADS is \"many\" (set it to a number)\n"))
+        << refused;
+    EXPECT_NE(refused.find(introduction), std::string::npos) << refused;
+    // A session that ended badly had started, and a wrong command line has its usage.
+    outside.handlers["serve"] = [](const auto&, auto&) {
+        cli::Answer ended;
+        ended.raw = true;
+        ended.exit = Exit::internal;
+        return ended;
+    };
+    EXPECT_EQ(serve({"serve", "--mcp"}, outside), "");
+    EXPECT_EQ(serve({"serve", "--mpc"}, outside).find(introduction), std::string::npos);
+}
+
 // A command in the table that nothing runs would parse, have its help, and then fail.
 TEST(EngineCliTable, EveryCommandHasSomethingThatRunsIt) {
     const std::set<std::string_view> outside{"serve",     "daemon", "service", "install",
@@ -356,124 +390,6 @@ TEST(EngineCliTable, EveryCommandHasSomethingThatRunsIt) {
     for (const cli::Command& c : cli::commands()) {
         EXPECT_NE(cli::has_handler(c), outside.contains(c.verb)) << c.name();
     }
-}
-
-TEST_F(CliVerbs, HandlesNameOneSymbol) {
-    const auto doc = run({"search", "open_store", "--json"}).json();
-    const auto hits = doc.root().require("data").require("hits").elements();
-    ASSERT_FALSE(hits.empty());
-    const std::string handle(hits.front().require("handle").as_string());
-    const auto by_handle = run({"symbol", handle, "--json"}).json();
-    const auto symbols = by_handle.root().require("data").require("symbols").elements();
-    ASSERT_EQ(symbols.size(), 1U);
-    EXPECT_EQ(symbols.front().require("name").as_string(), "open_store");
-}
-
-// `main` is a function of go/main.go and of src/main.ts. An answer about the one that ranks
-// first read as the answer about the other.
-TEST_F(CliVerbs, ANameOfTwoSymbolsIsAnsweredForNone) {
-    for (const std::vector<std::string_view>& args :
-         {std::vector<std::string_view>{"symbol", "main"},
-          {"relations", "main", "--limit", "3"},
-          {"path", "main", "defaults"},
-          {"path", "defaults", "main"}}) {
-        const auto text = run(args);
-        EXPECT_EQ(text.exit, Exit::usage) << args.front();
-        EXPECT_EQ(text.out, "") << args.front();
-        EXPECT_NE(text.err.find("\"main\" names 2 symbols: "), std::string::npos) << text.err;
-        EXPECT_NE(text.err.find("(go/main.go:7) #"), std::string::npos) << text.err;
-        EXPECT_NE(text.err.find("(src/main.ts:4) #"), std::string::npos) << text.err;
-
-        auto as_json = args;
-        as_json.push_back("--json");
-        const auto next = run(as_json).json().root().require("next").elements();
-        ASSERT_EQ(next.size(), 2U) << args.front();
-        for (const auto& line : next) { // the same question, about one of them
-            const auto words = shell_commands(line.as_string()).front();
-            const auto one = run({words.begin() + 1, words.end()});
-            EXPECT_TRUE(one.exit == Exit::ok || one.exit == Exit::verdict_false)
-                << line.as_string() << one.out << one.err;
-        }
-    }
-}
-
-TEST_F(CliVerbs, TheImpactOfANameOfTwoSymbolsIsOfBoth) {
-    const auto text = run({"impact", "main"});
-    EXPECT_EQ(text.exit, Exit::ok) << text.err;
-    EXPECT_NE(text.out.find("\"main\" names 2 symbols: "), std::string::npos) << text.out;
-    EXPECT_NE(text.out.find("this is the impact of them all"), std::string::npos) << text.out;
-    const auto doc = run({"impact", "main", "--json"}).json();
-    EXPECT_EQ(doc.root().require("data").require("changed").elements().size(), 2U);
-    EXPECT_EQ(run({"impact", "open_store"}).out.find(" names "), std::string::npos);
-}
-
-TEST_F(CliVerbs, OverloadsAreOneSymbol) {
-    spit(repo() / "native/area.cpp", "int area(int side) {\n    return side * side;\n}\n\n"
-                                     "int area(int a, int b) {\n    return a * b;\n}\n");
-    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
-    const auto symbol = run({"symbol", "area", "--json"});
-    EXPECT_EQ(symbol.exit, Exit::ok) << symbol.err;
-    EXPECT_EQ(symbol.json().root().require("data").require("total").as_int(), 2) << symbol.out;
-    const auto relations = run({"relations", "area"});
-    EXPECT_EQ(relations.exit, Exit::ok);
-    EXPECT_NE(relations.out.find("\"area\" also names 1 other symbol, not answered for here"),
-              std::string::npos)
-        << relations.out;
-    const auto data = run({"relations", "area", "--json"}).json().root().require("data");
-    EXPECT_EQ(data.require("overloads").elements().size(), 1U);
-}
-
-// #161: a C++ name spelled with its own `::` qualifier names the symbol.
-TEST_F(CliVerbs, ImpactTakesACppQualifiedName) {
-    spit(repo() / "native/plugin.hpp", "namespace ulsp::plugin {\nstruct Plugin {\n    int id = "
-                                       "0;\n};\n} // namespace ulsp::plugin\n");
-    spit(repo() / "native/load.cpp",
-         "#include \"plugin.hpp\"\n\n"
-         "int load(const ulsp::plugin::Plugin& p) {\n    return p.id;\n}\n");
-    ASSERT_EQ(run({"init"}).exit, Exit::ok);
-    const auto r = run({"impact", "ulsp::plugin::Plugin"});
-    EXPECT_EQ(r.exit, Exit::ok) << r.out << r.err;
-    EXPECT_NE(r.out.find("native/load.cpp"), std::string::npos) << r.out;
-}
-
-// #136: `symbol app::Store` must name the exact symbol a `search Store` hit
-// describes, even when another namespace declares the same class name.
-TEST_F(CliVerbs, SymbolTakesTheCppQualifiedNameOfASearchHit) {
-    spit(repo() / "native/stores.cpp",
-         "namespace app {\nclass Store {};\n} // namespace app\n"
-         "namespace other {\nclass Store {};\n} // namespace other\n");
-    ASSERT_EQ(run({"sync"}).exit, Exit::ok) << "cpp fixture not indexed";
-
-    const auto search = run({"search", "Store", "--limit", "50", "--json"});
-    ASSERT_EQ(search.exit, Exit::ok) << search.out << search.err;
-    const auto search_doc = search.json();
-    const auto hits = search_doc.root().require("data").require("hits").elements();
-    const auto it = std::find_if(hits.begin(), hits.end(), [](const auto& hit) {
-        return hit.require("name").as_string() == "app::Store";
-    });
-    ASSERT_NE(it, hits.end()) << search.out;
-    const std::string handle(it->require("handle").as_string());
-    const std::string path(it->require("path").as_string());
-    ASSERT_FALSE(handle.empty()) << search.out;
-    EXPECT_EQ(path, "native/stores.cpp") << search.out;
-
-    const auto symbol = run({"symbol", "app::Store", "--json"});
-    ASSERT_EQ(symbol.exit, Exit::ok) << symbol.out << symbol.err;
-    EXPECT_EQ(symbol.out.find("no symbol matches"), std::string::npos) << symbol.out;
-    const auto symbol_doc = symbol.json();
-    const auto symbols = symbol_doc.root().require("data").require("symbols").elements();
-    ASSERT_EQ(symbols.size(), 1U) << symbol.out;
-    EXPECT_EQ(symbols.front().require("handle").as_string(), handle);
-    EXPECT_EQ(symbols.front().require("path").as_string(), path);
-    EXPECT_EQ(symbols.front().require("name").as_string(), "app::Store");
-
-    // A dotted qualified lookup must still select the same symbol.
-    const auto dotted = run({"symbol", "app.Store", "--json"});
-    ASSERT_EQ(dotted.exit, Exit::ok) << dotted.out << dotted.err;
-    const auto dotted_doc = dotted.json();
-    const auto dotted_symbols = dotted_doc.root().require("data").require("symbols").elements();
-    ASSERT_EQ(dotted_symbols.size(), 1U) << dotted.out;
-    EXPECT_EQ(dotted_symbols.front().require("handle").as_string(), handle);
 }
 
 } // namespace

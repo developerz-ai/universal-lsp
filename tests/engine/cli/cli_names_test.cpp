@@ -1,0 +1,225 @@
+// What the batch verbs make of a name: a handle, a qualified one, one that several symbols
+// have, and what a guess may mean.
+#include "cli_fixture.hpp"
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+using cli::Exit;
+
+class CliNames : public CliFixture {
+protected:
+    void SetUp() override { ASSERT_EQ(run({"init"}).exit, Exit::ok); }
+};
+
+TEST_F(CliNames, HandlesNameOneSymbol) {
+    const auto doc = run({"search", "open_store", "--json"}).json();
+    const auto hits = doc.root().require("data").require("hits").elements();
+    ASSERT_FALSE(hits.empty());
+    const std::string handle(hits.front().require("handle").as_string());
+    const auto by_handle = run({"symbol", handle, "--json"}).json();
+    const auto symbols = by_handle.root().require("data").require("symbols").elements();
+    ASSERT_EQ(symbols.size(), 1U);
+    EXPECT_EQ(symbols.front().require("name").as_string(), "open_store");
+}
+
+// `main` is a function of go/main.go and of src/main.ts. An answer about the one that ranks
+// first read as the answer about the other.
+TEST_F(CliNames, ANameOfTwoSymbolsIsAnsweredForNone) {
+    for (const std::vector<std::string_view>& args :
+         {std::vector<std::string_view>{"symbol", "main"},
+          {"relations", "main", "--limit", "3"},
+          {"path", "main", "defaults"},
+          {"path", "defaults", "main"}}) {
+        const auto text = run(args);
+        EXPECT_EQ(text.exit, Exit::usage) << args.front();
+        EXPECT_EQ(text.out, "") << args.front();
+        EXPECT_NE(text.err.find("\"main\" names 2 symbols, and this is about one"),
+                  std::string::npos)
+            << text.err;
+        EXPECT_NE(text.err.find("(go/main.go:7) #"), std::string::npos) << text.err;
+        EXPECT_NE(text.err.find("(src/main.ts:4) #"), std::string::npos) << text.err;
+        // Enough to choose and to ask with: how much each is used, and the command line.
+        EXPECT_NE(text.err.find(", used 0 times"), std::string::npos) << text.err;
+        EXPECT_NE(text.err.find("ask again with its handle: ulsp " + std::string(args.front())),
+                  std::string::npos)
+            << text.err;
+
+        auto as_json = args;
+        as_json.push_back("--json");
+        const auto answer = run(as_json).json();
+        const auto next = answer.root().require("next").elements();
+        ASSERT_EQ(next.size(), 2U) << args.front();
+        const auto candidates = answer.root().require("data").require("candidates").elements();
+        ASSERT_EQ(candidates.size(), 2U) << "each with its place, for a script";
+        for (const auto& one : candidates) {
+            EXPECT_EQ(one.require("name").as_string(), "main");
+            EXPECT_TRUE(one.require("handle").as_string().starts_with("#"));
+        }
+        for (const auto& line : next) { // the same question, about one of them
+            const auto words = shell_commands(line.as_string()).front();
+            const auto one = run({words.begin() + 1, words.end()});
+            EXPECT_TRUE(one.exit == Exit::ok || one.exit == Exit::verdict_false)
+                << line.as_string() << one.out << one.err;
+        }
+    }
+}
+
+// The one of the program is what was meant, and the answer says which it is not about.
+TEST_F(CliNames, ATestsHelperOfTheSameNameIsPassedOverAndNamed) {
+    spit(repo() / "tests/fakes.py", "def open_store():\n    return None\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::vector<std::string_view>& args :
+         {std::vector<std::string_view>{"symbol", "open_store"},
+          {"relations", "open_store"},
+          {"path", "serve", "open_store"},
+          {"path", "open_store", "serve"}}) {
+        const auto text = run(args);
+        EXPECT_NE(text.exit, Exit::usage) << args.front() << text.err;
+        EXPECT_TRUE(text.out.starts_with("\"open_store\" names 2 symbols; this is about the only "
+                                         "one outside tests, and not about:\n- function "
+                                         "open_store (tests/fakes.py:1) #"))
+            << text.out;
+        EXPECT_NE(text.out.find('\n', text.out.find("fakes.py")), std::string::npos);
+        auto as_json = args;
+        as_json.push_back("--json");
+        const auto doc = run(as_json).json();
+        const auto others = doc.root().require("data").require("passed_over").elements();
+        ASSERT_EQ(others.size(), 1U) << args.front();
+        EXPECT_EQ(others.front().require("path").as_string(), "tests/fakes.py");
+    }
+    const auto data = run({"relations", "open_store", "--json"}).json().root().require("data");
+    EXPECT_EQ(data.require("subject").require("path").as_string(), "pkg/store.py");
+    // What changes with a name is every symbol of it: a missed one would not be seen.
+    const auto impact = run({"impact", "open_store", "--json"}).json();
+    EXPECT_EQ(impact.root().require("data").require("changed").elements().size(), 2U);
+}
+
+// `error.message` may be any `message` there is: one guess, not a line for each.
+TEST_F(CliNames, WhatOneGuessMayMeanIsOneLineOfTextAndEveryItemOfJson) {
+    std::string classes;
+    for (const char* name : {"A", "B", "C", "D", "E"}) {
+        classes += "class " + std::string(name) + ":\n    def message(self):\n        return 1\n\n";
+    }
+    spit(repo() / "pkg/errors.py", classes + "def told(error):\n    return error.message()\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto text = run({"relations", "told", "--allow-heuristic"});
+    ASSERT_EQ(text.exit, Exit::ok) << text.err;
+    EXPECT_NE(text.out.find("outgoing (5)\n"), std::string::npos) << text.out;
+    EXPECT_NE(text.out.find("(candidate 1 of 5) method message: 5 definitions, pkg/errors.py:2 #"),
+              std::string::npos)
+        << text.out;
+    EXPECT_NE(text.out.find(", +2\n"), std::string::npos) << text.out;
+    EXPECT_EQ(text.out.find("E.message"), std::string::npos) << text.out;
+    const auto data = run({"relations", "told", "--allow-heuristic", "--json"}).json();
+    EXPECT_EQ(data.root().require("data").require("outgoing").elements().size(), 5U);
+    // One module in five files is called by its full name.
+    for (const char* part : {"a", "b", "c", "d", "e"}) {
+        spit(repo() / "lib" / (std::string(part) + ".rb"),
+             "module App\n  module Notes\n    def self." + std::string(part) +
+                 "\n      1\n    end\n  end\nend\n");
+    }
+    spit(repo() / "lib/told.rb", "module App\n  def self.told_of\n    Notes\n  end\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto module = run({"relations", "told_of", "--allow-heuristic"});
+    EXPECT_NE(module.out.find("module App::Notes: 5 definitions, lib/"), std::string::npos)
+        << module.out;
+    // Five callers of one name are five, whatever each may have meant.
+    std::string callers;
+    for (const char* name : {"One", "Two", "Three", "Four", "Five"}) {
+        callers += "class " + std::string(name) +
+                   ":\n    def run(self, e):\n        return e.message()\n\n";
+    }
+    spit(repo() / "pkg/callers.py", callers);
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto incoming = run({"relations", "A.message", "--allow-heuristic"});
+    for (const char* name : {"One.run", "Two.run", "Three.run", "Four.run", "Five.run"}) {
+        EXPECT_NE(incoming.out.find(name), std::string::npos) << name << incoming.out;
+    }
+}
+
+TEST_F(CliNames, TheImpactOfANameOfTwoSymbolsIsOfBoth) {
+    const auto text = run({"impact", "main"});
+    EXPECT_EQ(text.exit, Exit::ok) << text.err;
+    EXPECT_NE(text.out.find("\"main\" names 2 symbols: "), std::string::npos) << text.out;
+    EXPECT_NE(text.out.find("this is the impact of them all"), std::string::npos) << text.out;
+    const auto doc = run({"impact", "main", "--json"}).json();
+    EXPECT_EQ(doc.root().require("data").require("changed").elements().size(), 2U);
+    EXPECT_EQ(run({"impact", "open_store"}).out.find(" names "), std::string::npos);
+}
+
+TEST_F(CliNames, OverloadsAreOneSymbol) {
+    spit(repo() / "native/area.cpp", "int area(int side) {\n    return side * side;\n}\n\n"
+                                     "int area(int a, int b) {\n    return a * b;\n}\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto symbol = run({"symbol", "area", "--json"});
+    EXPECT_EQ(symbol.exit, Exit::ok) << symbol.err;
+    EXPECT_EQ(symbol.json().root().require("data").require("total").as_int(), 2) << symbol.out;
+    const auto relations = run({"relations", "area"});
+    EXPECT_EQ(relations.exit, Exit::ok);
+    EXPECT_NE(relations.out.find("\"area\" also names 1 other symbol, not answered for here"),
+              std::string::npos)
+        << relations.out;
+    const auto data = run({"relations", "area", "--json"}).json().root().require("data");
+    EXPECT_EQ(data.require("overloads").elements().size(), 1U);
+}
+
+// #161: a C++ name spelled with its own `::` qualifier names the symbol.
+TEST_F(CliNames, ImpactTakesACppQualifiedName) {
+    spit(repo() / "native/plugin.hpp", "namespace ulsp::plugin {\nstruct Plugin {\n    int id = "
+                                       "0;\n};\n} // namespace ulsp::plugin\n");
+    spit(repo() / "native/load.cpp",
+         "#include \"plugin.hpp\"\n\n"
+         "int load(const ulsp::plugin::Plugin& p) {\n    return p.id;\n}\n");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const auto r = run({"impact", "ulsp::plugin::Plugin"});
+    EXPECT_EQ(r.exit, Exit::ok) << r.out << r.err;
+    EXPECT_NE(r.out.find("native/load.cpp"), std::string::npos) << r.out;
+}
+
+// #136: `symbol app::Store` must name the exact symbol a `search Store` hit
+// describes, even when another namespace declares the same class name.
+TEST_F(CliNames, SymbolTakesTheCppQualifiedNameOfASearchHit) {
+    spit(repo() / "native/stores.cpp",
+         "namespace app {\nclass Store {};\n} // namespace app\n"
+         "namespace other {\nclass Store {};\n} // namespace other\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok) << "cpp fixture not indexed";
+
+    const auto search = run({"search", "Store", "--limit", "50", "--json"});
+    ASSERT_EQ(search.exit, Exit::ok) << search.out << search.err;
+    const auto search_doc = search.json();
+    const auto hits = search_doc.root().require("data").require("hits").elements();
+    const auto it = std::find_if(hits.begin(), hits.end(), [](const auto& hit) {
+        return hit.require("name").as_string() == "app::Store";
+    });
+    ASSERT_NE(it, hits.end()) << search.out;
+    const std::string handle(it->require("handle").as_string());
+    const std::string path(it->require("path").as_string());
+    ASSERT_FALSE(handle.empty()) << search.out;
+    EXPECT_EQ(path, "native/stores.cpp") << search.out;
+
+    const auto symbol = run({"symbol", "app::Store", "--json"});
+    ASSERT_EQ(symbol.exit, Exit::ok) << symbol.out << symbol.err;
+    EXPECT_EQ(symbol.out.find("no symbol matches"), std::string::npos) << symbol.out;
+    const auto symbol_doc = symbol.json();
+    const auto symbols = symbol_doc.root().require("data").require("symbols").elements();
+    ASSERT_EQ(symbols.size(), 1U) << symbol.out;
+    EXPECT_EQ(symbols.front().require("handle").as_string(), handle);
+    EXPECT_EQ(symbols.front().require("path").as_string(), path);
+    EXPECT_EQ(symbols.front().require("name").as_string(), "app::Store");
+
+    // A dotted qualified lookup must still select the same symbol.
+    const auto dotted = run({"symbol", "app.Store", "--json"});
+    ASSERT_EQ(dotted.exit, Exit::ok) << dotted.out << dotted.err;
+    const auto dotted_doc = dotted.json();
+    const auto dotted_symbols = dotted_doc.root().require("data").require("symbols").elements();
+    ASSERT_EQ(dotted_symbols.size(), 1U) << dotted.out;
+    EXPECT_EQ(dotted_symbols.front().require("handle").as_string(), handle);
+}
+
+} // namespace
+} // namespace ulsp::test

@@ -4,6 +4,7 @@
 // real command table, and every config file must parse and say what we install.
 #include "analysis/parse/language_registry.hpp"
 #include "cli_fixture.hpp"
+#include "engine/install/project_entry.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/watch/null_watcher.hpp"
 #include "workspace/toml_lite.hpp"
@@ -121,12 +122,14 @@ TEST_F(AgentPacks, ClaudeCodeHookIsTheFailOpenVerbOnGrepAndGlob) {
 TEST_F(AgentPacks, McpServerEntriesUseTheSharedDaemon) {
     const auto doc = rpc::JsonDoc::parse(slurp(packs() / "claude-code/mcp.json"));
     const auto server = doc.root().require("mcpServers").require("ulsp");
-    EXPECT_EQ(server.require("command").as_string(), "ulsp");
+    // The one a repository commits works for who has no ulsp; Codex's is a person's own.
+    EXPECT_EQ(server.require("command").as_string(), "sh");
     std::vector<std::string> args;
     for (const auto& a : server.require("args").elements()) {
         args.emplace_back(a.as_string());
     }
-    EXPECT_EQ(args, (std::vector<std::string>{"serve", "--mcp"}));
+    EXPECT_EQ(args, (std::vector<std::string>{"-c", std::string(install::kSharedLaunch)}));
+    EXPECT_EQ(args.back().find("--no-daemon"), std::string::npos);
     // A strict parse: a duplicate table or key is an error, not a pass.
     const auto codex =
         workspace::toml::parse(slurp(packs() / "codex/config.toml"), "codex/config.toml");
@@ -138,7 +141,8 @@ TEST_F(AgentPacks, McpServerEntriesUseTheSharedDaemon) {
     const auto* codex_args = table->second.find("args");
     ASSERT_TRUE(command != nullptr && codex_args != nullptr);
     EXPECT_EQ(std::get<std::string>(command->value), "ulsp");
-    EXPECT_EQ(std::get<std::vector<std::string>>(codex_args->value), args);
+    EXPECT_EQ(std::get<std::vector<std::string>>(codex_args->value),
+              (std::vector<std::string>{"serve", "--mcp"}));
 }
 
 } // namespace

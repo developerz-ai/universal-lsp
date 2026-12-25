@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace ulsp::analysis::search {
@@ -35,10 +36,13 @@ private:
     std::vector<Hit> hits_;
 };
 
-/// Code and what stands beside it as one list, best first. When code matches too, and
-/// not by a trace only, no heading or config key is above half of the best of it: what a
-/// topic is called in a document comes after what does it.
-std::vector<Hit> code_first(std::vector<Hit> code, std::vector<Hit> beside);
+/// Code and what stands beside it as one list, best first: what a topic is called in a
+/// document comes after what does it. `counts`: for names typed, the score from which code
+/// matches by more than chance. When some does, headings and config keys come after all of
+/// it. None, for a question: when code matches, and not by a trace only, no heading is above
+/// half of the best of it.
+std::vector<Hit> code_first(std::vector<Hit> code, std::vector<Hit> beside,
+                            std::optional<float> counts);
 
 /// Puts what the words of the query name when joined where it belongs among `hits`, best
 /// first: before all others when it is all that was asked, else close to the best of them.

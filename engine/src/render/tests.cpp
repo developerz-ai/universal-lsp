@@ -1,0 +1,103 @@
+#include "engine/render/tests.hpp"
+
+#include "engine/core/count.hpp"
+
+#include <algorithm>
+
+namespace ulsp::render {
+namespace {
+
+/// Lines named of one file.
+constexpr std::size_t lines_shown = 5;
+
+std::string_view because(indexer::TestClue clue) {
+    switch (clue) {
+    case indexer::TestClue::unexplained_use:
+        return "";
+    case indexer::TestClue::guessed_edge:
+        return " (a guessed edge)";
+    case indexer::TestClue::string:
+        return " (a string)";
+    }
+    return "";
+}
+
+} // namespace
+
+std::string possible_test(const indexer::IndexSnapshot& snap, const indexer::PossibleTest& test) {
+    std::string out = snap.files()[test.file]->path;
+    for (std::size_t i = 0; i < std::min(test.lines.size(), lines_shown); ++i) {
+        out += (i == 0 ? ":" : ", ") + std::to_string(test.lines[i] + 1);
+    }
+    if (test.lines.size() > lines_shown) {
+        out += ", +" + std::to_string(test.lines.size() - lines_shown) + " more";
+    }
+    return out;
+}
+
+std::string tests_open(const indexer::TestEvidence& tests) {
+    if (!tests.any_indexed) {
+        return "";
+    }
+    std::string out;
+    const auto add = [&](const std::string& text) { out += (out.empty() ? "" : "; ") + text; };
+    if (tests.cut) {
+        add("the deadline stopped the walk to them");
+    }
+    if (tests.unread != 0) {
+        add("not read: " + core::counted(tests.unread, "test file") + " that may write the name");
+    }
+    if (tests.names_left != 0) {
+        add("not looked for: the names of " + std::to_string(tests.names_left) +
+            " more changed symbols");
+    }
+    if (tests.more) {
+        add("a name stands in more places than are looked at");
+    }
+    if (out.empty() && tests.known() == indexer::TestsKnown::unknown) {
+        out = "no edge leads to a test, and no code of a test file writes a changed name. A test "
+              "of what depends on it may still run it";
+    }
+    return out;
+}
+
+std::string test_lines(const indexer::IndexSnapshot& snap, const indexer::TestEvidence& tests,
+                       std::string_view indent, std::size_t shown) {
+    std::string out;
+    const auto line = [&](const std::string& text) { out.append(indent).append(text) += "\n"; };
+    for (std::size_t i = 0; i < std::min(tests.possible.size(), shown); ++i) {
+        const auto& test = tests.possible[i];
+        line("possible: " + possible_test(snap, test) + std::string(because(test.clue)));
+    }
+    if (tests.possible.size() > shown) {
+        line("+" + std::to_string(tests.possible.size() - shown) + " more possible");
+    }
+    if (const std::string open = tests_open(tests); !open.empty()) {
+        line(open);
+    }
+    return out;
+}
+
+void add_tests(const indexer::IndexSnapshot& snap, const indexer::TestEvidence& tests,
+               JsonOut out) {
+    auto& doc = out.doc;
+    const auto possible = doc.array();
+    for (const auto& test : tests.possible) {
+        const auto item = doc.object();
+        doc.set(item, "path", doc.string(snap.files()[test.file]->path));
+        const auto lines = doc.array();
+        for (const auto at : test.lines) {
+            doc.push(lines, doc.integer(at + 1));
+        }
+        doc.set(item, "lines", lines);
+        doc.set(item, "why", doc.string(indexer::to_string(test.clue)));
+        doc.push(possible, item);
+    }
+    doc.set(out.data, "tests_known", doc.string(indexer::to_string(tests.known())));
+    doc.set(out.data, "possible_tests", possible);
+    doc.set(out.data, "test_files_unread", doc.integer(static_cast<std::int64_t>(tests.unread)));
+    doc.set(out.data, "test_names_not_checked",
+            doc.integer(static_cast<std::int64_t>(tests.names_left)));
+}
+
+} // namespace ulsp::render

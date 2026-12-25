@@ -1,14 +1,14 @@
-impact of 1 changed symbol (depth 3): 3 dependents in 4 files, 1 test
+impact of 1 changed symbol (depth 3): 3 dependents in 4 files; tests: 1 proven
   changed  function   parseConfig                  src/config.ts:2  #ca17fc
   1 calls                  function   main                         src/main.ts:4  #3fd5ab
   1 calls                  file       test/config.test.ts
   2 calls                  function   restart                      src/log.ts:7  #8707a4
-risk: medium (fan-in 2, public API yes, tests 1)
+risk: medium (fan-in 2, public API yes, tests 1 proven)
 files:
   src/config.ts
   src/log.ts
   src/main.ts
   test/config.test.ts
-tests:
+tests: 1 proven
   test/config.test.ts
-unexplained: not looked for, for 1 changed name: `relations` lists the uses no edge explains
+unexplained: looked for in tests alone, for 1 changed name: `relations` lists the other uses no edge explains

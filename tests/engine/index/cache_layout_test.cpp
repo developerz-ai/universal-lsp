@@ -208,6 +208,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {29, 5868701427210795995ULL},
         {30, 4270511940259873762ULL},
         {31, 17408821249886682668ULL},
+        {32, 2076888774384604094ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

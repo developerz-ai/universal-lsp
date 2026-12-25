@@ -1,0 +1,77 @@
+# ulsp
+
+> A code index that coding agents ask over MCP: where is this defined, what uses it, what breaks if I change it. One native program; the code stays on the machine.
+
+`ulsp` is the program. `universal-lsp` is the repository it is made in; nothing by that name is installed. You are reading this because somebody pointed you here: to use ulsp in their project, do the steps below.
+
+- **Good at**: definitions, callers, references, what a change reaches, the tests that cover it, a map of unfamiliar code, code by its shape. It follows edits on disk by itself.
+- **Not for**: strings, comments, log messages, config values. Use grep. It is no type checker.
+- **How to read an answer**: `partial` means the index is still being built. `uncertain` and `candidate` mark guesses. "0 callers proven" is not "unused": read the `unexplained:` line below it.
+- **Tests**: `ulsp affected` prints the test files to run for a diff, all of them where nothing bounds the change. Exit 1 says that the list may miss one. A test that only reads a document is not looked for. `impact` names the proven tests and the possible ones apart, and says `unknown` when it does not know.
+
+## Set it up in the user's project
+
+Nothing here needs a question to the user.
+
+1. Add this entry to `mcpServers` in `.mcp.json` at the root of the repository, and keep the other servers. Replace an older `ulsp` entry, but not one that pins a version. It starts the ulsp of whoever opens the repository, or fetches it with bunx or npx.
+
+```json
+{
+  "mcpServers": {
+    "ulsp": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "command -v ulsp >/dev/null && exec ulsp serve --mcp; exec $(command -v bunx >/dev/null && echo bunx || echo npx -y) @developerz.ai/ulsp@latest serve --mcp"
+      ]
+    }
+  }
+}
+```
+
+2. Does the user's client not read `.mcp.json`? Claude Code does. For `codex`, `cursor`, `opencode`, `zed` or `vscode` run `npx -y @developerz.ai/ulsp@latest install --client codex` with its name (`bunx` in place of `npx -y` where there is Bun). It edits the user's own configuration; `--dry-run` shows the diff.
+3. Add this to `CLAUDE.md` or `AGENTS.md`, whichever the repository has:
+
+```markdown
+## Code navigation: ulsp
+
+Ask the `ulsp` MCP server before grep: `explore` with a question or symbol names, `impact` before
+changing a symbol. Strings, comments and config stay with grep. In a shell: `ulsp explore <query>`.
+```
+
+4. Check: run `npx -y @developerz.ai/ulsp@latest doctor` (or with `bunx`) in the repository. No `fail` line: it works. No Bun and no Node 18: install ulsp with `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh | sh`. Windows without `sh`: see "Windows" in the distribution page below.
+5. Tell the user: restart the client, or reconnect its MCP servers, and allow `ulsp` when asked. There is nothing to install; an installed ulsp starts faster and offline. The first question builds the index, in `~/.cache/ulsp` (Windows: `%LOCALAPPDATA%\ulsp`). To remove it: delete the entry, the paragraph and that directory.
+
+## Which tool for which question
+
+- `explore`: the one to start with. A question or names; gives definitions, callers, tests and source.
+- `search`: where is a symbol of this name, or of these words.
+- `relations`: who calls, reads, implements, overrides, tests or imports this one.
+- `impact`: what depends on these symbols or on this diff, the risk, the tests.
+- `path`: how one symbol reaches another.
+- `map`: what is in this repository, most central first; also its architecture and file tree.
+- `structural_search`: code of this shape, `$X` for one node, `$$$` for any run.
+- `trace_to_symbols`: which definitions a stack trace goes through.
+- Also `symbol`, `status`, `settle`, `changes_since`, and two that write: `edit_symbol` and `rename`, which only preview without `apply: true`.
+
+In a shell, once ulsp is installed:
+
+```bash
+ulsp init                            # once: builds the index
+ulsp explore "a question, or names"
+ulsp impact <symbol>                 # or: git diff | ulsp impact --diff -
+git diff | ulsp affected --diff -    # the test files to run
+```
+
+## Pages
+
+- [MCP tools](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/docs/engine/mcp.md): each tool's arguments and answers.
+- [Command line](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/docs/engine/cli.md): each command, its flags and exit codes.
+- [Distribution](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/docs/engine/distribution.md): every way to install, each client's configuration, Windows, updates.
+- [Configuration](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/docs/engine/config.md): `ulsp.toml`, what is left out of the index, environment variables.
+- [Languages](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/docs/plugins/languages.md): which there are and how deep each goes.
+- [Stability](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/docs/engine/stability.md): what 1.x keeps, and how to remove everything.
+- [Security](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/SECURITY.md): what connects to the network and what never does.
+- [Plugin authoring](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/docs/plugins/authoring.md): teach it a language.
+- [graph-lite](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/docs/graph-lite/README.md): the graph library it runs on, usable alone; its [C header](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/graph-lite/include/graph-lite.h).

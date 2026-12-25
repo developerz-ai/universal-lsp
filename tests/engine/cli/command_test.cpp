@@ -145,7 +145,6 @@ TEST(EngineCliParse, OperandsAreCountedAndNamed) {
 TEST(EngineCliParse, OneOfAGroupOfAlternativesIsGiven) {
     EXPECT_EQ(refusal({"serve"}).problem, "`serve` needs one of --mcp, --lsp");
     EXPECT_EQ(refusal({"serve", "--lsp", "--mcp"}).problem, "--mcp and --lsp exclude each other");
-    EXPECT_EQ(refusal({"install"}).problem, "`install` needs --client");
 }
 
 TEST(EngineCliTable, EveryRowIsWhole) {

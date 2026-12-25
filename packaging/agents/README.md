@@ -44,7 +44,12 @@ nothing. The Grep always runs.
 
 ## Install
 
-`ulsp install --client claude --hooks` writes the MCP server, the instructions block and
+For everyone who works on a repository: `ulsp install --project` writes
+[`claude-code/mcp.json`](claude-code/mcp.json) into its `.mcp.json`, to commit. It starts the ulsp a
+person has and fetches one for who has none
+([distribution.md](../../docs/engine/distribution.md#for-everyone-who-works-on-your-repository)).
+
+For yourself, `ulsp install --client claude --hooks` writes the MCP server, the instructions block and
 the PreToolUse hook into the user configuration (`~/.claude.json`, `~/.claude/CLAUDE.md`,
 `~/.claude/settings.json`); `--dry-run` prints the diff first, and
 `ulsp uninstall --client claude` takes all three out again byte for byte. The hook is added only when

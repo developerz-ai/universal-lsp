@@ -117,9 +117,9 @@ std::string overrides(const IndexSnapshot& snap, std::uint32_t node) {
 
 std::string not_looked_for(std::size_t names, bool other) {
     return names == 0 ? std::string()
-                      : "unexplained: not looked for, for " + std::to_string(names) +
+                      : "unexplained: looked for in tests alone, for " + std::to_string(names) +
                             (other ? " other" : "") + " changed " + core::plural(names, "name") +
-                            ": `relations` lists the uses no edge explains\n";
+                            ": `relations` lists the other uses no edge explains\n";
 }
 
 std::string cut_short(const indexer::NameUses& uses) {

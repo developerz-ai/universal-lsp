@@ -1,7 +1,9 @@
 // Symbol search over a settled SymbolTable: the query is parsed (names,
 // qualified names, a path, BM25 terms), candidates come from the prefix
 // array, the trigram index (AND, then a some-of fallback for typos) and BM25,
-// and every candidate is scored once by rank::score. A question in words is
+// and every candidate is scored once by rank::score. Names typed are answered
+// by how a definition's name holds them first (search::Match): the name itself, what
+// starts with it, has it as a word, has it anywhere. A question in words is
 // matched by how much of it a definition answers, not by one of its words being
 // a name (src/search/question.hpp). Results are deterministic: ties break by row.
 //
@@ -29,6 +31,7 @@
 namespace ulsp::analysis::search {
 
 class Question;
+class Named;
 
 struct SearchOptions {
     std::size_t limit = 10;
@@ -129,8 +132,10 @@ private:
     /// Calls `fn(part)` for each part there is.
     template <class Fn>
     void each_part(Fn&& fn) const;
-    /// `whole`: every one of them, not the first some thousand rows.
-    void name_candidates(std::string_view token, bool whole, FlatMap<index::Row, float>& out) const;
+    /// The rows whose name matches `token`. `whole`: every one of them, not the first some
+    /// thousand. `asked`: for a question, where how a name holds it is no matter.
+    void name_candidates(std::string_view token, bool whole, bool asked,
+                         FlatMap<index::Row, Named>& out) const;
     /// A live type or function named exactly `name`.
     bool names_code(std::string_view name) const;
     /// What unknown() asks of one token: whether it is a name, a part of one, or close
@@ -142,7 +147,7 @@ private:
     /// question they answer.
     void question_candidates(const ParsedQuery& q, Question& question,
                              const std::function<bool(index::Row)>& only,
-                             FlatMap<index::Row, float>& out) const;
+                             FlatMap<index::Row, Named>& out) const;
 
     const index::SymbolTable& table_;
     Shared base_;

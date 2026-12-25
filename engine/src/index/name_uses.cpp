@@ -7,6 +7,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/scan_progress.hpp"
+#include "index/accessor_uses.hpp"
 #include "index/file_text.hpp"
 #include "index/files_ahead.hpp"
 #include "index/known_words.hpp"
@@ -445,7 +446,11 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         return std::tie(snap.files()[a.file]->path, a.begin) <
                std::tie(snap.files()[b.file]->path, b.begin);
     };
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        uses_elsewhere(snap, nodes[i], scan, out[i]);
+    }
     for (auto& uses : out) {
+        std::ranges::sort(uses.elsewhere, by_place);
         std::ranges::sort(uses.unexplained, by_place);
         std::ranges::sort(uses.quoted, by_place);
         std::ranges::sort(uses.along, by_place);

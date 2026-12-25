@@ -149,5 +149,35 @@ TEST_F(LspSymbolParts, OfAnotherFileStopTheRename) {
         << reply.message();
 }
 
+/// A property that a file of another language uses by its getter.
+class LspAccessorRename : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "till/Cart.kt", cart_);
+        spit(repo() / "till/Use.java", "package till;\nclass Use {\n"
+                                       "  int a(Cart c) { return c.getSize(); }\n}\n");
+        LspNavigation::SetUp();
+    }
+
+    std::string cart_ = "package till\nclass Cart(val size: Int, val name: String)\n";
+};
+
+TEST_F(LspAccessorRename, IsRefusedAndNamesThePlace) {
+    const auto here = uri("till/Cart.kt");
+    open(here, cart_, "kotlin");
+    const auto rename = [&](std::uint32_t character) {
+        return request("textDocument/rename", R"({"textDocument":{"uri":")" + here +
+                                                  R"("},"position":)" + position(1, character) +
+                                                  R"(,"newName":"count"})");
+    };
+    const auto refused = rename(15);
+    EXPECT_NE(refused.error(), 0);
+    EXPECT_NE(std::string(refused.message()).find("accessor of another language (till/Use.java:3)"),
+              std::string::npos)
+        << refused.message();
+    const auto unused = rename(30); // `name`, which nothing there reads
+    EXPECT_EQ(unused.error(), 0) << unused.message();
+}
+
 } // namespace
 } // namespace ulsp::test

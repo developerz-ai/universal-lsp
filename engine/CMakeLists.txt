@@ -325,6 +325,7 @@ add_library(ulsp_index
     src/index/known_words.cpp
     src/index/history.cpp
     src/index/history_parse.cpp
+    src/index/accessor_uses.cpp
     src/index/callers.cpp
     src/index/impact.cpp
     src/index/handles.cpp

@@ -166,7 +166,8 @@ Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
 a site whose text is no longer the old name, or a use of the name no edge explains
 ([mcp.md](mcp.md#what-a-zero-says), open buffers read instead of the disk) makes it
-refuse with the sites listed and nothing changed. The MCP `rename` tool shares both
+refuse with the sites listed and nothing changed; so does a use by an accessor of another language
+(Java's `getSize()` of Kotlin's `size`). The MCP `rename` tool shares both
 (`engine/index/reference_sites`, `engine/index/name_uses`) and adds `allow_heuristic` and
 `keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
 of its constructors, is the same in both, and so is what makes several definitions one

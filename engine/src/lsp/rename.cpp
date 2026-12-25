@@ -193,6 +193,34 @@ void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses) {
     }
 }
 
+/// `cart.getSize()` of Kotlin's `size`: named after it, in another language.
+void refuse_accessors(const Symbol& symbol, const indexer::NameUses& uses) {
+    if (!symbol.snap || symbol.row == kNoRow) {
+        return;
+    }
+    const auto& snap = *symbol.snap;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> sites; // file, line
+    for (const auto& site : indexer::accessor_sites(snap, snap.row_node(symbol.row))) {
+        sites.emplace_back(site.file, site.line);
+    }
+    if (uses.accessors) {
+        std::ranges::transform(uses.elsewhere, std::back_inserter(sites),
+                               [](const auto& use) { return std::pair(use.file, use.line); });
+    }
+    if (sites.empty()) {
+        return;
+    }
+    std::string list;
+    for (std::size_t i = 0; i < sites.size() && i < uses_named; ++i) {
+        list += (i == 0 ? "" : ", ") + snap.files()[sites[i].first]->path + ":" +
+                std::to_string(sites[i].second + 1);
+    }
+    refuse("rename of `" + symbol.name + "` refused: " + std::to_string(sites.size()) +
+               " place(s) name it by an accessor of another language (" + list +
+               (sites.size() > uses_named ? ", ..." : "") + "); nothing was changed",
+           "edit those lines by hand first, or use the MCP rename tool, whose keep passes them");
+}
+
 /// A constructor or a destructor that is called what its type is stands for the type.
 void name_types(Service& service, std::vector<Symbol>& symbols, Cursor& cursor,
                 const std::stop_token& stop) {
@@ -356,6 +384,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                "edit those sites by hand, or use the MCP rename tool with allow_heuristic");
     }
     refuse_unexplained(t.symbol, uses);
+    refuse_accessors(t.symbol, uses);
     const auto texts = new_texts(service, t.symbol, sites, new_name, context.stop());
     std::vector<Edit> edits;
     edits.reserve(sites.size());

@@ -181,11 +181,11 @@ private:
     std::map<std::tuple<std::uint32_t, int, std::string_view>, bool> known_;
 };
 
-/// The references `wanted(file, facts, ref)` takes in the code `edges` come from, a call's
-/// for a call. Each file is read once, however many of its functions there are.
+/// The references `wanted(file, facts, ref)` takes in the code `edges` to `target` come from,
+/// a call's for a call. Each file is read once, however many of its functions there are.
 template <class Wanted>
-void sites_from(const IndexSnapshot& snap, const std::vector<QueryEdge>& edges, Wanted&& wanted,
-                std::vector<ReferenceSite>& out) {
+void sites_from(const IndexSnapshot& snap, Row target, const std::vector<QueryEdge>& edges,
+                Wanted&& wanted, std::vector<ReferenceSite>& out) {
     using Scopes = std::map<std::uint32_t, std::vector<const QueryEdge*>>;
     std::map<std::uint32_t, Scopes> files;
     for (const QueryEdge& e : edges) {
@@ -206,7 +206,10 @@ void sites_from(const IndexSnapshot& snap, const std::vector<QueryEdge>& edges, 
                 facts.refs.keyword_owner(i) != nullptr || !wanted(file, facts, i)) {
                 continue;
             }
-            const bool calls = context == RefContext::call || context == RefContext::instantiate;
+            // `cart.getSize()` reads a property, `user.name` calls a method.
+            const bool calls =
+                (context == RefContext::call || context == RefContext::instantiate) !=
+                by_accessor(snap, facts, i, target);
             const QueryEdge* surest = nullptr;
             for (const QueryEdge* e : scope->second) {
                 if (is_call(e->kind) == calls && (surest == nullptr || certain(*e))) {
@@ -418,7 +421,7 @@ std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::ui
         auto edges = snap.graph().entity_in(node);
         std::erase_if(edges, [](const QueryEdge& e) { return !is_call(e.kind); });
         sites_from(
-            snap, edges,
+            snap, snap.graph().ref(node).row, edges,
             [&](std::uint32_t, const FileFacts& facts, std::uint32_t ref) {
                 return runs(facts, ref);
             },
@@ -430,7 +433,7 @@ std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::ui
         auto edges = snap.graph().entity_in(type);
         std::erase_if(edges, [](const QueryEdge& e) { return !is_call(e.kind); });
         sites_from(
-            snap, edges,
+            snap, snap.graph().ref(type).row, edges,
             [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
                 return facts.str(facts.refs.name[ref]) == name || runs(facts, ref) ||
                        aliases.at(file, facts, ref);
@@ -451,9 +454,9 @@ std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t 
     auto edges = snap.graph().entity_in(node);
     std::erase_if(edges, [](const QueryEdge& e) { return !is_dependency(e.kind); });
     sites_from(
-        snap, edges,
+        snap, row, edges,
         [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
-            return aliases.at(file, facts, ref);
+            return aliases.at(file, facts, ref) || by_accessor(snap, facts, ref, row);
         },
         out);
     in_order(out);

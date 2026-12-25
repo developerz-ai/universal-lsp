@@ -8,6 +8,7 @@
 // some are left that `keep` does not list, as `rename` does.
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
@@ -119,6 +120,9 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin
     for (const auto& s : indexer::settled_sites(snap, node, detail::name_scan(env, scan_limit))) {
         add(s.file, s.begin, s.line + 1, s.certain ? "" : "  (uncertain)");
     }
+    for (const auto& s : indexer::accessor_sites(snap, node)) {
+        add(s.file, s.begin, s.line + 1, "  (an accessor of it, in another language)");
+    }
     const auto uses =
         indexer::unexplained_uses(snap, node, detail::name_scan_to_write(env, scan_limit));
     for (const auto& use : uses.along) {
@@ -126,6 +130,9 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin
     }
     for (const auto& use : uses.unexplained) {
         add(use.file, use.begin, use.line + 1, "  (unexplained)");
+    }
+    for (const auto& use : uses.elsewhere) {
+        add(use.file, use.begin, use.line + 1, "  (by its name in another language, unexplained)");
     }
     if (gone) {
         for (const auto& use : uses.aliases) {

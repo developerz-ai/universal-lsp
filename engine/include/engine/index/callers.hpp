@@ -99,9 +99,19 @@ private:
 std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::uint32_t node);
 
 /// Where code uses `node` by the name an import gives it: `start()` after `from till import
-/// open_till as start`, through a file that hands it on too. Sorted by file then offset;
-/// left out by reference_sites for the same reason.
+/// open_till as start`, through a file that hands it on too; or by the accessor another
+/// language of its family has for it (accessor_uses.cpp). Sorted by file then offset; left
+/// out by reference_sites for the same reason.
 std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t node);
+
+/// Whether reference `ref` spells `target` as an accessor: `cart.getSize()` for Kotlin's
+/// property `size`, `user.name` for Java's `getName()`.
+bool by_accessor(const IndexSnapshot& snap, const analysis::extract::FileFacts& facts,
+                 std::uint32_t ref, analysis::index::Row target);
+
+/// Those of alias_sites, and the accessors in another language that override `node` or that
+/// it overrides: each is wrong once `node` alone has another name.
+std::vector<ReferenceSite> accessor_sites(const IndexSnapshot& snap, std::uint32_t node);
 
 } // namespace ulsp::indexer
 

@@ -3,7 +3,6 @@
 #include "analysis/parse/prefix_macros.hpp"
 #include "analysis/parse/time_limit.hpp"
 
-#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -75,16 +74,9 @@ core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_toke
     std::stop_token token = stop;
     std::string_view text = request.bytes;
     std::string blanked;
-    if (has_prefix_macros(request.language)) {
-        if (const auto macros = prefix_macros(text); !macros.empty()) {
-            blanked = text;
-            for (const auto at : macros) {
-                std::replace_if(
-                    blanked.begin() + at.begin, blanked.begin() + at.end,
-                    [](char c) { return c != '\n'; }, ' '); // a call may take several lines
-            }
-            text = blanked;
-        }
+    if (const auto macros = unseen_macros(request.language, text); !macros.empty()) {
+        blanked = without_macros(text, macros);
+        text = blanked;
     }
 
     TSParseOptions options{};

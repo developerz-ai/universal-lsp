@@ -199,7 +199,8 @@ C or C++ header belongs to the files that include the header before the use.
 These captures say what a shape alone does not:
 
 - `@reference.skip`: nothing in the region is a use. Elixir's `@spec get(Item.t()) :: Item.t()`
-  calls nothing; TypeScript's `ns.Store` is one name, not also a `Store`.
+  calls nothing; TypeScript's `ns.Store` is one name, not also a `Store`. With
+  `@reference.skip.unowned` a reference with a `@qualifier` still is: `%User{age: integer()}`.
 - `@reference.local`: the use means a local variable when the plugin's `locals` query shows one of
   that name in a function around it: after `const run = pick()`, `run()` is no call of a `run`
   elsewhere. On an assignment's target it keeps `count = 2` after `let count = 1` from writing
@@ -233,9 +234,21 @@ These captures say what a shape alone does not:
   `Shop.Price`. With no brace between them the source follows the prefix directly: PHP's
   `__DIR__ . '/x.php'`. Capture the constant as `@import.name` too: that is what tells
   it from a literal path that only spells `__DIR__/`.
-- `#strip! @import.name`: cuts the front of the name an import binds: Elixir's `alias Shop.Repo`
-  binds `Repo`. On a definition's first `@qualifier` it cuts the front of the owner path: Ruby's
-  `class ::A::B::C::D` captures `::A::B::C` as `@qualifier.absolute` and strips `^::`.
+- `#strip! @name`: leaves the ends of a node out of the name, in its text and in its range, so a
+  rename edits the name alone. The regex says which end: `"^:"` is for Ruby's `:realm`, `":\\s$"`
+  for Elixir's `age: `, one token with its colon. On `@import.name` it cuts the name an import
+  binds: Elixir's `alias Shop.Repo` binds `Repo`. On a definition's first `@qualifier` it cuts
+  the owner path: Ruby's `class ::A::B::C::D` captures `::A::B::C` as `@qualifier.absolute` and
+  strips `^::`.
+- `@binding` with `@binding.type`: the variable declared at this name holds a value of that type,
+  for as long as the plugin's `locals` query says that the name means it: Elixir's `%User{} =
+  user`. A reference whose `@qualifier` is the variable is then of that type. For a language with
+  no `types` table; capture only what proves it. **Provisional**, as are the next two and
+  `@reference.skip.unowned`: they may change in a minor release.
+- `@scope.pattern`: a region that takes a value apart. What is captured in it as a
+  `@reference.write` is a read: `%User{name: n}` before a `=` reads `name`, after it sets it.
+- `(#set! reference.receiver "__MODULE__")` on a reference's pattern: its receiver, where no node
+  of the match spells it: the `:id` of Elixir's `@enforce_keys [:id]` is a key of the module.
 - `@reference.write.also`: a write beside another use of the same name: Ruby's `x.level += 1` calls
   `level`, then `level=`.
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
@@ -261,6 +274,9 @@ These captures say what a shape alone does not:
   The name is read in the extension's own file, so a class of the same name elsewhere never takes
   it. `@receiver.unnamed` (on any node of the match) marks one no single name spells: a generic
   `this T t`, a path. A value takes those as candidates.
+- `@receiver.interface` on the name of what the block around a definition implements, `Size` of
+  Elixir's `defimpl Size, for: List`: the definition is no extension, and overrides that one's of its
+  name. **Provisional**: it may change in a minor release.
 - `@import.project` beside `@import`: the statement holds in every file of the project, not only
   its own: C#'s `global using Shop;`, and Rust's `extern crate`, which at the root names a crate
   in all of it.

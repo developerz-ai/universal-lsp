@@ -26,9 +26,10 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                    name == "qualifier.prefix" || name == "qualifier.targets") {
             r.kind = RoleKind::qualifier;
             r.label = name.substr(9); // ".absolute", ".prefix" or empty
-        } else if (name == "receiver" || name == "receiver.unnamed") {
+        } else if (name == "receiver" || name == "receiver.unnamed" ||
+                   name == "receiver.interface") {
             r.kind = RoleKind::receiver;
-            r.label = name.substr(8); // ".unnamed" or empty
+            r.label = name.substr(8); // ".unnamed", ".interface" or empty
         } else if (name == "definition.module.section") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::module, .label = ".section"};
         } else if (name == "definition.method.setter") {
@@ -50,8 +51,9 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.label = name.substr(9); // ".collector" or empty
         } else if (name == "parameter.list") {
             r.kind = RoleKind::parameter_list;
-        } else if (name == "reference.skip") {
+        } else if (name == "reference.skip" || name == "reference.skip.unowned") {
             r.kind = RoleKind::ref_skip;
+            r.label = name.substr(14); // ".unowned" or empty
         } else if (name == "reference.provided.not") {
             r.kind = RoleKind::ref_not_provided;
         } else if (name == "reference.local") {
@@ -119,6 +121,12 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::global_scope;
         } else if (name == "scope.other_self") {
             r.kind = RoleKind::other_self_scope;
+        } else if (name == "scope.pattern") {
+            r.kind = RoleKind::pattern_scope;
+        } else if (name == "binding") {
+            r.kind = RoleKind::binding;
+        } else if (name == "binding.type") {
+            r.kind = RoleKind::binding_type;
         } else if (name.starts_with("literal.")) {
             r.kind = RoleKind::literal;
             r.label = name.substr(8);

@@ -50,6 +50,18 @@
 //                                         a } = require("x")`: `a` is an import)
 //   @reference.skip                       a region whose names are no uses (an
 //                                         Elixir `@spec`)
+//   @reference.skip.unowned               the same, but for a reference with a
+//                                         @qualifier: `@type t :: %User{age: n}`
+//                                         names the key `age`
+//   @scope.pattern                        a region that takes a value apart: a
+//                                         @reference.write in it is a read
+//                                         (Elixir `%User{name: n} = u`)
+//   @binding + @binding.type              the local declared at this name holds a
+//                                         value of that type (Elixir `%User{} = u`):
+//                                         Refs::receiver_type of what has it as its
+//                                         @qualifier
+//   #set! reference.receiver "x"          the receiver of the pattern's reference,
+//                                         where no node spells it
 //   @reference.inherit.unnamed            what has the base has no name (Ruby's
 //                                         `Class.new { include M }`): no
 //                                         definition is credited with it
@@ -93,6 +105,10 @@
 //                                         (Defs::receiver); @receiver.unnamed on
 //                                         any node: one no single name spells
 //                                         (generic, a path)
+//   @definition.<kind> + @receiver.interface
+//                                         what the block around it implements, `Size` of
+//                                         `defimpl Size, for: List`: it answers for that
+//                                         one's of its name (Defs::receiver), no extension
 //   @reference.inherit + @qualifier       the base belongs to the named type of
 //                                         this file (a Swift extension's)
 //   @reference.<context> + @qualifier     any other context: the receiver no
@@ -109,7 +125,8 @@
 //                                         definition); @parameter.collector: a
 //                                         splat, never bound by a keyword
 //                                         `#strip! @name "^:"`: the name of
-//                                         `:realm` is `realm` (text and range)
+//                                         `:realm` is `realm` (text and range);
+//                                         `":\\s$"` cuts the end (Elixir `age: `)
 //   @definition.method.setter + @name     the method an assignment calls:
 //                                         named @name plus the language's
 //                                         `setter_suffix` (`attr_writer :realm`)

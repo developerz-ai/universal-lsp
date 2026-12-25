@@ -38,9 +38,9 @@ void validate_vocabulary(const CompiledQuery& q) {
                     "a definition is one of: " + kinds + " (docs/plugins/kinds.md)");
             }
         } else if (name.starts_with("reference.")) {
-            ok = name == "reference.skip" || name == "reference.local" ||
-                 name == "reference.tokens" || name == "reference.path" ||
-                 name == "reference.provided.not" ||
+            ok = name == "reference.skip" || name == "reference.skip.unowned" ||
+                 name == "reference.local" || name == "reference.tokens" ||
+                 name == "reference.path" || name == "reference.provided.not" ||
                  extract::ref_context_from_capture(name.substr(10)).has_value();
         } else if (name.starts_with("route.")) {
             ok = std::ranges::find(extract::route_captures, name.substr(6)) !=

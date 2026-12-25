@@ -390,7 +390,14 @@ TEST(Overrides, ASaveOfTheBaseReachesTheOverrider) {
     const Files go{{"go.mod", "module m\n"},
                    {"p/a.go", "package p\n\ntype A interface {\n\tF()\n}\n"},
                    {"p/t.go", "package p\n\ntype T struct{}\n\nfunc (t T) F() {}\n"}};
+    const Files elixir{{"port.ex", "defmodule Port do\n  @callback step(x) :: x\nend\n"},
+                       {"fake.ex", "defmodule Fake do\n  @behaviour Port\n"
+                                   "  def step(x), do: x\nend\n"}};
     for (const auto& s : std::vector<Saved>{
+             {"other arguments", elixir, "port.ex",
+              "defmodule Port do\n  @callback step(x, y) :: x\nend\n", "Fake.step>Port.step", ""},
+             {"no callback", elixir, "port.ex", "defmodule Port do\n  def step(x), do: x\nend\n",
+              "Fake.step>Port.step", ""},
              {"another overload", java, "p/Port.java",
               "package p;\nclass Port { void step(long n) {} }\n", "Fake.step>Port.step", ""},
              {"final", java, "p/Port.java",

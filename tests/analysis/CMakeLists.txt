@@ -69,7 +69,7 @@ ulsp_add_test(analysis_bindings_test
 
 ulsp_add_test(analysis_parse_test
     LISTED_CASES
-    SOURCES header_language_test.cpp prefix_macros_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
+    SOURCES header_language_test.cpp prefix_macros_test.cpp enum_macros_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
 # Installed plugins as a workspace's languages (ADR 0018 amendment): their own ids,
@@ -153,7 +153,8 @@ ulsp_add_test(analysis_resolve_test
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
             resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_own_initializer_test.cpp
             resolve_ruby_mixins_test.cpp locals_test.cpp
-            resolve_implicit_self_test.cpp
+            resolve_implicit_self_test.cpp resolve_elixir_structs_test.cpp
+            resolve_elixir_modules_test.cpp
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
             scoped_rows_test.cpp import_bindings_test.cpp
             resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp
@@ -392,14 +393,15 @@ if(ULSP_COUNT_STEPS)
         src/extract/cpp_preprocessor.cpp src/extract/cpp_receivers.cpp
         src/extract/cpp_regions.cpp src/extract/cpp_scopes.cpp src/extract/cpp_types.cpp
         src/extract/cpp_uses.cpp src/extract/file_facts.cpp src/graph/code_graph.cpp
-        src/parse/parser_pool.cpp src/parse/prefix_macros.cpp src/resolve/c_scopes.cpp
+        src/parse/enum_macros.cpp src/parse/parser_pool.cpp src/parse/prefix_macros.cpp src/resolve/c_scopes.cpp
         src/resolve/cpp_answers.cpp src/resolve/cpp_bare.cpp src/resolve/cpp_bases.cpp
         src/resolve/cpp_blocks.cpp src/resolve/cpp_branches.cpp src/resolve/cpp_declarations.cpp
         src/resolve/cpp_directives.cpp src/resolve/cpp_entities.cpp src/resolve/cpp_given.cpp
         src/resolve/cpp_lookup.cpp src/resolve/cpp_macros.cpp src/resolve/cpp_names.cpp
         src/resolve/cpp_overloads.cpp src/resolve/cpp_receivers.cpp src/resolve/imports.cpp
         src/resolve/invalidation.cpp src/resolve/lookup.cpp
-        src/resolve/go_interfaces.cpp src/resolve/override_rules.cpp src/resolve/overrides.cpp
+        src/resolve/elixir_callbacks.cpp src/resolve/go_interfaces.cpp
+        src/resolve/override_rules.cpp src/resolve/overrides.cpp
         src/resolve/proven_bases.cpp src/resolve/python_super.cpp src/resolve/qualified_names.cpp
         src/resolve/receiver_members.cpp src/resolve/receivers.cpp
         src/resolve/resolve_file.cpp src/resolve/resolver.cpp

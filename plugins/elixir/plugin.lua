@@ -45,6 +45,7 @@ return {
       { token = "defnp", visibility = "private" },
       { token = "defmacrop", visibility = "private" },
       { token = "defguardp", visibility = "private" },
+      { token = "callback", modifiers = { "abstract" } },
     },
   },
 

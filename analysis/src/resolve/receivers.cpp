@@ -222,6 +222,10 @@ Outcome Lookup::global_past(SymRef owner, Sid name, RefContext context, std::uin
 Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
                        RefContext context, std::uint32_t enclosing, const TypeHint& hint) {
     const auto name_sid = consult(name);
+    if (self_.language == "elixir" && context != RefContext::call) {
+        return elixir_field(hint.via == extract::TypeVia::none ? receiver : hint.text, name,
+                            enclosing);
+    }
     const bool rust = self_.language == "rust";
     rust_value_ = rust && !path;
     if (hint.text == extract::kUndecided) { // the type does not decide whose member it is

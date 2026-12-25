@@ -81,6 +81,9 @@ enum class RoleKind : std::uint8_t {
     file_scope,
     global_scope,
     other_self_scope,
+    pattern_scope,
+    binding,
+    binding_type,
     route,
 };
 
@@ -124,10 +127,12 @@ public:
 
     /// Some use added since find_locals may mean a local variable, or a
     /// router's name a variable of its own.
-    bool asks_for_locals() const { return !maybe_local_.empty() || routes_.names_routers(); }
+    bool asks_for_locals() const {
+        return !maybe_local_.empty() || !bound_types_.empty() || routes_.names_routers();
+    }
 
     /// Finds which `@reference.local` uses added since the last call mean a
-    /// variable in `locals`, the index of their tree.
+    /// variable in `locals`, the index of their tree, and which @qualifier is a @binding.
     void find_locals(const parse::LocalsIndex& locals);
 
     /// Notes the type parameters `lists` declare (type_parameters.hpp).
@@ -141,6 +146,9 @@ public:
 
 private:
     struct Rows;
+
+    // collector_locals.cpp
+    void find_bound_types(const parse::LocalsIndex& locals, std::size_t first);
 
     // collector_attributes.cpp
     /// Python: of the `self.side = ...` of a class, the one that is the definition of `side`.
@@ -242,10 +250,10 @@ private:
         bool section;      // @definition.module.section: following siblings are in the module
         bool member;       // @definition.<kind>.member: the class around owns it
         bool path = false; // a segment of @name.path: nested in the one before
-        std::uint32_t name_at = 0;       // where the name starts in its node (`#strip! @name "^:"`)
+        parse::Cut name_cut{};           // `#strip! @name "^:"`
         bool setter = false;             // @definition.method.setter: the name gets `setter_suffix`
         TSNode arguments{};              // @name.arguments: end the qualified name; may be null
-        std::uint32_t qualifier_at = 0;  // where the qualifier starts (`#strip! @qualifier...`)
+        parse::Cut qualifier_cut{};      // `#strip! @qualifier.absolute "^::"`
         const RawRoute* route = nullptr; // what a definition of kind `route` is made from
         bool extension = false;          // @receiver[.unnamed]: called on a value
         TSNode receiver{};               // @receiver: the one name of that value's type
@@ -274,6 +282,10 @@ private:
         bool provided = false; // @reference.provided: what a framework hands, no code calls
         /// @reference.association.many: how a name of several reads for one.
         const std::vector<plugin::SingularEnding>* many = nullptr;
+        parse::Cut cut{}; // `#strip! @name`
+        /// `#set! reference.receiver`: what it hangs off, that no node of the match spells.
+        std::string_view receiver{};
+        TSNode type{}; // @binding.type of the local `owner` is; may be null
     };
 
     struct RawImportPiece {
@@ -282,16 +294,22 @@ private:
         TSNode name;   // null when the piece only carries the spec
         TSNode prefix; // `@import.prefix`, before the source; may be null
         bool reexport = false;
-        bool wildcard = false;     // `a.b.*`: the spec gets `.*`
-        std::uint32_t name_at = 0; // where the bound name starts (`#strip! @import.name`)
-        bool project = false;      // @import.project: holds in every file of the project
+        bool wildcard = false; // `a.b.*`: the spec gets `.*`
+        parse::Cut name_cut{}; // `#strip! @import.name`
+        bool project = false;  // @import.project: holds in every file of the project
     };
 
     /// A name in an `@import.part`.
     struct RawPartName {
         const void* part; // its node's id
         TSNode name;
-        std::uint32_t name_at;
+        parse::Cut name_cut;
+    };
+
+    /// `@reference.skip`: nothing in it is a use; `unowned`: but what has a @qualifier.
+    struct Skip {
+        Span at;
+        bool unowned = false;
     };
 
     struct RawTest {
@@ -365,10 +383,12 @@ private:
     std::pmr::vector<RawProvider> providers_;
     std::pmr::vector<TSNode> not_provided_; // @reference.provided.not
     std::pmr::vector<RawLiteral> literals_;
-    Routes routes_;                     // what the matches say
-    std::vector<RawRoute> served_;      // the routes that makes
-    bool routes_partial_ = false;       // a bound left some of them out
-    std::pmr::vector<Span> skips_;      // `@reference.skip`: nothing in them is a use
+    Routes routes_;                // what the matches say
+    std::vector<RawRoute> served_; // the routes that makes
+    bool routes_partial_ = false;  // a bound left some of them out
+    std::pmr::vector<Skip> skips_;
+    std::pmr::vector<Span> patterns_; // `@scope.pattern`: a write in one is a read
+    std::pmr::unordered_map<std::uint32_t, TSNode> bound_types_; // `@binding`: by where its name is
     std::pmr::vector<Span> other_self_; // `@scope.other_self`: `self` is not the class around
 
     /// `@reference.local`; `read`: on a read, which means a parameter too.
@@ -391,6 +411,7 @@ private:
         std::size_t defs = 0;
         std::size_t params = 0;
         std::size_t imports = 0;
+        std::size_t refs = 0;
     } located_; // how many of each find_locals has seen: the earlier trees' own
 
     /// `@scope.file` regions: definitions inside them get Visibility::file.

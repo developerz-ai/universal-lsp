@@ -14,6 +14,8 @@ L42 defmodule Shop.AccountsTest
 ## facts
 language elixir
 def module Shop.Accounts @1:1-32:4 name@1:11-1:24 sig="defmodule Shop.Accounts do" doc="\"Looks up and greets accounts.\""
+  def field Shop.Accounts.id @7:14-7:17 name@7:15-7:17 sig=":id"
+  def field Shop.Accounts.name @7:19-7:24 name@7:20-7:24 sig=":name"
   def constant Shop.Accounts.default_region @9:3-9:23 name@9:4-9:18 sig="@default_region \"eu\""
   def function Shop.Accounts.region @11:3-13:6 name@11:7-11:13 sig="def region do"
   def function Shop.Accounts.get @15:3-17:6 name@15:7-15:10 sig="def get(id) when is_integer(id) do"
@@ -22,7 +24,7 @@ def module Shop.Accounts @1:1-32:4 name@1:11-1:24 sig="defmodule Shop.Accounts d
   def macro Shop.Accounts.traced @27:3-31:6 name@27:12-27:18 sig="defmacro traced(do: block) do"
 def interface Shop.Describable @34:1-36:4 name@34:13-34:29 sig="defprotocol Shop.Describable do"
   def function Shop.Describable.describe @35:3-35:22 name@35:7-35:15 sig="def describe(value)"
-def function Shop.Describable.Shop.Accounts.describe @39:3-39:58 name@39:7-39:15 sig="def describe(account), do: Shop.Accounts.greet(account)"
+def function Shop.Describable.Shop.Accounts.describe @39:3-39:58 name@39:7-39:15 on=Shop.Describable sig="def describe(account), do: Shop.Accounts.greet(account)"
 def module Shop.AccountsTest @42:1-50:4 name@42:11-42:28 sig="defmodule Shop.AccountsTest do"
   def function Shop.AccountsTest.upcases the name @46:5-48:8 name@46:11-46:27 sig="test \"upcases the name\" do"
 ref import Shop.Repo @4:9-4:18 in=Shop.Accounts
@@ -48,3 +50,4 @@ accounts.ex:Shop.Accounts.greet -calls[resolved]-> accounts.ex:Shop.Accounts.dis
 accounts.ex:Shop.Accounts.region -reads[resolved]-> accounts.ex:Shop.Accounts.default_region
 accounts.ex:Shop.AccountsTest.upcases the name -calls[resolved]-> accounts.ex:Shop.Accounts.greet
 accounts.ex:Shop.Describable.Shop.Accounts.describe -calls[resolved]-> accounts.ex:Shop.Accounts.greet
+accounts.ex:Shop.Describable.Shop.Accounts.describe -overrides[resolved]-> accounts.ex:Shop.Describable.describe

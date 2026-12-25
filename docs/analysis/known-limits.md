@@ -274,10 +274,21 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **Rust: `rows[span]` is taken for one row where `span` is a variable.** Only a range written
   there (`rows[1..]`) is seen to give a part of the list. It matters for a type that has a method
   a slice has too.
-- **Elixir: the fields of `defstruct` and `defexception` are no definitions.** `search` finds no
-  `age` of `defstruct name: "", age: 0`, and `user.age`, `%User{age: 1}` and `%{user | age: 1}`
-  are no uses. The name in `age:` ends before the node that holds it does, which no capture can
-  say, and `user.age` is a call to the grammar.
+- **Elixir: a struct's field is known where its keys are written out.** `defstruct @fields`,
+  `defstruct ~w(a b)a`, a quoted key and Ecto's `field :name, :string` define none. Of
+  `user.age` and `%{user | age: 1}` the resolver is certain where the same clause says what
+  `user` is (`%User{} = user`, `user = %User{}`, `rescue e in Shop.Error`); what a function
+  returns has no type, so of any other `user` it is a candidate. The key of a map
+  (`%{age: a}`, which a struct matches too), `Map.put(user, :age, 1)` and `raise Shop.Error,
+  code: 1` (`exception/1` may read it another way) are no uses: `rename` lists them and
+  writes nothing. So it does for a key whose module the file names in more than one way
+  (a nested `defmodule Till` beside `alias Shop.Till`). Pinned: `ElixirStructs`,
+  `EngineMcpStructKeyDoubt`.
+- **Elixir: a behaviour that only `use` brings is a guess.** `Fake.step/1` overrides
+  `@callback step(x)` for certain where its module says `@behaviour Port`. With `use Port`
+  alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or
+  `require Port` too, which the facts do not tell from it. A `defmacro` has no edge to the
+  `@macrocallback` it answers. Pinned: `ElixirOverrides`.
 - **Lua: a module's table under another name is a guess.** After `local data =
 require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
   `return d`, which would say that the table is `d`. Under its own name it is
@@ -305,9 +316,11 @@ What each construct is: [kinds.md](../plugins/kinds.md).
   Color(BaseColor)` says nothing of `BaseColor` in its own file, and a file's facts never
   depend on another's: per-file caching rules it out. A direct base named `Enum` or
   `Protocol` (and the standard library's and Django's others) is read by its name.
-- **Objective-C: `typedef NS_ENUM(NSInteger, State) { ... }` is not an `enum`.** The grammar
-  reads the macro as a type and the body as an error, so neither the enum nor its members
-  are defined as such. A plain `typedef enum { ... } State;` is.
+- **Objective-C: an enum made by a project's own macro is none.** Apple's are read
+  (`NS_ENUM`, `NS_OPTIONS`, `NS_CLOSED_ENUM`, `NS_ERROR_ENUM` and their `CF_` twins:
+  `parse/enum_macros.cpp`), in a header read as C or C++ too; `typedef SHOP_ENUM(long, State)
+  { ... };` is not, for nothing in the file says what it stands for. A declaration with no body
+  (`typedef NS_ENUM(NSInteger, State);`) defines nothing.
 
 ## Writes
 

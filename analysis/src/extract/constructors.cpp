@@ -129,6 +129,30 @@ std::string constructor_takes(TSNode node) {
     return {};
 }
 
+/// `1-2` of `def area(shape, by \\ 1) when by > 0`, `1-1` of `@callback area(t()) :: float()`.
+std::string elixir_function_takes(TSNode node) {
+    const TSNode call =
+        type_of(node) == "unary_operator" ? ts_node_child_by_field_name(node, "operand", 7) : node;
+    TSNode head = ts_node_named_child(child_of_type(call, "arguments"), 0);
+    while (type_of(head) == "binary_operator" &&
+           (has_token(head, "when") || has_token(head, "::"))) {
+        head = ts_node_child_by_field_name(head, "left", 4);
+    }
+    if (type_of(head) == "identifier") {
+        return "0-0";
+    }
+    const TSNode list = child_of_type(head, "arguments");
+    const auto most = type_of(head) == "call" ? passed(list) : std::nullopt;
+    if (!most) {
+        return {};
+    }
+    auto least = *most;
+    for (const TSNode argument : parse::named_children(list)) {
+        least -= type_of(argument) == "binary_operator" && has_token(argument, "\\\\") ? 1U : 0U;
+    }
+    return std::to_string(least) + "-" + std::to_string(*most);
+}
+
 } // namespace
 
 ConstructorCall constructor_call(TSNode name) {
@@ -154,8 +178,8 @@ ConstructorCall constructor_call(TSNode name) {
             .head = head};
 }
 
-Range place_of(const ConstructorCall& call, TSNode name) {
-    auto range = range_of(name);
+Range place_of(const ConstructorCall& call, TSNode name, std::string_view source, parse::Cut cut) {
+    auto range = range_of(name, source, cut);
     if (call.head) {
         range.bytes.end = range.bytes.begin + 1;
         range.end_line = range.start_line;
@@ -164,7 +188,10 @@ Range place_of(const ConstructorCall& call, TSNode name) {
     return range;
 }
 
-std::string arguments_told(std::string_view language, TSNode node) {
+std::string arguments_told(std::string_view language, DefKind kind, TSNode node) {
+    if (language == "elixir") {
+        return callable(kind) ? elixir_function_takes(node) : std::string{};
+    }
     const bool several = language == "java" || language == "csharp" || language == "kotlin";
     return several ? constructor_takes(node) : std::string{};
 }

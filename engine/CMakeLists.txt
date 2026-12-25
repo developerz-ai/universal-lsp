@@ -362,6 +362,7 @@ add_library(ulsp_index
     src/index/name_syntax.cpp
     src/index/name_tokens.cpp
     src/index/name_types.cpp
+    src/index/name_elixir.cpp
     src/index/name_uses.cpp
     src/index/name_verdict.cpp
     src/index/nearest_symbols.cpp

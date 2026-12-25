@@ -1,0 +1,115 @@
+## outline
+L2 defmodule Shop.Money
+L5 type t
+L15 def new
+L17 def add
+L22 def currency
+L25 defmodule Shop.Declined
+L29 defmodule Shop.Payment
+L35 def pay
+L42 def settle
+L48 def largest
+L54 def refund
+L61 defp scale
+L62 defp charge
+
+## facts
+language elixir
+def module Shop.Money @2:1-23:4 name@2:11-2:21 sig="defmodule Shop.Money do" doc="\"An amount.\""
+  def type Shop.Money.t @5:3-5:66 name@5:9-5:10 sig="@type t :: %__MODULE__{amount: integer(), currency: String.t..."
+  def field Shop.Money.amount @8:5-8:12 name@8:6-8:12 sig=":amount"
+  def field Shop.Money.currency @10:5-10:20 name@10:5-10:13 sig="currency: \"EUR\"" doc="# ISO 4217"
+  def field Shop.Money.rounded? @11:5-11:20 name@11:5-11:13 sig="rounded?: false"
+  def function Shop.Money.new @15:3-15:51 name@15:7-15:10 sig="def new(amount), do: %__MODULE__{amount: amount}"
+  def function Shop.Money.add @17:3-19:6 name@17:7-17:10 sig="def add(%__MODULE__{currency: c} = a, %__MODULE__{currency: c..."
+  def function Shop.Money.currency @22:3-22:42 name@22:7-22:15 sig="def currency(money), do: money.currency" doc="# A function, which `money.currency` never is."
+def module Shop.Declined @25:1-27:4 name@25:11-25:24 sig="defmodule Shop.Declined do"
+  def field Shop.Declined.message @26:16-26:35 name@26:16-26:23 sig="message: \"declined\""
+  def field Shop.Declined.code @26:37-26:46 name@26:37-26:41 sig="code: 402"
+def module Shop.Payment @29:1-63:4 name@29:11-29:23 sig="defmodule Shop.Payment do"
+  def field Shop.Payment.total @33:31-33:55 name@33:31-33:36 sig="total: %Money{amount: 0}"
+  def function Shop.Payment.pay @35:3-40:6 name@35:7-35:10 sig="def pay(%__MODULE__{total: %Money{} = total} = payment, rate..."
+  def function Shop.Payment.settle @42:3-46:6 name@42:7-42:13 sig="def settle(payments) do"
+  def function Shop.Payment.largest @48:3-52:6 name@48:7-48:14 sig="def largest(payments) do"
+  def function Shop.Payment.refund @54:3-59:6 name@54:7-54:13 sig="def refund(money \\\\ %Money{amount: 1}) do"
+  def function Shop.Payment.scale @61:3-61:76 name@61:8-61:13 vis=private sig="defp scale(%Money{amount: n} = m, rate), do: struct!(m, amou..."
+  def function Shop.Payment.charge @62:3-62:62 name@62:8-62:14 vis=private sig="defp charge(_id, amount), do: raise(Declined, code: amount)"
+ref read amount @4:19-4:25 in=Shop.Money recv=__MODULE__
+ref read amount @5:26-5:32 in=Shop.Money.t recv=__MODULE__
+ref read currency @5:45-5:53 in=Shop.Money.t recv=__MODULE__
+ref write amount @15:36-15:42 in=Shop.Money.new recv=__MODULE__
+ref read currency @17:23-17:31 in=Shop.Money.add recv=__MODULE__
+ref read currency @17:53-17:61 in=Shop.Money.add recv=__MODULE__
+ref write amount @18:11-18:17 in=Shop.Money.add recv=a rtype=__MODULE__
+ref read amount @18:21-18:27 in=Shop.Money.add recv=a rtype=__MODULE__
+ref read amount @18:32-18:38 in=Shop.Money.add recv=b rtype=__MODULE__
+ref read currency @22:34-22:42 in=Shop.Money.currency recv=money
+ref import Money @30:15-30:20 in=Shop.Payment
+ref import Declined @30:22-30:30 in=Shop.Payment
+ref read id @32:19-32:21 in=Shop.Payment recv=__MODULE__
+ref read enforce_keys @33:14-33:26 in=Shop.Payment
+ref type Money @33:39-33:44 in=Shop.Payment.total
+ref write amount @33:45-33:51 in=Shop.Payment.total recv=Money
+ref read total @35:23-35:28 in=Shop.Payment.pay recv=__MODULE__
+ref type Money @35:31-35:36 in=Shop.Payment.pay
+ref call scale @36:13-36:18 in=Shop.Payment.pay
+ref call charge @37:5-37:11 in=Shop.Payment.pay
+ref read id @37:20-37:22 in=Shop.Payment.pay recv=payment rtype=__MODULE__
+ref read amount @37:30-37:36 in=Shop.Payment.pay recv=total
+ref read code @39:33-39:37 in=Shop.Payment.pay recv=e rtype=Declined
+ref read total @43:42-43:47 in=Shop.Payment.settle recv=p rtype=__MODULE__
+ref read amount @43:48-43:54 in=Shop.Payment.settle recv=p.total
+ref write total @44:23-44:28 in=Shop.Payment.settle recv=__MODULE__
+ref call new @44:36-44:39 in=Shop.Payment.settle recv=Money
+ref call map @50:13-50:16 in=Shop.Payment.largest recv=Enum
+ref read total @50:22-50:27 in=Shop.Payment.largest recv=?
+ref call max_by @51:13-51:19 in=Shop.Payment.largest recv=Enum
+ref type Money @51:24-51:29 in=Shop.Payment.largest
+ref read amount @51:30-51:36 in=Shop.Payment.largest recv=Money
+ref type Money @54:24-54:29 in=Shop.Payment.refund
+ref write amount @54:30-54:36 in=Shop.Payment.refund recv=Money
+ref type Money @56:8-56:13 in=Shop.Payment.refund
+ref read rounded? @56:14-56:22 in=Shop.Payment.refund recv=Money
+ref read amount @56:39-56:45 in=Shop.Payment.refund recv=m rtype=Money
+ref read amount @57:22-57:28 in=Shop.Payment.refund recv=other
+ref type Money @61:15-61:20 in=Shop.Payment.scale
+ref read amount @61:21-61:27 in=Shop.Payment.scale recv=Money
+ref call struct! @61:48-61:55 in=Shop.Payment.scale
+ref write amount @61:59-61:65 in=Shop.Payment.scale recv=m rtype=Money
+ref type Declined @62:39-62:47 in=Shop.Payment.charge
+import "Shop.Money" @30:15-30:20 names=Money in @736-1613
+import "Shop.Declined" @30:22-30:30 names=Declined in @743-1613
+
+## edges
+structs.ex:Shop.Money -reads[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Money.add -reads[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Money.add -reads[resolved]-> structs.ex:Shop.Money.currency
+structs.ex:Shop.Money.add -writes[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Money.currency -reads_candidate[heuristic of 1]-> structs.ex:Shop.Money.currency
+structs.ex:Shop.Money.new -writes[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Money.t -reads[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Money.t -reads[resolved]-> structs.ex:Shop.Money.currency
+structs.ex:Shop.Payment.charge -references[resolved]-> structs.ex:Shop.Declined
+structs.ex:Shop.Payment.largest -reads[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Payment.largest -reads_candidate[heuristic of 1]-> structs.ex:Shop.Payment.total
+structs.ex:Shop.Payment.largest -references[resolved]-> structs.ex:Shop.Money
+structs.ex:Shop.Payment.pay -calls[resolved]-> structs.ex:Shop.Payment.charge
+structs.ex:Shop.Payment.pay -calls[resolved]-> structs.ex:Shop.Payment.scale
+structs.ex:Shop.Payment.pay -reads[resolved]-> structs.ex:Shop.Declined.code
+structs.ex:Shop.Payment.pay -reads[resolved]-> structs.ex:Shop.Payment.total
+structs.ex:Shop.Payment.pay -reads_candidate[heuristic of 1]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Payment.pay -references[resolved]-> structs.ex:Shop.Money
+structs.ex:Shop.Payment.refund -reads[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Payment.refund -reads[resolved]-> structs.ex:Shop.Money.rounded?
+structs.ex:Shop.Payment.refund -reads_candidate[heuristic of 1]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Payment.refund -references[resolved]-> structs.ex:Shop.Money
+structs.ex:Shop.Payment.refund -writes[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Payment.scale -reads[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Payment.scale -references[resolved]-> structs.ex:Shop.Money
+structs.ex:Shop.Payment.scale -writes[resolved]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Payment.settle -calls[resolved]-> structs.ex:Shop.Money.new
+structs.ex:Shop.Payment.settle -reads[resolved]-> structs.ex:Shop.Payment.total
+structs.ex:Shop.Payment.settle -reads_candidate[heuristic of 1]-> structs.ex:Shop.Money.amount
+structs.ex:Shop.Payment.settle -writes[resolved]-> structs.ex:Shop.Payment.total
+structs.ex:Shop.Payment.total -references[resolved]-> structs.ex:Shop.Money
+structs.ex:Shop.Payment.total -writes[resolved]-> structs.ex:Shop.Money.amount

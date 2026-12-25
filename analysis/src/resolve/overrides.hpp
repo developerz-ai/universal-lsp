@@ -13,6 +13,9 @@
 //   Rust                                       the trait the `impl` is of (Defs::receiver)
 //   Go                                         a type has every method of the interface, with
 //                                              its parameters and results (go_interfaces.cpp)
+//   Elixir                                     a `@callback` of a behaviour the module names, or
+//                                              a function of the protocol a `defimpl` is of,
+//                                              with as many arguments (elixir_callbacks.cpp)
 //   any other                                  the word `override`, and one method it can mean
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_OVERRIDES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_OVERRIDES_HPP
@@ -121,6 +124,12 @@ private:
     /// Methods `own` of `cls`, called `name`, over the properties they are the accessors of.
     void of_properties(SymRef cls, Sid name, const std::vector<std::uint32_t>& own);
     bool accesses(SymRef property) const;
+    // elixir_callbacks.cpp
+    void elixir(std::uint32_t def);
+    /// The function `own` has the arguments of `asked`, which a behaviour or protocol asks for.
+    Tri takes_as_many(std::uint32_t own, SymRef asked) const;
+    /// The modules that `module` says `use` of, whose macro may say `@behaviour` in it.
+    const std::vector<SymRef>& used(std::uint32_t module);
 
     // go_interfaces.cpp
     struct GoType {
@@ -145,6 +154,7 @@ private:
     OverrideRule rule_;
     std::map<Key, Bases> bases_;
     std::map<Key, Tri> virtual_;
+    std::map<std::uint32_t, std::vector<SymRef>> used_;                    // by module
     std::map<std::tuple<std::string, FileId, std::uint32_t>, Tri> go_has_; // type, interface
 };
 

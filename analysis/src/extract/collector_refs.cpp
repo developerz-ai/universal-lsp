@@ -48,14 +48,17 @@ std::uint32_t spelled_at(std::string_view text, std::string_view source, std::ui
 /// is identifier bytes, any non-ASCII one included (`Café`: C# and PHP names
 /// are Unicode), joined by `.` or PHP's `\`; anything else (`new() { Id = 1 }`,
 /// `$class::$count`) is an expression's. In Rust a type's whole path: of `Vec::<u8>::new()`
-/// it is a path to go on from, of a field in `a::Config { limit: 1 }` it is not.
+/// it is a path to go on from, of a field in `a::Config { limit: 1 }` it is not. Each use in a
+/// chain has all before it as its receiver: one that goes on for longer than names do is `?`.
 Receiver stated_receiver(TSNode qualifier, std::string_view source, bool rust, bool call) {
+    constexpr std::size_t longest = 256;
     const auto text = parse::node_text(qualifier, source);
-    const bool name = !text.empty() && std::ranges::all_of(text, [rust](char c) {
-        const auto byte = static_cast<unsigned char>(c);
-        return c == '.' || c == '\\' || c == '_' || byte >= 0x80 || std::isalnum(byte) != 0 ||
-               (rust && c == ':');
-    });
+    const bool name =
+        !text.empty() && text.size() <= longest && std::ranges::all_of(text, [rust](char c) {
+            const auto byte = static_cast<unsigned char>(c);
+            return c == '.' || c == '\\' || c == '_' || byte >= 0x80 || std::isalnum(byte) != 0 ||
+                   (rust && c == ':');
+        });
     if (!name) {
         return {.text = "?"};
     }
@@ -181,9 +184,9 @@ Collector::shadowed_imports(std::string_view language) const {
     for (const auto& i : imports_) {
         if (script && !ts_node_is_null(i.name) && !top(i.statement)) {
             // `const api = require("./api")` in a function is a local there, and an import.
-            inner.insert(parse::node_text(i.name, source_).substr(i.name_at));
+            inner.insert(parse::node_text(i.name, source_, i.name_cut));
         } else if (!ts_node_is_null(i.name)) {
-            out.insert(parse::node_text(i.name, source_).substr(i.name_at));
+            out.insert(parse::node_text(i.name, source_, i.name_cut));
         } else if (language == "go" && !ts_node_is_null(i.source)) {
             // `import "shop/store"` binds `store`, the last part most likely.
             const auto spec = unquote(parse::node_text(i.source, source_));
@@ -203,12 +206,12 @@ Collector::nameable(std::string_view language, const Rows& rows) const {
     }
     std::pmr::unordered_set<std::string_view> out(scratch_);
     for (const RawDef* d : rows.kept) {
-        out.insert(parse::node_text(d->name, source_).substr(d->name_at));
+        out.insert(parse::node_text(d->name, source_, d->name_cut));
     }
     for (const auto& i : imports_) {
         if (!ts_node_is_null(i.name) &&
             std::string_view(ts_node_type(i.statement)) != "import_statement") {
-            out.insert(parse::node_text(i.name, source_).substr(i.name_at));
+            out.insert(parse::node_text(i.name, source_, i.name_cut));
         }
     }
     return out.contains("*") ? std::nullopt : std::optional(std::move(out));
@@ -268,13 +271,14 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // member.
     auto type_syntax = syntax;
     type_syntax.arrow = syntax.arrow && f.language != "cpp";
-    std::ranges::sort(skips_, {}, &Span::begin);
+    std::ranges::sort(skips_, {}, [](const Skip& s) { return s.at.begin; });
     auto skip = skips_.begin();
     std::uint32_t next_def = 0;
     const auto runs = name_runs(rows);
     std::pair previous{~std::uint64_t{0}, false};
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
     NestedSpans other_self(other_self_); // asked in the order the references are walked
+    NestedSpans patterns(patterns_);     // and this one
     const auto modules = shadowed_imports(f.language);
     const auto names = nameable(f.language, rows);
     const bool lua = f.language == "lua" || f.language == "luau";
@@ -310,10 +314,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         }
         previous = {key, r.also};
         const auto at = ts_node_start_byte(r.name);
-        while (skip != skips_.end() && skip->end <= at) {
+        while (skip != skips_.end() && skip->at.end <= at) {
             ++skip;
         }
-        if (skip != skips_.end() && skip->begin <= at) {
+        if (skip != skips_.end() && skip->at.begin <= at &&
+            !(skip->unowned && !ts_node_is_null(r.owner))) {
             continue;
         }
         const auto selector =
@@ -335,6 +340,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             : association ? Receiver{}
             : wanted      ? Receiver{.text = kCaseLabel, .path = false}
             : kotlin && r.context == RefContext::read && bare_reference(r.name) ? Receiver{}
+            : !r.receiver.empty() ? Receiver{.text = r.receiver}
             : stated ? stated_receiver(r.owner, source_, rust, r.context == RefContext::call)
             : kotlin || java
                 ? jvm_receiver_before(source_, r.name, syntax, kotlin)
@@ -374,9 +380,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // `super` calls the method it is written in, of the class's next ancestor.
         const auto name = super               ? f.defs.name[owning.first]
                           : association       ? intern(named.name)
-                          : made.name.empty() ? intern(parse::node_text(r.name, source_))
+                          : made.name.empty() ? intern(parse::node_text(r.name, source_, r.cut))
                                               : intern(made.name);
-        const auto range = place_of(made, r.name);
+        const auto range = place_of(made, r.name, source_, r.cut);
         if (script && receiver.text.empty() && modules.contains(f.str(name))) {
             imported_at.insert(at);
         }
@@ -420,8 +426,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const bool singleton =
             r.singleton && !stack.empty() && !elsewhere && owns_members(rows.kept[around]->kind);
         // There M is named, and that is all: no definition has it.
-        const auto context =
-            (r.unnamed || r.singleton) && elsewhere ? RefContext::constant : r.context;
+        const bool matched = r.context == RefContext::write &&
+                             patterns.innermost(at, ts_node_end_byte(r.name)).has_value();
+        const auto context = (r.unnamed || r.singleton) && elsewhere ? RefContext::constant
+                             : matched                               ? RefContext::read
+                                                                     : r.context;
         auto owner = owned ? owning.first : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);
@@ -437,8 +446,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             const auto row = rows.by_node_span.find(span_key(on));
             owner = row == rows.by_node_span.end() ? owner : rows.emitted[row->second];
         }
-        const auto mixed_into =
-            ts_node_is_null(into) ? StrRef{} : intern(parse::node_text(into, source_));
+        // The type a pattern says the receiver has, or what Ruby's `C.include(M)` changes.
+        const bool bound = !ts_node_is_null(r.type);
+        const auto of = bound ? r.type : into;
+        const auto receiver_type =
+            ts_node_is_null(of) ? StrRef{} : intern(parse::node_text(of, source_));
         // `Store` of `Store::open()`: before `::` no variable is looked up.
         const bool path_head =
             f.language == "cpp" && r.context == RefContext::type && receiver.text.empty() &&
@@ -459,8 +471,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             f.refs.receiver.push_back(receiver_name);
             f.refs.receiver_is_path.push_back(
                 receiver.path || path_head || !named.path.empty() ? 1 : 0);
-            f.refs.receiver_type.push_back(mixed_into);
-            f.refs.receiver_via.push_back(TypeVia::none);
+            f.refs.receiver_type.push_back(receiver_type);
+            f.refs.receiver_via.push_back(bound ? TypeVia::type : TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.
             // Any other use keeps it: what becomes of it is a macro's to say (Rust).
             f.refs.guarded.push_back(r.guarded && (!base || owned || singleton) ? 1 : 0);

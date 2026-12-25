@@ -1,8 +1,10 @@
 // Constructors: the call that runs one from another (`super(1)`, C#'s `: base(1)`, `: this()`)
-// and how many arguments each takes, which tells a class's constructors apart.
+// and how many arguments each takes, which tells a class's constructors apart, and the functions
+// of one name in Elixir.
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_CONSTRUCTORS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_CONSTRUCTORS_HPP
 
+#include "analysis/extract/file_facts.hpp"
 #include "analysis/extract/text_ref.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -27,12 +29,12 @@ struct ConstructorCall {
 ConstructorCall constructor_call(TSNode name);
 
 /// Where the call by `name` stands: `name`, but for a head's.
-Range place_of(const ConstructorCall& call, TSNode name);
+Range place_of(const ConstructorCall& call, TSNode name, std::string_view source, parse::Cut cut);
 
 /// How many arguments the constructor at `node` takes, or the enum's constant passes
 /// (FileFacts::arguments_of), where a class may have several constructors: Java, C#, Kotlin.
-/// Empty: not told, or neither.
-std::string arguments_told(std::string_view language, TSNode node);
+/// In Elixir, how many the function takes. Empty: not told, or none of these.
+std::string arguments_told(std::string_view language, DefKind kind, TSNode node);
 
 } // namespace ulsp::analysis::extract::detail
 

@@ -110,6 +110,14 @@ using WrittenWay = std::tuple<std::string_view, std::string_view, std::uint32_t>
 /// type is another way, and so is each expression of none: `make().run(); it.get().run()`.
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart);
 
+// name_elixir.cpp
+/// `Shop.Till`, `__MODULE__`: a module stands there, no value.
+bool module_written(std::string_view text);
+/// Whether reference `ref` of an Elixir file is the key of a struct or map.
+bool elixir_key(const analysis::extract::FileFacts& facts, std::uint32_t ref);
+/// The module whose key it is as the file writes it; "" where nothing says it.
+std::string_view struct_written(const analysis::extract::FileFacts& facts, std::uint32_t ref);
+
 /// So many definitions have the name that a reference whose receiver nothing tells is not
 /// listed as a candidate of any (resolve::kCandidateCap): no edge says it is there.
 bool crowded_name(const IndexSnapshot& snap, std::string_view name);

@@ -84,6 +84,7 @@ add_library(ulsp_analysis
     src/index/interval_index.cpp
     src/index/doc_heads.cpp
     src/index/symbol_table.cpp
+    src/parse/enum_macros.cpp
     src/parse/extraction_query.cpp
     src/parse/extraction_text.cpp
     src/parse/extractor_version.cpp
@@ -134,6 +135,7 @@ add_library(ulsp_analysis
     src/resolve/cpp_standard.cpp
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
+    src/resolve/elixir_callbacks.cpp
     src/resolve/go_interfaces.cpp
     src/resolve/imported_names.cpp
     src/resolve/accessors.cpp

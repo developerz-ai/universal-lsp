@@ -13,6 +13,7 @@ A **stable** key keeps its name and meaning until the next major version of the 
 - `tests`: new in 1.3: what `affected` has to be told still grows with each framework it learns
 - `types`: the type rules still grow with every language that gets them
 - the route captures (`@definition.route`, `@route.*`) in `queries.facts`: frameworks still add shapes ([authoring.md](authoring.md#routes))
+- what says the type of a variable and of a key, and what a block implements (`@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver`, `@receiver.interface`) in `queries.facts`: one language uses it so far ([authoring.md](authoring.md#tier-1-queries))
 
 ## Top level
 

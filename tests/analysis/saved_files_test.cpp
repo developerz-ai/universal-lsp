@@ -63,6 +63,10 @@ public:
         of_->add_waiting(stem, out);
     }
 
+    void add_importers(resolve::FileId file, std::vector<resolve::FileId>& out) const override {
+        of_->add_importers(file, out);
+    }
+
     bool knows(std::string_view name) const override { return of_->knows(name); }
 
     graph::GraphId node_end() const override { return of_->node_end(); }
@@ -157,6 +161,20 @@ TEST(SavedFiles, ANewFileReadsNoOther) {
     EXPECT_TRUE(
         opened.read_by("src/new.ts", "export function brandNew() {\n  return 1;\n}\n").empty());
     EXPECT_EQ(opened.graph.sink().node_count(), opened.nodes + 2);
+}
+
+// `import { join } from 'node:path'` in one file is no news to the thousands that call a `join`.
+TEST(SavedFiles, AnImportOnlyBodiesUseReadsNoOtherFile) {
+    auto files = modules();
+    for (int i = 0; i < 40; ++i) {
+        files["src/uses" + std::to_string(i) + ".ts"] =
+            "import { join } from 'node:path';\njoin('a', 'b');\n";
+    }
+    const std::string text = "import { join } from 'node:path';\n"
+                             "export function brandNew() {\n  return join('a');\n}\n";
+    EXPECT_TRUE(Opened(files).read_by("src/new.ts", text).empty());
+    EXPECT_EQ(Opened(files).read_by("src/m7.ts", files["src/m7.ts"] + text),
+              (std::set<std::string>{"src/m7.ts", "src/m8.ts"}));
 }
 
 TEST(SavedFiles, AWriteOfAMemberReadsThoseThatMayHaveIt) {

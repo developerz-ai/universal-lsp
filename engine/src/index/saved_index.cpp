@@ -121,6 +121,15 @@ void SavedIndex::add_waiting(std::string_view stem, std::vector<FileId>& out) co
     out.insert(out.end(), files.begin(), files.end());
 }
 
+void SavedIndex::add_importers(FileId file, std::vector<FileId>& out) const {
+    const auto& graph = model_->graph;
+    for (const QueryEdge& e : graph.in(dense(record(file).file_node))) {
+        if (e.kind == analysis::graph::EdgeKind::imports) {
+            out.push_back(files_[graph.ref(e.node).file]);
+        }
+    }
+}
+
 bool SavedIndex::knows(std::string_view name) const {
     const auto sid = model_->table.strings().find(name);
     return (sid && *sid < model_->strings) || !resolutions_->consulting(name).empty();

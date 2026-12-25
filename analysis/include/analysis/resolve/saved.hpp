@@ -53,7 +53,10 @@ public:
     virtual void add_consulting(std::string_view name, std::vector<FileId>& out) const = 0;
     virtual void add_waiting(std::string_view stem, std::vector<FileId>& out) const = 0;
 
-    /// False when none of the four above has anything under `name`, as a name.
+    /// Adds the files with an import that resolved to `file`, but for itself.
+    virtual void add_importers(FileId file, std::vector<FileId>& out) const = 0;
+
+    /// False when none of the first four above has anything under `name`, as a name.
     virtual bool knows(std::string_view name) const = 0;
 };
 

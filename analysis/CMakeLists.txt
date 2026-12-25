@@ -121,6 +121,7 @@ add_library(ulsp_analysis
     src/resolve/cpp_receivers.cpp
     src/resolve/cpp_standard.cpp
     src/resolve/facts_source.cpp
+    src/resolve/definition_readers.cpp
     src/resolve/file_set.cpp
     src/resolve/go_interfaces.cpp
     src/resolve/imported_names.cpp
@@ -132,7 +133,9 @@ add_library(ulsp_analysis
     src/resolve/imports_native.cpp
     src/resolve/imports_swift.cpp
     src/resolve/inherited_types.cpp
+    src/resolve/import_readers.cpp
     src/resolve/invalidation.cpp
+    src/resolve/path_readers.cpp
     src/resolve/keyword_args.cpp
     src/resolve/kotlin_members.cpp
     src/resolve/extensions.cpp

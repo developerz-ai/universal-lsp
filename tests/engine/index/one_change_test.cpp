@@ -14,7 +14,7 @@
 namespace ulsp::test {
 namespace {
 
-class OneChangeTest : public IndexFixture {
+class OneChangeTest : public IndexFixture, public testing::WithParamInterface<std::uint32_t> {
 protected:
     OneChangeTest() {
         for (int i = 0; i < 30; ++i) {
@@ -164,36 +164,30 @@ private:
     int made_ = 0;
 };
 
-TEST_F(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
+TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
     open()->settle(); // saved as it closes
-    for (std::uint32_t seed = 1; seed <= 3; ++seed) {
-        Edits edits(seed);
-        for (int round = 0; round < 40; ++round) {
-            std::string what = edits.one(repo(), sources());
-            for (std::size_t more = edits.below(8); more >= 6; --more) {
-                what += ", " + edits.one(repo(), sources());
-            }
-            const auto report = open()->settle();
-            ASSERT_FALSE(report.apply.materialized) << what;
-            ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
-            const auto expected = fresh_answers();
-            const auto got = answers(*report.snapshot);
-            ASSERT_EQ(got.size(), expected.size())
-                << "seed " << seed << ", round " << round << ": " << what << "\n"
-                << difference(got, expected);
-            ASSERT_TRUE(got == expected)
-                << "seed " << seed << ", round " << round << ": " << what << "\n"
-                << difference(got, expected);
-            const auto again = open(); // with nothing to do, what the one before it wrote
-            again->settle();
-            again->load_answers();
-            const auto saved = answers(*again->snapshot());
-            ASSERT_TRUE(saved == expected)
-                << "saved, seed " << seed << ", round " << round << ": " << what << "\n"
-                << difference(saved, expected);
+    Edits edits(GetParam());
+    for (int round = 0; round < 30; ++round) {
+        std::string what = "round " + std::to_string(round) + ": " + edits.one(repo(), sources());
+        for (std::size_t more = edits.below(8); more >= 6; --more) {
+            what += ", " + edits.one(repo(), sources());
         }
+        const auto report = open()->settle();
+        ASSERT_FALSE(report.apply.materialized) << what;
+        ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+        const auto expected = fresh_answers();
+        const auto got = answers(*report.snapshot);
+        ASSERT_EQ(got.size(), expected.size()) << what << "\n" << difference(got, expected);
+        ASSERT_TRUE(got == expected) << what << "\n" << difference(got, expected);
+        const auto again = open(); // with nothing to do, what the one before it wrote
+        again->settle();
+        again->load_answers();
+        const auto saved = answers(*again->snapshot());
+        ASSERT_TRUE(saved == expected) << "saved, " << what << "\n" << difference(saved, expected);
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(Seeds, OneChangeTest, testing::Values(1U, 2U, 3U, 4U));
 
 } // namespace
 } // namespace ulsp::test

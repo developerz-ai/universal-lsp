@@ -102,6 +102,14 @@ using WrittenAnswers = std::map<std::pair<FileId, std::string>, WrittenAnswer, s
 bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,
                        FlatSet<Sid>& consulted);
 
+/// Two files but `except` give a member `name` to objects they do not tell the class of: then
+/// written_elsewhere() says so of it in every file.
+bool written_by_two(Workspace& ws, Sid name, FileId except);
+
+/// Whether what a class called `klass` of `file` is built on may be any class
+/// (`Alias = Box; class Sub(Alias)`): each member is then as good as written elsewhere.
+bool kin_in_doubt(Workspace& ws, FileId file, Sid klass);
+
 } // namespace ulsp::analysis::resolve
 
 #endif // ULSP_ANALYSIS_SRC_RESOLVE_MEMBER_WRITES_HPP

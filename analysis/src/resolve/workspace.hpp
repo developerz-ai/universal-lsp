@@ -53,6 +53,8 @@ struct Workspace {
     /// The same for every saved file that may write or inherit something called `name`:
     /// before member_writes, and what `names` has of who includes what, are asked for it.
     void join_those_with(Sid name);
+    /// One of them, the next; nullopt when all are in.
+    std::optional<FileId> join_one_with(Sid name);
 
     /// NameEntry::file_local.
     bool file_local(const NameEntry& e) {
@@ -78,9 +80,10 @@ struct Workspace {
     CppNames cpp_names;
     MemberWrites member_writes;
     ReverseNames reverse;
-    /// By saved file: its part is in the tables (join()). And the names it was asked about.
+    /// By saved file: its part is in the tables (join()). And by name asked about, the first
+    /// file not looked at.
     std::vector<bool> joined;
-    FlatSet<Sid> joined_names;
+    FlatMap<Sid, FileId> joined_to;
     WorkCount candidates_examined;
     /// References resolved through a Tier 3 receiver type (cumulative).
     std::uint64_t typed_receivers = 0;

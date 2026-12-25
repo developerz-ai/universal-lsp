@@ -115,6 +115,8 @@ public:
         return unclear_ || std::ranges::any_of(up, [&](Sid name) { return another_name(name); });
     }
 
+    bool in_doubt() const { return unclear_; }
+
     /// `other` is a base of the class, which gives a member again what `other` gave it.
     bool below(Sid other) const { return above_.contains(other); }
 
@@ -173,6 +175,31 @@ Member parted(std::string_view member) {
     return {.klass = path.substr(path.find_last_of(".:") + 1), .name = member.substr(dot + 1)};
 }
 
+/// Whether `count` files but `except` write `name` on an object of no class they tell. Of a saved
+/// workspace no more files are read than it takes: of a common name one or two.
+bool written_on_any(Workspace& ws, Sid name, Sid spoken, FileId except, std::size_t count) {
+    FlatSet<FileId> files;
+    const auto look = [&] {
+        for (const auto& w : ws.member_writes.writers(name)) {
+            if (w.on == MemberWrite::any && w.file != except &&
+                ws.records[w.file].speech == spoken) {
+                files.insert(w.file);
+            }
+        }
+        return files.size() >= count;
+    };
+    bool enough = look();
+    while (!enough) {
+        const auto file = ws.join_one_with(name);
+        if (!file) {
+            return false;
+        }
+        const auto& writes = ws.records[*file].member_writes;
+        enough = std::ranges::binary_search(writes, MemberWrite{.member = name}) && look();
+    }
+    return true;
+}
+
 bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>& asked) {
     const auto name = ws.strings.intern(member.name);
     asked.push_back(name);
@@ -192,10 +219,12 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
         }
         return relations->share(on);
     };
-    ws.join_those_with(name);
-    for (const auto& w : ws.member_writes.writers(name)) {
-        if (ws.records[w.file].speech == spoken &&
-            (w.on == MemberWrite::any ? w.file != home : may_be(w.file, w.on))) {
+    if (written_on_any(ws, name, spoken, home, 1)) {
+        return true;
+    }
+    for (const auto& w : ws.member_writes.writers(name)) { // all of them, now
+        if (w.on != MemberWrite::any && ws.records[w.file].speech == spoken &&
+            may_be(w.file, w.on)) {
             return true;
         }
     }
@@ -325,6 +354,15 @@ std::span<const MemberWrites::Kin> MemberWrites::bases(Sid klass) const {
 
 std::span<const MemberWrites::Kin> MemberWrites::heirs(Sid base) const {
     return rows_of(heirs_, base);
+}
+
+bool written_by_two(Workspace& ws, Sid name, FileId except) {
+    return written_on_any(ws, name, ws.records[except].speech, except, 2);
+}
+
+bool kin_in_doubt(Workspace& ws, FileId file, Sid klass) {
+    std::vector<Sid> asked;
+    return Relations(ws, ws.records[file].family, klass, asked).in_doubt();
 }
 
 bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,

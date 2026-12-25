@@ -44,6 +44,7 @@ public:
     void add_qualified(std::string_view name, std::vector<Def>& out) const override;
     void add_consulting(std::string_view name, std::vector<FileId>& out) const override;
     void add_waiting(std::string_view stem, std::vector<FileId>& out) const override;
+    void add_importers(FileId file, std::vector<FileId>& out) const override;
     bool knows(std::string_view name) const override;
 
     GraphId node_end() const override { return node_end_; }

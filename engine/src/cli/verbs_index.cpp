@@ -171,7 +171,7 @@ Answer verb_status(Session& s) {
     }
     d.set(s.data(), "marker", m);
 
-    auto& index = s.open_as_saved();
+    auto& index = s.open_for_query();
     const auto snap = index.snapshot();
     s.attach_index(*snap, true, true);
     const std::size_t pending = snap->status().pending;

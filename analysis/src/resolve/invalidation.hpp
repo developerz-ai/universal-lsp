@@ -19,7 +19,7 @@ namespace ulsp::analysis::resolve {
 struct FileSurface {
     std::shared_ptr<const FactsSource> source; // null: there was no file
     std::string language;
-    std::vector<Entry> entries;
+    std::vector<PlacedEntry> entries;
     std::vector<std::string> reexports;
     std::vector<ImportBinding> imports;
     std::vector<BaseEntry> bases;
@@ -35,15 +35,31 @@ struct FileSurface {
 FileSurface surface_of(Workspace& ws, const FileRecord& record);
 
 /// The files to resolve again now that `id`'s record replaced `before`, but for those of
-/// dependents_of_paths().
+/// dependents_of_paths(). `edited`: the files given since the last batch was resolved.
 void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
-                          FlatSet<FileId>& dirty);
+                          std::span<const FileId> edited, FlatSet<FileId>& dirty);
+
+/// The files to resolve again for what `id` defines, and for the members it writes, when it
+/// goes.
+void dependents_of_definitions(Workspace& ws, FileId id, std::span<const FileId> edited,
+                               FlatSet<FileId>& dirty);
 
 /// The files to resolve again now that a file came to or went from each of `paths`: those
 /// with an import that resolves otherwise for it, and whoever looks through one of them.
 /// A stem alone says little: every file of a monorepo imports something of a `src`. All the
 /// paths of a batch at once: the imports of each file that waits are resolved for it once.
 void dependents_of_paths(Workspace& ws, std::span<const std::string> paths, FlatSet<FileId>& dirty);
+
+/// Those that looked one of `bindings` up in the scope of a file, when its text went from
+/// `before`, null for a new file, to `after` and its imports bind them otherwise.
+void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
+                            const extract::FileFacts& after,
+                            const std::vector<ImportBinding>& bindings, FlatSet<FileId>& dirty);
+
+/// By place in `names`, which the imports of `facts` bind: whether a lookup made for another file
+/// may ask for it, which a definition here has in its type or among its bases.
+std::vector<bool> seen_from_outside(const extract::FileFacts& facts,
+                                    std::span<const std::string_view> names);
 
 /// Every file whose translation unit `id` is part of, `id` left out, and the
 /// files an #include of its name could now reach it from.

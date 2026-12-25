@@ -142,15 +142,24 @@ void Workspace::join(FileId file) {
 }
 
 void Workspace::join_those_with(Sid name) {
-    if (saved == nullptr || !joined_names.insert(name).second) {
-        return;
+    while (join_one_with(name)) {
+    }
+}
+
+std::optional<FileId> Workspace::join_one_with(Sid name) {
+    if (saved == nullptr) {
+        return std::nullopt;
     }
     const auto text = strings.str(name);
-    for (FileId file = 0; file < joined.size(); ++file) {
+    for (auto file = joined_to[name]; file < joined.size(); ++file) {
         if (!joined[file] && saved->may_have(file, text)) {
             join(file);
+            joined_to[name] = file + 1;
+            return file;
         }
     }
+    joined_to[name] = static_cast<FileId>(joined.size());
+    return std::nullopt;
 }
 
 } // namespace ulsp::analysis::resolve

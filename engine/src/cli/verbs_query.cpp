@@ -31,10 +31,20 @@ struct Query {
     render::JsonOut out;
 };
 
-Query open(Session& s) {
-    auto snap = s.open_for_query().snapshot();
+Query over(Session& s, const indexer::WorkspaceIndex& index) {
+    auto snap = index.snapshot();
     s.attach_index(*snap);
     return {std::move(snap), {s.doc(), s.data()}};
+}
+
+/// About the index as it was saved: a gate says no to one that is behind.
+Query open(Session& s) {
+    return over(s, s.open_for_query());
+}
+
+/// About the code as it is.
+Query ask(Session& s) {
+    return over(s, s.open_for_question());
 }
 
 Answer from(const render::Rendered& r, Exit exit = Exit::ok) {
@@ -182,7 +192,7 @@ indexer::Meant one_symbol(const Session& s, const IndexSnapshot& snap, std::size
 }
 
 Answer verb_search(Session& s) {
-    auto q = open(s);
+    auto q = ask(s);
     const std::string query = join(s.args().positional);
     // Not the best --limit alone: an answer the limit cuts says out of how many.
     const auto hits = indexer::every_match(*q.snap, query);
@@ -190,7 +200,7 @@ Answer verb_search(Session& s) {
 }
 
 Answer verb_symbol(Session& s) {
-    auto q = open(s);
+    auto q = ask(s);
     const std::string spec = s.args().positional.front();
     const auto [rows, others] = indexer::meant_symbol(*q.snap, spec);
     if (rows.empty() && !others.empty()) {
@@ -216,7 +226,7 @@ Answer verb_symbol(Session& s) {
 }
 
 Answer verb_relations(Session& s) {
-    auto q = open(s);
+    auto q = ask(s);
     const auto [rows, others] = one_symbol(s, *q.snap, 0);
     const std::uint32_t node = q.snap->row_node(rows.front());
     auto r = render::relations(*q.snap,
@@ -250,7 +260,8 @@ Answer verb_impact(Session& s) {
         throw UsageError("`impact` needs a symbol or --diff <file>",
                          "run `ulsp impact <symbol>` or `git diff | ulsp impact --diff -`");
     }
-    auto q = open(s);
+    // What a diff deleted is in the index as it was saved.
+    auto q = args.has("--diff") ? open(s) : ask(s);
     const auto depth = static_cast<std::uint32_t>(args.number("--depth"));
     std::vector<std::uint32_t> seeds;
     std::vector<std::string> unknown;

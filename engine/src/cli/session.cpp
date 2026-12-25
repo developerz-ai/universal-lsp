@@ -273,8 +273,8 @@ void Session::require_loaded() const {
     }
 }
 
-indexer::WorkspaceIndex& Session::open_for_query() {
-    open_as_saved();
+indexer::WorkspaceIndex& Session::open_for_question() {
+    open_for_query();
     session::PathSet wanted = index_->pending();
     if (wanted.size() > taken_in_at_once) {
         session::Demand asked{.paths = parsed_.positional, .query = {}};
@@ -291,7 +291,7 @@ indexer::WorkspaceIndex& Session::open_for_query() {
     return *index_;
 }
 
-indexer::WorkspaceIndex& Session::open_as_saved() {
+indexer::WorkspaceIndex& Session::open_for_query() {
     open_checkpoint();
     const auto& load = index_->load_report();
     index_->prefetch_answers(); // decodes while reconcile walks the disk

@@ -69,7 +69,8 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
         return id;
     }
     FlatSet<FileId> dirty;
-    dependents_of_change(ws, id, before, dirty);
+    dependents_of_change(ws, id, before, edited_, dirty);
+    edited_.push_back(id);
     all_dirty_ = all_dirty_ || (!existed && is_swift_manifest(path)); // targets move
     if (!existed) {
         ws.cargo.files_changed();
@@ -131,9 +132,7 @@ void Resolver::remove(std::string_view path) {
     ws.join(*id);
     auto& rec = ws.records[*id];
     FlatSet<FileId> dirty;
-    for (const auto& e : entries(rec)) {
-        dependents_of_entry(ws, e, dirty);
-    }
+    dependents_of_definitions(ws, *id, edited_, dirty);
     if (rec.reexports || rec.language == "rust") {
         FlatSet<Sid> reexported;
         reexported_names(ws, path, rec.language, rec.surface(), reexported);
@@ -151,7 +150,6 @@ void Resolver::remove(std::string_view path) {
     }
     dependents_of_includes(ws, *id, dirty);
     dependents_of_project_usings(ws, rec.surface(), dirty);
-    dependents_of_members(ws, rec.member_writes, rec.class_bases, dirty);
     ws.names.remove(*id, rec);
     ws.cpp_names.remove(ws.strings, *id, rec);
     ws.member_writes.remove(*id, rec);
@@ -196,6 +194,7 @@ void Resolver::mark_dirty(FileId file) {
 void Resolver::resolve(const EdgeSink& sink, std::chrono::milliseconds per_file) {
     cut_short_.clear();
     ws_->clear_answers();
+    edited_.clear();
     FlatSet<FileId> dirty;
     dependents_of_paths(*ws_, std::exchange(came_or_went_, {}), dirty);
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());

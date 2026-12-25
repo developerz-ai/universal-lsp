@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -124,7 +125,7 @@ TEST_F(CliFreshTest, WhatComesNextIsACommandOfTheShell) {
             ++offered;
             EXPECT_TRUE(line.starts_with("ulsp ")) << line;
             expect_runnable(line);
-            if (args[1] == "--root") {
+            if (std::ranges::count(args, "--root") != 0) {
                 EXPECT_NE(line.find(" --root=" + root), std::string::npos) << line;
             }
         }

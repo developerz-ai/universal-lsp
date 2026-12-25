@@ -62,17 +62,17 @@ public:
     /// VerbFailure with Exit::usage: without it every file would be parsed.
     indexer::WorkspaceIndex& open_for_update(bool rebuild);
 
-    /// Opens the index for query verbs and takes in what changed on disk since it was saved,
-    /// for this answer: nothing is written. Of more than `taken_in_at_once` files only those
-    /// whose path or text has a word of the command's operands; the others stay pending. No
-    /// usable checkpoint is a VerbFailure with Exit::unusable.
+    /// Opens the index for query verbs and reconciles with the disk: it stays as it was saved,
+    /// and what changed since is pending. No usable checkpoint is a VerbFailure with
+    /// Exit::unusable.
     indexer::WorkspaceIndex& open_for_query();
 
-    /// The index as it was saved, compared with the disk: what changed since is pending. Same
-    /// failures as `open_for_query`.
-    indexer::WorkspaceIndex& open_as_saved();
+    /// The same for a question about the code as it is: takes in what changed on disk, for this
+    /// answer, and writes nothing. Of more than `taken_in_at_once` files only those whose path or
+    /// text has a word of the command's operands; the others stay pending.
+    indexer::WorkspaceIndex& open_for_question();
 
-    /// `open_as_saved` without the answers: what the workspace says of itself
+    /// `open_for_query` without the answers: what the workspace says of itself
     /// (its status, what it leaves out), without decoding the index.
     indexer::WorkspaceIndex& open_for_status();
 

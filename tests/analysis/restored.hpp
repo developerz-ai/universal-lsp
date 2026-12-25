@@ -111,6 +111,17 @@ public:
         add_of(waiting_, stem, out);
     }
 
+    void add_importers(FileId file, std::vector<FileId>& out) const override {
+        for (FileId from = 0; from < files_.size(); ++from) {
+            const auto& imports = files_[from].resolution.imports;
+            if (from != file && std::ranges::any_of(imports, [&](const auto& import) {
+                    return std::ranges::find(import.targets, file) != import.targets.end();
+                })) {
+                out.push_back(from);
+            }
+        }
+    }
+
     bool knows(std::string_view name) const override {
         return named_.contains(name) || qualified_.contains(name) || consulting_.contains(name);
     }

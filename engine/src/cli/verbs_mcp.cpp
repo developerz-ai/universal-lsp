@@ -58,7 +58,7 @@ std::vector<std::string> next_commands(const Session& s, render::Frame& frame,
 /// `asked`: the question, as a call of the tool that answers it.
 template <class F>
 Answer answer(Session& s, const render::Call& asked, F&& fn) {
-    auto snap = s.open_for_query().snapshot();
+    auto snap = s.open_for_question().snapshot();
     s.attach_index(*snap);
     const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(s.env().clock, mcp::default_deadline),
                            nullptr, nullptr,  s.cache_dir()};

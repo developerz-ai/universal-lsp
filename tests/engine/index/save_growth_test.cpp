@@ -43,6 +43,9 @@ constexpr std::uint64_t bytes_per_file = 360;
 constexpr std::uint64_t bytes_per_file = 215;
 #endif
 
+/// The same for a command that takes in a change, beside what one that only answers takes.
+constexpr std::uint64_t started_bytes_per_file = 3072;
+
 std::string package(int i) {
     return "packages/p" + std::to_string(i);
 }
@@ -187,6 +190,64 @@ TEST(SaveGrowth, AnEditDoesTheSameWorkInAWorkspaceTenTimesTheSize) {
     // Every test spells the `src` it is in, and none imports it.
     EXPECT_LE(large.at("file added").resolved, 1U);
     EXPECT_EQ(large.at("file removed").resolved, 0U);
+}
+
+/// What a command allocates that starts from a saved index: to answer, and to take in one
+/// changed body and save that.
+struct Command {
+    std::uint64_t answer = 0;
+    std::uint64_t change = 0;
+};
+
+Command command_in(int packages) {
+    TempDir scratch;
+    const auto root = scratch.path() / "repo";
+    write_workspace(root, packages);
+    core::SystemClock clock;
+    core::BackgroundPool pool(2);
+    const auto open = [&] {
+        indexer::IndexOptions o;
+        o.registry = analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
+        o.pool = &pool;
+        o.clock = &clock;
+        o.cache_dir = scratch.path() / "cache";
+        o.auto_base = false;
+        return std::make_unique<indexer::WorkspaceIndex>(root, std::move(o));
+    };
+    const auto first = open();
+    first->settle();
+    EXPECT_TRUE(first->checkpoint().has_value());
+    Command out;
+    out.answer = perf::count_allocations([&] {
+                     auto index = open();
+                     index->reconcile();
+                     index->load_answers();
+                 }).bytes;
+    std::ofstream(root / "packages/p0/src/service.ts", std::ios::binary)
+        << "import { make0 } from './model';\n"
+           "export function run0(): string {\n  return make0().id + '!';\n}\n";
+    out.change = perf::count_allocations([&] {
+                     auto index = open();
+                     const auto report = index->settle();
+                     EXPECT_LE(report.apply.files_resolved, 1U);
+                     EXPECT_TRUE(index->checkpoint().has_value());
+                 }).bytes;
+    return out;
+}
+
+// Each command of a shell is a process of its own. One that reads every file back before it
+// takes in a change costs 4 KB and more a file; this one has a file's place in each table.
+TEST(SaveGrowth, ACommandThatTakesInOneChangeReadsNoOtherFile) {
+    const auto small = command_in(few);
+    const auto large = command_in(many);
+    constexpr std::uint64_t more_files = (many - few) * files_per_package;
+    const auto per_file = [&](std::uint64_t Command::*of) {
+        return (large.*of - small.*of) / more_files;
+    };
+    std::printf("measured: an answer %llu B a file, a change %llu\n",
+                static_cast<unsigned long long>(per_file(&Command::answer)),
+                static_cast<unsigned long long>(per_file(&Command::change)));
+    EXPECT_LE(per_file(&Command::change), per_file(&Command::answer) + started_bytes_per_file);
 }
 
 } // namespace

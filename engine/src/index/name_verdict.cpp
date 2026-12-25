@@ -294,6 +294,9 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     if (scope.subject) {
         return NameVerdict::known;
     }
+    if (const auto key = struct_key(subject, ref)) {
+        return *key == SiteMeaning::other ? NameVerdict::explained : NameVerdict::open;
+    }
     if ((scope.along || scope.again) && scope.others == 0 &&
         (refs.receiver[ref].length == 0 || scope.ways <= 1)) {
         return scope.again ? NameVerdict::again : NameVerdict::along;
@@ -424,6 +427,9 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         const bool import = refs.context[*ref] == RefContext::import;
         // `from os import run` in this function: the name is not ours here, whatever
         // the edge says.
+        if (const auto key = struct_key(subject, *ref)) {
+            return key;
+        }
         if (import || refs.receiver[*ref].length == 0) {
             if (!imported(subject, begin).value_or(true)) {
                 return SiteMeaning::other;

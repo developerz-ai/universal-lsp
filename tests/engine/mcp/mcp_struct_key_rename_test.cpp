@@ -79,13 +79,43 @@ TEST_P(EngineMcpStructKeyDoubt, StopsTheRename) {
 INSTANTIATE_TEST_SUITE_P(
     Uses, EngineMcpStructKeyDoubt,
     testing::Values("def f(t), do: t.cash", "def f(ts), do: Enum.map(ts, & &1.cash)",
+                    "def f(t), do: t.till.cash", "def f(t), do: g(t).cash",
                     "def f(t), do: %{t | cash: 1}", "def f(%{cash: c}), do: c",
                     "def f(t), do: Map.put(t, :cash, 1)", "def f(t), do: Map.get(t, :cash)",
-                    "def f(), do: raise(Till, cash: 1)", "def f(), do: %Till{:cash => 1}"));
+                    "def f(), do: raise(Till, cash: 1)", "def f(), do: %Till{:cash => 1}",
+                    "def f(t), do: ~H\"{@till.cash}\"",
+                    "def f(%Till{} = t), do: [t.cash, Enum.map(g(t), fn t -> t.cash end)]"));
+
+/// Of `body`, in a module that has the alias: what the rename leaves it as.
+class EngineMcpStructKeyInOneFunction : public EngineMcpStructKeyRename,
+                                        public testing::WithParamInterface<std::string> {};
+
+// One function writes the key several ways, and those of other structs beside it: whole module
+// names tell them apart, not their last word.
+TEST_P(EngineMcpStructKeyInOneFunction, TellsTheKeysApart) {
+    const auto more = [](const std::string& key) {
+        return "defmodule Admin.Till do\n  defstruct cash: 0\nend\n"
+               "defmodule More do\n  alias Shop.Till\n  alias Shop.Till, as: T\n  " +
+               keyed(GetParam(), key) + "\nend\n";
+    };
+    write(more("cash"));
+    const auto r =
+        call("rename", R"({"handle":"Shop.Till.cash","new_name":"balance","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "more.ex"), more("balance")) << r.text;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Bodies, EngineMcpStructKeyInOneFunction,
+    testing::Values("def f(%Till{} = t), do: [t.@@, %Shop.Till{@@: 1}, %T{t | @@: 2}]",
+                    "def f(%Till{} = t), do: [t.@@, %Admin.Till{cash: 1}]",
+                    "def f(%Admin.Till{} = t), do: [t.cash, %Till{@@: t.cash}]",
+                    "def f(%Till{} = t), do: %Plug.Conn{cash: t.@@}",
+                    "def f(), do: %Plug.Conn{cash: 1}", "def f(%Till{@@: cash}), do: cash(cash)"));
 
 TEST_F(EngineMcpStructKeyRename, RelationsListsWhoReadsAndWritesIt) {
     write();
-    const auto r = call("relations", R"({"handle":"Shop.Till.cash"})");
+    const auto r = call("relations", R"({"handle":"Shop.Till.cash","direction":"references"})");
     for (const std::string user :
          {"Shop.Till.new", "Shop.Till.add", "Desk.count", "Desk.close", "Desk.swap"}) {
         EXPECT_NE(r.text.find(user), std::string::npos) << user << '\n' << r.text;

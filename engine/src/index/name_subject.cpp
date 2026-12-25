@@ -53,6 +53,11 @@ bool holds_anything(std::string_view language) {
 
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {
     const auto receiver = facts.str(facts.refs.receiver[ref]);
+    if (elixir_key(facts, ref)) {
+        const auto module = struct_written(facts, ref);
+        return {module.empty() ? receiver : module, "key",
+                module.empty() && receiver == "?" ? ref + 1 : 0};
+    }
     const auto type = apart ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
     return {receiver, type, apart && type.empty() && receiver == "?" ? ref + 1 : 0};
 }

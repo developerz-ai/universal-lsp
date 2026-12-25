@@ -217,6 +217,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     }
     const auto root = first_part(place.receiver);
     const auto last = last_part(place.receiver);
+    if (subject.member && subject.language == "elixir") { // a struct's key
+        return module_written(root) ? NameVerdict::explained : NameVerdict::open;
+    }
     if (language_->id() == "elixir" && last == owner_part(subject.qualified)) {
         return NameVerdict::open; // `Layouts.app()`: a `use` may bring the alias
     }
@@ -309,6 +312,12 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
     const auto& rules = spoken.rules().receivers;
     const auto types = types_around(begin);
     const bool in_owner = std::ranges::find(types, subject.owner) != types.end();
+    if (subject.member && subject.language == "elixir") {
+        // `Map.get(till, :cash)`, and `{@till.cash}` in a `~H`, which is not read as Elixir. A
+        // bare `cash` is a variable or a call.
+        const bool key = begin != 0 && (text_[begin - 1] == ':' || text_[begin - 1] == '.');
+        return key ? NameVerdict::open : NameVerdict::explained;
+    }
     if (subject.member) {
         if (!rules.implicit_self) {
             return in_owner && !types.empty() && types.front() == subject.owner &&

@@ -54,13 +54,13 @@ void in_another_moment(const std::filesystem::path& file, const Change& change) 
         return workspace::detail::stat_path(file).value().value().stat.change_ns;
     };
     const auto before = changed();
-    for (int tries = 0; tries < 100'000; ++tries) { // a system's clock ticks every few hundred
+    for (int tries = 0; tries < 5'000; ++tries) { // a system's clock ticks every few hundred
         change();
         if (changed() != before) {
             return;
         }
     }
-    ADD_FAILURE() << file << " has the same change time after 100,000 changes";
+    ADD_FAILURE() << file << " has the same change time after 5,000 changes";
 }
 
 /// Writes `text`, as long as what is there, and puts the mtime back: `touch -r`.

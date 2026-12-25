@@ -2,6 +2,7 @@
 
 #include "engine/core/heap.hpp"
 #include "engine/index/history.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/watch/null_watcher.hpp"
 
 #include <algorithm>
@@ -39,14 +40,6 @@ IndexOptions checked(IndexOptions options) {
         options.bulk_pool = options.pool;
     }
     return options;
-}
-
-/// Whether a file of this language can hold a caller: JSON cannot, whatever it names.
-bool records_calls(const analysis::parse::Language& language) {
-    constexpr std::string_view capture = "@reference.call";
-    const auto& queries = language.sources();
-    return queries.tags.find(capture) != std::string_view::npos ||
-           queries.facts.find(capture) != std::string_view::npos;
 }
 
 } // namespace

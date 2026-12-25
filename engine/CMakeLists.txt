@@ -318,6 +318,7 @@ add_library(ulsp_index
     src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
     src/index/twin_files.cpp
+    src/index/unread_files.cpp
     src/index/export.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp

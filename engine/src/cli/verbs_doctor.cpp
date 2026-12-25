@@ -290,6 +290,7 @@ struct Index {
 /// The checkpoint this repository's questions are answered from; nothing yet is no failure.
 Index index_rows(Session& s, std::vector<Row>& rows) {
     Index out;
+    std::vector<indexer::RecordPtr> records;
     std::error_code ec;
     if (!fs::exists(s.cache_dir() / cache::index_file, ec)) {
         rows.push_back({"index",
@@ -310,6 +311,7 @@ Index index_rows(Session& s, std::vector<Row>& rows) {
             directories.insert(record->path.substr(0, record->path.rfind('/') + 1));
         }
         out.directories = directories.size();
+        records.assign(state.records.begin(), state.records.end());
         rows.push_back({"index",
                         Status::ok,
                         "epoch " + std::to_string(state.meta.epoch) + ", " +
@@ -322,6 +324,11 @@ Index index_rows(Session& s, std::vector<Row>& rows) {
     }
     try {
         left_out_rows(s, rows);
+        if (const auto none = no_code_note(s.open_for_status(), records, *s.languages());
+            !none.empty()) {
+            rows.push_back({"languages", Status::warn, none,
+                            "a language plugin adds one: ulsp plugin install <git-url>"});
+        }
     } catch (const core::Error& e) {
         rows.push_back({"left out", Status::fail, e.problem(), e.fix()});
     }

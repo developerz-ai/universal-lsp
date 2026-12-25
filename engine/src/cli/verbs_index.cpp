@@ -5,10 +5,12 @@
 #include "engine/cache/snapshot_export.hpp"
 #include "engine/core/shell_word.hpp"
 #include "engine/crash/files.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/render/left_out.hpp"
 #include "engine/version.h"
 
 #include <chrono>
+#include <ranges>
 #include <system_error>
 
 namespace ulsp::cli {
@@ -90,6 +92,10 @@ Answer update(Session& s, Mode mode) {
         a.summary = "indexed " + std::to_string(snap.files().size()) + " files, " +
                     std::to_string(snap.symbol_count()) + " symbols in " + std::to_string(ms) +
                     " ms (" + changed + ")";
+        if (const std::string none = no_code_note(index, snap.files(), snap.languages());
+            !none.empty()) {
+            a.summary += "; " + none;
+        }
         break;
     }
     if (!complete) {
@@ -104,6 +110,27 @@ Answer update(Session& s, Mode mode) {
 }
 
 } // namespace
+
+std::string no_code_note(const indexer::WorkspaceIndex& index,
+                         std::span<const indexer::RecordPtr> indexed,
+                         const analysis::parse::LanguageRegistry& languages) {
+    constexpr std::size_t shown = 3;
+    if (indexer::holds_code(indexed, languages) || index.workspace() == nullptr) {
+        return {};
+    }
+    const auto kinds = indexer::unread_kinds(index.workspace()->files(), indexed);
+    std::string seen;
+    for (const auto& kind : kinds | std::views::take(shown)) {
+        seen += (seen.empty() ? "" : ", ") + std::to_string(kind.files) + " " + kind.name;
+    }
+    return "no file here is in a programming language ulsp reads" +
+           (seen.empty() ? std::string()
+                         : " (seen: " + seen +
+                               (kinds.size() > shown
+                                    ? ", +" + std::to_string(kinds.size() - shown) + " more kinds"
+                                    : "") +
+                               ")");
+}
 
 Answer verb_snapshot(Session& s) {
     fs::path to = s.args().positional.front();

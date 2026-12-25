@@ -996,7 +996,7 @@ Guards: `FactsCodec.ASurfaceKeepsTheTextItNamesAndNoOther`, `ShortList`, `AnImpo
 What a process that has just started pays for a change, before and after
 [ADR 0034](../architecture/decisions/0034-a-change-starts-from-what-was-saved.md): `6af38aa7` and
 its successor, both `perf` builds, in turns on one copy of a TypeScript monorepo of 27,000 files.
-The median of three, on 16 cores with a load of 6 to 11; CPU is user time.
+The median of three, on 12 cores with a load of 6 to 11; CPU is user time.
 
 | `ulsp sync`, or a question        | before: wall, CPU, memory | after: wall, CPU, memory |
 | --------------------------------- | ------------------------- | ------------------------ |

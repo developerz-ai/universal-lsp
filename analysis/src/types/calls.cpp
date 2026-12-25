@@ -158,6 +158,11 @@ TermId Solver::javascript_awaited(TermId value, int depth) {
             return store_.unknown();
         }
     }
+    if (shape.kind != TermKind::nominal && elsewhere(resolved)) {
+        // `Promise<..>` of what another file says. Awaited twice, it is what once gives.
+        const auto step = store_.intern(extract::kAwaitStep);
+        return shape.name == step ? value : foreign(resolved, step);
+    }
     return shape.kind == TermKind::prim || shape.kind == TermKind::record ||
                    shape.kind == TermKind::table || shape.kind == TermKind::function ||
                    shape.kind == TermKind::nominal

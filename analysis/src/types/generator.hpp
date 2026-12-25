@@ -194,6 +194,7 @@ private:
     // patterns.cpp
     /// What `value` hands on by `step`, a syntax or a pattern's name (extract::kSyntaxStep).
     TermId unwrap(TermId value, std::string_view step, TSNode at);
+    TermId awaited(TermId value, TSNode at, std::string_view rule);
     /// The names of a pattern that a value of `type` matches, each with what it takes of it.
     void bind_pattern(TSNode pattern, TermId type, int depth);
     void declare_typed(TSNode name, TermId type);

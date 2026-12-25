@@ -44,6 +44,10 @@ INSTANTIATE_TEST_SUITE_P(
         ts("a call", "const r = await load(); r.grade();"),
         ts("in a chain", "(await load()).grade();"),
         ts("a result that is not written", "const r = await open(); r.grade();"),
+        ts("the result of a function here", "const r = await mine(); r.grade();", "", "certain",
+           "async function mine() { return new Row(null!); }\n"),
+        ts("a promise that a function here hands on", "(await mine()).grade();", "", "certain",
+           "async function mine() { return load(); }\n"),
         ts("a method's", "const r = await s.next(); r.grade();", "s: Shelf"),
         ts("a parameter", "const r = await p; r.grade();", "p: Promise<Row>"),
         ts("what is no promise", "const r = await p; r.grade();", "p: Row"),
@@ -55,6 +59,26 @@ INSTANTIATE_TEST_SUITE_P(
         ts("one of a list that is awaited", "(await late())[0].grade();"),
         ts("a member of what is awaited", "const { near } = await load(); near.grade();"),
         ts("a promise is no row", "load().grade();", "", "none")));
+
+/// `made()` of a file between the two, whose result nobody wrote.
+EdgeCase through(const char* what, const std::string& body) {
+    return {what,
+            {{"rows.ts", kRows},
+             {"made.ts", "import { load, Row, type Shelf } from './rows';\n"
+                         "export async function made(s: Shelf) { return " +
+                             body + "; }\n"},
+             {"use.ts", "import { made } from './made';\n"
+                        "export async function run() { (await made(null!)).grade(); }\n"}},
+            "use.ts:run",
+            "rows.ts:Row.grade",
+            "certain"};
+}
+
+INSTANTIATE_TEST_SUITE_P(AsyncResults, LibraryTypes,
+                         ::testing::Values(through("an object of another file's", "new Row(null!)"),
+                                           through("another file's promise", "load()"),
+                                           through("what it has awaited", "await load()"),
+                                           through("a method's promise", "s.next()")));
 
 INSTANTIATE_TEST_SUITE_P(
     Lists, LibraryTypes,

@@ -55,7 +55,7 @@
   (assignment_pattern left: (identifier) @name @reference.write @reference.local)
   (rest_pattern (identifier) @name @reference.write @reference.local)]))
 ; `const { load } = deps`, `({ base: { url }, load = none }: Deps)`: a key is a member of what is
-; taken apart, whose type Tier 3 says. Of a module, it is the import's.
+; taken apart, whose type Tier 3 says. Of a module it says none: the name is the import's.
 (object_pattern [
   (shorthand_property_identifier_pattern) @name
   (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)
@@ -63,12 +63,6 @@
 ; `const real: Deps = { load, size: 1 }`: and of what the object is written for.
 (pair key: (property_identifier) @name) @reference.write.key
 (shorthand_property_identifier) @name @reference.write.key
-((variable_declarator
-  name: (object_pattern [
-    (shorthand_property_identifier_pattern) @reference.skip
-    (pair_pattern key: (property_identifier) @reference.skip)])
-  value: (_) @_value)
-  (#match? @_value "^(require\\(|await\\s+import\\(\\s*['\"])"))
 ; A bare name that no parameter or local of a function declares.
 ([(identifier) (shorthand_property_identifier)] @name @reference.read @reference.local)
 

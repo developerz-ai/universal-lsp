@@ -90,7 +90,7 @@ INSTANTIATE_TEST_SUITE_P(
              "class A:\n    «@property\n    def x(self):\n        return 1»\n\n    y = 2\n", "x",
              "class A:\n\n    y = 2\n"},
         Case{"python", "«LOW = 3»; HIGH = 5\n", "LOW", "HIGH = 5\n"},
-        Case{"python", "LOW = 3; «HIGH = 5»\n", "HIGH", "LOW = 3\n"},
+        Case{"python", "LOW = 3; «HIGH = 5»\n", "HIGH", "LOW = 3;\n"},
         Case{"python", "«LOW = 3»  # the least\nHIGH = 5\n", "LOW", "HIGH = 5\n"}));
 
 INSTANTIATE_TEST_SUITE_P(

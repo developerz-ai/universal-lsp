@@ -71,13 +71,15 @@ endif()
 # Parses the headers most of `target`'s files include once, in the trees people build in all
 # day. Two thirds of a compile was headers, most of it ours: the PCH takes 25-43% off a file.
 # List a header only when most files include it: an edit to it rebuilds the whole target.
-# Debug only (ULSP_PRECOMPILE): the release build and clang-tidy (scripts/lib/tidy-db.ts) read
-# every file without it. Before a tag both are Linux alone, whose standard headers include more
-# of each other than libc++'s and the MSVC STL's: an include forgotten there fails on macOS or
-# Windows, in release-build.yml only. Guard: scripts/lint/std-includes.ts.
+# In Debug, and in the published Linux binary, which takes a sixth less time for it
+# (ULSP_PRECOMPILE). Everything else reads each file without it: `release`, clang-tidy
+# (scripts/lib/tidy-db.ts), and the published macOS and Windows binaries. Their standard headers
+# include less of each other than Linux's, so an include forgotten there fails in
+# release-build.yml only. Guard: scripts/lint/std-includes.ts.
 # On Windows by clang's own driver, the only one the build is made for there.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug"
-        AND (NOT WIN32 OR (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT MSVC)))
+if((CMAKE_BUILD_TYPE STREQUAL "Debug"
+            AND (NOT WIN32 OR (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT MSVC)))
+        OR (ULSP_RELEASE_STATIC AND CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     set(ULSP_PRECOMPILE ON)
 else()
     set(ULSP_PRECOMPILE OFF)

@@ -24,9 +24,11 @@ if(ULSP_RELEASE_STATIC)
             "cmake/ReleaseStatic.cmake before releasing another architecture.")
     endif()
 
-    # -g with a Release build type: full optimisation, and symbols to split out
-    # of the binary after the link (stripped binary + separate debug file).
-    add_compile_options(-march=${_ulsp_march} -g)
+    # Full optimisation, and symbols to split out of the binary after the link (stripped binary +
+    # separate debug file). They are for a crash file's addresses (scripts/symbolize.ts): the
+    # functions, inlined ones too, and their lines. Variables would double the file and take an
+    # eighth of the build.
+    add_compile_options(-march=${_ulsp_march} -gline-tables-only)
     add_link_options(-g)
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

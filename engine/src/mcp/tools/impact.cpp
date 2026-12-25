@@ -269,15 +269,15 @@ ToolSpec impact_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "impact",
         .description =
-            "What a change affects, before it is made. Takes #handles, a unified diff or file "
-            "ranges; returns the changed symbols, everything that depends on them, the tests they "
-            "reach and a risk class. Guessed edges are counted, and listed where nothing is "
-            "proven; allow_heuristic follows them.",
+            "What breaks if this changes, and which tests run it, through other files too. Takes "
+            "#handles or names, a unified diff or file ranges; returns what depends on them, the "
+            "tests and a risk class. Guessed edges are counted; allow_heuristic follows them.",
         .arguments = {arg::list("handles", max_handles, "#handles or names"),
                       arg::text("diff", "Output of git diff", max_diff),
                       arg::list("files_ranges", 500, "path, path:12 or path:12-40"),
-                      arg::integer("depth", 1, 8, 3, "Hops"), detail::limit_argument(200, 200),
-                      detail::cursor_argument(), detail::heuristic_argument()},
+                      arg::integer("depth", 1, 8, 3, "Hops; tests have no limit"),
+                      detail::limit_argument(200, 200), detail::cursor_argument(),
+                      detail::heuristic_argument()},
         .read_only = true,
         .destructive = false,
         .handler =

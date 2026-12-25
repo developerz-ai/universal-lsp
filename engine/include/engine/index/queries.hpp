@@ -164,7 +164,7 @@ struct Risk {
     std::string_view level; // low | medium | high
     std::size_t fan_in = 0; // direct dependents
     bool exported = false;
-    std::size_t tests = 0; // Impact::tests: 0 is "none found"
+    std::size_t tests = 0; // tests_told(): 0 is "none found"
     std::string known;     // TestEvidence::describe()
 
     /// `medium (fan-in 3, public API yes, tests 1 proven)`.

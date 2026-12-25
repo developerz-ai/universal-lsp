@@ -370,6 +370,7 @@ add_library(ulsp_index
     src/index/symbol_spec.cpp
     src/index/syntax_answers.cpp
     src/index/syntax_text.cpp
+    src/index/far_tests.cpp
     src/index/test_evidence.cpp
     src/index/test_files.cpp
     src/index/trace.cpp

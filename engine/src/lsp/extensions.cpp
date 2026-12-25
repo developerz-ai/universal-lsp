@@ -204,10 +204,11 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "seeds", out.integer(static_cast<std::int64_t>(result.seeds.size())));
     out.set(answer, "items", items);
     out.set(answer, "files", strings(result.files));
-    out.set(answer, "tests", strings(result.tests));
+    out.set(answer, "tests", strings(indexer::tests_told(result, tests)));
     out.set(answer, "testsKnown", out.string(indexer::to_string(tests.known())));
     out.set(answer, "possibleTests", possible);
     out.set(answer, "testFilesUnread", out.integer(static_cast<std::int64_t>(tests.unread)));
+    out.set(answer, "testWalkCut", out.boolean(tests.cut || tests.bounded));
     out.set(answer, "testNamesNotChecked",
             out.integer(static_cast<std::int64_t>(tests.names_left)));
     out.set(answer, "notIndexed", strings(unknown)); // files of the diff, not answered for

@@ -367,7 +367,7 @@ The change is the symbols named, a diff, or both.
                      file
 
   --diff <file>      the change: `git diff` output in a file, or - for stdin
-  --depth <n>        at most this many hops away (default: 3)
+  --depth <n>        dependents at most this many hops away; tests have no limit (default: 3)
   --limit <n>        at most this many dependents; the total is always said (default: 200)
   --allow-heuristic  also follow edges that are not proven (heuristic, candidate)
   --root <dir>       the repository (default: the one this directory is in)

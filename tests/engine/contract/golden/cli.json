@@ -274,7 +274,7 @@
         },
         {
           "name": "--depth",
-          "help": "at most this many hops away",
+          "help": "dependents at most this many hops away; tests have no limit",
           "value": "<n>",
           "default": "3",
           "min": 1,

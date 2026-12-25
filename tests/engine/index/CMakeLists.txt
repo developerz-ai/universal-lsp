@@ -88,6 +88,7 @@ ulsp_add_test(engine_path_test
     SOURCES path_test.cpp path_ends_test.cpp tests_reaching_test.cpp test_evidence_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_path_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+target_include_directories(engine_path_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_incremental_test
     SOURCES incremental_test.cpp

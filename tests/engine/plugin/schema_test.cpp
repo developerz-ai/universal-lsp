@@ -262,6 +262,23 @@ TEST(EnginePluginSchema, ANameThatIsNeverFoundIsRefused) {
                      "directory is meant)"));
 }
 
+TEST(EnginePluginSchema, AnAutoloadPathIsSpelledAsTheIndexHasIt) {
+    const auto with = [](const std::string& roots, const std::string& load_path) {
+        return manifest("x",
+                        "  autoload = { suffix = '.x', application = 'config/app.x', roots = { '" +
+                            roots + "' }, load_path = { 'lib', '" + load_path + "' } },\n");
+    };
+    const std::string fix = ", not a path below another (fix: write its names with one `/` "
+                            "between them, e.g. \"app/*\")";
+    for (const std::string path : {"app/", "/app", "./app", "app/**", "app//models", "../app"}) {
+        EXPECT_EQ(load_error(with(path, "")),
+                  expect("key 'autoload.roots[1]' is \"" + path + "\"" + fix));
+    }
+    EXPECT_EQ(load_error(with("app/*", "ext/")),
+              expect("key 'autoload.load_path[2]' is \"ext/\"" + fix));
+    EXPECT_NO_THROW((void)test::from_files({{"plugin.lua", with("app/*/concerns", "")}}));
+}
+
 TEST(EnginePluginSchema, ArgumentsAreLuaPositions) {
     EXPECT_EQ(load_error(manifest("x", "  types = { style = 'lua', nodes = {}, metatables = "
                                        "{ { call = 'setmetatable', argument = 0 } } },\n")),

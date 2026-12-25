@@ -68,25 +68,6 @@ bool self_word(std::string_view w) {
     return w == "this" || w == "self" || w == "$this" || w == "@";
 }
 
-/// Whether the C++ `::` at `at` follows nothing it could qualify: it starts at
-/// the global namespace. After a space stands an operator or a keyword, or
-/// else a name (`a ::f()`), of which nothing is said.
-bool starts_global(std::string_view s, std::uint32_t at) {
-    const auto before = skip_back_lines(s, at);
-    if (comment_between(s, before, at)) {
-        return false; // `ns /**/ ::f()`
-    }
-    const auto word = ident_ending_at(s, before);
-    if (word.empty()) {
-        return before == 0 || (s[before - 1] != '>' && s[before - 1] != ')');
-    }
-    constexpr std::array keywords{
-        std::string_view{"return"},    std::string_view{"case"},     std::string_view{"else"},
-        std::string_view{"do"},        std::string_view{"throw"},    std::string_view{"new"},
-        std::string_view{"co_return"}, std::string_view{"co_await"}, std::string_view{"co_yield"}};
-    return before < at && std::ranges::find(keywords, word) != keywords.end();
-}
-
 /// The name in front of the access at `access`; none when a comment may hide it.
 std::string_view owner_before(std::string_view s, std::uint32_t access) {
     const auto before = skip_back_lines(s, access);
@@ -112,10 +93,11 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
     }
     const auto end = static_cast<std::uint32_t>(begin + name.size());
     const auto global = [&] {
-        return syntax.global && s[access] == ':' && starts_global(s, access);
+        return (path || syntax.global == GlobalPath::after_space) && s[access] == ':' &&
+               starts_global(s, access, syntax.global);
     };
-    if (path && global()) {
-        return {.text = s.substr(access, end - access), .path = true};
+    if (global()) {
+        return {.text = s.substr(access, end - access), .path = path};
     }
     auto owner = owner_before(s, access);
     if (self_word(owner)) {
@@ -137,8 +119,8 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
             }
             return {.text = text, .path = path || all_capitalized};
         }
-        if (path && global()) {
-            return {.text = s.substr(access, end - access), .path = true};
+        if (global()) {
+            return {.text = s.substr(access, end - access), .path = path};
         }
         owner = owner_before(s, access);
     }
@@ -226,7 +208,7 @@ Receiver receiver_before(std::string_view source, TSNode of, MemberSyntax syntax
     } else {
         return {};
     }
-    if (syntax.global && path && starts_global(source, i)) {
+    if (path && starts_global(source, i, syntax.global)) {
         return {.text = source.substr(i, 2), .path = true};
     }
     const auto access = i;

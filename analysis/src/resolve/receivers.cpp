@@ -248,6 +248,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (receiver == "?") {
         return global(name_sid, context, true, false, enclosing);
     }
+    if (self_.language == "ruby" && receiver.starts_with("::")) {
+        return ruby().rooted(receiver.substr(2), path, name, context);
+    }
     if (receiver == extract::kOwnAttribute) {
         const auto owner = owner_of(enclosing);
         return owner ? Outcome::of(member_of(*owner, name, context, 0), Provenance::resolved)

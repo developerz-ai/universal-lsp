@@ -258,7 +258,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .colon = receivers.colon,
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
-                              .global = f.language == "cpp" || f.language == "rust"};
+                              .global = f.language == "cpp" || f.language == "rust"
+                                            ? GlobalPath::after_operator
+                                        : ruby ? GlobalPath::after_space
+                                               : GlobalPath::none};
     // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
     // member.
     auto type_syntax = syntax;

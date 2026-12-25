@@ -408,7 +408,8 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         o.kind = Outcome::Kind::parked;
         return o;
     }
-    const bool ruby_top = self_.language == "ruby" && !member && context != RefContext::call;
+    const bool ruby_top = self_.language == "ruby" && !member && context != RefContext::call &&
+                          ruby_constant(ws_.strings.str(name));
     if (ruby_top) {
         if (auto home = ruby().autoloaded(name, context, enclosing); home.found()) {
             return home;

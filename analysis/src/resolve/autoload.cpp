@@ -136,6 +136,9 @@ bool Autoload::sets(std::string_view label) noexcept {
 
 Autoload::Settings Autoload::settings_of(const extract::FileFacts& facts) {
     Settings out;
+    if (!facts.snippets.empty()) {
+        return out; // a page that shows a `gem "stripe"` asks for none
+    }
     for (std::size_t i = 0; i < facts.literals.size(); ++i) {
         const auto label = facts.str(facts.literals.label[i]);
         if (!sets(label)) {
@@ -235,8 +238,10 @@ void Autoload::read_settings() {
     };
     for (const auto& [file, settings] : settings_) {
         for (const auto& library : settings.libraries) {
-            if (!ours(library)) {
-                const bool whole = library.find('-') == std::string::npos;
+            const auto dash = library.find('-');
+            // `rack-session` opens the Rack that `rack` defines.
+            if (!ours(library) && !ours(library.substr(0, dash))) {
+                const bool whole = dash == std::string::npos;
                 auto& named = libraries_[first_name(library)];
                 named = std::max(named, whole ? Library::whole : Library::part);
             }

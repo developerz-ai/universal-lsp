@@ -97,13 +97,20 @@ TEST(RubyAutoload, OfTwoPlacesNeitherIsProven) {
         expect(found, kGuess + "4]-> " + other + ":Invoice");
         expect_none(found, kProven);
     }
-    // A module and a class of one name are two programs'.
-    auto files =
-        app({{"app/models/invoice.rb", kInvoice}, {"script/count.rb", "module Invoice\nend\n"}});
-    expect_none(edges(files), kProven);
-    files.erase("lib/admin.rb");
-    files.erase("lib/ledger.rb");
-    expect_none(edges(files), kProven);
+}
+
+// A class and a module of one name are two programs': a script that is run alone has its own. The
+// one that is autoloaded is the application's; by the load path either may be.
+TEST(RubyAutoload, AModuleOfTheNameIsAnotherProgramsNextToTheHome) {
+    const Files script{{"script/count.rb", "module Invoice\nend\nInvoice\n"}};
+    auto files = script;
+    files.emplace("app/models/invoice.rb", kInvoice);
+    const auto found = edges(app(files));
+    expect(found, kProven + "app/models/invoice.rb:Invoice");
+    expect(found, "script/count.rb -references[resolved]-> script/count.rb:Invoice");
+    auto loaded = script;
+    loaded.emplace("lib/invoice.rb", kInvoice);
+    expect_none(edges(app(loaded)), kProven);
 }
 
 // The file of `Invoice::Line` opens Invoice to stand in it, as a test does to add to it: what
@@ -219,6 +226,11 @@ TEST(RubyAutoload, WhatALibraryMayHaveIsNoProof) {
     const Files own{{"app/models/billing.rb", "module Billing\nend\n"}};
     expect(with("gem 'billing-ruby'\n", own), proven);
     expect_none(with("gem 'billing'\n", own), "Billing::Closer::run -references[resolved]");
+    // What a page shows is asked for by nobody.
+    expect(with("", {{"UPGRADE.md", "# Upgrade\n\n```ruby\ngem 'billing'\n```\n"}}), proven);
+    // The repository of `billing` itself, with one that adds to it.
+    const Files itself{{"billing.gemspec", "Gem::Specification.new\n"}};
+    expect(with("gem 'billing-ruby'\n", itself), proven);
     // An engine of this repository is asked for as a gem is, and is all here.
     expect(with("gem 'billing', path: 'engines/billing'\n",
                 {{"engines/billing/billing.gemspec", "Gem::Specification.new do |s|\nend\n"}}),

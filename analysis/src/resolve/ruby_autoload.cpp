@@ -22,9 +22,6 @@ std::optional<SymRef> RubyLookup::home_of(std::string_view constant, std::span<c
     std::optional<SymRef> home;
     bool sure = false;
     for (const auto r : found) {
-        if (kind(r) != kind(found.front())) {
-            return std::nullopt; // a class and a module of one name are two programs'
-        }
         const auto how = ws_.autoload.home(constant, r.file, lookup_.file_);
         if (how == Autoload::Home::none) {
             continue;
@@ -33,7 +30,11 @@ std::optional<SymRef> RubyLookup::home_of(std::string_view constant, std::span<c
             return std::nullopt; // two places: which one is loaded, their order says
         }
         home = r;
-        sure = how >= least;
+        // A class and a module of one name are two programs'. Of them the autoloader's is this one;
+        // by the load path it may be either.
+        sure = how >= least &&
+               (how == Autoload::Home::autoloaded ||
+                std::ranges::all_of(found, [&](SymRef other) { return kind(other) == kind(r); }));
     }
     return sure ? home : std::nullopt;
 }
@@ -77,6 +78,18 @@ bool RubyLookup::library_may_have(std::string_view constant, std::uint32_t enclo
     return (constant.find(self_.sep) == std::string_view::npos &&
             ws_.autoload.library(constant) == Autoload::Library::whole) ||
            in_library(enclosing);
+}
+
+Outcome RubyLookup::rooted(std::string_view path, bool is_path, std::string_view name,
+                           RefContext context) {
+    if (!path.empty()) {
+        return lookup_.member(path, is_path, name, context, extract::kNone, {});
+    }
+    auto o = lookup_.qualified({}, name, context, extract::kNone);
+    if (ws_.autoload.library(name) == Autoload::Library::whole) {
+        o.demote();
+    }
+    return o.found() ? o : Outcome::park(); // a library's
 }
 
 Outcome RubyLookup::autoloaded(Sid name, RefContext context, std::uint32_t enclosing) {

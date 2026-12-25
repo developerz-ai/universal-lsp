@@ -168,7 +168,8 @@ private:
     /// directory, or one an import of the project spells and may be waiting for.
     std::string path_to_add(const std::string& path) {
         const auto dir = path.substr(0, path.rfind('/') + 1);
-        const auto extension = path.substr(path.rfind('.'));
+        const auto dot = path.rfind('.');
+        const auto extension = dot == std::string::npos ? ".rb" : path.substr(dot); // a Gemfile
         std::string stem;
         const auto& facts = graph_->resolver().surface(*graph_->resolver().find(pick()));
         if (const auto which = below(3); which == 1) {

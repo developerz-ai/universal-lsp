@@ -136,6 +136,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_constants_test.cpp resolve_ruby_sides_test.cpp resolve_ruby_autoload_test.cpp
+            resolve_ruby_rooted_test.cpp
             resolve_ruby_associations_test.cpp resolve_test_names_test.cpp
             resolve_inherited_test.cpp
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp

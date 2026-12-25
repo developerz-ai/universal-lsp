@@ -82,8 +82,8 @@ public:
 
     // ruby_autoload.cpp
     /// Several entries for one constant are a reopened module or class: keeps the one in the
-    /// file the constant's name spells, its home (autoload.hpp). All, where they are not one:
-    /// two have such a file, or one is a class and one a module.
+    /// file the constant's name spells, its home (autoload.hpp). All, where two have such a file,
+    /// or where a `require` finds it and one is a class and one a module.
     void prefer_home(std::string_view constant, std::vector<SymRef>& found);
     /// The constant `name` of the top level, where neither the nesting around `enclosing` nor
     /// an ancestor has one, by its place in the program: autoloaded from the one file that
@@ -92,6 +92,10 @@ public:
     /// `constant`, of the top level, may be a library's, or hidden by one: `Money` where a gem
     /// is called that, `Customer` in a `module Stripe` that a gem has too.
     bool library_may_have(std::string_view constant, std::uint32_t enclosing);
+    /// `name` of `path`, as `::path.name` says it: from the top level, whatever is nearer.
+    /// `is_path`: joined by a `::`. An empty path: `::name` itself.
+    Outcome rooted(std::string_view path, bool is_path, std::string_view name,
+                   extract::RefContext context);
     /// `enclosing` is in a module that a library defines too.
     bool in_library(std::uint32_t enclosing);
 

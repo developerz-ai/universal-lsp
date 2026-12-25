@@ -40,6 +40,7 @@ add_library(ulsp_analysis
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
     src/extract/associations.cpp
+    src/extract/global_paths.cpp
     src/extract/constructors.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp

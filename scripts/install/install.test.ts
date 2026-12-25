@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { has, run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
@@ -185,7 +185,17 @@ describe('install.sh', () => {
     );
     expect(res.stdout).toEndWith(`then, in a repository: ${res.bin} init\n`);
     expect(res.stdout).toContain('the release signature was not checked');
-    expect(existsSync(join(dir, 'prefix', 'bin', '.ulsp.new'))).toBe(false);
+    expect(readdirSync(join(dir, 'prefix', 'bin'))).toEqual(['ulsp']);
+  });
+
+  it('shares no file with another install into the same directory', async () => {
+    // Asked for its version, the first one's binary runs a whole second install.
+    const again = `cd "$(dirname "$0")/.."; [ -e second ] || { : >second; sh '${SCRIPT}' --base-url '${base}' --prefix "$PWD" >&2; }`;
+    const dir = await release('two-at-once', (sums) => sums, `${again}\necho 0.0.1`);
+    const res = await install(dir, []);
+    expect(res).toMatchObject({ code: 0 });
+    expect(res.stderr.match(/installed 0\.0\.1 to/g)).toHaveLength(1);
+    expect(readdirSync(dirname(res.bin))).toEqual(['ulsp']);
   });
 
   it('refuses a macOS older than the binary is built for, before it downloads anything', async () => {

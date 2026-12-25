@@ -1,7 +1,7 @@
 // The keys of `defstruct` and `defexception` are fields of their module, and a use is
 // certain where a pattern or `%User{}` says whose key it is. Where nothing does, it is a
 // candidate: never the function or the attribute of the name.
-#include "project.hpp"
+#include "override_edges.hpp"
 
 #include <gtest/gtest.h>
 
@@ -214,6 +214,14 @@ TEST(ElixirStructs, AnAliasOfAModuleInThisOne) {
                   Lines{"cart.ex:Cart.Page.f -writes[resolved]-> line.ex:Cart.Line.id"})
             << alias;
     }
+}
+
+// `name(u)` takes a `%User{}`, and `u.name()` does not call it.
+TEST(ElixirStructs, AValueHasNoFunctions) {
+    const auto edges = test::edges_of(
+        {{"a.ex", "defmodule User do\n  defstruct [:age]\n  def name(u), do: u\nend\n"
+                  "defmodule A do\n  def f(%User{} = u), do: u.name()\nend\n"}});
+    EXPECT_EQ(edges.find("A.f -calls[resolved]"), std::string::npos) << edges;
 }
 
 // A macro's `quote` makes a struct of the module that uses it, and reads that one's.

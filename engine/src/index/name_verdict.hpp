@@ -217,11 +217,12 @@ private:
     std::string_view proven_type(const NameSubject& subject, std::uint32_t ref);
 
     // name_elixir.cpp
-    /// The whole name of the module `written` in definition `enclosing`; "" where the file does
-    /// not say it one way.
-    std::string module_named(std::string_view written, std::uint32_t enclosing) const;
-    /// What a reference in an Elixir file means to the key of a struct; nothing of another symbol.
-    std::optional<SiteMeaning> struct_key(const NameSubject& subject, std::uint32_t ref) const;
+    /// The whole name of the module `written` at reference `ref`; "" where the file does not
+    /// say it one way.
+    std::string module_named(std::string_view written, std::uint32_t ref) const;
+    /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
+    /// name to a function; nothing of any other.
+    std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
     /// No value of the type `written` here has the subject as a member.
     bool excludes(std::string_view written, const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;

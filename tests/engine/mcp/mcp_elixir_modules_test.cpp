@@ -22,7 +22,8 @@ TEST_F(EngineMcpElixirModules, WhoAnswersForACallback) {
     start();
     for (const auto& [asked, answers] :
          {std::pair{"Port.step", "Fake.step"}, std::pair{"Size.of", "Size.List.of"}}) {
-        const auto r = call("relations", R"({"handle":")" + std::string(asked) + R"("})");
+        const auto r = call("relations", R"({"handle":")" + std::string(asked) +
+                                             R"(","direction":"overrides"})");
         EXPECT_NE(r.text.find(answers), std::string::npos) << r.text;
         const auto rename = call("rename", R"({"handle":")" + std::string(asked) +
                                                R"(","new_name":"other","apply":true})");

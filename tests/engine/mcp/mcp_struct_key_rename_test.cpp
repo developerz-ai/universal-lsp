@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -71,7 +72,8 @@ TEST_P(EngineMcpStructKeyDoubt, StopsTheRename) {
     const auto r =
         call("rename", R"({"handle":"Shop.Till.cash","new_name":"balance","apply":true})");
     EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
-    EXPECT_NE(r.text.find("more.ex:3"), std::string::npos) << r.text;
+    const auto line = 2 + std::ranges::count(GetParam(), '\n');
+    EXPECT_NE(r.text.find("more.ex:" + std::to_string(line + 1)), std::string::npos) << r.text;
     EXPECT_EQ(slurp(repo() / "more.ex"), more);
     EXPECT_EQ(slurp(repo() / "till.ex"), keyed(kFiles.at("till.ex"), "cash"));
 }
@@ -84,7 +86,9 @@ INSTANTIATE_TEST_SUITE_P(
                     "def f(t), do: Map.put(t, :cash, 1)", "def f(t), do: Map.get(t, :cash)",
                     "def f(), do: raise(Till, cash: 1)", "def f(), do: %Till{:cash => 1}",
                     "def f(t), do: ~H\"{@till.cash}\"",
-                    "def f(%Till{} = t), do: [t.cash, Enum.map(g(t), fn t -> t.cash end)]"));
+                    "def f(%Till{} = t), do: [t.cash, Enum.map(g(t), fn t -> t.cash end)]",
+                    "def f(), do: 1\nend\ndefmodule Web do\n  use Shop.Web\n"
+                    "  def f(), do: %Till{cash: 1}"));
 
 /// Of `body`, in a module that has the alias: what the rename leaves it as.
 class EngineMcpStructKeyInOneFunction : public EngineMcpStructKeyRename,

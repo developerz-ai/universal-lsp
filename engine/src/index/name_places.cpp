@@ -220,9 +220,8 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     if (subject.member && subject.language == "elixir") { // a struct's key
         return module_written(root) ? NameVerdict::explained : NameVerdict::open;
     }
-    if (language_->id() == "elixir" &&
-        (last == owner_part(subject.qualified) || root == "__MODULE__")) {
-        return NameVerdict::open; // `Layouts.app()`: a `use` may bring the alias, or the module
+    if (language_->id() == "elixir" && last == owner_part(subject.qualified)) {
+        return NameVerdict::open; // `Layouts.app()`: a `use` may bring the alias
     }
     if (path && language_->id() == "rust" &&
         (root == "self" || root == "super" || root == "crate")) {

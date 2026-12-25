@@ -1,5 +1,8 @@
 // A type used by its full name alone: a rename changes every place, or says which it does not
 // know and writes nothing. It once found no use, renamed the definition and broke the rest.
+#include "engine/core/error.hpp"
+#include "engine/edit/text_edit.hpp"
+#include "mcp/tools/rename_sites.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -155,6 +158,47 @@ TEST_F(EngineMcpAccessorRename, OfOneThatOverridesItStopsItAsWell) {
         call("rename", R"({"handle":"shop/Basket.kt:Basket.getWeight","new_name":"getMass"})");
     EXPECT_NE(r.text.find("by an accessor of another language"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("shop/Weigh.kt:2"), std::string::npos) << r.text;
+}
+
+/// Java's getter overrides Kotlin's property, and is no `size` of its own: it was renamed with it,
+/// and `getSize` became `countize`.
+TEST_F(EngineMcpAccessorRename, AGetterThatOverridesThePropertyIsToldAndNotWritten) {
+    const std::string kay = "package shop\ninterface Kay {\n  val size: Int\n}\n"
+                            "class Own : Kay {\n  override val size: Int = 2\n}\n";
+    const std::string tin = "package shop;\nclass Tin implements Kay {\n"
+                            "  @Override public int getSize() { return 1; }\n"
+                            "  int twice() { return getSize() + getSize(); }\n}\n";
+    write_file("shop/Kay.kt", kay);
+    write_file("shop/Tin.java", tin);
+    const auto back = call(
+        "rename", R"({"handle":"shop/Tin.java:Tin.getSize",)"
+                  R"("new_name":"getCount","apply":true,"keep":["shop/Kay.kt","shop/Use.java"]})");
+    EXPECT_TRUE(back.text.starts_with("status: applied\n")) << back.text;
+    EXPECT_EQ(slurp(repo() / "shop/Kay.kt"), kay) << "nor the other way round";
+    write_file("shop/Tin.java", tin);
+
+    const std::string args = R"({"handle":"shop/Kay.kt:Kay.size","new_name":"count","apply":true)";
+    const auto told = call("rename", args + "}");
+    EXPECT_TRUE(told.text.starts_with("status: refused\n")) << told.text;
+    EXPECT_NE(told.text.find("shop/Tin.java:3"), std::string::npos) << told.text;
+
+    const auto r = call("rename", args + R"(,"keep":["shop/Tin.java"]})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "shop/Tin.java"), tin);
+    EXPECT_EQ(slurp(repo() / "shop/Kay.kt"),
+              "package shop\ninterface Kay {\n  val count: Int\n}\n"
+              "class Own : Kay {\n  override val count: Int = 2\n}\n");
+}
+
+/// Whatever says that a place is the symbol's, no word but its name is written over.
+TEST(RenameSites, OnlyTheNameIsWrittenOver) {
+    const std::string text = "int getSize();\nint size;\n";
+    const auto edit = ulsp::mcp::detail::name_edit("a.java", text, 19, "size", "count");
+    EXPECT_EQ(ulsp::edit::apply_edits(text, {edit}), "int getSize();\nint count;\n");
+    EXPECT_THROW(ulsp::mcp::detail::name_edit("a.java", text, 4, "size", "count"),
+                 ulsp::core::InvariantError);
+    EXPECT_THROW(ulsp::mcp::detail::name_edit("a.java", text, 400, "size", "count"),
+                 ulsp::core::InvariantError);
 }
 
 TEST_F(EngineMcpAccessorRename, NorIsThePropertyDeletedUnderThem) {

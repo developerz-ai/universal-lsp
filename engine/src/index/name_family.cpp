@@ -169,11 +169,16 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
     if (g.ref(node).row == kNoIndex) {
         return out;
     }
+    const auto& t = snap.symbols();
+    const auto name = t.name(g.ref(node).row);
     std::set<std::uint32_t> seen{g.canonical(node)};
     for (std::size_t i = 0; i < out.nodes.size(); ++i) {
         const auto linked = [&](const std::vector<QueryEdge>& edges) {
             for (const QueryEdge& e : edges) {
-                if (certain(e) && seen.insert(g.canonical(e.node)).second) {
+                // Java's `getSize()` overrides Kotlin's `size`: named after it, and not like it.
+                // What to write there accessor_sites() leaves to who asked.
+                if (certain(e) && t.name(g.ref(e.node).row) == name &&
+                    seen.insert(g.canonical(e.node)).second) {
                     out.nodes.push_back(e.node);
                 }
             }

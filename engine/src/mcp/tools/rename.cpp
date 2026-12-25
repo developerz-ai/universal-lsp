@@ -20,6 +20,7 @@
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/rename_accessors.hpp"
 #include "mcp/tools/rename_family.hpp"
+#include "mcp/tools/rename_sites.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
@@ -33,7 +34,6 @@ namespace {
 
 constexpr std::size_t max_name = 256;
 constexpr std::size_t scan_limit = 5000;
-constexpr std::size_t uses_listed = 60;
 constexpr std::size_t strings_listed = 5;
 
 struct RenameParams {
@@ -54,15 +54,7 @@ bool identifier(std::string_view s) {
     });
 }
 
-/// One place the name stands, and what is known of it.
-struct Site {
-    std::uint32_t file = 0;
-    std::uint32_t begin = 0;
-    std::uint32_t line = 0; // 1-based
-    enum class Kind : std::uint8_t { proven, candidate, unexplained, definition };
-    Kind kind = Kind::proven;
-    std::string code;
-};
+using Site = detail::RenameSite;
 
 class Renaming {
 public:
@@ -89,7 +81,7 @@ public:
             f.next.push_back(p_.apply ? again().with("apply", "true") : again());
             return f;
         }
-        std::vector<const Site*> open; // not proven, and not kept
+        detail::OpenSites open; // not proven, and not kept
         std::size_t kept = 0;
         for (const Site& s : sites_) {
             if (s.kind == Site::Kind::proven) {
@@ -178,8 +170,13 @@ private:
                 const auto file = snap_.row_file(row);
                 const auto& defs = snap_.files()[file]->extracted->facts().defs;
                 const auto& name = defs.name_range[snap_.row_def(row)];
-                found[{file, name.bytes.begin}] = {
-                    file, name.bytes.begin, name.start_line + 1, Site::Kind::proven, {}};
+                const auto* text = text_of(file, f);
+                if (text == nullptr) {
+                    return false;
+                }
+                const auto at = indexer::identifier_in(*text, name.bytes, old_name_); // `"name"`
+                found[{file, at.begin}] = {
+                    file, at.begin, name.start_line + 1, Site::Kind::proven, {}};
             }
         }
         for (const auto& s :
@@ -252,13 +249,13 @@ private:
         return &it->second;
     }
 
-    std::map<std::uint32_t, detail::FilePlan> plans(const std::vector<const Site*>& open) {
+    std::map<std::uint32_t, detail::FilePlan> plans(const detail::OpenSites& open) {
         std::map<std::uint32_t, detail::FilePlan> out;
-        std::vector<const Site*> renamed;
+        detail::OpenSites renamed;
         std::vector<indexer::SitePlace> places;
         for (const Site& s : sites_) {
             const bool wanted = s.kind == Site::Kind::proven ||
-                                (p_.allow_heuristic && std::ranges::find(open, &s) != open.end());
+                                (p_.allow_heuristic && std::ranges::binary_search(open, &s));
             if (!wanted) {
                 continue;
             }
@@ -274,29 +271,17 @@ private:
             auto& plan = out[s.file];
             plan.file = s.file;
             plan.before = texts_.at(s.file);
-            plan.edits.push_back(
-                {s.begin, s.begin + static_cast<std::uint32_t>(old_name_.size()), spelled[i]});
+            plan.edits.push_back(detail::name_edit(snap_.files()[s.file]->path, plan.before,
+                                                   s.begin, old_name_, spelled[i]));
         }
         return out;
     }
 
-    std::string reason(const std::vector<const Site*>& open, std::size_t pending) const {
-        const auto definitions =
-            static_cast<std::size_t>(std::ranges::count(open, Site::Kind::definition, &Site::kind));
-        const std::size_t uses = open.size() - definitions;
-        std::string out;
+    std::string reason(const detail::OpenSites& open, std::size_t pending) const {
         if (!accessors_.empty()) {
             return detail::accessor_reason(accessors_.size());
         }
-        if (uses != 0) {
-            out = std::to_string(uses) + (uses_.more ? "+" : "") +
-                  (uses == 1 ? " use is" : " uses are") + " not proven to mean this symbol";
-        }
-        if (definitions != 0) {
-            out += (out.empty() ? "" : " and ") + std::to_string(definitions) +
-                   (definitions == 1 ? " place is" : " places are") +
-                   " of another definition that may be this symbol's";
-        }
+        std::string out = detail::open_reason(open, uses_.more);
         if (const auto base = detail::outside_reason(snap_, family_); !base.empty()) {
             out += (out.empty() ? "" : " and ") + base;
         }
@@ -307,31 +292,8 @@ private:
                             : "the search for other uses of the name did not finish";
     }
 
-    std::string unproven(const std::vector<const Site*>& open, std::size_t pending) const {
-        std::string out;
-        for (const auto& [kind, title] :
-             {std::pair{Site::Kind::unexplained, "unexplained uses of the name, no edge says what "
-                                                 "they mean"},
-              std::pair{Site::Kind::candidate, "candidate uses, the receiver's type is not proven"},
-              std::pair{Site::Kind::definition,
-                        "other definitions that may be this symbol's, and their uses"}}) {
-            const auto count = std::ranges::count(open, kind, &Site::kind);
-            if (count == 0) {
-                continue;
-            }
-            out += std::string(title) + " (" + std::to_string(count) + "):\n";
-            std::size_t shown = 0; // lines: what is on one is read, and kept, together
-            std::string last;
-            for (const Site* s : open) {
-                if (s->kind == kind && std::exchange(last, place(*s)) != place(*s) &&
-                    shown++ < uses_listed) {
-                    out += "- " + last + "  " + s->code + "\n";
-                }
-            }
-            if (shown > uses_listed) {
-                out += "- +" + std::to_string(shown - uses_listed) + " more\n";
-            }
-        }
+    std::string unproven(const detail::OpenSites& open, std::size_t pending) const {
+        std::string out = detail::open_site_lines(snap_, open);
         if (pending != 0) {
             out += std::to_string(pending) + " files are not indexed yet and may use the name\n";
         }
@@ -344,10 +306,6 @@ private:
         return out;
     }
 
-    std::string place(const Site& s) const {
-        return snap_.files()[s.file]->path + ":" + std::to_string(s.line);
-    }
-
     /// This call as a preview, naming the symbol by handle.
     render::Call again() const {
         return env_.call.without("apply").with("handle",
@@ -355,7 +313,7 @@ private:
     }
 
     /// What gets past a refusal: settle, rename the unproven too, or keep them.
-    void offer(render::Frame& f, const std::vector<const Site*>& open) const {
+    void offer(render::Frame& f, const detail::OpenSites& open) const {
         constexpr std::size_t few = 12;
         if (snap_.status().pending != 0) {
             f.next.push_back({"settle", {}});
@@ -368,8 +326,8 @@ private:
             std::vector<std::string> places;
             places.reserve(listed);
             for (const Site* s : open) {
-                if (places.empty() || places.back() != place(*s)) {
-                    places.push_back(place(*s));
+                if (places.empty() || places.back() != detail::place_of(snap_, *s)) {
+                    places.push_back(detail::place_of(snap_, *s));
                 }
             }
             for (const auto& use : accessors_) {

@@ -1,0 +1,47 @@
+// The places of a `rename`: what is known of each, how the answer lists those that are not proven,
+// and the edit of one.
+#ifndef ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_SITES_HPP
+#define ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_SITES_HPP
+
+#include "engine/index/index_snapshot.hpp"
+#include "mcp/tools/write_plan.hpp"
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::mcp::detail {
+
+/// One place the name stands, and what is known of it.
+struct RenameSite {
+    std::uint32_t file = 0;
+    std::uint32_t begin = 0;
+    std::uint32_t line = 0; // 1-based
+    enum class Kind : std::uint8_t { proven, candidate, unexplained, definition };
+    Kind kind = Kind::proven;
+    std::string code;
+};
+
+/// Those that are not proven, and not kept: by file, then offset.
+using OpenSites = std::vector<const RenameSite*>;
+
+/// `path:line`, as `keep` takes it.
+std::string place_of(const indexer::IndexSnapshot& snap, const RenameSite& site);
+
+/// `3 uses are not proven to mean this symbol and 1 place is of another definition ...`, for a
+/// summary; `more`: there may be more uses. "" for none.
+std::string open_reason(const OpenSites& open, bool more);
+
+/// Each kind of them under its title, a line of the code once, the first sixty.
+std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites& open);
+
+/// The edit that puts `text` in the place of `name` at `begin` of the file `path`, which holds
+/// `before`. Throws InvariantError where something else stands: whatever a site was proven by, no
+/// other word is ever written over.
+edit::TextEdit name_edit(std::string_view path, std::string_view before, std::uint32_t begin,
+                         std::string_view name, std::string text);
+
+} // namespace ulsp::mcp::detail
+
+#endif // ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_SITES_HPP

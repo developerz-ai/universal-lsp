@@ -16,8 +16,8 @@
 namespace ulsp::indexer {
 
 struct NameFamily {
-    /// The one asked about, then those that proven overrides link to it, near before far. One
-    /// node for a C/C++ function's declarations.
+    /// The one asked about, then those of its name that proven overrides link to it, near before
+    /// far. One node for a C/C++ function's declarations.
     std::vector<std::uint32_t> nodes;
     /// Those and their other definitions in the same scope (symbol_parts.hpp), ascending: a
     /// reference that can mean several of these means the name all the same.
@@ -46,8 +46,8 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
 std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFamily& family,
                                         const NameScan& scan);
 
-/// Where another language uses any of the family by a name made from its own (accessor_sites), one a
-/// place: each is wrong once they have another name.
+/// Where another language uses any of the family by a name made from its own (accessor_sites), one
+/// a place: each is wrong once they have another name.
 std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family);
 
 } // namespace ulsp::indexer

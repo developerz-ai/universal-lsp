@@ -254,6 +254,7 @@ add_library(ulsp_analysis
     src/types/literals.cpp
     src/types/members.cpp
     src/types/members_gen.cpp
+    src/types/narrowing.cpp
     src/types/parameters.cpp
     src/types/provided.cpp
     src/types/parts.cpp

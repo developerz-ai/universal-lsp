@@ -219,9 +219,10 @@ TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object,
     return read_through(n, r, obj, read_member(obj, field(n, r.property), n, true, gives_object));
 }
 
-TermId Generator::narrowed(TermId type, Narrow part, TSNode n, std::string_view rule) {
+TermId Generator::narrowed(TermId type, Narrow part, TSNode n, std::string_view rule,
+                           TermId value) {
     const auto out = store_.fresh_var(solver_.level());
-    solver_.narrow(type, part, out, why(n, rule));
+    solver_.narrow(type, part, out, why(n, rule), value);
     return out;
 }
 

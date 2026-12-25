@@ -20,9 +20,9 @@ void Generator::take_apart(TSNode pattern, TermId type, int depth) {
             }
         }
     } else if (kind == "assignment_pattern") { // `[first = none]`, `{ base: put = none }`
-        (void)expr(field(pattern, "right"), depth + 1);
-        bind_pattern(field(pattern, "left"), narrowed(type, Narrow::present, pattern, "default"),
-                     depth + 1);
+        const auto value = expr(field(pattern, "right"), depth + 1);
+        bind_pattern(field(pattern, "left"),
+                     narrowed(type, Narrow::or_default, pattern, "default", value), depth + 1);
     } else {
         declare_unknown(pattern);
     }
@@ -33,14 +33,14 @@ void Generator::take_member(TSNode part, TermId type, int depth) {
     if (kind == "shorthand_property_identifier_pattern") { // `{ load }`
         declare_typed(part, read_member(type, part, part));
     } else if (kind == "object_assignment_pattern") { // `{ load = none }`
-        (void)expr(field(part, "right"), depth + 1);
+        const auto value = expr(field(part, "right"), depth + 1);
         const auto name = field(part, "left");
         if (std::string_view(ts_node_type(name)) != "shorthand_property_identifier_pattern") {
             declare_unknown(name);
             return;
         }
-        declare_typed(name,
-                      narrowed(read_member(type, name, part), Narrow::present, part, "default"));
+        declare_typed(name, narrowed(read_member(type, name, part), Narrow::or_default, part,
+                                     "default", value));
     } else if (kind == "pair_pattern") { // `{ load: put }`
         const auto key = field(part, "key");
         const bool plain = std::string_view(ts_node_type(key)) == "property_identifier";

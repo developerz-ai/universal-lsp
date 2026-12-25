@@ -70,8 +70,7 @@ public:
 
     /// Queues `result` = the one type all of `values` have.
     std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why);
-    /// A `narrow` constraint; `value` is read by Narrow::through and the
-    /// `after_` ones only.
+    /// A `narrow` constraint; `value` is what the part has at `first`, where it has one.
     std::uint32_t narrow(TermId from, Narrow part, TermId result, const Provenance& why,
                          TermId value = kNoId);
 

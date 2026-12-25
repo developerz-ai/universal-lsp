@@ -324,7 +324,8 @@ private:
     TermId table(TSNode n, const NodeRule& r, int depth);
     TermId operation(TSNode n, int depth);
     /// The part of `type` that `part` names, for the value of `n`.
-    TermId narrowed(TermId type, Narrow part, TSNode n, std::string_view rule);
+    TermId narrowed(TermId type, Narrow part, TSNode n, std::string_view rule,
+                    TermId value = kNoId);
     /// `type`, read through `object` by the `member` or `call` node `n`: null too when the object
     /// may be and `n` says so (`a?.b`), and so is what the rest of the chain reads of that.
     TermId read_through(TSNode n, const NodeRule& r, TermId object, TermId type);

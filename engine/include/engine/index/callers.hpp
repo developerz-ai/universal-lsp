@@ -15,6 +15,7 @@
 #include "engine/index/reference_sites.hpp"
 
 #include <cstdint>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -65,6 +66,13 @@ std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t no
 /// that overrides others the uses of those too, as guesses. One edge a user and kind, the
 /// surest.
 std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node);
+
+/// The same of one symbol that is several definitions (places_of, queries.hpp): one edge a user
+/// and relation, the surest, and none from one of `nodes` to another.
+std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
+
+/// What `nodes` use, those of one symbol, told the same way.
+std::vector<QueryEdge> used_by(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
 
 /// uses_of() for a walk over the users of users. One reference that can mean thirty
 /// definitions is an edge to each: who comes by all thirty has seen its other end with the

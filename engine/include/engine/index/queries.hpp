@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -100,6 +101,11 @@ struct Relations {
 /// the other end's path and line. Edges that are not `certain` are counted,
 /// not listed, unless `allow_heuristic` (ADR 0010).
 Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic);
+
+/// The same of a container and all its places together: `nodes`, not empty, the
+/// first of them the subject. No edge is listed for each place, nor one between two of them.
+Relations relations(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                    bool allow_heuristic);
 
 struct ImpactItem {
     std::uint32_t node = 0;

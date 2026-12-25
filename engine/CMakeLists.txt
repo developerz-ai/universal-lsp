@@ -314,6 +314,7 @@ add_library(ulsp_index
     src/index/architecture.cpp
     src/index/candidate_sets.cpp
     src/index/changed_seeds.cpp
+    src/index/container_uses.cpp
     src/index/def_shape.cpp
     src/index/doc_mentions.cpp
     src/index/explore_rank.cpp

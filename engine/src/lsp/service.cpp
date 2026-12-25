@@ -20,16 +20,6 @@ session::Session& checked_workspaces(const IndexBackendOptions& options) {
     return *options.workspaces;
 }
 
-/// Whether the name at `offset` is a local that no other file can name: not a parameter, which
-/// a call may (`f(x=1)`).
-bool about_a_local(const ViewPtr& view, std::uint32_t offset, const std::stop_token& stop) {
-    const auto& facts = view->facts(stop);
-    const auto cursor = cursor_at(*view, facts, offset);
-    const auto local = cursor ? local_at(view, facts, cursor->begin, stop) : std::nullopt;
-    return local && !local->shared &&
-           std::ranges::find(facts.params.span, local->declaration()) == facts.params.span.end();
-}
-
 /// The lane of the document a workspace request may name (`ulsp/impact`).
 std::optional<std::uint32_t> lane_if_named(const rpc::JsonValue& params) {
     if (!params.is_object() || !params.field("textDocument").present()) {
@@ -177,9 +167,23 @@ void Service::begin(const std::string& method, const rpc::RequestContext& contex
     folders_.retry_failed();
 }
 
+Service::Subject Service::subject_at(const ViewPtr& view, std::uint32_t offset,
+                                     const std::stop_token& stop) {
+    const auto& facts = view->facts(stop);
+    const auto cursor = cursor_at(*view, facts, offset);
+    if (!cursor) {
+        return Subject::no_name;
+    }
+    const auto local = local_at(view, facts, cursor->begin, stop);
+    const bool its_own =
+        local && !local->shared &&
+        std::ranges::find(facts.params.span, local->declaration()) == facts.params.span.end();
+    return its_own ? Subject::a_local : Subject::a_name;
+}
+
 rpc::MutVal Service::within_claims(const std::string& method, rpc::RequestContext& context,
                                    const std::vector<FolderPtr>& folders,
-                                   const std::function<bool()>& its_own,
+                                   const std::function<Subject()>& subject,
                                    const WorkspaceHandler& handler) const {
     const auto refuse_what_lacks = [&](rpc::ErrorCode code, const auto& lacks) {
         for (const FolderPtr& folder : folders) {
@@ -191,17 +195,20 @@ rpc::MutVal Service::within_claims(const std::string& method, rpc::RequestContex
         }
     };
     const Claims claims = reads_of(method).claims;
-    if (claims == Claims::all_there_is && !its_own()) {
+    if (claims == Claims::all_there_is && subject() == Subject::a_name) {
         refuse_what_lacks(rpc::ErrorCode::request_failed, [&](const Folder& folder) {
             return folder.lacks_after_catching_up(context.stop());
         });
     }
     const rpc::MutVal answer = handler(context);
-    if (claims != Claims::what_it_finds) {
+    if (claims == Claims::nothing || claims == Claims::all_there_is) {
         return answer;
     }
     if (yyjson_mut_is_null(answer) ||
         (yyjson_mut_is_arr(answer) && yyjson_mut_arr_size(answer) == 0)) {
+        if (claims == Claims::what_it_finds_of_a_name && subject() == Subject::no_name) {
+            return answer;
+        }
         // Editors ask these by themselves, and show no message for this code.
         refuse_what_lacks(rpc::ErrorCode::content_modified,
                           [](const Folder& folder) { return folder.lacks(); });
@@ -235,8 +242,8 @@ void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::strin
             return within_claims(
                 method, context, folders,
                 [&] {
-                    return about_a_local(view, request_offset(context, *view, encoding()),
-                                         context.stop());
+                    return subject_at(view, request_offset(context, *view, encoding()),
+                                      context.stop());
                 },
                 [&](rpc::RequestContext& c) { return handler(c, view); });
         },
@@ -250,7 +257,8 @@ void Service::add_workspace_request(rpc::Dispatcher& dispatcher, const std::stri
         [this, method, handler = std::move(handler)](rpc::RequestContext& context) {
             begin(method, context);
             return within_claims(
-                method, context, asked_of(context.params()), [] { return false; }, handler);
+                method, context, asked_of(context.params()), [] { return Subject::a_name; },
+                handler);
         },
         options_of(method, lane_if_named));
 }

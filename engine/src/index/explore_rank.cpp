@@ -5,6 +5,7 @@
 
 #include "analysis/index/beside_code.hpp"
 #include "analysis/search/symbol_search.hpp"
+#include "engine/index/callers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -104,7 +105,16 @@ void classify(std::string_view raw, std::vector<QueryTerm>& out) {
                             : QueryTerm{QueryTerm::Kind::path, std::string(path)});
         return;
     }
-    if (t.find('-') != std::string_view::npos || t.find('#') != std::string_view::npos) {
+    // `Till#run`, as Ruby and Java write a method; `#12` and `todo#12` are none.
+    const auto hash = t.find('#');
+    if (hash != std::string_view::npos && hash != 0 && hash + 1 < t.size() &&
+        t.find_first_of("#-", hash + 1) == std::string_view::npos &&
+        t.substr(0, hash).find('-') == std::string_view::npos &&
+        std::isdigit(static_cast<unsigned char>(t[hash + 1])) == 0) {
+        out.push_back({QueryTerm::Kind::qualified, std::string(t)});
+        return;
+    }
+    if (t.find('-') != std::string_view::npos || hash != std::string_view::npos) {
         std::size_t start = 0;
         for (std::size_t i = 0; i <= t.size(); ++i) {
             if (i == t.size() || t[i] == '-' || t[i] == '#') {
@@ -135,6 +145,30 @@ bool written_as_code(std::string_view term, bool opens_query) {
                                   std::isdigit(static_cast<unsigned char>(c)) != 0;
                        }) ||
            (capital(term.front()) && !opens_query);
+}
+
+/// Whether the definition `row` is a member of one of `types`: in a part of it, or outside it
+/// (`int Gate::run() {}`).
+bool member_of_any(const IndexSnapshot& snap, Row row, const std::set<std::string_view>& types) {
+    const auto& t = snap.symbols();
+    const auto is_one = [&](Row type) {
+        return type != analysis::index::SymbolTable::kNoRow &&
+               types.contains(t.qualified_name(type));
+    };
+    return is_one(t.parent[row]) || is_one(member_of(snap, row));
+}
+
+/// What `text` names; of a name with a mark at its end (`empty?`, `save!`) the query's splitting
+/// into words left that off.
+std::vector<Row> rows_called(const IndexSnapshot& snap, const std::string& text,
+                             std::string_view query) {
+    auto rows = resolve_symbol(snap, text);
+    for (const char mark : {'?', '!'}) {
+        if (rows.empty() && query.find(text + mark) != std::string_view::npos) {
+            rows = resolve_symbol(snap, text + mark);
+        }
+    }
+    return rows;
 }
 
 bool dependency_or_structure(EdgeKind kind) noexcept {
@@ -232,6 +266,20 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
                       [&](const auto& hit) { return twins.leaves_out(snap.row_file(hit.row)); });
     }
     bool code_named = !out.question && !joined.empty();
+    // `Till open`: of all that is called `open` the one in Till is meant.
+    std::set<std::string_view> types;
+    for (const QueryTerm& term : out.terms) {
+        if (out.terms.size() > 1 && term.kind != QueryTerm::Kind::path &&
+            (!out.question || term.kind != QueryTerm::Kind::name ||
+             written_as_code(term.text, query.starts_with(term.text)))) {
+            for (const Row r : resolve_symbol(snap, term.text)) {
+                if (t.kind[r] == analysis::graph::NodeKind::module ||
+                    analysis::graph::names_type(t.kind[r])) {
+                    types.insert(t.qualified_name(r));
+                }
+            }
+        }
+    }
     for (const QueryTerm& term : out.terms) {
         if (term.kind == QueryTerm::Kind::path) {
             if (const auto file = snap.file_index(term.text)) {
@@ -245,7 +293,11 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
             !written_as_code(term.text, query.starts_with(term.text))) {
             continue; // the search weighs it with the rest of the question
         }
-        auto rows = resolve_symbol(snap, term.text);
+        auto rows = rows_called(snap, term.text, query);
+        const auto meant = [&](Row r) { return member_of_any(snap, r, types); };
+        if (term.kind == QueryTerm::Kind::name && std::ranges::any_of(rows, meant)) {
+            std::erase_if(rows, [&](Row r) { return !meant(r); });
+        }
         if (rows.empty() && term.kind == QueryTerm::Kind::qualified) {
             if (const auto file = snap.file_index(term.text)) {
                 seed_file(*file);

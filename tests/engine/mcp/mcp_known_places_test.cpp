@@ -118,7 +118,7 @@ TEST_F(McpKnownPlaces, AFileSavedManyTimesKeepsWhatItSaysNowAlone) {
 // An answer that is about more than the uses parses 64 KiB of files at most. What it has parsed
 // costs the next one nothing of that, which so gets to the files the first one left.
 TEST_F(McpKnownPlaces, AskedAgainExploreGetsFurther) {
-    start_with_users(700); // 25 KB each: two of them for one scan
+    start_with_users(9000); // 320 KB each: three of them for one scan
     std::uint64_t all = 0;
     int calls = 0;
     do {

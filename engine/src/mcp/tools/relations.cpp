@@ -14,6 +14,7 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::mcp {
 namespace {
@@ -166,9 +167,9 @@ std::string relation(std::string_view direction, const Reached& r) {
                : std::string(analysis::graph::to_string(r.edge.kind));
 }
 
-/// The line `unexplained: …` of `start`, and `summary` with its counts. Empty where the code
-/// has nothing the edges do not say, but beside a `zero`, which is a claim to be checked. Before
-/// it, why the guesses listed under a zero are some.
+/// The line `unexplained: …` of `start`, and `summary` with its counts. Where the code has
+/// nothing the edges do not say it says that: else a list is read as a part of one. Before it, why
+/// the guesses listed under a zero are some.
 std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::string_view direction,
                              bool zero, std::string& summary) {
     const auto& snap = *env.snap;
@@ -191,9 +192,6 @@ std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::strin
         std::erase_if(uses.unexplained, elsewhere);
         std::erase_if(uses.aliases, elsewhere);
         std::erase_if(uses.quoted, elsewhere);
-    }
-    if (!zero && uses.none() && uses.complete) {
-        return {};
     }
     const std::size_t n = uses.unexplained.size();
     summary += n == 0 ? ""
@@ -252,6 +250,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     if (rows.empty()) {
         return f;
     }
+    const std::string not_meant = std::exchange(f.body, {}); // after what was asked about
     const auto row = rows.front();
     std::uint32_t start = snap.row_node(row);
     if (p.direction == "imports" || p.direction == "importers") {
@@ -330,7 +329,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
                           : "unexplained: not looked for past one hop: depth 1 lists the uses of "
                             "the name no edge explains\n";
     }
-    pg.after = unexplained.size();
+    pg.after = unexplained.size() + not_meant.size();
     std::string current;
     std::size_t uncertain = 0;
     for (const auto& r : reached) {
@@ -377,7 +376,8 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
                     (heuristic == 0 ? "" : "; " + not_followed) + ")";
         f.summary += also;
     }
-    f.body += render::other_matches(snap, p.spec, rows);
+    f.body +=
+        (not_meant.empty() ? "" : "\n" + not_meant) + render::other_matches(snap, p.spec, rows);
     if (!others.empty()) { // a class has no callers: what does use it is one step away
         f.next.push_back(env.call.without("cursor").with("direction", render::quote("references")));
     }
@@ -396,11 +396,10 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
 ToolSpec relations_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "relations",
-        .description = "One symbol's callers, references (every use: calls, reads, writes, types), "
-                       "callees, implementations, overrides, tests, imports or importers, up to 5 "
-                       "hops away, by file. Guessed edges are counted, and listed where nothing "
-                       "is proven; allow_heuristic follows them. A zero lists the uses of the name "
-                       "no edge explains.",
+        .description = "Who uses one symbol and what it uses: callers, references (every use: "
+                       "calls, reads, writes, types), callees, implementations, overrides, tests, "
+                       "imports or importers, up to 5 hops away. Guessed edges are counted; "
+                       "allow_heuristic follows them. Ends with the uses no edge explains.",
         .arguments = {detail::handle_argument(),
                       arg::choice("direction",
                                   {"callers", "references", "callees", "implementations",

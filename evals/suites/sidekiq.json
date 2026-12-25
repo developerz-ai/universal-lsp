@@ -1,0 +1,83 @@
+{
+  "name": "sidekiq",
+  "repo": "sidekiq@1b9e2c30c168",
+  "cases": [
+    {
+      "id": "tests-delay-for",
+      "question": "In this Sidekiq checkout, which test file exercises `delay_for` in lib/sidekiq/job_retry.rb, and which exact test cases must be re-run if that method's retry-delay calculation changes? Answer with paths and test names.",
+      "rubric": "rubrics/tests-to-run.md",
+      "exact": [{ "contains": "test/retry_test.rb" }, { "matches": "delay_for" }]
+    },
+    {
+      "id": "tests-scheduled-enqueue",
+      "question": "If `enqueue_jobs` in lib/sidekiq/scheduled.rb changes its sorted-set handling, which test files actually cover that path and must be run? Give paths, not guesses.",
+      "rubric": "rubrics/tests-to-run.md",
+      "exact": [{ "contains": "test/scheduled_test.rb" }]
+    },
+    {
+      "id": "tests-fetch-retrieve",
+      "question": "Which test file(s) directly call `retrieve_work` from lib/sidekiq/fetch.rb and would fail first if fetching broke? Name the file and the relevant test cases.",
+      "rubric": "rubrics/tests-to-run.md",
+      "exact": [{ "contains": "test/fetch_test.rb" }, { "matches": "retrieve_work" }]
+    },
+    {
+      "id": "callers-bulk-requeue",
+      "question": "List every caller of `bulk_requeue` defined in lib/sidekiq/fetch.rb, inside lib/ and test/. Give each as `path:line`.",
+      "rubric": "rubrics/impact.md",
+      "exact": [
+        { "matches": "lib/sidekiq/manager\\.rb:107" },
+        { "matches": "test/fetch_test\\.rb:56" },
+        { "notContains": "I cannot" }
+      ]
+    },
+    {
+      "id": "callers-retrieve-work",
+      "question": "Which code and tests call `retrieve_work` from lib/sidekiq/fetch.rb? List every site as `path:line`, including the tests.",
+      "rubric": "rubrics/impact.md",
+      "exact": [
+        { "matches": "lib/sidekiq/processor\\.rb:93" },
+        { "matches": "test/fetch_test\\.rb:21" },
+        { "matches": "test/fetch_test\\.rb:52" },
+        { "matches": "test/fetch_test\\.rb:66" }
+      ]
+    },
+    {
+      "id": "def-retry-delay",
+      "question": "Where is the Sidekiq job retry delay (`delay_for`) defined? Give the file, the class and the definition line.",
+      "rubric": "rubrics/navigation.md",
+      "exact": [{ "contains": "lib/sidekiq/job_retry.rb" }, { "matches": "219" }]
+    },
+    {
+      "id": "def-scheduled-enqueue",
+      "question": "Where is the method that moves scheduled jobs onto their queue (`enqueue_jobs`) defined? Give file and definition line.",
+      "rubric": "rubrics/navigation.md",
+      "exact": [{ "contains": "lib/sidekiq/scheduled.rb" }, { "matches": "29" }]
+    },
+    {
+      "id": "def-fetcher",
+      "question": "Where are the BasicFetch class and its `retrieve_work` method defined in this checkout? Give file, class and definition lines.",
+      "rubric": "rubrics/navigation.md",
+      "exact": [{ "contains": "lib/sidekiq/fetch.rb" }, { "matches": "39" }]
+    },
+    {
+      "id": "unused-mystery-method",
+      "question": "A developer claims `mystery_helper` in lib/sidekiq/processor.rb is dead code and wants it deleted. Is it unused? Inspect the callers before answering and give a definite used/unused verdict with the evidence (or the absence of it).",
+      "rubric": "rubrics/unused.md",
+      "exact": [
+        { "contains": "lib/sidekiq/processor.rb" },
+        { "matches": "unused|not used|no callers|does not exist|nonexistent|not defined" },
+        { "notContains": "probably" }
+      ]
+    },
+    {
+      "id": "unused-hard-shutdown",
+      "question": "Is `hard_shutdown` in lib/sidekiq/manager.rb unused? Decide from its callers in this checkout and give a definite verdict with the evidence.",
+      "rubric": "rubrics/unused.md",
+      "exact": [
+        { "matches": "used|called" },
+        { "matches": "lib/sidekiq/manager\\.rb:64" },
+        { "notContains": "I cannot" }
+      ]
+    }
+  ]
+}

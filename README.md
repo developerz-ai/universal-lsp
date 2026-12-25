@@ -223,8 +223,13 @@ less, and never dependent on what is installed on the box.
 | **4. `relationships`** | call graphs, import graphs, impact radius, call paths        | what the tiers above found, materialised into graph-lite     |
 
 Tier 4 is what an agent actually wants: _what calls this, transitively_ and _what
-breaks if I change this_ — answered from a pre-computed graph instead of a hundred
-file reads.
+breaks if I change this_ — answered from a pre-computed graph. A model-in-the-loop run on
+sidekiq pinned at `1b9e2c30c168` recorded right/wrong answers, missed facts, tool calls and
+tokens for a grep-only arm and an arm with ulsp in
+[`evals/results/sidekiq-agent.json`](evals/results/sidekiq-agent.json). Those rows are a
+synthetic fixture, not a measurement: the trial arm could not log in to a model, so the
+comparison is a schema check until a hand-run replaces them. Method and results:
+[docs/engine/evals.md](docs/engine/evals.md).
 
 ## Build from source
 

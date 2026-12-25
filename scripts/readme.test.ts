@@ -224,6 +224,11 @@ describe('README', () => {
     expect(screen.match(/^```/gm)).toHaveLength(2);
   });
 
+  it('grounds the agent comparison in the recorded sidekiq run and its summary', () => {
+    expect(readme).toContain('evals/results/sidekiq-agent.json');
+    expect(readme).toContain('docs/engine/evals.md');
+  });
+
   it('leads with the entry to share, a first answer, install, the transcript, the numbers and the comparison, in that order', () => {
     const order = [
       '## For everyone who works on your repository',

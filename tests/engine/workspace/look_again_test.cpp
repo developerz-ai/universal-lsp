@@ -115,6 +115,20 @@ TEST_F(LookAgain, AWriteThatWasMissedIsFoundAndTakenIn) {
     EXPECT_EQ(batches(ws), std::vector<std::size_t>{});
 }
 
+// `chmod`, or the same bytes saved again: no change to anyone, and yet another stat. What is
+// proven has to be the one the file has now, or every scan opens it from then on.
+TEST_F(LookAgain, OneThatWasOnlyTouchedIsProvenByTheStatItHasNow) {
+    save("a.c", "one");
+    auto ws = open();
+    const auto epoch = ws.epoch();
+    save_unseen(dir_.path() / "a.c", "one");
+    clock_.pass(1min);
+    EXPECT_EQ(batches(ws), std::vector<std::size_t>{1});
+    EXPECT_TRUE(ws.settle(epoch).changed.empty());
+    const auto on_disk = workspace::detail::stat_path(dir_.path() / "a.c").value().value().stat;
+    EXPECT_TRUE(ws.files().unchanged(*ws.files().find("a.c"), on_disk));
+}
+
 // The one thread that reads writes the file first: after the first look or before it, which
 // the test cannot tell and which must make no difference.
 TEST_F(LookAgain, AWriteWhileItLooksIsNotTakenForWhatWasIndexed) {

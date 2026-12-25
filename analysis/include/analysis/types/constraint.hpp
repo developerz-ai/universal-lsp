@@ -76,6 +76,9 @@ enum class Narrow : std::uint8_t {
     /// else unknown: C# `a == b`, which a user type's `operator ==` may give
     /// another result.
     built_in,
+    /// a, not null, unless the value at `first`, which stands in for a null, is an object that may
+    /// be of another class: `{ store = new Store() }`.
+    or_default,
 };
 
 struct Constraint {

@@ -5,7 +5,10 @@
 #include "analysis/search/symbol_search.hpp"
 
 #include <algorithm>
+#include <compare>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -32,39 +35,80 @@ bool parameter(std::string_view segment) {
     return std::string_view(":{<[*").find(segment.front()) != std::string_view::npos;
 }
 
-/// Segment by segment one path, and in half of them by what they say.
-bool same(std::span<const std::string_view> a, std::span<const std::string_view> b) {
+/// How many segments are alike, a word or a parameter in both, where the two are one path segment
+/// by segment, and in half of them by what they say.
+std::optional<std::size_t> alike(std::span<const std::string_view> a,
+                                 std::span<const std::string_view> b) {
     std::size_t said = 0;
+    std::size_t parameters = 0;
     for (std::size_t i = 0; i < a.size(); ++i) {
-        if (a[i] == b[i] && !parameter(a[i])) {
+        if (parameter(a[i]) && parameter(b[i])) {
+            ++parameters;
+        } else if (a[i] == b[i]) {
             ++said;
         } else if (!parameter(a[i]) && !parameter(b[i])) {
-            return false;
+            return std::nullopt;
         }
     }
-    return said * 2 >= a.size();
+    return said * 2 >= a.size() ? std::optional(said + parameters) : std::nullopt;
 }
 
 /// How much of a route's path is the one asked for, the best last.
 enum class Fit : std::uint8_t { none, within, end, whole };
 
-Fit fit(std::span<const std::string_view> asked, std::span<const std::string_view> route) {
+/// How a route's methods, `GET`, `PUT|PATCH` or `ANY`, have the one asked for, the best last.
+enum class Serves : std::uint8_t { no, any, named };
+
+/// How well a route is the one asked for; the first that differs decides.
+struct Closeness {
+    Fit fit = Fit::none;
+    Serves serves = Serves::no;
+    std::size_t alike = 0; // `/users/new` is that route before it is `/users/:id`
+
+    auto operator<=>(const Closeness&) const = default;
+};
+
+Closeness fit(std::span<const std::string_view> asked, std::span<const std::string_view> route) {
+    const auto as = [](Fit how, std::optional<std::size_t> segments) {
+        return segments ? Closeness{.fit = how, .alike = *segments} : Closeness{};
+    };
     if (asked.size() == route.size()) {
-        return same(asked, route) ? Fit::whole : Fit::none;
+        return as(Fit::whole, alike(asked, route));
+    }
+    if (asked.empty()) { // `/` ends nothing but itself
+        return {};
     }
     if (asked.size() > route.size()) { // below a prefix, and not `/pause` of all that ends so
-        return route.size() * 2 > asked.size() && same(asked.last(route.size()), route) ? Fit::end
-                                                                                        : Fit::none;
+        return route.size() * 2 > asked.size()
+                   ? as(Fit::end, alike(asked.last(route.size()), route))
+                   : Closeness{};
     }
-    if (same(asked, route.last(asked.size()))) {
-        return Fit::end;
+    if (const auto end = alike(asked, route.last(asked.size()))) {
+        return as(Fit::end, end);
     }
     for (std::size_t at = 0; at + asked.size() < route.size(); ++at) {
-        if (same(asked, route.subspan(at, asked.size()))) {
-            return Fit::within;
+        if (const auto within = alike(asked, route.subspan(at, asked.size()))) {
+            return as(Fit::within, within);
         }
     }
-    return Fit::none;
+    return {};
+}
+
+Serves serves(std::string_view methods, std::string_view asked) {
+    if (asked.empty()) {
+        return Serves::no;
+    }
+    if (methods == asked) {
+        return Serves::named;
+    }
+    for (std::size_t at = 0; at < methods.size();) {
+        const auto end = std::min(methods.find('|', at), methods.size());
+        if (methods.substr(at, end - at) == asked) {
+            return Serves::named;
+        }
+        at = end + 1;
+    }
+    return methods == "ANY" ? Serves::any : Serves::no;
 }
 
 /// `path` is written as a file's: `src/config.ts`, not `/feed.xml/:id` or `queues/pause`.
@@ -78,11 +122,12 @@ std::vector<SymbolSearch::Joined> SymbolSearch::routes(const ParsedQuery& query,
                                                        const RankedLower& lower) const {
     const auto asked = segments(query.path);
     const bool rooted = query.path.starts_with('/');
-    if (asked.empty() || (asked.size() == 1 && !rooted) || of_a_file(query.path)) {
+    // `/` alone is a route after a method, `GET /`; in a sentence it is `read / write`.
+    if ((asked.empty() && query.method.empty()) || (asked.size() == 1 && !rooted) ||
+        of_a_file(query.path)) {
         return {};
     }
-    Fit best = Fit::none;
-    bool by_method = false; // the best are of the method asked for
+    Closeness best;
     std::vector<index::Row> rows;
     for (index::Row r = 0; r < table_.size(); ++r) {
         if (table_.kind[r] != graph::NodeKind::route || !table_.live(r)) {
@@ -91,22 +136,21 @@ std::vector<SymbolSearch::Joined> SymbolSearch::routes(const ParsedQuery& query,
         const auto name = table_.name(r); // `GET /queues`
         const auto space = std::min(name.find(' '), name.size());
         const auto path = segments(name.substr(std::min(space + 1, name.size())));
-        const Fit found = fit(asked, path);
-        const bool method = name.substr(0, space) == query.method;
-        if (found == Fit::none || std::pair(found, method) < std::pair(best, by_method)) {
+        Closeness found = fit(asked, path);
+        found.serves = serves(name.substr(0, space), query.method);
+        if (found.fit == Fit::none || found < best) {
             continue;
         }
-        if (std::pair(found, method) > std::pair(best, by_method)) {
+        if (found > best) {
             rows.clear();
             best = found;
-            by_method = method;
         }
         rows.push_back(r);
     }
     best_first(query, rows, lower);
     std::vector<Joined> out;
     for (const auto r : rows) {
-        out.push_back({r, best == Fit::whole || query.names.empty()});
+        out.push_back({r, best.fit == Fit::whole || query.names.empty()});
     }
     return out;
 }

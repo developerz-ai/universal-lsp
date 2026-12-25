@@ -95,7 +95,8 @@ plugin's `types` table (`plugins/<language>/plugin.lua`). The engine lives in
   `maybe().unwrap().grade()` is the path `maybe() unwrap()`; `maybe` returns `Option<Row>`, and the
   resolver takes the `Row` out of that once it finds no `Option` in the workspace. What syntax
   takes out is a step too: `'?`, `'await`, `'for`, `'[]`, `'Some` for a pattern, `'|map` for the
-  parameter of a function given to `map` (`extract/type_hints.hpp`, `resolve/wrappers.cpp`).
+  parameter of a function given to `map`, `'|map_or:2` where it is the second argument
+  (`extract/type_hints.hpp`, `resolve/wrappers.cpp`).
 - **Python with annotations**: parameters, returns, assignments, `list[T]`,
   `Optional[T]`, `A | None`; a class called is an instance, `self` is the
   instance; a decorated member is unknown (a decorator may make it anything),

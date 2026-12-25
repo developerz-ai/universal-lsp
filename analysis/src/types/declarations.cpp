@@ -381,13 +381,15 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
                                                : declare_self(r.mixin ? kNoId : sym);
     if (!rules_.self_type.empty()) {
         // `Self`: the type in an annotation, the class in `Self::new()`. In a class that another
-        // may extend it is maybe that one (Swift, but for a `struct` or an `enum`).
+        // may extend it is maybe that one (Swift, but for a `struct` or an `enum`), and what a
+        // trait's method gives of it is of the type it is called on (extract::kSelfType).
         const bool itself =
             r.operators.empty() || std::ranges::any_of(all(n), [&](const Child& c) {
                 return std::ranges::find(r.operators, ts_node_type(c.node)) != r.operators.end();
             });
+        const auto type = r.mixin ? store_.nominal(solver_.self_type(sym), info.params) : self;
         scopes_.back().type_params.insert_or_assign(rules_.self_type,
-                                                    itself ? self : store_.unknown());
+                                                    itself ? type : store_.unknown());
         declare(rules_.self_type, {.type = itself ? store_.statics(sym) : store_.unknown(),
                                    .annotated = true,
                                    .scheme = std::nullopt,

@@ -112,8 +112,9 @@ void Generator::bind_pattern(TSNode pattern, TermId type, int depth) {
     }
 }
 
-TermId Generator::passed_by(TermId object, std::string_view method, TSNode argument) {
-    if (object == kNoId || !index_.passes(method)) {
+TermId Generator::passed_by(TermId object, std::string_view method, std::size_t place,
+                            TSNode argument) {
+    if (object == kNoId || !index_.passes(method, place)) {
         return kNoId;
     }
     // The function itself, not one inside another call: `xs.map(f(|x| x))`.
@@ -130,7 +131,7 @@ TermId Generator::passed_by(TermId object, std::string_view method, TSNode argum
         r = rule(argument);
     }
     return r != nullptr && r->role == Role::function
-               ? unwrap(object, extract::kPassedTo + std::string(method), argument)
+               ? unwrap(object, passed_step(method, place), argument)
                : kNoId;
 }
 

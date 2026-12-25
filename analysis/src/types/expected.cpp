@@ -4,7 +4,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
-#include <algorithm>
+#include <cstddef>
 
 namespace ulsp::analysis::types::detail {
 namespace {
@@ -145,12 +145,20 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
         !ts_node_eq(walk_->field(call, r->arguments), arguments)) {
         return kNoId;
     }
-    const auto given = walk_->named(arguments);
-    const auto at = std::ranges::find_if(given, [&](TSNode a) { return ts_node_eq(a, n); });
-    if (std::any_of(given.begin(), at, [](TSNode a) { return type_of(a) == "spread_element"; })) {
-        return kNoId; // which one it is, only the values say
+    if (listed_.insert(arguments.id).second) { // once for all of them: a seed file gives thousands
+        std::ptrdiff_t place = 0;
+        for (const auto given : walk_->named(arguments)) {
+            if (type_of(given) == "spread_element") {
+                break; // which one the next is, only the values say
+            }
+            places_.emplace(given.id, place++);
+        }
     }
-    const auto parameter = at - given.begin();
+    const auto at = places_.find(n.id);
+    if (at == places_.end()) {
+        return kNoId;
+    }
+    const auto parameter = at->second;
     const auto callee = walk_->field(call, r->callee);
     const auto* cr = walk_->rule(callee);
     if (cr == nullptr) {

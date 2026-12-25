@@ -124,7 +124,7 @@ std::optional<std::optional<TypeIn>> Wrappers::gives(const types::WrapperRule& r
     const bool syntax = step.starts_with(kSyntaxStep);
     const auto plain = syntax ? step.substr(1) : step;
     const auto passed = syntax && plain.starts_with(extract::kPassedTo) ? plain.substr(1) : "";
-    const auto name = !passed.empty()         ? passed
+    const auto name = !passed.empty()         ? extract::passed_to(passed).method
                       : plain.ends_with("()") ? plain.substr(0, plain.size() - 2)
                                               : plain;
     if ((!syntax || !passed.empty()) && extended(type, name)) {
@@ -187,7 +187,9 @@ std::optional<TypeIn> Wrappers::holder(TypeIn in, std::string_view name, bool ca
         const bool own =
             lists(rule->gives, step) || lists(rule->keeps, step) ||
             std::ranges::any_of(rule->makes, [&](const auto& m) { return lists(m.by, step); }) ||
-            (called && lists(rule->passes, name));
+            (called && std::ranges::any_of(rule->passes, [&](const auto& entry) {
+                 return extract::passed_to(entry).method == name;
+             }));
         if (own || extended(type, name) || !rule->through) {
             return std::nullopt;
         }

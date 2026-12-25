@@ -50,6 +50,9 @@ private:
     std::vector<Implemented> implemented_;
     /// written_for(), and what an array literal holds: by the id of the node.
     FlatMap<const void*, TermId> written_for_, held_by_;
+    /// The place of each argument, by its id, of the lists in `listed_`.
+    FlatMap<const void*, std::ptrdiff_t> places_;
+    FlatSet<const void*> listed_;
     std::vector<std::pair<TSNode, TermId>> calling_;
 };
 

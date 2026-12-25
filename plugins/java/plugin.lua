@@ -40,6 +40,7 @@ return {
   receivers = {
     constructors = { "@type" },
     declarations = "type_name", implicit_self = true, directory_package = true, unseen_names = "package",
+    family = "jvm",
   },
 
   entrypoints = {

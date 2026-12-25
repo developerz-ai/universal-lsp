@@ -99,6 +99,11 @@ bool cpp_accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 /// Outside its type an enum's member is named through it (`Color.red`), as C's are not.
 [[nodiscard]] bool names_constants_whole(std::string_view language) noexcept;
 
+/// What only the package of `def`, a member of a type of `r`, sees: Java's with no word for it.
+[[nodiscard]] bool package_only(const FileRecord& r, std::uint32_t def);
+/// Where a member reached on a class's name says it is the class's (typed_receivers.cpp).
+[[nodiscard]] bool marks_statics(std::string_view language) noexcept;
+
 /// C and C++, which share headers, scopes and the preprocessor.
 inline bool c_family(std::string_view language) noexcept {
     return language == "c" || language == "cpp";

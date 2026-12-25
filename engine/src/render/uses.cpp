@@ -52,22 +52,27 @@ std::string spelled(const IndexSnapshot& snap, const indexer::NameUses& uses, st
                               ? ""
                               : std::to_string(imports) + (imports == 1 ? " import" : " imports") +
                                     " under another name: " + places(snap, uses.aliases, shown);
+    if (!uses.elsewhere.empty()) {
+        aliases += (aliases.empty() ? "" : "; ") + core::counted(uses.elsewhere.size(), "use") +
+                   " by its name in another language: " + places(snap, uses.elsewhere, shown);
+    }
+    const bool other = !aliases.empty();
     if (n != 0) {
         return (uses.more || !uses.complete ? "at least " : "") + std::to_string(n) +
                (n == 1 ? " use" : " uses") +
-               " of the name: " + places(snap, uses.unexplained, shown) +
-               (imports == 0 ? "" : "; ") + aliases + (uses.complete ? "" : "; " + cut_short(uses));
+               " of the name: " + places(snap, uses.unexplained, shown) + (other ? "; " : "") +
+               aliases + (uses.complete ? "" : "; " + cut_short(uses));
     }
     if (!uses.complete) {
-        return aliases + (imports == 0 ? "unknown, " : "; ") + cut_short(uses);
+        return aliases + (other ? "; " : "unknown, ") + cut_short(uses);
     }
     if (const std::size_t strings = uses.quoted.size(); strings != 0) {
         const std::string spell = std::to_string(strings) +
                                   (strings == 1 ? " string spells" : " strings spell") +
                                   " the name: " + places(snap, uses.quoted, shown);
-        return imports == 0 ? of_the_indexed(snap, "none, but " + spell) : aliases + "; " + spell;
+        return other ? aliases + "; " + spell : of_the_indexed(snap, "none, but " + spell);
     }
-    if (imports != 0) {
+    if (other) {
         return aliases;
     }
     return of_the_indexed(snap, uses.guessed ? "no other use found in the indexed files"
@@ -193,7 +198,9 @@ void add_unexplained(Rendered& answer, const IndexSnapshot& snap,
         const auto item = doc.object();
         doc.set(item, "symbol", node_json(doc, snap, each.node));
         doc.set(item, "uses", list(doc, snap, each.uses.unexplained));
-        doc.set(item, "aliases", list(doc, snap, each.uses.aliases));
+        auto aliases = each.uses.aliases;
+        aliases.insert(aliases.end(), each.uses.elsewhere.begin(), each.uses.elsewhere.end());
+        doc.set(item, "aliases", list(doc, snap, aliases));
         doc.set(item, "strings", list(doc, snap, each.uses.quoted));
         doc.set(item, "through_overridden",
                 doc.integer(static_cast<std::int64_t>(each.uses.through)));

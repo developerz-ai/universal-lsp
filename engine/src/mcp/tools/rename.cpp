@@ -5,7 +5,9 @@
 // (index/name_uses.hpp) — either one renamed wrongly or left behind breaks the
 // code. So does another definition that may be the symbol's too (index/symbol_parts.hpp):
 // a C# partial class is not renamed by halves. The caller reads the listed lines and says which are
-// which: `allow_heuristic` renames them, `keep` leaves them.
+// which: `allow_heuristic` renames them, `keep` leaves them. A use through an accessor of another
+// language (`cart.getSize()` of Kotlin's `size`) is proven and not the name: `keep` alone passes
+// it.
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
@@ -15,6 +17,7 @@
 #include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "index/accessor_uses.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/write_plan.hpp"
 
@@ -98,9 +101,17 @@ public:
         }
         const std::size_t pending = snap_.status().pending;
         const bool unread = !uses_.complete || uses_.more || pending != 0;
-        const bool blocked = !p_.allow_heuristic && (!open.empty() || unread);
+        const bool blocked =
+            !accessors_.empty() || (!p_.allow_heuristic && (!open.empty() || unread));
         std::string notes;
-        if (blocked) {
+        if (!accessors_.empty()) {
+            notes += "used from another language as an accessor, which is named after it (" +
+                     std::to_string(accessors_.size()) + "):\n" +
+                     render::use_lines(snap_, accessors_, uses_listed) +
+                     "fix: edit those lines to the accessor of " + p_.new_name +
+                     " in the same change, and list them in keep\n";
+        }
+        if (!p_.allow_heuristic && (!open.empty() || unread)) {
             notes += unproven(open, pending);
         } else if (!open.empty()) {
             notes += std::to_string(open.size()) + " of these edits are at uses not proven to mean "
@@ -190,10 +201,35 @@ private:
                      s.certain ? Site::Kind::proven : Site::Kind::candidate,
                      {}});
         }
+        for (const auto& s : indexer::accessor_sites(snap_, node_)) {
+            const auto* text = text_of(s.file, f);
+            if (text == nullptr) {
+                return false;
+            }
+            if (!p_.keep.covers(snap_.files()[s.file]->path, s.line + 1)) {
+                accessors_.push_back({.file = s.file,
+                                      .begin = s.begin,
+                                      .end = s.end,
+                                      .line = s.line,
+                                      .code = line_at(*text, s.begin)});
+            }
+        }
         auto scan = detail::name_scan_to_write(env_, scan_limit);
         scan.again = true;
         uses_ = indexer::unexplained_uses(snap_, node_, scan);
         indexer::drop_explained(snap_, node_, uses_.aliases);
+        const auto given = indexer::given_names(snap_, row_);
+        for (const auto& use : uses_.elsewhere) {
+            const auto* text = text_of(use.file, f);
+            if (text == nullptr) {
+                return false;
+            }
+            const auto spelled = text->substr(use.begin, use.end - use.begin);
+            if (std::ranges::find(given, spelled) == given.end() &&
+                !p_.keep.covers(snap_.files()[use.file]->path, use.line + 1)) {
+                accessors_.push_back(use);
+            }
+        }
         for (const auto& use : uses_.along) {
             found[{use.file, use.begin}] = {
                 use.file, use.begin, use.line + 1, Site::Kind::proven, {}};
@@ -273,6 +309,11 @@ private:
             static_cast<std::size_t>(std::ranges::count(open, Site::Kind::definition, &Site::kind));
         const std::size_t uses = open.size() - definitions;
         std::string out;
+        if (!accessors_.empty()) {
+            return std::to_string(accessors_.size()) +
+                   (accessors_.size() == 1 ? " use names" : " uses name") +
+                   " it by an accessor of another language";
+        }
         if (uses != 0) {
             out = std::to_string(uses) + (uses_.more ? "+" : "") +
                   (uses == 1 ? " use is" : " uses are") + " not proven to mean this symbol";
@@ -340,12 +381,19 @@ private:
         if (snap_.status().pending != 0) {
             f.next.push_back({"settle", {}});
         }
-        f.next.push_back(again().with("allow_heuristic", "true"));
-        if (!open.empty() && open.size() <= few) {
+        if (accessors_.empty()) {
+            f.next.push_back(again().with("allow_heuristic", "true"));
+        }
+        const auto listed = open.size() + accessors_.size();
+        if (listed != 0 && listed <= few) {
             std::vector<std::string> places;
-            places.reserve(open.size());
+            places.reserve(listed);
             for (const Site* s : open) {
                 places.push_back(place(*s));
+            }
+            for (const auto& use : accessors_) {
+                places.push_back(snap_.files()[use.file]->path + ":" +
+                                 std::to_string(use.line + 1));
             }
             f.next.push_back(again().with("keep", p_.keep.json(places)));
         }
@@ -361,6 +409,7 @@ private:
     std::map<std::uint32_t, std::string> texts_;
     indexer::NameUses uses_;
     std::vector<Site> sites_; // by file, then offset
+    std::vector<indexer::NameUse> accessors_;
     std::size_t proven_ = 0;
 };
 

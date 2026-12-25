@@ -17,7 +17,7 @@
 namespace ulsp::indexer {
 
 /// The languages whose files can spell each other's names, by the name of the
-/// group: wider than resolve::family, which is what the resolver binds across.
+/// group: wider than Language::family, which is what the resolver binds across.
 /// A Vue template or an ERB view uses what it cannot resolve.
 std::string_view speech(std::string_view language) noexcept;
 

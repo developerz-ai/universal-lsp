@@ -77,6 +77,13 @@ struct NameUses {
     /// all signs, and no place the name is written. By path, then offset; at most
     /// NameScan::limit.
     std::vector<NameUse> aliases;
+    /// Where code of another language of its family may use it by the name it has there, and no
+    /// edge says so (index/accessor_uses.hpp): Java's `UtilKt.other()` of a Kotlin
+    /// `@JvmName("other") fun run()`, and an accessor that too much is called like for a guess.
+    /// By path, then offset; at most NameScan::limit.
+    std::vector<NameUse> elsewhere;
+    /// Some of those are an accessor's, which has another name once this has.
+    bool accessors = false;
     /// Strings that spell the name (`"app.tasks.run"`), which a framework may
     /// look it up by. No use by themselves; at most NameScan::limit.
     std::vector<NameUse> quoted;
@@ -102,7 +109,9 @@ struct NameUses {
     bool left = false;
 
     /// Nothing in the code spells it that the index does not know of.
-    bool unnamed() const noexcept { return unexplained.empty() && aliases.empty(); }
+    bool unnamed() const noexcept {
+        return unexplained.empty() && aliases.empty() && elsewhere.empty();
+    }
 
     /// Nor may anything run it through a method it overrides, that no guess tells of.
     bool none() const noexcept {

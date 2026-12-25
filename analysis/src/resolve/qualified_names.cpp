@@ -224,6 +224,12 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     if (!record.surface().package.empty()) {
         packages_[record.package].push_back(file);
     }
+    if (record.file_class) {
+        file_classes_[*record.file_class].push_back(file);
+    }
+    if (record.unseen_names == extract::UnseenNames::package) {
+        ++sharing_[record.family][record.language];
+    }
     const auto entry = [&](std::uint32_t d) {
         return NameEntry{.ref = {file, d},
                          .kind = record.surface().defs.kind[d],
@@ -305,6 +311,19 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
         std::erase(it->second, file);
         if (it->second.empty()) {
             packages_.erase(it);
+        }
+    }
+    if (record.file_class) {
+        const auto it = file_classes_.find(*record.file_class);
+        std::erase(it->second, file);
+        if (it->second.empty()) {
+            file_classes_.erase(it);
+        }
+    }
+    if (record.unseen_names == extract::UnseenNames::package) {
+        auto& languages = sharing_[record.family];
+        if (const auto it = languages.find(record.language); --it->second == 0) {
+            languages.erase(it);
         }
     }
     // Each name once, however often the file defines it: to erase one is to look at all that
@@ -412,6 +431,17 @@ const Extensions* QualifiedNames::extensions(Sid name) const {
 std::span<const FileId> QualifiedNames::in_package(Sid package) const {
     const auto it = packages_.find(package);
     return it == packages_.end() ? std::span<const FileId>{} : std::span<const FileId>(it->second);
+}
+
+std::span<const FileId> QualifiedNames::file_class(Sid name) const {
+    const auto it = file_classes_.find(name);
+    return it == file_classes_.end() ? std::span<const FileId>{}
+                                     : std::span<const FileId>(it->second);
+}
+
+bool QualifiedNames::mixed(Sid family) const {
+    const auto it = sharing_.find(family);
+    return it != sharing_.end() && it->second.size() > 1;
 }
 
 } // namespace ulsp::analysis::resolve

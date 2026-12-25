@@ -412,8 +412,10 @@ of its target into scope (Ruby `require`).
 
 Languages whose resolution needs project semantics resolve natively in
 `analysis/src/resolve` (JS/TS: tsconfig and package.json; Python: packages and
-relative dots; Rust: Cargo.toml and module files; Go: go.mod; Java: package dirs;
-C/C++: include dirs). Their plugins declare the import forms only; declaring
+relative dots; Rust: Cargo.toml and module files; Go: go.mod; C/C++: include dirs; and
+every language with `unseen_names = "package"` and no resolver of its own, as Java and Kotlin:
+the package path, in its own files and those of its `family`). Their plugins declare the import
+forms only; declaring
 `resolvers` there is refused at resolution time. PHP is split: a `use`
 namespace resolves natively by composer.json PSR-4, a `require` path by the
 plugin's resolvers.
@@ -471,6 +473,7 @@ receivers = {
   directory_package = true,        -- a directory's files share one namespace (Go, JVM)
   members_only = true,             -- `x.f()` is never a free function (C, C++)
   unseen_names = "module",         -- what a bare name the file never shows can mean
+  family = "javascript",           -- languages with the same word see each other's definitions
 },
 ```
 
@@ -492,6 +495,40 @@ it got a certain `name_unique` edge for any name defined once in the workspace,
 which was wrong whenever the name came from a library or a builtin. Definitions
 under an `@scope.file` capture are never seen from another file, but for a C or C++
 header's, which its includers see; those under `@scope.global` always are.
+
+### Languages that share names
+
+A language sees its own definitions only, unless its plugin names a `family`: TypeScript, TSX and
+JavaScript have one, C and C++ another. A language of a family that also has
+`unseen_names = "package"` **shares packages** with the others of it that have: a type is seen in
+its package without an import, and through one, whichever of the languages it is written in. Java
+and Kotlin do (`family = "jvm"`). Any other language joins by the same two lines, with its package
+clause captured as `@file.package` and no definition (Scala's is a `@definition.module` today, and
+Scala stays apart); no C++ names one.
+
+What the others see is the class file a source file becomes, not its text, so nothing but a type is
+seen bare. Where the two differ, `elsewhere` says how, once, in the language that is unlike them:
+
+```lua
+receivers = {
+  unseen_names = "package",
+  family = "jvm",
+  elsewhere = {
+    file_class = "Kt",             -- `fun run()` of util.kt is their `UtilKt.run()`; a
+                                   -- `@file.class` capture gives the file another name
+    accessors = true,              -- a property `size` is their `getSize()`, `setSize(v)`, and
+                                   -- their `getName()` is the property `name` here
+    instances = { "INSTANCE", "Companion" }, -- the fields that hold a type's one object
+    types = {                      -- compared where a method here overrides one of theirs
+      { name = "Int", names = { "int", "Integer" } },
+    },
+  },
+},
+```
+
+A property they read by its getter is a `reads` edge to the property, one they set a `writes`; a
+getter read here as a property is a `calls` edge to the method. An `elsewhere` without a `family`
+is refused.
 
 A binding is a hint: the resolver acts on it only when the type resolves to a
 class-like definition, and the edge it gives is `heuristic`. Declare only what

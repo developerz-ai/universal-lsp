@@ -35,6 +35,7 @@ return {
 
   receivers = {
     member_access = { "arrow" }, declarations = "type_name", members_only = true, unseen_names = "linker",
+    family = "c",
   },
 
   entrypoints = { functions = { "main" } },

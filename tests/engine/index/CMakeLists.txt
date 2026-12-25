@@ -177,7 +177,7 @@ ulsp_add_test(engine_name_uses_test
         name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
         open_uses_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
-        name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp framework_uses_test.cpp
+        name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp framework_uses_test.cpp accessor_uses_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"

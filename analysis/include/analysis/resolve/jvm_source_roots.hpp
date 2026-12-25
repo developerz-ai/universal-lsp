@@ -1,6 +1,8 @@
 #ifndef ULSP_ANALYSIS_RESOLVE_JVM_SOURCE_ROOTS_HPP
 #define ULSP_ANALYSIS_RESOLVE_JVM_SOURCE_ROOTS_HPP
 
+#include "analysis/parse/language_registry.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <limits>
@@ -14,7 +16,7 @@ struct JvmSourceRoots {
     std::vector<std::string> dirs;
     bool all = false;
 
-    /// Keep both languages and source sets inside a source-set project, or the
+    /// Keep the languages and source sets inside a source-set project, or the
     /// closest ancestor containing a candidate for a flat source tree.
     template <typename Candidate, typename Path>
     void restrict(std::vector<Candidate>& candidates, Path path, bool unique_external) const {
@@ -44,7 +46,10 @@ struct JvmSourceRoots {
     }
 };
 
-[[nodiscard]] JvmSourceRoots jvm_source_roots(std::string_view importer);
+/// `language` is that of the file `importer`: the languages of its family have a directory
+/// each in a source set.
+[[nodiscard]] JvmSourceRoots jvm_source_roots(std::string_view importer, std::string_view language,
+                                              const parse::LanguageRegistry& languages);
 
 } // namespace ulsp::analysis::resolve
 

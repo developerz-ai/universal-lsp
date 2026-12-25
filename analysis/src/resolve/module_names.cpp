@@ -29,6 +29,20 @@ bool Lookup::unimported(const Outcome& o) const {
         paths::dirname(ws_.files.path(target.file)) == paths::dirname(ws_.files.path(file_))) {
         return false; // one package: its files see each other
     }
+    if (self_.unseen_names == extract::UnseenNames::package) {
+        // `Kit.go()`, `Kit.Part.go()`, and `Kit` is one of a package this file does not name.
+        const auto& there = rec(target.file);
+        auto top = target.def;
+        while (there.surface().defs.parent[top] != extract::kNone) {
+            top = there.surface().defs.parent[top];
+        }
+        return there.package != self_.package &&
+               self_.imports_by_name.find(there.def_name[top]).empty() &&
+               std::ranges::none_of(self_.wildcard_imports, [&](std::uint32_t row) {
+                   const auto& files = self_.imports[row].targets;
+                   return std::ranges::find(files, target.file) != files.end();
+               });
+    }
     if (self_.language != "lua" && self_.language != "luau") {
         return sees_by_import();
     }

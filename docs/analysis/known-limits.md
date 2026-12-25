@@ -73,15 +73,32 @@ the behaviour changes, so that change updates it and this page.
   Kotlin, C#, PHP, Swift, Go, Rust, Python, TypeScript, C++, Ruby and Elixir have the edge, but
   for a few forms that are unexplained: TypeScript's `import('./base').Base`, Elixir's
   `P1.Base.t()`. Pinned: `QualifiedUses`.
-- **A Java file and a Kotlin file of one package do not see each other without an import.**
-  `class K : Jay()` beside a `Jay.java` of the same package has no edge; behind `import p.Jay`, or
-  as `p.Jay`, it has. The uses are listed as unexplained, and a rename refuses. Pinned:
-  `PackagePaths`.
+- **Java and Kotlin see each other's classes as class files, but for some names.** What each sees is
+  in [README.md](README.md#languages-that-share-packages). No edge, and the use is listed as
+  unexplained:
+  - what an annotation renames: `@JvmName("other") fun top()`, `@get:JvmName("size")`. Only
+    `@file:JvmName` is resolved. Pinned: `AccessorUses`;
+  - a companion with a name of its own: `Kay.Factory.make()`. `Kay.Companion.make()` and
+    `Kay.make()` are resolved.
+
+  Not looked for at all: an accessor where no Java or Kotlin is, `getSize` in Groovy, XML or a
+  template.
+
+  A guess, never certain: an accessor on a value whose type is not told, and in Kotlin `jay.size`
+  where Java has a protected field and a getter of the name, for only a class built on it sees the
+  field. A completion after a value of the other language lists its members by their own names.
+  A name both have often (`close`, `toString`) passes the cap of 32 candidates sooner than in one
+  language, and then an untyped use of it has no edge and is unexplained.
+  Scala is not of the family: its package clause is a definition in its plugin. Pinned:
+  `SharedPackages`.
 - **A member of a value of a type that a base declares is a guess, in Java, C#, Kotlin and
   Swift.** `class Base { static class Kit {} }`, `class Spec extends Base { int run(Kit k) {
   return k.size(); } }`: `Kit` is certain for `Base.Kit`, `k.size()` is not. Tier 3 has a type of
   another file by its name alone, and one that a method elsewhere returned may be another `Kit`.
   The same in a Swift extension of the class that declares it. Pinned: `NestedTypes`.
+  This and the path above want one change: a type hint is a word (`TypeHint` in
+  `resolve/outcome.hpp`), and would have to say the path as written and the definition it is
+  written in, a new column of the facts, so that it is named once, there, and not where it is used.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as

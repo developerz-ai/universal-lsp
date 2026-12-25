@@ -5,6 +5,7 @@
 #include "lookup.hpp"
 #include "providers.hpp"
 #include "ruby_lookup.hpp"
+#include "shared_packages.hpp"
 #include "wrappers.hpp"
 
 #include <algorithm>
@@ -16,13 +17,6 @@ namespace {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
-
-/// Where a member reached on a class's name says it is the class's. Kotlin calls
-/// nothing but a companion's or an object's member there; in Rust, Python and
-/// Go any function of the type may be, and gives the same either way.
-bool marks_statics(std::string_view language) {
-    return language != "kotlin" && language != "rust" && language != "python" && language != "go";
-}
 
 /// The definition around `at` that is in no other one, or kNone.
 std::uint32_t outermost(const extract::FileFacts& facts, std::uint32_t at) {
@@ -40,6 +34,12 @@ std::uint32_t outside(const extract::FileFacts& facts, std::uint32_t at) {
 }
 
 } // namespace
+
+/// Kotlin calls nothing but a companion's or an object's member there; in Rust, Python and
+/// Go any function of the type may be, and gives the same either way.
+bool marks_statics(std::string_view language) noexcept {
+    return language != "kotlin" && language != "rust" && language != "python" && language != "go";
+}
 
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
                                          Provenance& provenance) {
@@ -187,6 +187,9 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
         Outcome::Kind::none) {
         return {}; // a base may have the type: the file's by its name is a guess
     }
+    if (auto o = SharedPackages(*this).of_file_class(type, name, context); o.certain()) {
+        return o;
+    }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
     if (auto o = qualified(type, name, context, enclosing); o.certain() && !unimported(o)) {
         return o;
@@ -277,7 +280,9 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
         return std::nullopt; // a callee's result: looked up only where it is called
     }
     ++walks_;
+    const auto speaker = std::exchange(ws_.speaker, target.file);
     auto at = walk(in, type.substr(first + 1));
+    ws_.speaker = speaker;
     --walks_;
     return at;
 }
@@ -354,6 +359,15 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (there.self_.language == "ruby") {
         there.ruby().ask_of(in.itself);
     }
+    if (in.itself && !called && ws_.names.mixed(there.self_.family)) { // `Store.INSTANCE`
+        Provenance p = Provenance::resolved;
+        const auto cls = there.type_named(in.type, in.enclosing, p);
+        if (cls && p == Provenance::resolved && SharedPackages(there).holds_object(*cls, name)) {
+            auto object = in;
+            object.itself = false;
+            return object;
+        }
+    }
     const auto context = called ? RefContext::call : RefContext::read;
     // Rust's `db::load`: what stands before the name may be a module.
     const bool path = in.itself && there.self_.language == "rust";
@@ -361,7 +375,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
                         : there.member_of_type(in.type, name, context, in.enclosing);
     // Kotlin: its own, an extension of that name the value may take, or the
     // standard scope function: the arguments decide, unread.
-    if (otherwise && called && rec(in.file).language == "kotlin" &&
+    if (otherwise && called && rec(ws_.speaker).language == "kotlin" &&
         (o.found() || there.kotlin_extensions(in.type, in.enclosing, name, nullptr))) {
         return std::nullopt;
     }
@@ -387,17 +401,20 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     // `Repo.build` is no method of a Repo, and `repo.find` none of the class.
     if (const bool shared = rec(target.file).is_static(target.def);
-        in.itself ? !shared && marks_statics(rec(in.file).language)
+        in.itself ? !shared && marks_statics(rec(target.file).language)
                   : shared && rec(in.file).language == "ruby") {
         return std::nullopt;
     }
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     // `store.Repo()`, `Outer.Inner()`: a class called makes one, where no `new` is written.
-    const auto& language = rec(target.file).language;
+    const auto& language = rec(ws_.speaker).language;
     const bool callable = extract::callable(kind) ||
                           (called && extract::names_type(kind) &&
                            (language == "python" || language == "kotlin" || language == "swift"));
-    if (callable != called) {
+    const auto& found = rec(target.file);
+    const bool accessor = shares_packages(rec(ws_.speaker), found) &&
+                          found.surface().str(found.surface().defs.name[target.def]) != name;
+    if (callable != called && !accessor) {
         return std::nullopt; // a method's value, or a field called: not a type read here
     }
     if (const auto& facts = rec(target.file).surface();
@@ -433,7 +450,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
                     : std::nullopt) {
             return csharp_extensions(std::move(o), *cls, p, name, context, enclosing);
         }
-        if (auto all = o.targets; o.certain() && at.self_.language == "kotlin" &&
+        if (auto all = o.targets; o.certain() && self_.language == "kotlin" &&
                                   at.kotlin_extensions(type, scope, name, &all)) {
             if (auto both = Outcome::of(std::move(all), Provenance::heuristic); !both.certain()) {
                 return both; // an extension is the member itself (`fun Json.str()`) otherwise

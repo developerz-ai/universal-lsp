@@ -59,6 +59,9 @@ enum class RoleKind : std::uint8_t {
     parameter,
     parameter_list,
     package,
+    file_class,
+    name_elsewhere,
+    name_here,
     import,
     import_part,
     import_reexport,
@@ -339,6 +342,9 @@ private:
     };
 
     TSNode package_{};
+    TSNode file_class_{};
+    /// What other languages call a definition, and its name here (@name.elsewhere).
+    std::vector<std::pair<TSNode, TSNode>> elsewhere_;
     std::string_view source_;
     std::pmr::memory_resource* scratch_;
     std::pmr::vector<RawDef> defs_;

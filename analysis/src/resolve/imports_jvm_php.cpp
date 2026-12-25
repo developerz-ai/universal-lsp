@@ -6,6 +6,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -19,12 +20,14 @@ namespace ulsp::analysis::resolve {
 using extract::RefContext;
 
 // The JVM source roots `importer` sees. In a Gradle/Maven source set
-// (`<p>/src/<set>/<kotlin|java>/...`, the leftmost such run of segments): both
-// language roots of its set and of `main`, since a package spans main and test
-// and Kotlin and Java; nothing above `<p>`, which is another tree
-// (`all` = true: every root counts). Elsewhere: the importer's ancestors,
+// (`<p>/src/<set>/<kotlin|java>/...`, the leftmost such run of segments): the
+// roots of each language of the family in its set and in `main`, since a package
+// spans main and test and Kotlin and Java; nothing above `<p>`, which is another
+// tree (`all` = true: every root counts). Elsewhere: the importer's ancestors,
 // nearest first (`all` = false: the nearest root holding the name wins).
-JvmSourceRoots jvm_source_roots(std::string_view importer) {
+JvmSourceRoots jvm_source_roots(std::string_view importer, std::string_view language,
+                                const parse::LanguageRegistry& languages) {
+    const auto family = languages.family(language);
     for (auto at = importer.find("src/"); at != std::string_view::npos;
          at = importer.find("src/", at + 1)) {
         if (at != 0 && importer[at - 1] != '/') {
@@ -37,7 +40,7 @@ JvmSourceRoots jvm_source_roots(std::string_view importer) {
             break;
         }
         const auto lang = importer.substr(set_end + 1, lang_end - set_end - 1);
-        if (lang != "kotlin" && lang != "java") {
+        if (languages.find(lang) == nullptr || languages.family(lang) != family) {
             continue;
         }
         const std::string project(importer.substr(0, at));
@@ -52,9 +55,12 @@ JvmSourceRoots jvm_source_roots(std::string_view importer) {
             sets.emplace_back("commonMain");
         }
         for (const auto& s : sets) {
-            for (const std::string_view l : {"kotlin", "java"}) {
+            for (const auto& each : languages.languages()) {
+                if (each->family() != family) {
+                    continue;
+                }
                 auto dir = project;
-                dir.append("src/").append(s).append("/").append(l);
+                dir.append("src/").append(s).append("/").append(each->id());
                 if (std::ranges::find(out.dirs, dir) == out.dirs.end()) {
                     out.dirs.push_back(std::move(dir));
                 }
@@ -86,7 +92,7 @@ Outcome Lookup::jvm_package(Sid name, extract::RefContext context) {
         if (e.ref.file != file_ && there.live && there.package == self_.package &&
             e.family == self_.family && defs.parent[e.ref.def] == extract::kNone &&
             there.def_qname[e.ref.def] == name && !is_member(there.surface(), e.ref.def) &&
-            accepts(context, e.kind) &&
+            accepts(context, e.kind) && seen_bare(self_, there, e.ref.def) &&
             defs.visibility[e.ref.def] != extract::Visibility::private_) {
             found.push_back(e.ref);
         }
@@ -94,7 +100,7 @@ Outcome Lookup::jvm_package(Sid name, extract::RefContext context) {
     if (found.empty()) {
         return {}; // most names: the roots are not worth building
     }
-    jvm_source_roots(ws_.files.path(file_))
+    jvm_source_roots(ws_.files.path(file_), self_.language, ws_.languages)
         .restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
     return Outcome::of(std::move(found), graph::Provenance::resolved);
 }
@@ -180,10 +186,6 @@ namespace ulsp::analysis::resolve::detail {
 
 namespace {
 
-bool jvm_file(const FileRecord& target) {
-    return target.language == "kotlin" || target.language == "java";
-}
-
 std::string_view last_segment(std::string_view spec) {
     return spec.substr(spec.rfind('.') + 1);
 }
@@ -198,15 +200,25 @@ std::vector<FileId> visible_files(const Workspace& ws, const JvmSourceRoots& roo
     return candidates;
 }
 
-std::vector<FileId> declaring_files(Workspace& ws, std::string_view spec, bool must_be_type) {
+/// `family`: of the languages that share packages with the importer's, `language`.
+std::vector<FileId> declaring_files(Workspace& ws, std::string_view spec, Sid family,
+                                    std::string_view language, bool must_be_type) {
     std::vector<FileId> out;
-    for (const auto& entry : ws.names.by_name(ws.strings.intern(last_segment(spec)))) {
+    const auto name = ws.strings.intern(last_segment(spec));
+    for (const auto& entry : ws.names.by_name(name)) {
         ws.candidates_examined.step();
-        const auto& target = ws.records[entry.ref.file];
-        if (entry.global && jvm_file(target) &&
+        if (entry.global && entry.family == family &&
             (!must_be_type || accepts(extract::RefContext::type, entry.kind)) &&
-            target.declares_import(spec, entry.ref.def)) {
+            ws.records[entry.ref.file].declares_import(spec, entry.ref.def)) {
             out.push_back(entry.ref.file);
+        }
+    }
+    for (const auto file : ws.names.file_class(name)) { // `import shop.UtilKt;`
+        ws.candidates_examined.step();
+        const auto& target = ws.records[file];
+        if (target.family == family && target.language != language &&
+            names_file_class(ws, target, spec)) {
+            out.push_back(file);
         }
     }
     return out;
@@ -221,7 +233,8 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     if (static_import) {
         spec.remove_prefix(7);
     }
-    const auto roots = jvm_source_roots(r.importer);
+    const auto roots = jvm_source_roots(r.importer, r.language, ws.languages);
+    const auto family = ws.strings.intern(ws.languages.family(r.language));
     out.wildcard = spec.ends_with(".*");
     if (out.wildcard) {
         spec.remove_suffix(2);
@@ -229,12 +242,13 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
             const auto files = ws.names.in_package(ws.strings.intern(spec));
             std::vector<FileId> jvm;
             std::ranges::copy_if(files, std::back_inserter(jvm),
-                                 [&](FileId file) { return jvm_file(ws.records[file]); });
+                                 [&](FileId file) { return ws.records[file].family == family; });
             out.targets = visible_files(ws, roots, std::move(jvm), false);
         }
         if (out.targets.empty()) {
             out.targets =
-                visible_files(ws, roots, declaring_files(ws, spec, true), r.language == "java");
+                visible_files(ws, roots, declaring_files(ws, spec, family, r.language, true),
+                              r.language == "java");
             // An owner wildcard resolves member names using its complete path.
             out.original = spec;
         }
@@ -242,9 +256,9 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
         out.original = last_segment(spec);
         out.declaring_only = !static_import;
         const auto declaration = static_import ? spec.substr(0, spec.rfind('.')) : spec;
-        out.targets =
-            visible_files(ws, roots, declaring_files(ws, declaration, r.language == "java"),
-                          r.language == "java");
+        out.targets = visible_files(
+            ws, roots, declaring_files(ws, declaration, family, r.language, r.language == "java"),
+            r.language == "java");
     }
     out.external = out.targets.empty();
     return out;

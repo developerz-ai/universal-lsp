@@ -185,6 +185,7 @@ TEST(LanguageTable, EveryRowSaysWhatItsPluginSays) {
         EXPECT_EQ(strings(row.interpreters), lang.shebangs);
         EXPECT_EQ(strings(row.aliases), lang.aliases);
         EXPECT_EQ(strings(row.constructors), p.rules.receivers.constructors);
+        EXPECT_EQ(row.family, p.rules.receivers.family);
         EXPECT_EQ(row.types, p.rules.types.has_value());
 
         const auto text = [&](std::string_view path) {

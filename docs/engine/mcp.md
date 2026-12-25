@@ -443,6 +443,15 @@ the ones that may, as for two functions that call only each other. An editor's
 `textDocument/rename` refuses too, from the same search over its open buffers, and has no
 way to say `keep`: that is what the MCP tool is for.
 
+**A use by another name.** Java reads Kotlin's `size` as `getSize()`, and Kotlin Java's `getName()`
+as `name`: proven uses, and none of them spells the symbol. `references` lists them with the rest. A
+`rename` does not write the accessor's new name: it refuses and lists each such place, an
+overriding accessor too (`engine/index/accessor_uses`), until `keep` says that it is edited in the
+same change; `allow_heuristic` does not pass them, for they are no guess. A name that an
+annotation gives (Java's `UtilKt.other()` of `@JvmName("other") fun top()`) has no edge: such a
+use is `unexplained`, "by its name in another language", and a rename leaves it as it is. `edit_symbol` lists them
+as uses left behind, and `textDocument/rename` refuses.
+
 **One symbol, several definitions.** No edge joins the parts of a C# partial class, a Ruby
 class opened again, the blocks of a C++ namespace, or what TypeScript merges; a rename of one
 alone would be half a rename (`engine/index/symbol_parts.hpp`):

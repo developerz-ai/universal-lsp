@@ -210,7 +210,8 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
             }
             hold(snap_.file_node(file), seen_[asked[i]], guessed_[asked[i]]);
         }
-        for (const auto* places : {&uses[i].unexplained, &uses[i].along, &uses[i].aliases}) {
+        for (const auto* places :
+             {&uses[i].unexplained, &uses[i].along, &uses[i].aliases, &uses[i].elsewhere}) {
             used_at(asked[i], *places);
         }
         // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it.

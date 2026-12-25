@@ -4,6 +4,7 @@
 #include "lookup.hpp"
 #include "package_paths.hpp"
 #include "ruby_lookup.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 
@@ -332,6 +333,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             }
         }
         return global(name_sid, context, true, false, enclosing);
+    }
+    if (auto o = SharedPackages(*this).member(receiver, name, context, enclosing);
+        o.kind != Outcome::Kind::none) {
+        return o; // `UtilKt.run()`, `Store.INSTANCE.run()`
     }
     if (auto o = PackagePaths(*this).member(receiver, name, context, enclosing);
         o.kind != Outcome::Kind::none) {

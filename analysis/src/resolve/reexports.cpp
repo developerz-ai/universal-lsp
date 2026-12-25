@@ -4,6 +4,7 @@
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <ranges>
@@ -107,7 +108,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     const auto sid = consult(name);
     auto usable = [&](const FileRecord& r, std::uint32_t d) {
         ++ws_.candidates_examined;
-        return accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d);
+        return accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d) &&
+               seen_bare(self_, r, d);
     };
     std::vector<SymRef> found;
     bool barrel = false;

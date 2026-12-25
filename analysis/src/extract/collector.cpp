@@ -105,6 +105,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     Span doc;
     TSNode attribute{};
     RawParam param{};
+    TSNode elsewhere{};
+    TSNode here{};
     for (const auto& c : match.captures) {
         const Role& role = roles[c.id];
         switch (role.kind) {
@@ -187,6 +189,15 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::package:
             package_ = c.node;
             break;
+        case RoleKind::file_class:
+            file_class_ = c.node;
+            break;
+        case RoleKind::name_elsewhere:
+            elsewhere = c.node;
+            break;
+        case RoleKind::name_here:
+            here = c.node;
+            break;
         case RoleKind::import:
         case RoleKind::import_reexport:
             statement = c.node;
@@ -267,6 +278,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::none:
             break;
         }
+    }
+    if (!ts_node_is_null(elsewhere) && !ts_node_is_null(here)) {
+        elsewhere_.emplace_back(elsewhere, here);
     }
     if (!ts_node_is_null(attribute)) {
         Span& known = doc_attributes_[span_key(attribute)];
@@ -389,6 +403,20 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             }
             f.package += parse::node_text(part, source_);
         }
+    }
+
+    if (!ts_node_is_null(file_class_)) {
+        elsewhere_.emplace_back(file_class_, TSNode{}); // the file itself
+    }
+    for (const auto& [name, here] : elsewhere_) {
+        auto& given = f.namespace_aliases.edit();
+        const bool of_file = ts_node_is_null(here);
+        const auto at = range_of(of_file ? name : here).bytes;
+        given.name.push_back(intern(parse::node_text(name, source_)));
+        given.target.push_back(of_file ? StrRef{} : intern(parse::node_text(here, source_)));
+        given.statement.push_back(at);
+        given.scope.push_back(at);
+        given.scope_kind.push_back(CppScope::file);
     }
 
     keep_attributes();

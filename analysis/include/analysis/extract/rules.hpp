@@ -111,6 +111,11 @@
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @file.package                        the declared package path
+//   @file.class                          a string: the class other languages of the
+//                                         family see the file's top in, where the file
+//                                         names it (Kotlin's `@file:JvmName("Util")`)
+//   @name.elsewhere + @name.here          a string: what they call the definition named
+//                                         there, where it says so (`@JvmName("other")`)
 //   @import + @import.source + @import.name   one statement, its spec, bound names;
 //                                         `#strip! @import.name` cuts the front
 //                                         (Elixir's `alias A.B` binds `B`)
@@ -179,6 +184,7 @@
 #include "analysis/extract/query_text.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/plugin/definition_kinds.hpp"
+#include "engine/plugin/elsewhere.hpp"
 
 #include <cstdint>
 #include <string>
@@ -308,6 +314,10 @@ struct ReceiverRules {
     /// The `types` table's key: a name has a type only when every value given
     /// to it has that type (types::TypeRules::agreeing_writes).
     bool agreeing_writes = false;
+    /// The languages that see each other's definitions have one (parse::Language::family);
+    /// empty: this one alone. Neither says anything of what a file's facts are.
+    std::string family;
+    plugin::Elsewhere elsewhere;
 };
 
 struct ExtractionRules {

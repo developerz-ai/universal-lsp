@@ -18,8 +18,6 @@ namespace modifier = extract::modifier;
 
 namespace {
 
-/// Methods of one name in one class whose bases are asked together: a bit each.
-constexpr std::size_t kMostOverloads = 64;
 /// Methods one overrides. Nobody writes more; a generated file might.
 constexpr std::size_t kMostOverridden = 64;
 
@@ -127,6 +125,7 @@ std::vector<std::uint32_t> Overrides::members(SymRef cls, Sid name) const {
 
 void Overrides::of_name(SymRef cls, Sid name, std::vector<std::uint32_t> own) {
     lookup_.consulted_.insert(name);
+    of_properties(cls, name, own);
     if (ws_.names.by_name(name).size() <= own.size() || own.size() > kMostOverloads) {
         return; // nothing else is called that
     }
@@ -204,10 +203,11 @@ std::uint64_t Overrides::at(Asking& asking, SymRef base, std::uint64_t own) {
         for (std::uint32_t i = 0; i < asking.own.size(); ++i) {
             const auto bit = std::uint64_t{1} << i;
             const SymRef mine{file_, asking.own[i]};
-            if ((own & bit) == 0 || !may_be_overridden(mine, there)) {
+            if ((own & bit) == 0 ||
+                !(asking.of ? accesses(there) : may_be_overridden(mine, there))) {
                 continue;
             }
-            auto alike = same(mine, there);
+            auto alike = asking.of ? Tri::yes : same(mine, there);
             if (self_.language == "cpp" && alike != Tri::no) {
                 const auto called = virtually(there);
                 if (alike == Tri::yes && called == Tri::no) {

@@ -5,6 +5,7 @@
 #include "workspace.hpp"
 
 #include <algorithm>
+#include <array>
 #include <optional>
 
 namespace ulsp::analysis::resolve {
@@ -15,9 +16,9 @@ using extract::RefContext;
 
 /// The language a file's code writes members in: a page's script is JavaScript.
 std::string_view speech(std::string_view language) {
-    const bool page =
-        language == "html" || language == "vue" || language == "svelte" || language == "astro";
-    return page ? "js" : family(program_of(language));
+    constexpr std::array<std::string_view, 7> scripts{"typescript", "tsx",    "javascript", "html",
+                                                      "vue",        "svelte", "astro"};
+    return std::ranges::find(scripts, language) != scripts.end() ? "js" : program_of(language);
 }
 
 /// Lua's table of the global names, which types/rebinds.cpp says one is a member of.

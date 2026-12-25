@@ -176,6 +176,35 @@ TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     EXPECT_FALSE(none.unseen_names.has_value());
 }
 
+TEST(EnginePluginManifest, AFamilySaysWhatItsOthersSee) {
+    const Plugin p = test::from_source(test::manifest(
+        "x", "  receivers = { family = 'jvm', unseen_names = 'package',\n"
+             "    elsewhere = { file_class = 'Kt', accessors = true, instances = { 'INSTANCE' },\n"
+             "      types = { { name = 'Int', names = { 'int', 'Integer' } } } } },\n"));
+    const ReceiverTable& r = p.rules.receivers;
+    EXPECT_EQ(r.family, "jvm");
+    EXPECT_EQ(r.elsewhere.file_class, "Kt");
+    EXPECT_TRUE(r.elsewhere.accessors);
+    EXPECT_EQ(r.elsewhere.instances, std::vector<std::string>{"INSTANCE"});
+    ASSERT_EQ(r.elsewhere.types.size(), 1U);
+    EXPECT_EQ(r.elsewhere.types[0].name, "Int");
+    EXPECT_EQ(r.elsewhere.types[0].names, (std::vector<std::string>{"int", "Integer"}));
+
+    const ReceiverTable none = test::from_source(test::manifest("x", "")).rules.receivers;
+    EXPECT_TRUE(none.family.empty());
+    EXPECT_FALSE(none.elsewhere.file_class.has_value());
+}
+
+TEST(EnginePluginManifest, WhatOthersSeeWithoutAFamilyIsRefused) {
+    try {
+        (void)test::from_source(
+            test::manifest("x", "  receivers = { elsewhere = { accessors = true } },\n"));
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        EXPECT_NE(std::string(e.what()).find("receivers.elsewhere"), std::string::npos) << e.what();
+    }
+}
+
 TEST(EnginePluginManifest, AnyCaseLiteralWithoutLiteralIsRefused) {
     try {
         (void)test::from_source(

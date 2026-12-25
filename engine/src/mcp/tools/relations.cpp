@@ -4,6 +4,7 @@
 // (ADR 0010); a node no certain route reaches is uncertain, whatever edge
 // reached it. With nothing certain to list, what is one uncertain edge away is the
 // answer: a count of it beside a zero reads as a zero.
+#include "engine/core/count.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/choices.hpp"
@@ -191,6 +192,7 @@ std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::strin
         };
         std::erase_if(uses.unexplained, elsewhere);
         std::erase_if(uses.aliases, elsewhere);
+        std::erase_if(uses.elsewhere, elsewhere);
         std::erase_if(uses.quoted, elsewhere);
     }
     const std::size_t n = uses.unexplained.size();
@@ -201,6 +203,9 @@ std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::strin
     summary += renamed == 0 ? ""
                             : "; " + std::to_string(renamed) + " import" +
                                   (renamed == 1 ? "" : "s") + " under another name";
+    summary += uses.elsewhere.empty() ? ""
+                                      : "; " + core::counted(uses.elsewhere.size(), "use") +
+                                            " by its name in another language, unexplained";
     const auto why = zero ? render::guessed_through(snap, uses) : "";
     return why + (why.empty() ? "" : "\n") + "unexplained: " + render::unexplained(snap, uses) +
            "\n";

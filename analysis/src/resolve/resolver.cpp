@@ -46,6 +46,8 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
                          only_shifted(*held.source->full(), *facts->full());
     ws.rust.clear();
     const auto before = held.live && !shifted ? surface_of(ws, held) : FileSurface{};
+    const auto family = ws.strings.intern(ws.languages.family(facts->surface().language));
+    const bool mixed = ws.names.mixed(family);
     if (held.live) {
         ws.names.remove(ws.strings, id, held);
         ws.cpp_names.remove(ws.strings, id, held);
@@ -60,6 +62,8 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     ws.cpp_names.add(ws.strings, id, ws.records[id]);
     ws.member_writes.add(id, ws.records[id]);
     ws.rust.moves(id, !ws.records[id].rust_moved.empty());
+    // With the first file of a second language each name may have another spelling.
+    all_dirty_ = all_dirty_ || (!mixed && ws.names.mixed(family));
     if (shifted) {
         if (auto& record = ws.records[id];
             record.imports.size() == record.surface().imports.size()) { // else still to resolve

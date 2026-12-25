@@ -57,7 +57,7 @@ std::optional<FileId> subject_file(const Workspace& ws, FileId test, std::string
         }
     };
     collect(base);
-    if (r.family == ws.strings.find("js")) {
+    if (r.family == ws.strings.find("javascript")) { // tsx and typescript too (receivers.family)
         for (const auto ext : kJsExtensions) {
             const auto alt = std::string(paths::without_extension(base)) + std::string(ext);
             if (alt != base) {

@@ -13,6 +13,7 @@
 #include "analysis/support/scoped_rows.hpp"
 #include "analysis/support/strings.hpp"
 #include "cpp_names.hpp"
+#include "engine/plugin/elsewhere.hpp"
 #include "imports.hpp"
 #include "member_writes.hpp"
 #include "packed_edges.hpp"
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -128,9 +130,14 @@ struct Resolved {
 struct FileRecord : Resolved {
     bool live = false;
     std::string language;
-    /// Interned family (imports::family): which files' definitions it sees.
+    /// Interned family (parse::Language::family): which files' definitions it sees.
     Sid family = 0;
     Sid package = 0;
+    /// The class the others of its family see what it declares outside its types in
+    /// (shared_packages.hpp).
+    std::optional<Sid> file_class;
+    /// Of its language's rules, never null.
+    const plugin::Elsewhere* elsewhere = nullptr;
     /// The language's qualified-name separator ("." or "::"). Into its rules
     /// (records.cpp `rules_of`), like `setter_suffix`.
     std::string_view sep = ".";

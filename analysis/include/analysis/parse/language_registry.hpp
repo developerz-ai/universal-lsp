@@ -244,6 +244,10 @@ public:
     /// What those methods are called; `@type`: as their type is. Loads no plugin.
     std::span<const std::string> constructors() const noexcept { return constructors_; }
 
+    /// What it has in common with the languages that see its definitions and it theirs
+    /// (`receivers.family`); its id when it is alone. Loads no plugin.
+    std::string_view family() const noexcept { return family_; }
+
     const plugin::CompletionRules& completion() const { return spec().completion; }
 
     const PluginCallbacks& callbacks() const { return spec().callbacks; }
@@ -296,6 +300,7 @@ private:
     std::string id_;
     QuerySources sources_;
     std::vector<std::string> constructors_;
+    std::string family_;
     /// The plugin, "plugins/go", to name in a query's errors.
     std::string origin_;
     std::uint64_t extractor_version_ = 0;
@@ -335,6 +340,12 @@ public:
                                                           std::vector<LanguageSpec> more);
 
     const Language* find(std::string_view id) const noexcept;
+
+    /// Language::family of the language `id`; of one that is not here, `id`.
+    std::string_view family(std::string_view id) const noexcept {
+        const auto* language = find(id);
+        return language == nullptr ? id : language->family();
+    }
 
     /// By id or alias, case-insensitively ("Python", "py", "c++").
     const Language* find_by_name(std::string_view name) const;

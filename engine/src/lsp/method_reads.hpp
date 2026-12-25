@@ -33,6 +33,8 @@ enum class Claims : std::uint8_t {
     nothing,
     /// What it finds is there; finding nothing says that nothing is.
     what_it_finds,
+    /// The same of the name at the position: where no name is, nothing is the whole answer.
+    what_it_finds_of_a_name,
     /// It is read as all there is: the references, the callers, the edits of a rename.
     all_there_is,
 };
@@ -57,23 +59,23 @@ inline constexpr std::array method_reads{
     MethodReads{"textDocument/documentHighlight", Reads::its_own, Claims::nothing},
     MethodReads{"textDocument/codeLens", Reads::its_own,
                 Claims::nothing}, // no count while files are missing
-    MethodReads{"textDocument/hover", Reads::every, Claims::what_it_finds},
+    MethodReads{"textDocument/hover", Reads::every, Claims::what_it_finds_of_a_name},
     MethodReads{"textDocument/signatureHelp", Reads::every, Claims::what_it_finds},
     MethodReads{"textDocument/completion", Reads::every,
                 Claims::what_it_finds}, // members other files declare
-    MethodReads{"textDocument/definition", Reads::every, Claims::what_it_finds},
-    MethodReads{"textDocument/declaration", Reads::every, Claims::what_it_finds},
-    MethodReads{"textDocument/typeDefinition", Reads::every, Claims::what_it_finds},
+    MethodReads{"textDocument/definition", Reads::every, Claims::what_it_finds_of_a_name},
+    MethodReads{"textDocument/declaration", Reads::every, Claims::what_it_finds_of_a_name},
+    MethodReads{"textDocument/typeDefinition", Reads::every, Claims::what_it_finds_of_a_name},
     MethodReads{"textDocument/implementation", Reads::every, Claims::all_there_is},
     MethodReads{"textDocument/references", Reads::every, Claims::all_there_is},
     MethodReads{"textDocument/prepareRename", Reads::every, Claims::nothing},
     MethodReads{"textDocument/rename", Reads::every, Claims::all_there_is},
     MethodReads{"textDocument/documentLink", Reads::every,
                 Claims::nothing}, // a target as the client spells it
-    MethodReads{"textDocument/prepareCallHierarchy", Reads::every, Claims::what_it_finds},
+    MethodReads{"textDocument/prepareCallHierarchy", Reads::every, Claims::what_it_finds_of_a_name},
     MethodReads{"callHierarchy/incomingCalls", Reads::every, Claims::all_there_is},
     MethodReads{"callHierarchy/outgoingCalls", Reads::every, Claims::all_there_is},
-    MethodReads{"textDocument/prepareTypeHierarchy", Reads::every, Claims::what_it_finds},
+    MethodReads{"textDocument/prepareTypeHierarchy", Reads::every, Claims::what_it_finds_of_a_name},
     MethodReads{"typeHierarchy/supertypes", Reads::every, Claims::all_there_is},
     MethodReads{"typeHierarchy/subtypes", Reads::every, Claims::all_there_is},
     MethodReads{"workspace/symbol", Reads::every, Claims::what_it_finds},

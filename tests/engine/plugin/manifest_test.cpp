@@ -256,6 +256,8 @@ TEST(EnginePluginManifest, PluginCheckNamesWhatIsProvisional) {
                     "  types = { style = 'lua', nodes = {} },\n"),
               (std::vector<std::string_view>{"queries.folds", "receivers", "types",
                                              route_captures_note}));
+    EXPECT_EQ(check("  queries = { facts = '(a (b) @binding (c) @binding.type)' },\n"),
+              std::vector<std::string_view>{value_captures_note});
 }
 
 TEST(EnginePluginManifest, PluginCheckReportsWhatLoaded) {

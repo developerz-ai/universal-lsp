@@ -259,12 +259,15 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
     // A local's position -> that of the first definition assigned to it.
     std::pmr::unordered_map<std::uint32_t, std::uint32_t> assigned(scratch_);
     RunsAtOnce at_once(locals, scratch_);
-    const auto from = std::exchange(
-        located_, {.defs = defs_.size(), .params = params_.size(), .imports = imports_.size()});
+    const auto from = std::exchange(located_, {.defs = defs_.size(),
+                                               .params = params_.size(),
+                                               .imports = imports_.size(),
+                                               .refs = refs_.size()});
     routes_.bind([&](TSNode name) -> std::optional<std::uint32_t> {
         const auto site = locals.definition_site(name, source_);
         return site ? std::optional(site->position) : std::nullopt;
     });
+    find_bound_types(locals, from.refs);
     if (maybe_local_.empty()) {
         return;
     }
@@ -336,6 +339,41 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
         }
     }
     maybe_local_.clear();
+}
+
+/// The type of each `@qualifier` that is a local a `@binding` declares, from its reference
+/// `first` on. None where an import between the two may give the type's name another meaning.
+void Collector::find_bound_types(const parse::LocalsIndex& locals, std::size_t first) {
+    if (bound_types_.empty()) {
+        return;
+    }
+    std::vector<std::pair<std::string_view, std::uint32_t>> imported; // name, where
+    for (const auto& i : imports_) {
+        if (!ts_node_is_null(i.name)) {
+            imported.emplace_back(parse::node_text(i.name, source_, i.name_cut),
+                                  ts_node_start_byte(i.name));
+        }
+    }
+    std::ranges::sort(imported);
+    for (auto& r : std::span(refs_).subspan(first)) {
+        if (ts_node_is_null(r.owner) || ts_node_child_count(r.owner) != 0) {
+            continue;
+        }
+        const auto at = ts_node_start_byte(r.owner);
+        const auto* local = locals.definition(parse::node_text(r.owner, source_), at);
+        const auto bound =
+            local == nullptr ? bound_types_.end() : bound_types_.find(local->position);
+        if (bound == bound_types_.end()) {
+            continue;
+        }
+        const auto type = parse::node_text(bound->second, source_);
+        const std::pair after{type.substr(0, type.find('.')), ts_node_start_byte(bound->second)};
+        const auto next = std::ranges::upper_bound(imported, after);
+        const bool renamed =
+            next != imported.end() && next->first == after.first && next->second < at;
+        r.type = renamed ? r.type : bound->second;
+    }
+    bound_types_.clear(); // of this tree
 }
 
 void Collector::own_attributes(FileFacts& f, Interner& intern, Rows& rows) {

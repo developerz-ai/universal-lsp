@@ -372,18 +372,28 @@ std::string CompiledQuery::strip(std::uint32_t pattern, std::uint32_t capture,
     return out;
 }
 
-std::uint32_t CompiledQuery::strip_front(std::uint32_t pattern, std::uint32_t capture,
-                                         std::string_view text) const {
-    const auto whole = text.size();
+Cut CompiledQuery::cut(std::uint32_t pattern, std::uint32_t capture, std::string_view text) const {
+    using Matches = std::regex_iterator<std::string_view::const_iterator>;
+    Cut out;
     for (const auto& p : patterns_.at(pattern).predicates) {
-        std::match_results<std::string_view::const_iterator> match;
-        if (p.op == PredicateOp::strip && p.capture == capture && p.regex &&
-            std::regex_search(text.begin(), text.end(), match, *p.regex,
-                              std::regex_constants::match_continuous)) {
-            text.remove_prefix(static_cast<std::size_t>(match.length()));
+        if (p.op != PredicateOp::strip || p.capture != capture || !p.regex) {
+            continue;
+        }
+        for (Matches match(text.begin(), text.end(), *p.regex); match != Matches{}; ++match) {
+            const auto length = static_cast<std::uint32_t>(match->length());
+            if (match->position() == 0) {
+                out.front += length;
+                text.remove_prefix(length);
+                break;
+            }
+            if (match->suffix().length() == 0) {
+                out.back += length;
+                text.remove_suffix(length);
+                break;
+            }
         }
     }
-    return static_cast<std::uint32_t>(whole - text.size());
+    return out;
 }
 
 RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view source,

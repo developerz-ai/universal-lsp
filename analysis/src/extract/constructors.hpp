@@ -27,7 +27,7 @@ struct ConstructorCall {
 ConstructorCall constructor_call(TSNode name);
 
 /// Where the call by `name` stands: `name`, but for a head's.
-Range place_of(const ConstructorCall& call, TSNode name);
+Range place_of(const ConstructorCall& call, TSNode name, std::string_view source, parse::Cut cut);
 
 /// How many arguments the constructor at `node` takes, or the enum's constant passes
 /// (FileFacts::arguments_of), where a class may have several constructors: Java, C#, Kotlin.

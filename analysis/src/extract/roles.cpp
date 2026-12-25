@@ -50,8 +50,9 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.label = name.substr(9); // ".collector" or empty
         } else if (name == "parameter.list") {
             r.kind = RoleKind::parameter_list;
-        } else if (name == "reference.skip") {
+        } else if (name == "reference.skip" || name == "reference.skip.unowned") {
             r.kind = RoleKind::ref_skip;
+            r.label = name.substr(14); // ".unowned" or empty
         } else if (name == "reference.local") {
             r.kind = RoleKind::ref_local;
         } else if (name == "reference.tokens") {
@@ -102,6 +103,12 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::global_scope;
         } else if (name == "scope.other_self") {
             r.kind = RoleKind::other_self_scope;
+        } else if (name == "scope.pattern") {
+            r.kind = RoleKind::pattern_scope;
+        } else if (name == "binding") {
+            r.kind = RoleKind::binding;
+        } else if (name == "binding.type") {
+            r.kind = RoleKind::binding_type;
         } else if (name.starts_with("literal.")) {
             r.kind = RoleKind::literal;
             r.label = name.substr(8);

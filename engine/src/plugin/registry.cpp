@@ -106,14 +106,15 @@ bool shebang_matches(std::string_view name, std::string_view interp) {
                        [](char c) { return (c >= '0' && c <= '9') || c == '.'; });
 }
 
-/// Whether a line of query text that is no comment captures a route.
-bool captures_routes(std::string_view query) {
+/// Whether a line of query text that is no comment has one of `words`.
+bool uses(std::string_view query, std::initializer_list<std::string_view> words) {
     for (std::size_t at = 0; at < query.size();) {
         const auto end = std::min(query.find('\n', at), query.size());
         std::string_view line = query.substr(at, end - at);
         line = line.substr(0, line.find(';'));
-        if (line.find("@definition.route") != std::string_view::npos ||
-            line.find("@route.") != std::string_view::npos) {
+        if (std::ranges::any_of(words, [&](std::string_view word) {
+                return line.find(word) != std::string_view::npos;
+            })) {
             return true;
         }
         at = end + 1;
@@ -279,8 +280,15 @@ CheckReport check_plugin_dir(const std::filesystem::path& dir, const LoadOptions
             report.queries.push_back(query_kind_names[k]);
         }
     }
-    if (std::ranges::any_of(p.manifest.queries, captures_routes)) {
+    const auto any_uses = [&](std::initializer_list<std::string_view> words) {
+        return std::ranges::any_of(p.manifest.queries,
+                                   [&](std::string_view query) { return uses(query, words); });
+    };
+    if (any_uses({"@definition.route", "@route."})) {
         report.provisional.push_back(route_captures_note);
+    }
+    if (any_uses({"@binding", "@scope.pattern", "@reference.skip.unowned", "reference.receiver"})) {
+        report.provisional.push_back(value_captures_note);
     }
     return report;
 }

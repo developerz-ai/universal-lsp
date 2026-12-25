@@ -105,12 +105,14 @@ struct CheckReport {
     std::vector<std::string> languages;
     std::vector<std::string_view> queries; // kinds present
     /// What it uses that a minor release may change: schema keys, and
-    /// `route_captures_note` when a query captures routes.
+    /// `route_captures_note` and `value_captures_note` when a query has one of those.
     std::vector<std::string_view> provisional;
     std::size_t callbacks = 0;
 };
 
 inline constexpr std::string_view route_captures_note = "route captures (@route.*)";
+inline constexpr std::string_view value_captures_note =
+    "value captures (@binding, @scope.pattern, @reference.skip.unowned, reference.receiver)";
 
 /// The full load a daemon does — schema, rules, grammar, and pinning every
 /// callback on a fresh state — for one plugin dir. Throws `PluginError` naming

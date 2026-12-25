@@ -304,7 +304,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
-  attribute as last set above, never `def limit`. A call of a variable that holds a function
+  attribute as last set above, never `def limit`; `user.age` is a key of a struct, never `def
+  age(user)`. A call of a variable that holds a function
   (`isIP(host)` after
   `const isIP = require("net").isIP`) calls the variable, never a function of the name elsewhere.
 - **What an imported module gives** (`resolve/module_names.cpp`): `store.Finder` after Go's
@@ -544,6 +545,12 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
   `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
   import edge of `alias S.Repo` goes where `Shop.Repo` is, after `alias Shop, as: S`.
+  `__MODULE__` is the module it is written in, in a `defimpl` too.
+- **Elixir structs**: each key of `defstruct` and `defexception` is a `field` of its module.
+  `%User{age: 1}` names one whole. `user.age` and `%{user | age: 1}` go by what `user` holds
+  where the locals query says it is the one a pattern matched with a struct (`@binding`,
+  `Collector::find_bound_types`), and are candidates where it is another. In a pattern a key is
+  read, elsewhere it is written (`@scope.pattern`).
 - **Type parameters** (`extract/type_parameters.cpp`): inside `class Box<T>` the name `T` is no
   reference and types no receiver, whatever type `T` the workspace has; `T::new()` stays unknown.
   C++ templates are its own lookup's.

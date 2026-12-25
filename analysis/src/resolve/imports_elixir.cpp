@@ -21,6 +21,28 @@ bool module_kind(DefKind kind) {
     return kind == DefKind::module || kind == DefKind::interface;
 }
 
+constexpr std::string_view kOwnModule = "__MODULE__";
+
+/// What `__MODULE__` is in `enclosing`; empty in no module.
+std::string own_module(const extract::FileFacts& facts, std::uint32_t enclosing) {
+    const auto& defs = facts.defs;
+    auto def = enclosing;
+    // Of what a module holds, its name says which: a `defimpl` is no definition.
+    while (def != extract::kNone && !module_kind(defs.kind[def]) &&
+           defs.parent[def] != extract::kNone && !module_kind(defs.kind[defs.parent[def]])) {
+        def = defs.parent[def];
+    }
+    if (def == extract::kNone) {
+        return {};
+    }
+    auto module = facts.str(defs.qualified_name[def]);
+    if (!module_kind(defs.kind[def])) {
+        const auto own = facts.str(defs.name[def]).size() + 1;
+        module.remove_suffix(std::min(own, module.size()));
+    }
+    return std::string(module);
+}
+
 } // namespace
 
 ImportResolution detail::resolve_elixir(const ImportRequest& r, Workspace& ws) {
@@ -48,6 +70,9 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
     constexpr int max_depth = 32; // an alias of an alias of an alias
     const auto first = text.substr(0, text.find('.'));
     const auto rest = text.substr(first.size());
+    if (first == kOwnModule) {
+        return own_module(facts_, enclosing) + std::string(rest);
+    }
     // `alias` and a nested `defmodule` both bind the name from where they stand
     // to the end of their block: of those that do, the last one is meant.
     std::uint32_t from = 0;
@@ -66,7 +91,8 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
         // `alias S.Repo` after `alias Shop, as: S`: its own first segment is
         // read where it stands. Each one read stands before the last.
         const auto here = std::exchange(at_, from);
-        whole = elixir_module(self_.imports[alias].original, enclosing, depth + 1);
+        whole = elixir_module(self_.imports[alias].original, extract::definition_at(facts_, from),
+                              depth + 1);
         at_ = here;
     }
     for (auto scope = enclosing; scope != extract::kNone; scope = facts_.defs.parent[scope]) {
@@ -90,6 +116,20 @@ std::string Lookup::elixir_module(std::string_view text, std::uint32_t enclosing
         }
     }
     return whole + std::string(rest);
+}
+
+Outcome Lookup::elixir_field(std::string_view of, std::string_view name, std::uint32_t enclosing) {
+    // As a write, which lands on no function: `u.name` is not `def name(u)`.
+    if (!elixir_module_name(of) && of.substr(0, of.find('.')) != kOwnModule) {
+        return global(consult(name), RefContext::write, true, false, enclosing);
+    }
+    auto o =
+        elixir_named(elixir_module(of, enclosing) + "." + std::string(name), RefContext::write);
+    std::erase_if(o.targets, [&](SymRef r) { // `@name 1` of the module
+        return rec(r.file).surface().defs.kind[r.def] != DefKind::field;
+    });
+    return o.targets.empty() ? Outcome::park()
+                             : Outcome::of(std::move(o.targets), Provenance::resolved);
 }
 
 void Lookup::elixir_imports(std::vector<ImportResolution>& imports) {

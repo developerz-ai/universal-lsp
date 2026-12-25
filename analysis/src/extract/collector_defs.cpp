@@ -112,7 +112,7 @@ void Collector::keep_defs(Rows& rows, bool c_family) {
             if (ts_node_is_null(k.qualifier)) {
                 k.qualifier = d.qualifier;
                 k.qualifier_more = d.qualifier_more;
-                k.qualifier_at = d.qualifier_at;
+                k.qualifier_cut = d.qualifier_cut;
                 k.qualifier_end = d.qualifier_end;
                 k.absolute = d.absolute;
                 k.prefix = d.prefix;
@@ -302,7 +302,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         while (d.member && parent != kNone && !owns_members(defs.kind[parent])) {
             parent = defs.parent[parent];
         }
-        std::string name_text(parse::node_text(d.name, source_).substr(d.name_at));
+        std::string name_text(parse::node_text(d.name, source_, d.name_cut));
         if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
             names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
             rows.emitted_count.push_back(1);
@@ -322,7 +322,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         const StrRef name = intern(name_text);
         auto owner = ts_node_is_null(d.qualifier)
                          ? std::string_view{}
-                         : parse::node_text(d.qualifier, source_).substr(d.qualifier_at);
+                         : parse::node_text(d.qualifier, source_, d.qualifier_cut);
         if (d.qualifier_end != 0) {
             const auto begin = ts_node_start_byte(d.qualifier);
             owner = source_.substr(begin, d.qualifier_end - begin);
@@ -343,7 +343,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         // Between `q` and what follows it: a qualifier's own is the language's.
         const auto* joint = &d.rules->joint(under ? defs.kind[named] : DefKind::class_);
         if (d.prefix) {
-            std::string outer(parse::node_text(d.qualifier, source_).substr(d.qualifier_at));
+            std::string outer(parse::node_text(d.qualifier, source_, d.qualifier_cut));
             if (!q.empty()) {
                 outer += d.rules->qualifier;
                 outer += q;
@@ -405,7 +405,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.name.push_back(name);
             defs.qualified_name.push_back(qualified);
             defs.range.push_back(rows.ranges[i]);
-            defs.name_range.push_back(range_of(d.name, d.name_at));
+            defs.name_range.push_back(range_of(d.name, source_, d.name_cut));
             defs.signature.push_back(signature_span(d.node, d.name, source_));
             defs.doc.push_back(doc);
             defs.visibility.push_back(d.positional ? Visibility::public_ : head.visibility);

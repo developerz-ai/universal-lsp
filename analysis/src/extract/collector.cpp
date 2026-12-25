@@ -63,16 +63,16 @@ RefContext class_ref_context(TSNode node) {
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
       imports_(scratch), import_parts_(scratch), part_names_(scratch), no_defs_(scratch),
-      tests_(scratch), literals_(scratch), routes_(source), skips_(scratch), other_self_(scratch),
-      maybe_local_(scratch), hidden_(scratch), hidden_reads_(scratch), parameter_reads_(scratch),
-      doc_attributes_(scratch), csharp_records_(scratch), file_scopes_(scratch),
-      global_scopes_(scratch) {}
+      tests_(scratch), literals_(scratch), routes_(source), skips_(scratch), patterns_(scratch),
+      bound_types_(scratch), other_self_(scratch), maybe_local_(scratch), hidden_(scratch),
+      hidden_reads_(scratch), parameter_reads_(scratch), doc_attributes_(scratch),
+      csharp_records_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
     TSNode name{};
-    std::uint32_t name_at = 0;
-    std::uint32_t qualifier_at = 0;
+    parse::Cut name_cut;
+    parse::Cut qualifier_cut;
     TSNode name_path{};
     TSNode name_arguments{};
     TSNode qualifier{};
@@ -98,6 +98,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     Role test_role;
     Span doc;
     TSNode attribute{};
+    TSNode bound{};
+    TSNode bound_type{};
     RawParam param{};
     for (const auto& c : match.captures) {
         const Role& role = roles[c.id];
@@ -113,7 +115,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             return;
         case RoleKind::name:
             name = c.node;
-            name_at = query.strip_front(match.pattern, c.id, parse::node_text(name, source_));
+            name_cut = query.cut(match.pattern, c.id, parse::node_text(name, source_));
             break;
         case RoleKind::name_declarator:
             name = declared_name(c.node);
@@ -127,8 +129,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::qualifier:
             if (ts_node_is_null(qualifier)) {
                 qualifier = c.node;
-                qualifier_at =
-                    query.strip_front(match.pattern, c.id, parse::node_text(c.node, source_));
+                qualifier_cut = query.cut(match.pattern, c.id, parse::node_text(c.node, source_));
             } else {
                 qualifier_more = c.node;
             }
@@ -200,10 +201,19 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             spec_prefix = c.node;
             break;
         case RoleKind::ref_skip:
-            skips_.push_back(span_of(c.node));
+            skips_.push_back({span_of(c.node), role.label == ".unowned"});
             break;
         case RoleKind::other_self_scope:
             other_self_.push_back(span_of(c.node));
+            break;
+        case RoleKind::pattern_scope:
+            patterns_.push_back(span_of(c.node));
+            break;
+        case RoleKind::binding:
+            bound = c.node;
+            break;
+        case RoleKind::binding_type:
+            bound_type = c.node;
             break;
         case RoleKind::ref_local:
             maybe_local = c.node;
@@ -278,8 +288,8 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             parameter != RecordParameter::elsewhere) {
             defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
                              from_rules, absolute, prefix, targets, def_role.label == ".section",
-                             def_role.label == ".member", false, name_at,
-                             def_role.label == ".setter", name_arguments, qualifier_at});
+                             def_role.label == ".member", false, name_cut,
+                             def_role.label == ".setter", name_arguments, qualifier_cut});
             defs_.back().handed = parameter == RecordParameter::handed;
             defs_.back().positional = parameter != RecordParameter::none;
             defs_.back().until = def_role.label == ".until";
@@ -303,7 +313,11 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
                          qualifier_more, ref_role.label == ".unnamed",
                          ref_role.label.starts_with(".singleton"), ref_role.label == ".also",
-                         ref_role.label.ends_with(".guarded"), bare_read});
+                         ref_role.label.ends_with(".guarded"), bare_read, name_cut,
+                         query.property(match.pattern, "reference.receiver").value_or("")});
+    }
+    if (!ts_node_is_null(bound) && !ts_node_is_null(bound_type)) {
+        bound_types_.emplace(ts_node_start_byte(bound), bound_type);
     }
     if (!ts_node_is_null(test)) {
         const auto kind = test_role.kind == RoleKind::test_suite   ? TestKind::suite
@@ -318,18 +332,17 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             if (roles[c.id].kind == RoleKind::import_name) {
                 part_names_.push_back(
                     {part.id, c.node,
-                     query.strip_front(match.pattern, c.id, parse::node_text(c.node, source_))});
+                     query.cut(match.pattern, c.id, parse::node_text(c.node, source_))});
             }
         }
     }
     if (!ts_node_is_null(statement)) {
         imports_.push_back(
-            {statement, spec, TSNode{}, spec_prefix, reexport, wildcard, 0, project});
+            {statement, spec, TSNode{}, spec_prefix, reexport, wildcard, {}, project});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
-                const auto at =
-                    query.strip_front(match.pattern, c.id, parse::node_text(c.node, source_));
-                imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false, at});
+                const auto cut = query.cut(match.pattern, c.id, parse::node_text(c.node, source_));
+                imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false, cut});
                 if (!exports_own(statement)) { // there it is a read, or a name for others
                     refs_.push_back({RefContext::import, c.node, {}, {}});
                 }
@@ -341,7 +354,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
 void Collector::join_import_parts() {
     for (const auto& n : part_names_) {
         if (const auto of = import_parts_.find(n.part); of != import_parts_.end()) {
-            imports_.push_back({of->second, TSNode{}, n.name, TSNode{}, false, false, n.name_at});
+            imports_.push_back({of->second, TSNode{}, n.name, TSNode{}, false, false, n.name_cut});
             refs_.push_back({RefContext::import, n.name, {}, {}});
         }
     }

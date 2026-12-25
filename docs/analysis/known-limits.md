@@ -217,10 +217,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`), what a method
   of another file returns (`range s.All()`), and in Java, C# and Kotlin a loop variable with
   no type written. Pinned: `LoopElements`.
-- **Elixir: the fields of `defstruct` and `defexception` are no definitions.** `search` finds no
-  `age` of `defstruct name: "", age: 0`, and `user.age`, `%User{age: 1}` and `%{user | age: 1}`
-  are no uses. The name in `age:` ends before the node that holds it does, which no capture can
-  say, and `user.age` is a call to the grammar.
+- **Elixir: a struct's field is known where its keys are written out.** `defstruct @fields`,
+  `defstruct ~w(a b)a`, a quoted key and Ecto's `field :name, :string` define none. Of
+  `user.age` and `%{user | age: 1}` the resolver is certain where the same clause says what
+  `user` is (`%User{} = user`, `user = %User{}`, `rescue e in Shop.Error`); what a function
+  returns has no type, so of any other `user` it is a candidate. The key of a map
+  (`%{age: a}`, which a struct matches too), `Map.put(user, :age, 1)` and `raise Shop.Error,
+  code: 1` (`exception/1` may read it another way) are no uses: `rename` lists them and
+  writes nothing. Pinned: `ElixirStructs`, `resolve_elixir_structs_test.cpp`.
 - **Lua: a module's table under another name is a guess.** After `local data =
 require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
   `return d`, which would say that the table is `d`. Under its own name it is

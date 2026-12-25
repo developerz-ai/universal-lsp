@@ -11,6 +11,7 @@ A **stable** key keeps its name and meaning until the next major version of the 
 - `receivers`: how a receiver's type is read from its spelling still changes with each language it learns
 - `types`: the type rules still grow with every language that gets them
 - the route captures (`@definition.route`, `@route.*`) in `queries.facts`: frameworks still add shapes ([authoring.md](authoring.md#routes))
+- what says the type of a variable and of a key (`@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver`) in `queries.facts`: one language uses it so far ([authoring.md](authoring.md#tier-1-queries))
 
 ## Top level
 

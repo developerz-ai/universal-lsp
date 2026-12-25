@@ -10,7 +10,7 @@ defmodule Shop.Pricer do # defs: module Shop.Pricer
 end
 
 defmodule Shop.Item do # defs: module Shop.Item
-  defstruct [:sku, price: 0]
+  defstruct [:sku, price: 0] # defs: field Shop.Item.sku | field Shop.Item.price
 
   @behaviour Shop.Pricer
   @limit 8 # defs: constant Shop.Item.limit
@@ -20,6 +20,10 @@ defmodule Shop.Item do # defs: module Shop.Item
 
   defmacro traced(do: block), do: block # defs: macro Shop.Item.traced
   defguard is_item(x) when is_map(x) # defs: macro Shop.Item.is_item
+
+  defmodule Missing do # defs: module Shop.Item.Missing
+    defexception message: "none", code: 1 # defs: field Shop.Item.Missing.message | field Shop.Item.Missing.code
+  end
 
   defmodule Nested do # defs: module Shop.Item.Nested
     def run, do: :ok # defs: function Shop.Item.Nested.run

@@ -154,8 +154,8 @@ ConstructorCall constructor_call(TSNode name) {
             .head = head};
 }
 
-Range place_of(const ConstructorCall& call, TSNode name) {
-    auto range = range_of(name);
+Range place_of(const ConstructorCall& call, TSNode name, std::string_view source, parse::Cut cut) {
+    auto range = range_of(name, source, cut);
     if (call.head) {
         range.bytes.end = range.bytes.begin + 1;
         range.end_line = range.start_line;

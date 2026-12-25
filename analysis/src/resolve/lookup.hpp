@@ -67,8 +67,7 @@ public:
     /// What serves a route: a controller and its method (or itself), from `enclosing`.
     Outcome action(std::string_view controller, std::string_view action, std::uint32_t enclosing);
 
-    /// `alias S.Repo` after `alias Shop, as: S`: the files of `Shop.Repo`, set
-    /// in `imports`, this file's (imports_elixir.cpp).
+    /// The files each `alias` names, set in `imports`, this file's (imports_elixir.cpp).
     void elixir_imports(std::vector<ImportResolution>& imports);
 
     /// The files each `use` of this Rust file goes through, set in `imports`, this
@@ -192,7 +191,8 @@ private:
     Outcome global_past(SymRef owner, Sid name, extract::RefContext context,
                         std::uint32_t enclosing);
     // imports_elixir.cpp
-    /// `text` is how Elixir spells a module.
+    /// The key `name` of a struct: `of` is its module, or what holds one.
+    Outcome elixir_field(std::string_view of, std::string_view name, std::uint32_t enclosing);
     bool elixir_module_name(std::string_view text) const;
     /// The whole name `text` stands for, through aliases and nesting.
     std::string elixir_module(std::string_view text, std::uint32_t enclosing, int depth = 0);

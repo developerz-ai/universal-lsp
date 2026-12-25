@@ -14,6 +14,7 @@
 #include <iterator>
 #include <map>
 #include <numeric>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -365,7 +366,7 @@ std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::stri
             join(i, it->second);
         }
     }
-    if (!spec.starts_with('#')) { // whoever gives a handle means that place
+    if (!spec.starts_with('#')) { // two that share a handle are two, whatever they are
         for (const auto& places : reopened(snap, rows)) {
             for (const std::size_t place : places) {
                 join(places.front(), place);
@@ -386,6 +387,38 @@ std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::stri
             symbol, [&](Row r) { return (t.flags[r] & analysis::index::symbol_flags::test) == 0; });
     }
     return symbols;
+}
+
+std::vector<Row> whole_symbol(const IndexSnapshot& snap, std::vector<Row> symbol) {
+    const auto& t = snap.symbols();
+    const auto known = std::ranges::find_if(symbol, [&](Row r) {
+        const auto kind = analysis::graph::def_kind(t.kind[r]);
+        return kind && analysis::extract::owns_members(*kind);
+    });
+    if (known == symbol.end()) {
+        return symbol;
+    }
+    std::vector<Row> called;
+    std::ranges::copy_if(snap.exact(t.qualified_name(*known)), std::back_inserter(called),
+                         [&](Row r) { return t.qname_sid[r] == t.qname_sid[*known]; });
+    rank_rows(t, called);
+    for (const auto& places : reopened(snap, called)) {
+        if (std::ranges::none_of(places, [&](std::size_t at) { return called[at] == *known; })) {
+            continue;
+        }
+        const std::set<Row> named(symbol.begin(), symbol.end());
+        for (const bool test : {false, true}) {
+            for (const std::size_t at : places) {
+                const Row row = called[at];
+                if (((t.flags[row] & analysis::index::symbol_flags::test) != 0) == test &&
+                    !named.contains(row)) {
+                    symbol.push_back(row);
+                }
+            }
+        }
+        break;
+    }
+    return symbol;
 }
 
 std::vector<Row> places_of(const IndexSnapshot& snap, const std::vector<Row>& symbol) {

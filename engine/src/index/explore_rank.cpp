@@ -84,6 +84,15 @@ std::string_view path_part(std::string_view t) {
     return t.substr(0, t.find(':', slash == std::string_view::npos ? 0 : slash));
 }
 
+/// `Publish#call`, but not `issue#442`.
+bool names_a_method(std::string_view t) {
+    const auto mark = t.find('#');
+    return mark != std::string_view::npos && mark > 0 && mark + 1 < t.size() &&
+           !all_digits(t.substr(mark + 1)) &&
+           t.find_first_of("#-/", mark + 1) == std::string_view::npos &&
+           t.find_first_of("-/") == std::string_view::npos;
+}
+
 void classify(std::string_view raw, std::vector<QueryTerm>& out) {
     if (raw.size() > 1 && raw.front() == '#' && raw.size() <= 33 && is_hex(raw.substr(1))) {
         out.push_back({QueryTerm::Kind::handle, std::string(raw)});
@@ -104,6 +113,10 @@ void classify(std::string_view raw, std::vector<QueryTerm>& out) {
                             : QueryTerm{QueryTerm::Kind::path, std::string(path)});
         return;
     }
+    if (names_a_method(t)) {
+        out.push_back({QueryTerm::Kind::qualified, std::string(t)});
+        return;
+    }
     if (t.find('-') != std::string_view::npos || t.find('#') != std::string_view::npos) {
         std::size_t start = 0;
         for (std::size_t i = 0; i <= t.size(); ++i) {
@@ -121,6 +134,22 @@ void classify(std::string_view raw, std::vector<QueryTerm>& out) {
     const bool qualified =
         t.find_first_of(".\\") != std::string_view::npos || t.find("::") != std::string_view::npos;
     out.push_back({qualified ? QueryTerm::Kind::qualified : QueryTerm::Kind::name, std::string(t)});
+}
+
+/// `terms`, but a `one#two` that names no method here is the two words.
+std::vector<QueryTerm> methods_or_words(const IndexSnapshot& snap, std::vector<QueryTerm> terms) {
+    std::vector<QueryTerm> out;
+    for (auto& term : terms) {
+        if (term.kind != QueryTerm::Kind::qualified || !names_a_method(term.text) ||
+            !resolve_symbol(snap, term.text).empty()) {
+            out.push_back(std::move(term));
+            continue;
+        }
+        const auto mark = term.text.find('#');
+        classify(std::string_view(term.text).substr(0, mark), out);
+        classify(std::string_view(term.text).substr(mark + 1), out);
+    }
+    return out;
 }
 
 /// Whether `term` is written as code is, so that a definition of that very name is
@@ -231,6 +260,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
         std::erase_if(hits,
                       [&](const auto& hit) { return twins.leaves_out(snap.row_file(hit.row)); });
     }
+    out.terms = methods_or_words(snap, std::move(out.terms));
     bool code_named = !out.question && !joined.empty();
     for (const QueryTerm& term : out.terms) {
         if (term.kind == QueryTerm::Kind::path) {

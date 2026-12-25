@@ -58,11 +58,16 @@ std::string method_notation(const IndexSnapshot& snap, Row row);
 /// type and its constructors, a container that several files of a package open (a Ruby class,
 /// a C++ namespace: plugin.lua `reopened`). More than one: the spec is ambiguous. A question
 /// about one symbol then names them all and answers for none; a walk may start from every one.
-/// A handle names one place, whatever else opens the container.
+/// Of a container these are the places the spec names: one for a handle or a path.
 std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec);
 
-/// The places that open the container `symbol` (one of named_symbols), in its order; empty
-/// where it is opened once, or is none. An answer is about them all, and lists them.
+/// `symbol`, one of named_symbols, and behind it every other place of its container: what uses
+/// a class uses it wherever it is opened, so a question about that is about them all, whichever
+/// place was named. Any other symbol as it is.
+std::vector<Row> whole_symbol(const IndexSnapshot& snap, std::vector<Row> symbol);
+
+/// The places among the rows of `symbol` that open its container, in their order; empty where
+/// that is one, or it is none. An answer is about them all, and lists them.
 std::vector<Row> places_of(const IndexSnapshot& snap, const std::vector<Row>& symbol);
 
 /// Their dense nodes.
@@ -70,8 +75,10 @@ std::vector<std::uint32_t> nodes_of(const IndexSnapshot& snap, std::span<const R
 
 /// What a question about one symbol is about.
 struct Meant {
-    /// Its rows, best first; empty when the spec names none, or several that may be meant.
+    /// Its rows, best first; empty when the spec names none, or several that may be meant. All
+    /// of it (whole_symbol): the first `named` are those the spec names, and to be shown.
     std::vector<Row> rows;
+    std::size_t named = 0;
     /// The other symbols of the spec, each as its rows. Beside `rows`, the ones passed over:
     /// every one is in a test, or is a heading or a key of a data file. Without, all there are
     /// to choose from, the program's own first.

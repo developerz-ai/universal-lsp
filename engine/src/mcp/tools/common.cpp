@@ -153,20 +153,21 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
     return f;
 }
 
-std::vector<indexer::Row> rows_of_one(const ToolEnv& env, std::string_view spec,
-                                      render::Frame& frame, std::string_view argument) {
-    auto [rows, others] = meant(*env.snap, spec);
+indexer::Meant one_symbol(const ToolEnv& env, std::string_view spec, render::Frame& frame,
+                          std::string_view argument) {
+    auto one = meant(*env.snap, spec);
+    const auto& [rows, named, others] = one;
     if (rows.empty()) {
         frame = others.empty() ? not_found(*env.snap, spec, env.call, argument)
                                : which_of(env, spec, others, argument);
-        return {};
+        return one;
     }
     frame.body += render::other_side(*env.snap, bare(spec), rows);
     frame.body += render::passed_over(*env.snap, spec, others);
     if (const auto places = indexer::places_of(*env.snap, rows); !places.empty()) {
         frame.body += render::place_lines(*env.snap, places) + "\n";
     }
-    return std::move(rows);
+    return one;
 }
 
 bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
@@ -210,21 +211,6 @@ std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view sp
 
 render::Call impact_of(const std::vector<std::string>& handles) {
     return {"impact", {{"handles", render::quote(handles)}}};
-}
-
-render::Call impact_of_one(const indexer::IndexSnapshot& snap, std::string_view spec,
-                           const std::vector<indexer::Row>& rows) {
-    constexpr std::size_t listed = 20;
-    const auto places = indexer::places_of(snap, rows);
-    if (places.size() > listed) {
-        return impact_of({std::string(bare(spec))});
-    }
-    std::vector<std::string> handles;
-    for (const auto row : places) {
-        handles.push_back(indexer::symbol_handle(snap, row));
-    }
-    return impact_of(handles.empty() ? std::vector{indexer::symbol_handle(snap, rows.front())}
-                                     : handles);
 }
 
 std::string language_id(const indexer::IndexSnapshot& snap, std::string_view tool,

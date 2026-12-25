@@ -180,19 +180,21 @@ Rendered search(const IndexSnapshot& snap, std::string_view query,
 
 Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
                  std::string_view spec, std::vector<indexer::Row> rows, std::size_t limit,
-                 JsonOut out, const indexer::History* history) {
+                 JsonOut out, const indexer::History* history,
+                 std::span<const indexer::Row> places) {
     Rendered r;
-    const auto places = indexer::places_of(snap, rows);
+    const std::size_t shown = std::min(rows.size(), limit);
     r.summary = rows.empty() ? "no symbol matches \"" + std::string(spec) + "\""
                 : !places.empty()
                     ? opened_in(snap, places) +
-                          (rows.size() > limit ? ", first " + std::to_string(limit) : "")
+                          (shown < places.size() ? ", " + std::to_string(shown) + " shown" : "")
                     : shown_of(rows.size(), limit) + " " +
                           core::plural(rows.size(), "symbol matches", "symbols match") + " \"" +
                           std::string(spec) + "\"";
     set_total(out, rows.size(), limit);
-    rows.resize(std::min(rows.size(), limit));
-    r.text = r.summary + "\n";
+    rows.resize(shown);
+    r.text = places.empty() ? r.summary + "\n" : place_lines(snap, places);
+    out.doc.set(out.data, "places", places_json(out.doc, snap, places));
     const auto arr = out.doc.array();
     const auto docs = indexer::doc_mentions(snap, rows, 5); // once for every overload
     analysis::index::DocReader doc_heads(snap.symbols());

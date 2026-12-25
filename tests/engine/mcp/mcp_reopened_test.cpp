@@ -82,16 +82,34 @@ TEST_F(EngineMcpReopened, ImpactTakesEachPlaceAsChangedAndNoSecondSymbol) {
     const auto answer = call("impact", R"({"handles":["Till"]})");
     EXPECT_TRUE(has(answer, "changed (3):")) << answer.text;
     EXPECT_FALSE(has(answer, "names 3 symbols")) << answer.text;
+    // Whether anything is proven to use it is one question.
+    const auto zero = answer.text.find("unexplained (changed symbols with no proven dependents):");
+    ASSERT_NE(zero, std::string::npos) << answer.text;
+    const auto listed = answer.text.find("\n- class Till (", zero);
+    ASSERT_NE(listed, std::string::npos) << answer.text;
+    EXPECT_EQ(answer.text.find("\n- class Till (", listed + 1), std::string::npos) << answer.text;
 }
 
-TEST_F(EngineMcpReopened, AHandleIsAboutItsPlaceAlone) {
+// The place that is not the first: its own source, and never "nothing uses it".
+TEST_F(EngineMcpReopened, AHandleShowsItsPlaceAndTellsOfTheWholeClass) {
     const auto list = call("symbol", R"({"handle":"Till"})").text;
     const auto at = list.find('#', list.find("till/cash.rb:1-5"));
     const auto handle = list.substr(at, list.find('\n', at) - at);
     const auto one = call("symbol", R"({"handle":")" + handle + R"("})");
+    EXPECT_TRUE(has(one, "summary: class Till, opened in 3 places, 1 shown")) << one.text;
     EXPECT_TRUE(has(one, "def count")) << one.text;
-    EXPECT_FALSE(has(one, "opened in")) << one.text;
     EXPECT_FALSE(has(one, "def swipe")) << one.text;
+    for (const auto& spec : {handle, std::string("shop/app/till/cash.rb:Till")}) {
+        const auto users =
+            call("relations", R"({"allow_heuristic":true,"handle":")" + spec + R"("})");
+        EXPECT_TRUE(has(users, "opened in 3 places:\n- shop/app/till/cash.rb:1-5 ")) << users.text;
+        EXPECT_TRUE(has(users, "method Desk::till (shop/app/desk.rb:2)")) << users.text;
+    }
+    const auto edited =
+        call("edit_symbol", R"({"op":"insert_after","text":"# end","handle":")" + handle + R"("})");
+    EXPECT_TRUE(has(edited, "status: preview")) << edited.text;
+    EXPECT_TRUE(has(edited, "shop/app/till/cash.rb")) << edited.text;
+    EXPECT_FALSE(has(edited, "shop/app/till/card.rb")) << edited.text;
 }
 
 // Two apps of one repository. Each choice is a class, however many files open it.
@@ -102,6 +120,14 @@ TEST_F(EngineMcpReopened, TheClassOfAnotherPackageIsAnother) {
             << answer.text;
         EXPECT_TRUE(has(answer, ", one of its 2 places, used ")) << answer.text;
         EXPECT_TRUE(has(answer, "- class Vault (bank/lib/vault.rb:1) #")) << answer.text;
+        const auto next = answer.next();
+        ASSERT_EQ(next.size(), 2U) << answer.text;
+        for (const auto& one : next) { // each leads to the whole class it is of
+            const auto followed = call(one.tool, one.arguments);
+            EXPECT_NE(has(followed, "class Vault, opened in 2 places:\n- shop/app/vault"),
+                      has(followed, "class Vault (bank/lib/vault.rb:1"))
+                << followed.text;
+        }
     }
 }
 
@@ -132,6 +158,13 @@ TEST_F(EngineMcpReopened, RubysNotationTellsTwoMethodsOfOneNameApart) {
     EXPECT_TRUE(has(of_instance, "(shop/app/publish.rb:3-3)")) << of_instance.text;
     EXPECT_FALSE(has(of_instance, "(shop/app/publish.rb:2-2)")) << of_instance.text;
     EXPECT_FALSE(has(of_instance, "names no method")) << of_instance.text;
+
+    const auto explored = call("explore", R"({"query":"Publish#call"})");
+    EXPECT_TRUE(has(explored, "- `Publish::call` (shop/app/publish.rb:3) — ")) << explored.text;
+    EXPECT_FALSE(has(explored, "- `Publish::call` (shop/app/publish.rb:2) — ")) << explored.text;
+    // No such method: the class is still found.
+    const auto words = call("explore", R"({"query":"Publish#vanished"})");
+    EXPECT_TRUE(has(words, "- `Publish` (shop/app/publish.rb:1) — ")) << words.text;
 }
 
 TEST_F(EngineMcpReopened, TheOtherMethodAnswersAndSaysSoAndIsNotWritten) {

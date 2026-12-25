@@ -179,7 +179,7 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | Field                                      | Type                        | Meaning                                                                                                                      |
 | ------------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `query`                                    | string                      | the spec asked for                                                                                                           |
-| `symbols`                                  | array                       | each definition of it: every place of a container that several files open                                                    |
+| `symbols`                                  | array                       | each definition it names: of a container, every place, or the one of a handle                                                |
 | `symbols[]`                                | [symbol](#symbol)           | -                                                                                                                            |
 | `symbols[].signature`                      | string?                     | its declaration on one line; none when the file changed since                                                                |
 | `symbols[].doc`                            | string?                     | the first line of its comment                                                                                                |
@@ -192,6 +192,8 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | `candidates`                               | array?                      | when several may be meant, with `usage`: each of them                                                                        |
 | `candidates[]`                             | [symbol](#symbol)           | -                                                                                                                            |
 | `read_as`                                  | string?                     | the method answered for, `Publish.latest`, where the name asked for says the other kind (`Publish#latest`) and there is none |
+| `places`                                   | array                       | the places of a container that several files open, those of `symbols` first; empty for any other                             |
+| `places[]`                                 | [symbol](#symbol)           | -                                                                                                                            |
 | `total`                                    | integer                     | how many it names                                                                                                            |
 | `truncated`                                | boolean                     | `--limit` cut the list                                                                                                       |
 | `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                                                                |

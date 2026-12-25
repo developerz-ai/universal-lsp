@@ -150,7 +150,10 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::vector<std::string> unknown;
     std::string several;
     for (const auto& h : p.handles) {
-        const auto symbols = detail::named(snap, h);
+        auto symbols = detail::named(snap, h);
+        for (auto& symbol : symbols) {
+            symbol = indexer::whole_symbol(snap, std::move(symbol));
+        }
         if (symbols.empty()) {
             unknown.push_back(h);
         }

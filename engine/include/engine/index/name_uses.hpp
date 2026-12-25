@@ -229,7 +229,8 @@ std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, SymbolNodes symbo
 std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, std::uint32_t node);
 
 /// The unexplained uses of each symbol of `nodes` that a zero would be claimed
-/// of: no certain call reaches it (`calls_only`), or no certain dependency.
+/// of: no certain call reaches it (`calls_only`), or no certain dependency. A container of which
+/// several places are among them is one symbol, and used where any of these is.
 struct Unproven {
     std::uint32_t node = 0; // the first of its symbol
     NameUses uses;
@@ -256,7 +257,8 @@ void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses)
 void drop_explained(const IndexSnapshot& snap, SymbolNodes symbol, std::vector<NameUse>& aliases);
 void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases);
 
-/// How many of `nodes` are symbols, and so have a name to look for: a file has none.
+/// How many symbols `nodes` are, as unproven_zeroes() takes them; a file is none, and has no
+/// name to look for.
 std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
 
 /// NameScan::most_parsed of an answer that is about more than who uses a name. A word used

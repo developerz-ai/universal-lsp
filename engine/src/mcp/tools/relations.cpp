@@ -253,7 +253,7 @@ struct RelationsParams {
 render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
-    const auto rows = detail::rows_of_one(env, p.spec, f, "handle");
+    const auto rows = detail::one_symbol(env, p.spec, f, "handle").rows;
     if (rows.empty()) {
         return f;
     }
@@ -400,7 +400,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     if (const auto& cursor = pg.next_cursor) {
         f.next.push_back(env.call.with("cursor", render::quote(*cursor)));
     }
-    f.next.push_back(detail::impact_of_one(snap, p.spec, rows));
+    f.next.push_back(detail::impact_of({indexer::symbol_handle(snap, rows.front())}));
     return f;
 }
 

@@ -120,16 +120,30 @@ rpc::MutVal places_json(rpc::MutDoc& doc, const IndexSnapshot& snap,
     return list;
 }
 
-rpc::MutVal symbols_json(rpc::MutDoc& doc, const IndexSnapshot& snap, const Symbols& symbols) {
-    const auto list = doc.array();
+std::vector<Choice> choices(const IndexSnapshot& snap, const Symbols& symbols) {
+    std::vector<Choice> out;
     for (const auto& symbol : symbols) {
-        const auto item = node_json(doc, snap, snap.row_node(symbol.front()));
-        if (const auto places = indexer::places_of(snap, symbol); !places.empty()) {
-            doc.set(item, "place_count", doc.integer(static_cast<std::int64_t>(places.size())));
+        out.push_back({indexer::view(snap, snap.row_node(symbol.front())),
+                       indexer::symbol_handle(snap, symbol.front()),
+                       indexer::places_of(snap, symbol).size()});
+    }
+    return out;
+}
+
+rpc::MutVal choices_json(rpc::MutDoc& doc, std::span<const Choice> choices) {
+    const auto list = doc.array();
+    for (const auto& choice : choices) {
+        const auto item = node_json(doc, choice.view, choice.handle);
+        if (choice.places != 0) {
+            doc.set(item, "place_count", doc.integer(static_cast<std::int64_t>(choice.places)));
         }
         doc.push(list, item);
     }
     return list;
+}
+
+rpc::MutVal symbols_json(rpc::MutDoc& doc, const IndexSnapshot& snap, const Symbols& symbols) {
+    return choices_json(doc, choices(snap, symbols));
 }
 
 std::vector<std::vector<std::size_t>> by_guess(const IndexSnapshot& snap,

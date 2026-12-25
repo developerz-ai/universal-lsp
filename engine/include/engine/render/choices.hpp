@@ -46,8 +46,19 @@ std::string place_lines(const indexer::IndexSnapshot& snap, std::span<const inde
 rpc::MutVal places_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap,
                         std::span<const indexer::Row> places);
 
-/// The first definition of each symbol, as JSON (render::node_json), and `place_count` of one
-/// that several files open.
+/// A symbol to choose, whose snapshot may be gone.
+struct Choice {
+    indexer::NodeView view; // of its first definition
+    std::string handle;
+    std::size_t places = 0; // of a container that several files open
+};
+
+std::vector<Choice> choices(const indexer::IndexSnapshot& snap, const Symbols& symbols);
+
+/// Each as JSON (render::node_json), and `place_count` of one that several files open.
+rpc::MutVal choices_json(rpc::MutDoc& doc, std::span<const Choice> choices);
+
+/// choices_json() of choices().
 rpc::MutVal symbols_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap,
                          const Symbols& symbols);
 

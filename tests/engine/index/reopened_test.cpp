@@ -248,13 +248,20 @@ TEST_F(Reopened, AnExampleInADocumentIsNoPlace) {
     EXPECT_EQ(symbols("Shop").size(), 2U);
 }
 
-TEST_F(Reopened, AHandleOrAPathNamesOnePlace) {
+// What writes changes that one, and what asks who uses the module asks of it all.
+TEST_F(Reopened, AHandleOrAPathNamesOnePlaceOfTheWhole) {
     load({{"app/a.rb", "module Shop\nend\n"}, {"app/b.rb", "module Shop\nend\n"}});
     ASSERT_EQ(meant("Shop").size(), 2U);
     for (const auto row : indexer::resolve_symbol(*snap_, "Shop")) {
-        EXPECT_EQ(symbols(indexer::symbol_handle(*snap_, row)), Symbols{places({row})});
+        const std::string path(snap_->symbols().path(row));
+        for (const auto& spec : {indexer::symbol_handle(*snap_, row), path + ":Shop"}) {
+            EXPECT_EQ(symbols(spec), Symbols{places({row})});
+            const auto found = indexer::meant_symbol(*snap_, spec);
+            EXPECT_EQ(found.named, 1U);
+            EXPECT_EQ(found.rows.size(), 2U);
+            EXPECT_EQ(found.rows.front(), row);
+        }
     }
-    EXPECT_EQ(symbols("app/b.rb:Shop"), Symbols{{"app/b.rb:1"}});
 }
 
 // What encloses it all is one more package, and what is under it are not its.

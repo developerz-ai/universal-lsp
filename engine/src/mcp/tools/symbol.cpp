@@ -92,12 +92,12 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         f.body = outline(env, *file, sources);
         return f;
     }
-    auto rows = detail::rows_of_one(env, p.named(), f, "handle");
+    auto [rows, total, others] = detail::one_symbol(env, p.named(), f, "handle");
     if (rows.empty()) {
         return f;
     }
-    const std::size_t total = rows.size();
     const auto places = indexer::places_of(snap, rows);
+    rows.resize(total); // the source of what was named, a handle's one place
     if (rows.size() > max_overloads) {
         rows.resize(max_overloads);
     }
@@ -213,12 +213,13 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     f.summary = places.empty() ? std::to_string(total) + (total == 1 ? " symbol" : " symbols") +
                                      " named \"" + p.spec + "\""
                                : render::opened_in(snap, places);
-    f.summary += total > rows.size() ? ", first " + std::to_string(rows.size()) : "";
-    f.next.push_back(
-        {"relations",
-         {{"handle",
-           render::quote(places.empty() ? indexer::symbol_handle(snap, rows.front()) : p.named())},
-          {"direction", places.empty() ? "\"callers\"" : "\"references\""}}});
+    f.summary += total > rows.size() ? ", first " + std::to_string(rows.size())
+                 : !places.empty() && total < places.size()
+                     ? ", " + std::to_string(total) + " shown"
+                     : "";
+    f.next.push_back({"relations",
+                      {{"handle", render::quote(indexer::symbol_handle(snap, rows.front()))},
+                       {"direction", places.empty() ? "\"callers\"" : "\"references\""}}});
     if (env.session != nullptr) {
         env.session->note_focus({std::string(t.path(rows.front()))});
     }

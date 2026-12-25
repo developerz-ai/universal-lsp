@@ -67,14 +67,13 @@ std::vector<std::vector<indexer::Row>> named(const indexer::IndexSnapshot& snap,
 /// indexer::meant_symbol of a spec as an agent copies it out of prose or code.
 indexer::Meant meant(const indexer::IndexSnapshot& snap, std::string_view spec);
 
-/// The rows (its overloads, best first) of the symbol a question's spec means, or none after
-/// filling `frame`: with not_found, or with the symbols to choose from when several may be
-/// meant, for an answer about one of them would read as the answer about the one that was.
-/// `spec` is the call's `argument`. Symbols passed over open the frame's body, then every
-/// place of a container that several files open (indexer::places_of): the answer goes on from
-/// there, about them all.
-std::vector<indexer::Row> rows_of_one(const ToolEnv& env, std::string_view spec,
-                                      render::Frame& frame, std::string_view argument);
+/// The symbol a question's spec means, or one without rows after filling `frame`: with
+/// not_found, or with the symbols to choose from when several may be meant, for an answer about
+/// one of them would read as the answer about the one that was. `spec` is the call's `argument`.
+/// Symbols passed over open the frame's body, then every place of a container that several files
+/// open (indexer::places_of): the answer goes on from there, about them all.
+indexer::Meant one_symbol(const ToolEnv& env, std::string_view spec, render::Frame& frame,
+                          std::string_view argument);
 
 /// Whether `spec`, as it is written, says another method than `rows` (indexer::other_side), which
 /// an answer may be about and a write may not: `frame` then asks.
@@ -88,10 +87,6 @@ std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view sp
 
 /// `impact` of these handles.
 render::Call impact_of(const std::vector<std::string>& handles);
-
-/// `impact` of the symbol `spec` names, `rows`: of each place of a container.
-render::Call impact_of_one(const indexer::IndexSnapshot& snap, std::string_view spec,
-                           const std::vector<indexer::Row>& rows);
 
 /// The id of the language `name` names (an alias is fine). Fails the call for any other,
 /// with the ones there are: it would find nothing, and read as "there is none".

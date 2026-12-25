@@ -61,10 +61,12 @@ Rendered search(const indexer::IndexSnapshot& snap, std::string_view query,
 
 /// The first `limit` of `rows`, the total said when that cuts them.
 /// `root` is read for signatures when the file is unchanged since indexing.
-/// `history` (may be null): piped-in blame, profile and co-change lines.
+/// `history` (may be null): piped-in blame, profile and co-change lines. `places`: every one of
+/// the container `rows` are places of, or none.
 Rendered symbols(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
                  std::string_view spec, std::vector<indexer::Row> rows, std::size_t limit,
-                 JsonOut out, const indexer::History* history = nullptr);
+                 JsonOut out, const indexer::History* history = nullptr,
+                 std::span<const indexer::Row> places = {});
 
 /// At most `limit` edges each way; the totals count every one. `places`: all of the
 /// subject's, where several files open it.

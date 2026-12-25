@@ -262,7 +262,7 @@ Several symbols that fit alike, and a tool whose question is about one:
   used, the program's first, and the same call for the first three as `next:`. The answer about the
   best ranked one would read as the answer about the one that was meant.
 - `edit_symbol` and `rename` write: they always ask, for a test's helper too, and `edit_symbol`
-  for each place of a container that several files open.
+  for the place in a container that several files open.
 - `impact` is about a set of changes: it starts from every one and says `every one is taken as
   changed`. One too many is seen in the answer, a missed one is not.
 - A handle that a later symbol came to share is refused: whoever gave it had chosen.
@@ -278,7 +278,8 @@ or Scala namespace, a protobuf package, a C# `partial` type, Kotlin's `expect` a
 Objective-C class and its categories, what TypeScript merges. The answer opens with `class
 Shop::Till, opened in 3 places:` and each place with its handle, and is about them all:
 `relations` lists a user once, whichever place its edge leads to, and `impact` starts from each.
-A handle, or `path:Shop::Till`, means the one place. Two definitions are one container
+A handle, or `path:Shop::Till`, is of one place: `symbol` shows the source of that one, a write
+changes that one, and who uses the class is told of all of it. Two definitions are one container
 (`engine/src/index/reopened.hpp`) when all of this holds, and else the asker is asked:
 
 - They have one full name and one kind, and the plugin of the language says that such a kind may

@@ -152,23 +152,15 @@ VerbFailure several_symbols(const Session& s, const IndexSnapshot& snap, std::si
     for (std::size_t i = 0; i < std::min(symbols.size(), max_listed_symbols); ++i) {
         next.push_back(asked_again(s.args(), at, indexer::symbol_handle(snap, symbols[i].front())));
     }
-    std::vector<std::pair<indexer::NodeView, std::string>> all; // the snapshot is gone by then
-    for (const auto& symbol : symbols) {
-        all.emplace_back(indexer::view(snap, snap.row_node(symbol.front())),
-                         indexer::symbol_handle(snap, symbol.front()));
-    }
     return {Exit::usage,
             "\"" + s.args().positional[at] + "\" names " + std::to_string(symbols.size()) +
                 " symbols, and this is about one",
             "ask again with its handle: " + next.front(),
             std::move(next),
             {render::candidates(snap, symbols, max_listed_symbols),
-             [all = std::move(all)](rpc::MutDoc& doc, rpc::MutVal data) {
-                 const auto list = doc.array();
-                 for (const auto& [view, handle] : all) {
-                     doc.push(list, render::node_json(doc, view, handle));
-                 }
-                 doc.set(data, "candidates", list);
+             // The snapshot is gone by then.
+             [all = render::choices(snap, symbols)](rpc::MutDoc& doc, rpc::MutVal data) {
+                 doc.set(data, "candidates", render::choices_json(doc, all));
              }}};
 }
 
@@ -202,17 +194,18 @@ Answer verb_search(Session& s) {
 Answer verb_symbol(Session& s) {
     auto q = open(s);
     const std::string spec = s.args().positional.front();
-    const auto [rows, others] = indexer::meant_symbol(*q.snap, spec);
+    const auto [rows, named, others] = indexer::meant_symbol(*q.snap, spec);
     if (rows.empty() && !others.empty()) {
         throw several_symbols(s, *q.snap, 0, others);
     }
-    const auto history = indexer::History::for_symbols(s.cache_dir(), *q.snap, rows);
+    const std::vector shown(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(named));
+    const auto history = indexer::History::for_symbols(s.cache_dir(), *q.snap, shown);
     const std::size_t limit = s.args().number("--limit");
-    auto r = render::symbols(*q.snap, s.root(), spec, rows, limit, q.out, &history);
     // Once for a container, whatever files open it; for each overload.
     const auto places = indexer::places_of(*q.snap, rows);
+    auto r = render::symbols(*q.snap, s.root(), spec, shown, limit, q.out, &history, places);
     const auto listed = indexer::nodes_of(
-        *q.snap, places.empty() ? std::span(rows).first(std::min(limit, rows.size())) : places);
+        *q.snap, places.empty() ? std::span(shown).first(std::min(limit, shown.size())) : places);
     const auto scan = name_scan(s);
     render::add_unexplained(
         r, *q.snap,
@@ -233,7 +226,7 @@ Answer verb_symbol(Session& s) {
 
 Answer verb_relations(Session& s) {
     auto q = open(s);
-    const auto [rows, others] = one_symbol(s, *q.snap, 0);
+    const auto [rows, named_rows, others] = one_symbol(s, *q.snap, 0);
     const auto places = indexer::places_of(*q.snap, rows);
     const auto nodes =
         indexer::nodes_of(*q.snap, places.empty() ? std::span(rows).first(1) : places);
@@ -286,9 +279,9 @@ Answer verb_impact(Session& s) {
         if (symbols.empty()) {
             throw no_symbol(s, spec);
         }
-        for (const auto& rows : symbols) {
-            several += render::other_side(*q.snap, spec, rows);
-            for (const auto row : rows) {
+        for (const auto& symbol : symbols) {
+            several += render::other_side(*q.snap, spec, symbol);
+            for (const auto row : indexer::whole_symbol(*q.snap, symbol)) {
                 seeds.push_back(q.snap->graph().canonical(q.snap->row_node(row)));
             }
         }

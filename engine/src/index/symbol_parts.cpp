@@ -38,9 +38,15 @@ bool one_meaning(std::string_view language) {
            std::ranges::find(languages, language) != languages.end();
 }
 
-/// The language has a word that each part of a definition says (modifier::partial).
-bool parts_say_so(const IndexSnapshot& snap, std::string_view language) {
-    const auto* known = snap.languages().find(language);
+/// Each part of such a definition says that it is one, by a word of its language
+/// (modifier::partial). Each Android flavour has a Kotlin class of one name, and says nothing.
+/// Loads the plugin: asked of two definitions of one full name alone.
+bool parts_say_so(const IndexSnapshot& snap, const auto& traits) {
+    if (traits.role == KindRole::space ||
+        (traits.language == "kotlin" && traits.role != KindRole::callable)) {
+        return false;
+    }
+    const auto* known = snap.languages().find(traits.language);
     return known != nullptr &&
            std::ranges::any_of(known->rules().keywords, [](const auto& keyword) {
                return (keyword.modifiers & modifier::partial) != 0;
@@ -89,9 +95,6 @@ struct SymbolParts::Traits {
         conditional = (modifiers & modifier::conditional) != 0;
         internal = facts.defs.visibility[def] == analysis::extract::Visibility::file;
         owned = indexer::owned(t, row);
-        // Each Android flavour has a Kotlin class of one name, and says nothing.
-        says_so = role != KindRole::space && parts_say_so(snap, language) &&
-                  (role == KindRole::callable || language != "kotlin");
         part = (modifiers & modifier::partial) != 0;
         overloads = indexer::overloads(language);
         one_meaning = indexer::one_meaning(language);
@@ -113,8 +116,7 @@ struct SymbolParts::Traits {
     bool conditional = false;
     bool internal = false; // no other file can name it
     bool owned = false;
-    bool says_so = false; // parts_say_so(), where the parts of its kind do
-    bool part = false;    // modifier::partial
+    bool part = false; // modifier::partial
     bool overloads = false;
     bool one_meaning = false;
     bool example = false; // of a document
@@ -137,8 +139,8 @@ bool compatible(const auto& a, const auto& b) {
 /// its file neither declares nor imports.
 bool shared(const IndexSnapshot& snap, Row a, Row b, const auto& of_a) {
     const auto& t = snap.symbols();
-    if (!scope(of_a.role) && of_a.language != "go" && !of_a.says_so && of_a.group != "css" &&
-        t.qualified_name(a) == t.name(a)) {
+    if (!scope(of_a.role) && of_a.language != "go" && of_a.group != "css" &&
+        t.qualified_name(a) == t.name(a) && !parts_say_so(snap, of_a)) {
         return false; // each script has a `main`
     }
     const auto* known = snap.languages().find(of_a.language);
@@ -187,8 +189,10 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
     if (!scope(of_a.role)) {
         // `X::run` of two traits; of one, each is built under its own condition.
         const bool rust_apart = of_a.language == "rust" && !(of_a.conditional && of_b.conditional);
-        const bool apart = of_a.role == KindRole::callable ? !of_a.says_so : !one_owner;
-        if (rust_apart || (of_a.overloads && apart)) {
+        const auto apart = [&] {
+            return of_a.role == KindRole::callable ? !parts_say_so(snap, of_a) : !one_owner;
+        };
+        if (rust_apart || (of_a.overloads && apart())) {
             return Kin::none;
         }
     }
@@ -262,7 +266,7 @@ const SymbolParts::Traits& SymbolParts::traits(Row row) {
 }
 
 bool SymbolParts::written_so(Row a, Row b, const Traits& of_a) {
-    if (of_a.says_so) {
+    if (parts_say_so(snap_, of_a)) {
         return of_a.part && traits(b).part;
     }
     // `class Till;` declares what another file defines. Two bodies are two programs' types.

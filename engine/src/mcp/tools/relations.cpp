@@ -245,8 +245,8 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     const auto& t = snap.symbols();
     for (std::size_t i = 0; i < reached.size(); ++i) {
         const auto& ref = snap.graph().ref(reached[i].node);
-        const auto [user, used] = incoming(p.direction) ? std::pair(reached[i].node, start)
-                                                        : std::pair(start, reached[i].node);
+        const auto [user, used] = incoming(p.direction) ? std::pair(reached[i].node, start.front())
+                                                        : std::pair(start.front(), reached[i].node);
         const bool unlikely = reached[i].uncertain && indexer::app_uses_test(snap, user, used);
         keys.push_back({reached[i].uncertain, reached[i].depth, unlikely,
                         snap.files()[ref.file]->path,

@@ -12,7 +12,42 @@ ulsp_add_test(engine_mcp_server_test
 # McpServer. Goldens live in fixtures/ (ULSP_UPDATE_GOLDEN=1 rewrites them).
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-foreach(suite guesses tools explore explore_order rank_lower conformance budget write write_guard type_rename qualified_rename zero memory agent federation next naming impact overrides paging dedup hostile root known_places unfinished call_sites framework_rename verdicts edit_extent struct_key_rename elixir_modules reopened)
+# One a line, by name: what two branches add meets in no line.
+set(_suites
+    agent
+    budget
+    call_sites
+    conformance
+    dedup
+    edit_extent
+    elixir_modules
+    explore
+    explore_order
+    federation
+    framework_rename
+    guesses
+    hostile
+    impact
+    known_places
+    memory
+    naming
+    next
+    overrides
+    paging
+    qualified_rename
+    rank_lower
+    reopened
+    root
+    struct_key_rename
+    tools
+    type_rename
+    unfinished
+    verdicts
+    write
+    write_guard
+    zero
+)
+foreach(suite IN LISTS _suites)
     ulsp_add_test(engine_mcp_${suite}_test
         SOURCES mcp_${suite}_test.cpp
         LINK    ulsp::index

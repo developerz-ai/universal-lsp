@@ -84,6 +84,11 @@ ulsp_add_test(analysis_symbol_key_test
     SOURCES symbol_key_test.cpp facts_cache_test.cpp skip_policy_test.cpp string_pool_test.cpp
     LINK    ulsp::analysis)
 
+# The items a Rust macro is given: as facts, and resolved.
+ulsp_add_test(analysis_rust_given_items_test
+    SOURCES rust_given_items_test.cpp resolve_rust_given_items_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_resolve_golden_test
     LISTED_CASES
     SOURCES resolve_golden_test.cpp

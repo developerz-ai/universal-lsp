@@ -114,6 +114,7 @@ FileFacts sample_facts() {
     f.code_spans.edit() = {{label}, {6}, {name}};
     f.macro_blocks = {scope};
     f.macro_names = {name};
+    f.given.edit() = {{span}, {label}, {kNone}};
     f.snippets = {scope};
     f.snippet_languages = {name};
     f.partial = true;
@@ -210,6 +211,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {31, 17408821249886682668ULL},
         {32, 2076888774384604094ULL},
         {33, 10825191798708141206ULL},
+        {34, 5339094031101022874ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

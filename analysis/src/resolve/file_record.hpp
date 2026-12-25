@@ -174,9 +174,11 @@ struct FileRecord : Resolved {
         return (surface().defs.modifiers[row] & extract::modifier::static_) != 0;
     }
 
-    /// Built only under an `#[cfg]`: what it hides may be meant instead.
+    /// Built only under an `#[cfg]`, or as a macro it is given to says (RustPaths::conditional
+    /// asks which): what it hides may be meant instead.
     bool rust_conditional(std::uint32_t row) const {
-        return (surface().defs.modifiers[row] & extract::modifier::conditional) != 0;
+        namespace m = extract::modifier;
+        return (surface().defs.modifiers[row] & (m::conditional | m::given)) != 0;
     }
 
     /// A `#[macro_export]` macro, or a `#[macro_use]` module: shown outside it.

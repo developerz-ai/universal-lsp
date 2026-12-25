@@ -27,6 +27,10 @@
 #include <utility>
 #include <vector>
 
+namespace ulsp::analysis::types {
+struct TypeRules;
+} // namespace ulsp::analysis::types
+
 namespace ulsp::analysis::resolve {
 
 /// PHP's names of functions and namespaces are one in any case: the key they are
@@ -144,6 +148,8 @@ struct FileRecord : Resolved {
     bool constructors_as_type = false;
     /// What a bare name nothing here shows can mean elsewhere.
     extract::UnseenNames unseen_names = extract::UnseenNames::candidates;
+    /// Its type rules (Tier 3), into its language; null: it has none.
+    const types::TypeRules* type_rules = nullptr;
     /// ECMAScript with no import and no export: its names are everyone's.
     bool script = false;
     /// A C/C++ header: no translation unit of its own, so its internal-linkage

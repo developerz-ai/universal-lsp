@@ -5,6 +5,7 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ulsp::analysis::types::detail {
 
@@ -186,6 +187,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     }
     const auto [list, own] = parameter_list(n, r);
     parameters_of_ = n;
+    auto passed = passed_; // to a parameter outside the list, where it has none
     const auto arity = parameters(list, params, depth, own);
     for (const auto c : r.parameters.empty() ? named(n) : std::vector<TSNode>{}) {
         if (const auto* cr = rule(c); cr != nullptr && cr->role == Role::declares) {
@@ -195,13 +197,20 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     receiver_first_ = kNoId; // a method without parameters leaves it to no one
     // A parameter spelled outside the list (`x => x`): no type, but declared,
     // so the body never reads an outer `x` instead, and counted. C#'s is the
-    // list itself, which parameters() declared and counted already.
+    // list itself, which parameters() declared and counted already. The type a
+    // function gives may be a bare name too, and is none (`Store make() { .. }`).
     auto counted = arity;
     for (const auto c : named(n)) {
         const auto* cr = rule(c);
-        if (cr != nullptr && cr->role == Role::identifier && !ts_node_eq(c, field(n, r.name)) &&
-            !ts_node_eq(c, field(n, r.body)) && !ts_node_eq(c, list)) {
-            declare_unknown(c);
+        if (cr != nullptr && cr->role == Role::identifier && !ts_node_eq(c, list) &&
+            std::ranges::none_of(
+                std::array{&r.name, &r.body, &r.result, &r.object, &r.type_parameters},
+                [&](const auto* place) { return ts_node_eq(c, field(n, *place)); })) {
+            if (const auto type = std::exchange(passed, kNoId); type != kNoId && params.empty()) {
+                declare_typed(c, type);
+            } else {
+                declare_unknown(c);
+            }
             ++counted.min;
             ++counted.max;
         }
@@ -292,26 +301,6 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     return method ? solver_.method(params, out, type_params) : store_.function(params, out);
 }
 
-bool Generator::alias(TSNode n, const NodeRule& r) {
-    const auto body = field(n, r.body);
-    if (!r.field.empty() || annotation_rule(body) == nullptr) {
-        return false; // an object type: members, read like a class body
-    }
-    const auto name = std::string(text(field(n, r.name)));
-    auto& scope = scopes_.back();
-    if (scope.aliases.contains(name) || scope.pending_aliases.contains(name)) {
-        return true; // hoisted already
-    }
-    // A generic alias is unknown: its parameters are not substituted. So is a
-    // C typedef of a function or an array (`typedef int (*f)(int);`).
-    if (ts_node_is_null(field(n, r.type_parameters)) && only_pointers(raw_field(n, r.name))) {
-        scope.pending_aliases.emplace(name, body);
-    } else {
-        scope.aliases.emplace(name, store_.unknown());
-    }
-    return true;
-}
-
 TermId Generator::declare_self(Sym klass) {
     if (rules_.self_name.empty()) {
         return store_.unknown();
@@ -337,7 +326,7 @@ TermId Generator::declare_self(Sym klass) {
 }
 
 void Generator::klass(TSNode n, const NodeRule& r, int depth) {
-    const auto name = field(n, r.name);
+    const auto name = class_name(n, r);
     if (ts_node_is_null(name)) {
         on_other_self([&] { // `object : Run { ... }`
             declare_self(kNoId);
@@ -355,6 +344,8 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
             if (const auto type = named_type(text(name), depth); type != kNoId) {
                 site(name, SiteKind::def_type, type); // what T names, for other files
             }
+        } else if (rules_.style == Style::rust) {
+            alias_type(n, r, depth);
         }
         return;
     }
@@ -375,8 +366,10 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
                              .overloaded = callable_companion(n, r)});
     }
     site(name, SiteKind::name, store_.statics(sym));
-    const auto params = push_scope(field(n, r.type_parameters), solver_.klass(sym).params);
-    if (auto& info = solver_.klass(sym); info.params.empty()) {
+    const auto params =
+        push_scope(field(n, r.type_parameters),
+                   r.assign ? impl_parameters(n, r, sym) : solver_.klass(sym).params);
+    if (auto& info = solver_.klass(sym); info.params.empty() && !r.assign) {
         info.params = params; // a merged redeclaration keeps the first's
     }
     if (!r.extends.empty()) {
@@ -385,13 +378,19 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     auto& info = solver_.klass(sym);
     const auto self = rules_.self_name.empty() ? store_.nominal(sym, info.params)
                                                : declare_self(r.mixin ? kNoId : sym);
-    if (index_.instance_parameters()) {
-        // Rust's `Self`: the type in an annotation, the class in `Self::new()`.
-        scopes_.back().type_params.insert_or_assign("Self", self);
-        declare("Self", {.type = store_.statics(sym),
-                         .annotated = true,
-                         .scheme = std::nullopt,
-                         .arity = kNoId});
+    if (!rules_.self_type.empty()) {
+        // `Self`: the type in an annotation, the class in `Self::new()`. In a class that another
+        // may extend it is maybe that one (Swift, but for a `struct` or an `enum`).
+        const bool itself =
+            r.operators.empty() || std::ranges::any_of(all(n), [&](const Child& c) {
+                return std::ranges::find(r.operators, ts_node_type(c.node)) != r.operators.end();
+            });
+        scopes_.back().type_params.insert_or_assign(rules_.self_type,
+                                                    itself ? self : store_.unknown());
+        declare(rules_.self_type, {.type = itself ? store_.statics(sym) : store_.unknown(),
+                                   .annotated = true,
+                                   .scheme = std::nullopt,
+                                   .arity = kNoId});
     }
     auto body = field(n, r.body);
     if (!r.field.empty() && !ts_node_is_null(body) && ts_node_type(body) != r.field) {

@@ -256,10 +256,12 @@ ulsp_add_test(analysis_types_receiver_test
     LISTED_CASES
     SOURCES types/receiver_test.cpp types/gain_test.cpp types/case_labels_test.cpp
             types/static_receivers_test.cpp types/doubts_test.cpp
-            types/open_members_test.cpp
+            types/open_members_test.cpp types/returned_values_test.cpp
+            types/wrappers_test.cpp types/wrapper_tables_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"
+    ULSP_WRAPPER_TABLES="${CMAKE_CURRENT_SOURCE_DIR}/types/wrappers"
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 # Tier 3's resolution gain on a checkout outside the repo (read-only). Not a

@@ -11,8 +11,15 @@ std::string Generator::tag_name(TSNode name) const {
     return std::string(extract::kTag) + std::string(text(name));
 }
 
-Sym Generator::declare_class(TSNode n, const NodeRule& r) {
+TSNode Generator::class_name(TSNode n, const NodeRule& r) const {
     const auto name = field(n, r.name);
+    const auto* a =
+        rules_.style == Style::rust && !ts_node_is_null(name) ? annotation_rule(name) : nullptr;
+    return a != nullptr && a->form == AnnotationForm::generic ? field(name, a->name) : name;
+}
+
+Sym Generator::declare_class(TSNode n, const NodeRule& r) {
+    const auto name = class_name(n, r);
     // `struct node { ... }`, a type by that spelling; not the `T` of `typedef enum { ... } T;`.
     const bool tag = rules_.style == Style::c && annotation_rule(n) != nullptr;
     return declare_nominal(tag ? tag_name(name) : std::string(text(name)), ts_node_start_byte(name),
@@ -140,7 +147,7 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
             hoist(c, depth + 1, &around); // through wrappers: `export function f`
             continue;
         }
-        const auto name = field(c, r->name);
+        const auto name = r->role == Role::class_ ? class_name(c, *r) : field(c, r->name);
         const auto* nr = rule(name);
         if (ts_node_is_null(name) || (nr != nullptr && nr->role == Role::member)) {
             continue;

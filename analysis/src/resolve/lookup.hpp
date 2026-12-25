@@ -279,10 +279,11 @@ private:
     std::uint32_t c_place(SymRef def) const;
     /// What `target` gives: a callee's declared type, a class's instance.
     std::optional<TypeIn> type_of(SymRef target);
-    /// One hop of a member path (types::FileTypes::foreign_path).
+    /// One hop, and every hop, of a member path (types::FileTypes::foreign_path); what one
+    /// ends at, read where `here` is, its base a function's name where `called`.
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
-    /// Every hop of `path` from `at` (its type up to the first space).
-    std::optional<TypeIn> walk(TypeIn at, std::string_view path);
+    std::optional<TypeIn> walk(const TypeIn& at, std::string_view path);
+    std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
     /// A C typedef as the struct it names: the one it defines (`typedef
@@ -465,6 +466,7 @@ private:
     friend class Constructors;
     friend class InheritedTypes;
     friend class PackagePaths;
+    friend class Wrappers;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -488,9 +490,7 @@ private:
     bool rust_value_ = false;
     std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
     std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
-    /// Definitions whose type leads through others, one inside another (type_of,
-    /// held_member): a few deep, then unknown, never a cycle.
-    static constexpr std::uint8_t kMaxWalks = 4;
+    static constexpr std::uint8_t kMaxWalks = 4;  // types that lead through others: no cycle
     std::uint8_t walks_ = 0;
 };
 

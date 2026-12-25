@@ -47,6 +47,25 @@ std::uint32_t owner_row(const FileFacts& f, std::uint32_t member) {
     return kNone;
 }
 
+// The name of the type around definition `d`: that of a class it is in, or the one its
+// qualified name puts it in (`Row::read` of an `impl Row`); empty: none.
+std::string_view type_around(const FileFacts& f, std::uint32_t d) {
+    for (; d != kNone; d = f.defs.parent[d]) {
+        const auto name = f.str(f.defs.name[d]);
+        if (names_type(f.defs.kind[d])) {
+            return name;
+        }
+        const auto around = f.defs.parent[d];
+        auto owner = f.str(f.defs.qualified_name[d]);
+        owner.remove_suffix(std::min(name.size(), owner.size()));
+        owner = owner.substr(0, owner.find_last_not_of(":.") + 1); // npos + 1 is 0
+        if (!owner.empty() && (around == kNone || owner != f.str(f.defs.qualified_name[around]))) {
+            return owner.substr(owner.find_last_of(":.") + 1);
+        }
+    }
+    return {};
+}
+
 // `Foo` in TypeScript's `Foo[]`, `Foo<T>[]`, `Foo["key"]` and Swift's `[K: Foo]`
 // (`K:` names no variable): what has the annotation is no Foo. From the tree: a
 // comment may stand before the bracket.
@@ -152,10 +171,16 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
     const bool c = f.language == "c";
     const bool cpp = f.language == "cpp";
     const bool rust = f.language == "rust";
+    // `Self` names the type around it. Kept as a name it would be one that no file declares, and
+    // what is called on the value another type's: no use, where there is one.
+    const bool self_type = rust || f.language == "swift" || f.language == "python";
     std::vector<std::uint32_t> made_by;
     std::uint32_t row = 0; // the reference being read
     const auto bind = [&](std::string_view name, std::string_view type, std::uint32_t scope,
                           std::uint32_t at) {
+        if (self_type && type == "Self") {
+            type = type_around(f, f.refs.enclosing[row]);
+        }
         const bool untyped =
             type.empty() && rules.agreeing_writes && f.refs.context[row] == RefContext::write;
         if (name.empty() || name == "_" || (type.empty() && !untyped) || name == type) {

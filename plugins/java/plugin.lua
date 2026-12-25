@@ -73,6 +73,65 @@ return {
     opaque = { "var" },
     primitives = { "String" },
     array_type = "[]",
+    wrappers = {
+      {
+        types = { "Optional" },
+        gives = { "get()", "orElse()", "orElseThrow()", "orElseGet()" },
+        keeps = { "filter()", "or()" },
+        makes = { { type = "Stream", by = { "stream()" } } },
+        passes = { "ifPresent", "ifPresentOrElse", "map", "flatMap", "filter" },
+      },
+      {
+        types = {
+          "Collection", "Iterable", "List", "ArrayList", "LinkedList", "Vector", "Stack", "Set", "HashSet",
+          "LinkedHashSet", "TreeSet", "SortedSet", "NavigableSet", "Queue", "Deque", "ArrayDeque",
+          "PriorityQueue", "BlockingQueue", "CopyOnWriteArrayList",
+        },
+        gives = {
+          "for", "get()", "getFirst()", "getLast()", "first()", "last()", "peek()", "peekFirst()", "peekLast()",
+          "poll()", "pollFirst()", "pollLast()", "pop()", "element()", "removeFirst()", "removeLast()", "take()",
+        },
+        keeps = { "subList()", "reversed()" },
+        makes = {
+          { type = "Stream", by = { "stream()", "parallelStream()" } },
+          { type = "Iterator", by = { "iterator()", "listIterator()", "descendingIterator()" } },
+        },
+        passes = { "forEach", "removeIf" },
+      },
+      {
+        types = { "Stream" },
+        keeps = {
+          "filter()", "sorted()", "distinct()", "limit()", "skip()", "peek()", "takeWhile()", "dropWhile()",
+          "parallel()", "sequential()", "onClose()", "unordered()",
+        },
+        makes = {
+          { type = "Optional", by = { "findFirst()", "findAny()", "max()", "min()" } },
+          { type = "List", by = { "toList()" } },
+          { type = "Iterator", by = { "iterator()" } },
+        },
+        passes = {
+          "map", "filter", "flatMap", "forEach", "forEachOrdered", "anyMatch", "allMatch", "noneMatch",
+          "peek", "mapToInt", "mapToLong", "mapToDouble", "takeWhile", "dropWhile",
+        },
+      },
+      { types = { "Iterator", "ListIterator" }, gives = { "next()", "previous()" } },
+      {
+        types = {
+          "Map", "HashMap", "LinkedHashMap", "TreeMap", "SortedMap", "NavigableMap", "ConcurrentMap",
+          "ConcurrentHashMap", "EnumMap",
+        },
+        argument = 2,
+        gives = { "get()", "getOrDefault()", "computeIfAbsent()", "putIfAbsent()", "put()" },
+        makes = { { type = "Collection", by = { "values()" } } },
+      },
+      {
+        types = { "Future", "CompletableFuture", "CompletionStage" },
+        gives = { "get()", "join()", "getNow()" },
+        passes = { "thenApply", "thenAccept", "thenCompose", "thenApplyAsync", "thenAcceptAsync" },
+      },
+      { types = { "Supplier", "AtomicReference", "ThreadLocal", "WeakReference", "SoftReference" }, gives = { "get()" } },
+      { types = { "Callable" }, gives = { "call()" } },
+    },
     static_receivers = true,
     nodes = {
       { node = "decimal_integer_literal", role = "literal", type = "long", modifier = "l" },
@@ -104,14 +163,14 @@ return {
       },
       { node = "variable_declarator", role = "binding", name = "name", value = "value" },
       { node = "formal_parameter", role = "parameter", name = "name", annotation = "type" },
-      -- The iterable (`value`) is read first; the loop variable has its
+      -- The iterable (`object`) is read first; the loop variable has its
       -- declared type in the `body`, and ends with it.
       {
         node = "enhanced_for_statement",
         role = "declares",
         name = "name",
         annotation = "type",
-        value = "value",
+        object = "value",
         body = "body",
       },
       -- A pattern variable lives where its match is proven: flow the rows

@@ -4,12 +4,19 @@
 
 #include "analysis/types/infer.hpp"
 
+#include <tree_sitter/api.h>
+
 #include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::types::detail {
+
+/// How a value is read of what holds it, for constraints that have a kind of their own.
+inline constexpr std::string_view kAwaitStep = "'await";
+inline constexpr std::string_view kIndexStep = "'[]";
+inline constexpr std::string_view kLoopStep = "'for";
 
 struct Binding {
     TermId type = 0;
@@ -81,6 +88,47 @@ struct Body {
     Sym klass = 0;
     /// `self` in its instance methods; unknown in a mixin.
     TermId self = 0;
+};
+
+/// assigned_names() of a block, read when a name of it is first asked for.
+struct Assigned {
+    TSNode block{};
+    std::optional<StringMap<std::uint32_t>> names = std::nullopt;
+};
+
+/// One name of a declaration that holds several side by side.
+struct Declarator {
+    TSNode whole{}; // the child in the `name` field
+    TSNode name{};  // what the rest of the `name` path selects in it
+    TSNode note{};
+    TSNode value{};
+};
+
+/// When code may run, as bytes of the file: a statement outside any
+/// function as it is read; a function's body at any point from its
+/// definition on, maybe while the file still loads.
+struct Runs {
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
+};
+
+/// What a C declarator declares (declarators.cpp).
+struct Declared {
+    TSNode name{};
+    /// What the name has: the declaration's type, made what `d` says.
+    TermId type = kNoId;
+    TSNode value{};
+    /// The innermost function declarator's parameters (`f` in `int
+    /// (*f(void))(int)`), and the type it gives; null, kNoId: none.
+    TSNode parameters{};
+    TermId result = kNoId;
+    bool function = false; // not a variable holding one, `(*cb)(void)`
+};
+
+/// A child, with the field it is in (nullptr: none).
+struct Child {
+    TSNode node{};
+    const char* field = nullptr;
 };
 
 } // namespace ulsp::analysis::types::detail

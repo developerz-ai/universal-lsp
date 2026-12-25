@@ -117,15 +117,27 @@ TEST_F(CliNames, WhatOneGuessMayMeanIsOneLineOfTextAndEveryItemOfJson) {
     EXPECT_EQ(text.out.find("E.message"), std::string::npos) << text.out;
     const auto data = run({"relations", "told", "--allow-heuristic", "--json"}).json();
     EXPECT_EQ(data.root().require("data").require("outgoing").elements().size(), 5U);
-    // Five callers are five, whatever each may have meant.
+    // One module in five files is called by its full name.
+    for (const char* part : {"a", "b", "c", "d", "e"}) {
+        spit(repo() / "lib" / (std::string(part) + ".rb"),
+             "module App\n  module Notes\n    def self." + std::string(part) +
+                 "\n      1\n    end\n  end\nend\n");
+    }
+    spit(repo() / "lib/told.rb", "module App\n  def self.told_of\n    Notes\n  end\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto module = run({"relations", "told_of", "--allow-heuristic"});
+    EXPECT_NE(module.out.find("module App::Notes: 5 definitions, lib/"), std::string::npos)
+        << module.out;
+    // Five callers of one name are five, whatever each may have meant.
     std::string callers;
-    for (const char* name : {"one", "two", "three", "four", "five"}) {
-        callers += "\n\ndef " + std::string(name) + "(e):\n    return e.message()\n";
+    for (const char* name : {"One", "Two", "Three", "Four", "Five"}) {
+        callers += "class " + std::string(name) +
+                   ":\n    def run(self, e):\n        return e.message()\n\n";
     }
     spit(repo() / "pkg/callers.py", callers);
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     const auto incoming = run({"relations", "A.message", "--allow-heuristic"});
-    for (const char* name : {"one ", "two ", "three ", "four ", "five "}) {
+    for (const char* name : {"One.run", "Two.run", "Three.run", "Four.run", "Five.run"}) {
         EXPECT_NE(incoming.out.find(name), std::string::npos) << name << incoming.out;
     }
 }

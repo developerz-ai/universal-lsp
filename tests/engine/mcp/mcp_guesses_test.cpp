@@ -159,6 +159,19 @@ TEST_F(EngineMcpGuesses, WhatOneGuessMayMeanIsOneLine) {
     const auto rest = call("relations", more);
     EXPECT_NE(rest.text.find(line), std::string::npos) << rest.text;
     EXPECT_EQ(rest.text.find("function sure (pkg"), std::string::npos) << rest.text;
+
+    // Five callers of one name are five, whatever each may have meant.
+    code.clear();
+    for (const char* name : {"One", "Two", "Three", "Four", "Five"}) {
+        code += "class " + std::string(name) +
+                ":\n    def run(self, e):\n        return e.message()\n\n\n";
+    }
+    write_file("pkg/callers.py", code);
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto callers = call("relations", R"({"handle":"A.message"})");
+    for (const char* name : {"One.run", "Two.run", "Three.run", "Four.run", "Five.run"}) {
+        EXPECT_NE(callers.text.find(name), std::string::npos) << name << callers.text;
+    }
 }
 
 // One proven caller is an answer: the guesses beside it stay a count.

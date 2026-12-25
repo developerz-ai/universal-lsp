@@ -42,6 +42,9 @@ protected:
              "class Client:\n    def test_connection(self):\n        return 1\n\n"
              "    def ping(self):\n        return 2\n");
         spit(repo() / "tests/c.py", "def ping():\n    return 1\n");
+        // Two whose hashes begin with the same six digits, #748a58, found by trying names.
+        spit(repo() / "m.py", "def f679():\n    return 1\n");
+        spit(repo() / "tests/m.py", "def f4118():\n    return 1\n");
         index_ = open();
         snap_ = index_->settle().snapshot;
     }
@@ -109,6 +112,12 @@ TEST_F(MeantSymbol, APlaceGivenIsWhereItIs) {
     EXPECT_EQ(meant("tests/fakes.py:drain"), "tests/fakes.py:1");
     EXPECT_TRUE(others("tests/fakes.py:drain").empty());
     EXPECT_EQ(meant("Fake.drain"), "app/pool_test.py:2");
+}
+
+// Whoever gave the handle had chosen one, which may well be the test's.
+TEST_F(MeantSymbol, AHandleThatTwoShareIsNotDecided) {
+    EXPECT_EQ(meant("#748a58"), "");
+    EXPECT_EQ(sorted(others("#748a58")), (Places{"m.py:1", "tests/m.py:1"}));
 }
 
 TEST_F(MeantSymbol, ANameNobodyHasMeansNothing) {

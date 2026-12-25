@@ -161,7 +161,6 @@ core::Result<std::monostate> publish(const fs::path& file, const std::optional<C
     }
     return std::monostate{};
 } catch (const core::IoError& refused) { // its directory cannot be staged in
-
     return core::fail(refused);
 }
 

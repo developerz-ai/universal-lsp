@@ -113,9 +113,13 @@ std::string guess_line(const IndexSnapshot& snap, std::span<const std::uint32_t>
     constexpr std::size_t shown = 3;
     const auto& t = snap.symbols();
     const auto first = snap.graph().ref(nodes.front()).row;
+    // One module in five files has one full name, five classes' methods have five.
+    const std::string whole = indexer::view(snap, nodes.front()).name;
+    const bool one = std::ranges::all_of(
+        nodes, [&](std::uint32_t node) { return indexer::view(snap, node).name == whole; });
     std::string out = std::string(analysis::graph::to_string(t.kind[first])) + " " +
-                      std::string(t.name(first)) + ": " + std::to_string(nodes.size()) +
-                      " definitions";
+                      (one ? whole : std::string(t.name(first))) + ": " +
+                      std::to_string(nodes.size()) + " definitions";
     for (const auto node : nodes | std::views::take(shown)) {
         const auto v = indexer::view(snap, node);
         out += ", " + v.path + ":" + std::to_string(v.line) + " " +

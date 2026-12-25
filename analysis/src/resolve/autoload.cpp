@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -136,12 +137,14 @@ bool Autoload::sets(std::string_view label) noexcept {
 
 Autoload::Settings Autoload::settings_of(const extract::FileFacts& facts) {
     Settings out;
-    if (!facts.snippets.empty()) {
-        return out; // a page that shows a `gem "stripe"` asks for none
-    }
+    // Code that is shown and not run: a page with a `gem "stripe"` asks for none.
+    const auto shown = [&](std::uint32_t at) {
+        const auto next = std::ranges::upper_bound(facts.snippets, at, {}, &extract::Span::begin);
+        return next != facts.snippets.begin() && at < std::prev(next)->end;
+    };
     for (std::size_t i = 0; i < facts.literals.size(); ++i) {
         const auto label = facts.str(facts.literals.label[i]);
-        if (!sets(label)) {
+        if (!sets(label) || shown(facts.literals.range[i].bytes.begin)) {
             continue;
         }
         std::string value(facts.str(facts.literals.value[i]));

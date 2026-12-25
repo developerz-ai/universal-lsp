@@ -93,12 +93,17 @@ export function placesHold(data: unknown, linesOf: (path: string) => string[] | 
   return out;
 }
 
-/** What went wrong with one run, or null. */
-export function defectOf(t: Timed): string | null {
+/** The questions about a symbol of the list: at that commit it is there, and there is one of it. */
+const ABOUT_A_SYMBOL = new Set(['relations', 'relations 2', 'impact', 'search']);
+
+/** What went wrong with one run of the question `name`, or null. */
+export function defectOf(name: string, t: Timed): string | null {
   if (t.timedOut) return `no answer in ${ms(t.ms)}`;
   if (t.signal) return `crashed: ${t.signal}`;
   // 0 an answer, 1 "no", 2 the name is none here or several (docs/engine/cli.md).
-  return t.code > 2 ? `exit ${t.code}: ${t.stderr.trim().split('\n').at(-1)}` : null;
+  if (t.code > 2) return `exit ${t.code}: ${t.stderr.trim().split('\n').at(-1)}`;
+  if (t.code === 0 || !ABOUT_A_SYMBOL.has(name)) return null;
+  return `exit ${t.code}: ${(t.stderr.trim() || t.stdout.trim()).split('\n')[0]}`;
 }
 
 interface Step {
@@ -156,13 +161,13 @@ async function runProject(p: BigProject, binary: string, answers: string): Promi
       rssKib: t.rssKib,
       code: t.code,
       firstLine: t.stdout.split('\n').find((line) => line.trim() !== '') ?? '',
-      defect: defectOf(t),
+      defect: defectOf(name, t),
     });
     return t;
   };
   step(`${p.name}: ${binary}`);
   const init = await ask('init', ['init', '--no-marker'], INDEX_TIMEOUT_MS);
-  if (defectOf(init)) {
+  if (defectOf('init', init)) {
     return {
       project: p.name,
       files: null,
@@ -172,16 +177,20 @@ async function runProject(p: BigProject, binary: string, answers: string): Promi
     };
   }
   for (const [name, args] of questions(p)) await ask(name, args, ANSWER_TIMEOUT_MS);
-  const json = async (args: string[]) => {
+  /** The data of a question asked before; a defect in this form of it is one of that step. */
+  const json = async (name: string, args: string[]) => {
     const t = await timed([binary, ...args, '--json'], {
       cwd: root,
       env,
       scratch: scratch.dir,
       timeoutMs: ANSWER_TIMEOUT_MS,
     });
+    const defect = defectOf(name, t);
+    const asked = steps.find((s) => s.name === name);
+    if (asked && defect) asked.defect ??= `--json: ${defect}`;
     return parseEnvelope(t.stdout)?.data;
   };
-  const status = await json(['status']);
+  const status = await json('status', ['status']);
   const texts = new Map<string, string[] | null>();
   const linesOf = (path: string) => {
     const file = join(root, path);
@@ -191,8 +200,8 @@ async function runProject(p: BigProject, binary: string, answers: string): Promi
     return texts.get(path) ?? null;
   };
   const places: PlaceCheck = { checked: 0, wrong: [] };
-  for (const symbol of p.symbols) {
-    const held = placesHold(await json(['relations', symbol, '--limit', '500']), linesOf);
+  for (const [name, args] of questions(p).filter(([name]) => name.startsWith('relations'))) {
+    const held = placesHold(await json(name, [...args, '--limit', '500']), linesOf);
     places.checked += held.checked;
     places.wrong.push(...held.wrong);
   }

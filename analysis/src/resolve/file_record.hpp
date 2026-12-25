@@ -175,6 +175,11 @@ struct FileRecord : Resolved {
         return (is_quoted(def) ? *quoted : by_name).find(name);
     }
 
+    /// No other file can name `def`.
+    bool is_confined(std::uint32_t def) const {
+        return is_quoted(def) || std::ranges::binary_search(*of_blocks, def);
+    }
+
     bool is_quoted(std::uint32_t def) const {
         return quoted.allocated() &&
                surface().quoted_at(surface().defs.name_range[def].bytes.begin) != extract::kNone;
@@ -251,6 +256,9 @@ struct FileRecord : Resolved {
     /// The definitions of the programs quoted in strings of the file (FileFacts::quoted_at):
     /// no name of another program means one, so they are in no other table.
     OnDemand<Index> quoted;
+    /// Ruby: the methods of an example group (extract::BlockScopes), ascending. Its file alone
+    /// has a name for one.
+    OnDemand<std::vector<std::uint32_t>> of_blocks;
     /// Top-level definitions, by name: the module's export table.
     Index exports;
     /// Rust: every definition by its qualified name (`a::b::f`), which a path asks for.

@@ -1,5 +1,6 @@
 #include "index/name_subject.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/index/queries.hpp"
@@ -171,6 +172,12 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
     const auto visibility = facts.defs.visibility[snap.row_def(row)];
     file_only = visibility == analysis::extract::Visibility::file;
+    if (language == "ruby" && quoted != row &&
+        analysis::extract::free_method(facts, snap.row_def(row))) {
+        const analysis::extract::BlockScopes blocks(facts);
+        const auto at = facts.defs.name_range[snap.row_def(row)].bytes.begin;
+        grouped = blocks.confines(blocks.at(at)) ? row : grouped;
+    }
     lexical =
         language == "lua" && (file_only || visibility == analysis::extract::Visibility::private_);
     if (visibility == analysis::extract::Visibility::private_ && enforces_private(language)) {

@@ -218,8 +218,8 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     const auto& defs = record.surface().defs;
     ExtensionReceivers receivers(record.surface());
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
-        if (record.is_quoted(d)) {
-            continue; // nobody outside its string means it
+        if (record.is_confined(d)) {
+            continue; // nobody outside means it
         }
         add_entry(names_, record.def_name[d], entry(d));
         add_entry(qnames_, record.def_qname[d], entry(d));

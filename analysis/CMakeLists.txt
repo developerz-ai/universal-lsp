@@ -39,7 +39,10 @@ add_library(ulsp_analysis
     src/extract/route_routers.cpp
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
+    src/extract/block_scopes.cpp
     src/extract/collector_snippets.cpp
+    src/extract/ruby_examples.cpp
+    src/extract/ruby_visibility.cpp
     src/extract/constructors.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
@@ -170,6 +173,7 @@ add_library(ulsp_analysis
     src/resolve/ruby_ancestors.cpp
     src/resolve/ruby_constants.cpp
     src/resolve/routes.cpp
+    src/resolve/ruby_blocks.cpp
     src/resolve/ruby_methods.cpp
     src/resolve/rust_kinds.cpp
     src/resolve/rust_names.cpp

@@ -1,6 +1,7 @@
 // What Ruby and what is around it call by a name that no code spells whole: a list of words, a
 // setter, an attribute of a page, a YAML file.
 #include "engine/index/architecture.hpp"
+#include "engine/index/queries.hpp"
 #include "engine/render/uses.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -101,6 +102,35 @@ TEST_F(SpelledUses, ANoneSaysWhereItLooked) {
           {"a.json", "{\"alone\": 1}\n"}});
     EXPECT_EQ(render::unexplained(*snap_, scan("Till.alone"), 3),
               "none found in the indexed files of erb and ruby");
+}
+
+// `let(:total)` is a method of its example group: what else is called so is none of its uses,
+// but for shared examples, which run with what includes them.
+TEST_F(SpelledUses, AMethodOfAnExampleGroupIsUsedInIt) {
+    load({{"spec/a_spec.rb", "describe \"x\" do\n  let(:total) { 1 }\n  it { total }\n"
+                             "  it { check(:total) }\nend\n\n"
+                             "describe \"y\" do\n  it { row[:total] }\nend\n"},
+          {"spec/support/shared.rb",
+           "shared_examples \"a sum\" do\n  it { total }\nend\n\nputs total\n"},
+          {"app/bill.rb", "class Bill\n  def go(x)\n    x.total\n  end\nend\n"}});
+    EXPECT_EQ(told("total"), (Places{"spec/a_spec.rb:3"}));
+    EXPECT_EQ(unexplained("total"), (Places{"spec/a_spec.rb:4", "spec/support/shared.rb:2"}));
+}
+
+// A guess that a program calls what its tests define is the last to read.
+TEST_F(SpelledUses, WhatATestDefinesIsGuessedLast) {
+    load({{"spec/fake.rb", "class Fake\n  def total\n  end\nend\n"},
+          {"a/bill.rb", "class Bill\n  def total\n  end\nend\n"},
+          {"zoo/bill.rb", "class Zoo\n  def total\n  end\nend\n"},
+          {"app/use.rb", "class Use\n  def go(x)\n    x.total\n  end\nend\n"}});
+    const auto rows = indexer::resolve_symbol(*snap_, "Use::go");
+    ASSERT_EQ(rows.size(), 1U);
+    std::vector<std::string> paths;
+    for (const auto& each :
+         indexer::relations(*snap_, snap_->row_node(rows.front()), true).outgoing) {
+        paths.push_back(indexer::view(*snap_, each.node).path);
+    }
+    EXPECT_EQ(paths, (std::vector<std::string>{"a/bill.rb", "zoo/bill.rb", "spec/fake.rb"}));
 }
 
 } // namespace

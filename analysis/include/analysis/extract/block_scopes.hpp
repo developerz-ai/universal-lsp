@@ -1,0 +1,49 @@
+// Ruby: a method that is written in a block belongs to what the block runs on. A `def` or a
+// `let(:till)` in `describe "a till" do` is of that example group and of those nested in it: no
+// class has it, and no other file. One in `shared_examples` is of every group that includes them.
+#ifndef ULSP_ANALYSIS_EXTRACT_BLOCK_SCOPES_HPP
+#define ULSP_ANALYSIS_EXTRACT_BLOCK_SCOPES_HPP
+
+#include "analysis/extract/file_facts.hpp"
+
+#include <cstdint>
+#include <vector>
+
+namespace ulsp::analysis::extract {
+
+/// The blocks of a file that have methods of their own: its suites (`describe`, `context`) and
+/// its titled parts (`shared_examples`, `task`). None for another language than Ruby.
+class BlockScopes {
+public:
+    explicit BlockScopes(const FileFacts& facts);
+
+    bool empty() const noexcept { return spans_.empty(); }
+
+    /// The innermost around byte `at`; kNone: the file.
+    std::uint32_t at(std::uint32_t at) const;
+
+    /// Whether `inner` is `outer` or in it: every one is in the file.
+    bool within(std::uint32_t inner, std::uint32_t outer) const;
+
+    /// Whether what `scope` defines is seen in it alone: a suite's is, a titled part's may be
+    /// used wherever that is included.
+    bool confines(std::uint32_t scope) const { return scope != kNone && suites_[scope]; }
+
+    /// Whether a titled part is around it, itself too: it may use what an includer defines.
+    bool shared(std::uint32_t scope) const;
+    /// How many are around it, itself too: 0 for the file.
+    std::uint32_t depth(std::uint32_t scope) const;
+
+private:
+    std::vector<Span> spans_;            // in document order, an outer one first
+    std::vector<std::uint32_t> parents_; // of each
+    std::vector<bool> suites_;
+};
+
+/// A method of Ruby that is in no other definition, nor in a class without a name: its scope is
+/// the block it is written in, or the file.
+bool free_method(const FileFacts& facts, std::uint32_t def);
+
+} // namespace ulsp::analysis::extract
+
+#endif // ULSP_ANALYSIS_EXTRACT_BLOCK_SCOPES_HPP

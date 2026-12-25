@@ -1,5 +1,6 @@
 // Languages where a bare name is a call on `self` and a class body is code
 // that runs (Ruby): instance variables, readers, class methods, constants.
+#include "../extract/ruby_examples.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -57,6 +58,11 @@ TermId Generator::self_call(TSNode at, std::span<const TermId> args) {
     const auto name = text(at);
     if (listed(rules_.never, name) && !own_never_.contains(name)) {
         return store_.prim(kNever);
+    }
+    if (name == extract::detail::kDescribedClass) {
+        if (const auto type = extract::detail::described_by(at, source_); !ts_node_is_null(type)) {
+            return constant(type);
+        }
     }
     if (self_.empty()) {
         return store_.external(store_.intern(name)); // a script's own method, or another file's

@@ -325,6 +325,11 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
             return o;
         }
     }
+    if (self_.language == "ruby" && context == RefContext::call) {
+        if (auto o = ruby().of_a_block(name, enclosing); o.kind != Outcome::Kind::none) {
+            return o;
+        }
+    }
     return global(name, context, false, false, enclosing);
 }
 
@@ -437,7 +442,8 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
             !(member && e.kind == DefKind::function)) {
             continue; // bare names never land on members; `x.m` lands on members or functions
         }
-        if (rust_value_ && !rust_reaches(e, context)) {
+        if ((rust_value_ && !rust_reaches(e, context)) ||
+            (member && self_.language == "ruby" && ruby().refuses(e.ref))) {
             continue;
         }
         if (!member && e.kind == DefKind::enum_member && names_constants_whole(self_.language) &&

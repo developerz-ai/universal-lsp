@@ -1,5 +1,6 @@
 #include "records.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "cpp_names.hpp"
 #include "paths.hpp"
@@ -106,7 +107,7 @@ std::vector<Entry> entries(const FileRecord& r) {
                          r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d));
     };
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        if (!r.is_quoted(d)) { // else no other file asks for it
+        if (!r.is_confined(d)) { // else no other file asks for it
             entry(d, r.def_name[d], r.def_qname[d]);
         }
     }
@@ -220,6 +221,14 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.by_name = Index(std::move(by_name));
     if (!quoted.empty()) {
         r.quoted.edit() = Index(std::move(quoted));
+    }
+    if (const extract::BlockScopes blocks(r.surface()); !blocks.empty()) {
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            if (extract::free_method(r.surface(), d) &&
+                blocks.confines(blocks.at(defs.name_range[d].bytes.begin))) {
+                r.of_blocks.edit().push_back(d);
+            }
+        }
     }
     r.exports = Index(std::move(exports));
     if (r.language == "rust") {

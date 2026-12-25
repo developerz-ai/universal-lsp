@@ -13,6 +13,7 @@
 #include "analysis/support/scoped_rows.hpp"
 #include "csharp_records.hpp"
 #include "routes.hpp"
+#include "ruby_examples.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -129,6 +130,9 @@ public:
     /// Notes the type parameters `lists` declare (type_parameters.hpp).
     void find_type_parameters(std::span<const TSNode> lists, std::string_view language);
 
+    /// Ruby: the example groups so far that describe a class. Before finalize().
+    std::vector<Described> described() const; // ruby_examples.cpp
+
     /// `receivers`: the host language's, for receivers and bindings.
     /// `macros`: C, C++: those the tree has not (parse/prefix_macros.hpp).
     FileFacts finalize(std::string language, const ReceiverRules& receivers,
@@ -240,6 +244,8 @@ private:
         bool until = false;              // @definition.<kind>.until: none after `until_`
         std::uint32_t qualifier_end = 0; // past its node: `a::B` of `int a::B::run() {}`
         bool assigned = false;           // keep_attributes(): its name is a write of it too
+        bool on_class = false;           // @definition.method.static: modifier::static_
+        bool title = false;              // @definition.section.title: nothing is written in it
     };
 
     struct RawRef {

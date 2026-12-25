@@ -88,6 +88,7 @@ void RubyLookup::ask(std::uint32_t ref) {
     const auto& defs = lookup_.facts_.defs;
     const auto receiver = lookup_.facts_.str(refs.receiver[ref]);
     on_class_.reset();
+    on_a_value_ = !receiver.empty() && receiver != "self" && receiver != "super";
     if (refs.context[ref] != RefContext::call) {
         return;
     }

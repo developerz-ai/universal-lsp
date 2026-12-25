@@ -160,6 +160,8 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     const bool c_family = language.id() == "cpp" || language.id() == "c";
     const auto macros =
         c_family ? parse::prefix_macros(bytes) : std::vector<parse::MacroSpan>{}; // not in the tree
+    const auto described =
+        language.id() == "ruby" ? collector.described() : std::vector<detail::Described>{};
     FileFacts facts;
     try {
         facts = std::move(collector).finalize(std::string(language.id()),
@@ -193,6 +195,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         }
         types::annotate(*inferred, facts, root, bytes);
     }
+    detail::type_subject(facts, described);
     return facts;
 }
 

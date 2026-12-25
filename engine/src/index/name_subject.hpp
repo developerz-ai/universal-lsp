@@ -160,6 +160,9 @@ struct NameSubject {
     /// Itself, where it is of a program that a string of its file quotes
     /// (analysis::extract::FileFacts::quoted_at), which alone can name it; else kNoRow.
     analysis::index::Row quoted = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where it is a method of an example group of Ruby
+    /// (analysis::extract::BlockScopes), which alone can name it, and what that includes.
+    analysis::index::Row grouped = analysis::index::SymbolTable::kNoRow;
     /// A private member's outermost type, whose code alone can name it; "" for any other
     /// and where the language does not see to it (Python, Ruby, a C++ friend).
     std::string confined;

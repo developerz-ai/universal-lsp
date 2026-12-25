@@ -309,7 +309,26 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     return std::nullopt;
 }
 
-bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) const {
+bool FileNames::out_of_group(const NameSubject& subject, std::uint32_t begin) {
+    if (!blocks_) {
+        blocks_.emplace(*facts_);
+    }
+    const auto here = blocks_->at(begin);
+    if (blocks_->shared(here)) {
+        return false; // a shared example runs with the methods of who includes it
+    }
+    const auto def = std::ranges::find(rows_, subject.grouped) - rows_.begin();
+    if (static_cast<std::size_t>(def) == rows_.size()) {
+        return !subject.in_file(file_); // else renamed since it was indexed
+    }
+    const auto name = facts_->defs.name_range[static_cast<std::size_t>(def)].bytes;
+    return !blocks_->within(here, blocks_->at(name.begin));
+}
+
+bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) {
+    if (subject.grouped != analysis::index::SymbolTable::kNoRow) {
+        return out_of_group(subject, begin);
+    }
     const bool quoted = subject.quoted != analysis::index::SymbolTable::kNoRow;
     if (!quoted && subject.enclosing == analysis::index::SymbolTable::kNoRow) {
         return false;

@@ -246,6 +246,11 @@ These captures say what a shape alone does not:
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
   promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
   declaration refers to still belongs to the function.
+- `@definition.section.title`: a part of a program that is found by a title and that no name in code
+  means (Ruby's `task :sweep do`, `shared_examples "a sum" do`). It is no owner: a class written in it
+  has the name it would have beside it.
+- `@definition.method.static`: a method of the class itself that no word of its own says is one
+  (Rails' `scope :open, -> { ... }`).
 - `@definition.<kind>.until`: a definition only up to the first `@definition.until` of the file: PHP's
   `define('X', 1)` declares a global constant until a `namespace` statement stands before it. Say
   "none after that statement" this way: an optional sibling in front of what is wanted

@@ -108,6 +108,10 @@
 //   @definition.method.setter + @name     the method an assignment calls:
 //                                         named @name plus the language's
 //                                         `setter_suffix` (`attr_writer :realm`)
+//   @definition.section.title + @name     a part of a program with a title (`task :sweep do`):
+//                                         found by it, and no owner of what is written in it
+//   @definition.method.static + @name     a method of the class itself that no word of
+//                                         its own says is one (Rails' `scope :open`)
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @file.package                        the declared package path
@@ -204,7 +208,8 @@ inline constexpr std::uint16_t conditional = 1U << count;
 inline constexpr std::uint16_t relocated = 1U << (count + 1U);
 /// An extension, called on a value of another type: Kotlin `fun C.apply()`, `fun <T>
 /// Box<T>.size()`, C# `static void M(this C c)`, a Dart `extension on C` or Scala 3
-/// `extension (c: C)` member. Set by @receiver; Defs::receiver names the type.
+/// `extension (c: C)` member. Set by @receiver; Defs::receiver names the type. Ruby: a
+/// method in a block that runs on what no name tells (`Class.new do def f; end end`).
 inline constexpr std::uint16_t receiver = 1U << (count + 2U);
 /// A Rust `macro_rules!` that writes no item into the block that calls it, as its rules
 /// say: what else is in the block stays certain (extract/rust_macro_items.hpp).

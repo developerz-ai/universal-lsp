@@ -8,6 +8,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 #define ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
@@ -195,7 +196,9 @@ private:
                                           std::uint32_t end);
     /// What a YAML file says of a class.
     NameVerdict by_setting(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
-    bool out_of_scope(const NameSubject& subject, std::uint32_t begin) const;
+    bool out_of_scope(const NameSubject& subject, std::uint32_t begin);
+    /// The same of a method of an example group (NameSubject::grouped).
+    bool out_of_group(const NameSubject& subject, std::uint32_t begin);
     /// The subject is private to a type `begin` is not in.
     bool out_of_reach(const NameSubject& subject, const Place& place, std::uint32_t begin) const;
     bool proves(const NameSubject& subject, const Place& place, std::uint32_t begin);
@@ -253,6 +256,7 @@ private:
     const analysis::parse::Language* language_ = nullptr;
     std::shared_ptr<const analysis::extract::FileFacts> facts_;
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
+    std::optional<analysis::extract::BlockScopes> blocks_; // out_of_group()'s, once asked
     std::stop_token stop_;
     bool unread_ = false;
     bool paid_ = false; // the budget has had its bytes

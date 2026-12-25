@@ -138,7 +138,10 @@ std::optional<DefKind> def_kind_from_capture(std::string_view suffix) noexcept {
             break;
         }
     }
-    if (suffix == "method.setter") {
+    if (suffix == "section.title") {
+        return DefKind::section;
+    }
+    if (suffix == "method.setter" || suffix == "method.static") {
         return DefKind::method;
     }
     return def_kind_named(suffix);

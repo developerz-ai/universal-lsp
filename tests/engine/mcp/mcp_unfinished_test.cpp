@@ -137,6 +137,22 @@ TEST_F(EngineMcpUnfinished, TheSameQuestionIsAnsweredWholeOnceNothingIsPending) 
     EXPECT_EQ(line(call("search", R"({"query":"zzqqxx"})").text, "status"), "status: not_found");
 }
 
+// allow_heuristic says that a guess is right. What a file that nobody read has is no guess.
+TEST_F(EngineMcpUnfinished, NoRenameIsWrittenWhileAFileMayUseTheName) {
+    start_cold();
+    const auto before = ulsp::test::slurp(repo() / "src/log.ts");
+    const std::string args = R"({"handle":"src/log.ts:restart","new_name":"again",)"
+                             R"("allow_heuristic":true,"apply":true})";
+    const auto r = call("rename", args);
+    EXPECT_EQ(line(r.text, "status"), "status: refused") << r.text;
+    EXPECT_NE(r.text.find("not indexed yet"), std::string::npos) << r.text;
+    ASSERT_FALSE(r.next().empty()) << r.text;
+    EXPECT_EQ(r.next().front().tool, "settle") << r.text;
+    EXPECT_EQ(ulsp::test::slurp(repo() / "src/log.ts"), before);
+    finish();
+    EXPECT_EQ(line(call("rename", args).text, "status"), "status: applied");
+}
+
 // A handle that names its file (`path:name`) names what has to be indexed: its directories
 // are no words, which half of the repository would match.
 TEST_F(EngineMcpUnfinished, TheFileASymbolIsNamedInIsIndexedFirst) {

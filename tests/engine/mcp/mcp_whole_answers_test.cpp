@@ -29,13 +29,12 @@ protected:
         }
         spit(repo() / "app/many.py", many);
         spit(repo() / "app/tool.py", "class Tool:\n    def spare(self):\n        return 1\n");
-        std::string late = "from elsewhere import make\n\n\ndef late():\n";
+        std::string late = "def late(plugin):\n";
         for (int i = 0; i < lines; ++i) {
-            late += "    make().spare()\n";
+            late += "    plugin.spare()\n";
         }
         spit(repo() / "app/late.py", late);
-        spit(repo() / "test/test_late.py",
-             "from elsewhere import make\n\n\ndef test_late():\n    assert make().spare()\n");
+        spit(repo() / "test/test_late.py", "def test_late(plugin):\n    assert plugin.spare()\n");
         start();
     }
 };
@@ -44,11 +43,39 @@ protected:
 TEST_F(EngineMcpCrowdedName, TheTestsAreLookedThroughForTheTests) {
     with_uses(25);
     const auto r = call("relations", R"({"handle":"app/tool.py:Tool.spare","direction":"tests"})");
-    EXPECT_TRUE(has(r, "\nunexplained: 1 use of the name: test/test_late.py:5\n")) << r.text;
+    EXPECT_TRUE(has(r, "\nunexplained: 1 use of the name: test/test_late.py:2\n")) << r.text;
     EXPECT_TRUE(has(r, "; 1 unexplained use of the name\n")) << r.text;
     const auto all =
         call("relations", R"({"handle":"app/tool.py:Tool.spare","direction":"callers"})");
-    EXPECT_TRUE(has(all, "\nunexplained: at least 20 uses of the name: app/late.py:5")) << all.text;
+    EXPECT_TRUE(has(all, "\nunexplained: at least 20 uses of the name: app/late.py:2")) << all.text;
+}
+
+// More uses than a preview looks for: allowed, the first 5,000 were written and the others left.
+TEST_F(EngineMcpCrowdedName, AnAllowedRenameWritesEveryUseOrNone) {
+    constexpr int files = 60;
+    constexpr int lines = 90;
+    for (int f = 0; f < files; ++f) {
+        std::string text = "def more(plugin):\n";
+        for (int i = 0; i < lines; ++i) {
+            text += "    plugin.spare()\n";
+        }
+        spit(repo() / ("app/more" + std::to_string(f) + ".py"), text);
+    }
+    with_uses(1);
+    const std::string args = R"("handle":"app/tool.py:Tool.spare","new_name":"extra")";
+    const auto preview = call("rename", "{" + args + "}");
+    EXPECT_TRUE(has(preview, "5000+ uses are not proven")) << preview.text.substr(0, 400);
+    EXPECT_TRUE(has(preview, "with keep or allow_heuristic it goes to the end"));
+
+    const auto r = call("rename", "{" + args +
+                                      R"(,"apply":true,"allow_heuristic":true,)"
+                                      R"("keep":["app/many.py","app/late.py","test/"]})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text.substr(0, 400);
+    for (int f = 0; f < files; ++f) {
+        const auto path = "app/more" + std::to_string(f) + ".py";
+        EXPECT_EQ(slurp(repo() / path).find("spare"), std::string::npos) << path;
+    }
+    EXPECT_NE(slurp(repo() / "app/late.py").find("spare"), std::string::npos) << "it is kept";
 }
 
 /// A class in two files, and who makes one: which part `new Till()` means no one can tell, and

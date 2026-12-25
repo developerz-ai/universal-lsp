@@ -517,6 +517,11 @@ them and decides:
   directory for every use in it.
 - `allow_heuristic: true` renames every one that is not kept.
 
+Neither passes what nobody looked at: with files still pending, or a search that did not get to its
+end, `apply` stays refused, for a part of the uses written breaks the others. The answer says how
+to go on: `settle`, or the same call, which goes on from there. A name with more than 5,000
+unexplained uses is searched to the end once one of the two is given.
+
 `edit_symbol` refuses the same way when the edit takes the name away (a `delete`, or a body
 that declares another) while uses of it are left: they would name nothing. `keep` lists
 the ones that may, as for two functions that call only each other. An editor's

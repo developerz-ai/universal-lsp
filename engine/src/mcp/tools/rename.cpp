@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <limits>
 #include <map>
 #include <tuple>
 #include <utility>
@@ -95,18 +96,20 @@ public:
         }
         const std::size_t pending = snap_.status().pending;
         const bool unread = !uses_.complete || uses_.more || pending != 0;
-        const bool blocked =
-            !accessors_.empty() ||
-            (!p_.allow_heuristic && (!open.empty() || unread || !family_.outside.empty()));
+        // A guess can be allowed, what nobody looked at cannot: a part of the uses written breaks
+        // the others.
+        const bool blocked = !accessors_.empty() || unread ||
+                             (!p_.allow_heuristic && (!open.empty() || !family_.outside.empty()));
         std::string notes = detail::renamed_with_it(snap_, family_) +
                             detail::outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
         notes += detail::accessor_lines(snap_, accessors_, p_.new_name);
-        if (!p_.allow_heuristic && (!open.empty() || unread)) {
-            notes += unproven(open, pending);
+        if (!p_.allow_heuristic) {
+            notes += unproven(open);
         } else if (!open.empty()) {
             notes += std::to_string(open.size()) + " of these edits are at uses not proven to mean "
                                                    "this symbol\n";
         }
+        notes += not_read(pending);
         for (const auto other : snap_.exact(p_.new_name)) {
             if (snap_.symbols().name(other) == p_.new_name &&
                 snap_.row_file(other) == snap_.row_file(row_) &&
@@ -199,7 +202,10 @@ private:
                      s.certain ? Site::Kind::proven : Site::Kind::candidate,
                      {}});
         }
-        auto scan = detail::name_scan_to_write(env_, scan_limit);
+        // Who says what the unproven ones are is told of every one.
+        const bool all = p_.allow_heuristic || !p_.keep.empty();
+        auto scan = detail::name_scan_to_write(env_, all ? std::numeric_limits<std::size_t>::max()
+                                                         : scan_limit);
         scan.again = true;
         uses_ = indexer::family_uses(snap_, family_, scan);
         indexer::drop_explained(snap_, node_, uses_.aliases);
@@ -281,9 +287,12 @@ private:
         if (!accessors_.empty()) {
             return detail::accessor_reason(accessors_.size());
         }
-        std::string out = detail::open_reason(open, uses_.more);
-        if (const auto base = detail::outside_reason(snap_, family_); !base.empty()) {
-            out += (out.empty() ? "" : " and ") + base;
+        std::string out;
+        if (!p_.allow_heuristic) {
+            out = detail::open_reason(open, uses_.more);
+            if (const auto base = detail::outside_reason(snap_, family_); !base.empty()) {
+                out += (out.empty() ? "" : " and ") + base;
+            }
         }
         if (!out.empty()) {
             return out;
@@ -292,17 +301,31 @@ private:
                             : "the search for other uses of the name did not finish";
     }
 
-    std::string unproven(const detail::OpenSites& open, std::size_t pending) const {
-        std::string out = detail::open_site_lines(snap_, open);
+    std::string unproven(const detail::OpenSites& open) const {
+        return open.empty()
+                   ? std::string()
+                   : detail::open_site_lines(snap_, open) +
+                         "fix: read those lines; list the ones that mean something else in keep "
+                         "(\"path:line\", or a file or directory for all in it), then "
+                         "allow_heuristic:true renames the rest with the proven ones\n";
+    }
+
+    /// What was not looked at, and how to go on: allow_heuristic does not pass it.
+    std::string not_read(std::size_t pending) const {
+        std::string out;
         if (pending != 0) {
-            out += std::to_string(pending) + " files are not indexed yet and may use the name\n";
+            out += std::to_string(pending) + " files are not indexed yet and may use the name\n" +
+                   "fix: settle, then ask again\n";
         }
-        if (uses_.more || !uses_.complete) {
-            out += "the search for other uses stopped early: there may be more\n";
+        if (uses_.more) {
+            out += "the search for other uses stopped early: there may be more\n"
+                   "fix: with keep or allow_heuristic it goes to the end\n";
         }
-        out += "fix: read those lines; list the ones that mean something else in keep "
-               "(\"path:line\", or a file or directory for all in it), then allow_heuristic:true "
-               "renames the rest with the proven ones\n";
+        if (!uses_.complete) {
+            out +=
+                "the search for other uses stopped early: " + core::counted(uses_.unread, "file") +
+                " not read to the end\nfix: ask again: the search goes on where it stopped\n";
+        }
         return out;
     }
 
@@ -312,20 +335,23 @@ private:
                                                render::quote(indexer::symbol_handle(snap_, row_)));
     }
 
-    /// What gets past a refusal: settle, rename the unproven too, or keep them.
+    /// What gets past a refusal: settle, rename the unproven too or search on, or keep them.
     void offer(render::Frame& f, const detail::OpenSites& open) const {
         constexpr std::size_t few = 12;
         if (snap_.status().pending != 0) {
             f.next.push_back({"settle", {}});
         }
         if (accessors_.empty()) {
-            f.next.push_back(again().with("allow_heuristic", "true"));
+            const bool guess =
+                p_.allow_heuristic || !open.empty() || !family_.outside.empty(); // else ask again
+            f.next.push_back(guess ? again().with("allow_heuristic", "true") : again());
         }
-        const auto listed = open.size() + accessors_.size();
+        const auto unproven = p_.allow_heuristic ? detail::OpenSites{} : open;
+        const auto listed = unproven.size() + accessors_.size();
         if (listed != 0 && listed <= few) {
             std::vector<std::string> places;
             places.reserve(listed);
-            for (const Site* s : open) {
+            for (const Site* s : unproven) {
                 if (places.empty() || places.back() != detail::place_of(snap_, *s)) {
                     places.push_back(detail::place_of(snap_, *s));
                 }
